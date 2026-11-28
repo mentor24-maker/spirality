@@ -45,17 +45,17 @@ const FINISHED_DAYS_AGO = Object.freeze([1, 3, 6, 12, 20, 27, 45]);
 const FINISHED_HUMAN_HOURS = Object.freeze([6, 2.5, null, 12, 4, 8, null]);
 
 /**
- * Each of those tasks' kind and who started it (SP-347), so the Reporting
- * page's By Kind, Efficiency and Who Started sections have figures; the
- * last has none, counted as No Kind Yet.
+ * Each of those tasks' type and who started it (SP-347), so the Reporting
+ * page's By Type, Efficiency and Who Started sections have figures; the
+ * last has none, counted as No Type Yet.
  */
 const FINISHED_CLASSES = Object.freeze([
-  { kind: 'feature', startedBy: 'operator' },
-  { kind: 'operational', startedBy: 'agent' },
-  { kind: 'feature', startedBy: 'operator' },
-  { kind: 'fix', startedBy: 'client' },
-  { kind: 'documentation', startedBy: 'operator' },
-  { kind: 'operational', startedBy: 'agent' },
+  { type: 'feature', startedBy: 'operator' },
+  { type: 'operational', startedBy: 'agent' },
+  { type: 'feature', startedBy: 'operator' },
+  { type: 'fix', startedBy: 'client' },
+  { type: 'documentation', startedBy: 'operator' },
+  { type: 'operational', startedBy: 'agent' },
   {},
 ]);
 
@@ -87,8 +87,8 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
   store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: op.id });
 
   const expect = {};
-  const file = (project, name, status, { assigned = false, description = '', priority = null, tags = [], kind = null } = {}, outcome) => {
-    const t = store.fileTicket({ project, actor: loop.id, name, status, description, priority, tags, kind, assignee: assigned ? op.id : null });
+  const file = (project, name, status, { assigned = false, description = '', priority = null, tags = [], type = null } = {}, outcome) => {
+    const t = store.fileTicket({ project, actor: loop.id, name, status, description, priority, tags, type, assignee: assigned ? op.id : null });
     expect[t.id] = outcome;
     return t.id;
   };
@@ -122,12 +122,12 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
   // One of each machine status, and Live, for the board. Queued holds three
   // of mixed priority, filed out of order, so its column shows `queue` order
   // (priority, then oldest) rather than filing order.
-  // Four of them have a kind (SP-367), so the Reporting page's Kind picker
+  // Four of them have a type (SP-367), so the Reporting page's Type picker
   // changes Open Now as well as the finished figures.
-  file('alpha', 'A low-priority chore filed first', 'queued', { priority: 'low', tags: ['chore'], kind: 'operational' }, 'machine');
-  file('alpha', 'An urgent fix filed after it', 'queued', { priority: 'urgent', tags: ['tracker', 'fix'], kind: 'fix' }, 'machine');
-  file('alpha', 'A send-back with review notes', 'rework', { priority: 'normal', kind: 'feature' }, 'machine');
-  file('alpha', 'A ticket a build loop is on', 'building', { priority: 'high', kind: 'feature' }, 'machine');
+  file('alpha', 'A low-priority chore filed first', 'queued', { priority: 'low', tags: ['chore'], type: 'operational' }, 'machine');
+  file('alpha', 'An urgent fix filed after it', 'queued', { priority: 'urgent', tags: ['tracker', 'fix'], type: 'fix' }, 'machine');
+  file('alpha', 'A send-back with review notes', 'rework', { priority: 'normal', type: 'feature' }, 'machine');
+  file('alpha', 'A ticket a build loop is on', 'building', { priority: 'high', type: 'feature' }, 'machine');
   file('alpha', 'A pull request waiting for review', 'in review', { tags: ['tracker'] }, 'machine');
   const merged = file('alpha', 'Finished and merged', 'live', { priority: 'normal' }, 'machine');
   // The relay's merge note, with the files the pull request made: its page shows the Files Made box (SP-170).
@@ -305,7 +305,7 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
         clock.moveTo(live - hoursBefore * HOUR);
         store.changeTicket(id, { actor: loop.id, status });
       }
-      if (FINISHED_CLASSES[i].kind) store.changeTicket(id, { actor: loop.id, ...FINISHED_CLASSES[i] });
+      if (FINISHED_CLASSES[i].type) store.changeTicket(id, { actor: loop.id, ...FINISHED_CLASSES[i] });
       const estimate = FINISHED_HUMAN_HOURS[i];
       const pr = `PR opened: https://github.com/example/repo/pull/${100 + i}`;
       say(id, loop.id, estimate == null ? pr : `${pr}\n${humanHours.humanHoursLine(estimate)}`);

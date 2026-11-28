@@ -209,7 +209,7 @@ if (ticket) {
       // since put it: Dane's Ready to launch, or Rework with a send-back.
       // Setting a project up is Operational work an agent session filed
       // (SP-346, docs/LOOP_CONTRACT.md); only the tracker keeps a class.
-      const filedClass = config.tracker === 'api' ? ['--kind', LOOP_FILING_CLASS.kind, '--started-by', LOOP_FILING_CLASS.startedBy] : [];
+      const filedClass = config.tracker === 'api' ? ['--type', LOOP_FILING_CLASS.type, '--started-by', LOOP_FILING_CLASS.startedBy] : [];
       const made = door('task', '--name', prNow.title, '--body-file', join(scratch, 'body.md'), '--status', 'In review', '--id-out', join(scratch, 'id'), ...filedClass);
       if (!made.ok || !existsSync(join(scratch, 'id'))) fail('ticket', `filing the setup ticket failed: ${last(made.err || made.out)}`);
       ticket = readFileSync(join(scratch, 'id'), 'utf8').trim();

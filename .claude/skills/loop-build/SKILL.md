@@ -351,19 +351,21 @@ Exit **0** nothing of his / **3** something IS his / **1** could not tell.
    are unknown: say so on the ticket and in your report, and never treat it
    as none.
 
-   **Apply the kind he chose before building (SP-346).** `get` prints the
-   ticket's `kind:`. When Dane's reply to the intake card (or any later
-   comment of his) names a different kind than that line (Feature, Fix,
-   Operational or Documentation), his word wins: set it and read it back
-   before any code,
+   **Apply the type he chose before building (SP-346).** `get` prints the
+   ticket's `type:` (called its kind until 2026-11-28, SP-426). When Dane's
+   reply to the intake card (or any later comment of his) names a different
+   type than that line (Feature, Fix, Operational or Documentation), his word
+   wins: set it and read it back before any code,
 
    ```bash
-   npm run clickup -- classify --task <id> --kind <the kind he named>
+   npm run clickup -- classify --task <id> --type <the type he named>
    ```
 
-   and fix the description's `## Kind` line with `describe` if it has one.
-   A `kind: (none)` ticket whose description has a `## Kind` line gets that
-   kind the same way. Never guess one otherwise.
+   and fix the description's `## Type` line with `describe` if it has one (a
+   spec written before the rename says `## Kind`; read it the same, and
+   leave its heading as it is). A `type: (none)` ticket whose description
+   has a `## Type` or `## Kind` line gets that type the same way. Never guess
+   one otherwise.
 
    **Verify the premise before building it.** A defect ticket is a claim to
    check, not a spec to obey. If the premise is wrong, post the correction on

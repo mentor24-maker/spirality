@@ -1,5 +1,5 @@
 /**
- * The Tasks page (page-tasks.mjs): the project and topic pickers, the kind
+ * The Tasks page (page-tasks.mjs): the project and topic pickers, the type
  * filters, the search, the list's cells and its sorting.
  *
  * Split out of render.mjs (SP-364), which re-exports it, so every importer
@@ -32,7 +32,7 @@ export function renderProjectPicker(projects, current, { all = false } = {}) {
 
 /**
  * A filter bar's controls in the one order every bar uses (SP-403): the
- * project picker first, then the page's other pickers (Topic, Kind, Started
+ * project picker first, then the page's other pickers (Topic, Type, Started
  * By, How It Ended), then the search, then the Pipeline Status pod, then
  * anything the page keeps after them (the Console's Features key). Each part
  * is already-drawn HTML; a part a page does not have is left out.
@@ -54,7 +54,7 @@ export function renderTopicPicker(topics = []) {
 }
 
 /**
- * SP-345: the Tasks page's class filters, one picker each for Kind, Started
+ * SP-345: the Tasks page's class filters, one picker each for Type, Started
  * By and How It Ended, from the board's `classes` (each `{ key, label,
  * options }`). "Any" first, then "None" (a ticket not given one yet), then
  * the choices; `chosen` holds each picker's value ('' for Any).
@@ -67,7 +67,7 @@ export function renderClassFilters(classes = [], chosen = {}) {
       ...(f.options ?? []).map((o) => option(o.value, o.label, on === o.value))].join('');
     return `<label>${escapeHtml(f.label)}: <select name="${escapeHtml(f.key)}">${choices}</select></label>`;
   };
-  return `<div class="class-filters" role="group" aria-label="Filter by Kind, Started By and How It Ended">${classes.map(picker).join('')}</div>`;
+  return `<div class="class-filters" role="group" aria-label="Filter by Type, Started By and How It Ended">${classes.map(picker).join('')}</div>`;
 }
 
 /** The class filters' value for "a ticket with none yet". */

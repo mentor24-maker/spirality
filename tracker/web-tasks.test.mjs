@@ -595,7 +595,7 @@ test('the Tasks toolbar picks a project from a dropdown, "Project: ", the one in
   assert.match(draw, /\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*pod: '<button type="button" class="pipeline-pod"[^>]*><\/button>',\s*\}\)\}<\/div>/, 'the tabs close the title row; the row under it is the one filter bar: Project, Topic and the class filters, search, then the pod (SP-362, SP-403)');
   assert.doesNotMatch(app, /Change project/);
   assert.match(draw, /querySelector\('\.project-picker select'\)\.addEventListener\('change', \(e\) => \{\s*history\.pushState\(null, '', at\(view, e\.target\.value\)\);\s*route\(\);/);
-  assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.kind-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
+  assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
 });
 
 test('search bolds every occurrence of the term, any case, after escaping the ticket\'s own text', () => {
@@ -722,7 +722,7 @@ test('the Tasks toolbar\'s Topic picker offers "Any" then the project\'s topics,
     + '<option value="4">Board</option><option value="2">R&amp;D &lt;b&gt;</option></select></label>');
   assert.equal(renderTopicPicker([]), '<label class="topic-picker">Topic: <select name="topic"><option value="" selected>Any</option></select></label>', 'a project with no topics: "Any" only');
   const app = pageScript();
-  assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.kind-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
+  assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
   // Changing Project on the Search page drops the topic before searching again.
   const wire = app.slice(app.indexOf('function wireSearch('), app.indexOf('function wireTicketLookup('));
   assert.match(wire, /if \(select\.name === 'project' && topic\) topic\.value = '';\s*go\(\);/);

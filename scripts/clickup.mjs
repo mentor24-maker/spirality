@@ -245,7 +245,7 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   comments --task <id>                            the comments, oldest first
   waiting [--task <id>]                           read-only: is this ACTUALLY waiting on Dane? exit 0 no / 3 yes / 1 could not tell
   task --name "..." --body-file <f|-> [--list <id>] [--status S] [--priority p] [--tags a,b] [--id-out <file>]
-       [--kind k] [--started-by s] [--outcome o]  the ticket's class (SP-345), tracker only; see classify
+       [--type t] [--started-by s] [--outcome o]  the ticket's class (SP-345), tracker only; see classify
   describe --task <id> --body-file <f|->          REPLACE the description (the left column)
   likely-files --task <id> --files a,b,...        add the Likely files: line to a ticket that has none, read back (SP-351)
   comment --task <id> --body-file <f|->           a plain note
@@ -270,9 +270,10 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   moved, forget merged or closed ones. Exit 1 if any read or write failed
   verdict --task <id> --pass|--fail --if-status "In review" [--body-file <f|->] [--no-guard] [--fourth-round-anyway]
   priority --task <id> --priority urgent|high|normal|low [--operator-asked]
-  classify --task <id> [--kind feature|fix|operational|documentation] [--started-by operator|client|agent]
+  classify --task <id> [--type feature|fix|operational|documentation] [--started-by operator|client|agent]
            [--outcome done|wont-do|duplicate|test]   the ticket's class (SP-345, docs/LOOP_CONTRACT.md), each read
-                                                  back; "none" clears one. An ending only on a closed ticket. Tracker only
+                                                  back; "none" clears one. An ending only on a closed ticket. Tracker only.
+                                                  --kind, the old name of --type, still works for now
   tag --task <id> --add <name> | --remove <name>  e.g. wont-do, deferred, an epic name
   relay [--list <id>] [--dry-run]                 the merge lane: act on Dane's merge phrase on every "Ready to launch"
                                                   ticket (re-check every gate, merge, move the ticket, write the record),
@@ -286,7 +287,7 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   One line per ticket he holds. --dry-run prints what it would do, writes nothing
   tickets --json [--include-closed] [--project <slug>] [--comments]
                                                   read-only: the tickets as JSON for a scheduled check, one object each (id,
-                                                  name, status, priority, tags, kind, startedBy, outcome, created, updated, statusSince; --comments adds
+                                                  name, status, priority, tags, type, startedBy, outcome, created, updated, statusSince; --comments adds
                                                   the top-level comments). Exit 1 naming what failed, printing nothing, on any failed read
   replies --task <id> --comment <id> --json       read-only: one comment's replies as a JSON list, oldest first, in the
                                                   tickets --json comment shape (what stale-answer reads for the relay's
@@ -345,9 +346,14 @@ async function fetchAllTasks(list, { includeClosed = false, markdown = false, st
   return tasks;
 }
 
-/** A ticket's class fields (SP-345): the API's name, the door's flag, and the key a read ticket carries. */
+/**
+ * A ticket's class fields (SP-345): the API's name, the door's flag, and the
+ * key a read ticket carries. `oldFlag` is a flag's name before a ticket's Kind
+ * was renamed Type (SP-426): `--kind` still means `--type` until nothing
+ * passes it (the follow-up ticket "Stop accepting a ticket's old name Kind").
+ */
 const CLASS_FLAGS = Object.freeze([
-  { field: 'kind', flag: 'kind', key: 'kind' },
+  { field: 'type', flag: 'type', key: 'type', oldFlag: 'kind' },
   { field: 'startedBy', flag: 'started-by', key: 'started_by' },
   { field: 'outcome', flag: 'outcome', key: 'outcome' },
 ]);
@@ -360,8 +366,11 @@ const CLASS_FLAGS = Object.freeze([
  */
 function classFlags(doing) {
   const wanted = {};
-  for (const { field, flag: name } of CLASS_FLAGS) {
-    if (!process.argv.includes(`--${name}`)) continue;
+  for (const { field, flag, oldFlag } of CLASS_FLAGS) {
+    const named = [flag, oldFlag].filter((n) => n && process.argv.includes(`--${n}`));
+    if (!named.length) continue;
+    if (named.length > 1) { console.error(`--${oldFlag} is the old name of --${flag}; give --${flag} alone. ${doing}`); process.exit(2); }
+    const name = named[0];
     const given = arg(name);
     if (given == null) { console.error(`--${name} needs a value: ${CLASS_FIELDS[field].values.join(', ')} or none. ${doing}`); process.exit(2); }
     const read = classValue(field, given);
@@ -369,7 +378,7 @@ function classFlags(doing) {
     wanted[field] = read.value;
   }
   if (Object.keys(wanted).length && project.tracker !== 'api') {
-    console.error(`A ticket's kind, who started it and how it ended are kept only on the tracker, not on ${project.tracker}. ${doing}`);
+    console.error(`A ticket's type, who started it and how it ended are kept only on the tracker, not on ${project.tracker}. ${doing}`);
     process.exit(2);
   }
   return wanted;
@@ -382,7 +391,7 @@ function classFlags(doing) {
  */
 const ownFilingClass = () => (project.tracker === 'api' ? LOOP_FILING_CLASS : {});
 
-/** The class fields a read ticket carries that differ from `wanted`, as "kind: asked x, got y" lines. */
+/** The class fields a read ticket carries that differ from `wanted`, as "Type: asked x, got y" lines. */
 function classMismatches(t, wanted) {
   return CLASS_FLAGS.filter(({ field }) => field in wanted)
     .filter(({ field, key }) => (t[key] ?? null) !== wanted[field])
@@ -1528,8 +1537,8 @@ if (cmd === 'whoami') {
   console.log(`assigned: ${assigneeNames(t)}`);
   console.log(`tags:     ${(t.tags || []).map((x) => x.name).join(', ') || '(none)'}`);
   // Its class (SP-345): only the tracker keeps one, so a ClickUp task shows none of these lines.
-  if ('kind' in t) {
-    console.log(`kind:     ${t.kind ?? '(none)'}`);
+  if ('type' in t) {
+    console.log(`type:     ${t.type ?? '(none)'}`);
     console.log(`started:  ${t.started_by ?? '(none)'}`);
     console.log(`ended:    ${t.outcome ?? (t.status?.type === 'closed' ? '(none)' : '(still open)')}`);
   }
@@ -1744,7 +1753,7 @@ if (cmd === 'whoami') {
   console.log(`  status:      ${t.status?.status}`);
   console.log(`  priority:    ${t.priority?.priority ?? '(none)'}`);
   console.log(`  tags:        ${(t.tags || []).map((x) => x.name).join(', ') || '(none)'}`);
-  if ('kind' in t) console.log(`  kind:        ${t.kind ?? '(none)'}; started by ${t.started_by ?? '(none)'}; ended ${t.outcome ?? '(none)'}`);
+  if ('type' in t) console.log(`  type:        ${t.type ?? '(none)'}; started by ${t.started_by ?? '(none)'}; ended ${t.outcome ?? '(none)'}`);
   console.log(`  description: ${chars} characters`);
   const classWrong = classMismatches(t, classWanted);
   if (classWrong.length) { console.error(`\n  CLASS DID NOT STICK: ${classWrong.join('; ')}`); process.exit(1); }
@@ -1885,13 +1894,13 @@ if (cmd === 'whoami') {
   reportLimits();
 
 } else if (cmd === 'classify') {
-  // A ticket's kind, who started it and how it ended (SP-345, lib/ticketClass.js),
+  // A ticket's type, who started it and how it ended (SP-345, lib/ticketClass.js),
   // set after filing, each read back. "none" clears one. Only a closed ticket
   // has an ending: the tracker refuses one on an open ticket, writing nothing.
   const task = arg('task');
   if (!task) usage();
   const wanted = classFlags('Nothing was written.');
-  if (!Object.keys(wanted).length) { console.error('classify: give at least one of --kind, --started-by, --outcome. Nothing was written.'); usage(); }
+  if (!Object.keys(wanted).length) { console.error('classify: give at least one of --type, --started-by, --outcome. Nothing was written.'); usage(); }
   const before = await readTask(task);
   const out = await tracker.updateTask(task, wanted);
   if (!out.res.ok) die('set the ticket class', out);

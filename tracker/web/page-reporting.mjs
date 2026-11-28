@@ -42,19 +42,19 @@ function spanOf(ms) {
  * (SP-295, conflictSection) shows conflicts per merged pull request by the
  * pipeline settings in force, and lists each conflict.
  *
- * By kind (SP-347): a Kind picker beside the project (`kind`, '' for every
- * kind) asks the server again for that kind's figures; By Kind,
+ * By type (SP-347): a Type picker beside the project (`type`, '' for every
+ * type) asks the server again for that type's figures; By Type,
  * Efficiency (operational tasks per feature finished, and the share of task
  * time on operational ones) and the merge conflicts are always over every
- * kind, and say so. Who Started counts the finished tasks by who started
+ * type, and say so. Who Started counts the finished tasks by who started
  * them, and Closed Without Finishing the ones that ended Won't Do,
- * Duplicate or Test, which no other figure counts as finished. The kinds,
+ * Duplicate or Test, which no other figure counts as finished. The types,
  * starters and endings, with their labels, come from the server's answer.
  */
-export async function drawReporting(chosen, range = defaultReportRange(), kind = '') {
+export async function drawReporting(chosen, range = defaultReportRange(), type = '') {
   const { projects } = await api('GET', '/projects');
   const slug = chosen !== undefined ? chosen : (projects.some((p) => p.slug === savedProject()) ? savedProject() : '');
-  const r = await api('GET', reportsPath(slug, range, kind));
+  const r = await api('GET', reportsPath(slug, range, type));
   setTitle('Reporting · Tracker');
   const head = `<tr><th>Report</th>${r.ranges.map((g) => `<th class="count">${escapeHtml(g.label)}</th>`).join('')}</tr>`;
   // Task Productivity's own range (SP-240): a Start Date and an End Date column after the fixed ones, a picker in each header.
@@ -103,9 +103,9 @@ export async function drawReporting(chosen, range = defaultReportRange(), kind =
     return `<div class="table-wrap"><table class="counts report time-split-tickets"><thead><tr><th>Task</th><th>Name</th><th class="count">Total</th>${BUCKET_LABELS.map(([, label]) => `<th class="count">${label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   };
   const conflictsHtml = conflictSection(r.conflicts);
-  // By kind (SP-347): one row per kind, finished and started in each range, over every kind.
-  const kindRows = r.kinds.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${r.ranges.map((g) => {
-    const c = r.byKind[k.key];
+  // By type (SP-347): one row per type, finished and started in each range, over every type.
+  const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${r.ranges.map((g) => {
+    const c = r.byType[k.key];
     return `<td class="count">${Number(c.finished[g.key])} finished, ${Number(c.started[g.key])} started</td>`;
   }).join('')}</tr>`).join('');
   const perFeatureLine = `<tr><td class="name">Operational per Feature Finished</td>${r.ranges.map((g) => {
@@ -117,15 +117,15 @@ export async function drawReporting(chosen, range = defaultReportRange(), kind =
     return `<td class="count">${t.share == null ? '<span class="quiet">none in this range</span>' : `${escapeHtml(bucketSpan(t.ms))} (${Math.round(Number(t.share) * 100)}%)`}</td>`;
   }).join('')}</tr>`;
   const countRows = (rows, counts) => rows.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${r.ranges.map((g) => `<td class="count">${Number(counts[k.key][g.key])}</td>`).join('')}</tr>`).join('');
-  const kindPicked = r.kinds.find((k) => k.key === r.kind);
-  const scopeNote = kindPicked ? `<p class="kind-scope">Showing ${escapeHtml(kindPicked.label)} tasks only, except By Kind, Efficiency and Merge Conflicts, which count every kind.</p>` : '';
+  const typePicked = r.types.find((k) => k.key === r.type);
+  const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
   main.innerHTML = `
     <h1>Reporting</h1>
     <p class="page-desc">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
     <form class="report-scope">${renderFilterBar({
     project: renderProjectPicker(projects, r.project, { all: true }),
-    pickers: `<label class="kind-picker">Kind: <select id="report-kind"><option value="">Any</option>${r.kinds.map((k) => `<option value="${escapeHtml(k.key)}"${k.key === r.kind ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}</select></label>`,
+    pickers: `<label class="type-picker">Type: <select id="report-type"><option value="">Any</option>${r.types.map((k) => `<option value="${escapeHtml(k.key)}"${k.key === r.type ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}</select></label>`,
   })}</form>
     ${scopeNote}
     <h2>Task Productivity</h2>
@@ -135,11 +135,11 @@ export async function drawReporting(chosen, range = defaultReportRange(), kind =
       <figure class="productivity-chart" hidden></figure>
     </div>
     <p class="quiet custom-range-note" hidden></p>
-    <h2>By Kind</h2>
-    <p class="quiet">Every kind, whichever kind is picked above, counted the same way as Task Productivity. A task not given a kind yet is counted as No Kind Yet, never guessed.</p>
-    <div class="table-wrap"><table class="counts report by-kind"><thead>${head}</thead><tbody>${kindRows}</tbody></table></div>
+    <h2>By Type</h2>
+    <p class="quiet">Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.</p>
+    <div class="table-wrap"><table class="counts report by-type"><thead>${head}</thead><tbody>${typeRows}</tbody></table></div>
     <h2>Efficiency</h2>
-    <p class="quiet">Every kind. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished: operational tasks finished for each feature finished in that time. Time on Operational Tasks: their share of all task time in that range, counted as in Where the Time Goes.</p>
+    <p class="quiet">Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished: operational tasks finished for each feature finished in that time. Time on Operational Tasks: their share of all task time in that range, counted as in Where the Time Goes.</p>
     <div class="table-wrap"><table class="counts report efficiency"><thead>${head}</thead><tbody>${perFeatureLine}${opTimeLine}</tbody></table></div>
     <h2>Who Started the Finished Tasks</h2>
     <p class="quiet">Of the tasks finished in that time, how many you, a client or an agent session started. Not Recorded: tasks that do not say.</p>
@@ -223,7 +223,7 @@ export async function drawReporting(chosen, range = defaultReportRange(), kind =
     const ask = ++asked;
     const problem = rangeProblem(picked);
     if (problem) { showCustom(null, problem); return; }
-    const again = await api('GET', reportsPath(r.project ?? '', picked, r.kind ?? ''));
+    const again = await api('GET', reportsPath(r.project ?? '', picked, r.type ?? ''));
     if (ask === asked) showCustom(again.custom, null, picked.from);
   };
   for (const picker of [fromPicker, toPicker]) {
@@ -232,9 +232,9 @@ export async function drawReporting(chosen, range = defaultReportRange(), kind =
     });
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => {
-    drawReporting(e.target.value, { from: fromPicker.value, to: toPicker.value }, r.kind ?? '').catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+    drawReporting(e.target.value, { from: fromPicker.value, to: toPicker.value }, r.type ?? '').catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
   });
-  main.querySelector('#report-kind').addEventListener('change', (e) => {
+  main.querySelector('#report-type').addEventListener('change', (e) => {
     drawReporting(r.project ?? '', { from: fromPicker.value, to: toPicker.value }, e.target.value).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
   });
   putTrail([{ label: 'Reporting' }]);
@@ -316,7 +316,7 @@ const CONFLICT_KINDS = { 'main-moved': 'after a merge', 'merge-refused': 'merge 
 function conflictSection(c) {
   if (!c) return '';
   const intro = `<h2>Merge Conflicts</h2>
-    <p class="quiet">A conflict: a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed). Notes on one pull request count once until it merges cleanly again. Each is counted under the wake times and work-in-progress cap in force when it happened; merges are counted the same way, so the last column compares settings fairly. All time. Counted per pull request, so the Kind picker above does not apply here: every kind is counted.</p>`;
+    <p class="quiet">A conflict: a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed). Notes on one pull request count once until it merges cleanly again. Each is counted under the wake times and work-in-progress cap in force when it happened; merges are counted the same way, so the last column compares settings fairly. All time. Counted per pull request, so the Type picker above does not apply here: every type is counted.</p>`;
   if (!c.merged && !c.total) return `${intro}<p class="quiet">No merges or conflicts recorded yet.</p>`;
   const range = (g) => (g.since ? `${escapeHtml(when(g.since))} to ${escapeHtml(when(g.until))}` : '');
   const settingRows = c.bySetting.map((g) => `<tr><td class="name">${escapeHtml(g.setting)}</td><td>${range(g)}</td><td class="count">${Number(g.merged)}</td><td class="count">${Number(g.conflicts)}</td><td class="count">${perMerge(g.rate)}</td></tr>`).join('');
@@ -399,15 +399,15 @@ function dayLabel(value) {
 }
 
 /**
- * GET /reports for a project ('' for all), a kind ('' for every kind,
+ * GET /reports for a project ('' for all), a type ('' for every type,
  * SP-347) and, when both pickers hold a
  * date with the start not after the end, the custom range from the start of
  * the start date to the end of the end date, local time (SP-240).
  */
-function reportsPath(slug, range, kind = '') {
+function reportsPath(slug, range, type = '') {
   const query = new URLSearchParams();
   if (slug) query.set('project', slug);
-  if (kind) query.set('kind', kind);
+  if (type) query.set('type', type);
   const from = localDay(range?.from, 0, 0, 0, 0);
   const to = localDay(range?.to, 23, 59, 59, 999);
   if (from && to && from <= to) {
