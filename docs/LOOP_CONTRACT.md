@@ -384,15 +384,10 @@ Where they are set and read:
 ClickUp keeps none of them: on a project still on ClickUp the class flags
 are refused (exit 2) and nothing is written.
 
-**The old name, for now.** A project that still runs its own copy of the door
-(`docs/ONBOARDING_A_PROJECT.md`, gap 1; StarCaster's, under its `loop/`
-folder) sends `kind` and reads `kind` back. Until none does, the tracker reads
-`kind` on a filing or a change as `type` (both with different values is
-refused, nothing saved), the four ticket answers that copy reads (a project's
-tickets, a filing, a ticket, a change) carry `kind` beside `type` with the
-same value, and the door takes `--kind` as `--type`. The board, the pages and
-everything else say `type` only. The ticket "Stop accepting a ticket's old
-name Kind" removes all three.
+**The old name is gone.** A ticket's type was called `kind` until
+2026-11-28 (SP-426). The tracker now refuses `kind` on a filing or a change
+(400 `bad-field`, nothing saved), no answer carries it, and the door's
+`classify` refuses `--kind` as an unknown option (exit 2, nothing written).
 
 **Who sets them at filing (SP-346).** A new ticket never arrives blank.
 When a filing does not say who started it, the tracker reads it from who

@@ -273,7 +273,6 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   classify --task <id> [--type feature|fix|operational|documentation] [--started-by operator|client|agent]
            [--outcome done|wont-do|duplicate|test]   the ticket's class (SP-345, docs/LOOP_CONTRACT.md), each read
                                                   back; "none" clears one. An ending only on a closed ticket. Tracker only.
-                                                  --kind, the old name of --type, still works for now
   tag --task <id> --add <name> | --remove <name>  e.g. wont-do, deferred, an epic name
   relay [--list <id>] [--dry-run]                 the merge lane: act on Dane's merge phrase on every "Ready to launch"
                                                   ticket (re-check every gate, merge, move the ticket, write the record),
@@ -348,12 +347,10 @@ async function fetchAllTasks(list, { includeClosed = false, markdown = false, st
 
 /**
  * A ticket's class fields (SP-345): the API's name, the door's flag, and the
- * key a read ticket carries. `oldFlag` is a flag's name before a ticket's Kind
- * was renamed Type (SP-426): `--kind` still means `--type` until nothing
- * passes it (the follow-up ticket "Stop accepting a ticket's old name Kind").
+ * key a read ticket carries.
  */
 const CLASS_FLAGS = Object.freeze([
-  { field: 'type', flag: 'type', key: 'type', oldFlag: 'kind' },
+  { field: 'type', flag: 'type', key: 'type' },
   { field: 'startedBy', flag: 'started-by', key: 'started_by' },
   { field: 'outcome', flag: 'outcome', key: 'outcome' },
 ]);
@@ -366,11 +363,8 @@ const CLASS_FLAGS = Object.freeze([
  */
 function classFlags(doing) {
   const wanted = {};
-  for (const { field, flag, oldFlag } of CLASS_FLAGS) {
-    const named = [flag, oldFlag].filter((n) => n && process.argv.includes(`--${n}`));
-    if (!named.length) continue;
-    if (named.length > 1) { console.error(`--${oldFlag} is the old name of --${flag}; give --${flag} alone. ${doing}`); process.exit(2); }
-    const name = named[0];
+  for (const { field, flag: name } of CLASS_FLAGS) {
+    if (!process.argv.includes(`--${name}`)) continue;
     const given = arg(name);
     if (given == null) { console.error(`--${name} needs a value: ${CLASS_FIELDS[field].values.join(', ')} or none. ${doing}`); process.exit(2); }
     const read = classValue(field, given);
@@ -1899,6 +1893,11 @@ if (cmd === 'whoami') {
   // has an ending: the tracker refuses one on an open ticket, writing nothing.
   const task = arg('task');
   if (!task) usage();
+  // Any other option is refused, so a mistyped one never passes for a
+  // change that was asked for and silently not made.
+  const known = ['task', ...CLASS_FLAGS.map(({ flag }) => flag)];
+  const unknown = process.argv.slice(3).filter((a) => a.startsWith('--') && !known.includes(a.slice(2)));
+  if (unknown.length) { console.error(`classify: unknown option ${unknown.join(', ')}; give --type, --started-by or --outcome. Nothing was written.`); process.exit(2); }
   const wanted = classFlags('Nothing was written.');
   if (!Object.keys(wanted).length) { console.error('classify: give at least one of --type, --started-by, --outcome. Nothing was written.'); usage(); }
   const before = await readTask(task);

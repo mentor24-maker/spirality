@@ -107,21 +107,21 @@ test('classify sets and clears each field, read back; an ending on an open ticke
   } finally { await f.cleanup(); }
 });
 
-test('--kind, the old name of --type, still sets the type; both at once is refused, nothing written (SP-426)', async () => {
+test('--kind, the old name of --type, is refused as an unknown option, nothing written; --type still sets and reads back (SP-427)', async () => {
   const f = await fixture();
   try {
     const id = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'x', status: 'queued' }).id;
     const old = await f.door(['classify', '--task', id, '--kind', 'fix']);
-    assert.equal(old.code, 0, old.err);
-    assert.match(old.out, /type "none" -> "fix" \(read back\)/);
-    assert.equal(f.store.getTicket(id).type, 'fix');
+    assert.equal(old.code, 2);
+    assert.match(old.err, /classify: unknown option --kind/);
+    assert.equal(f.store.getTicket(id).type, null, 'nothing written');
     const both = await f.door(['classify', '--task', id, '--kind', 'feature', '--type', 'feature']);
     assert.equal(both.code, 2);
-    assert.match(both.err, /--kind is the old name of --type; give --type alone/);
+    assert.equal(f.store.getTicket(id).type, null, 'nothing written, even beside --type');
+    const typed = await f.door(['classify', '--task', id, '--type', 'fix']);
+    assert.equal(typed.code, 0, typed.err);
+    assert.match(typed.out, /type "none" -> "fix" \(read back\)/);
     assert.equal(f.store.getTicket(id).type, 'fix');
-    const bad = await f.door(['classify', '--task', id, '--kind', 'bug']);
-    assert.equal(bad.code, 2);
-    assert.match(bad.err, /--kind: "bug" is not a type/);
   } finally { await f.cleanup(); }
 });
 

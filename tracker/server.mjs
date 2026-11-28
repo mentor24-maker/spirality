@@ -251,32 +251,6 @@ const RESERVED_SLUGS = Object.freeze(['new']);
 const CHANGE_FIELDS = Object.freeze(['name', 'description', 'status', 'priority', 'tags', 'assignee', 'loopNote', 'topics', 'type', 'startedBy', 'outcome']);
 
 /**
- * A ticket's Type was called Kind until it was renamed (docs/LOOP_CONTRACT.md,
- * "A ticket's type, who started it and how it ended"). A project that still
- * runs its own copy of the door from before then (docs/ONBOARDING_A_PROJECT.md,
- * gap 1) sends `kind` and reads `kind` back, so for now:
- *
- *  - a filing or a change that says `kind` means `type`. Saying both with
- *    different values is refused, nothing saved; saying both the same is one.
- *  - the four ticket answers that copy reads (a project's tickets, a filing,
- *    a ticket, a change) carry `kind` beside `type`, the same value.
- *
- * Both go once no copy of the door sends `kind` (the follow-up ticket
- * "Stop accepting a ticket's old name Kind" says when).
- */
-function readOldKind(body) {
-  if (body == null || typeof body !== 'object' || Array.isArray(body) || !('kind' in body)) return body;
-  const { kind, ...rest } = body;
-  if ('type' in rest && rest.type !== kind) {
-    throw new HttpError(400, 'bad-field', `a ticket's type was given twice, as type "${rest.type}" and as its old name kind "${kind}"; send type alone. Nothing was saved.`);
-  }
-  return { ...rest, type: kind };
-}
-
-/** A ticket as sent, with its type also under the old name `kind` (readOldKind). */
-const withOldKind = (ticket) => (ticket == null ? ticket : { ...ticket, kind: ticket.type ?? null });
-
-/**
  * The statuses a person may move a ticket to from the ticket page, in the
  * contract's order. Not `Needs your input` or `Ready to launch`: only `ask`
  * sets those, with an operator card. Not `Building` or `In review`: a loop
@@ -1240,12 +1214,11 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // Productivity table's own range; one alone, an unreadable
     // one, or `from` after `to` is refused, never answered as zero. `type`
     // narrows the figures to one type of ticket; an unknown one is refused.
-    // `kind`, its old name, is read the same when `type` is not given.
     if (parts.length === 1 && parts[0] === 'reports' && method === 'GET') {
       const slug = url.searchParams.get('project');
       const scope = scopeOf(me);
       const custom = readReportRange(url.searchParams.get('from'), url.searchParams.get('to'));
-      const type = readReportType(url.searchParams.get('type') ?? url.searchParams.get('kind'));
+      const type = readReportType(url.searchParams.get('type'));
       const reports = reportsOf(store, { project: slug == null || slug === '' ? null : slug, only: scope, custom, type });
       if (!reports) throw notFound('unknown-project', `project "${slug}"`, scope);
       return [200, reports];
@@ -1633,10 +1606,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
           status: status == null || status === '' ? undefined : status,
           open: flag(url.searchParams.get('open')),
         });
-        return [200, { project: project.slug, tickets: tickets.map(withOldKind) }];
+        return [200, { project: project.slug, tickets }];
       }
       if (method === 'POST') {
-        const body = readOldKind(await readJson(req));
+        const body = await readJson(req);
         checkBody(body, me, FILE_FIELDS);
         // Who started it, read from who filed it when the filing does not
         // say (lib/ticketClass.js filedClass), so a new ticket never arrives
@@ -1648,17 +1621,17 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
           ...filedClass({ actorKind: me.kind, isOperator: project.operator === me.id, given: fields }),
           project: project.slug, actor: me.id,
         });
-        return [201, withOldKind(ticket), { ticket, changed: ['status'] }];
+        return [201, ticket, { ticket, changed: ['status'] }];
       }
     }
 
     if (parts.length === 2 && parts[0] === 'tickets') {
       if (method === 'GET') {
         const ticket = requireTicket(parts[1], me);
-        return [200, { ...withOldKind(ticket), comments: store.listComments(ticket.id) }];
+        return [200, { ...ticket, comments: store.listComments(ticket.id) }];
       }
       if (method === 'PATCH') {
-        const body = readOldKind(await readJson(req));
+        const body = await readJson(req);
         checkBody(body, me, [...CHANGE_FIELDS, 'ifStatus', 'ifVersion']);
         const ticket = requireTicket(parts[1], me);
         // Editing needs ticket.edit and the project (a member, or an admin);
@@ -1682,7 +1655,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
           throw new HttpError(409, 'moved', `ticket ${r.ticket} has moved: it is "${r.status}" at version ${r.version}.`,
             { ticket: r.ticket, status: r.status, version: r.version });
         }
-        return [200, { ticket: withOldKind(r.ticket), changed: r.changed }, { ticket: r.ticket, changed: r.changed }];
+        return [200, { ticket: r.ticket, changed: r.changed }, { ticket: r.ticket, changed: r.changed }];
       }
       // Delete a ticket nobody has started; the store refuses any other.
       // The log line names the ticket and the actor, the deletion's record.

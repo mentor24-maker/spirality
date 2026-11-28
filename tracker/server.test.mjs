@@ -1721,31 +1721,32 @@ test('a ticket\'s type, who started it and how it ended: filed, changed, read ba
   } finally { await f.cleanup(); }
 });
 
-test('a ticket\'s old name for its type, kind, still works for a copy of the door from before the rename: read as type, and sent back beside it', async () => {
+test('a ticket\'s old name for its type, kind, is refused on a filing and a change, nothing saved, and no answer carries it', async () => {
   const f = await fixture();
   try {
-    const filed = await f.call('POST', '/projects/alpha/tickets', { body: { name: 'x', status: 'queued', kind: 'operational', startedBy: 'agent' } });
+    const old = await f.call('POST', '/projects/alpha/tickets', { body: { name: 'x', status: 'queued', kind: 'operational' } });
+    assert.equal(old.status, 400, old.text);
+    assert.equal(old.body.error, 'bad-field');
+    assert.match(old.text, /unknown field\(s\): kind/);
+    assert.equal(f.store.listTickets('alpha').length, 0, 'nothing was filed');
+    const filed = await f.call('POST', '/projects/alpha/tickets', { body: { name: 'x', status: 'queued', type: 'operational' } });
     assert.equal(filed.status, 201, filed.text);
-    assert.deepEqual([filed.body.type, filed.body.kind], ['operational', 'operational']);
+    assert.equal(filed.body.type, 'operational');
+    assert.equal('kind' in filed.body, false);
     const id = filed.body.id;
-    assert.equal(f.store.getTicket(id).type, 'operational', 'stored as type');
     const changed = await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'fix' } });
-    assert.equal(changed.status, 200, changed.text);
-    assert.deepEqual(changed.body.changed, ['type']);
-    assert.deepEqual([changed.body.ticket.type, changed.body.ticket.kind], ['fix', 'fix']);
+    assert.equal(changed.status, 400, changed.text);
+    assert.equal(changed.body.error, 'bad-field');
+    assert.equal(f.store.getTicket(id).type, 'operational', 'nothing changed');
+    const typed = await f.call('PATCH', `/tickets/${id}`, { body: { type: 'fix' } });
+    assert.equal(typed.status, 200, typed.text);
+    assert.equal(typed.body.ticket.type, 'fix');
+    assert.equal('kind' in typed.body.ticket, false);
     const read = await f.call('GET', `/tickets/${id}`);
-    assert.deepEqual([read.body.type, read.body.kind], ['fix', 'fix']);
+    assert.equal(read.body.type, 'fix');
+    assert.equal('kind' in read.body, false);
     const list = await f.call('GET', '/projects/alpha/tickets');
-    assert.deepEqual(list.body.tickets.map((t) => [t.type, t.kind]), [['fix', 'fix']]);
-    // Both names, the same value, is one; two different values is refused, nothing saved.
-    assert.equal((await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'fix', type: 'fix' } })).status, 200);
-    const both = await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'feature', type: 'documentation' } });
-    assert.equal(both.status, 400, both.text);
-    assert.match(both.text, /given twice/);
-    assert.equal(f.store.getTicket(id).type, 'fix');
-    const badOld = await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'bug' } });
-    assert.equal(badOld.status, 400, badOld.text);
-    assert.equal(badOld.body.error, 'unknown-type');
+    assert.deepEqual(list.body.tickets.map((t) => [t.type, 'kind' in t]), [['fix', false]]);
   } finally { await f.cleanup(); }
 });
 
@@ -2294,8 +2295,8 @@ test('GET /reports with type narrows the figures to that type, none for no type 
       assert.equal(r.body.byType.feature.finished.all, 1, `${type}: the split by type is always over every type`);
     }
     assert.equal((await f.call('GET', '/reports?type=')).body.type, null);
-    // Its old name, from a link saved before the rename, reads the same.
-    assert.equal((await f.call('GET', '/reports?kind=operational')).body.type, 'operational');
+    // Its old name, kind, is no longer read: the figures are over every type.
+    assert.equal((await f.call('GET', `/reports?${new URLSearchParams({ kind: 'operational' })}`)).body.type, null);
     const bad = await f.call('GET', '/reports?type=chore');
     assert.equal(bad.status, 400);
     assert.equal(bad.body.error, 'bad-field');
