@@ -289,7 +289,7 @@ test('copying a ticket files a new one in the other project, in Requested, and l
     const t = store.fileTicket({
       project: 'alpha', actor: machine.id, name: 'Copy me', description: '## Goal\nKeep **this**.\n',
       status: 'building', priority: 'high', tags: ['tracker'], assignee: human.id, loopNote: 'note',
-      kind: 'fix', startedBy: 'client',
+      type: 'fix', startedBy: 'client',
     });
     store.postComment({ ticket: t.id, author: machine.id, body: 'a comment that stays here' });
     const before = { ticket: store.getTicket(t.id), comments: store.listComments(t.id), events: store.listEvents(t.id) };
@@ -300,7 +300,7 @@ test('copying a ticket files a new one in the other project, in Requested, and l
       [copy.project, copy.name, copy.description, copy.status, copy.priority, copy.tags, copy.assignee, copy.loopNote, copy.version],
       ['beta', 'Copy me', '## Goal\nKeep **this**.\n', 'requested', 'high', ['tracker'], null, '', 1],
     );
-    assert.deepEqual([copy.kind, copy.startedBy, copy.outcome], ['fix', 'client', null], 'the copy keeps its kind and who started it (SP-346)');
+    assert.deepEqual([copy.type, copy.startedBy, copy.outcome], ['fix', 'client', null], 'the copy keeps its type and who started it (SP-346)');
     assert.deepEqual(store.getTicket('BE-1'), copy, 'the copy reads back');
     assert.deepEqual(store.listComments('BE-1').map((c) => [c.author, c.body]), [[human.id, 'Copied from AL-1 in Alpha.']]);
     assert.deepEqual(store.listEvents('BE-1').map((e) => [e.field, e.to, e.actor]), [['created', 'requested', human.id]]);
@@ -337,7 +337,7 @@ test('moving a ticket gives it the next id in the other project and takes every 
     const t = store.fileTicket({
       project: 'alpha', actor: machine.id, name: 'Team chat', description: 'All of it.',
       status: 'building', priority: 'high', tags: ['chat', 'shared'], assignee: human.id, loopNote: 'note',
-      kind: 'fix', startedBy: 'client',
+      type: 'fix', startedBy: 'client',
     });
     const first = store.postComment({ ticket: t.id, author: human.id, body: 'first' });
     store.postComment({ ticket: t.id, author: machine.id, body: 'a reply', parent: first.id });
@@ -356,7 +356,7 @@ test('moving a ticket gives it the next id in the other project and takes every 
     const read = store.getTicket('BE-2');
     assert.deepEqual(read, moved.ticket);
     assert.deepEqual(
-      [read.project, read.number, read.name, read.description, read.status, read.priority, read.tags, read.assignee, read.loopNote, read.kind, read.startedBy, read.createdAt],
+      [read.project, read.number, read.name, read.description, read.status, read.priority, read.tags, read.assignee, read.loopNote, read.type, read.startedBy, read.createdAt],
       ['beta', 2, 'Team chat', 'All of it.', 'building', 'urgent', ['chat', 'shared'], human.id, 'note', 'fix', 'client', before.ticket.createdAt],
     );
     assert.equal(read.version, before.ticket.version + 1);
@@ -1169,7 +1169,7 @@ test('a database made before projects had a web address, logo and owner gains th
         ['slug', 'name', 'prefix', 'operator', 'next_number', 'url', 'logo', 'owner', 'repo', 'alert_email', 'alert_phone']);
       // Every old column byte-for-byte; the one new column, place (SP-249), empty.
       assert.deepEqual(raw.prepare("SELECT * FROM tickets WHERE id IN ('OL-1', 'OL-2') ORDER BY id").all().map((r) => ({ ...r })),
-        ticketsBefore.map((r) => ({ ...r, place: null, kind: null, started_by: null, outcome: null })));
+        ticketsBefore.map((r) => ({ ...r, place: null, type: null, started_by: null, outcome: null })));
     } finally { raw.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -1667,7 +1667,7 @@ test('today\'s database gains emails, passwords, sessions and links, and every e
       assert.deepEqual(raw.prepare('SELECT slug, name, prefix, operator, next_number, url, logo, owner FROM projects ORDER BY rowid').all(), before.projects);
       // Tickets also gain place (SP-249), empty; every old column is unchanged.
       assert.deepEqual(raw.prepare('SELECT * FROM tickets ORDER BY rowid').all().map((r) => ({ ...r })),
-        before.tickets.map((r) => ({ ...r, place: null, kind: null, started_by: null, outcome: null })), 'tickets');
+        before.tickets.map((r) => ({ ...r, place: null, type: null, started_by: null, outcome: null })), 'tickets');
       for (const t of ['comments', 'stage_colours']) {
         assert.deepEqual(raw.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all(), before[t], t);
       }
@@ -2411,30 +2411,63 @@ test("a deleted ticket takes its topic links with it, and the topic stays", () =
   } finally { cleanup(); }
 });
 
-test('a ticket\'s class: kind, who started it and how it ended, at filing and by a change, each an event (SP-345)', () => {
+test('a ticket\'s class: type, who started it and how it ended, at filing and by a change, each an event (SP-345)', () => {
   const { store, human, machine, cleanup } = fixture();
   try {
-    const t = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Fix-up', status: 'queued', kind: 'Operational', startedBy: 'agent' });
-    assert.equal(t.kind, 'operational');
+    const t = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Fix-up', status: 'queued', type: 'Operational', startedBy: 'agent' });
+    assert.equal(t.type, 'operational');
     assert.equal(t.startedBy, 'agent');
     assert.equal(t.outcome, null);
     const bare = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Old', status: 'queued' });
-    assert.deepEqual([bare.kind, bare.startedBy, bare.outcome], [null, null, null]);
+    assert.deepEqual([bare.type, bare.startedBy, bare.outcome], [null, null, null]);
 
-    const out = store.changeTicket(t.id, { actor: human.id, kind: 'fix', startedBy: 'operator' });
+    const out = store.changeTicket(t.id, { actor: human.id, type: 'fix', startedBy: 'operator' });
     assert.equal(out.ok, true);
-    assert.deepEqual(out.changed.sort(), ['kind', 'startedBy']);
-    assert.equal(store.getTicket(t.id).kind, 'fix');
-    assert.deepEqual(store.listEvents(t.id).filter((e) => e.field === 'kind').map((e) => [e.from, e.to]), [['operational', 'fix']]);
+    assert.deepEqual(out.changed.sort(), ['startedBy', 'type']);
+    assert.equal(store.getTicket(t.id).type, 'fix');
+    assert.deepEqual(store.listEvents(t.id).filter((e) => e.field === 'type').map((e) => [e.from, e.to]), [['operational', 'fix']]);
     // "none" clears one.
     assert.equal(store.changeTicket(t.id, { actor: human.id, startedBy: 'none' }).ticket.startedBy, null);
   } finally { cleanup(); }
 });
 
+test('a database made while the field was called kind opens with every value under type, history too (SP-426)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-store-'));
+  const path = join(dir, 'kind.db');
+  try {
+    // Make today's shape, then turn it back into the shape before SP-426.
+    const first = openStore(path);
+    const dane = first.createActor({ kind: 'human', name: 'Dane' });
+    first.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id });
+    const t = first.fileTicket({ project: 'alpha', actor: dane.id, name: 'Old one', status: 'queued', type: 'operational', startedBy: 'agent' });
+    first.changeTicket(t.id, { actor: dane.id, type: 'fix' });
+    const blank = first.fileTicket({ project: 'alpha', actor: dane.id, name: 'Never classed', status: 'queued' });
+    first.close();
+    const raw = new DatabaseSync(path);
+    raw.exec("ALTER TABLE tickets RENAME COLUMN type TO kind; UPDATE events SET field = 'kind' WHERE field = 'type'");
+    raw.close();
+
+    openStore(path).close(); // a second opening must change nothing twice
+    const store = openStore(path);
+    try {
+      assert.equal(store.getTicket(t.id).type, 'fix');
+      assert.equal(store.getTicket(t.id).startedBy, 'agent');
+      assert.equal(store.getTicket(blank.id).type, null);
+      assert.deepEqual(store.listEvents(t.id).filter((e) => e.field === 'type').map((e) => [e.from, e.to]), [['operational', 'fix']]);
+      assert.equal(store.listEvents(t.id).filter((e) => e.field === 'kind').length, 0);
+    } finally { store.close(); }
+    const after = new DatabaseSync(path);
+    try {
+      const columns = after.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name);
+      assert.ok(columns.includes('type') && !columns.includes('kind'), columns.join(', '));
+    } finally { after.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a ticket\'s class: a value that is none of the choices is refused, nothing saved', () => {
   const { store, machine, cleanup } = fixture();
   try {
-    assert.throws(() => store.fileTicket({ project: 'alpha', actor: machine.id, name: 'x', status: 'queued', kind: 'bug' }), { code: 'unknown-kind' });
+    assert.throws(() => store.fileTicket({ project: 'alpha', actor: machine.id, name: 'x', status: 'queued', type: 'bug' }), { code: 'unknown-type' });
     assert.equal(store.listTickets('alpha').length, 0);
     const t = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'x', status: 'queued' });
     assert.throws(() => store.changeTicket(t.id, { actor: machine.id, startedBy: 'robot' }), { code: 'unknown-started-by' });
@@ -2472,13 +2505,13 @@ test('a database made before tickets had a class gains the three columns, empty,
     first.fileTicket({ project: 'alpha', actor: human.id, name: 'One', status: 'queued', priority: 'high' });
     first.close();
     const old = new DatabaseSync(path);
-    for (const c of ['kind', 'started_by', 'outcome']) old.exec(`ALTER TABLE tickets DROP COLUMN ${c}`);
+    for (const c of ['type', 'started_by', 'outcome']) old.exec(`ALTER TABLE tickets DROP COLUMN ${c}`);
     old.close();
     const store = openStore(path);
     try {
       const t = store.getTicket('AL-1');
-      assert.deepEqual([t.name, t.priority, t.kind, t.startedBy, t.outcome], ['One', 'high', null, null, null]);
-      assert.equal(store.changeTicket('AL-1', { actor: human.id, kind: 'feature' }).ticket.kind, 'feature');
+      assert.deepEqual([t.name, t.priority, t.type, t.startedBy, t.outcome], ['One', 'high', null, null, null]);
+      assert.equal(store.changeTicket('AL-1', { actor: human.id, type: 'feature' }).ticket.type, 'feature');
     } finally { store.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

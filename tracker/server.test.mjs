@@ -1688,34 +1688,64 @@ test('the thread answer names the project\'s operator and the choices the ticket
     assert.deepEqual(body.operator, { id: f.human.id, name: 'Operator' });
     assert.deepEqual(body.choices.priorities, ['urgent', 'high', 'normal', 'low']);
     assert.deepEqual(body.choices.statuses.map((s) => s.label), ['Requested', 'Rework', 'Queued', 'Live']);
-    assert.deepEqual(body.choices.kind.map((c) => c.label), ['Feature', 'Fix', 'Operational', 'Documentation']);
+    assert.deepEqual(body.choices.type.map((c) => c.label), ['Feature', 'Fix', 'Operational', 'Documentation']);
     assert.deepEqual(body.choices.startedBy.map((c) => c.value), ['operator', 'client', 'agent']);
     assert.deepEqual(body.choices.outcome.map((c) => c.label), ['Done', "Won't Do", 'Duplicate', 'Test']);
     assert.equal(body.version, 1);
   } finally { await f.cleanup(); }
 });
 
-test('a ticket\'s kind, who started it and how it ended: filed, changed, read back, and refused when wrong', async () => {
+test('a ticket\'s type, who started it and how it ended: filed, changed, read back, and refused when wrong', async () => {
+  const f = await fixture();
+  try {
+    const filed = await f.call('POST', '/projects/alpha/tickets', { body: { name: 'x', status: 'queued', type: 'operational', startedBy: 'agent' } });
+    assert.equal(filed.status, 201, filed.text);
+    assert.deepEqual([filed.body.type, filed.body.startedBy, filed.body.outcome], ['operational', 'agent', null]);
+    const id = filed.body.id;
+    const bad = await f.call('PATCH', `/tickets/${id}`, { body: { type: 'bug' } });
+    assert.equal(bad.status, 400, bad.text);
+    assert.match(bad.body.err ?? bad.text, /not a type/);
+    assert.equal(bad.body.error, 'unknown-type');
+    const open = await f.call('PATCH', `/tickets/${id}`, { body: { outcome: 'done' } });
+    assert.equal(open.status, 400, open.text);
+    assert.match(open.text, /only a closed ticket has an ending/);
+    const closed = await f.call('PATCH', `/tickets/${id}`, { token: f.humanToken, body: { status: 'live', outcome: 'duplicate', type: 'fix' } });
+    assert.equal(closed.status, 200, closed.text);
+    const read = await f.call('GET', `/tickets/${id}`);
+    assert.deepEqual([read.body.type, read.body.startedBy, read.body.outcome], ['fix', 'agent', 'duplicate']);
+    const board = await f.call('GET', '/projects/alpha/board', { token: f.humanToken });
+    const live = board.body.columns.find((c) => c.status === 'Live').tickets[0];
+    assert.deepEqual([live.type, live.startedBy, live.outcome], ['fix', 'agent', 'duplicate']);
+    assert.equal('kind' in live, false, 'the board, which outside sites read, carries the new name only');
+    assert.deepEqual(board.body.classes.map((c) => [c.key, c.label]), [['type', 'Type'], ['startedBy', 'Started By'], ['outcome', 'How It Ended']]);
+  } finally { await f.cleanup(); }
+});
+
+test('a ticket\'s old name for its type, kind, still works for a copy of the door from before the rename: read as type, and sent back beside it', async () => {
   const f = await fixture();
   try {
     const filed = await f.call('POST', '/projects/alpha/tickets', { body: { name: 'x', status: 'queued', kind: 'operational', startedBy: 'agent' } });
     assert.equal(filed.status, 201, filed.text);
-    assert.deepEqual([filed.body.kind, filed.body.startedBy, filed.body.outcome], ['operational', 'agent', null]);
+    assert.deepEqual([filed.body.type, filed.body.kind], ['operational', 'operational']);
     const id = filed.body.id;
-    const bad = await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'bug' } });
-    assert.equal(bad.status, 400, bad.text);
-    assert.match(bad.body.err ?? bad.text, /not a kind/);
-    const open = await f.call('PATCH', `/tickets/${id}`, { body: { outcome: 'done' } });
-    assert.equal(open.status, 400, open.text);
-    assert.match(open.text, /only a closed ticket has an ending/);
-    const closed = await f.call('PATCH', `/tickets/${id}`, { token: f.humanToken, body: { status: 'live', outcome: 'duplicate', kind: 'fix' } });
-    assert.equal(closed.status, 200, closed.text);
+    assert.equal(f.store.getTicket(id).type, 'operational', 'stored as type');
+    const changed = await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'fix' } });
+    assert.equal(changed.status, 200, changed.text);
+    assert.deepEqual(changed.body.changed, ['type']);
+    assert.deepEqual([changed.body.ticket.type, changed.body.ticket.kind], ['fix', 'fix']);
     const read = await f.call('GET', `/tickets/${id}`);
-    assert.deepEqual([read.body.kind, read.body.startedBy, read.body.outcome], ['fix', 'agent', 'duplicate']);
-    const board = await f.call('GET', '/projects/alpha/board', { token: f.humanToken });
-    const live = board.body.columns.find((c) => c.status === 'Live').tickets[0];
-    assert.deepEqual([live.kind, live.startedBy, live.outcome], ['fix', 'agent', 'duplicate']);
-    assert.deepEqual(board.body.classes.map((c) => c.label), ['Kind', 'Started By', 'How It Ended']);
+    assert.deepEqual([read.body.type, read.body.kind], ['fix', 'fix']);
+    const list = await f.call('GET', '/projects/alpha/tickets');
+    assert.deepEqual(list.body.tickets.map((t) => [t.type, t.kind]), [['fix', 'fix']]);
+    // Both names, the same value, is one; two different values is refused, nothing saved.
+    assert.equal((await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'fix', type: 'fix' } })).status, 200);
+    const both = await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'feature', type: 'documentation' } });
+    assert.equal(both.status, 400, both.text);
+    assert.match(both.text, /given twice/);
+    assert.equal(f.store.getTicket(id).type, 'fix');
+    const badOld = await f.call('PATCH', `/tickets/${id}`, { body: { kind: 'bug' } });
+    assert.equal(badOld.status, 400, badOld.text);
+    assert.equal(badOld.body.error, 'unknown-type');
   } finally { await f.cleanup(); }
 });
 
@@ -1760,11 +1790,11 @@ test('a filing that does not say who started it is read from who filed it; a clo
       const out = await f.call('POST', '/projects/alpha/tickets', { token, body: { name: 'x', status: 'requested', ...body } });
       assert.equal(out.status, 201, out.text);
       const read = await f.call('GET', `/tickets/${out.body.id}`);
-      return [read.body.kind, read.body.startedBy];
+      return [read.body.type, read.body.startedBy];
     };
-    // A loop's sign-in: an agent session; its kind is never guessed.
+    // A loop's sign-in: an agent session; its type is never guessed.
     assert.deepEqual(await fileAs(f.machineToken, {}), [null, 'agent']);
-    assert.deepEqual(await fileAs(f.machineToken, { kind: 'operational' }), ['operational', 'agent']);
+    assert.deepEqual(await fileAs(f.machineToken, { type: 'operational' }), ['operational', 'agent']);
     // The project's operator, signed in as a person.
     assert.deepEqual(await fileAs(f.humanToken, {}), [null, 'operator']);
     // Any other person (a teammate filing from an outside site): a client's bug report.
@@ -1772,17 +1802,17 @@ test('a filing that does not say who started it is read from who filed it; a clo
     f.store.addMember({ project: 'alpha', actor: other.id, by: f.human.id });
     const otherToken = f.store.issueToken(other.id);
     assert.deepEqual(await fileAs(otherToken, {}), ['fix', 'client']);
-    assert.deepEqual(await fileAs(otherToken, { kind: 'feature' }), ['feature', 'client']);
+    assert.deepEqual(await fileAs(otherToken, { type: 'feature' }), ['feature', 'client']);
     // The caller's own word, even "none", is never replaced.
     assert.deepEqual(await fileAs(f.machineToken, { startedBy: 'operator' }), [null, 'operator']);
-    assert.deepEqual(await fileAs(otherToken, { startedBy: null, kind: null }), [null, null]);
+    assert.deepEqual(await fileAs(otherToken, { startedBy: null, type: null }), [null, null]);
 
     f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
-    const from = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Copy me', status: 'queued', kind: 'documentation', startedBy: 'client' });
+    const from = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Copy me', status: 'queued', type: 'documentation', startedBy: 'client' });
     const copied = await f.call('POST', `/tickets/${from.id}/clone`, { token: f.humanToken, body: { project: 'beta' } });
     assert.ok(copied.status < 300, copied.text);
     const copy = f.store.listTickets('beta')[0];
-    assert.deepEqual([copy.kind, copy.startedBy], ['documentation', 'client']);
+    assert.deepEqual([copy.type, copy.startedBy], ['documentation', 'client']);
   } finally { await f.cleanup(); }
 });
 
@@ -2245,29 +2275,31 @@ test('GET /reports with from and to answers the custom range; one alone, an unre
   } finally { await f.cleanup(); }
 });
 
-test('GET /reports with kind narrows the figures to that kind, none for no kind yet; an unknown kind is a 400 (SP-347)', async () => {
+test('GET /reports with type narrows the figures to that type, none for no type yet; an unknown type is a 400 (SP-347)', async () => {
   const f = await fixture();
   try {
-    for (const kind of ['feature', 'operational', null]) {
-      const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: `a ${kind}`, status: 'queued', kind });
+    for (const type of ['feature', 'operational', null]) {
+      const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: `a ${type}`, status: 'queued', type });
       f.store.changeTicket(t.id, { actor: f.machine.id, status: 'live' });
     }
     const all = (await f.call('GET', '/reports')).body;
-    assert.equal(all.kind, null);
+    assert.equal(all.type, null);
     assert.equal(all.finished.all, 3);
-    assert.equal(all.byKind.feature.finished.all, 1);
-    for (const [kind, finished] of [['feature', 1], ['operational', 1], ['fix', 0], ['none', 1]]) {
-      const r = await f.call('GET', `/reports?kind=${kind}`);
-      assert.equal(r.status, 200, kind);
-      assert.equal(r.body.kind, kind);
-      assert.equal(r.body.finished.all, finished, kind);
-      assert.equal(r.body.byKind.feature.finished.all, 1, `${kind}: the split by kind is always over every kind`);
+    assert.equal(all.byType.feature.finished.all, 1);
+    for (const [type, finished] of [['feature', 1], ['operational', 1], ['fix', 0], ['none', 1]]) {
+      const r = await f.call('GET', `/reports?type=${type}`);
+      assert.equal(r.status, 200, type);
+      assert.equal(r.body.type, type);
+      assert.equal(r.body.finished.all, finished, type);
+      assert.equal(r.body.byType.feature.finished.all, 1, `${type}: the split by type is always over every type`);
     }
-    assert.equal((await f.call('GET', '/reports?kind=')).body.kind, null);
-    const bad = await f.call('GET', '/reports?kind=chore');
+    assert.equal((await f.call('GET', '/reports?type=')).body.type, null);
+    // Its old name, from a link saved before the rename, reads the same.
+    assert.equal((await f.call('GET', '/reports?kind=operational')).body.type, 'operational');
+    const bad = await f.call('GET', '/reports?type=chore');
     assert.equal(bad.status, 400);
     assert.equal(bad.body.error, 'bad-field');
-    assert.match(bad.body.message ?? JSON.stringify(bad.body), /kind must be one of feature, fix, operational, documentation, none, not "chore"/);
+    assert.match(bad.body.message ?? JSON.stringify(bad.body), /type must be one of feature, fix, operational, documentation, none, not "chore"/);
   } finally { await f.cleanup(); }
 });
 
@@ -2836,7 +2868,7 @@ test('GET /projects/:slug/board keeps the shape outside sites read: the eight co
       assert.ok(Array.isArray(c.tickets));
     }
     const [ticket] = r.body.columns.find((c) => c.status === 'Queued').tickets;
-    assert.deepEqual(Object.keys(ticket), ['id', 'name', 'priority', 'tags', 'assignee', 'updatedAt', 'pullRequest', 'answerIn', 'mergeStands', 'waiting', 'version', 'assigneeId', 'topics', 'kind', 'startedBy', 'outcome']);
+    assert.deepEqual(Object.keys(ticket), ['id', 'name', 'priority', 'tags', 'assignee', 'updatedAt', 'pullRequest', 'answerIn', 'mergeStands', 'waiting', 'version', 'assigneeId', 'topics', 'type', 'startedBy', 'outcome']);
     assert.equal(ticket.assigneeId, null, 'SP-244: the assignee by id, beside its name');
     assert.deepEqual(ticket.topics, [], "SP-247: the ticket's topics");
     assert.equal(ticket.version, f.store.getTicket('AL-1').version, 'the version the list saves with is the stored one');

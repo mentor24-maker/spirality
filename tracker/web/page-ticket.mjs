@@ -364,7 +364,7 @@ export async function drawTicket(id, said = null, kept = null) {
  * messages use. They write nothing beside themselves: a save reports in the
  * message strip (UI_DOCTRINE 7), through stripNote and drawTicket's `said`.
  */
-const STRIP_FIELDS = Object.freeze({ kind: 'Kind', startedBy: 'Started By', outcome: 'How It Ended' });
+const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outcome: 'How It Ended' });
 
 /**
  * A stand-in for the element a save writes its progress into, for a picker

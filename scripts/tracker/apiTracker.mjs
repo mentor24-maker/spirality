@@ -51,7 +51,7 @@ import { TRACKER_SEATS } from '../lib/expectedSecrets.mjs';
 import { fenceFor } from '../lib/operatorCard.mjs';
 
 /** A ticket's class fields (SP-345), by the API's names; createTask and updateTask pass each through. */
-const CLASS_KEYS = Object.freeze(['kind', 'startedBy', 'outcome']);
+const CLASS_KEYS = Object.freeze(['type', 'startedBy', 'outcome']);
 
 /** ClickUp's priority number -> the tracker's name. */
 const PRIORITY_NAME = Object.freeze(Object.fromEntries(Object.entries(PRIORITY_VALUE).map(([k, v]) => [v, k])));
@@ -261,7 +261,7 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       place: t.place ?? null,
       // Its class (SP-345, lib/ticketClass.js): each a value or null. ClickUp
       // has no such fields, so a ClickUp task never carries these keys.
-      kind: t.kind ?? null,
+      type: t.type ?? null,
       started_by: t.startedBy ?? null,
       outcome: t.outcome ?? null,
     };

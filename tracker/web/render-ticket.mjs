@@ -1121,7 +1121,7 @@ export function renderDeleteAction({ status }) {
  * Files (SP-373) adds files to the ticket after it is filed: Upload sends
  * each picked file on its own and reports in the message strip.
  */
-export function renderEditPanel({ name, description, status, priority, tags = [], assignee, operator, pullRequest, choices = {}, kind = null, startedBy = null, outcome = null }) {
+export function renderEditPanel({ name, description, status, priority, tags = [], assignee, operator, pullRequest, choices = {}, type = null, startedBy = null, outcome = null }) {
   const statuses = choices.statuses ?? [];
   const current = String(status ?? '').toLowerCase();
   const statusOptions = [
@@ -1172,8 +1172,8 @@ export function renderEditPanel({ name, description, status, priority, tags = []
         <div class="row"><select id="edit-assignee" data-field="assignee">${who}</select><span class="note" data-note="assignee"></span></div></div>
         <div class="beside"><label for="edit-status">Status</label>
         <div class="row"><select id="edit-status" data-field="status">${statusOptions}</select><span class="note" data-note="status"></span></div></div>
-        <div class="beside"><label for="edit-kind">Kind</label>
-        <div class="row"><select id="edit-kind" data-field="kind">${classOptions('kind', kind)}</select></div></div>
+        <div class="beside"><label for="edit-type">Type</label>
+        <div class="row"><select id="edit-type" data-field="type">${classOptions('type', type)}</select></div></div>
         <div class="beside"><label for="edit-started-by">Started By</label>
         <div class="row"><select id="edit-started-by" data-field="startedBy">${classOptions('startedBy', startedBy)}</select></div></div>
         <div class="beside"><label for="edit-outcome">How It Ended</label>

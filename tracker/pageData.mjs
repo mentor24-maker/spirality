@@ -495,7 +495,7 @@ export function boardOf(store, slug, { viewerId = null, prStates = null } = {}) 
         // SP-247: the ticket's topics, `{ id, name }`, alphabetical.
         topics: topicsOf.get(t.id) ?? [],
         // The ticket's class (lib/ticketClass.js), each a value or null: the Tasks page filters on them.
-        kind: t.kind ?? null,
+        type: t.type ?? null,
         startedBy: t.startedBy ?? null,
         outcome: t.outcome ?? null,
       })),
@@ -508,7 +508,7 @@ export function boardOf(store, slug, { viewerId = null, prStates = null } = {}) 
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id),
     // SP-309: the project's tags, saved or in use, by name, for the List view's Add Tag dropdown.
     tags: store.listTags(project.slug).map((t) => t.name),
-    // SP-345: the Tasks page's Kind, Started By and How It Ended filters, each with its choices.
+    // SP-345: the Tasks page's Type, Started By and How It Ended filters, each with its choices.
     classes: CLASS_FILTERS,
   };
 }

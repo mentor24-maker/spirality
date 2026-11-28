@@ -112,7 +112,7 @@ function wireSortHeadings(stages, root = main) {
  * ticket's dropdown after the redraw.
  */
 /**
- * SP-345: the Tasks page's Kind, Started By and How It Ended filters, key ->
+ * SP-345: the Tasks page's Type, Started By and How It Ended filters, key ->
  * value ('' for Any). Kept here so the minute's redraw and a save keep them,
  * across projects and both views; a reload clears them.
  */
@@ -194,7 +194,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
 
   // The board's columns are the working stages; Live, which only grows, is a
   // list section under them (SP-165), newest change first.
-  // SP-345: only the tickets the Kind, Started By and How It Ended filters let through.
+  // SP-345: only the tickets the Type, Started By and How It Ended filters let through.
   const columns = filterByClass(board.columns, pickedClass);
   const working = columns.filter((c) => c.status !== 'Live');
   const liveColumn = columns.find((c) => c.status === 'Live');

@@ -225,7 +225,7 @@ const CHANGEABLE = Object.freeze({
   tags: 'tags',
   assignee: 'assignee',
   loopNote: 'loop_note',
-  kind: 'kind',
+  type: 'type',
   startedBy: 'started_by',
   outcome: 'outcome',
 });
@@ -268,7 +268,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   updated_at  TEXT NOT NULL,
   version     INTEGER NOT NULL DEFAULT 1,
   place       INTEGER,
-  kind        TEXT,
+  type        TEXT,
   started_by  TEXT,
   outcome     TEXT,
   UNIQUE (project, number)
@@ -508,7 +508,7 @@ function canonicalColour(colour, status) {
   return colour.toLowerCase();
 }
 
-/** A kind, a starter or an ending as kept (lib/ticketClass.js), null for none, or a thrown refusal. */
+/** A type, a starter or an ending as kept (lib/ticketClass.js), null for none, or a thrown refusal. */
 function canonicalClass(field, value) {
   const read = classValue(field, value);
   if (read.problem) throw new StoreError(`unknown-${field === 'startedBy' ? 'started-by' : field}`, read.problem);
@@ -653,7 +653,7 @@ const LATER_PROJECT_COLUMNS = Object.freeze({ url: 'TEXT', logo: 'TEXT', owner: 
  * is its place in its queue (1, 2, 3 ...), empty for none: the order rule is
  * priority, then place, then oldest (docs/LOOP_CONTRACT.md, "The claim order").
  */
-const LATER_TICKET_COLUMNS = Object.freeze({ place: 'INTEGER', kind: 'TEXT', started_by: 'TEXT', outcome: 'TEXT' });
+const LATER_TICKET_COLUMNS = Object.freeze({ place: 'INTEGER', type: 'TEXT', started_by: 'TEXT', outcome: 'TEXT' });
 
 /**
  * The five roles, in the order the Users page lists them, each with its
@@ -787,7 +787,7 @@ function ticketFromRow(row) {
     updatedAt: row.updated_at,
     version: num(row.version),
     place: num(row.place ?? null),
-    kind: row.kind ?? null,
+    type: row.type ?? null,
     startedBy: row.started_by ?? null,
     outcome: row.outcome ?? null,
   };
@@ -1052,6 +1052,23 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   const projectColumns = new Set(db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name));
   for (const [column, type] of Object.entries(LATER_PROJECT_COLUMNS)) {
     if (!projectColumns.has(column)) db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`);
+  }
+  // A ticket's Kind was renamed Type. A database made before then
+  // has a `kind` column: it is renamed in place, every value kept, and the
+  // history rows that recorded a change to it are relabelled, so the ticket
+  // page and every report read one name. It runs before the loop below, which
+  // would otherwise add an empty `type` beside the old column.
+  const ticketColumnsBefore = new Set(db.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name));
+  if (ticketColumnsBefore.has('kind') && !ticketColumnsBefore.has('type')) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('ALTER TABLE tickets RENAME COLUMN kind TO type');
+      db.exec("UPDATE events SET field = 'type' WHERE field = 'kind'");
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
   }
   // A database made before tickets had a place gains the column, empty for
   // every ticket; no other column is touched.
@@ -1346,12 +1363,12 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   }
 
   /** A new ticket's fields, checked before any transaction opens. */
-  function checkNewTicket({ project, actor, name, description = '', status, priority = null, tags = [], assignee = null, loopNote = '', kind = null, startedBy = null, outcome = null }) {
+  function checkNewTicket({ project, actor, name, description = '', status, priority = null, tags = [], assignee = null, loopNote = '', type = null, startedBy = null, outcome = null }) {
     requireText(name, "a ticket's name");
     const t = {
       project, actor, name, description: String(description), status: canonicalStatus(status),
       priority: canonicalPriority(priority), tags: canonicalTags(tags), assignee, loopNote: String(loopNote),
-      kind: canonicalClass('kind', kind), startedBy: canonicalClass('startedBy', startedBy), outcome: canonicalClass('outcome', outcome),
+      type: canonicalClass('type', type), startedBy: canonicalClass('startedBy', startedBy), outcome: canonicalClass('outcome', outcome),
     };
     requireClosedForOutcome(t.outcome, t.status);
     return t;
@@ -1367,9 +1384,9 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     const id = `${proj.prefix}-${number}`;
     db.prepare('UPDATE projects SET next_number = ? WHERE slug = ?').run(number + 1, t.project);
     db.prepare(
-      `INSERT INTO tickets (id, project, number, name, description, status, priority, tags, assignee, loop_note, kind, started_by, outcome, created_at, updated_at, version)
+      `INSERT INTO tickets (id, project, number, name, description, status, priority, tags, assignee, loop_note, type, started_by, outcome, created_at, updated_at, version)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-    ).run(id, t.project, number, t.name, t.description, t.status, t.priority, t.tags, t.assignee, t.loopNote, t.kind ?? null, t.startedBy ?? null, t.outcome ?? null, at, updatedAt ?? at);
+    ).run(id, t.project, number, t.name, t.description, t.status, t.priority, t.tags, t.assignee, t.loopNote, t.type ?? null, t.startedBy ?? null, t.outcome ?? null, at, updatedAt ?? at);
     writeEvent(id, t.actor, 'created', null, t.status, at);
     return ticketFromRow(ticketRow(id));
   }
@@ -2071,7 +2088,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
 
     /**
      * Copy a ticket into another project: its name, description, priority,
-     * tags, kind and who started it, as a new ticket in `Requested` there, unassigned, filed by
+     * tags, type and who started it, as a new ticket in `Requested` there, unassigned, filed by
      * `actor`, with one comment on the copy naming the ticket it came from.
      * The original is only read: no field, version, event or comment of it
      * changes. Copying into the ticket's own project is refused.
@@ -2087,7 +2104,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         const copy = insertTicket(checkNewTicket({
           project, actor, name: from.name, description: from.description,
           status: 'requested', priority: from.priority, tags: from.tags,
-          kind: from.kind, startedBy: from.startedBy,
+          type: from.type, startedBy: from.startedBy,
         }), at, null);
         const source = this.getProject(from.project);
         insertComment({ ticket: copy.id, author: actor, body: `Copied from ${from.id} in ${source.name}.`, parent: null }, at);
@@ -2098,7 +2115,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     /**
      * Move a ticket into another project with everything on it: it gets the
      * target project's next id and keeps its name, description, status,
-     * priority, tags, assignee, kind, loop note, created time, comments
+     * priority, tags, assignee, type, loop note, created time, comments
      * (authors and times), events, attachments, seen marks and pull request
      * files, all re-pointed at the new id. Its place in the old queue and its
      * topics (each topic belongs to one project) do not travel; the answer
@@ -2146,10 +2163,10 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         const newId = `${target.prefix}-${number}`;
         db.prepare('UPDATE projects SET next_number = ? WHERE slug = ?').run(number + 1, target.slug);
         db.prepare(
-          `INSERT INTO tickets (id, project, number, name, description, status, priority, tags, assignee, loop_note, kind, started_by, outcome, created_at, updated_at, version, place)
+          `INSERT INTO tickets (id, project, number, name, description, status, priority, tags, assignee, loop_note, type, started_by, outcome, created_at, updated_at, version, place)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         ).run(newId, target.slug, number, row.name, row.description, row.status, row.priority, row.tags, row.assignee, row.loop_note,
-          row.kind ?? null, row.started_by ?? null, row.outcome ?? null, row.created_at, at, num(row.version) + 1);
+          row.type ?? null, row.started_by ?? null, row.outcome ?? null, row.created_at, at, num(row.version) + 1);
         for (const t of MOVED_WITH_TICKET) db.prepare(`UPDATE ${t} SET ticket = ? WHERE ticket = ?`).run(newId, from.id);
         db.prepare('DELETE FROM ticket_topics WHERE ticket = ?').run(from.id);
         db.prepare("UPDATE imported_ids SET new_id = ? WHERE kind = 'ticket' AND new_id = ?").run(newId, from.id);
@@ -2226,7 +2243,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         else if (column === 'tags') wanted[column] = canonicalTags(value);
         else if (column === 'name') wanted[column] = requireText(value, "a ticket's name");
         else if (column === 'assignee') wanted[column] = value;
-        else if (column === 'kind' || column === 'started_by' || column === 'outcome') wanted[column] = canonicalClass(key, value);
+        else if (column === 'type' || column === 'started_by' || column === 'outcome') wanted[column] = canonicalClass(key, value);
         else wanted[column] = String(value ?? '');
       }
       const guardStatus = ifStatus === undefined ? undefined : canonicalStatus(ifStatus);

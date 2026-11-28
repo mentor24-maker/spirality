@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Give a project's existing tickets their kind, who started them and how they
+ * Give a project's existing tickets their type, who started them and how they
  * ended, from a reviewed table (SP-348).
  *
  *   node scripts/classify_backfill.mjs docs/ticket-class/spirality.tsv           say what it WOULD set, write nothing
@@ -14,7 +14,7 @@
  * person can read and overturn line by line, and this script only applies
  * it. StarCaster and WaveCenter can each get a table of their own.
  *
- * The table is tab-separated: `id`, `kind`, `started_by`, `outcome`, `note`.
+ * The table is tab-separated: `id`, `type`, `started_by`, `outcome`, `note`.
  * A line starting `#` is a comment. An empty field is left alone (never
  * cleared), so a table can fill in only what it knows.
  *
@@ -40,13 +40,13 @@ const { classValue } = require('../lib/ticketClass.js');
 
 /** The table's columns, as the door's flags and as `tickets --json` names them. */
 const COLUMNS = [
-  { column: 'kind', field: 'kind', flag: '--kind' },
+  { column: 'type', field: 'type', flag: '--type' },
   { column: 'started_by', field: 'startedBy', flag: '--started-by' },
   { column: 'outcome', field: 'outcome', flag: '--outcome' },
 ];
 
 /**
- * Read the table. Returns `{ rows, problems }`: each row `{ id, kind,
+ * Read the table. Returns `{ rows, problems }`: each row `{ id, type,
  * startedBy, outcome, note }` with a value or null per field, and each
  * problem a plain sentence naming its line.
  */

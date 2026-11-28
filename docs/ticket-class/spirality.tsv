@@ -1,9 +1,9 @@
 # Spirality's tickets, classed by reading each one (SP-348, 2026-11-16).
 # Applied with: node scripts/classify_backfill.mjs docs/ticket-class/spirality.tsv --apply
-# The values and what they mean: docs/LOOP_CONTRACT.md, "A ticket's kind, who started it and how it ended".
+# The values and what they mean: docs/LOOP_CONTRACT.md, "A ticket's type, who started it and how it ended".
 #
 # How each column was decided:
-# - kind: Feature unless the note or the rules below say otherwise. Loop and tracker work is
+# - type: Feature unless the note or the rules below say otherwise. Loop and tracker work is
 #   Spirality's feature work. Fix = something that should already have worked (a refusal, a
 #   wrong page, a check that misread). Operational = every merge-conflict fix-up, plus
 #   SP-35 and SP-98 (named in the note). Documentation = only written rules, plans or
@@ -15,7 +15,7 @@
 # - outcome: Done for every Live ticket, except Won't do (tagged wont-do or deferred) and
 #   Duplicate (named in the note). Open tickets have none. No Spirality ticket is a test ticket.
 #
-# id	kind	started_by	outcome	note
+# id	type	started_by	outcome	note
 SP-1	feature	operator	done	
 SP-2	documentation	operator	done	docs only: the loop contract
 SP-3	feature	operator	done	

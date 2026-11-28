@@ -331,7 +331,7 @@ not the builder. The round count is never stored; it is counted from the
 `REVIEW:` verdict comments already on the ticket. `verdict --fail` refuses
 the fourth send-back. Written override: `verdict --fourth-round-anyway`.
 
-## A ticket's kind, who started it and how it ended (2026-11-16)
+## A ticket's type, who started it and how it ended (2026-11-16)
 
 Every ticket in the tracker carries three fields, so a report on
 productivity can count a feature, a fix-up and a dropped ticket apart
@@ -341,7 +341,12 @@ contract, the same values in every project, and live in one place:
 before the fields existed has none until it is given one). Tags stay tags;
 these are fields, so a report never guesses from tags or titles.
 
-**Kind**, exactly one, judged inside the project whose queue the ticket is in:
+The first field was called **Kind** until 2026-11-28, when Dane renamed it
+**Type** (SP-426): the same four values, now `type` everywhere (the store's
+column, the API, the door's `--type`, the pages). Every ticket kept its value,
+and its history now reads `type`.
+
+**Type**, exactly one, judged inside the project whose queue the ticket is in:
 
 | Value | Means | For example |
 |---|---|---|
@@ -367,32 +372,43 @@ queue moving. A ticket with no ending recorded still counts as finished.
 
 Where they are set and read:
 
-- `npm run clickup -- task ... --kind k --started-by s` at filing (and
+- `npm run clickup -- task ... --type t --started-by s` at filing (and
   `--outcome o` for a ticket filed closed), every value read back.
-- `npm run clickup -- classify --task <id> [--kind k] [--started-by s]
+- `npm run clickup -- classify --task <id> [--type t] [--started-by s]
   [--outcome o]` afterwards, read back; `none` clears one.
-- `get` prints `kind:`, `started:` and `ended:`; `tickets --json` carries
-  `kind`, `startedBy` and `outcome`.
+- `get` prints `type:`, `started:` and `ended:`; `tickets --json` carries
+  `type`, `startedBy` and `outcome`.
 - The ticket page's Change This Ticket panel shows and changes all three;
   the Tasks page filters by each.
 
 ClickUp keeps none of them: on a project still on ClickUp the class flags
 are refused (exit 2) and nothing is written.
 
+**The old name, for now.** A project that still runs its own copy of the door
+(`docs/ONBOARDING_A_PROJECT.md`, gap 1; StarCaster's, under its `loop/`
+folder) sends `kind` and reads `kind` back. Until none does, the tracker reads
+`kind` on a filing or a change as `type` (both with different values is
+refused, nothing saved), the four ticket answers that copy reads (a project's
+tickets, a filing, a ticket, a change) carry `kind` beside `type` with the
+same value, and the door takes `--kind` as `--type`. The board, the pages and
+everything else say `type` only. The ticket "Stop accepting a ticket's old
+name Kind" removes all three.
+
 **Who sets them at filing (SP-346).** A new ticket never arrives blank.
 When a filing does not say who started it, the tracker reads it from who
 filed it (`lib/ticketClass.js`, `filedClass`): a loop's sign-in is `agent`,
 the project's operator signed in as a person is `operator`, and any other
-person (a teammate filing from an outside site) is `client`, with kind
-`fix` unless they named one. A kind is never guessed for a loop. A ticket
+person (a teammate filing from an outside site) is `client`, with type
+`fix` unless they named one. A type is never guessed for a loop. A ticket
 a loop or watchdog files on its own (the merge-conflict catch-up, the bus's
 team chat, a project's setup ticket) is `operational`, started by `agent`
-(`LOOP_FILING_CLASS`). `loop-intake` proposes the kind on each spec (a
-`## Kind` section, a sentence in the card's `@@CONTEXT`) and sets it with
+(`LOOP_FILING_CLASS`). `loop-intake` proposes the type on each spec (a
+`## Type` section, a sentence in the card's `@@CONTEXT`; a spec written
+before the rename has a `## Kind` section, read the same) and sets it with
 the started-by of the request it came from; Dane's "go" keeps it, and a reply
-naming another kind is applied by `loop-build` before it builds. `loop-spec`
+naming another type is applied by `loop-build` before it builds. `loop-spec`
 sets both on what it files: `operator` when he asked for it, `agent` when the
-session found it. A copy made with Clone keeps the original's kind and
+session found it. A copy made with Clone keeps the original's type and
 who started it. A value the filing gives, even `none`, is never replaced.
 
 **Why (2026-11-16, SP-345):** 58 of Spirality's 344 tickets (17%) were

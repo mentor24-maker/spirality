@@ -98,7 +98,7 @@ import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromD
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { boardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectsList, readSearchFilters, reportsOf, REPORT_KINDS, searchTickets, stageColoursOf, threadOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
+import { boardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { createNotifier, DEFAULT_FROM, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
@@ -189,7 +189,7 @@ const MOVE_REFUSALS = Object.freeze({ 'cannot-edit': 403, 'same-project': 409, '
 const INVITE_REFUSALS = Object.freeze({ 'duplicate-email': 409, 'duplicate-invite': 409, 'no-mail': 503, 'no-address': 503, 'not-sent': 502 });
 
 /** The fields a new ticket may carry. */
-const FILE_FIELDS = Object.freeze(['name', 'description', 'status', 'priority', 'tags', 'assignee', 'loopNote', 'kind', 'startedBy', 'outcome']);
+const FILE_FIELDS = Object.freeze(['name', 'description', 'status', 'priority', 'tags', 'assignee', 'loopNote', 'type', 'startedBy', 'outcome']);
 /** The fields an API usage row may carry; `session` only when it is recorded. */
 const USAGE_FIELDS = Object.freeze(['at', 'action', 'model', 'ticket', 'input', 'output', 'cacheWrite', 'cacheRead', 'session']);
 
@@ -247,8 +247,34 @@ const RESERVED_SLUGS = Object.freeze(['new']);
 
 /** The fields a change may carry, besides its guards. */
 // `topics` is the whole new list of the ticket's topic ids.
-// `kind`, `startedBy` and `outcome` are the ticket's class (lib/ticketClass.js).
-const CHANGE_FIELDS = Object.freeze(['name', 'description', 'status', 'priority', 'tags', 'assignee', 'loopNote', 'topics', 'kind', 'startedBy', 'outcome']);
+// `type`, `startedBy` and `outcome` are the ticket's class (lib/ticketClass.js).
+const CHANGE_FIELDS = Object.freeze(['name', 'description', 'status', 'priority', 'tags', 'assignee', 'loopNote', 'topics', 'type', 'startedBy', 'outcome']);
+
+/**
+ * A ticket's Type was called Kind until it was renamed (docs/LOOP_CONTRACT.md,
+ * "A ticket's type, who started it and how it ended"). A project that still
+ * runs its own copy of the door from before then (docs/ONBOARDING_A_PROJECT.md,
+ * gap 1) sends `kind` and reads `kind` back, so for now:
+ *
+ *  - a filing or a change that says `kind` means `type`. Saying both with
+ *    different values is refused, nothing saved; saying both the same is one.
+ *  - the four ticket answers that copy reads (a project's tickets, a filing,
+ *    a ticket, a change) carry `kind` beside `type`, the same value.
+ *
+ * Both go once no copy of the door sends `kind` (the follow-up ticket
+ * "Stop accepting a ticket's old name Kind" says when).
+ */
+function readOldKind(body) {
+  if (body == null || typeof body !== 'object' || Array.isArray(body) || !('kind' in body)) return body;
+  const { kind, ...rest } = body;
+  if ('type' in rest && rest.type !== kind) {
+    throw new HttpError(400, 'bad-field', `a ticket's type was given twice, as type "${rest.type}" and as its old name kind "${kind}"; send type alone. Nothing was saved.`);
+  }
+  return { ...rest, type: kind };
+}
+
+/** A ticket as sent, with its type also under the old name `kind` (readOldKind). */
+const withOldKind = (ticket) => (ticket == null ? ticket : { ...ticket, kind: ticket.type ?? null });
 
 /**
  * The statuses a person may move a ticket to from the ticket page, in the
@@ -591,16 +617,16 @@ function readReportRange(fromText, toText) {
 }
 
 /**
- * GET /reports' `kind`: one of the Reporting page's kinds (REPORT_KINDS,
- * `none` for a ticket with no kind yet), or null for every kind when it is
+ * GET /reports' `type`: one of the Reporting page's types (REPORT_TYPES,
+ * `none` for a ticket with no type yet), or null for every type when it is
  * missing or empty. Anything else is a 400 naming the choices, never an
  * answer counted as zero.
  */
-function readReportKind(text) {
+function readReportType(text) {
   if (text == null || text === '') return null;
-  const keys = REPORT_KINDS.map((k) => k.key);
+  const keys = REPORT_TYPES.map((k) => k.key);
   if (keys.includes(text)) return text;
-  throw new HttpError(400, 'bad-field', `kind must be one of ${keys.join(', ')}, not "${text}".`);
+  throw new HttpError(400, 'bad-field', `type must be one of ${keys.join(', ')}, not "${text}".`);
 }
 
 /**
@@ -1212,14 +1238,15 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // (`?project=<slug>`) or, with none named, every project. Read-only.
     // `from` and `to` (ISO date-times, both or neither) add the Task
     // Productivity table's own range; one alone, an unreadable
-    // one, or `from` after `to` is refused, never answered as zero. `kind`
-    // narrows the figures to one kind of ticket; an unknown one is refused.
+    // one, or `from` after `to` is refused, never answered as zero. `type`
+    // narrows the figures to one type of ticket; an unknown one is refused.
+    // `kind`, its old name, is read the same when `type` is not given.
     if (parts.length === 1 && parts[0] === 'reports' && method === 'GET') {
       const slug = url.searchParams.get('project');
       const scope = scopeOf(me);
       const custom = readReportRange(url.searchParams.get('from'), url.searchParams.get('to'));
-      const kind = readReportKind(url.searchParams.get('kind'));
-      const reports = reportsOf(store, { project: slug == null || slug === '' ? null : slug, only: scope, custom, kind });
+      const type = readReportType(url.searchParams.get('type') ?? url.searchParams.get('kind'));
+      const reports = reportsOf(store, { project: slug == null || slug === '' ? null : slug, only: scope, custom, type });
       if (!reports) throw notFound('unknown-project', `project "${slug}"`, scope);
       return [200, reports];
     }
@@ -1606,32 +1633,32 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
           status: status == null || status === '' ? undefined : status,
           open: flag(url.searchParams.get('open')),
         });
-        return [200, { project: project.slug, tickets }];
+        return [200, { project: project.slug, tickets: tickets.map(withOldKind) }];
       }
       if (method === 'POST') {
-        const body = await readJson(req);
+        const body = readOldKind(await readJson(req));
         checkBody(body, me, FILE_FIELDS);
         // Who started it, read from who filed it when the filing does not
         // say (lib/ticketClass.js filedClass), so a new ticket never arrives
         // blank: a loop as an agent session, the operator as operator, any
-        // other person as a client with kind Fix.
+        // other person as a client with type Fix.
         const fields = pick(body, FILE_FIELDS);
         const ticket = store.fileTicket({
           ...fields,
           ...filedClass({ actorKind: me.kind, isOperator: project.operator === me.id, given: fields }),
           project: project.slug, actor: me.id,
         });
-        return [201, ticket, { ticket, changed: ['status'] }];
+        return [201, withOldKind(ticket), { ticket, changed: ['status'] }];
       }
     }
 
     if (parts.length === 2 && parts[0] === 'tickets') {
       if (method === 'GET') {
         const ticket = requireTicket(parts[1], me);
-        return [200, { ...ticket, comments: store.listComments(ticket.id) }];
+        return [200, { ...withOldKind(ticket), comments: store.listComments(ticket.id) }];
       }
       if (method === 'PATCH') {
-        const body = await readJson(req);
+        const body = readOldKind(await readJson(req));
         checkBody(body, me, [...CHANGE_FIELDS, 'ifStatus', 'ifVersion']);
         const ticket = requireTicket(parts[1], me);
         // Editing needs ticket.edit and the project (a member, or an admin);
@@ -1655,7 +1682,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
           throw new HttpError(409, 'moved', `ticket ${r.ticket} has moved: it is "${r.status}" at version ${r.version}.`,
             { ticket: r.ticket, status: r.status, version: r.version });
         }
-        return [200, { ticket: r.ticket, changed: r.changed }, { ticket: r.ticket, changed: r.changed }];
+        return [200, { ticket: withOldKind(r.ticket), changed: r.changed }, { ticket: r.ticket, changed: r.changed }];
       }
       // Delete a ticket nobody has started; the store refuses any other.
       // The log line names the ticket and the actor, the deletion's record.

@@ -121,7 +121,7 @@ account_links  token hash, purpose (setup|invite|reset), email, actor,
 - **A ticket can move to another project, everything on it with it.**
   `npm run clickup -- move --task <id> --to <project slug>` gives it that
   project's next id and keeps its name, description, status, priority, tags,
-  assignee, kind, comments (authors and times), history, files, seen marks
+  assignee, type, comments (authors and times), history, files, seen marks
   and pull request files. Its place in the old queue and its topics (a topic
   belongs to one project) stay behind, and the command names any topic it
   dropped; a tag the new project lacks is made there first. The move is one

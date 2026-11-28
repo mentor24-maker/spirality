@@ -69,7 +69,7 @@ test('every project picker reads "Project:" and offers "All Projects", spelled t
 });
 
 test('the filter bar comes in one order: Project, the other pickers, search, the pod, then what follows (SP-403)', () => {
-  const classes = [{ key: 'kind', label: 'Kind', options: [{ value: 'feature', label: 'Feature' }] }];
+  const classes = [{ key: 'type', label: 'Type', options: [{ value: 'feature', label: 'Feature' }] }];
   // The parts handed over in a scrambled order still draw in the one order.
   const html = renderFilterBar({
     after: '<div class="feature-key"></div>',
@@ -95,18 +95,18 @@ test('the filter bar comes in one order: Project, the other pickers, search, the
   }
 });
 
-test('pickers that mean "no filter" all say "Any": Topic, Kind, Started By, How It Ended, and Reporting\'s Kind (SP-403)', () => {
+test('pickers that mean "no filter" all say "Any": Topic, Type, Started By, How It Ended, and Reporting\'s Type (SP-403)', () => {
   assert.match(renderTopicPicker([]), /<option value="" selected>Any<\/option>/);
-  const classes = [{ key: 'kind', label: 'Kind', options: [] }];
-  assert.match(renderClassFilters(classes, {}), /<label>Kind: <select name="kind"><option value="" selected>Any<\/option>/);
+  const classes = [{ key: 'type', label: 'Type', options: [] }];
+  assert.match(renderClassFilters(classes, {}), /<label>Type: <select name="type"><option value="" selected>Any<\/option>/);
   const reporting = source('page-reporting.mjs');
-  assert.match(reporting, /<label class="kind-picker">Kind: <select id="report-kind"><option value="">Any<\/option>/, 'Reporting\'s Kind: "Kind:" and "Any", as on Tasks');
-  assert.doesNotMatch(reporting, /All Kinds/);
+  assert.match(reporting, /<label class="type-picker">Type: <select id="report-type"><option value="">Any<\/option>/, 'Reporting\'s Type: "Type:" and "Any", as on Tasks');
+  assert.doesNotMatch(reporting, /All Types/);
 });
 
 test('every filter bar shares one look: the same label style and the same wrapping on a narrow window (SP-403)', () => {
   const css = source('app.css');
-  assert.match(css, /\.project-picker, \.topic-picker, \.kind-picker, \.class-filters label, form\.search label \{ font-weight: 600; display: flex; align-items: center; gap: var\(--space-3\); \}/);
+  assert.match(css, /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label, form\.search label \{ font-weight: 600; display: flex; align-items: center; gap: var\(--space-3\); \}/);
   assert.match(css, /\.tasks-bar, form\.report-scope \{ flex-wrap: wrap; justify-content: flex-start; gap: var\(--space-5\) var\(--space-7\); \}/);
   assert.doesNotMatch(css, /\.toolbar \.project-picker/, 'the label look is not tied to one kind of bar');
   assert.match(source('page-tasks.mjs'), /<label for="search-q">Search:<\/label>/, 'Search reads like the pickers: "Search:"');
