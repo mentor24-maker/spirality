@@ -216,9 +216,9 @@ offer. They change with `PATCH /tickets/:id`, for example
 `{ "type": "fix", "ifVersion": 4 }`; a value that is none of the choices is
 refused with 400 `unknown-type`, `unknown-started-by` or `unknown-outcome`,
 and an ending on an open ticket with 400 `outcome-on-open`, nothing changed.
-`type` was called `kind` until 2026-11-28 (SP-426). For now a change that
-says `kind` is read as `type`, so a site written before then keeps working;
-the board itself carries `type` only. Send `type`.
+`type` was called `kind` until 2026-11-28 (SP-426); a change that says
+`kind` is now refused with 400 `bad-field`, nothing changed, and no answer
+carries `kind`. Send `type`.
 
 `GET /projects/:slug/tickets` answers the same tickets as one flat list,
 `{ project, tickets: [{ id, name, description, status, priority, tags, … }] }`,
