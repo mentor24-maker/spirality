@@ -26,7 +26,7 @@ test('Docs is in the header between Users and Settings, served at /docs to a bro
   assert.match(app, /docsPage(?: \|\| docAny)? \? 'docs' :/);
   assert.match(app, /\} else if \(docsPage\) \{\s*await drawDocs\(\);/);
   const draw = app.slice(app.indexOf('async function drawDocs'), app.length);
-  assert.match(draw, /projects\.find\(\(p\) => p\.slug === savedProject\(\)\) \?\? projects\[0\]/, 'the project picked in the header, else the first');
+  assert.match(draw, /const project = projectToDraw\(projects\);/, 'the project picked in the header, else the first, and the header names it (SP-429)');
   assert.match(draw, /const listPath = `\/projects\/\$\{encodeURIComponent\(project\.slug\)\}\/attachments`;/);
   assert.match(draw, /api\('GET', listPath\)/);
   assert.match(draw, /`\/tickets\/\$\{encodeURIComponent\(a\.ticket\)\}\/attachments\/\$\{encodeURIComponent\(a\.id\)\}`/, 'downloads use the task\'s own download address');

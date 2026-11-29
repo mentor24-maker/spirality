@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable } from './render.mjs';
-import { api, setTitle, putTrail, main, savedProject, SignedOut, when, drawAgain, drawSignIn, showError, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
+import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, drawAgain, drawSignIn, showError, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
 
 /**
  * The Topics page (SP-243): the topics of the project picked here (or on
@@ -29,7 +29,7 @@ export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
     main.innerHTML = '<h1>Topics</h1><p class="quiet">There are no projects yet.</p>';
     return;
   }
-  const project = projects.find((p) => p.slug === savedProject()) ?? projects[0];
+  const project = projectToDraw(projects);
   const topicsPath = `/projects/${encodeURIComponent(project.slug)}/topics`;
   const tagsPath = `/projects/${encodeURIComponent(project.slug)}/tags`;
   const [{ topics }, tags] = await Promise.all([

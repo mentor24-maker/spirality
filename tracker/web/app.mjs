@@ -56,6 +56,13 @@ export const VIEW_KEY = 'tracker-view';
 export const PROJECT_KEY = 'tracker-project';
 /** The selected project's name, shown in the header beside the person signed in. */
 export const PROJECT_NAME_KEY = 'tracker-project-name';
+/**
+ * What the saved project holds when All Projects was picked last on Board or
+ * List: never a slug (a slug is letters, digits and dashes), so the two
+ * cannot be mistaken. All Projects' own address is `/board` or `/list` with
+ * no project. Kept here, beside PROJECT_KEY, so every page reads it the same.
+ */
+export const ALL_PROJECTS = '*';
 /** The Add Task box's text while it is being typed, so a sign-out or a reload does not lose it. */
 export const DRAFT_KEY = 'tracker-request-draft';
 /** The Add Task box's title toggle, Suggest a Title or Write My Own Title, kept beside the draft; it outlives a filing. */
@@ -611,9 +618,12 @@ function savedTasksView() {
  * Console (every project), `current` marked. A tab bar (UI_DOCTRINE 5,
  * SP-322) drawn as the last item of the Tasks title row, at its right-hand
  * end (SP-326): each tab is its own address, so a link with `aria-current`.
+ * With no `slug` (All Projects, SP-402), Board and List are `/board` and
+ * `/list`, with no project after them.
  */
 export function viewSwitch(slug, current) {
-  const views = [['board', 'Board', `/board/${encodeURIComponent(slug)}`], ['list', 'List', `/list/${encodeURIComponent(slug)}`], ['console', 'Console', '/console']];
+  const at = (v) => (slug == null ? `/${v}` : `/${v}/${encodeURIComponent(slug)}`);
+  const views = [['board', 'Board', at('board')], ['list', 'List', at('list')], ['console', 'Console', '/console']];
   return `<nav class="tabs" aria-label="View">${views.map(([v, label, href]) => `<a href="${href}"${v === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
 }
 
@@ -622,10 +632,27 @@ export function savedProject() {
   try { return localStorage.getItem(PROJECT_KEY); } catch { return null; }
 }
 
-/** Put the selected project's name in the header; none selected, nothing shown. */
-export function showProject() {
-  let name = null;
-  try { name = localStorage.getItem(PROJECT_NAME_KEY); } catch { /* nothing remembered */ }
+/**
+ * The project a page that shows one project at a time draws (Topics, Docs,
+ * API Usage): the remembered one, or the first when none is remembered or
+ * All Projects is. The header names the project drawn, so with All Projects
+ * remembered it never reads "All Projects" over one project's page; what is
+ * remembered is left as it is, so Tasks still opens All Projects.
+ */
+export function projectToDraw(projects) {
+  const project = projects.find((p) => p.slug === savedProject()) ?? projects[0];
+  showProject(project.name);
+  return project;
+}
+
+/**
+ * Put the selected project's name in the header; none selected, nothing
+ * shown. `drawn` names the project a page actually shows when that is not
+ * the one remembered (projectToDraw).
+ */
+export function showProject(drawn = null) {
+  let name = drawn;
+  if (name == null) try { name = localStorage.getItem(PROJECT_NAME_KEY); } catch { /* nothing remembered */ }
   headerProject.textContent = name ?? '';
   headerProject.hidden = !name;
 }
@@ -744,9 +771,12 @@ export async function route({ place = null } = {}) {
       await drawEditProject(decodeURIComponent(editProject[1]));
     } else if (details) {
       await drawProjectDetails(decodeURIComponent(details[1]));
-    } else if (tasks || (project && project[2] == null)) {
-      // "Tasks" in the header: the selected project, in the view last used.
-      await drawTasks(tasks ? savedTasksView() : project[1]);
+    } else if (tasks) {
+      // "Tasks" in the header: the selected project (or All Projects), in the view last used.
+      await drawTasks(savedTasksView());
+    } else if (project && project[2] == null) {
+      // `/board` and `/list` with no project after them: All Projects (SP-402).
+      await drawProject(null, project[1]);
     } else if (project) {
       await drawProject(decodeURIComponent(project[2]), project[1]);
     } else {

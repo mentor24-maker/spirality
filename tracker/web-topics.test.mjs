@@ -204,3 +204,31 @@ test('the Topics page refuses a blank name before sending, and says a create wor
   assert.match(draw, /back\?\.topics\?\.some\(\(t\) => t\.id === made\.id\)/);
   assert.match(draw, /localStorage\.setItem\(PROJECT_KEY, chosen\.slug\)/, 'picking a project here selects it');
 });
+
+test('Topics, Docs and API Usage draw one project; with All Projects remembered they draw the first, the header names it, and All Projects stays remembered (SP-429)', () => {
+  const app = pageScript();
+  for (const [page, fn] of [['Topics', 'drawTopics'], ['Docs', 'drawDocs'], ['API Usage', 'drawUsage']]) {
+    const draw = new RegExp(`async function ${fn}\\(([^)]*)\\) \\{([\\s\\S]*?)\\n\\}`).exec(app)[2];
+    assert.match(draw, /const project = projectToDraw\(projects\);/, page);
+    assert.doesNotMatch(draw, /\?\? projects\[0\]/, `${page} picks through projectToDraw only`);
+  }
+  // projectToDraw and showProject run against a remembered All Projects.
+  const src = (name) => new RegExp(`\\nfunction ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(app)[0];
+  const run = (stored) => {
+    const header = { textContent: '', hidden: true };
+    const localStorage = { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; } };
+    const projectToDraw = new Function('localStorage', 'headerProject', 'PROJECT_KEY', 'PROJECT_NAME_KEY',
+      `${src('savedProject')}\n${src('showProject')}\n${src('projectToDraw')}\nreturn projectToDraw;`)(localStorage, header, 'tracker-project', 'tracker-project-name');
+    const drawn = projectToDraw([{ slug: 'alpha', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }]);
+    return { drawn: drawn.slug, header: header.textContent, hidden: header.hidden, stored };
+  };
+  const all = run({ 'tracker-project': '*', 'tracker-project-name': 'All Projects' });
+  assert.equal(all.drawn, 'alpha');
+  assert.equal(all.header, 'Alpha', 'the header names the project drawn, never "All Projects" over it');
+  assert.equal(all.hidden, false);
+  assert.equal(all.stored['tracker-project'], '*', 'All Projects stays remembered, so Tasks still opens it');
+  const beta = run({ 'tracker-project': 'beta', 'tracker-project-name': 'Beta' });
+  assert.equal(beta.drawn, 'beta');
+  assert.equal(beta.header, 'Beta');
+  assert.equal(run({}).header, 'Alpha', 'nothing remembered: the first, named');
+});

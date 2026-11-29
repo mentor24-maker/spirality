@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { stageLooks, renderConsole, consoleForProject, renderFeatureKey, renderProjectPicker, renderFilterBar, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
-import { main, api, SignedOut, VIEW_KEY, savedProject, setTitle, viewSwitch, putTrail, lastPipeline, wirePipeline, refreshPipeline, route } from './app.mjs';
+import { main, api, SignedOut, VIEW_KEY, savedProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, wirePipeline, refreshPipeline, route } from './app.mjs';
 
 /**
  * The Console view (SP-233): every ticket in flight on every project he can
@@ -167,7 +167,9 @@ export async function drawConsole() {
   try { localStorage.setItem(VIEW_KEY, 'console'); } catch { /* the page still works; it is only not remembered */ }
   const looks = stageLooks(colours);
   const project = savedProject();
-  const slug = answer.projects.some((p) => p.slug === project) ? project : answer.projects[0]?.slug;
+  // With All Projects remembered, Board and List are /board and /list, so a tab keeps it (SP-429).
+  const all = project === ALL_PROJECTS && answer.projects.length > 0;
+  const slug = all ? null : (answer.projects.some((p) => p.slug === project) ? project : answer.projects[0]?.slug);
   setTitle('Console · Tracker');
   // SP-383: only the picked project's tickets, everywhere on the page; a project no longer listed is let go.
   if (!answer.projects.some((p) => p.slug === pickedProject)) pickedProject = '';
@@ -176,7 +178,7 @@ export async function drawConsole() {
   const before = mapTiles();
   // SP-383: the row under the title holds only the Project picker, the Pipeline Stages pod and the Features key.
   main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Tasks</h1>${slug ? viewSwitch(slug, 'console') : ''}</div>
+    <div class="tasks-head title-row"><h1>Tasks</h1>${all || slug ? viewSwitch(slug, 'console') : ''}</div>
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
     pod: '<button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>',

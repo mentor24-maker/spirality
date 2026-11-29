@@ -45,11 +45,16 @@ export function renderFilterBar({ project = '', pickers = [], search = '', pod =
  * The Topic picker on the Tasks page's toolbar, beside the project picker:
  * "Topic: " and a dropdown of "Any" then `topics` (the board's, `{ id, name }`,
  * already alphabetical), each by its id. It changes nothing on the board:
- * the topic chosen goes into the search as its Topic filter. Names are
- * typed by people, so every one is escaped.
+ * the topic chosen goes into the search as its Topic filter. In All
+ * Projects each topic also carries its `project` and `projectName`: it is
+ * shown as "Docs (Spirality)", and holds its project's slug, which the
+ * search takes as its Project filter, a topic belonging to one project.
+ * Names are typed by people, so every one is escaped.
  */
 export function renderTopicPicker(topics = []) {
-  const options = topics.map((t) => option(String(t.id), t.name, false));
+  const options = topics.map((t) => (t.project == null
+    ? option(String(t.id), t.name, false)
+    : `<option value="${escapeHtml(String(t.id))}" data-project="${escapeHtml(t.project)}">${escapeHtml(`${t.name} (${t.projectName})`)}</option>`));
   return `<label class="topic-picker">Topic: <select name="topic">${option('', 'Any', true)}${options.join('')}</select></label>`;
 }
 
@@ -331,6 +336,9 @@ export const SORT_COLUMNS = Object.freeze([
   { key: 'when', label: 'Last Change' },
 ]);
 
+/** All Projects only (SP-429): the List's Project column, drawn after Ticket by renderSortHeadings' `project`. */
+export const PROJECT_COLUMN = Object.freeze({ key: 'project', label: 'Project' });
+
 const rankOf = (p) => {
   const i = PRIORITY_ORDER.indexOf(String(p ?? '').toLowerCase());
   return i === -1 ? null : i;
@@ -343,6 +351,7 @@ const numberOf = (id) => {
 const COMPARE = {
   id: (a, b) => lastIfMissing((x, y) => x - y)(numberOf(a.id), numberOf(b.id)) || byText(String(a.id ?? ''), String(b.id ?? '')),
   name: (a, b) => byText(String(a.name ?? ''), String(b.name ?? '')),
+  project: (a, b) => lastIfMissing(byText)(a.projectName || null, b.projectName || null),
   priority: (a, b) => lastIfMissing((x, y) => x - y)(rankOf(a.priority), rankOf(b.priority)),
   tags: (a, b) => lastIfMissing(byText)(a.tags?.[0] ?? null, b.tags?.[0] ?? null),
   topics: (a, b) => lastIfMissing(byText)(a.topics?.[0]?.name ?? null, b.topics?.[0]?.name ?? null),
@@ -381,13 +390,16 @@ export function nextSort(sort, column) {
 /**
  * A stage's table heading row: each sortable heading a button (Tab reaches
  * it, Enter or Space sorts), the sorted one marked with `aria-sort` and an
- * arrow, ▲ ascending, ▼ descending; Actions a plain heading.
+ * arrow, ▲ ascending, ▼ descending; Actions a plain heading. The Project
+ * heading is drawn only with `project` (All Projects, SP-429): one
+ * project's table has no Project column.
  */
-export function renderSortHeadings(sort) {
+export function renderSortHeadings(sort, { project = false } = {}) {
   const heading = ({ key, label }) => {
     const on = sort?.column === key && (sort.direction === 'ascending' || sort.direction === 'descending');
     const arrow = on ? ` <span class="arrow" aria-hidden="true">${sort.direction === 'ascending' ? '▲' : '▼'}</span>` : '';
     return `<th class="${key}"${on ? ` aria-sort="${sort.direction}"` : ''}><button type="button" class="sort" data-sort="${key}">${escapeHtml(label)}${arrow}</button></th>`;
   };
-  return `<tr>${SORT_COLUMNS.map(heading).join('')}<th class="actions">Actions</th></tr>`;
+  const columns = project ? SORT_COLUMNS.flatMap((c) => (c.key === 'name' ? [c, PROJECT_COLUMN] : [c])) : SORT_COLUMNS;
+  return `<tr>${columns.map(heading).join('')}<th class="actions">Actions</th></tr>`;
 }

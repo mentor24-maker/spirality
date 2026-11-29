@@ -437,6 +437,13 @@ export function projectDetailsOf(store, slug, { withAlerts = false } = {}) {
   };
 }
 
+/** A stored ticket in the ClickUp shape the door's comparator (compareWithinStatus) reads. */
+const queueShapeOf = (t) => ({
+  priority: t.priority ? { priority: t.priority } : null,
+  date_created: String(Date.parse(t.createdAt)),
+  place: t.place ?? null,
+});
+
 /**
  * One project's board: the eight statuses as columns, left to right in the
  * contract's STAGE_ORDER, each holding its tickets in the order `npm run
@@ -454,17 +461,19 @@ export function projectDetailsOf(store, slug, { withAlerts = false } = {}) {
  * page cannot disagree (SP-201); `prStates` is the same GitHub read that page
  * gets (SP-226). With no `viewerId`, never. Null when there is no such project.
  */
-export function boardOf(store, slug, { viewerId = null, prStates = null } = {}) {
+export function boardOf(store, slug, { viewerId = null, prStates = null, liveCountOnly = false } = {}) {
   const project = store.getProject(slug);
   if (!project) return null;
   const byStatus = new Map(STAGE_ORDER.map((name) => [statusOf(name), []]));
-  for (const ticket of store.listTickets(project.slug)) byStatus.get(ticket.status)?.push(ticket);
-  const queueShape = (t) => ({
-    priority: t.priority ? { priority: t.priority } : null,
-    date_created: String(Date.parse(t.createdAt)),
-    place: t.place ?? null,
-  });
-  const inQueueOrder = (a, b) => compareWithinStatus(queueShape(a), queueShape(b));
+  // With `liveCountOnly` (All Projects), the Live column is its count and no
+  // tickets: Live is most of every project's tickets, and drawing them all
+  // froze the page once. Its tickets are counted, never read further.
+  let liveCount = 0;
+  for (const ticket of store.listTickets(project.slug)) {
+    if (liveCountOnly && ticket.status === LIVE) liveCount += 1;
+    else byStatus.get(ticket.status)?.push(ticket);
+  }
+  const inQueueOrder = (a, b) => compareWithinStatus(queueShapeOf(a), queueShapeOf(b));
   const pullRequestOf = (id) => findPullRequest(trailComments(store, id))?.url ?? null;
   const names = new Map();
   const nameOf = (id) => {
@@ -479,6 +488,7 @@ export function boardOf(store, slug, { viewerId = null, prStates = null } = {}) 
     projectName: project.name,
     columns: STAGE_ORDER.map((name) => ({
       status: name,
+      ...(liveCountOnly && statusOf(name) === LIVE ? { count: liveCount } : {}),
       tickets: byStatus.get(statusOf(name)).slice().sort(inQueueOrder).map((t) => ({ t, move: whoseMove(t, commentsOf(store, t.id), { operatorId: project.operator, viewerId, prStates }) })).map(({ t, move }) => ({
         id: t.id,
         name: t.name,
@@ -511,6 +521,45 @@ export function boardOf(store, slug, { viewerId = null, prStates = null } = {}) 
     // SP-309: the project's tags, saved or in use, by name, for the List view's Add Tag dropdown.
     tags: store.listTags(project.slug).map((t) => t.name),
     // SP-345: the Tasks page's Type, Started By and How It Ended filters, each with its choices.
+    classes: CLASS_FILTERS,
+  };
+}
+
+/** What the Tasks page calls the board of every project at once. */
+export const ALL_PROJECTS_NAME = 'All Projects';
+
+/**
+ * Every project's board at once (Dane's All Projects on Board and List):
+ * boardOf for each project `only` lets through (visibleProjects; null is
+ * every one), merged column by column. The Live column is only its `count`
+ * across those projects, with no tickets: drawing every Live ticket of every
+ * project is what froze the page (SP-404); a single project's board still
+ * lists its Live tickets. Each ticket carries its project's
+ * slug and name. Inside a column the tickets keep boardOf's own order, the
+ * door's comparator over every project's tickets together, so the order
+ * cannot drift from one project's board; a tie keeps the projects' order.
+ * `projects` holds what each List row's dropdowns offer, by slug: the
+ * project's operator, topics and saved tags. `topics` is every project's
+ * topics, each with its project's slug and name, for the Topic picker.
+ */
+export function everyProjectBoardOf(store, { only = null, viewerId = null, prStates = null } = {}) {
+  const boards = visibleProjects(store, only).map((p) => boardOf(store, p.slug, { viewerId, prStates, liveCountOnly: true }));
+  const raw = new Map(boards.flatMap((b) => store.listTickets(b.project)).filter((t) => t.status !== LIVE).map((t) => [t.id, t]));
+  const inOrder = (a, b) => compareWithinStatus(queueShapeOf(raw.get(a.id)), queueShapeOf(raw.get(b.id)));
+  const own = (b) => (x) => ({ ...x, project: b.project, projectName: b.projectName });
+  return {
+    project: null,
+    projectName: ALL_PROJECTS_NAME,
+    all: true,
+    projects: boards.map((b) => ({ slug: b.project, name: b.projectName, operator: b.operator, topics: b.topics, tags: b.tags })),
+    columns: STAGE_ORDER.map((name, i) => ({
+      status: name,
+      ...(statusOf(name) === LIVE ? { count: boards.reduce((n, b) => n + b.columns[i].count, 0) } : {}),
+      tickets: boards.flatMap((b) => b.columns[i].tickets.map(own(b))).sort(inOrder),
+    })),
+    operator: null,
+    topics: boards.flatMap((b) => b.topics.map(own(b))),
+    tags: [],
     classes: CLASS_FILTERS,
   };
 }
