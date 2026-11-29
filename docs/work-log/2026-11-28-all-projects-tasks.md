@@ -17,3 +17,11 @@ Each card names its project, and the List has a Project column. A task
 filed from All Projects goes into the project picked in the Add Task box,
 and that box won't file anything until one is picked. A single project's
 Board and List are exactly as before, Live tickets included.
+
+Review sent it back for two places that mixed up a remembered All Projects
+with one project. The Console's Board and List tabs went to the first
+project, so a click on one quietly forgot All Projects; they now open All
+Projects. And Topics, Docs and API Usage, which show one project at a time,
+showed the first project under a header still reading "All Projects"; the
+header now names the project the page is showing, while Tasks still opens
+All Projects.

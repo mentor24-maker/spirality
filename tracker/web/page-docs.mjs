@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine } from './render.mjs';
-import { api, setTitle, main, putTrail, savedProject, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused } from './app.mjs';
+import { api, setTitle, main, putTrail, projectToDraw, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused } from './app.mjs';
 
 /**
  * The Docs page (SP-171): the selected project's Context
@@ -50,7 +50,7 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
     if (firstDraw) scrollToNamed();
     return;
   }
-  const project = projects.find((p) => p.slug === savedProject()) ?? projects[0];
+  const project = projectToDraw(projects);
   const listPath = `/projects/${encodeURIComponent(project.slug)}/attachments`;
   const docsPath = `/projects/${encodeURIComponent(project.slug)}/docs`;
   const [{ attachments }, { docs }, { tickets }] = await Promise.all([

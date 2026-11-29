@@ -12,7 +12,7 @@ import {
   renderUsage, renderUsageHeadings, renderUsageBody, renderUsageEditRow, usageDeleteQuestion, usageCountLine,
   filterUsage, sortUsage, readUsageForm, nextSort,
 } from './render.mjs';
-import { api, setTitle, putTrail, main, savedProject, SignedOut, when, drawAgain, drawSignIn, showError, showMessage, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
+import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, drawAgain, drawSignIn, showError, showMessage, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
 
 /**
  * Draw the report for the project picked here (or on another page, else the
@@ -29,7 +29,7 @@ export async function drawUsage(said = null) {
     putTrail([{ label: 'Reporting', href: '/reporting' }, { label: 'API Usage' }]);
     return;
   }
-  const project = projects.find((p) => p.slug === savedProject()) ?? projects[0];
+  const project = projectToDraw(projects);
   const path = `/projects/${encodeURIComponent(project.slug)}/usage`;
   const usage = await api('GET', path);
   main.innerHTML = renderUsage({ projects, project, usage }, { timeOf: when });

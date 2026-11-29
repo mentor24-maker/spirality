@@ -8,17 +8,10 @@
  * same file as a ticket that changes another.
  */
 import { canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort } from './render.mjs';
-import { api, setTitle, main, putTrail, savedProject, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
+import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole } from './page-console.mjs';
 import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, wireSuggestNext, wireSuggestSwitch, wireFiledPod } from './page-add-task.mjs';
-
-/**
- * SP-402: what the saved project holds when All Projects was picked last:
- * never a slug (a slug is letters, digits and dashes), so the two cannot be
- * mistaken. All Projects' own address is `/board` or `/list` with no project.
- */
-export const ALL_PROJECTS = '*';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that

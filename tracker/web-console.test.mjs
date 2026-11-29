@@ -383,7 +383,7 @@ test('the Console page: /in-flight and the stage colours drawn, a Console link b
   // Each place becomes a CSS value set from the page's code, never a style attribute.
   const place = /function placeOnMap\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(place, /el\.style\.setProperty\(prop, el\.dataset\[key\]\)/);
-  assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1>\$\{slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>/, 'the tabs at the right of the title row, as on Board and List (SP-326)');
+  assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1>\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>/, 'the tabs at the right of the title row, as on Board and List (SP-326)');
   // The view switch names all three in Title Case, the current one marked.
   const sw = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(sw, /\['board', 'Board', [^\]]+\], \['list', 'List', [^\]]+\], \['console', 'Console', '\/console'\]/);
@@ -514,7 +514,7 @@ const consoleDraw = () => /async function drawConsole\(\) \{([\s\S]*?)\n\}/.exec
 
 test('the Console has a row under its title: Project picker, Pipeline Stages pod, then the Features key, in that order (SP-383)', () => {
   const draw = consoleDraw();
-  assert.match(draw, /\$\{slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pod: '<button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>',\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\)\}<\/div>/);
+  assert.match(draw, /\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pod: '<button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>',\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\)\}<\/div>/);
   // The pod is filled and opens Pipeline Status as on Board and List.
   assert.match(draw, /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">[\s\S]*<div class="pipeline-details"><\/div>/);
   assert.match(draw, /wirePipeline\(\);\s*refreshPipeline\(\);/);
@@ -885,4 +885,21 @@ test('every arrow\'s point lands where no tile can sit, in a header band or an a
     const tip = d.path[d.path.length - 1];
     assert.ok(!inRoom(tip, at[d.to]), `${d.from} -> ${d.to} points into ${d.to}'s tiles at ${tip}`);
   }
+});
+
+test('with All Projects remembered, the Console\'s Board and List tabs open /board and /list, so a click on one keeps All Projects (SP-429)', () => {
+  const app = pageScript();
+  const draw = /async function drawConsole\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  // The lines that choose the tabs' project, run against each thing that can be remembered.
+  const pick = /(const project = savedProject\(\);[\s\S]*?const slug = [^\n]*\n)/.exec(draw)[1];
+  const sw = /function viewSwitch\(slug, current\) \{[\s\S]*?\n\}/.exec(app)[0];
+  const tabs = (remembered, projects) => new Function('savedProject', 'ALL_PROJECTS', 'answer', `${sw}\n${pick}\nreturn all || slug ? viewSwitch(slug, 'console') : '';`)(() => remembered, '*', { projects });
+  const projects = [{ slug: 'alpha' }, { slug: 'beta' }];
+  const all = tabs('*', projects);
+  assert.match(all, /<a href="\/board">Board<\/a><a href="\/list">List<\/a>/, 'All Projects remembered: no project after /board and /list');
+  assert.doesNotMatch(all, /\/board\/alpha|\/list\/alpha/, 'never the first project in its place');
+  assert.match(tabs('beta', projects), /<a href="\/board\/beta">Board<\/a><a href="\/list\/beta">List<\/a>/, 'a remembered project keeps its own tabs');
+  assert.match(tabs(null, projects), /href="\/board\/alpha"/, 'nothing remembered: the first project, as before');
+  assert.match(tabs('gone', projects), /href="\/board\/alpha"/, 'a project no longer listed: the first');
+  assert.equal(tabs('*', []), '', 'no projects at all: no tabs');
 });
