@@ -16,10 +16,10 @@ file. Keys live in Doppler (project `spirality`).
 ## What we are building
 
 Alphire Spirality is the AI development system: the one loop that builds
-StarCaster, WaveCenter and Spirality itself. Today StarCaster and WaveCenter
-each run their own copy of the same loop (StarCaster's is ~50,000 lines
-grown over three months of incidents; WaveCenter's is a 1,700-line seed copy),
-and lessons learned in one do not reach the other. Spirality ends that:
+StarCaster, WaveCenter and Spirality itself. Before it, StarCaster and
+WaveCenter each ran their own copy of the same loop (StarCaster's was ~50,000
+lines grown over three months of incidents; WaveCenter's a 1,700-line seed
+copy), and lessons learned in one did not reach the other. Spirality ends that:
 
 1. **One contract.** The ClickUp statuses, who owns each, the comment markers,
    the operator card, the merge phrases and what "waiting on Dane" means,

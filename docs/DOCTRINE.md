@@ -2160,3 +2160,37 @@ incident. A gap noticed in passing that blocked nothing is still the
 parked-backlog line §6.24 describes. Tickets filed under this section follow
 §6.19 (search the queue first) and the title rule in
 `docs/LOOP_ENGINEERING.md`, "Titles".
+
+### 6.26 Read another project from its remote main, never this machine's folder
+
+**2026-11-28, SP-426, "Rename a ticket's Kind to Type everywhere: the store,
+the API, the door, the page and the docs".** Before renaming a tracker field,
+a hand-run session on the MacBook checked who else sent and read it, by
+searching `~/WebApps/starcaster`. That folder had last been pulled on
+2026-11-25. It still held StarCaster's own copy of the loop, which used the
+old name, so the session built a stopgap for it: the tracker kept accepting
+the old name and sending it back on four answers, the door kept the old flag,
+two docs explained it, and a follow-up ticket was filed to remove it all.
+StarCaster had deleted that copy on 2026-11-26 (StarCaster #1109). Nothing
+needed the stopgap, and SP-427 took it back out the same afternoon (#355). One
+extra pull request, a review pass and a ticket, all for code that was out of
+date by three days. The list in `docs/ONBOARDING_A_PROJECT.md` (gap 1) was
+out of date the same way.
+
+A project's folder on this machine is whatever was last pulled into it,
+often days ago and sometimes on a branch. The projects change every day, and
+what they run is their `main` on GitHub.
+
+**Do this:** before deciding anything from another project's code (what it
+calls, what it still carries, whether a change would break it), fetch it and
+read `origin/main`, never the working folder:
+
+```bash
+git -C ~/WebApps/<project> fetch -q origin
+git -C ~/WebApps/<project> grep -n '<pattern>' origin/main
+git -C ~/WebApps/<project> cat-file -e origin/main:<path> && echo present
+```
+
+Say in the report which commit was read (`git log origin/main -1`). A list in
+a doc of what each project carries is a starting point, checked the same way
+before it is relied on.
