@@ -435,6 +435,8 @@ dl.details dd { margin: 0; }
 .card .tag { margin-left: 0; margin-right: 0.3rem; }
 /* A long ticket name or tag wraps inside its card rather than widening the column. */
 .card .name, .card .tags { overflow-wrap: anywhere; min-width: 0; }
+/* All Projects: the project a card belongs to, small, under its name; a List row has a Project column. */
+.card .project-of { display: block; font-size: var(--text-sm); }
 details.group { border: 1px solid var(--border-black); border-radius: var(--radius-input); }
 .group { margin-bottom: 1rem; overflow: hidden; }
 .group h2 { font-size: var(--text-base); margin: 0; }
@@ -491,6 +493,10 @@ span.action.status-icon { display: inline-flex; padding: 0.2rem; margin-right: 0
 span.action.status-icon.empty { width: 18px; height: 18px; }
 span.action.answer-in-icon { color: var(--status-ok-ink); }
 .group th.assignee { width: 10%; }
+/* All Projects (SP-429): the Project column takes its room from Ticket, Tags and Topics, so Last Change keeps its own. */
+.group table.with-project th.name { width: 12%; }
+.group table.with-project th.project { width: 7%; }
+.group table.with-project th.tags, .group table.with-project th.topics { width: 8%; }
 .group td { overflow-wrap: anywhere; }
 /* A stage's colour from the Settings page (app.mjs drawProject sets the three properties). */
 .column.coloured, .group.coloured { border-color: var(--stage-border); }
