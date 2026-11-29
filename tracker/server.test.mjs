@@ -3537,6 +3537,20 @@ test('a relay that keeps failing holds up a ticket he already answered: the tick
   } finally { await f.cleanup(); }
 });
 
+test('GET /waiting gives every row its project\'s logo, waiting and unsure alike, or null when the project has none', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    f.store.updateProject('alpha', { logo: 'https://alpha.example/l.png' });
+    const waits = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Asked comet', status: 'Needs your input', assignee: f.human.id });
+    f.store.postComment({ ticket: waits.id, author: f.machine.id, body: '@@ASKED\nwhich?\n\nYour move: Reply', parent: null });
+    const unsure = f.store.fileTicket({ project: 'beta', actor: f.machine.id, name: 'Unassigned comet', status: 'Needs your input' });
+    const w = (await f.call('GET', '/waiting', { token: f.humanToken })).body;
+    assert.deepEqual(w.waiting.map((t) => [t.id, t.project, t.projectLogo]), [[waits.id, 'alpha', 'https://alpha.example/l.png']]);
+    assert.deepEqual(w.unsure.map((t) => [t.id, t.project, t.projectLogo]), [[unsure.id, 'beta', null]]);
+  } finally { await f.cleanup(); }
+});
+
 test('GET /in-flight lists every ticket in flight, and those Live in the last day, on the projects the caller may see, with next change from the loop logs; a member of one project sees only it; signed out is 401 (SP-221)', async () => {
   const f = await fixture();
   try {
