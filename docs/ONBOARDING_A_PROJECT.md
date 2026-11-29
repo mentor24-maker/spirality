@@ -360,9 +360,13 @@ The items below marked **missing**, gathered here so they can become tickets:
    ([INTEGRATION.md](INTEGRATION.md), SP-261). The setup now writes only
    the project's settings file and `verify` gate (with the `.gitignore` line
    and `CLAUDE.md` sections its lanes need), and installs its lanes with
-   Spirality's installer. WaveCenter, StarCaster and Normie still carry the
+   Spirality's installer. WaveCenter, Normie and PressPlay still carry the
    copy they were given (`scripts/`, `lib/`, `loop/`, `.claude/`); removing
-   it is a ticket in each one's own queue (move 6).
+   it is a ticket in each one's own queue (move 6). StarCaster removed its
+   copy on 2026-11-26 (StarCaster #1109, "Delete StarCaster's copy of the
+   loop once its lanes run from Spirality"). Checked on each repository's
+   `origin/main` on 2026-11-29; check again the same way before relying on
+   this list (DOCTRINE 6.26).
 2. **Some of the copied code still said "spirality".** Both halves are
    fixed. SP-96 fixed the Doppler half: the npm scripts run `doppler run`
    through `scripts/with_doppler.mjs`, and `npm run doctor` checks, all with
