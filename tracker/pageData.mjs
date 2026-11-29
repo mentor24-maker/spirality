@@ -279,6 +279,8 @@ export function waitingFor(store, operatorId, { only = null, pipeline = null, pr
           id: ticket.id,
           project: project.slug,
           projectName: project.name,
+          // The project's logo address, or null; the page draws it only through logoOf, which takes http(s) alone.
+          projectLogo: project.logo ?? null,
           status: ticket.status,
           name: ticket.name,
           updatedAt: ticket.updatedAt,

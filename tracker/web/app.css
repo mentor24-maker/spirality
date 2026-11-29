@@ -283,6 +283,7 @@ form.reply .row { display: flex; gap: var(--space-5); align-items: center; margi
 form.request textarea { min-height: 12rem; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 img.logo { width: 1.75rem; height: 1.75rem; object-fit: contain; vertical-align: middle; }
+td.project a.project-link { display: inline-flex; align-items: center; gap: var(--space-3); }
 img.logo.big { width: 2.5rem; height: 2.5rem; margin-right: 0.75rem; }
 table.projects td.logo { width: 1%; padding-right: 0; }
 table.projects td.url, table.projects td.repo { overflow-wrap: anywhere; }

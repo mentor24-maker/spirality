@@ -513,7 +513,7 @@ async function drawWaiting() {
   setTitle('Waiting on You · Tracker');
   const rows = (list) => list.map((t) => `
     <tr>
-      <td class="project">${escapeHtml(t.projectName)}</td>
+      <td class="project"><a class="project-link" href="/list/${encodeURIComponent(t.project)}">${logoOf({ logo: t.projectLogo })}${escapeHtml(t.projectName)}</a></td>
       <td class="status">${escapeHtml(statusName(t.status))}</td>
       <td><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.name)}</a> <span class="quiet">${escapeHtml(t.id)}</span></td>
       <td class="when">${escapeHtml(when(t.updatedAt))}</td>
