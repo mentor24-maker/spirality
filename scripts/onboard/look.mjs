@@ -54,6 +54,11 @@
  * there with a short list of plain environment variables, never this
  * process's Doppler keys. No token or email is ever printed.
  *
+ * Before the rows, one `look: warning:` line per old field name the tracker
+ * home's settings file still uses (`productSlug` for `projectSlug`, SP-130;
+ * `loadHome`). A warning is never a row: it never makes one BLOCKED and
+ * never changes the exit code.
+ *
  * Exit 0 when nothing is BLOCKED and nothing is unknown, 3 when something
  * is BLOCKED, 1 when it could not tell (or the answers file is not usable).
  */
@@ -61,9 +66,9 @@ import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { findConfigFile, loadProjectConfig, ProjectConfigError } from '../../lib/projectConfig.mjs';
+import { findConfigFile, loadProjectConfig, oldNameWarning, ProjectConfigError } from '../../lib/projectConfig.mjs';
 import { AnswersError, answersFile, expandHome, loadAnswers, nodeMeets, parseNodeNeed } from '../../lib/onboardAnswers.mjs';
 import { compareRepo, normalRepo, projectEditUrl } from '../lib/repoCheck.mjs';
 import { trackerTokenEnv } from '../tracker/apiTracker.mjs';
@@ -764,6 +769,23 @@ export function mainCheckoutOf(dir, run = realRun) {
   return /\/\.git$/.test(common) ? dirname(common) : dir;
 }
 
+/**
+ * The tracker home's settings file, found from `cwd` up: its config, its main
+ * checkout folder, and one warning line per old field name it still uses
+ * (`oldNameWarning`, the file named relative to `cwd`). Throws
+ * ProjectConfigError when the file is missing or not usable.
+ */
+export function loadHome({ cwd = process.cwd(), run = realRun } = {}) {
+  const file = findConfigFile(cwd);
+  const warnings = [];
+  const homeConfig = loadProjectConfig({
+    file: file ?? undefined,
+    cwd,
+    onOldName: (oldName, newName, path) => warnings.push(`look: warning: ${oldNameWarning({ oldName, newName }, relative(cwd, path) || path)}`),
+  });
+  return { homeConfig, homeRoot: mainCheckoutOf(dirname(file), run), warnings };
+}
+
 /** `--project <slug>` names a project; the file it finds must be that project's. Null when they agree (or no --project). */
 export function projectMismatch(project, answers, path) {
   if (!project || answers.projectSlug === project) return null;
@@ -783,9 +805,9 @@ async function main(argv) {
   let homeConfig;
   let homeRoot;
   try {
-    const file = findConfigFile();
-    homeConfig = loadProjectConfig({ file: file ?? undefined });
-    homeRoot = mainCheckoutOf(dirname(file));
+    let warnings;
+    ({ homeConfig, homeRoot, warnings } = loadHome());
+    for (const line of warnings) console.log(line);
   } catch (err) {
     if (!(err instanceof ProjectConfigError)) throw err;
     console.error(`look: the tracker home's settings file is not usable — ${err.message}`);

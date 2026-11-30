@@ -6,10 +6,10 @@ import { seatsForConfig } from '../../tracker/signins.mjs';
 import {
   BLOCKED, NOTED, READY, UNKNOWN, WILL_DO, checkEnv, planRefusesProtection, readEmptyProtection, cloneFolder, exitCodeFor, formatRow, ghApiFailure, lastLines, look,
   busRow, releaseRow, readCheck, readCheckout, readClaude, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
-  projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
+  loadHome, projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
 } from './look.mjs';
 import { normalRepo } from '../lib/repoCheck.mjs';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseNodeNeed } from '../../lib/onboardAnswers.mjs';
@@ -622,4 +622,31 @@ test('the clean copy is cloned into a folder named for the repository, and the c
   assert.equal(clone.args[3], `${w.scratch}/normie`);
   const check = w.calls.find((c) => c.cmd === 'sh');
   assert.equal(check.cwd, `${w.scratch}/normie`);
+});
+
+test('the tracker home\'s settings file: an old field name is one warning line, and the config is the same as under the new name', () => {
+  const base = mkdtempSync(join(tmpdir(), 'look-oldname-'));
+  try {
+    const fields = {
+      manifestVersion: 2, workspaceId: '1', spaceId: '1', loopQueueListId: '1', operatorUserId: '1', machineUserId: '2',
+      githubRepo: 'owner/home', dopplerProject: 'home', dopplerConfig: 'dev', launchdPrefix: 'com.home',
+      logDir: '~/loop-logs', mergePhrases: ['merge'], governancePaths: ['CLAUDE.md'], autoMergeLanes: [],
+      operatorName: 'Dane', legacyMachinePrefixes: [], projectScripts: {},
+    };
+    const oldDir = join(base, 'old');
+    const newDir = join(base, 'new');
+    mkdirSync(join(oldDir, 'sub'), { recursive: true });
+    mkdirSync(newDir);
+    writeFileSync(join(oldDir, 'spirality.project.json'), JSON.stringify({ ...fields, productSlug: 'home' }));
+    writeFileSync(join(newDir, 'spirality.project.json'), JSON.stringify({ ...fields, projectSlug: 'home' }));
+    const run = () => failed(128, 'not a git repository');
+    const old = loadHome({ cwd: join(oldDir, 'sub'), run });
+    assert.deepEqual(old.warnings, ['look: warning: ../spirality.project.json uses the old name "productSlug"; rename it to "projectSlug".']);
+    assert.equal(old.homeRoot, oldDir);
+    const now = loadHome({ cwd: newDir, run });
+    assert.deepEqual(now.warnings, []);
+    assert.deepEqual(old.homeConfig, now.homeConfig);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });
