@@ -883,6 +883,113 @@ test('cannot-edit: comments, queue order, attachments, tags and topics need tick
   } finally { await f.cleanup(); }
 });
 
+test('cannot-edit: context documents, API usage rows and copying a ticket need ticket.edit on the project written to; a reviewer or viewer member is 403 and nothing changes, a non-member is 404; a contributor, editor, admin or loop writes', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    f.store.createProject({ slug: 'gamma', name: 'Gamma', prefix: 'GA', operator: f.human.id });
+    // Every person here is a member of alpha (where the writes go) and of
+    // beta (where the ticket to copy lives), unless named otherwise.
+    const person = (name, role, projects = ['alpha', 'beta']) => {
+      const a = f.store.createActor({ kind: 'human', name });
+      for (const project of projects) f.store.addMember({ project, actor: a.id, by: f.human.id });
+      if (role) f.store.setRole({ actor: a.id, role, by: f.human.id });
+      return { ...a, token: f.store.issueToken(a.id) };
+    };
+    const source = f.store.fileTicket({ project: 'beta', actor: f.machine.id, name: 'copy me', status: 'queued' });
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    const base = await f.serve();
+    const call = (method, path, token, body) => f.call(method, path, { token, body, at: base });
+    /** Upload a context document as the page does, signed in as `token`. */
+    async function upload(token) {
+      const res = await fetch(`${base}/projects/alpha/docs`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-file-name': 'brief.pdf', 'x-file-type': 'application/pdf' },
+        body: bytes,
+      });
+      const text = await res.text();
+      return { status: res.status, body: JSON.parse(text), text };
+    }
+
+    // Everything a refused write could touch, read straight from the store.
+    const snapshot = () => JSON.stringify({
+      docs: f.store.listProjectDocs('alpha'),
+      usage: f.store.listUsage('alpha'),
+      tickets: f.store.listTickets('alpha'),
+      source: [f.store.getTicket(source.id), f.store.listComments(source.id)],
+    });
+
+    let spare = 0;
+    const row = (n) => ({ at: '2026-11-29T18:00:00Z', action: '/loop-build', model: 'claude-opus-5-5', input: 1, output: 2, cacheWrite: 0, cacheRead: 0, session: `s-${n}-${++spare}` });
+    const spareDoc = () => f.store.addProjectDoc({ project: 'alpha', name: `spare-${++spare}.pdf`, type: 'application/pdf', bytes, actor: f.machine.id }).id;
+    const spareUsage = () => f.store.addUsage({ project: 'alpha', ...row('spare'), actor: f.machine.id }).id;
+    const none = () => null;
+    const routes = [
+      ['POST doc', none, (tok) => upload(tok)],
+      ['DELETE doc', spareDoc, (tok, n, id) => call('DELETE', `/projects/alpha/docs/${id}`, tok)],
+      ['POST usage', none, (tok, n) => call('POST', '/projects/alpha/usage', tok, row(n))],
+      ['PATCH usage', spareUsage, (tok, n, id) => call('PATCH', `/projects/alpha/usage/${id}`, tok, { output: 99 })],
+      ['DELETE usage', spareUsage, (tok, n, id) => call('DELETE', `/projects/alpha/usage/${id}`, tok)],
+      ['POST clone', none, (tok) => call('POST', `/tickets/${source.id}/clone`, tok, { project: 'alpha' })],
+    ];
+
+    // A member whose role lacks ticket.edit: refused with the same answer
+    // the other writes give, naming the project written to (for a copy,
+    // the one it goes into, not the source's), and nothing is written.
+    for (const [name, role] of [['Rita', 'reviewer'], ['Vera', 'viewer']]) {
+      const p = person(name, role);
+      for (const [label, prep, go] of routes) {
+        const target = prep();
+        const before = snapshot();
+        const r = await go(p.token, name, target);
+        assert.equal(r.status, 403, `${name} ${label}: ${r.text}`);
+        assert.equal(r.body.error, 'cannot-edit', `${name} ${label}`);
+        assert.equal(r.body.project, 'alpha', `${name} ${label}`);
+        assert.equal(r.body.role, role, `${name} ${label}`);
+        assert.equal(r.body.ticket, undefined, `${name} ${label}`);
+        assert.match(r.body.message ?? r.text, new RegExp(`${name} \\(${role}\\) cannot change tickets in project "alpha"`), `${name} ${label}`);
+        assert.equal(snapshot(), before, `${name} ${label}: nothing changed`);
+      }
+      // Reading is unchanged: the documents and the usage rows still list.
+      assert.equal((await call('GET', '/projects/alpha/docs', p.token)).status, 200, `${name} reads the documents`);
+      assert.equal((await call('GET', '/projects/alpha/usage', p.token)).status, 200, `${name} reads the usage rows`);
+    }
+
+    // A contributor on gamma only: alpha (and beta's ticket) are not theirs
+    // to see, so 404 as before, never 403.
+    const outsider = person('Otto', 'contributor', ['gamma']);
+    for (const [label, prep, go] of routes) {
+      const r = await go(outsider.token, 'Otto', prep());
+      assert.equal(r.status, 404, `Otto ${label}: ${r.text}`);
+    }
+    // A contributor who sees the source but not the project it would go
+    // into: still 404, the project check first.
+    const halfway = person('Hal', 'contributor', ['beta']);
+    const into = await call('POST', `/tickets/${source.id}/clone`, halfway.token, { project: 'alpha' });
+    assert.equal(into.status, 404, into.text);
+
+    // Allowed: a contributor (and a person with no role row), an editor, an
+    // admin, a loop. Each write lands as it does today.
+    const allowed = [
+      ['Carl', person('Carl', 'contributor').token],
+      ['Cora', person('Cora', null).token],
+      ['Edna', person('Edna', 'editor').token],
+      ['Ada', person('Ada', 'admin', []).token],
+      ['Loop', f.machineToken],
+    ];
+    for (const [name, token] of allowed) {
+      for (const [label, prep, go] of routes) {
+        const target = prep();
+        const before = snapshot();
+        const r = await go(token, name, target);
+        assert.ok(r.status === 200 || r.status === 201, `${name} ${label}: ${r.status} ${r.text}`);
+        assert.notEqual(snapshot(), before, `${name} ${label}: the write landed`);
+      }
+    }
+    assert.equal(f.store.listTickets('alpha').filter((t) => t.name === 'copy me').length, allowed.length, 'one copy per allowed caller');
+  } finally { await f.cleanup(); }
+});
+
 test('an old ClickUp id the importer mapped reads, changes and deletes the ticket it became; an unmapped id is still a 404 (SP-157)', async () => {
   const f = await fixture();
   try {

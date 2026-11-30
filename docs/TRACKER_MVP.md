@@ -255,12 +255,14 @@ account_links  token hash, purpose (setup|invite|reset), email, actor,
   that change a ticket or a project's tickets make the same check before
   they write and give the same 403 `cannot-edit` (the ticket is named
   when there is one): posting a comment, the queue order, uploading,
-  renaming and removing a file, and making, renaming and deleting a tag or
-  a topic. So a reviewer or viewer can read all of these but no longer
-  comment. Reading them is open to anyone who sees the project, as before.
-  The project's context documents, API usage rows, copying a ticket, the
-  seen mark and pipeline controls do not check it yet, and the rest of the
-  permissions are still recorded only; later tickets make them count.
+  renaming and removing a file, making, renaming and deleting a tag or
+  a topic, uploading and removing a project's context document, recording,
+  changing and removing an API usage row, and copying a ticket (checked on
+  the project the copy goes into). So a reviewer or viewer can read all of
+  these but no longer comment. Reading them is open to anyone who sees the
+  project, as before. The seen mark and pipeline controls do not check it
+  yet, and the rest of the permissions are still recorded only; later
+  tickets make them count.
 - **Project members** (SP-144): `project_members` holds one row per project
   and person, with who added them (`added_by`, empty when the tracker did it
   itself) and when, the shape of StarCaster's `app_project_memberships`
