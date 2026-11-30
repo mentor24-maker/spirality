@@ -211,11 +211,13 @@ account_links  token hash, purpose (setup|invite|reset), email, actor,
   project is refused (`bad-topic`). On the Tasks page each ticket's topics
   show as chips on the Board and the List; the List adds them (Add Topic)
   and removes them (a chip's ×) (`tracker/web/page-tasks.mjs`, SP-247). The
-  Tasks page's Topic picker does not filter the board: the topic chosen
-  goes into a search as its Topic filter, and the search page has a Topic
-  filter of its own. Not built yet: linking topics to each other (there is
-  no column or table for it), and showing a ticket's topics on the ticket
-  page, which does not show them. A deleted project's topics go with it.
+  ticket's own page shows and changes them too: Change This Ticket has a
+  Topics row of chips, each × removing one, and an Add a Topic dropdown of
+  the project's other topics, saved the same way (`tracker/web/page-ticket.mjs`,
+  SP-433). The Tasks page's Topic picker does not filter the board: the
+  topic chosen goes into a search as its Topic filter, and the search page
+  has a Topic filter of its own. Not built yet: linking topics to each other
+  (there is no column or table for it). A deleted project's topics go with it.
 - **Roles and permissions** (SP-143): every person has one of five roles,
   **admin**, **editor**, **contributor**, **reviewer** and **viewer**, each
   with a plain-words description, and each role a set of permissions. The
@@ -320,7 +322,7 @@ answers are JSON (structured text programs read).
 | `GET /waiting` | for Dane's page: tickets in the operator's two statuses across every project, by the loop's own `waiting` verdict for the caller, newest first |
 | `GET /pipeline` | for Dane's page: the Pipeline Status pod (SP-168). `{ stages: [{ name, job, logged, running, lastStart, nextDue }] }` for Relay, Build, Review and Intake, read from the ends of this machine's loop logs (`<logDir>/<projectSlug>-<job>.log`, from the project config); times as ISO strings, never a line of log text. A stage with no log or no pass yet answers `logged: false`; 503 `no-pipeline` when the project config was not usable at start. Each stage also says whether it is failing (SP-218): `failing` once its last 3 finished passes all failed (a relay END exit other than 0; a lane's, or a `FAILED:` line in its report), `failedPasses`, `failingSince` and `failingReason` (only "can't reach the internet" or "keeps failing"), which every page shows in its header as "Relay can't reach the internet since 9:00 PM" until the first passing pass |
 | `GET /in-flight` | for the Console view (SP-221): every ticket in flight (any status but Live) on every project the caller may see, `{ projects: [{ slug, name, prefix, logo }], tickets: [{ id, project, name, status, tags, priority, assignee, updatedAt, stageSince, waitingOnOperator, answerIn, pullRequest, nextChange }] }`, in the contract's stage order then `queue` order. `stageSince` is when it entered its status (`updatedAt` when the history has no such step). `nextChange` is the lane that acts on it from `GET /pipeline`'s answer: Requested to Intake, Queued and Rework to Build, In review to Review, as `{ kind: 'lane', lane, job, running, due }`; Building is `{ kind: 'running', lane, job }`; Needs your input and Ready to launch are `{ kind: 'operator' }`; null when the lane's time cannot be read or the ticket's project is not the one whose loop logs this tracker reads |
-| `GET /tickets/:id/thread` | for Dane's page: the ticket with each comment's author named and machine comments marked, its project's operator by id and name, and the Change panel's choices: the store's priorities and the four statuses a person may pick (Requested, Rework, Queued, Live) |
+| `GET /tickets/:id/thread` | for Dane's page: the ticket with each comment's author named and machine comments marked, its project's operator by id and name, the Change panel's choices: the store's priorities and the four statuses a person may pick (Requested, Rework, Queued, Live), and its topics (`topics`, `{ id, name }`, alphabetical) with the project's topics to pick from (`projectTopics`) |
 | `GET /projects` | for Dane's page: every project with its slug, name, ticket prefix and open count, and the project the New request form starts on |
 | `POST /projects` | for Dane's page: add a project (`{ name, slug, prefix, url?, logo?, owner?, repo? }`), answered with its details read back; **a person's token only**: a machine's gets 403 and nothing is written. A duplicate slug or prefix, a slug that is not small letters, digits and hyphens (or is `new`), an owner who is not a person, an address that is not http(s), or a repo that is not `owner/name` (or its github.com address) gets 400 |
 | `PATCH /projects/:slug` | for Dane's page: change a project's name, web address, logo, owner or GitHub repository (`{ name?, url?, logo?, owner?, repo? }`), answered with its details read back; **a person's token only**: a machine's gets 403 and nothing is written. The slug and ticket prefix never change (every ticket's id and its project link are built from them): naming either gets 400 `not-changeable`; an owner who is not a person, an address that is not http(s) or a repo that is not `owner/name` gets 400; an unknown slug 404 |

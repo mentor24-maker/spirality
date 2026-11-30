@@ -1566,6 +1566,71 @@ test('SP-373: Upload sends through uploadFile to this ticket, holds the panel, r
   assert.match(draw, /if \(said\.message\) \{\s*showMessage\(said\.message\);/);
 });
 
+test('SP-433: the Change panel has a Topics row of chips and an Add a Topic dropdown of the project\'s other topics', () => {
+  const html = renderEditPanel({ name: 'n', status: 'queued', tags: ['docs'], topics: [{ id: 2, name: 'Pay <b>' }], projectTopics: [{ id: 1, name: 'Auth' }, { id: 2, name: 'Pay <b>' }, { id: 3, name: 'Search' }] });
+  assert.match(html, /<span class="label">Topics<\/span>/);
+  assert.match(html, /<span class="tag topic">Pay &lt;b&gt;<button type="button" class="remove-tag remove-topic" data-topic="2" title="Remove Pay &lt;b&gt;" aria-label="Remove topic Pay &lt;b&gt;">×<\/button><\/span>/);
+  assert.doesNotMatch(html, /data-note="topics"/, 'a save reports in the message strip, never beside the row');
+  const picker = /<select id="edit-topic"[^>]*>([\s\S]*?)<\/select>/.exec(html)[1];
+  assert.deepEqual([...picker.matchAll(/<option value="([^"]*)"[^>]*>([^<]+)<\/option>/g)].map((m) => [m[1], m[2]]), [['', 'Add a Topic'], ['1', 'Auth'], ['3', 'Search']], 'only the topics it does not carry yet');
+  assert.match(html, /<label for="edit-topic">Add a Topic<\/label>/);
+  // Right after the tags, before Assigned To.
+  assert.ok(html.indexOf('edit-tag-hint') < html.indexOf('>Topics<'));
+  assert.ok(html.indexOf('edit-topic') < html.indexOf('edit-assignee'));
+  assert.doesNotMatch(html, /style=/);
+  // A tag's × still names its tag; a topic's × carries no data-tag, so the tag wiring never picks it up.
+  assert.doesNotMatch(/<span class="tag topic">[\s\S]*?<\/span>/.exec(html)[0], /data-tag=/);
+  // None on the ticket: "none". None in the project: the dropdown says so and the hint links the Topics page.
+  const bare = renderEditPanel({ name: 'n', status: 'queued' });
+  assert.match(bare, /<span class="label">Topics<\/span>\s*<div class="row"><span class="tags"><span class="quiet">none<\/span><\/span>/);
+  assert.match(bare, /<option value="" disabled>No topics yet: make one on the Topics page<\/option>/);
+  assert.match(bare, /This project has no topics yet: make one on the <a href="\/topics">Topics<\/a> page\./);
+});
+
+test('SP-433: the ticket page saves topics as the whole new list of ids through the one save, and a tag\'s × never catches a topic\'s', () => {
+  const app = pageScript();
+  const wire = /function wireEditPanel\(t\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
+  assert.match(wire, /panel\.querySelectorAll\('button\.remove-tag\[data-tag\]'\)/);
+  assert.match(wire, /const topicIds = \(t\.topics \?\? \[\]\)\.map\(\(tp\) => tp\.id\);/);
+  assert.match(wire, /save\('topics', \[\.\.\.topicIds\.filter\(\(x\) => x !== id\), id\], topicNote\);/);
+  assert.match(wire, /save\('topics', topicIds\.filter\(\(x\) => x !== Number\(button\.dataset\.topic\)\), topicNote\);/);
+  assert.match(wire, /const topicNote = stripNote\('topics'\);/, 'a refusal goes to the message strip');
+  assert.match(app, /STRIP_FIELDS = Object\.freeze\(\{[^}]*topics: 'Topics' \}\)/, '"Topics: Saved." shows in the strip after the redraw');
+});
+
+test('SP-433: a topic added or removed through the ticket\'s save reads back on its thread and on the board; another project\'s topic and a stale version are refused', async () => {
+  const f = await fixture();
+  try {
+    const queued = f.store.listTickets('alpha', { status: 'queued' })[0];
+    const auth = f.store.addTopic({ project: 'alpha', name: 'Auth', actor: f.operator.id });
+    const pay = f.store.addTopic({ project: 'alpha', name: 'Pay', actor: f.operator.id });
+    let thread = (await f.call('GET', `/tickets/${queued.id}/thread`)).body;
+    assert.deepEqual(thread.topics, []);
+    assert.deepEqual(thread.projectTopics, [{ id: auth.id, name: 'Auth' }, { id: pay.id, name: 'Pay' }]);
+    const save = async (topics) => {
+      const r = await f.call('PATCH', `/tickets/${queued.id}`, { body: { topics, ifVersion: thread.version } });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      thread = (await f.call('GET', `/tickets/${queued.id}/thread`)).body;
+    };
+    await save([pay.id, auth.id]);
+    assert.deepEqual(thread.topics, [{ id: auth.id, name: 'Auth' }, { id: pay.id, name: 'Pay' }]);
+    const onBoard = async () => (await boardTickets(f, 'alpha')).get(queued.id).topics;
+    assert.deepEqual(await onBoard(), thread.topics, 'the Tasks page shows the same');
+    await save([pay.id]);
+    assert.deepEqual(thread.topics, [{ id: pay.id, name: 'Pay' }]);
+    assert.deepEqual(await onBoard(), [{ id: pay.id, name: 'Pay' }]);
+    f.store.createProject({ slug: 'other433', name: 'Other', prefix: 'OT', operator: f.operator.id });
+    const theirs = f.store.addTopic({ project: 'other433', name: 'Theirs', actor: f.operator.id });
+    const wrong = await f.call('PATCH', `/tickets/${queued.id}`, { body: { topics: [pay.id, theirs.id], ifVersion: thread.version } });
+    assert.equal(wrong.status, 400);
+    assert.equal(wrong.body.error, 'bad-topic');
+    assert.ok(wrong.body.message, 'the server\'s words, for the page to show');
+    const stale = await f.call('PATCH', `/tickets/${queued.id}`, { body: { topics: [], ifVersion: thread.version - 1 } });
+    assert.equal(stale.status, 409);
+    assert.deepEqual((await f.call('GET', `/tickets/${queued.id}/thread`)).body.topics, [{ id: pay.id, name: 'Pay' }], 'nothing was overwritten');
+  } finally { await f.cleanup(); }
+});
+
 test('the name is locked, with the reason, once a pull request is recorded', () => {
   const open = renderEditPanel({ name: 'n', status: 'queued', pullRequest: null });
   assert.match(open, /<input id="edit-name" class="field-long" type="text" value="n" required>/);

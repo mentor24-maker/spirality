@@ -364,7 +364,7 @@ export async function drawTicket(id, said = null, kept = null) {
  * messages use. They write nothing beside themselves: a save reports in the
  * message strip (UI_DOCTRINE 7), through stripNote and drawTicket's `said`.
  */
-const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outcome: 'How It Ended' });
+const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outcome: 'How It Ended', topics: 'Topics' });
 
 /**
  * A stand-in for the element a save writes its progress into, for a picker
@@ -459,9 +459,23 @@ function wireEditPanel(t) {
     }
     save('tags', [...t.tags, tag], tagNote);
   });
-  for (const button of panel.querySelectorAll('button.remove-tag')) {
+  for (const button of panel.querySelectorAll('button.remove-tag[data-tag]')) {
     button.addEventListener('click', () => {
       save('tags', t.tags.filter((tag) => tag !== button.dataset.tag), tagNote);
+    });
+  }
+  // Topics: the whole new list of the project's topic ids, through the same
+  // save, reporting in the message strip (UI_DOCTRINE 7).
+  const topicNote = stripNote('topics');
+  const topicIds = (t.topics ?? []).map((tp) => tp.id);
+  panel.querySelector('#edit-topic').addEventListener('change', (e) => {
+    const id = Number(e.target.value);
+    if (!Number.isInteger(id) || !e.target.value) return;
+    save('topics', [...topicIds.filter((x) => x !== id), id], topicNote);
+  });
+  for (const button of panel.querySelectorAll('button.remove-topic[data-topic]')) {
+    button.addEventListener('click', () => {
+      save('topics', topicIds.filter((x) => x !== Number(button.dataset.topic)), topicNote);
     });
   }
   const nameForm = panel.querySelector('form.edit-name');
