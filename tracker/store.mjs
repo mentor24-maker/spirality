@@ -46,8 +46,11 @@
  *    or nothing: the tracker's default address, and no texts.
  *  - A project's slug and ticket prefix never change once it is made: every
  *    ticket's id and its project link are built from them. updateProject
- *    changes its name, web address, logo, owner, repository and alert
- *    email and phone, nothing else.
+ *    changes its name, web address, logo, owner, repository, alert
+ *    email and phone, and overview, nothing else.
+ *  - A project's overview is its own words for its Overview page (Markdown,
+ *    like a ticket's description), at most OVERVIEW_MAX characters, or
+ *    nothing: empty or only spaces is saved as none.
  *  - A project is deleted only while it holds no tickets. deleteProject
  *    counts them inside the same transaction as the delete, so a ticket
  *    filed at that moment either lands first (the delete is refused) or
@@ -251,7 +254,8 @@ CREATE TABLE IF NOT EXISTS projects (
   owner       INTEGER REFERENCES actors(id),
   repo        TEXT,
   alert_email TEXT,
-  alert_phone TEXT
+  alert_phone TEXT,
+  overview    TEXT
 );
 CREATE TABLE IF NOT EXISTS tickets (
   id          TEXT PRIMARY KEY,
@@ -624,7 +628,7 @@ const NOBODY = hashPassword(randomBytes(32).toString('base64url'));
 const num = (v) => (v == null ? null : Number(v));
 
 /** The project fields updateProject may change; the slug and prefix never do. */
-const PROJECT_CHANGEABLE = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone']);
+const PROJECT_CHANGEABLE = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview']);
 
 /** The columns an actor gained after the first databases were made. */
 const LATER_ACTOR_COLUMNS = Object.freeze({ token_hash: 'TEXT', email: 'TEXT', password_hash: 'TEXT', site_url: 'TEXT' });
@@ -646,7 +650,7 @@ export function checkSiteUrl(value) {
 }
 
 /** The columns a project gained after the first databases were made, and their types. */
-const LATER_PROJECT_COLUMNS = Object.freeze({ url: 'TEXT', logo: 'TEXT', owner: 'INTEGER REFERENCES actors(id)', repo: 'TEXT', alert_email: 'TEXT', alert_phone: 'TEXT' });
+const LATER_PROJECT_COLUMNS = Object.freeze({ url: 'TEXT', logo: 'TEXT', owner: 'INTEGER REFERENCES actors(id)', repo: 'TEXT', alert_email: 'TEXT', alert_phone: 'TEXT', overview: 'TEXT' });
 
 /**
  * The columns a ticket gained after the first databases were made. `place`
@@ -758,12 +762,31 @@ function optionalAlertPhone(value) {
   throw new StoreError('bad-alert-phone', `the alert phone must be a 10-digit US number, like 801 555 0123, or in international form, a + then 8 to 15 digits, like +44 20 7946 0000, not "${value}".`);
 }
 
+/** The longest overview a project may hold, in characters: a page of text, not a document store. */
+export const OVERVIEW_MAX = 20000;
+
+/**
+ * A project's overview as saved: its text as typed, or null when it is
+ * missing, empty or only spaces. Anything but text, or more than
+ * OVERVIEW_MAX characters, throws `bad-overview`.
+ */
+function optionalOverview(value) {
+  if (value == null) return null;
+  if (typeof value !== 'string') throw new StoreError('bad-overview', "a project's overview is text.");
+  if (value.trim() === '') return null;
+  if (value.length > OVERVIEW_MAX) {
+    throw new StoreError('bad-overview', `a project's overview is at most ${OVERVIEW_MAX} characters; this one is ${value.length}.`);
+  }
+  return value;
+}
+
 function projectFromRow(row) {
   if (!row) return null;
   return {
     slug: row.slug, name: row.name, prefix: row.prefix, operator: num(row.operator),
     url: row.url, logo: row.logo, owner: num(row.owner), repo: row.repo,
     alertEmail: row.alert_email ?? null, alertPhone: row.alert_phone ?? null,
+    overview: row.overview ?? null,
   };
 }
 
@@ -1047,8 +1070,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   // already in it joins every project below, so nothing changes for anyone.
   const hadMembers = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_members'").get());
   db.exec(SCHEMA);
-  // A database made before projects had a web address, a logo, an owner and a repository
-  // gains the columns, empty; every existing row is otherwise untouched.
+  // A database made before projects had a web address, a logo, an owner, a
+  // repository and an overview gains the columns, empty; every existing row is otherwise untouched.
   const projectColumns = new Set(db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name));
   for (const [column, type] of Object.entries(LATER_PROJECT_COLUMNS)) {
     if (!projectColumns.has(column)) db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`);
@@ -1891,7 +1914,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         throw err;
       }
       const made = this.getProject(slug);
-      const wanted = { slug, name, prefix, operator, url: address, logo: image, owner, repo: repository, alertEmail: email, alertPhone: phone };
+      const wanted = { slug, name, prefix, operator, url: address, logo: image, owner, repo: repository, alertEmail: email, alertPhone: phone, overview: null };
       if (!made || Object.keys(wanted).some((k) => made[k] !== wanted[k])) {
         throw new StoreError('write-failed', `project "${slug}" did not read back as written.`);
       }
@@ -1903,7 +1926,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
 
     /**
      * Change a project's name, web address, logo, owner, GitHub repository,
-     * alert email or alert phone: only the fields
+     * alert email, alert phone or overview: only the fields
      * given change. Its slug, prefix and operator are refused, never
      * changed. Read back before it is answered.
      */
@@ -1926,6 +1949,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       if ('repo' in changes) wanted.repo = optionalRepo(changes.repo);
       if ('alertEmail' in changes) wanted.alertEmail = optionalAlertEmail(changes.alertEmail);
       if ('alertPhone' in changes) wanted.alertPhone = optionalAlertPhone(changes.alertPhone);
+      if ('overview' in changes) wanted.overview = optionalOverview(changes.overview);
       if ('owner' in changes) {
         const owner = changes.owner ?? null;
         if (owner != null && this.getActor(requireActor(owner, 'the owner')).kind !== 'human') {
@@ -1933,8 +1957,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         }
         wanted.owner = owner;
       }
-      const r = db.prepare('UPDATE projects SET name = ?, url = ?, logo = ?, owner = ?, repo = ?, alert_email = ?, alert_phone = ? WHERE slug = ?')
-        .run(wanted.name, wanted.url, wanted.logo, wanted.owner, wanted.repo, wanted.alertEmail, wanted.alertPhone, slug);
+      const r = db.prepare('UPDATE projects SET name = ?, url = ?, logo = ?, owner = ?, repo = ?, alert_email = ?, alert_phone = ?, overview = ? WHERE slug = ?')
+        .run(wanted.name, wanted.url, wanted.logo, wanted.owner, wanted.repo, wanted.alertEmail, wanted.alertPhone, wanted.overview, slug);
       const saved = this.getProject(slug);
       if (num(r.changes) !== 1 || !saved || Object.keys(wanted).some((k) => saved[k] !== wanted[k])) {
         throw new StoreError('write-failed', `project "${slug}" did not read back as changed.`);

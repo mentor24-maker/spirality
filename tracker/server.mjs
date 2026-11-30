@@ -236,7 +236,7 @@ const SUGGEST_REFUSALS = Object.freeze({ 'no-description': 400, 'no-claude': 503
 const PROJECT_FIELDS = Object.freeze(['name', 'slug', 'prefix', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone']);
 
 /** The fields a project change may carry. Its slug and prefix build every ticket's id, so they never change. */
-const PROJECT_CHANGE_FIELDS = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone']);
+const PROJECT_CHANGE_FIELDS = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview']);
 const PROJECT_FIXED_FIELDS = Object.freeze(['slug', 'prefix']);
 
 /**

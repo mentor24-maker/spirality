@@ -420,7 +420,8 @@ export function projectsList(store, { only = null } = {}) {
 /**
  * One project's details page: its slug, name, ticket-id prefix, its
  * operator by name (null when it has none), its web address, logo, owner
- * by name and GitHub repository (each null when it has none), how many tickets are open, and
+ * by name, GitHub repository and overview, its own Markdown words for its
+ * Overview page (each null when it has none), how many tickets are open, and
  * a count for each of the eight statuses in the contract's STAGE_ORDER, the
  * board's own column order. Null when there is no such project.
  *
@@ -443,6 +444,7 @@ export function projectDetailsOf(store, slug, { withAlerts = false } = {}) {
     logo: project.logo,
     owner: namedActor(store, project.owner),
     repo: project.repo,
+    overview: project.overview,
     open: store.listTickets(project.slug, { open: true }).length,
     statuses: STAGE_ORDER.map((name) => ({ status: name, count: counts.get(statusOf(name)) })),
     members: store.listMembers(project.slug),
@@ -452,7 +454,7 @@ export function projectDetailsOf(store, slug, { withAlerts = false } = {}) {
 
 /**
  * One project's Overview page: what its Details page says (projectDetailsOf,
- * without the alerts and members), and `metrics`, its key figures, each read
+ * without the alerts and members, its `overview` text included), and `metrics`, its key figures, each read
  * from the Reporting page's own answer for the project (reportsOf), never
  * counted a second way, so the two pages cannot disagree:
  *  - completed: tickets finished (entered Live and still there, not closed
