@@ -46,7 +46,8 @@
  * (`/projects/<slug>/docs`) are uploaded and downloaded the same
  * way, listed by `GET /projects/<slug>/docs` and removed one at a time by
  * `DELETE /projects/<slug>/docs/<n>`; only someone who can see the project
- * reaches any of them.
+ * reaches any of them, and only someone who may change its tickets
+ * (`requireCanChange`, else 403 `cannot-edit`) uploads or removes one.
  * A project's topics are listed by `GET /projects/<slug>/topics`
  * and made one at a time by `POST /projects/<slug>/topics` (`{ name,
  * description }`, a name required), behind the same project check;
@@ -62,7 +63,8 @@
  * output, cacheWrite, cacheRead, session }`; a session already recorded for
  * that model is a 409); one is changed by `PATCH /projects/<slug>/usage/<n>`
  * and removed by `DELETE /projects/<slug>/usage/<n>`, behind the same
- * project check.
+ * project check; recording, changing and removing one also need the right
+ * to change the project's tickets (403 `cannot-edit` otherwise).
  * A refused write writes nothing. A token never appears in an answer or a
  * log line: the log names the actor id, never the header.
  *
@@ -1415,6 +1417,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         const rows = store.listUsage(project.slug);
         return [200, { project: project.slug, projectName: project.name, rows, byModel: usageByModel(rows) }];
       }
+      requireCanChange(me, project.slug);
       const body = usageBody(await readJson(req));
       checkBody(body, me, USAGE_FIELDS);
       let made;
@@ -1430,6 +1433,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     }
     if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'usage' && (method === 'PATCH' || method === 'DELETE')) {
       const project = requireProject(parts[1], me);
+      requireCanChange(me, project.slug);
       const body = method === 'PATCH' ? usageBody(await readJson(req)) : null;
       if (body) checkBody(body, me, USAGE_FIELDS.filter((f) => f !== 'session'));
       try {
@@ -1473,6 +1477,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const project = requireProject(parts[1], me);
       if (method === 'GET') return [200, { project: project.slug, docs: store.listProjectDocs(project.slug) }];
       if (method === 'POST') {
+        requireCanChange(me, project.slug);
         if (!isUpload(req, url.pathname)) {
           throw new HttpError(415, 'file-only', 'a document is sent as the file itself (content-type: application/octet-stream); nothing was saved.');
         }
@@ -1506,6 +1511,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
           body: file.bytes,
         }];
       }
+      requireCanChange(me, project.slug);
       if (id == null) throw unknown();
       let gone;
       try {
@@ -1785,8 +1791,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       if (typeof body.project !== 'string' || !body.project) {
         throw new HttpError(400, 'bad-field', 'project must name the project to copy into.');
       }
-      // A copy goes only into a project the caller may see.
-      requireProject(body.project, me);
+      // A copy goes only into a project the caller may see (else 404), and
+      // only one whose tickets they may change (else 403 cannot-edit).
+      const into = requireProject(body.project, me);
+      requireCanChange(me, into.slug);
       const copy = store.cloneTicket(ticket.id, { project: body.project, actor: me.id });
       return [201, copy, { ticket: copy, changed: ['status'] }];
     }
