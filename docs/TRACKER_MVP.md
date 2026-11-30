@@ -422,7 +422,14 @@ tasks finished then were sent back to Rework, and a count per stage. The
 stage counts are the details page's and every other figure the Reporting
 page's (`tracker/pageData.mjs` `projectOverviewOf` reads `reportsOf`), so
 the pages never disagree. The two columns sit side by side and stack on a
-narrow screen. A person signed in sees a **New project** button above the table: it opens
+narrow screen. Under them, under a **Tasks** heading with links to the
+project's board and list (SP-440), are the project's tickets in the Tasks
+page's List view, drawn by that page's own code (`drawProject` with `into`):
+the same stages, sorting, dropdowns and links, only this project's tickets.
+A save from it reads back as on the Tasks page, then draws the Overview page
+again where he was; it leaves the project and view the Tasks page remembers
+alone, and the Tasks page's Type, Started By and How It Ended filters do not
+apply. A person signed in sees a **New project** button above the table: it opens
 `/projects/new`, the Create Project form, which files the project and opens
 its details page; a refused save shows the server's reason and keeps what
 was typed. Each row also gives a person an **Edit** icon, opening

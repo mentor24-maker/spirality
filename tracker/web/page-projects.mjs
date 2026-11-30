@@ -9,7 +9,7 @@
  */
 import { escapeHtml, renderMarkdown, renderSetupSteps, renderSetupNext, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
 import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route } from './app.mjs';
-import { wireCopyButtons } from './page-tasks.mjs';
+import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
 
 /**
@@ -302,10 +302,16 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
  * many finished tasks were sent back to Rework. Every figure is the
  * server's (pageData.mjs projectOverviewOf): the stage counts are the
  * Details page's, the rest the Reporting page's, so no page disagrees. The
- * two columns stack on a narrow screen. A project the reader is not on, or
- * none at all, gets the same answers as the Details page.
+ * two columns stack on a narrow screen. Under them, the project's Tasks: the
+ * Tasks page's List view of this project alone, drawn by that page's own
+ * drawProject, its dropdowns saving and reading back as they do there; a
+ * save or a delete draws this whole page again, where he was on it. A
+ * project the reader is not on, or none at all, gets the same answers as
+ * the Details page. `said` is the note a save leaves beside its dropdown.
  */
-export async function drawProjectOverview(slug) {
+export async function drawProjectOverview(slug, { said = null, keepScroll = false } = {}) {
+  // The list is drawn after the figures: kept here, a save's redraw does not jump to the top.
+  const y = window.scrollY;
   let p;
   try {
     p = await api('GET', `/projects/${encodeURIComponent(slug)}/overview`);
@@ -365,7 +371,11 @@ export async function drawProjectOverview(slug) {
         <div class="table-wrap"><table class="counts"><thead><tr><th>Status</th><th class="count">Tickets</th></tr></thead><tbody>${stages}</tbody></table></div>
         <p class="quiet">Completed: moved to Live and still Live, not closed as Won't Do, Duplicate or Test, counted as on the <a href="/reporting">Reporting</a> page. Median time to Live: from first entering Queued. Sent back: finished tasks review sent to Rework at least once.</p>
       </section>
-    </div>`;
+    </div>
+    <section class="overview-tasks">
+      <div class="overview-tasks-head"><h2>Tasks</h2><span class="overview-tasks-links"><a href="${at('board')}">Board</a><a href="${at('list')}">List</a></span></div>
+      <div class="overview-list"><p class="quiet">Loading the tasks…</p></div>
+    </section>`;
   putTrail([{ label: p.name, href: '/projects' }, { label: 'Overview' }]);
   // The Docs page shows the selected project: going there from here selects this one.
   main.querySelector('a.project-docs')?.addEventListener('click', () => {
@@ -375,6 +385,15 @@ export async function drawProjectOverview(slug) {
     } catch { /* the page still opens; it is only not remembered */ }
     showProject();
   });
+  // The Tasks page's List of this project, drawn by that page (no second copy of it).
+  const list = main.querySelector('.overview-list');
+  try {
+    await drawProject(p.slug, 'list', { into: list, said, redraw: (opts) => drawProjectOverview(slug, { ...opts, keepScroll: true }) });
+  } catch (err) {
+    if (err instanceof SignedOut) throw err;
+    list.innerHTML = `<p class="error">The tasks could not be read: ${escapeHtml(err.message)}</p>`;
+  }
+  if (keepScroll) window.scrollTo(0, y);
 }
 
 /** One labelled text box of the project forms. `attrs` is its own extra attributes, already safe. */

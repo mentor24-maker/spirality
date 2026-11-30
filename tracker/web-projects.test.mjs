@@ -716,3 +716,37 @@ test('the Overview page shows the overview as Markdown above its key links, or "
   // The save is read back: an overview that did not stick is said.
   assert.match(app, /if \(\(saved\.overview \?\? ''\) !== \(overview\.trim\(\) \? overview : ''\)\) throw new Error\('the overview did not read back as typed\. Try again\.'\);/);
 });
+
+test('the Overview page draws the project\'s Tasks under its two columns with the Tasks page\'s own List, and that board holds only this project\'s tickets (SP-440)', async () => {
+  const app = pageScript();
+  const page = /async function drawProjectOverview\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)?.[2];
+  assert.ok(page, 'the Overview page is drawn');
+  // Below the two columns: a Tasks heading with links to the project's Board and List, then the list.
+  assert.match(page, /<\/div>\s*<section class="overview-tasks">\s*<div class="overview-tasks-head"><h2>Tasks<\/h2><span class="overview-tasks-links"><a href="\$\{at\('board'\)\}">Board<\/a><a href="\$\{at\('list'\)\}">List<\/a><\/span><\/div>\s*<div class="overview-list">/);
+  assert.ok(page.indexOf('class="overview-columns"') < page.indexOf('class="overview-tasks"'), 'under the overview and the metrics');
+  // The list is the Tasks page's own drawing, its List view of this project, never a copy.
+  assert.match(page, /await drawProject\(p\.slug, 'list', \{ into: list, said, redraw: \(opts\) => drawProjectOverview\(slug, \{ \.\.\.opts, keepScroll: true \}\) \}\);/);
+  assert.doesNotMatch(page, /renderSortHeadings|renderListPriority|<tr data-id/, 'no second copy of the list');
+  assert.match(app, /import \{ wireCopyButtons, drawProject \} from '\.\/page-tasks\.mjs';/);
+  // A list that cannot be read says so where it would be; signed out still goes to sign in.
+  assert.match(page, /if \(err instanceof SignedOut\) throw err;\s*list\.innerHTML = `<p class="error">The tasks could not be read: \$\{escapeHtml\(err\.message\)\}<\/p>`;/);
+  // Drawn into the Overview, the Tasks page leaves its own state alone and wires only the list.
+  const draw = /async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2];
+  assert.match(draw, /if \(!into\) \{\s*try \{\s*localStorage\.setItem\(VIEW_KEY, view\);/, 'the remembered project and view are not changed');
+  assert.match(draw, /if \(into\) into\.innerHTML = stages;\s*else main\.innerHTML = `/);
+  assert.match(draw, /if \(!into\) putTrail\(/);
+  assert.match(draw, /if \(!into\) \{\s*wireSearch\(\);\s*wireAddTask\(/);
+  assert.match(draw, /wireSortHeadings\(sortable\);/, 'its sorting');
+  assert.match(draw, /const wireRows = wireListPickers\(board, said, again\);/, 'its dropdowns, read back the same way');
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.overview-tasks \{ margin-top: var\(--space-7\); \}/);
+  // What it draws: the project's board, only its own tickets, each opening its ticket page.
+  const f = await fixture();
+  try {
+    const board = (await f.call('GET', '/projects/alpha/board')).body;
+    const ids = board.columns.flatMap((c) => c.tickets.map((t) => t.id));
+    assert.ok(ids.length > 0, 'the demo project has tickets');
+    assert.ok(ids.every((id) => id.startsWith('AL-')), 'only Alpha\'s tickets');
+    assert.match(draw, /<td class="name"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">\$\{escapeHtml\(t\.name\)\}<\/a><\/td>/, 'a ticket\'s name opens its ticket page');
+  } finally { await f.cleanup(); }
+});

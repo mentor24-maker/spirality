@@ -193,7 +193,7 @@ test('a folded stage builds no rows until it opens; opening it, or the redraw pu
   const restore = /restore\(\) \{([\s\S]*?)\n    \},/.exec(place)[1];
   assert.ok(restore.indexOf('fillStage(d)') > -1 && restore.indexOf('fillStage(d)') < restore.indexOf('sortableTables()'), 'built before the sorts are applied');
   // A save holds every control drawn when it starts, a Live one opened since included.
-  const wire = /function wireListPickers\(slug, view, board, said\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  const wire = /function wireListPickers\(board, said, again\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(wire, /const held = controls\(\)\.filter/);
   assert.match(wire, /wire\(main\);\s*return wire;/);
 });
@@ -202,7 +202,8 @@ test('the board has no Live column: Live is a list section below the columns, ne
   const app = pageScript();
   const draw = /async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2];
   // SP-345: the columns as the class filters leave them; with none chosen, the board's own.
-  assert.match(draw, /const columns = filterByClass\(board\.columns, pickedClass\);/);
+  // Drawn into another page (the Overview, SP-440), none apply: that page shows no filters.
+  assert.match(draw, /const columns = filterByClass\(board\.columns, into \? \{\} : pickedClass\);/);
   assert.match(draw, /const working = columns\.filter\(\(c\) => c\.status !== 'Live'\);/);
   assert.match(draw, /<div class="board">\$\{working\.map\(column\)\.join\(''\)\}<\/div>\$\{live \? `<div class="list board-live">\$\{group\(live\)\}<\/div>` : ''\}/);
   assert.doesNotMatch(draw, /board\.columns\.map\(column\)/, 'no column is drawn for Live');
@@ -328,12 +329,12 @@ test('the List view draws the dropdown in every row; the Board view\'s Live rows
   assert.match(draw, /<td class="priority">\$\{view === 'list' \? renderListPriority\(t\) : t\.priority \? escapeHtml\(statusName\(t\.priority\)\)/);
   const card = /const card = \(t\) => `([\s\S]*?)`;/.exec(app)[1];
   assert.doesNotMatch(card, /select|renderListPriority/);
-  assert.match(draw, /wireListPickers\(slug, view, board, said\);/);
+  assert.match(draw, /wireListPickers\(board, said, again\);/);
 });
 
 test('picking a priority or assignee sends only that field with the board\'s version, holds every dropdown, and says Saved, moved or the server\'s words', () => {
   const app = pageScript();
-  const wire = /function wireListPickers\(slug, view, board, said\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
+  const wire = /function wireListPickers\(board, said, again\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
   assert.ok(wire, 'the dropdowns are wired');
   assert.match(app, /priority: \{ value: \(select\) => select\.value, before: \(t\) => t\.priority \?\? '' \}/, 'priority goes as picked');
   assert.match(app, /assignee: \{ value: \(select\) => \(select\.value \? Number\(select\.value\) : null\), before: \(t\) => String\(t\.assigneeId \?\? ''\) \}/, 'assignee goes as an id, or null for Nobody, as the Change panel sends it');
@@ -346,7 +347,9 @@ test('picking a priority or assignee sends only that field with the board\'s ver
   assert.match(wire, /after = \{ id, field, text: 'Saved' \};/);
   assert.match(wire, /err instanceof Refused && err\.status === 409\) \{\s*after = \{ id, field, text: MOVED_MESSAGE, error: true \};/, 'a 409 redraws as stored, with the moved message');
   assert.match(wire, /note\.textContent = `Not saved: \$\{err\.message\}`;\s*undo\(\);\s*for \(const c of held\) c\.disabled = false;/, 'any other refusal puts the old value back');
-  assert.match(wire, /await drawAgain\(\(\) => drawProject\(slug, view, \{ said: after \}\)\);/);
+  assert.match(wire, /await drawAgain\(\(\) => again\(\{ said: after \}\)\);/);
+  // `again` is the Tasks page itself, unless the list was drawn into another page (SP-440).
+  assert.match(app, /const again = redraw \?\? \(\(opts\) => drawProject\(slug, view, opts\)\);/);
 });
 
 test('a priority picked through the page\'s save shows on the board and on the ticket; an old version is refused and changes nothing', async () => {
@@ -1206,7 +1209,7 @@ test('in All Projects the Live stage shows the server\'s count and, opened, says
   assert.match(draw, /const liveOnlyCounted = \(c\) => all && c\.status === 'Live' && typeof c\.count === 'number';/);
   // Its body is one line, never a table of rows, and it says when the count is before the filters.
   assert.match(draw, /const group = \(c\) => block\(c, 'group', liveOnlyCounted\(c\)\s*\? `<p class="quiet live-pick">Pick a single project to see its Live tasks\.\$\{filtering \? ' The count is every Live task, before the Type, Started By and How It Ended filters\.' : ''\}<\/p>`/);
-  assert.match(draw, /const filtering = Object\.values\(pickedClass\)\.some\(Boolean\);/);
+  assert.match(draw, /const filtering = !into && Object\.values\(pickedClass\)\.some\(Boolean\);/);
   // Board and List both offer All Projects first again.
   assert.match(draw, /renderProjectPicker\(projects, board\.project, \{ all: true \}\)/);
 });
