@@ -1092,12 +1092,15 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // (`npm run clickup -- project-lanes`), a loop sign-in or the project's
     // operator, and each one gets a pause switch of its own in the
     // project's controls. The answer is the list as stored, read back.
+    // Sending them changes the project, so it needs edit permission on it
+    // too (403 cannot-edit, nothing saved); a loop always has it.
     if (parts[0] === 'pipeline-controls' && parts.length === 3 && parts[2] === 'lanes') {
       const project = requireProject(parts[1], me);
       if (method === 'GET') return [200, { project: project.slug, lanes: store.projectLanes(project.slug) }];
       if (method === 'PUT') {
         const body = await readJson(req);
         checkBody(body, me, ['lanes']);
+        requireCanChange(me, project.slug);
         let saved;
         try {
           saved = store.setProjectLanes({ project: project.slug, lanes: body.lanes, actor: me.id });
@@ -1117,6 +1120,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (me.kind !== 'human' || project.operator !== me.id) {
           throw new HttpError(403, 'not-operator', `only ${project.name}'s operator, signed in as a person, may change its pipeline controls; ${me.kind === 'human' ? 'you are not its operator' : 'a loop sign-in may not'}.`);
         }
+        // The operator also needs edit permission on the project: an
+        // operator whose role is viewer or reviewer is refused, 403
+        // cannot-edit, and nothing is saved.
+        requireCanChange(me, project.slug);
         const body = await readJson(req);
         checkBody(body, me, ['setting', 'value']);
         // The tracker's home project always runs main: no release setting there.
@@ -1793,7 +1800,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     }
 
     // Dane's page: opening a ticket marks its comments seen, for the caller
-    // only (the bus count in the header). Read back by the store.
+    // only (the bus count in the header). Read back by the store. Open to
+    // anyone who can see the ticket, a viewer or reviewer too, on purpose:
+    // it records only the caller's own reading, not a change to the
+    // project, so it makes no edit-permission check.
     if (parts.length === 3 && parts[0] === 'tickets' && parts[2] === 'seen' && method === 'POST') {
       const ticket = requireTicket(parts[1], me);
       return [200, store.markSeen({ actor: me.id, ticket: ticket.id })];

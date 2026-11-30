@@ -803,7 +803,8 @@ export function stageColoursOf(store) {
  * fall in (each naming the ticket that makes the lanes use it), the models
  * a lane may choose, the change log newest first with each changer's name,
  * and `canChange`: whether this reader may change them (the project's
- * operator, signed in as a person), `own`, true for the tracker's home
+ * operator, signed in as a person, with edit permission on the project:
+ * `store.canChangeTickets`, the server's same two checks), `own`, true for the tracker's home
  * project (`ownProject`), whose page leaves out the groups marked
  * `notOnOwnProject`, `release`, its release group
  * (releaseGroupOf; `ownProject` and `newest` come from the server), and
@@ -828,7 +829,8 @@ export function pipelineControlsOf(store, slug, { reader = null, lanes = null, o
   if (!project) return null;
   const nameOf = (id) => store.getActor(id)?.name ?? `actor ${id}`;
   const who = reader == null ? null : store.getActor(reader);
-  const canChange = who != null && who.kind === 'human' && who.id === project.operator;
+  const canChange = who != null && who.kind === 'human' && who.id === project.operator
+    && store.canChangeTickets(who.id, project.slug);
   return {
     project: { slug: project.slug, name: project.name },
     operator: project.operator == null ? null : { id: project.operator, name: nameOf(project.operator) },
