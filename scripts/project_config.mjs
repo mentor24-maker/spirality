@@ -5,6 +5,8 @@
  *   node scripts/project_config.mjs launchdPrefix     → com.spirality
  *   node scripts/project_config.mjs logDir            → the log folder, ~ expanded
  *   node scripts/project_config.mjs mergePhrases      → one phrase per line
+ *   node scripts/project_config.mjs server.watch      → one field of an object
+ *                                                      value, one path per line
  *
  * The installer and the relay runner are bash, and CLAUDE.md engineering
  * rule 2 says nothing project-specific is hard-coded in substrate code — so
@@ -25,9 +27,12 @@ import { loadProjectConfig, namedProjectFolder, ProjectConfigError, SCHEMA, OLD_
 
 // An old field name (`productSlug`) still answers, as its new one, so a
 // project's own copy of an older runner keeps working (SP-130).
-const asked = process.argv[2];
-const key = Object.hasOwn(OLD_NAMES, asked ?? '') ? OLD_NAMES[asked] : asked;
-if (!key || key === '--help' || !Object.hasOwn(SCHEMA, key)) {
+// `<key>.<field>` asks for one field of an object value (SP-442: the runners
+// read `server.job`, `server.port` and `server.watch`); a key left out
+// answers an empty line for every field, as the key itself does.
+const [asked, field, ...deeper] = (process.argv[2] ?? '').split('.');
+const key = Object.hasOwn(OLD_NAMES, asked) ? OLD_NAMES[asked] : asked;
+if (!key || key === '--help' || !Object.hasOwn(SCHEMA, key) || field === '' || deeper.length) {
   console.error(`usage: node scripts/project_config.mjs <key>\n  keys: ${Object.keys(SCHEMA).join(', ')}`);
   process.exit(2);
 }
@@ -42,7 +47,14 @@ try {
 }
 
 const expandHome = (v) => (typeof v === 'string' && /^~(\/|$)/.test(v) ? v.replace(/^~/, homedir()) : v);
-const value = config[key];
+let value = config[key];
+if (field !== undefined && value != null) {
+  if (typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, field)) {
+    console.error(`project_config: "${key}" has no field "${field}"`);
+    process.exit(2);
+  }
+  value = value[field];
+}
 if (value == null) {
   // An optional key left out, with no default: an empty line, so a shell
   // script can test for it with [ -n "$x" ].

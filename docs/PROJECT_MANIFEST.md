@@ -57,6 +57,8 @@ What each version added:
     `usageLimitSleep`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-397, 2026-11-19):
     `laneHeartbeatCommand`. A version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-442, 2026-11-30): `server`. A
+    version 2 manifest needs no change.
 
 ## What each entry below says
 
@@ -593,6 +595,55 @@ logs, is separate and unchanged.
 - **Default**: none: no beat is run, and the runner logs nothing new
 - **Example**: `["npm", "run", "--silent", "heartbeat", "--", "--beat"]`
   (StarCaster's heartbeat command; Spirality has none)
+
+### `server`
+
+The project's own server on the Mini, when it runs one (SP-442). A pull only
+replaces files on disk; a server keeps running the code it started with until
+it is restarted, so on 2026-11-30 a project's page was two merges behind
+after its ticket went Live. With this field, both runners
+(`scripts/run_relay.sh` and `scripts/loop_runner.sh`) do for the project's
+server what they already do for Spirality's tracker
+(`scripts/lib/tracker_restart.sh`): after their pull of the project's
+checkout, and after `npm ci` when the package files changed, when HEAD moved
+and a path in `watch` changed, they run
+`launchctl kickstart -k gui/<uid>/<launchdPrefix>.<job>` and wait up to 20
+seconds for any HTTP answer on `port`. Each runner checks what its own pull
+moved, so whichever pulls a merge first restarts the server. The log gets one
+line either way:
+
+- `server restarted for <old>..<new>` once the port answers;
+- `SERVER RESTART FAILED`, `SERVER RESTART DID NOT COME BACK` or
+  `SERVER NOT RESTARTED` (git could not say what moved), each naming the
+  range and the exact `launchctl kickstart` command to run by hand. The pass
+  carries on; the next pull does not retry a restart that failed.
+
+A pull that changes only paths outside `watch` restarts nothing and logs
+nothing. The pull itself is unchanged: it still runs only into a clean `main`,
+so an untracked file in the checkout stops it (the checkout-currency watchdog
+names the file) and nothing is restarted until the pull runs.
+
+An object with exactly these three fields:
+
+- `job`: the launchd job's name after `<launchdPrefix>.` (lower-case letters,
+  digits and dashes). Never one of Spirality's own jobs: `tracker`,
+  `tracker-backup`, `relay` or any `loop-…`.
+- `port`: the port the server answers on, on this machine, as a number.
+- `watch`: the paths, from the top of the checkout, whose change needs a
+  restart: a folder written with its slash (`"server/"`) or a file. At least
+  one; none may start with `/` or `:` or climb out with `..`. List the
+  package files if the server loads its dependencies.
+
+The server must be a launchd job of the same user, installed by the project
+itself; Spirality only restarts it.
+
+- **Kind**: an object `{ "job", "port", "watch" }`, as above; `null` is the
+  same as left out
+- **Required**: no
+- **Default**: none: no server is restarted, and the runners log nothing new
+- **Example**: `{"job": "server", "port": 4190, "watch": ["server/", "package.json", "package-lock.json"]}`
+  (a project whose launchd job is `<launchdPrefix>.server`; Spirality has
+  none: its tracker is `trackerPort`)
 
 ## Old names that still load (SP-130)
 

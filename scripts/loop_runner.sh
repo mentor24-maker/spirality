@@ -139,6 +139,13 @@ PREFIX="$(node "$REPO/scripts/project_config.mjs" launchdPrefix)" || { echo "[lo
 TRACKER_PORT="$(node "$REPO/scripts/project_config.mjs" trackerPort)" || { echo "[loop-runner] could not read trackerPort from the project config" >&2; exit 1; }
 # The tracker is Spirality's own service: only Spirality's own lanes restart it.
 [ -n "$OWN" ] || TRACKER_PORT=""
+# The project's own server, when its manifest names one (SP-442): empty job
+# and port mean none, and the restart step after the pull does nothing.
+SERVER_JOB="$(node "$REPO/scripts/project_config.mjs" server.job)" || { echo "[loop-runner] could not read server.job from the project config" >&2; exit 1; }
+SERVER_PORT="$(node "$REPO/scripts/project_config.mjs" server.port)" || { echo "[loop-runner] could not read server.port from the project config" >&2; exit 1; }
+SERVER_WATCH_LINES="$(node "$REPO/scripts/project_config.mjs" server.watch)" || { echo "[loop-runner] could not read server.watch from the project config" >&2; exit 1; }
+SERVER_WATCH=()
+while IFS= read -r line; do [ -n "$line" ] && SERVER_WATCH+=("$line"); done <<< "$SERVER_WATCH_LINES"
 LOG="$LOG_DIR/$SLUG-$SKILL.log"
 LOCK="$LOG_DIR/$SLUG-$SKILL.lock"
 # A file here ends the sleep between passes early (SP-219); `node
@@ -609,6 +616,10 @@ while true; do
       npm ci --silent >> "$LOG" 2>&1 || echo "[loop-runner] $(date "+%H:%M:%S") npm ci failed — running with the node_modules already present" >> "$LOG"
       # After npm ci, so a merge that adds a dependency restarts onto it.
       RESTARTED="$(restart_tracker_if_changed "$BEFORE" "$(git rev-parse HEAD 2>/dev/null)" "$PREFIX" "$TRACKER_PORT")"
+      [ -n "$RESTARTED" ] && echo "[loop-runner] $(date "+%H:%M:%S") $RESTARTED" >> "$LOG"
+      # And the project's own server, the same way: whichever runner pulls a
+      # merge first is the one that sees it move, so both run the step (SP-442).
+      RESTARTED="$(restart_server_if_changed "$BEFORE" "$(git rev-parse HEAD 2>/dev/null)" "$PREFIX" "$SERVER_JOB" "$SERVER_PORT" ${SERVER_WATCH[@]+"${SERVER_WATCH[@]}"})"
       [ -n "$RESTARTED" ] && echo "[loop-runner] $(date "+%H:%M:%S") $RESTARTED" >> "$LOG"
       rm -rf "$SYNC_LOCK"
     else
