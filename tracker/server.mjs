@@ -31,7 +31,9 @@
  *        or a ticket delete by a person whose role lacks ticket.delete:
  *        `{ error: 'cannot-delete', ticket, role }`, or a ticket edit by a
  *        person whose role lacks ticket.edit or who is not on its project:
- *        `{ error: 'cannot-edit', ticket, project, role }`
+ *        `{ error: 'cannot-edit', ticket, project, role }`, or a ticket
+ *        filed by a person whose role lacks ticket.create:
+ *        `{ error: 'cannot-file', project, role }`
  * A ticket's attachments are the one call whose body is not JSON: `POST
  * /tickets/<id>/attachments` takes the file's raw bytes
  * (`content-type: application/octet-stream`), its name in `x-file-name`
@@ -855,6 +857,20 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   }
 
   /**
+   * The check filing a ticket makes before it writes: ticket.create on the
+   * project (a member, or an admin), and a loop always may
+   * (`store.canCreateTickets`). A reviewer or viewer is refused with 403
+   * `cannot-file`, naming them, their role and the project; nothing is filed.
+   */
+  function requireCanFile(me, project) {
+    if (store.canCreateTickets(me.id, project)) return;
+    const role = store.roleOf(me.id);
+    throw new HttpError(403, 'cannot-file',
+      `${me.name} (${role}) cannot add tickets to project "${project}", so nothing was filed; an admin, editor or contributor on the project can add one.`,
+      { project, role });
+  }
+
+  /**
    * The ticket an id that moved to another project is now, or null (never a
    * throw): `/t/<old id>`, and an alarm text or a `Waits on:` line naming
    * it, keep reaching it. The door upper-cases ids, and so does every prefix.
@@ -1656,14 +1672,20 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       if (method === 'POST') {
         const body = await readJson(req);
         checkBody(body, me, FILE_FIELDS);
+        requireCanFile(me, project.slug);
         // Who started it, read from who filed it when the filing does not
         // say (lib/ticketClass.js filedClass), so a new ticket never arrives
         // blank: a loop as an agent session, the operator as operator, any
         // other person as a client with type Fix.
         const fields = pick(body, FILE_FIELDS);
+        const isOperator = project.operator === me.id;
+        // Only the operator and a loop choose a new ticket's status. Anyone
+        // else's lands in Requested whatever it names, so no text reaches
+        // the build lane without passing intake and the operator's "go".
+        if (me.kind === 'human' && !isOperator) fields.status = 'requested';
         const ticket = store.fileTicket({
           ...fields,
-          ...filedClass({ actorKind: me.kind, isOperator: project.operator === me.id, given: fields }),
+          ...filedClass({ actorKind: me.kind, isOperator, given: fields }),
           project: project.slug, actor: me.id,
         });
         return [201, ticket, { ticket, changed: ['status'] }];

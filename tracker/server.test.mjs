@@ -776,6 +776,54 @@ test('PATCH /tickets/:id needs ticket.edit on the project: a reviewer or viewer 
   } finally { await f.cleanup(); }
 });
 
+test('POST /projects/:slug/tickets needs ticket.create on the project: a reviewer or viewer member is 403 cannot-file and nothing is filed; anyone but the operator or a loop files into Requested whatever status they name', async () => {
+  const f = await fixture();
+  try {
+    const person = (name, role, project = 'alpha') => {
+      const a = f.store.createActor({ kind: 'human', name });
+      if (project) f.store.addMember({ project, actor: a.id, by: f.human.id });
+      if (role) f.store.setRole({ actor: a.id, role, by: f.human.id });
+      return { ...a, token: f.store.issueToken(a.id) };
+    };
+    const file = (token, body) => f.call('POST', '/projects/alpha/tickets', { token, body });
+    const count = () => f.store.listTickets('alpha').length;
+
+    // A member whose role lacks ticket.create: refused, nothing filed.
+    for (const [name, role] of [['Rita', 'reviewer'], ['Vera', 'viewer']]) {
+      const p = person(name, role);
+      const before = count();
+      const r = await file(p.token, { name: `filed by ${name}`, status: 'Queued' });
+      assert.equal(r.status, 403, `${name}: ${r.text}`);
+      assert.equal(r.body.error, 'cannot-file');
+      assert.equal(r.body.project, 'alpha');
+      assert.equal(r.body.role, role);
+      assert.match(r.body.message ?? r.text, new RegExp(`${name} \\(${role}\\)`));
+      assert.equal(count(), before, `${name}: nothing was filed`);
+    }
+    assert.equal(f.store.canCreateTickets(person('Otto', 'contributor', null).id, 'alpha'), false, 'not on the project: no');
+
+    // Allowed, but not the operator: the ticket lands in Requested whatever it names.
+    for (const [name, role] of [['Carl', 'contributor'], ['Cora', null], ['Edna', 'editor']]) {
+      const p = person(name, role);
+      const r = await file(p.token, { name: `filed by ${name}`, status: 'Queued' });
+      assert.equal(r.status, 201, `${name}: ${r.text}`);
+      assert.equal(r.body.status, 'requested', name);
+      assert.equal(f.store.getTicket(r.body.id).status, 'requested', `${name}: read back`);
+    }
+    // An admin who is not this project's operator is a non-operator too.
+    const ada = person('Ada', 'admin', null);
+    assert.equal((await file(ada.token, { name: 'filed by Ada', status: 'Building' })).body.status, 'requested');
+
+    // The operator and a loop keep the status they name.
+    const op = await file(f.humanToken, { name: 'filed by the operator', status: 'Queued' });
+    assert.equal(op.status, 201, op.text);
+    assert.equal(op.body.status, 'queued');
+    const loop = await file(f.machineToken, { name: 'filed by a loop', status: 'In review' });
+    assert.equal(loop.status, 201, loop.text);
+    assert.equal(loop.body.status, 'in review');
+  } finally { await f.cleanup(); }
+});
+
 test('cannot-edit: comments, queue order, attachments, tags and topics need ticket.edit on the project; a reviewer or viewer member is 403 and nothing changes, a non-member is 404; a contributor, editor, admin or loop writes', async () => {
   const f = await fixture();
   try {
@@ -1505,11 +1553,12 @@ test('PUT /people/<id>/role: an admin changes a person\'s role, read back on GET
     assert.equal(f.store.roleOf(f.human.id), 'admin');
     assert.equal(f.store.roleOf(other.id), 'reviewer');
     assert.equal(f.store.roleOf(f.machine.id), null);
-    // The role is recorded, not enforced: the viewer-to-be, on the project, still files a ticket.
+    // The role is enforced on filing: a viewer on the project files nothing.
     f.store.addMember({ project: 'alpha', actor: other.id, by: f.human.id });
     f.store.setRole({ actor: other.id, role: 'viewer', by: f.human.id });
     const filed = await f.call('POST', '/projects/alpha/tickets', { token: otherToken, body: { name: 'A viewer files', status: 'Requested' } });
-    assert.equal(filed.status, 201, filed.text);
+    assert.equal(filed.status, 403, filed.text);
+    assert.equal(filed.body.error, 'cannot-file');
   } finally { await f.cleanup(); }
 });
 
