@@ -236,9 +236,18 @@ account_links  token hash, purpose (setup|invite|reset), email, actor,
   made), every person who is a project's operator is made admin, so nobody is
   locked out. A role changes only through `setRole`, which refuses anyone who
   is not an admin and a change that would leave the tracker with no admin,
-  checked in the same transaction as the write. **Two permissions are
-  enforced so far: `ticket.delete` on deleting a ticket, and `ticket.edit`
-  on every write that changes a ticket or a project's tickets.** `DELETE
+  checked in the same transaction as the write. **Three permissions are
+  enforced so far: `ticket.delete` on deleting a ticket, `ticket.edit`
+  on every write that changes a ticket or a project's tickets, and
+  `ticket.create` on filing a ticket.** `POST /projects/<slug>/tickets`
+  from a person whose role lacks `ticket.create` (a reviewer or viewer)
+  answers 403 `cannot-file`, naming them, their role and the project, and
+  nothing is filed; a contributor, editor or admin who sees the project
+  files as before, and a loop's sign-in always may (`canCreateTickets` in
+  `tracker/store.mjs`). A ticket filed by any person but the project's
+  operator lands in `Requested` whatever status it names, so nobody else's
+  text reaches the build lane without intake and the operator's go; the
+  operator and a loop still choose the status. `DELETE
   /tickets/<id>` from a person whose role lacks it (a contributor, reviewer
   or viewer, so anyone with no role row) answers 403 `cannot-delete`, naming
   their role and the ticket, and the ticket is left exactly as it was; an
