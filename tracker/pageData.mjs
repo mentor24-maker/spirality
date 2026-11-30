@@ -346,7 +346,19 @@ export function threadOf(store, ticketId, { pipeline = null, prStates = null } =
     // SP-226: its live state on GitHub, for the Merge button. Absent when it was not asked.
     ...(prStates?.has(ticket.id) ? { pullRequestState: prStates.get(ticket.id) } : {}),
     sharedFiles: sharedFilesOf(store, ticket),
+    // The ticket's topics, `{ id, name }`, alphabetical, and the project's to
+    // pick from, the same shapes as boardOf's rows and its `topics`, for the
+    // Change panel's Topics row.
+    topics: store.ticketTopicsOf(ticket.project).get(ticket.id) ?? [],
+    projectTopics: projectTopicsOf(store, ticket.project),
   };
+}
+
+/** A project's topics as `{ id, name }`, alphabetical (case aside), then by id. */
+function projectTopicsOf(store, project) {
+  return store.listTopics(project)
+    .map((t) => ({ id: t.id, name: t.name }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id);
 }
 
 /**
@@ -515,9 +527,7 @@ export function boardOf(store, slug, { viewerId = null, prStates = null, liveCou
     // SP-244: the one person a ticket may be assigned to, for the List view's dropdown.
     operator: project.operator == null ? null : { id: project.operator, name: nameOf(project.operator) },
     // SP-247: the project's topics, `{ id, name }`, alphabetical, for the List view's Add Topic dropdown.
-    topics: store.listTopics(project.slug)
-      .map((t) => ({ id: t.id, name: t.name }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id),
+    topics: projectTopicsOf(store, project.slug),
     // SP-309: the project's tags, saved or in use, by name, for the List view's Add Tag dropdown.
     tags: store.listTags(project.slug).map((t) => t.name),
     // SP-345: the Tasks page's Type, Started By and How It Ended filters, each with its choices.

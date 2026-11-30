@@ -1121,7 +1121,7 @@ export function renderDeleteAction({ status }) {
  * Files (SP-373) adds files to the ticket after it is filed: Upload sends
  * each picked file on its own and reports in the message strip.
  */
-export function renderEditPanel({ name, description, status, priority, tags = [], assignee, operator, pullRequest, choices = {}, type = null, startedBy = null, outcome = null }) {
+export function renderEditPanel({ name, description, status, priority, tags = [], topics = [], projectTopics = [], assignee, operator, pullRequest, choices = {}, type = null, startedBy = null, outcome = null }) {
   const statuses = choices.statuses ?? [];
   const current = String(status ?? '').toLowerCase();
   const statusOptions = [
@@ -1153,6 +1153,18 @@ export function renderEditPanel({ name, description, status, priority, tags = []
     ? `<select id="edit-outcome" data-field="outcome">${classOptions('outcome', outcome)}</select>`
     : '<select id="edit-outcome" disabled aria-describedby="edit-outcome-hint"><option selected>Still Open</option></select><span class="hint" id="edit-outcome-hint">Set when the ticket closes.</span>';
   const chips = tags.map((tag) => `<span class="tag">${escapeHtml(tag)}<button type="button" class="remove-tag" data-tag="${escapeHtml(tag)}" title="Remove ${escapeHtml(tag)}" aria-label="Remove tag ${escapeHtml(tag)}">×</button></span>`).join('');
+  // The ticket's topics, as chips the same as the Tasks page's (render-tasks.mjs renderListTopics),
+  // and the project's others to add; none made yet points to the Topics page. A save
+  // reports in the message strip (UI_DOCTRINE 7), as the class pickers do.
+  const ownTopics = (topics ?? []).filter((tp) => tp && Number.isInteger(tp.id));
+  const known = (projectTopics ?? []).filter((tp) => tp && Number.isInteger(tp.id));
+  const ownIds = new Set(ownTopics.map((tp) => tp.id));
+  const topicChips = ownTopics.map((tp) => `<span class="tag topic">${escapeHtml(tp.name)}<button type="button" class="remove-tag remove-topic" data-topic="${tp.id}" title="Remove ${escapeHtml(tp.name)}" aria-label="Remove topic ${escapeHtml(tp.name)}">×</button></span>`).join('');
+  const topicOptions = [
+    option('', 'Add a Topic', true),
+    ...known.filter((tp) => !ownIds.has(tp.id)).map((tp) => option(String(tp.id), tp.name, false)),
+    ...(known.length ? [] : ['<option value="" disabled>No topics yet: make one on the Topics page</option>']),
+  ].join('');
   const nameField = pullRequest
     ? `<p id="edit-name" class="locked">${escapeHtml(name)}</p>
           <p class="quiet">The name cannot change now: a pull request is recorded, and its title must match the name exactly.</p>`
@@ -1168,6 +1180,11 @@ export function renderEditPanel({ name, description, status, priority, tags = []
         <div class="beside"><label for="edit-tag">Add a Tag</label>
         <input id="edit-tag" type="text" placeholder="docs" aria-describedby="edit-tag-hint">
         <span class="hint" id="edit-tag-hint">Type a tag and press Enter.</span></div>
+        <div class="beside"><span class="label">Topics</span>
+        <div class="row"><span class="tags">${topicChips || '<span class="quiet">none</span>'}</span></div></div>
+        <div class="beside"><label for="edit-topic">Add a Topic</label>
+        <select id="edit-topic" aria-describedby="edit-topic-hint">${topicOptions}</select>
+        <span class="hint" id="edit-topic-hint">${known.length ? 'Pick one of the project\'s topics.' : 'This project has no topics yet: make one on the <a href="/topics">Topics</a> page.'}</span></div>
         <div class="beside"><label for="edit-assignee">Assigned To</label>
         <div class="row"><select id="edit-assignee" data-field="assignee">${who}</select><span class="note" data-note="assignee"></span></div></div>
         <div class="beside"><label for="edit-status">Status</label>
