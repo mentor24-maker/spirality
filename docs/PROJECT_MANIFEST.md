@@ -609,6 +609,17 @@ own, and they go away in a later ticket, once every project has moved over:
 +  "projectScripts": {},
 ```
 
+So you can see which projects still need the rename, `npm run doctor` and
+the setup wizard's first look (`npm run onboard:look`) each print one warning
+line per old name the settings file uses, naming its new name:
+
+```
+doctor: warning: spirality.project.json uses the old name "productSlug"; rename it to "projectSlug".
+```
+
+A warning changes nothing else: the file loads the same, the doctor's exit
+code is the same, and no row of the first look turns BLOCKED.
+
 ## Spirality's own manifest
 
 [`spirality.project.json`](../spirality.project.json), at the root of this
