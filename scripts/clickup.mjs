@@ -27,7 +27,7 @@
  * stderr, so piping stdout is always safe.
  */
 
-import { readFileSync, writeFileSync, existsSync, statSync, unlinkSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, unlinkSync, mkdirSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir, hostname } from 'node:os';
@@ -114,7 +114,7 @@ import { capInForce, wipCheckVerdict, unknownVerdict } from '../lib/wipCheck.js'
 import {
   BUILD_SKILL, buildLockPath, lockState, writesMarker, seatGate, handbackDestination, leftoverWorktrees, markerBlocksClaim, handbackNote,
 } from '../lib/passHandback.js';
-import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLine, countLine } from '../lib/staleWorktrees.js';
+import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLine, countLine, folderName, removalPlan, removalLine, failedLine, removalCountLine } from '../lib/staleWorktrees.js';
 
 // ── The ids, written down once ───────────────────────────────────────────────
 // They live in spirality.project.json at the repository root (see
@@ -308,6 +308,10 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   (folder, branch, pushed, uncommitted edits, pull request, ticket and its status,
                                                   then STALE, UNPUSHED, ACTIVE or UNKNOWN and why), then a count line (SP-421).
                                                   Deletes nothing, writes nothing. Exit 1 when the worktrees or pull requests could not be listed
+  stale-worktrees --remove [--dry-run]            clears each clean STALE worktree (git worktree remove, never --force), deleting its
+                                                  local branch only when its pull request is merged or closed. One line each:
+                                                  removed / would remove / kept / FAILED, then a count line. UNPUSHED, ACTIVE,
+                                                  UNKNOWN and dirty ones are kept; --dry-run changes nothing. Exit 1 on any FAILED (SP-434)
   wip-check                                       read-only: may loop-build claim another ticket? One line, "room: N of CAP in flight"
                                                   (exit 0) or "full: N of CAP in flight (<ids>)" (exit 3), the cap from the Settings page
                                                   (SP-238). Exit 1 when it could not tell: the pass goes on without the cap
@@ -1387,10 +1391,17 @@ if (cmd === 'whoami') {
 
 } else if (cmd === 'stale-worktrees') {
   // Which worktrees under .claude/worktrees/ can go? (SP-421, lib/staleWorktrees.js
-  // decides.) READ-ONLY: this branch runs git and gh only to list and to
-  // read, and makes no tracker write. Pull requests come from ONE
-  // `gh pr list --state all`, never one call per branch; a ticket is read
-  // only for an open pull request, and each ticket once.
+  // decides.) Plain, it is READ-ONLY: git and gh only list and read. With
+  // --remove (SP-434) it clears the clean STALE ones, in the one marked part
+  // at the end, and nowhere else. Never a tracker write. Pull requests come
+  // from ONE `gh pr list --state all`, never one call per branch; a ticket is
+  // read only for an open pull request, and each ticket once.
+  const removing = flag('remove');
+  const dryRun = flag('dry-run');
+  if (dryRun && !removing) {
+    console.error('--dry-run goes with --remove: stale-worktrees --remove --dry-run');
+    process.exit(2);
+  }
   const listed = spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd: GIT_CWD, encoding: 'utf8' });
   if (listed.status !== 0) {
     console.log(`the worktrees could not be listed: ${String(listed.stderr || '').trim().split('\n')[0] || 'git worktree list failed'}`);
@@ -1432,21 +1443,51 @@ if (cmd === 'whoami') {
     }
     return tickets.get(key);
   };
-  const flags = [];
+  // The worktree this command runs from is never removed (it is a pass's own).
+  const here = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  const realOf = (p) => { try { return realpathSync(p); } catch { return String(p); } };
+  const herePath = here.status === 0 ? realOf(String(here.stdout).trim()) : '';
+  const read = [];
   for (const e of passWorktrees(parseWorktreeList(listed.stdout))) {
     const st = spawnSync('git', ['-C', e.path, 'status', '--porcelain'], { encoding: 'utf8' });
-    const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: st.status === 0 && String(st.stdout).trim() !== '', onMain: onMain(e) };
+    // A status git could not take counts as uncommitted edits: never removed on a reading not taken.
+    const dirty = st.status !== 0 || String(st.stdout).trim() !== '';
+    const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: removing ? dirty : st.status === 0 && dirty, onMain: onMain(e), self: Boolean(herePath) && realOf(e.path) === herePath };
     const pr = prForBranch(prs, e);
     const id = pr ? findTicketId(pr.body) : '';
     // A finished pull request settles the flag on its own; its ticket is named, not read.
     const ticket = id && String(pr.state).toUpperCase() === 'OPEN' ? await ticketFor(id) : { id, unread: Boolean(id) };
-    const verdict = worktreeFlag(w, pr, ticket);
-    flags.push(verdict.flag);
-    console.log(worktreeLine(w, pr, ticket, verdict));
+    read.push({ w, pr, ticket, verdict: worktreeFlag(w, pr, ticket) });
   }
-  console.log(countLine(flags));
+  if (!removing) {
+    for (const r of read) console.log(worktreeLine(r.w, r.pr, r.ticket, r.verdict));
+    console.log(countLine(read.map((r) => r.verdict.flag)));
+    reportLimits();
+    process.exit(0);
+  }
+  // ── --remove from here on (SP-434): the only part of this command that deletes.
+  // `git worktree remove` without --force, so git itself refuses a worktree
+  // with edits; `git branch -D` only for a finished pull request, local only.
+  // Never prune, never a remote branch. A refusal is a FAILED line, the rest
+  // still run, and the exit is 1.
+  const tally = { removed: 0, kept: 0, failed: 0 };
+  for (const r of read) {
+    const plan = removalPlan(r.w, r.pr, r.verdict);
+    const folder = folderName(r.w.path);
+    if (!plan.remove) { tally.kept += 1; console.log(removalLine(folder, plan, dryRun)); continue; }
+    if (dryRun) { tally.removed += 1; console.log(removalLine(folder, plan, true)); continue; }
+    const gone = spawnSync('git', ['worktree', 'remove', r.w.path], { cwd: GIT_CWD, encoding: 'utf8' });
+    if (gone.status !== 0) { tally.failed += 1; console.log(failedLine(folder, gone.stderr || gone.error?.message)); continue; }
+    if (plan.deleteBranch) {
+      const cut = spawnSync('git', ['branch', '-D', plan.branch], { cwd: GIT_CWD, encoding: 'utf8' });
+      if (cut.status !== 0) { tally.failed += 1; console.log(failedLine(folder, cut.stderr || cut.error?.message, `removed, but branch ${plan.branch} was not deleted`)); continue; }
+    }
+    tally.removed += 1;
+    console.log(removalLine(folder, plan, false));
+  }
+  console.log(removalCountLine(tally, dryRun));
   reportLimits();
-  process.exit(0);
+  process.exit(tally.failed ? 1 : 0);
 
 } else if (cmd === 'pass-reconcile') {
   // THE FIRST THING A LOOP-BUILD PASS DOES (SP-101; StarCaster's command of
