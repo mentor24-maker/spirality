@@ -79,6 +79,13 @@ PREFIX="$(node "$REPO/scripts/project_config.mjs" launchdPrefix)" || { echo "[re
 TRACKER_PORT="$(node "$REPO/scripts/project_config.mjs" trackerPort)" || { echo "[relay] could not read trackerPort from the project config" >&2; exit 1; }
 # The tracker is Spirality's own service: only Spirality's own relay restarts it.
 [ -n "$OWN" ] || TRACKER_PORT=""
+# The project's own server, when its manifest names one (SP-442): empty job
+# and port mean none, and the restart step after the pull does nothing.
+SERVER_JOB="$(node "$REPO/scripts/project_config.mjs" server.job)" || { echo "[relay] could not read server.job from the project config" >&2; exit 1; }
+SERVER_PORT="$(node "$REPO/scripts/project_config.mjs" server.port)" || { echo "[relay] could not read server.port from the project config" >&2; exit 1; }
+SERVER_WATCH_LINES="$(node "$REPO/scripts/project_config.mjs" server.watch)" || { echo "[relay] could not read server.watch from the project config" >&2; exit 1; }
+SERVER_WATCH=()
+while IFS= read -r line; do [ -n "$line" ] && SERVER_WATCH+=("$line"); done <<< "$SERVER_WATCH_LINES"
 mkdir -p "$LOG_DIR"
 LOCK="$LOG_DIR/$SLUG-relay.lock"
 SYNC_LOCK="$LOG_DIR/$SLUG-sync.lock"
@@ -235,9 +242,12 @@ if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "main" ] && [ -z "$(git 
     # changed the package files, so a restart below lands on the new
     # dependencies, not the old node_modules (SP-150).
     if [ -n "$BEFORE" ] && ! git diff --quiet "$BEFORE" HEAD -- package.json package-lock.json 2>/dev/null; then
-      npm ci --silent 2>&1 || echo "[relay] npm ci failed — the tracker restart below runs with the node_modules already present"
+      npm ci --silent 2>&1 || echo "[relay] npm ci failed — the restarts below run with the node_modules already present"
     fi
     RESTARTED="$(restart_tracker_if_changed "$BEFORE" "$(git rev-parse HEAD 2>/dev/null)" "$PREFIX" "$TRACKER_PORT")"
+    [ -n "$RESTARTED" ] && echo "[relay] $RESTARTED"
+    # And the project's own server, the same way (SP-442).
+    RESTARTED="$(restart_server_if_changed "$BEFORE" "$(git rev-parse HEAD 2>/dev/null)" "$PREFIX" "$SERVER_JOB" "$SERVER_PORT" ${SERVER_WATCH[@]+"${SERVER_WATCH[@]}"})"
     [ -n "$RESTARTED" ] && echo "[relay] $RESTARTED"
     rm -rf "$SYNC_LOCK"
   else
