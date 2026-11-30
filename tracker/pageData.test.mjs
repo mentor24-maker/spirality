@@ -210,3 +210,19 @@ test('every project\'s board is each project\'s board merged: the same eight col
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('SP-433: threadOf carries the ticket\'s topics and the project\'s to pick from, alphabetical, and no other project\'s', () => {
+  const { store, dane, loop, done } = teamStore();
+  try {
+    store.createProject({ slug: 'qq', name: 'Other', prefix: 'QQ', operator: dane.id });
+    const zeta = store.addTopic({ project: 'pp', name: 'zeta', actor: dane.id });
+    const alpha = store.addTopic({ project: 'pp', name: 'Alpha', actor: dane.id });
+    store.addTopic({ project: 'qq', name: 'Elsewhere', actor: dane.id });
+    const t = store.fileTicket({ project: 'pp', actor: loop.id, name: 'Add a feed', status: 'Queued' });
+    const bare = threadOf(store, t.id);
+    assert.deepEqual(bare.topics, []);
+    assert.deepEqual(bare.projectTopics, [{ id: alpha.id, name: 'Alpha' }, { id: zeta.id, name: 'zeta' }]);
+    store.changeTicket(t.id, { actor: dane.id, topics: [zeta.id, alpha.id] });
+    assert.deepEqual(threadOf(store, t.id).topics, [{ id: alpha.id, name: 'Alpha' }, { id: zeta.id, name: 'zeta' }]);
+  } finally { done(); }
+});
