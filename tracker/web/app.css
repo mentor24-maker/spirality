@@ -974,3 +974,7 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .overview-columns > section { min-width: 0; }
 .overview-columns > section > h2:first-child { margin-top: 0; }
 @media (max-width: 800px) { .overview-columns { grid-template-columns: minmax(0, 1fr); } }
+/* The project's Tasks under its Overview's two columns: the Tasks page's List, with links to its Board and List. */
+.overview-tasks { margin-top: var(--space-7); }
+.overview-tasks-head { display: flex; align-items: baseline; gap: var(--space-5); }
+.overview-tasks-links { display: flex; gap: var(--space-4); }

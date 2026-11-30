@@ -132,21 +132,33 @@ const pickedClass = {};
  * froze the page (SP-404), so opening it says to pick a single project. The Add Task box asks which project
  * the task is for before it files it, and its Suggest side, which reads one
  * project, is left out.
+ *
+ * With `into` (an element already on the page), only the stages are drawn,
+ * into it, as the project's Overview page shows them under its two columns:
+ * no title, filter bar or Add Task box; the page title, trail and the
+ * remembered project and view are left alone, and the Tasks page's class
+ * filters do not apply (that page shows none of them). `redraw(opts)` then
+ * draws the whole page again after a save or a delete, in place of drawing
+ * the Tasks page.
  */
-export async function drawProject(slug, view, { adding = false, filed = null, unchecked = false, uploaded = [], notUploaded = [], said = null } = {}) {
+export async function drawProject(slug, view, { adding = false, filed = null, unchecked = false, uploaded = [], notUploaded = [], said = null, into = null, redraw = null } = {}) {
   const [board, looks, { projects }] = await Promise.all([
     api('GET', slug == null ? '/all-projects/board' : `/projects/${encodeURIComponent(slug)}/board`),
     api('GET', '/stage-colours').then(stageLooks, () => ({})),
     api('GET', '/projects'),
   ]);
+  // Drawn into another page: after a save or a delete, that page is drawn again.
+  const again = redraw ?? ((opts) => drawProject(slug, view, opts));
   // Opening a project selects it, and remembers the view: "Tasks" comes back here.
-  try {
-    localStorage.setItem(VIEW_KEY, view);
-    localStorage.setItem(PROJECT_KEY, board.project ?? ALL_PROJECTS);
-    localStorage.setItem(PROJECT_NAME_KEY, board.projectName);
-  } catch { /* the page still works; it is only not remembered */ }
-  showProject();
-  setTitle(`${board.projectName} ${view} · Tracker`);
+  if (!into) {
+    try {
+      localStorage.setItem(VIEW_KEY, view);
+      localStorage.setItem(PROJECT_KEY, board.project ?? ALL_PROJECTS);
+      localStorage.setItem(PROJECT_NAME_KEY, board.projectName);
+    } catch { /* the page still works; it is only not remembered */ }
+    showProject();
+    setTitle(`${board.projectName} ${view} · Tracker`);
+  }
   const at = (v, s) => (s ? `/${v}/${encodeURIComponent(s)}` : `/${v}`);
   const all = board.project == null;
   // All Projects: each ticket's own project, by slug, for its name and its List row's choices.
@@ -230,8 +242,8 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   // The board's columns are the working stages; Live, which only grows, is a
   // list section under them (SP-165), newest change first.
   // SP-345: only the tickets the Type, Started By and How It Ended filters let through.
-  const columns = filterByClass(board.columns, pickedClass);
-  const filtering = Object.values(pickedClass).some(Boolean);
+  const columns = filterByClass(board.columns, into ? {} : pickedClass);
+  const filtering = !into && Object.values(pickedClass).some(Boolean);
   const working = columns.filter((c) => c.status !== 'Live');
   const liveColumn = columns.find((c) => c.status === 'Live');
   const live = liveColumn && { ...liveColumn, tickets: liveColumn.tickets.slice().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)) };
@@ -239,9 +251,14 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   // Which side of the Add Task box shows: its Suggest checkbox, kept in this browser (SP-303).
   // All Projects has no Suggest side: it reads one project (SP-402).
   const suggesting = !all && savedSuggestSwitch();
+  // The error line a refused delete fills, then the stages.
+  const stages = `<p class="error list-note" role="alert" hidden></p>${view === 'board'
+    ? `<div class="board">${working.map(column).join('')}</div>${live ? `<div class="list board-live">${group(live)}</div>` : ''}`
+    : `<div class="list">${columns.map(group).join('')}</div>`}`;
   // SP-362: the title row holds only the title and the Board / List / Console
   // tabs, as on the Console; the row under it is the filter bar, in the one order every bar uses (SP-403).
-  main.innerHTML = `
+  if (into) into.innerHTML = stages;
+  else main.innerHTML = `
     <div class="tasks-head title-row"><h1>Tasks</h1>${filed ? filedPod(filed, uploaded) : ''}${viewSwitch(board.project, view)}</div>
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(projects, board.project, { all: true }),
@@ -306,10 +323,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
         <div class="row"><button type="submit" class="btn">Close</button></div>
       </form>
     </dialog>
-    <p class="error list-note" role="alert" hidden></p>
-    ${view === 'board'
-    ? `<div class="board">${working.map(column).join('')}</div>${live ? `<div class="list board-live">${group(live)}</div>` : ''}`
-    : `<div class="list">${columns.map(group).join('')}</div>`}`;
+    ${stages}`;
   for (const el of main.querySelectorAll('[data-stage]')) {
     const look = looks[el.dataset.stage];
     if (!look) continue;
@@ -318,7 +332,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     el.style.setProperty('--stage-tint', look.tint);
     el.style.setProperty('--stage-text', look.text);
   }
-  putTrail([{ label: board.projectName, href: '/projects' }, { label: view === 'board' ? 'Board' : 'List' }]);
+  if (!into) putTrail([{ label: board.projectName, href: '/projects' }, { label: view === 'board' ? 'Board' : 'List' }]);
   const sortable = view === 'board' ? (live ? [live] : []) : columns;
   wireSortHeadings(sortable);
   // A class filter changed: keep it, and draw the project again through it.
@@ -328,21 +342,24 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       drawProject(board.project, view).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
     });
   }
-  wireSearch();
-  wireAddTask(board.project, view, adding);
-  if (!all) {
-    wireSuggestNext(board.project, view);
-    wireSuggestSwitch();
+  // The Tasks page's own controls; a list drawn into another page has none of them.
+  if (!into) {
+    wireSearch();
+    wireAddTask(board.project, view, adding);
+    if (!all) {
+      wireSuggestNext(board.project, view);
+      wireSuggestSwitch();
+    }
+    wireFiledPod();
+    wirePipeline();
+    refreshPipeline();
+    // Picking a project opens it in this same view, as a link would: Back returns here.
+    main.querySelector('.project-picker select').addEventListener('change', (e) => {
+      history.pushState(null, '', at(view, e.target.value));
+      route();
+    });
   }
-  wireFiledPod();
-  wirePipeline();
-  refreshPipeline();
-  // Picking a project opens it in this same view, as a link would: Back returns here.
-  main.querySelector('.project-picker select').addEventListener('change', (e) => {
-    history.pushState(null, '', at(view, e.target.value));
-    route();
-  });
-  const wireRows = wireListPickers(slug, view, board, said);
+  const wireRows = wireListPickers(board, said, again);
   // Delete: ask first, naming the ticket; then redraw from the server. A
   // refusal is said in words and nothing leaves the list until a redraw.
   const listNote = main.querySelector('.list-note');
@@ -384,7 +401,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
         button.disabled = false;
         return;
       }
-      await drawAgain(() => drawProject(slug, view));
+      await drawAgain(() => again());
     });
   }
 }
@@ -416,8 +433,10 @@ const LIST_PICKERS = Object.freeze({
  * the server with "Saved" beside it. A 409 means a loop moved the ticket: the
  * list is drawn again as stored, with the moved message beside it. Any other
  * refusal shows the server's words and puts the control back as it was.
+ * `again(opts)` draws the page again: the Tasks page, or the page the list
+ * was drawn into.
  */
-function wireListPickers(slug, view, board, said) {
+function wireListPickers(board, said, again) {
   const fields = Object.keys(LIST_PICKERS);
   const selectsIn = (root) => [...root.querySelectorAll(fields.map((f) => `select[data-${f}-of]`).join(', '))];
   // Read when a save starts, so a folded stage opened since (SP-405) is held too.
@@ -459,7 +478,7 @@ function wireListPickers(slug, view, board, said) {
       }
     }
     try {
-      await drawAgain(() => drawProject(slug, view, { said: after }));
+      await drawAgain(() => again({ said: after }));
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; the ${field} of ${id} ${was} ${after.error ? 'not ' : ''}saved, but the page could not show it.`);
       note.className = 'note error';
