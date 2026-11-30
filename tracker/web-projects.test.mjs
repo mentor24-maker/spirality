@@ -633,3 +633,54 @@ test('the setup pages are served to a browser at /setup/new, /setup/<slug> and i
     assert.notEqual((await fetch(`${f.url}/setup/fields`, { headers: html })).headers.get('content-type'), 'text/html; charset=utf-8');
   } finally { await f.cleanup(); }
 });
+
+// ── Project Overview ─────────────────────────────────────────────────────────
+
+test('/projects/<slug>/overview is the page to a browser and the figures to the page; a non-member and an unknown project get 404, no token 401', async () => {
+  const f = await fixture();
+  try {
+    const page = await fetch(`${f.url}/projects/alpha/overview`, { headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } });
+    assert.equal(page.status, 200);
+    assert.equal(await page.text(), readFileSync(WEB('index.html'), 'utf8'));
+    const r = await f.call('GET', '/projects/alpha/overview');
+    assert.equal(r.status, 200);
+    const details = (await f.call('GET', '/projects/alpha')).body;
+    assert.deepEqual(r.body.statuses, details.statuses, 'the stage counts are the Details page\'s');
+    assert.equal(r.body.open, details.open);
+    const reports = (await f.call('GET', '/reports?project=alpha')).body;
+    assert.equal(r.body.metrics.completed.all, reports.finished.all, 'completed is the Reporting page\'s');
+    assert.equal(r.body.metrics.completed.month, reports.finished.month);
+    assert.equal(r.body.metrics.month.medianToLive, reports.flow.month.timeToFinish.median, 'the median is the Reporting page\'s');
+    assert.equal(r.body.metrics.waitingNow, reports.waitingNow);
+    // Someone not on the project is answered as if it were not there.
+    const other = f.store.createActor({ kind: 'human', name: 'Other' });
+    const hidden = await f.call('GET', '/projects/alpha/overview', { token: f.store.issueToken(other.id) });
+    assert.equal(hidden.status, 404);
+    assert.equal(hidden.body.yourProjectsOnly, true);
+    const unknown = await f.call('GET', '/projects/no-such-thing/overview');
+    assert.equal(unknown.status, 404);
+    assert.equal(unknown.body.error, 'unknown-project');
+    assert.equal((await f.call('GET', '/projects/alpha/overview', { token: null })).status, 401);
+  } finally { await f.cleanup(); }
+});
+
+test('the Overview page has its links on the left and Key Metrics on the right, is linked from the Projects table and the Details toolbar, and stacks on a narrow screen', () => {
+  const app = pageScript();
+  assert.match(app, /const overview = \/\^\\\/projects\\\/\(\[\^\/\]\+\)\\\/overview\$\/\.exec\(location\.pathname\)/);
+  assert.match(app, /await drawProjectOverview\(decodeURIComponent\(overview\[1\]\)\)/);
+  assert.match(app, /api\('GET', `\/projects\/\$\{encodeURIComponent\(slug\)\}\/overview`\)/);
+  assert.match(app, /<section class="overview-text">\s*<h2>Overview<\/h2>\s*<h3>Key Links<\/h3>/);
+  assert.match(app, /<section class="overview-metrics">\s*<h2>Key Metrics<\/h2>/);
+  for (const label of ['Web Address', 'GitHub Repository', 'Board', 'List', 'Docs', 'Details', 'Tasks Completed', 'Open Tasks', 'Waiting on You', 'Median Time to Live, Last 30 Days', 'Sent Back to Rework, Last 30 Days']) {
+    assert.ok(app.includes(`<dt>${label}</dt>`), label);
+  }
+  assert.match(app, /<h3>Tasks by Stage<\/h3>/);
+  // The same answers as the Details page for a project the reader is not on, or none at all.
+  assert.match(app, /\/overview`\);\s*\} catch \(err\) \{\s*if \(notOnProject\(err\)\) return drawNotOnProject\(\{ project: slug \}\);[\s\S]{0,300}There is no project \$\{escapeHtml\(slug\)\}\./);
+  // Linked from each project on the Projects page and from the Details page's toolbar.
+  assert.match(app, /action\(`\/projects\/\$\{encodeURIComponent\(p\.slug\)\}\/overview`, 'Project Overview', ICONS\.overview\)/);
+  assert.match(app, /<a href="\/projects">All projects<\/a>\s*<a href="\/projects\/\$\{encodeURIComponent\(p\.slug\)\}\/overview">Overview<\/a>/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.overview-columns \{ display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/);
+  assert.match(css, /@media \(max-width: 800px\) \{ \.overview-columns \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
+});

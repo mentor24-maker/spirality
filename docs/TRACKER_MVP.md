@@ -403,8 +403,19 @@ from `tracker/web/`. `/projects` is a table of every project: choosing a
 name selects it and opens its tasks, and the View icon in its Actions column
 opens `/projects/<slug>`, that project's details (prefix, operator, open
 count, a count per status) with links to its board and list. The table and
-the details page show each project's logo, web address, GitHub repository (a link to it on GitHub) and owner. A person
-signed in sees a **New project** button above the table: it opens
+the details page show each project's logo, web address, GitHub repository (a link to it on GitHub) and owner.
+Each row's **Project Overview** icon, and an **Overview** link in the
+details page's toolbar, open `/projects/<slug>/overview` (SP-438), the
+project's Overview page: on the left its **Key Links** (web address, GitHub
+repository, board, list, Docs and its details page); on the right its **Key
+Metrics**: tasks completed all time and in the last 30 days, open tasks,
+tasks waiting on the operator (Needs your input and Ready to launch), the
+last 30 days' median time from first Queued to Live and how many of the
+tasks finished then were sent back to Rework, and a count per stage. The
+stage counts are the details page's and every other figure the Reporting
+page's (`tracker/pageData.mjs` `projectOverviewOf` reads `reportsOf`), so
+the pages never disagree. The two columns sit side by side and stack on a
+narrow screen. A person signed in sees a **New project** button above the table: it opens
 `/projects/new`, the Create Project form, which files the project and opens
 its details page; a refused save shows the server's reason and keeps what
 was typed. Each row also gives a person an **Edit** icon, opening
@@ -511,7 +522,7 @@ shows beside each lane the model its last pass ran on. The work-in-progress
 cap is in effect too (SP-238): before it claims, loop-build runs `npm run
 clickup -- wip-check` (`lib/wipCheck.js`) and claims nothing while the tickets
 in flight are at the page's cap.
-A browser opening `/projects` or `/projects/<slug>` gets the page; the page's own
+A browser opening `/projects`, `/projects/<slug>` or `/projects/<slug>/overview` gets the page; the page's own
 call to the same address gets the data. `/users` is the page alone; its data
 is still `GET /people` (the onboarding scripts read it), and a browser opening
 `/people`, the page's old address, is sent on to `/users`. `node tracker/demo.mjs` starts a throwaway tracker

@@ -27,6 +27,7 @@ import { OWN_RELEASE_LINE, rollBackTarget } from '../lib/releases.mjs';
 import { STAGES } from './pipeline.mjs';
 import { CLASS_FIELDS } from '../lib/ticketClass.js';
 import { trailComments, visibleProjects } from './pageData-common.mjs';
+import { reportsOf } from './pageData-reporting.mjs';
 
 // The Reporting page's figures and the search live in files of their own
 // (SP-364), so a ticket for one page does not edit another's file; every
@@ -446,6 +447,45 @@ export function projectDetailsOf(store, slug, { withAlerts = false } = {}) {
     statuses: STAGE_ORDER.map((name) => ({ status: name, count: counts.get(statusOf(name)) })),
     members: store.listMembers(project.slug),
     ...(withAlerts ? { alertEmail: project.alertEmail, alertPhone: project.alertPhone } : {}),
+  };
+}
+
+/**
+ * One project's Overview page: what its Details page says (projectDetailsOf,
+ * without the alerts and members), and `metrics`, its key figures, each read
+ * from the Reporting page's own answer for the project (reportsOf), never
+ * counted a second way, so the two pages cannot disagree:
+ *  - completed: tickets finished (entered Live and still there, not closed
+ *    as Won't Do, Duplicate or Test), `{ all, month }`;
+ *  - waitingNow: tickets in Needs your input or Ready to launch now;
+ *  - month: the Last 30 Days flow, `{ finished, medianToLive, counted,
+ *    sentBack, sentBackShare }`: the median ms from first Queued to Live
+ *    (null when none counted), how many of the finished were counted in it,
+ *    and how many went to Rework at least once, with their share (null when
+ *    none finished).
+ * Stage counts are the Details page's `statuses` and `open`. Null when there
+ * is no such project.
+ */
+export function projectOverviewOf(store, slug, { now = Date.now() } = {}) {
+  const details = projectDetailsOf(store, slug);
+  if (!details) return null;
+  const reports = reportsOf(store, { project: details.slug, now });
+  const flow = reports.flow.month;
+  const shown = { ...details };
+  delete shown.members;
+  return {
+    ...shown,
+    metrics: {
+      completed: { all: reports.finished.all, month: reports.finished.month },
+      waitingNow: reports.waitingNow,
+      month: {
+        finished: flow.finished,
+        medianToLive: flow.timeToFinish.median,
+        counted: flow.timeToFinish.counted,
+        sentBack: flow.sentBack.count,
+        sentBackShare: flow.sentBack.share,
+      },
+    },
   };
 }
 

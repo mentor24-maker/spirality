@@ -969,3 +969,8 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .mlist-other summary { list-style: none; }
 .mlist-other summary::-webkit-details-marker { display: none; }
 .mlist-other[open] summary { margin-bottom: var(--space-3); }
+/* A project's Overview page (/projects/<slug>/overview): its links on the left, its Key Metrics on the right; stacked on a narrow screen. */
+.overview-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; margin-top: 1rem; }
+.overview-columns > section { min-width: 0; }
+.overview-columns > section > h2:first-child { margin-top: 0; }
+@media (max-width: 800px) { .overview-columns { grid-template-columns: minmax(0, 1fr); } }

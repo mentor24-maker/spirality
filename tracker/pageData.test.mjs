@@ -226,3 +226,35 @@ test('SP-433: threadOf carries the ticket\'s topics and the project\'s to pick f
     assert.deepEqual(threadOf(store, t.id).topics, [{ id: alpha.id, name: 'Alpha' }, { id: zeta.id, name: 'zeta' }]);
   } finally { done(); }
 });
+
+// projectOverviewOf: the Overview page's figures are the Details page's and
+// the Reporting page's own, never a second count.
+test('a project\'s overview carries the Details page\'s stage counts and the Reporting page\'s finished, waiting and flow figures; an unknown project is null', async () => {
+  const { fixture } = await import('./webTestKit.mjs');
+  const { projectOverviewOf, projectDetailsOf, reportsOf } = await import('./pageData.mjs');
+  const f = await fixture();
+  try {
+    const now = Date.now();
+    const o = projectOverviewOf(f.store, 'alpha', { now });
+    const d = projectDetailsOf(f.store, 'alpha');
+    const r = reportsOf(f.store, { project: 'alpha', now });
+    assert.deepEqual(o.statuses, d.statuses);
+    assert.equal(o.open, d.open);
+    assert.equal(o.name, d.name);
+    assert.equal(o.members, undefined, 'the members stay on the Details page');
+    assert.equal(o.alertEmail, undefined, 'never the alert address');
+    assert.deepEqual(o.metrics, {
+      completed: { all: r.finished.all, month: r.finished.month },
+      waitingNow: r.waitingNow,
+      month: {
+        finished: r.flow.month.finished,
+        medianToLive: r.flow.month.timeToFinish.median,
+        counted: r.flow.month.timeToFinish.counted,
+        sentBack: r.flow.month.sentBack.count,
+        sentBackShare: r.flow.month.sentBack.share,
+      },
+    });
+    assert.ok(o.metrics.completed.all > 0, 'the demo data has finished tickets, so the check is not all zeros');
+    assert.equal(projectOverviewOf(f.store, 'no-such-thing'), null);
+  } finally { await f.cleanup(); }
+});
