@@ -11,6 +11,16 @@
             "statusMessage": "Checking branch (no edits on main)"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/block_lane_merge_and_secrets.cjs\"",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "Stop": [
