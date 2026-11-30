@@ -7,3 +7,7 @@
 2. > /doc-it
 
    Led to: [SP-430](http://mac-mini.local:4180/t/SP-430), "Write down that another project is read from its remote main, and which projects still carry a loop copy": [DOCTRINE 6.26](../DOCTRINE.md), "Read another project from its remote main, never this machine's folder"; [ONBOARDING_A_PROJECT.md](../ONBOARDING_A_PROJECT.md), gap 1, corrected (StarCaster carries no copy; PressPlay does); `CLAUDE.md`'s "Today StarCaster and WaveCenter each run their own copy" corrected; two memories updated (the MacBook's tool paths, and the two tests `verify` fails there on unchanged `main`).
+
+3. > yes, ticket it in StarCaster's queue
+
+   Led to: [SC-948](http://mac-mini.local:4180/t/SC-948), "Make the ticket-class backfill script and its table say type instead of kind", in StarCaster's queue as Requested. Read on StarCaster's `origin/main` first (DOCTRINE 6.26), which showed the script is not merely out of date: it runs Spirality's current door, so since #355 a re-run would be refused on every write.
