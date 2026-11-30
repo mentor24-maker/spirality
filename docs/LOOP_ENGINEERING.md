@@ -397,15 +397,19 @@ With `--remove`, the list is replaced by one line per worktree:
 - `removed <folder> (branch <branch> deleted)`: a `STALE` worktree with no
   uncommitted edits, taken out with `git worktree remove` (never forced, so
   git itself refuses one with edits), and its pull request is merged or
-  closed, so its local branch went too.
+  closed and the branch holds no commit that is not in that pull request or
+  on `main`, so its local branch went too.
 - `removed <folder> (branch kept: <why>)`: the worktree went but the branch
   stays, because there is no pull request (a review pass's `-review`
-  checkout of a commit already on `main`) or the pull request is still open
-  (the worktree is STALE because its ticket is Live). A detached worktree
-  says `(detached, no branch)`.
+  checkout of a commit already on `main`), the pull request is still open
+  (the worktree is STALE because its ticket is Live), or the branch has
+  commits after its pull request (a name reused for new work) or could not
+  be checked. A detached worktree says `(detached, no branch)`.
 - `kept <folder>: <why>`: every `UNPUSHED`, `ACTIVE` and `UNKNOWN` worktree,
   any `STALE` one with uncommitted edits (or whose edits git could not read),
-  and the worktree the command is running from.
+  the worktree the command is running from, and a `STALE` one with no pull
+  request that is not a `-review` checkout: a build pass's fresh worktree
+  looks exactly like that until it writes its first file, so it is kept.
 - `FAILED <folder>: <git's first error line>`: git refused. The rest still
   run, and the command exits 1.
 

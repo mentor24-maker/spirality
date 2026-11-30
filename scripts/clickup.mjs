@@ -309,9 +309,11 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   then STALE, UNPUSHED, ACTIVE or UNKNOWN and why), then a count line (SP-421).
                                                   Deletes nothing, writes nothing. Exit 1 when the worktrees or pull requests could not be listed
   stale-worktrees --remove [--dry-run]            clears each clean STALE worktree (git worktree remove, never --force), deleting its
-                                                  local branch only when its pull request is merged or closed. One line each:
-                                                  removed / would remove / kept / FAILED, then a count line. UNPUSHED, ACTIVE,
-                                                  UNKNOWN and dirty ones are kept; --dry-run changes nothing. Exit 1 on any FAILED (SP-434)
+                                                  local branch only when its pull request is merged or closed and the branch holds
+                                                  nothing past it. One line each: removed / would remove / kept / FAILED, then a
+                                                  count line. UNPUSHED, ACTIVE, UNKNOWN, dirty ones and a no-pull-request one that is
+                                                  not a -review checkout (a fresh build) are kept; --dry-run changes nothing. Exit 1
+                                                  on any FAILED (SP-434)
   wip-check                                       read-only: may loop-build claim another ticket? One line, "room: N of CAP in flight"
                                                   (exit 0) or "full: N of CAP in flight (<ids>)" (exit 3), the cap from the Settings page
                                                   (SP-238). Exit 1 when it could not tell: the pass goes on without the cap
@@ -1470,9 +1472,19 @@ if (cmd === 'whoami') {
   // with edits; `git branch -D` only for a finished pull request, local only.
   // Never prune, never a remote branch. A refusal is a FAILED line, the rest
   // still run, and the exit is 1.
+  // A finished pull request's branch goes only when nothing on it is anywhere
+  // but that pull request's head or main: `rev-list` counting what is on the
+  // branch tip and in neither. Not read (git could not tell) keeps the branch.
+  const tipInPr = (w, pr) => {
+    const state = pr ? String(pr.state || '').toUpperCase() : '';
+    if (!w.branch || !w.head || !pr?.headRefOid || (state !== 'MERGED' && state !== 'CLOSED')) return null;
+    const extra = spawnSync('git', ['rev-list', '--count', w.head, `^${pr.headRefOid}`, '^origin/main'], { cwd: GIT_CWD, encoding: 'utf8' });
+    if (extra.status !== 0) return null;
+    return String(extra.stdout).trim() === '0';
+  };
   const tally = { removed: 0, kept: 0, failed: 0 };
   for (const r of read) {
-    const plan = removalPlan(r.w, r.pr, r.verdict);
+    const plan = removalPlan({ ...r.w, tipInPr: tipInPr(r.w, r.pr) }, r.pr, r.verdict);
     const folder = folderName(r.w.path);
     if (!plan.remove) { tally.kept += 1; console.log(removalLine(folder, plan, dryRun)); continue; }
     if (dryRun) { tally.removed += 1; console.log(removalLine(folder, plan, true)); continue; }

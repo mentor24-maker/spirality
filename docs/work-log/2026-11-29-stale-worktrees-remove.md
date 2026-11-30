@@ -18,3 +18,13 @@ failure at the end instead of a success line.
 
 Today's dry run in the lanes' checkout lists 521 copies that would go and 7
 that would stay. It is run by hand; no lane runs it on its own.
+
+Review caught one real danger before it shipped: a build pass's brand-new
+copy looks finished for its first few minutes (nothing in it yet but what is
+already on `main`), so `--remove` run at the wrong moment would have pulled
+it out from under the pass. Now a copy with no pull request goes only when it
+is a review pass's `-review` copy; any other one is kept and the line says it
+may be a build that has not started writing. A branch is also kept when it
+holds a commit that is in neither its pull request nor `main`, so a reused
+branch name never loses work. The dry run now lists 522 copies to go and 8 to
+stay; 31 of the 522 keep their branch under that second rule.
