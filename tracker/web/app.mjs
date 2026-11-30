@@ -36,7 +36,7 @@
  * never in an address.
  */
 import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
-import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails } from './page-projects.mjs';
+import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
@@ -545,6 +545,7 @@ export const ICONS = Object.freeze({
   delete: '<path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
   answerIn: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   waiting: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  overview: '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 16v-3"/><path d="M12 16V8"/><path d="M16 16v-5"/>',
   pullRequest: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="M13 3.5L10.5 6 13 8.5"/>',
 });
 
@@ -708,6 +709,7 @@ export async function route({ place = null } = {}) {
     const newProject = location.pathname === '/projects/new';
     const details = !newProject && /^\/projects\/([^/]+)$/.exec(location.pathname);
     const editProject = /^\/projects\/([^/]+)\/edit$/.exec(location.pathname);
+    const overview = /^\/projects\/([^/]+)\/overview$/.exec(location.pathname);
     const tasks = location.pathname === '/tasks';
     const consolePage = location.pathname === '/console';
     const isNew = location.pathname === '/new';
@@ -728,8 +730,8 @@ export async function route({ place = null } = {}) {
     const setupPage = !setupNew && /^\/setup\/([^/]+)$/.exec(location.pathname);
     const setupAny = setupNew || setupAnswers || setupPage;
     let following = false;
-    const waiting = !(mlist || setupAny || search || reporting || settings || usersPage || docsPage || topicsPage || docAny || isNew || ticket || projects || newProject || editProject || details || tasks || consolePage || project);
-    markNav(reporting ? 'reporting' : settings ? 'settings' : usersPage ? 'users' : topicsPage ? 'topics' : docsPage || docAny ? 'docs' : projects || newProject || details || editProject || setupAny ? 'projects' : ticket || project || tasks || consolePage || isNew || search ? 'tasks' : 'waiting');
+    const waiting = !(mlist || setupAny || search || reporting || settings || usersPage || docsPage || topicsPage || docAny || isNew || ticket || projects || newProject || editProject || overview || details || tasks || consolePage || project);
+    markNav(reporting ? 'reporting' : settings ? 'settings' : usersPage ? 'users' : topicsPage ? 'topics' : docsPage || docAny ? 'docs' : projects || newProject || details || editProject || overview || setupAny ? 'projects' : ticket || project || tasks || consolePage || isNew || search ? 'tasks' : 'waiting');
     if (mlist) {
       await drawMlist();
     } else if (setupNew) {
@@ -769,6 +771,8 @@ export async function route({ place = null } = {}) {
       await drawCreateProject();
     } else if (editProject) {
       await drawEditProject(decodeURIComponent(editProject[1]));
+    } else if (overview) {
+      await drawProjectOverview(decodeURIComponent(overview[1]));
     } else if (details) {
       await drawProjectDetails(decodeURIComponent(details[1]));
     } else if (tasks) {

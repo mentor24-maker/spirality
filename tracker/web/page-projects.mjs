@@ -10,6 +10,7 @@
 import { escapeHtml, renderSetupSteps, renderSetupNext, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
 import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route } from './app.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
+import { spanOf } from './page-reporting.mjs';
 
 /**
  * One change to a project's members from the Users or Projects page: add
@@ -107,7 +108,7 @@ export async function drawProjects(done = '', problem = '') {
       <td class="owner">${p.owner ? escapeHtml(p.owner.name) : '<span class="quiet">nobody</span>'}</td>
       <td class="members">${membersCell(p)}</td>
       <td class="open">${p.open}</td>
-      <td class="actions">${action(`/projects/${encodeURIComponent(p.slug)}`, 'View Project', ICONS.view)}${people
+      <td class="actions">${action(`/projects/${encodeURIComponent(p.slug)}/overview`, 'Project Overview', ICONS.overview)}${action(`/projects/${encodeURIComponent(p.slug)}`, 'View Project', ICONS.view)}${people
     ? action(`/projects/${encodeURIComponent(p.slug)}/edit`, 'Edit Project', ICONS.edit)
       + actionButton('Delete Project', ICONS.delete, { delete: p.slug, name: p.name })
     : ''}</td>
@@ -222,6 +223,7 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
     <div class="title-row"><h1 class="project">${logoOf(p, 'logo big')}${escapeHtml(p.name)}</h1>
     <div class="toolbar">
       <a href="/projects">All projects</a>
+      <a href="/projects/${encodeURIComponent(p.slug)}/overview">Overview</a>
       <a href="${at('board')}">Board</a><a href="${at('list')}">List</a>
     </div></div>
     <dl class="details">
@@ -287,6 +289,86 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
         { id, listed: false }, `Removed ${name} from ${p.name}.`, 'remove');
     });
   }
+}
+
+/**
+ * One project's Overview page (/projects/<slug>/overview): on the left its
+ * key links (web address, GitHub repository, Board, List, Docs and its
+ * Details page), on the right its Key Metrics: tasks completed all time and
+ * in the last 30 days, open tasks and tasks in each stage, waiting on the
+ * operator, and the last 30 days' median time from Queued to Live and how
+ * many finished tasks were sent back to Rework. Every figure is the
+ * server's (pageData.mjs projectOverviewOf): the stage counts are the
+ * Details page's, the rest the Reporting page's, so no page disagrees. The
+ * two columns stack on a narrow screen. A project the reader is not on, or
+ * none at all, gets the same answers as the Details page.
+ */
+export async function drawProjectOverview(slug) {
+  let p;
+  try {
+    p = await api('GET', `/projects/${encodeURIComponent(slug)}/overview`);
+  } catch (err) {
+    if (notOnProject(err)) return drawNotOnProject({ project: slug });
+    if (!(err instanceof Refused) || err.status !== 404) throw err;
+    setTitle('No Such Project · Tracker');
+    main.innerHTML = `<h1>Projects</h1><p>There is no project ${escapeHtml(slug)}.</p><p><a href="/projects">Back to Projects</a></p>`;
+    putTrail([{ label: 'Projects' }]);
+    return;
+  }
+  setTitle(`${p.name} Overview · Tracker`);
+  const at = (v) => `/${v}/${encodeURIComponent(p.slug)}`;
+  const m = p.metrics;
+  const plural = (n, one, many = `${one}s`) => `${Number(n)} ${Number(n) === 1 ? one : many}`;
+  const median = m.month.medianToLive == null
+    ? '<span class="quiet">none counted</span>'
+    : `${escapeHtml(spanOf(m.month.medianToLive))} <span class="quiet">over ${plural(m.month.counted, 'task')}</span>`;
+  const sentBack = m.month.sentBackShare == null
+    ? '<span class="quiet">nothing finished</span>'
+    : `${Number(m.month.sentBack)} of ${Number(m.month.finished)} <span class="quiet">(${Math.round(Number(m.month.sentBackShare) * 100)}%)</span>`;
+  const stages = p.statuses.map((s) => `<tr><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
+  main.innerHTML = `
+    <div class="title-row"><h1 class="project">${logoOf(p, 'logo big')}${escapeHtml(p.name)}</h1>
+    <div class="toolbar">
+      <a href="/projects">All projects</a>
+      <a href="/projects/${encodeURIComponent(p.slug)}">Details</a>
+    </div></div>
+    <div class="overview-columns">
+      <section class="overview-text">
+        <h2>Overview</h2>
+        <h3>Key Links</h3>
+        <dl class="details key-links">
+          <dt>Web Address</dt><dd>${addressOf(p)}</dd>
+          <dt>GitHub Repository</dt><dd>${repoOf(p)}</dd>
+          <dt>Board</dt><dd><a href="${at('board')}">Board</a></dd>
+          <dt>List</dt><dd><a href="${at('list')}">List</a></dd>
+          <dt>Docs</dt><dd><a href="/docs" class="project-docs">Docs</a></dd>
+          <dt>Details</dt><dd><a href="/projects/${encodeURIComponent(p.slug)}">Details</a></dd>
+        </dl>
+      </section>
+      <section class="overview-metrics">
+        <h2>Key Metrics</h2>
+        <dl class="details metrics">
+          <dt>Tasks Completed</dt><dd><strong>${Number(m.completed.all)}</strong> <span class="quiet">all time</span></dd>
+          <dt>Completed, Last 30 Days</dt><dd><strong>${Number(m.completed.month)}</strong></dd>
+          <dt>Open Tasks</dt><dd><strong>${Number(p.open)}</strong></dd>
+          <dt>Waiting on You</dt><dd><strong>${Number(m.waitingNow)}</strong> <span class="quiet">in Needs your input or Ready to launch</span></dd>
+          <dt>Median Time to Live, Last 30 Days</dt><dd>${median}</dd>
+          <dt>Sent Back to Rework, Last 30 Days</dt><dd>${sentBack}</dd>
+        </dl>
+        <h3>Tasks by Stage</h3>
+        <div class="table-wrap"><table class="counts"><thead><tr><th>Status</th><th class="count">Tickets</th></tr></thead><tbody>${stages}</tbody></table></div>
+        <p class="quiet">Completed: moved to Live and still Live, not closed as Won't Do, Duplicate or Test, counted as on the <a href="/reporting">Reporting</a> page. Median time to Live: from first entering Queued. Sent back: finished tasks review sent to Rework at least once.</p>
+      </section>
+    </div>`;
+  putTrail([{ label: p.name, href: '/projects' }, { label: 'Overview' }]);
+  // The Docs page shows the selected project: going there from here selects this one.
+  main.querySelector('a.project-docs')?.addEventListener('click', () => {
+    try {
+      localStorage.setItem(PROJECT_KEY, p.slug);
+      localStorage.setItem(PROJECT_NAME_KEY, p.name);
+    } catch { /* the page still opens; it is only not remembered */ }
+    showProject();
+  });
 }
 
 /** One labelled text box of the project forms. `attrs` is its own extra attributes, already safe. */

@@ -100,7 +100,7 @@ import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromD
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
+import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { createNotifier, DEFAULT_FROM, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
@@ -278,7 +278,7 @@ const CLASS_CHOICES = Object.freeze(Object.fromEntries(Object.entries(CLASS_FIEL
  * form), `/settings` (the stage colours) and `/set-password` (an emailed
  * link's page, `?link=<token>`, which the page reads and never sends back
  * in an address) all answer the page itself, so each address opens its own view;
- * `/projects`, `/projects/<project>` and `/search` do too, for a browser opening them,
+ * `/projects`, `/projects/<project>`, `/projects/<project>/overview` and `/search` do too, for a browser opening them,
  * and `/projects/<project>/edit` (the Edit project form) and `/users` (the
  * Users page) always do. `/people`, the Users page's old address, sends a
  * browser on to `/users` (see pageRedirect); the page's own call to
@@ -316,13 +316,15 @@ const PAGE_HEADERS = Object.freeze({
  * page address. `/projects` is both the Projects screen and the call that
  * lists them, and `/projects/<project>` both a project's details page and
  * the call that reads them (`/projects/new` is the Create Project form), and
+ * `/projects/<project>/overview` both its Overview page and the call that
+ * reads its figures, and
  * `/search?q=<term>` both the search results page and the search itself,
  * and `/setup/<slug>` (`/setup/new` the Set up a project form) both a
  * project's setup page and the call that reads it: a browser opening the address asks for HTML and
  * gets the page; the page's own call asks for anything and gets the data.
  */
 function pageFile(pathname, accept = '') {
-  if (/^\/(?:projects(?:\/[^/]+)?|search|setup\/(?!fields$)[^/]+)$/.test(pathname)) return /\btext\/html\b/.test(accept) ? 'index.html' : null;
+  if (/^\/(?:projects(?:\/[^/]+(?:\/overview)?)?|search|setup\/(?!fields$)[^/]+)$/.test(pathname)) return /\btext\/html\b/.test(accept) ? 'index.html' : null;
   if (pathname === '/' || /^\/(?:tasks|board|list|console|new|settings|mlist|set-password|reporting|reporting\/usage|users|docs|topics)$/.test(pathname) || /^\/(?:t|board|list)\/[^/]+$/.test(pathname)) return 'index.html';
   if (/^\/projects\/[^/]+\/edit$/.test(pathname)) return 'index.html';
   // A page under the Docs page, such as one of the substrate's own
@@ -1250,6 +1252,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const details = projectDetailsOf(store, requireProject(parts[1], me).slug, { withAlerts: me.kind === 'human' });
       // Whether the caller may change its members: an admin, signed in as a person.
       return [200, { ...details, canEditMembers: me.kind === 'human' && store.roleOf(me.id) === 'admin' }];
+    }
+
+    // Dane's page: one project's Overview page, its key links and key
+    // figures (pageData.mjs projectOverviewOf). Read-only; a project the
+    // caller is not on is answered as none, the same as its details.
+    if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'overview' && method === 'GET') {
+      return [200, projectOverviewOf(store, requireProject(parts[1], me).slug)];
     }
 
     // Dane's page: a project's Members list, its Add Member picker and each
