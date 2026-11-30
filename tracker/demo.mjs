@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { CLOSE_PHRASE, GO_PHRASE, startServer } from './server.mjs';
-import { DEMO_OWN_PROJECT, DEMO_TOPICS, demoNewestRelease, demoPrState, demoSuggest, seedDemo, tickingClock, writeDemoLogs } from './demoData.mjs';
+import { DEMO_OWN_PROJECT, DEMO_TOPICS, demoCodeSize, demoNewestRelease, demoPrState, demoSuggest, seedDemo, tickingClock, writeDemoLogs } from './demoData.mjs';
 import { setPasswordUrl } from './account.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 
@@ -69,6 +69,8 @@ writeDemoLogs(dir, 'alpha');
 const pipeline = { logDir: dir, slug: 'alpha' };
 // The pull requests' state on GitHub is a stand-in (SP-226): the demo never calls GitHub.
 const server = await startServer({ store, port, log: (line) => console.log(line), mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, pipeline, readPrState: demoPrState,
+  // The codebase's size on GitHub is a stand-in too: a made-up figure, never GitHub (SP-441).
+  readCodeSize: demoCodeSize,
   // The Settings page's Spirality Release group: Alpha stands in for Spirality's own project, and the newest release is a stand-in too (SP-275).
   ownProject: DEMO_OWN_PROJECT, newestRelease: demoNewestRelease,
   // The Tasks page's Suggest Next Tasks box: a quick stand-in that answers five made-up tasks, never Claude (SP-251).

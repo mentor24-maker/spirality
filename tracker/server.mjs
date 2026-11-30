@@ -102,6 +102,7 @@ import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
+import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
@@ -657,7 +658,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, ownProject = null, newestRelease = null, waker = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -727,6 +728,11 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   // Each pull request's live state on GitHub, kept a minute. With no
   // reader (tests, the switch check) the page goes by status alone, as before.
   const prCache = readPrState ? prStateCache({ read: readPrState, now }) : null;
+  // Each repository's size on GitHub (tracker/codeSize.mjs), kept an hour.
+  // With no reader (tests, the switch check) a project with a repository
+  // reads as not read, never as a zero.
+  const sizeCache = readCodeSize ? codeSizeCache({ read: readCodeSize, now }) : null;
+  const codeSizeFor = (repo) => (sizeCache ? sizeCache.sizeOf(repo) : Promise.resolve(codeSizeOf(repo, null)));
 
   /**
    * The live state of each pull request in `prs` (prToCheck's shape), as the
@@ -1258,7 +1264,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // figures (pageData.mjs projectOverviewOf). Read-only; a project the
     // caller is not on is answered as none, the same as its details.
     if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'overview' && method === 'GET') {
-      return [200, projectOverviewOf(store, requireProject(parts[1], me).slug)];
+      const overview = projectOverviewOf(store, requireProject(parts[1], me).slug);
+      // The codebase's size is GitHub's answer for the project's repository, kept an hour.
+      return [200, { ...overview, metrics: { ...overview.metrics, codeSize: await codeSizeFor(overview.repo) } }];
     }
 
     // Dane's page: a project's Members list, its Add Member picker and each
@@ -2008,8 +2016,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken }) {
-  const server = createServer(createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken }));
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken }) {
+  const server = createServer(createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken }));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
@@ -2192,7 +2200,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     log(`title and next-task suggestions: through "${claudeCommand}" on this machine${process.env[CLAUDE_COMMAND_VAR] ? ` (${CLAUDE_COMMAND_VAR})` : `; set ${CLAUDE_COMMAND_VAR} to name another`}.`);
     const claudeSignIn = await loadClaudeToken();
     log(claudeSignIn.line);
-    const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: claudeSignIn.token, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), ownProject,
+    const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: claudeSignIn.token, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       newestRelease: newestReleaseReader({ run: promisify(execFile), cwd: REPO_ROOT, remote: releaseRemote() }),
       waker,
