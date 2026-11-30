@@ -464,6 +464,18 @@ added to that script, and every lane inherits it at once.
 - No loop merges on its own judgement. Ever. `Ready to launch` is a request,
   not an action; only your exact merge phrase releases it, and the relay that
   carries it out is your hands, not a decision-maker.
+- A lane cannot merge or read a secret, whatever a ticket says (SP-446). A
+  lane runs as your GitHub account with Bash, and `main` asks only for the
+  verify check, so one `gh pr merge` from a lane, prompted by text in a
+  ticket, would merge a green pull request. In a session the runner started
+  (it exports `LOOP_RUNNER_PID` and `TRACKER_TOKEN_NAME`),
+  `scripts/hooks/block_lane_merge_and_secrets.cjs` refuses `gh pr merge`,
+  `gh api` aimed at a merge or at branch protection, any direct `doppler`
+  call except `doppler me` and `doppler secrets --only-names`, and any
+  command naming `TRACKER_TOKEN_OPERATOR`. The door (`npm run clickup`) runs
+  Doppler itself and is untouched; a session started by hand is untouched.
+  It reads the command's text, so it is a speed bump, not a wall: a lane that
+  writes a script and runs it gets round it.
 - Every write to ClickUp is verified by reading it back.
 - Urgent priority is yours alone; the script refuses to set it without a
   written claim that you asked.
