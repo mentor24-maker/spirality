@@ -50,6 +50,7 @@ test('a project\'s details name its prefix, operator, open count and a count per
       logo: null,
       owner: null,
       repo: null,
+      overview: null,
       alertEmail: null,
       alertPhone: null,
       open: f.store.listTickets('alpha', { open: true }).length,
@@ -283,7 +284,7 @@ test('the Edit project form is a person\'s only, filled in, with the slug and pr
   for (const id of ['slug', 'prefix']) assert.match(form, new RegExp(`field\\('${id}',[^\\n]* disabled\\$\\{filled\\(p\\.${id}\\)\\}`), id);
   assert.match(form, /o\.id === p\.owner\?\.id \? ' selected' : ''/);
   // The change names only what may change; never the slug or prefix.
-  assert.match(form, /api\('PATCH', `\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, \{\n\s+name: value\('name'\), url: value\('url'\), logo: value\('logo'\), repo: value\('repo'\), owner: value\('owner'\) \? Number\(value\('owner'\)\) : null,\n\s+alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\),\n\s+\}\)/);
+  assert.match(form, /api\('PATCH', `\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, \{\n\s+name: value\('name'\), url: value\('url'\), logo: value\('logo'\), repo: value\('repo'\), owner: value\('owner'\) \? Number\(value\('owner'\)\) : null,\n\s+alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\n\s+\}\)/);
   assert.match(form, /note\.textContent = `Not saved: \$\{err\.message\}`;/);
   assert.ok(!/main\.innerHTML/.test(form.slice(form.indexOf("addEventListener('submit'"))), 'a refused save never redraws the form, so nothing typed is lost');
   // Saving opens the details page, which reads the project back from the server.
@@ -669,7 +670,7 @@ test('the Overview page has its links on the left and Key Metrics on the right, 
   assert.match(app, /const overview = \/\^\\\/projects\\\/\(\[\^\/\]\+\)\\\/overview\$\/\.exec\(location\.pathname\)/);
   assert.match(app, /await drawProjectOverview\(decodeURIComponent\(overview\[1\]\)\)/);
   assert.match(app, /api\('GET', `\/projects\/\$\{encodeURIComponent\(slug\)\}\/overview`\)/);
-  assert.match(app, /<section class="overview-text">\s*<h2>Overview<\/h2>\s*<h3>Key Links<\/h3>/);
+  assert.match(app, /<section class="overview-text">\s*<h2>Overview<\/h2>\s*\$\{overviewText\}\s*<h3>Key Links<\/h3>/);
   assert.match(app, /<section class="overview-metrics">\s*<h2>Key Metrics<\/h2>/);
   for (const label of ['Web Address', 'GitHub Repository', 'Board', 'List', 'Docs', 'Details', 'Tasks Completed', 'Open Tasks', 'Waiting on You', 'Median Time to Live, Last 30 Days', 'Sent Back to Rework, Last 30 Days']) {
     assert.ok(app.includes(`<dt>${label}</dt>`), label);
@@ -683,4 +684,35 @@ test('the Overview page has its links on the left and Key Metrics on the right, 
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.overview-columns \{ display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/);
   assert.match(css, /@media \(max-width: 800px\) \{ \.overview-columns \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
+});
+
+test('a project\'s overview is saved on Edit Project, read back by the details and the Overview page, and cleared; a loop may not change it', async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.call('GET', '/projects/alpha/overview')).body.overview, null, 'none by default');
+    const words = 'Our **loop**. See [the repo](https://github.com/)';
+    const saved = await f.call('PATCH', '/projects/alpha', { body: { overview: words } });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.overview, words, 'the answer is read back');
+    assert.equal((await f.call('GET', '/projects/alpha')).body.overview, words);
+    assert.equal((await f.call('GET', '/projects/alpha/overview')).body.overview, words);
+    const refused = await f.call('PATCH', '/projects/alpha', { body: { overview: 42 } });
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error, 'bad-overview');
+    const loop = await f.call('PATCH', '/projects/alpha', { token: f.store.issueToken(f.loop.id), body: { overview: 'from a loop' } });
+    assert.equal(loop.status, 403);
+    assert.equal(f.store.getProject('alpha').overview, words, 'nothing was written');
+    assert.equal((await f.call('PATCH', '/projects/alpha', { body: { overview: '' } })).body.overview, null, 'empty clears it');
+  } finally { await f.cleanup(); }
+});
+
+test('the Overview page shows the overview as Markdown above its key links, or "No overview yet." with a link to Edit Project for a person; Edit Project has an Overview box', () => {
+  const app = pageScript();
+  assert.match(app, /const overviewText = p\.overview\s*\? `<div class="overview-body">\$\{renderMarkdown\(p\.overview\)\}<\/div>`/);
+  assert.match(app, /No overview yet\.\$\{me\?\.kind === 'human' \? ` <a href="\/projects\/\$\{encodeURIComponent\(p\.slug\)\}\/edit">Write one on Edit Project<\/a>\.` : ''\}/);
+  // The Edit Project form's box, filled with what is saved and sent with the rest.
+  assert.match(app, /<label for="overview">Overview<\/label>\s*<span class="hint">\$\{OVERVIEW_HINT\}<\/span>\s*<textarea id="overview" maxlength="20000">\$\{escapeHtml\(p\.overview \?\? ''\)\}<\/textarea>/);
+  assert.match(app, /alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\s*\}\);/);
+  // The save is read back: an overview that did not stick is said.
+  assert.match(app, /if \(\(saved\.overview \?\? ''\) !== \(overview\.trim\(\) \? overview : ''\)\) throw new Error\('the overview did not read back as typed\. Try again\.'\);/);
 });

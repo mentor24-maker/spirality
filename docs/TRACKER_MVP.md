@@ -406,8 +406,15 @@ count, a count per status) with links to its board and list. The table and
 the details page show each project's logo, web address, GitHub repository (a link to it on GitHub) and owner.
 Each row's **Project Overview** icon, and an **Overview** link in the
 details page's toolbar, open `/projects/<slug>/overview` (SP-438), the
-project's Overview page: on the left its **Key Links** (web address, GitHub
-repository, board, list, Docs and its details page); on the right its **Key
+project's Overview page: on the left its **overview**, then its **Key
+Links** (web address, GitHub repository, board, list, Docs and its details
+page). A project's overview (SP-439) is its own words about itself, in
+Markdown like a ticket's description, written in the **Overview** box of its
+Edit project form (`/projects/<slug>/edit`), at most 20,000 characters, empty
+by default; the Overview page shows it rendered, and a project with none says
+"No overview yet." with a link to Edit project for a person. Only a person
+changes it; a database made before it gains the empty column when the
+tracker opens it. On the right its **Key
 Metrics**: tasks completed all time and in the last 30 days, open tasks,
 tasks waiting on the operator (Needs your input and Ready to launch), the
 last 30 days' median time from first Queued to Live and how many of the

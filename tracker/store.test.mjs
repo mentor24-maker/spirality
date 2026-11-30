@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { DEFAULT_ROLE, MAX_ATTACHMENT, normalizePhone, openStore, PERMISSIONS, ROLES, StoreError, STATUSES } from './store.mjs';
+import { DEFAULT_ROLE, MAX_ATTACHMENT, normalizePhone, openStore, OVERVIEW_MAX, PERMISSIONS, ROLES, StoreError, STATUSES } from './store.mjs';
 
 /** A fresh store on disk, with one operator, one machine and one project. */
 function fixture() {
@@ -700,7 +700,7 @@ test('deleting an imported ticket keeps its map rows, so the import cannot file 
 test('a project keeps its web address, logo and owner, and reads them back; none given is null', () => {
   const { store, human, cleanup } = fixture();
   try {
-    assert.deepEqual(store.getProject('alpha'), { slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: human.id, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null });
+    assert.deepEqual(store.getProject('alpha'), { slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: human.id, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null, overview: null });
     const made = store.createProject({
       slug: 'beta', name: 'Beta', prefix: 'BE',
       url: 'https://beta.example', logo: 'https://beta.example/logo.png', owner: human.id,
@@ -708,7 +708,7 @@ test('a project keeps its web address, logo and owner, and reads them back; none
     assert.deepEqual(made, {
       slug: 'beta', name: 'Beta', prefix: 'BE', operator: null,
       url: 'https://beta.example', logo: 'https://beta.example/logo.png', owner: human.id, repo: null,
-      alertEmail: null, alertPhone: null,
+      alertEmail: null, alertPhone: null, overview: null,
     });
     assert.deepEqual(store.getProject('beta'), made);
     assert.deepEqual(store.listProjects().map((p) => p.slug), ['alpha', 'beta']);
@@ -742,7 +742,7 @@ test('updateProject changes only the name, web address, logo and owner it is giv
     assert.deepEqual(changed, {
       slug: 'alpha', name: 'Alpha Two', prefix: 'AL', operator: human.id,
       url: 'https://alpha.example', logo: null, owner: human.id, repo: null,
-      alertEmail: null, alertPhone: null,
+      alertEmail: null, alertPhone: null, overview: null,
     });
     assert.deepEqual(store.getProject('alpha'), changed);
     // Only what is given changes; an empty address and a null owner are none.
@@ -872,6 +872,29 @@ test("a project's alert email and phone are set, kept across a reopen and cleare
       }
       assert.equal(reopened.getProject('gamma'), null, 'nothing was made');
       assert.deepEqual([reopened.getProject('beta').alertEmail, reopened.getProject('beta').alertPhone], [null, null], 'nothing was written');
+    } finally { reopened.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a project's overview is none by default, is set, kept across a reopen and cleared; text only, and not too long", () => {
+  const { dir, path, store } = fixture();
+  try {
+    assert.equal(store.getProject('alpha').overview, null, 'none by default');
+    const words = 'Our **loop**.\n\nSee [the repo](https://github.com/).';
+    assert.equal(store.updateProject('alpha', { overview: words }).overview, words, 'saved as typed');
+    assert.equal(store.updateProject('alpha', { name: 'Alpha Two' }).overview, words, 'only what is given changes');
+    store.close();
+    const reopened = openStore(path);
+    try {
+      assert.equal(reopened.getProject('alpha').overview, words);
+      for (const [overview, code] of [[42, 'bad-overview'], [{ text: 'x' }, 'bad-overview'], ['x'.repeat(OVERVIEW_MAX + 1), 'bad-overview']]) {
+        assert.throws(() => reopened.updateProject('alpha', { overview }), { code }, String(overview).slice(0, 20));
+      }
+      assert.equal(reopened.getProject('alpha').overview, words, 'a refusal writes nothing');
+      assert.equal(reopened.updateProject('alpha', { overview: 'x'.repeat(OVERVIEW_MAX) }).overview.length, OVERVIEW_MAX, 'the longest one is kept');
+      assert.equal(reopened.updateProject('alpha', { overview: '  \n ' }).overview, null, 'only spaces is none');
+      reopened.updateProject('alpha', { overview: words });
+      assert.equal(reopened.updateProject('alpha', { overview: null }).overview, null, 'null clears it');
     } finally { reopened.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -1153,7 +1176,7 @@ test('a database made before projects had a web address, logo and owner gains th
 
     const store = openStore(path);
     try {
-      assert.deepEqual(store.getProject('old'), { slug: 'old', name: 'Old', prefix: 'OL', operator: 1, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null });
+      assert.deepEqual(store.getProject('old'), { slug: 'old', name: 'Old', prefix: 'OL', operator: 1, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null, overview: null });
       assert.deepEqual(store.listTickets('old').map((t) => [t.id, t.name, t.status, t.version]), [['OL-1', 'First', 'queued', 4], ['OL-2', 'Second', 'live', 1]]);
       // The next ticket still takes the old project's next number.
       assert.equal(store.fileTicket({ project: 'old', actor: 1, name: 'Third', status: 'queued' }).id, 'OL-3');
@@ -1166,7 +1189,7 @@ test('a database made before projects had a web address, logo and owner gains th
     const raw = new DatabaseSync(path);
     try {
       assert.deepEqual(raw.prepare('PRAGMA table_info(projects)').all().map((c) => c.name),
-        ['slug', 'name', 'prefix', 'operator', 'next_number', 'url', 'logo', 'owner', 'repo', 'alert_email', 'alert_phone']);
+        ['slug', 'name', 'prefix', 'operator', 'next_number', 'url', 'logo', 'owner', 'repo', 'alert_email', 'alert_phone', 'overview']);
       // Every old column byte-for-byte; the one new column, place (SP-249), empty.
       assert.deepEqual(raw.prepare("SELECT * FROM tickets WHERE id IN ('OL-1', 'OL-2') ORDER BY id").all().map((r) => ({ ...r })),
         ticketsBefore.map((r) => ({ ...r, place: null, type: null, started_by: null, outcome: null })));

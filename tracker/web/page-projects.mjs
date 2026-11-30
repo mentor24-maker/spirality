@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderSetupSteps, renderSetupNext, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
+import { escapeHtml, renderMarkdown, renderSetupSteps, renderSetupNext, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
 import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route } from './app.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
@@ -293,7 +293,9 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
 
 /**
  * One project's Overview page (/projects/<slug>/overview): on the left its
- * key links (web address, GitHub repository, Board, List, Docs and its
+ * overview, the project's own words from Edit Project rendered as Markdown
+ * ("No overview yet." when it has none, with a link to Edit Project for a
+ * person, who may write one), then its key links (web address, GitHub repository, Board, List, Docs and its
  * Details page), on the right its Key Metrics: tasks completed all time and
  * in the last 30 days, open tasks and tasks in each stage, waiting on the
  * operator, and the last 30 days' median time from Queued to Live and how
@@ -325,6 +327,9 @@ export async function drawProjectOverview(slug) {
   const sentBack = m.month.sentBackShare == null
     ? '<span class="quiet">nothing finished</span>'
     : `${Number(m.month.sentBack)} of ${Number(m.month.finished)} <span class="quiet">(${Math.round(Number(m.month.sentBackShare) * 100)}%)</span>`;
+  const overviewText = p.overview
+    ? `<div class="overview-body">${renderMarkdown(p.overview)}</div>`
+    : `<p class="quiet overview-none">No overview yet.${me?.kind === 'human' ? ` <a href="/projects/${encodeURIComponent(p.slug)}/edit">Write one on Edit Project</a>.` : ''}</p>`;
   const stages = p.statuses.map((s) => `<tr><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
   main.innerHTML = `
     <div class="title-row"><h1 class="project">${logoOf(p, 'logo big')}${escapeHtml(p.name)}</h1>
@@ -335,6 +340,7 @@ export async function drawProjectOverview(slug) {
     <div class="overview-columns">
       <section class="overview-text">
         <h2>Overview</h2>
+        ${overviewText}
         <h3>Key Links</h3>
         <dl class="details key-links">
           <dt>Web Address</dt><dd>${addressOf(p)}</dd>
@@ -383,6 +389,9 @@ const REPO_HINT = 'Optional. Where its pull requests live: owner/name, like my-o
 /** The alert boxes' hints, the same on both project forms. */
 const ALERT_EMAIL_HINT = "Where hand-over alerts for this project go. Empty: the tracker's default address.";
 const ALERT_PHONE_HINT = 'For iMessage alerts, e.g. 801 555 0123, or +44 20 7946 0000 outside the US. Empty: no texts.';
+
+/** The Edit Project form's Overview box hint. */
+const OVERVIEW_HINT = "Optional. The project in your own words, shown on its Overview page. Markdown works, like a ticket's description: **bold**, [a link](https://example.com), - lists.";
 
 /**
  * The Create Project form, for a person only: name, slug, ticket prefix, web
@@ -442,8 +451,9 @@ export async function drawCreateProject() {
 
 /**
  * The Edit project form, for a person only: the Create Project form filled
- * in with what the server holds. Name, web address, logo, GitHub repository, owner and the
- * alert email and phone change;
+ * in with what the server holds, and an Overview box, the project's own
+ * words (Markdown) for its Overview page. Name, web address, logo, GitHub
+ * repository, owner, the alert email and phone and the overview change;
  * the slug and ticket prefix are shown but cannot, since every ticket's id
  * is built from them. Saving sends the change and opens the details page,
  * which reads it back from the server. A refused save shows the server's own
@@ -478,6 +488,9 @@ export async function drawEditProject(slug) {
       ${field('repo', 'GitHub Repository', REPO_HINT, ` class="field-long" autocapitalize="off" spellcheck="false"${filled(p.repo)}`)}
       ${field('alertEmail', 'Alert Email', ALERT_EMAIL_HINT, ` inputmode="email" autocapitalize="off" spellcheck="false"${filled(p.alertEmail)}`)}
       ${field('alertPhone', 'Alert Phone', ALERT_PHONE_HINT, ` inputmode="tel" autocomplete="tel" spellcheck="false"${filled(p.alertPhone)}`)}
+      <label for="overview">Overview</label>
+      <span class="hint">${OVERVIEW_HINT}</span>
+      <textarea id="overview" maxlength="20000">${escapeHtml(p.overview ?? '')}</textarea>
       <div class="beside"><label for="owner">Owner</label>
       <select id="owner"><option value="">Nobody</option>${people.map((o) => `<option value="${escapeHtml(o.id)}"${o.id === p.owner?.id ? ' selected' : ''}>${escapeHtml(o.name)}</option>`).join('')}</select></div>
       <div class="row"><button type="submit" class="btn btn-save">Save</button><a href="/projects">Cancel</a><span class="note"></span></div>
@@ -493,10 +506,13 @@ export async function drawEditProject(slug) {
     note.className = 'note quiet';
     note.textContent = 'Saving…';
     try {
+      const overview = value('overview');
       const saved = await api('PATCH', `/projects/${encodeURIComponent(p.slug)}`, {
         name: value('name'), url: value('url'), logo: value('logo'), repo: value('repo'), owner: value('owner') ? Number(value('owner')) : null,
-        alertEmail: value('alertEmail'), alertPhone: value('alertPhone'),
+        alertEmail: value('alertEmail'), alertPhone: value('alertPhone'), overview,
       });
+      // The answer is the project as read back: an overview that did not stick is said, never passed over.
+      if ((saved.overview ?? '') !== (overview.trim() ? overview : '')) throw new Error('the overview did not read back as typed. Try again.');
       history.pushState(null, '', `/projects/${encodeURIComponent(saved.slug)}`);
       await route();
     } catch (err) {
