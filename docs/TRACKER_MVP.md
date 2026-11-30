@@ -857,8 +857,10 @@ on. No service, no key: Messages sends it as the Apple ID it is signed into.
   `trackerUrl` (`http://mac-mini.local:4180`), never the Mini's own
   `127.0.0.1` address that Doppler gives the loops, which would not open
   anywhere but the Mini.
-- **What it says:** `Waiting on you: <id> <name>`, the status, the card's
-  ask cut to about 300 characters, and the ticket's link.
+- **What it says:** `Waiting on you: <id> <name>`, then the phone page's
+  link to that ticket's ask (`/mlist?ticket=<id>`, so one tap opens it with
+  its answer buttons), the status, the card's ask cut to about 300
+  characters, and the ticket's link.
 - **How it is sent.** `osascript` runs a fixed AppleScript that takes the
   number and the text as arguments (`on run argv`); neither is ever pasted
   into the script, so nothing in a ticket name can become AppleScript. A send

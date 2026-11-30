@@ -399,7 +399,7 @@ async function bothFixture({ phone = PHONE, sendText = null } = {}) {
   return { store, dane, loop, fake, mail, texts, lines, clock, notifier, file, move, card };
 }
 
-test('one hand-over sends one text to the project\'s alert phone: id, name, status, the ask, the link', async () => {
+test('one hand-over sends one text to the project\'s alert phone: id, name, the phone link, status, the ask, the link', async () => {
   const f = await bothFixture();
   const t = f.file();
   await f.card(t.id);
@@ -408,6 +408,7 @@ test('one hand-over sends one text to the project\'s alert phone: id, name, stat
   assert.equal(f.texts[0].to, PHONE);
   assert.equal(f.texts[0].text, [
     'Waiting on you: AL-1 Make the thing',
+    'http://tracker.example:8787/mlist?ticket=AL-1',
     'Status: Needs your input',
     'Needed: pick Resend or Postmark',
     'http://tracker.example:8787/t/AL-1',
@@ -620,16 +621,32 @@ test('with texts on and the email off, the notifier still texts', async () => {
   store.close();
 });
 
-test('handOverText: the ask cut to about 300 characters, the name kept on one line, the link encoded', () => {
+test('handOverText: the ask cut to about 300 characters, the name kept on one line, the links encoded', () => {
   const long = 'word '.repeat(200);
   const text = handOverText({ ticket: { id: 'AL 1', name: 'Two\nlines', status: 'ready to launch' }, ask: long, pageUrl: 'http://x:1/' });
-  const [first, status, needed, link] = text.split('\n');
+  const lines = text.split('\n');
+  assert.equal(lines.length, 5);
+  const [first, phone, status, needed, link] = lines;
   assert.equal(first, 'Waiting on you: AL 1 Two lines');
+  assert.equal(phone, 'http://x:1/mlist?ticket=AL+1');
+  assert.equal(new URL(phone).searchParams.get('ticket'), 'AL 1', 'the phone page reads the id back as it was');
   assert.equal(status, 'Status: Ready to launch');
   assert.ok(needed.length <= 'Needed: '.length + TEXT_ASK_LIMIT, needed.length);
   assert.ok(needed.endsWith('…'));
   assert.equal(link, 'http://x:1/t/AL%201');
   assert.match(handOverText({ ticket: { id: 'A', name: 'n', status: 'needs your input' }, ask: null, pageUrl: 'http://x' }), /no question card/);
+});
+
+test('handOverText: the second line is the phone page link to the ticket, the rest follow in order', () => {
+  const text = handOverText({ ticket: { id: 'SP-437', name: 'Add a link', status: 'needs your input' }, ask: 'Pick one', pageUrl: 'http://mac-mini.local:4180' });
+  assert.deepEqual(text.split('\n'), [
+    'Waiting on you: SP-437 Add a link',
+    'http://mac-mini.local:4180/mlist?ticket=SP-437',
+    'Status: Needs your input',
+    'Needed: Pick one',
+    'http://mac-mini.local:4180/t/SP-437',
+  ]);
+  assert.equal(handOverText({ ticket: { id: 'A&B', name: 'n', status: 'needs your input' }, ask: null, pageUrl: 'http://x' }).split('\n')[1], 'http://x/mlist?ticket=A%26B');
 });
 
 /** A ticket name built to break out of an AppleScript string, were it ever pasted into one. */
