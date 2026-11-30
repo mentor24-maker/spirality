@@ -3564,6 +3564,112 @@ test('GET /bus counts the posts on each Team chat ticket the caller has not seen
   } finally { await f.cleanup(); }
 });
 
+test('cannot-edit: the seen mark stays open to any member who sees the ticket, a viewer or reviewer too, and a non-member is 404; the pipeline controls, project lanes and release writes need edit permission as well as the operator check, so a viewer or reviewer operator is 403 and nothing changes', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    const person = (name, role, project = 'alpha') => {
+      const a = f.store.createActor({ kind: 'human', name });
+      if (project) f.store.addMember({ project, actor: a.id, by: f.human.id });
+      if (role) f.store.setRole({ actor: a.id, role, by: f.human.id });
+      return { ...a, token: f.store.issueToken(a.id) };
+    };
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'to read', status: 'queued' });
+
+    // The seen mark: a personal record of reading, open to any reader.
+    for (const [name, role] of [['Rita', 'reviewer'], ['Vera', 'viewer']]) {
+      const p = person(name, role);
+      const r = await f.call('POST', `/tickets/${t.id}/seen`, { token: p.token });
+      assert.equal(r.status, 200, `${name}: ${r.text}`);
+      assert.equal(r.body.ticket, t.id);
+    }
+    const outsider = person('Otto', 'viewer', 'beta');
+    const out = await f.call('POST', `/tickets/${t.id}/seen`, { token: outsider.token });
+    assert.equal(out.status, 404, out.text);
+    assert.equal(out.body.error, 'unknown-ticket');
+
+    // The operator, demoted to viewer or reviewer by another admin: refused
+    // on a setting and on the lanes, and both read back unchanged.
+    const ada = person('Ada', 'admin', null);
+    const edna = person('Edna', 'editor');
+    const control = (view, key) => view.controls.find((c) => c.key === key);
+    const setting = async () => control((await f.call('GET', '/pipeline-controls/alpha')).body, 'wake.loop-build').value;
+    const lanes = async () => (await f.call('GET', '/pipeline-controls/alpha/lanes')).body.lanes;
+    for (const role of ['viewer', 'reviewer']) {
+      f.store.setRole({ actor: f.human.id, role, by: ada.id });
+      const [wasSetting, wasLanes] = [await setting(), await lanes()];
+      const view = await f.call('GET', '/pipeline-controls/alpha', { token: f.humanToken });
+      assert.equal(view.body.canChange, false, `${role}: the page offers no change it would refuse`);
+      const put = await f.call('PUT', '/pipeline-controls/alpha', { token: f.humanToken, body: { setting: 'wake.loop-build', value: '900' } });
+      assert.equal(put.status, 403, `${role}: ${put.text}`);
+      assert.equal(put.body.error, 'cannot-edit');
+      assert.equal(put.body.project, 'alpha');
+      assert.equal(put.body.role, role);
+      const sent = await f.call('PUT', '/pipeline-controls/alpha/lanes', { token: f.humanToken, body: { lanes: ['loop-handoff'] } });
+      assert.equal(sent.status, 403, `${role}: ${sent.text}`);
+      assert.equal(sent.body.error, 'cannot-edit');
+      assert.equal(await setting(), wasSetting, `${role}: the setting is unchanged`);
+      assert.deepEqual(await lanes(), wasLanes, `${role}: the lanes are unchanged`);
+    }
+    assert.equal(f.store.pipelineSettingChanges('alpha').length, 0, 'a refused change logs nothing');
+
+    // The release writes are pipeline controls too: on a project that is
+    // not the tracker's home, a viewer or reviewer operator sees no
+    // buttons and is refused naming, rolling back or moving to the newest,
+    // and the release reads back unchanged.
+    f.store.createProject({ slug: 'home', name: 'Home', prefix: 'HO', operator: f.human.id });
+    const at = await f.serve(f.store, { ownProject: 'home' });
+    f.store.nameRelease({ project: 'beta', release: 'release-1', actor: f.machine.id, ownProject: 'home' });
+    f.store.nameRelease({ project: 'beta', release: 'release-2', actor: f.machine.id, ownProject: 'home' });
+    const release = async () => (await f.call('GET', '/releases/beta', { at })).body.release;
+    for (const role of ['viewer', 'reviewer']) {
+      f.store.setRole({ actor: f.human.id, role, by: ada.id });
+      const view = await f.call('GET', '/pipeline-controls/beta', { at, token: f.humanToken });
+      assert.equal(view.body.release.canChange, false, `${role}: the page offers no release button it would refuse`);
+      for (const [method, path, body] of [['PUT', '/releases/beta', { release: 'release-1' }], ['POST', '/releases/beta/back', {}], ['POST', '/releases/beta/newest', {}]]) {
+        const r = await f.call(method, path, { at, token: f.humanToken, body });
+        assert.equal(r.status, 403, `${role} ${method} ${path}: ${r.text}`);
+        assert.equal(r.body.error, 'cannot-edit', `${role} ${method} ${path}`);
+      }
+      assert.equal(await release(), 'release-2', `${role}: the release is unchanged`);
+    }
+
+    // The operator with an editing role changes a setting and the lanes.
+    f.store.setRole({ actor: f.human.id, role: 'editor', by: ada.id });
+    assert.equal((await f.call('GET', '/pipeline-controls/alpha', { token: f.humanToken })).body.canChange, true);
+    const saved = await f.call('PUT', '/pipeline-controls/alpha', { token: f.humanToken, body: { setting: 'wake.loop-build', value: '900' } });
+    assert.equal(saved.status, 200, saved.text);
+    assert.equal(await setting(), '900');
+    const own = await f.call('PUT', '/pipeline-controls/alpha/lanes', { token: f.humanToken, body: { lanes: ['loop-handoff'] } });
+    assert.equal(own.status, 200, own.text);
+    assert.deepEqual(await lanes(), ['loop-handoff']);
+    assert.equal((await f.call('GET', '/pipeline-controls/beta', { at, token: f.humanToken })).body.release.canChange, true);
+    const renamed = await f.call('PUT', '/releases/beta', { at, token: f.humanToken, body: { release: 'release-1' } });
+    assert.equal(renamed.status, 200, renamed.text);
+    assert.equal(await release(), 'release-1');
+    const byLoopRelease = await f.call('PUT', '/releases/beta', { at, body: { release: 'release-2' } });
+    assert.equal(byLoopRelease.status, 200, `a loop still names a release: ${byLoopRelease.text}`);
+    assert.equal(await release(), 'release-2');
+
+    // A loop still sends its lanes; it still may not change a setting.
+    const byLoop = await f.call('PUT', '/pipeline-controls/alpha/lanes', { body: { lanes: [] } });
+    assert.equal(byLoop.status, 200, byLoop.text);
+    assert.deepEqual(await lanes(), []);
+    const loopSetting = await f.call('PUT', '/pipeline-controls/alpha', { body: { setting: 'wake.loop-build', value: '600' } });
+    assert.equal(loopSetting.status, 403);
+    assert.equal(loopSetting.body.error, 'not-operator');
+
+    // A person who is not the operator, even an editor or admin, is still
+    // not-operator on a setting.
+    for (const p of [edna, ada]) {
+      const r = await f.call('PUT', '/pipeline-controls/alpha', { token: p.token, body: { setting: 'wake.loop-build', value: '600' } });
+      assert.equal(r.status, 403, `${p.name}: ${r.text}`);
+      assert.equal(r.body.error, 'not-operator');
+    }
+    assert.equal(await setting(), '900');
+  } finally { await f.cleanup(); }
+});
+
 test('GET /pipeline answers each loop stage from the logs the project config names, to any signed-in caller; times and flags only (SP-168)', async () => {
   const f = await fixture();
   try {

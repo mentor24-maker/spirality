@@ -1092,12 +1092,15 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // (`npm run clickup -- project-lanes`), a loop sign-in or the project's
     // operator, and each one gets a pause switch of its own in the
     // project's controls. The answer is the list as stored, read back.
+    // Sending them changes the project, so it needs edit permission on it
+    // too (403 cannot-edit, nothing saved); a loop always has it.
     if (parts[0] === 'pipeline-controls' && parts.length === 3 && parts[2] === 'lanes') {
       const project = requireProject(parts[1], me);
       if (method === 'GET') return [200, { project: project.slug, lanes: store.projectLanes(project.slug) }];
       if (method === 'PUT') {
         const body = await readJson(req);
         checkBody(body, me, ['lanes']);
+        requireCanChange(me, project.slug);
         let saved;
         try {
           saved = store.setProjectLanes({ project: project.slug, lanes: body.lanes, actor: me.id });
@@ -1119,6 +1122,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         }
         const body = await readJson(req);
         checkBody(body, me, ['setting', 'value']);
+        // The operator also needs edit permission on the project: an
+        // operator whose role is viewer or reviewer is refused, 403
+        // cannot-edit, and nothing is saved.
+        requireCanChange(me, project.slug);
         // The tracker's home project always runs main: no release setting there.
         const group = GROUPS.find((g) => g.key === controlOf(body.setting, store.projectLanes(project.slug))?.group);
         if (group?.notOnOwnProject && ownProject != null && project.slug === ownProject) {
@@ -1142,8 +1149,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // Releases (docs/INTEGRATION.md, "How a change reaches the projects"): which release each
     // project runs, newest first, for `npm run clickup -- release ...`.
     // Anyone signed in reads them for the projects they may see; the
-    // project's operator, as a person, or a loop names one (PUT) or rolls
-    // it back (POST .../back). The tracker's home project always runs main.
+    // project's operator, as a person, with edit permission on it, or a
+    // loop names one (PUT) or rolls it back (POST .../back). The tracker's
+    // home project always runs main.
     // Every answer to a write is the record as stored, read back.
     if (parts[0] === 'releases' && parts.length === 1 && method === 'GET') {
       const scope = scopeOf(me);
@@ -1163,6 +1171,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (!ownProject) throw new HttpError(503, 'no-own-project', 'this tracker cannot tell which project is its home (the project config was not usable when it started; its log says why), so no release can be named.');
         const body = await readJson(req);
         checkBody(body, me, naming ? ['release'] : []);
+        // Which release a project's lanes run changes the project, so a
+        // write needs edit permission on it too (403 cannot-edit, nothing
+        // saved), as the rest of the pipeline controls do; a loop has it.
+        requireCanChange(me, project.slug);
         let release = naming ? body.release : null;
         if (newestly) {
           if (project.slug === ownProject) throw new HttpError(409, 'own-project', `${project.name} is the tracker's home project: its lanes always run main, so no release is named for it.`);
@@ -1793,7 +1805,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     }
 
     // Dane's page: opening a ticket marks its comments seen, for the caller
-    // only (the bus count in the header). Read back by the store.
+    // only (the bus count in the header). Read back by the store. Open to
+    // anyone who can see the ticket, a viewer or reviewer too, on purpose:
+    // it records only the caller's own reading, not a change to the
+    // project, so it makes no edit-permission check.
     if (parts.length === 3 && parts[0] === 'tickets' && parts[2] === 'seen' && method === 'POST') {
       const ticket = requireTicket(parts[1], me);
       return [200, store.markSeen({ actor: me.id, ticket: ticket.id })];
