@@ -3564,7 +3564,7 @@ test('GET /bus counts the posts on each Team chat ticket the caller has not seen
   } finally { await f.cleanup(); }
 });
 
-test('cannot-edit: the seen mark stays open to any member who sees the ticket, a viewer or reviewer too, and a non-member is 404; the pipeline controls and project lanes need edit permission as well as the operator check, so a viewer or reviewer operator is 403 and nothing changes', async () => {
+test('cannot-edit: the seen mark stays open to any member who sees the ticket, a viewer or reviewer too, and a non-member is 404; the pipeline controls, project lanes and release writes need edit permission as well as the operator check, so a viewer or reviewer operator is 403 and nothing changes', async () => {
   const f = await fixture();
   try {
     f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
@@ -3613,6 +3613,27 @@ test('cannot-edit: the seen mark stays open to any member who sees the ticket, a
     }
     assert.equal(f.store.pipelineSettingChanges('alpha').length, 0, 'a refused change logs nothing');
 
+    // The release writes are pipeline controls too: on a project that is
+    // not the tracker's home, a viewer or reviewer operator sees no
+    // buttons and is refused naming, rolling back or moving to the newest,
+    // and the release reads back unchanged.
+    f.store.createProject({ slug: 'home', name: 'Home', prefix: 'HO', operator: f.human.id });
+    const at = await f.serve(f.store, { ownProject: 'home' });
+    f.store.nameRelease({ project: 'beta', release: 'release-1', actor: f.machine.id, ownProject: 'home' });
+    f.store.nameRelease({ project: 'beta', release: 'release-2', actor: f.machine.id, ownProject: 'home' });
+    const release = async () => (await f.call('GET', '/releases/beta', { at })).body.release;
+    for (const role of ['viewer', 'reviewer']) {
+      f.store.setRole({ actor: f.human.id, role, by: ada.id });
+      const view = await f.call('GET', '/pipeline-controls/beta', { at, token: f.humanToken });
+      assert.equal(view.body.release.canChange, false, `${role}: the page offers no release button it would refuse`);
+      for (const [method, path, body] of [['PUT', '/releases/beta', { release: 'release-1' }], ['POST', '/releases/beta/back', {}], ['POST', '/releases/beta/newest', {}]]) {
+        const r = await f.call(method, path, { at, token: f.humanToken, body });
+        assert.equal(r.status, 403, `${role} ${method} ${path}: ${r.text}`);
+        assert.equal(r.body.error, 'cannot-edit', `${role} ${method} ${path}`);
+      }
+      assert.equal(await release(), 'release-2', `${role}: the release is unchanged`);
+    }
+
     // The operator with an editing role changes a setting and the lanes.
     f.store.setRole({ actor: f.human.id, role: 'editor', by: ada.id });
     assert.equal((await f.call('GET', '/pipeline-controls/alpha', { token: f.humanToken })).body.canChange, true);
@@ -3622,6 +3643,13 @@ test('cannot-edit: the seen mark stays open to any member who sees the ticket, a
     const own = await f.call('PUT', '/pipeline-controls/alpha/lanes', { token: f.humanToken, body: { lanes: ['loop-handoff'] } });
     assert.equal(own.status, 200, own.text);
     assert.deepEqual(await lanes(), ['loop-handoff']);
+    assert.equal((await f.call('GET', '/pipeline-controls/beta', { at, token: f.humanToken })).body.release.canChange, true);
+    const renamed = await f.call('PUT', '/releases/beta', { at, token: f.humanToken, body: { release: 'release-1' } });
+    assert.equal(renamed.status, 200, renamed.text);
+    assert.equal(await release(), 'release-1');
+    const byLoopRelease = await f.call('PUT', '/releases/beta', { at, body: { release: 'release-2' } });
+    assert.equal(byLoopRelease.status, 200, `a loop still names a release: ${byLoopRelease.text}`);
+    assert.equal(await release(), 'release-2');
 
     // A loop still sends its lanes; it still may not change a setting.
     const byLoop = await f.call('PUT', '/pipeline-controls/alpha/lanes', { body: { lanes: [] } });

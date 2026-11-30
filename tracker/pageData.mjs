@@ -804,8 +804,9 @@ export function stageColoursOf(store) {
  * a lane may choose, the change log newest first with each changer's name,
  * and `canChange`: whether this reader may change them (the project's
  * operator, signed in as a person, with edit permission on the project:
- * `store.canChangeTickets`, the server's same two checks), `own`, true for the tracker's home
- * project (`ownProject`), whose page leaves out the groups marked
+ * `store.canChangeTickets`, the server's same two checks), `own`, true
+ * for the tracker's home project (`ownProject`), whose page leaves out
+ * the groups marked
  * `notOnOwnProject`, `release`, its release group
  * (releaseGroupOf; `ownProject` and `newest` come from the server), and
  * `inFlight`: the tickets a lane is working on now,

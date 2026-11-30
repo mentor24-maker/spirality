@@ -1120,12 +1120,12 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (me.kind !== 'human' || project.operator !== me.id) {
           throw new HttpError(403, 'not-operator', `only ${project.name}'s operator, signed in as a person, may change its pipeline controls; ${me.kind === 'human' ? 'you are not its operator' : 'a loop sign-in may not'}.`);
         }
+        const body = await readJson(req);
+        checkBody(body, me, ['setting', 'value']);
         // The operator also needs edit permission on the project: an
         // operator whose role is viewer or reviewer is refused, 403
         // cannot-edit, and nothing is saved.
         requireCanChange(me, project.slug);
-        const body = await readJson(req);
-        checkBody(body, me, ['setting', 'value']);
         // The tracker's home project always runs main: no release setting there.
         const group = GROUPS.find((g) => g.key === controlOf(body.setting, store.projectLanes(project.slug))?.group);
         if (group?.notOnOwnProject && ownProject != null && project.slug === ownProject) {
@@ -1149,8 +1149,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // Releases (docs/INTEGRATION.md, "How a change reaches the projects"): which release each
     // project runs, newest first, for `npm run clickup -- release ...`.
     // Anyone signed in reads them for the projects they may see; the
-    // project's operator, as a person, or a loop names one (PUT) or rolls
-    // it back (POST .../back). The tracker's home project always runs main.
+    // project's operator, as a person, with edit permission on it, or a
+    // loop names one (PUT) or rolls it back (POST .../back). The tracker's
+    // home project always runs main.
     // Every answer to a write is the record as stored, read back.
     if (parts[0] === 'releases' && parts.length === 1 && method === 'GET') {
       const scope = scopeOf(me);
@@ -1170,6 +1171,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (!ownProject) throw new HttpError(503, 'no-own-project', 'this tracker cannot tell which project is its home (the project config was not usable when it started; its log says why), so no release can be named.');
         const body = await readJson(req);
         checkBody(body, me, naming ? ['release'] : []);
+        // Which release a project's lanes run changes the project, so a
+        // write needs edit permission on it too (403 cannot-edit, nothing
+        // saved), as the rest of the pipeline controls do; a loop has it.
+        requireCanChange(me, project.slug);
         let release = naming ? body.release : null;
         if (newestly) {
           if (project.slug === ownProject) throw new HttpError(409, 'own-project', `${project.name} is the tracker's home project: its lanes always run main, so no release is named for it.`);

@@ -268,8 +268,12 @@ account_links  token hash, purpose (setup|invite|reset), email, actor,
   changed only by the project's operator, signed in as a person (403
   `not-operator` otherwise), who also has edit permission on the project
   (403 `cannot-edit`); the project's own lanes are sent by a loop sign-in
-  or the operator, with edit permission on the project too. The rest of
-  the permissions are still recorded only; later tickets make them count.
+  or the operator, with edit permission on the project too; and naming,
+  rolling back or moving to the newest release (`PUT /releases/<slug>`,
+  `POST /releases/<slug>/back`, `POST /releases/<slug>/newest`) is done
+  by the operator or a loop, with edit permission on the project as well.
+  The rest of the permissions are still recorded only; later tickets make
+  them count.
 - **Project members** (SP-144): `project_members` holds one row per project
   and person, with who added them (`added_by`, empty when the tracker did it
   itself) and when, the shape of StarCaster's `app_project_memberships`
