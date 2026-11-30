@@ -14,7 +14,7 @@ import { api, savedProject, setTitle, main, SignedOut, drawSignIn, showError, pu
  * A duration in ms in plain words: under an hour, whole hours up to two
  * days, then days to one decimal place.
  */
-function spanOf(ms) {
+export function spanOf(ms) {
   const hours = ms / 3_600_000;
   if (hours < 1) return 'under an hour';
   if (hours < 48) return `${Math.round(hours)} hour${Math.round(hours) === 1 ? '' : 's'}`;
