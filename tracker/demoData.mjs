@@ -327,6 +327,17 @@ export async function demoPrState({ repo, number }) {
   return `https://github.com/${repo}/pull/${number}` === DEMO_MERGED_PR ? 'MERGED' : 'OPEN';
 }
 
+/** The demo's made-up codebase: about 1.9 MB of code in four languages. */
+export const DEMO_LANGUAGES = Object.freeze({ JavaScript: 1_650_000, Shell: 180_000, CSS: 52_000, HTML: 8_000 });
+
+/**
+ * The demo's stand-in for the codebase-size read (tracker/codeSize.mjs,
+ * ghLanguages): every repository answers DEMO_LANGUAGES. It never calls GitHub.
+ */
+export async function demoCodeSize() {
+  return { ...DEMO_LANGUAGES };
+}
+
 /** A local time as the runners write it: `2026-11-09 18:22:34` (date) or `18:22:34` (clock). */
 const pad = (n) => String(n).padStart(2, '0');
 export const logDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${logClock(d)}`;

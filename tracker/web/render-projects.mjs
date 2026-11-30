@@ -167,3 +167,27 @@ export function setupBody(fields, values) {
     return [f.key, typed === String(f.default ?? '').trim() ? null : typed];
   }));
 }
+
+/** A number of bytes the way a person reads it: "1.9 MB", "52 KB", "800 bytes" (powers of 1000). */
+export function bytesText(bytes) {
+  const n = Number(bytes);
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)} KB`;
+  return `${n} ${n === 1 ? 'byte' : 'bytes'}`;
+}
+
+/**
+ * The Overview page's Codebase Size figure, from the server's answer
+ * (tracker/codeSize.mjs codeSizeOf): the total and the top languages with
+ * their share, "No repository" for a project with none, and "Could not be
+ * read" when GitHub did not answer, never a zero.
+ */
+export function codeSizeText(size) {
+  if (size?.state === 'none') return '<span class="quiet">No repository</span>';
+  if (size?.state !== 'read') return '<span class="quiet">Could not be read</span>';
+  const languages = size.languages
+    .map((l) => `${escapeHtml(l.name)} ${Math.round(Number(l.share) * 100)}%`)
+    .join(', ');
+  return `<strong>${escapeHtml(bytesText(size.bytes))}</strong> of code${languages ? ` <span class="quiet">${languages}</span>` : ''}`;
+}

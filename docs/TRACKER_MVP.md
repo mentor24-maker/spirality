@@ -421,8 +421,15 @@ last 30 days' median time from first Queued to Live and how many of the
 tasks finished then were sent back to Rework, and a count per stage. The
 stage counts are the details page's and every other figure the Reporting
 page's (`tracker/pageData.mjs` `projectOverviewOf` reads `reportsOf`), so
-the pages never disagree. The two columns sit side by side and stack on a
-narrow screen. Under them, under a **Tasks** heading with links to the
+the pages never disagree. The metrics also show the **Codebase Size**
+(SP-441): GitHub's count of the bytes of code per language on the
+repository's main branch, `gh api repos/<owner>/<name>/languages`, shown as
+a total ("1.9 MB of code") with the top three languages and their share
+(`tracker/codeSize.mjs`). The tracker asks GitHub at most once an hour per
+repository, a failed read included; a failed read says "Could not be read",
+never a zero, and a project with no repository says "No repository". The
+demo answers a made-up size from a stand-in and never calls GitHub. The two
+columns sit side by side and stack on a narrow screen. Under them, under a **Tasks** heading with links to the
 project's board and list (SP-440), are the project's tickets in the Tasks
 page's List view, drawn by that page's own code (`drawProject` with `into`):
 the same stages, sorting, dropdowns and links, only this project's tickets.

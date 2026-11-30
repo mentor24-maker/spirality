@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderMarkdown, renderSetupSteps, renderSetupNext, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
+import { escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderSetupNext, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
 import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
@@ -299,7 +299,8 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
  * Details page), on the right its Key Metrics: tasks completed all time and
  * in the last 30 days, open tasks and tasks in each stage, waiting on the
  * operator, and the last 30 days' median time from Queued to Live and how
- * many finished tasks were sent back to Rework. Every figure is the
+ * many finished tasks were sent back to Rework, and the codebase's size
+ * on GitHub with its top languages. Every figure is the
  * server's (pageData.mjs projectOverviewOf): the stage counts are the
  * Details page's, the rest the Reporting page's, so no page disagrees. The
  * two columns stack on a narrow screen. Under them, the project's Tasks: the
@@ -366,10 +367,11 @@ export async function drawProjectOverview(slug, { said = null, keepScroll = fals
           <dt>Waiting on You</dt><dd><strong>${Number(m.waitingNow)}</strong> <span class="quiet">in Needs your input or Ready to launch</span></dd>
           <dt>Median Time to Live, Last 30 Days</dt><dd>${median}</dd>
           <dt>Sent Back to Rework, Last 30 Days</dt><dd>${sentBack}</dd>
+          <dt>Codebase Size</dt><dd>${codeSizeText(m.codeSize)}</dd>
         </dl>
         <h3>Tasks by Stage</h3>
         <div class="table-wrap"><table class="counts"><thead><tr><th>Status</th><th class="count">Tickets</th></tr></thead><tbody>${stages}</tbody></table></div>
-        <p class="quiet">Completed: moved to Live and still Live, not closed as Won't Do, Duplicate or Test, counted as on the <a href="/reporting">Reporting</a> page. Median time to Live: from first entering Queued. Sent back: finished tasks review sent to Rework at least once.</p>
+        <p class="quiet">Completed: moved to Live and still Live, not closed as Won't Do, Duplicate or Test, counted as on the <a href="/reporting">Reporting</a> page. Median time to Live: from first entering Queued. Sent back: finished tasks review sent to Rework at least once. Codebase size: GitHub's count of the code on the repository's main branch, read at most once an hour.</p>
       </section>
     </div>
     <section class="overview-tasks">
