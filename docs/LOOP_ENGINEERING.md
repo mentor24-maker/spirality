@@ -358,7 +358,7 @@ loop makes its own worktree per task):
 ### Which leftover worktrees can go
 
 Every build and review pass makes a worktree under `.claude/worktrees/`, and
-nothing removes one. To see which are finished (SP-421):
+no pass removes one. To see which are finished (SP-421):
 
 ```bash
 npm run clickup -- stale-worktrees
@@ -381,9 +381,43 @@ request's state, its ticket and the ticket's status, then a flag and why.
 
 A count line ends the list. The pull requests come from one
 `gh pr list --state all`, and a ticket is read only for an open pull request.
-The command **deletes nothing and writes nothing**. Removing what it lists is
-a person's call, or a later ticket's. Exit 0 when the list finished; 1 when
-the worktrees or the pull requests could not be listed at all.
+Plain, the command **deletes nothing and writes nothing**. Exit 0 when the
+list finished; 1 when the worktrees or the pull requests could not be listed
+at all.
+
+To clear the finished ones (SP-434), look first, then remove:
+
+```bash
+npm run clickup -- stale-worktrees --remove --dry-run   # what would go; changes nothing
+npm run clickup -- stale-worktrees --remove             # removes them
+```
+
+With `--remove`, the list is replaced by one line per worktree:
+
+- `removed <folder> (branch <branch> deleted)`: a `STALE` worktree with no
+  uncommitted edits, taken out with `git worktree remove` (never forced, so
+  git itself refuses one with edits), and its pull request is merged or
+  closed and the branch holds no commit that is not in that pull request or
+  on `main`, so its local branch went too.
+- `removed <folder> (branch kept: <why>)`: the worktree went but the branch
+  stays, because there is no pull request (a review pass's `-review`
+  checkout of a commit already on `main`), the pull request is still open
+  (the worktree is STALE because its ticket is Live), or the branch has
+  commits after its pull request (a name reused for new work) or could not
+  be checked. A detached worktree says `(detached, no branch)`.
+- `kept <folder>: <why>`: every `UNPUSHED`, `ACTIVE` and `UNKNOWN` worktree,
+  any `STALE` one with uncommitted edits (or whose edits git could not read),
+  the worktree the command is running from, and a `STALE` one with no pull
+  request that is not a `-review` checkout: a build pass's fresh worktree
+  looks exactly like that until it writes its first file, so it is kept.
+- `FAILED <folder>: <git's first error line>`: git refused. The rest still
+  run, and the command exits 1.
+
+`--dry-run` prints the same lines as `would remove ...` and runs no git
+removal and no branch delete. A count line ends it: removed, kept, failed.
+Only local branches are ever deleted, never a remote one, and the command
+never runs `git worktree prune`. Nothing runs it on a schedule: it is run by
+hand. It still makes no tracker write.
 
 ### Installing or moving the runner
 
