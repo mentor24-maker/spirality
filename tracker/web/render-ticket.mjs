@@ -508,6 +508,9 @@ export function askParagraphs(ask) {
  * the ticket page, `actions` (his move's controls, SP-424) come straight
  * under that line and the ask is drawn by renderAskLayout, only its headline
  * red; the phone page gives no `actions` and keeps the ask in one red block.
+ * The ticket page's `reply` (renderReplyForm) comes last of all, under the
+ * Test Instructions (SP-486): status, his move, his words, the loop's brief,
+ * the checking steps, then Post Reply.
  *
  * When the description carries his `## Asked` request (SP-213), his own
  * words come first: his title is the heading (the ticket's current name on a
@@ -521,7 +524,7 @@ export function askParagraphs(ask) {
  * the description's first paragraph (its "(none attached)" line) is never
  * the summary.
  */
-export function renderQuickAction(t, { actions = null } = {}) {
+export function renderQuickAction(t, { actions = null, reply = '' } = {}) {
   const { name, description, tags = [], comments = [] } = t;
   // The ticket page passes his move's controls (SP-424): they sit straight
   // under the status line, and the ask is laid out by renderAskLayout. The
@@ -555,6 +558,7 @@ export function renderQuickAction(t, { actions = null } = {}) {
     summary ? `<p class="summary">${renderInline(summary)}</p>` : '',
     !ask ? '' : page ? renderAskLayout(ask)
       : askParagraphs(ask).map((p) => `<p class="needed">${p.map(renderInline).join('<br>')}</p>`).join('\n'),
+    page && reply.trim() ? `<div class="quick-reply">${reply}</div>` : '',
   ].filter(Boolean).join('\n');
 }
 
