@@ -1753,6 +1753,73 @@ test('stage colours: anyone signed in reads all eight in STAGE_ORDER; a person s
   } finally { await f.cleanup(); }
 });
 
+test('project changes, adding a project, invites, setup answers and stage colours are an admin\'s alone: a contributor, reviewer or viewer is 403 admin-only and nothing changes; a loop is still people-only; an admin still succeeds', async () => {
+  const f = await setupFixture();
+  try {
+    f.store.updateProject('alpha', { alertEmail: 'alerts@example.com' });
+    f.store.makeLink({ purpose: 'invite', email: 'waiting@example.com', madeBy: f.human.id });
+    const invite = f.store.listInvites()[0];
+    const people = [];
+    for (const [name, role] of [['Carl', 'contributor'], ['Rita', 'reviewer'], ['Vera', 'viewer']]) {
+      const a = f.store.createActor({ kind: 'human', name });
+      f.store.setRole({ actor: a.id, role, by: f.human.id });
+      f.store.addMember({ project: 'alpha', actor: a.id, by: f.human.id });
+      people.push({ name, role, token: f.store.issueToken(a.id) });
+    }
+    const routes = [
+      ['PATCH', '/projects/alpha', { alertEmail: 'me@example.com', alertPhone: '+15555550100', repo: 'me/mine' }],
+      ['DELETE', '/projects/alpha'],
+      ['POST', '/projects', { name: 'Mine', slug: 'mine', prefix: 'MI' }],
+      ['POST', '/invites', { email: 'friend@example.com' }],
+      ['DELETE', `/invites/${invite.id}`],
+      ['GET', '/setup', undefined, f.at],
+      ['GET', '/setup/fields', undefined, f.at],
+      ['GET', '/setup/press-play', undefined, f.at],
+      ['PUT', '/setup/press-play', GOOD_ANSWERS, f.at],
+      ['PUT', '/stage-colours', { colours: { Queued: '#123456' } }],
+    ];
+    const project = f.store.getProject('alpha');
+    const projects = f.store.listProjects().map((p) => p.slug);
+    const colours = f.store.stageColours();
+    for (const { name, role, token } of people) {
+      for (const [method, path, body, at] of routes) {
+        const r = await f.call(method, path, { token, body, at });
+        assert.equal(r.status, 403, `${role} ${method} ${path}: ${r.text}`);
+        assert.equal(r.body.error, 'admin-only', `${role} ${method} ${path}`);
+        assert.equal(r.body.role, role);
+        assert.match(r.body.message, new RegExp(`^${name} \\(${role}\\) cannot .*nothing was changed; only an admin can\\.$`));
+      }
+    }
+    // Nothing those refusals asked for happened.
+    assert.deepEqual(f.store.getProject('alpha'), project);
+    assert.deepEqual(f.store.listProjects().map((p) => p.slug), projects);
+    assert.deepEqual(f.store.listInvites().map((i) => i.id), [invite.id]);
+    assert.equal(existsSync(join(f.onboard, 'press-play.answers.json')), false, 'no answers file written');
+    assert.deepEqual(f.store.stageColours(), colours);
+    // A loop's token keeps its own refusal, before the role is asked.
+    for (const [method, path, body, at] of routes) {
+      const r = await f.call(method, path, { token: f.machineToken, body, at });
+      assert.equal(r.status, 403, `loop ${method} ${path}`);
+      assert.equal(r.body.error, 'people-only', `loop ${method} ${path}`);
+    }
+    // The admin gets the same answers as before.
+    const as = (method, path, body, at) => f.call(method, path, { token: f.humanToken, body, at });
+    const changed = await as('PATCH', '/projects/alpha', { alertEmail: 'ops@example.com' });
+    assert.equal(changed.status, 200, changed.text);
+    assert.equal(f.store.getProject('alpha').alertEmail, 'ops@example.com');
+    assert.equal((await as('POST', '/projects', { name: 'Mine', slug: 'mine', prefix: 'MI' })).status, 201);
+    assert.equal((await as('DELETE', '/projects/mine')).status, 200);
+    assert.equal((await as('DELETE', `/invites/${invite.id}`)).status, 200);
+    assert.deepEqual(f.store.listInvites(), []);
+    assert.equal((await as('POST', '/invites', { email: 'friend@example.com' })).body.error, 'no-mail', 'past the role check: this test server has no mail sender');
+    assert.equal((await as('GET', '/setup', undefined, f.at)).status, 200);
+    assert.equal((await as('PUT', '/setup/press-play', GOOD_ANSWERS, f.at)).status, 200);
+    assert.equal((await as('PUT', '/stage-colours', { colours: { Queued: '#123456' } })).status, 200);
+    // Reading the stage colours stays open to everyone signed in.
+    for (const { token } of people) assert.equal((await f.call('GET', '/stage-colours', { token })).status, 200);
+  } finally { await f.cleanup(); }
+});
+
 test('an emailed link sets a password once, with no token; the same link again is refused and nothing changes', async () => {
   const f = await fixture();
   try {
