@@ -34,6 +34,15 @@
  * `not set up` or `FAILED (<why>)`, never the address. lib/checkIn.js decides.
  * A check-in that fails never changes the exit code.
  *
+ * Off-Mini copy (SP-453): every run of the tracker's home project also prints
+ * one `off-Mini:` line, the newest `off-Mini copy OK` line in the nightly
+ * backup's log and its age (docs/OFF_MINI_BACKUP.md). With --check, a copy
+ * older than a day and a half posts one warning, at most once every 6 hours,
+ * and one closing line once a fresh copy lands. A log that cannot be read, or
+ * holds no good copy, is "cannot tell"; a copy switched off is said and posts
+ * nothing. A failed night is the backup job's own ALARM (scripts/run_backup.sh);
+ * this catches the night that never ran at all.
+ *
  * The decisions are lib/heartbeat.js (pure, moved from StarCaster's
  * lib/nodeHeartbeat.js). This file is the IO: it reads each lane's log in the
  * project's log folder, asks the Settings page (through the door's `settings`
@@ -331,6 +340,124 @@ export function runDiskCheck({ own, homeSlug = null, check = false, busProject =
 }
 
 /**
+ * The installer's name for the nightly backup job (scripts/install_loop_runner.sh,
+ * BACKUP): its log is the lane file `<job>.log` in the project's log folder.
+ */
+export const BACKUP_JOB = 'tracker-backup';
+
+/**
+ * How old the newest good off-Mini copy may be before the heartbeat warns.
+ * The copy runs nightly, so a day and a half is one missed night with half a
+ * day to spare: a copy that landed at 03:15 is still fine at 15:14 the next
+ * day, and a night that never ran is said by the next afternoon. A constant on
+ * purpose, not a Settings page field (SP-453's non-goal).
+ */
+export const OFF_MINI_STALE_MS = 36 * 60 * 60 * 1000;
+
+const OFF_MINI_LINE = /^(.+?) off-Mini copy (OK|FAILED|skipped)\b/;
+
+/**
+ * What the backup log says of the off-Mini copy. Each night's line starts with
+ * the time it was written (`Date.prototype.toString`, tracker/backup.mjs).
+ * Answers `{ state: 'off', line }` when the newest such line is a skip,
+ * `{ state: 'ok', at, newestFailed }` with the newest good copy's time in
+ * milliseconds, or `{ state: 'none' }` when no good copy is in the log.
+ */
+export function offMiniCopyState(text) {
+  let newest = null;
+  let lastOk = null;
+  for (const line of String(text || '').split('\n')) {
+    const m = line.match(OFF_MINI_LINE);
+    if (!m) continue;
+    const at = Date.parse(m[1]);
+    if (!Number.isFinite(at)) continue;
+    newest = { kind: m[2], at, line: line.trim() };
+    if (m[2] === 'OK') lastOk = at;
+  }
+  if (newest && newest.kind === 'skipped') return { state: 'off', line: newest.line.slice(newest.line.indexOf('off-Mini copy')) };
+  if (lastOk === null) return { state: 'none' };
+  return { state: 'ok', at: lastOk, newestFailed: newest.kind === 'FAILED' };
+}
+
+/** The bus post when the newest good copy is too old. */
+export function renderOffMiniStalePost({ at, now, host, logPath, when }) {
+  return [
+    `**The tracker's off-Mini copy is stale on ${host}:** the newest good copy is from ${when(at)}, ${hb.ageText(now - at)}, more than ${hb.durationText(OFF_MINI_STALE_MS)} without one.`,
+    '',
+    `Every project's tickets have no copy off this machine newer than that. The nightly backup's log, ${logPath}, says why: its newest lines name the failed step, or show the job has not run.`,
+    '',
+    `_Said at most once every ${Math.round(hb.REPOST_EVERY_MS / 3600000)} hours until a good copy lands._`,
+  ].join('\n');
+}
+
+/** The closing line once a good copy lands after a stale warning. */
+export function renderOffMiniFreshPost({ at, host, when }) {
+  return `**The tracker's off-Mini copy is fresh again on ${host}:** a good copy landed at ${when(at)}.`;
+}
+
+/**
+ * The off-Mini part of one heartbeat run (SP-453). Every piece of IO is
+ * passed in, as for runDiskCheck:
+ *
+ *   own, homeSlug  as for runDiskCheck: only the tracker's home project watches
+ *   check          true for --check
+ *   busProject     where posts go (from the project config); none: nothing posted
+ *   logPath        the backup log's path, for the lines and the post
+ *   read           () -> { readable, text, why }
+ *   host           the machine's name, for the post
+ *   post           (text) -> { ok, why }
+ *   record         { read() -> ISO time of the standing warning or '', write(iso), clear() }
+ *
+ * Answers 0, or 1 when a post that was due, or keeping its record, failed.
+ * "Cannot tell" and "switched off" print one line and post nothing.
+ */
+export function runOffMiniCheck({ own, homeSlug = null, check = false, busProject = null, logPath, read, host, post, record, now = Date.now(), out = console.log, err = console.error }) {
+  if (own && own.problem) { out(`off-Mini: not checked (cannot tell which project is the tracker's home: ${own.problem})`); return 0; }
+  if (!own) { out(`off-Mini: watched by ${homeSlug || 'the tracker\'s home project'}'s relay, not this project's (one machine, one warning)`); return 0; }
+  const when = (ms) => mountainTime(ms);
+  const log = read();
+  if (!log.readable) { out(`off-Mini: cannot tell (the backup log ${logPath} could not be read: ${log.why})`); return 0; }
+  const copy = offMiniCopyState(log.text);
+  if (copy.state === 'off') { out(`off-Mini: switched off (${copy.line})`); return 0; }
+  if (copy.state === 'none') { out(`off-Mini: cannot tell (no "off-Mini copy OK" line in ${logPath})`); return 0; }
+  const stale = now - copy.at > OFF_MINI_STALE_MS;
+  out(`off-Mini: last good copy ${when(copy.at)} (${hb.ageText(now - copy.at)})`
+    + `${copy.newestFailed ? '; the newest night FAILED' : ''}${stale ? `: STALE, more than ${hb.durationText(OFF_MINI_STALE_MS)} old` : ''}`);
+  if (!check || !busProject) return 0;
+  let saidAt;
+  try { saidAt = String(record.read() || '').trim(); } catch { saidAt = ''; }
+  if (!stale) {
+    if (!saidAt) return 0;
+    const said = post(renderOffMiniFreshPost({ at: copy.at, host, when }));
+    if (!said.ok) {
+      err(`heartbeat: the off-Mini copy is fresh again, but the bus post saying so FAILED (${said.why}); its stale warning stands and the next wake tries again.`);
+      return 1;
+    }
+    out('heartbeat: the off-Mini copy is fresh again: said so on the bus.');
+    try { record.clear(); } catch (e) {
+      err(`heartbeat: the off-Mini copy is fresh again and the bus was told, but forgetting its stale warning FAILED (${e.code || e.message}), so the next wake will say it again.`);
+      return 1;
+    }
+    return 0;
+  }
+  if (!hb.dueAgain({ lastAt: saidAt, now, everyMs: hb.REPOST_EVERY_MS })) {
+    out(`heartbeat: the off-Mini copy is still stale; already said on the bus at ${when(Date.parse(saidAt))}, not again until 6 hours after that.`);
+    return 0;
+  }
+  const said = post(renderOffMiniStalePost({ at: copy.at, now, host, logPath, when }));
+  if (!said.ok) {
+    err(`heartbeat: the off-Mini copy is stale, and the bus post FAILED (${said.why}). Not marked as said, so the next wake tries again.`);
+    return 1;
+  }
+  out('heartbeat: the off-Mini copy is stale: posted the warning to the bus.');
+  try { record.write(new Date(now).toISOString()); } catch (e) {
+    err(`heartbeat: the off-Mini warning was posted, but marking it as said FAILED (${e.code || e.message}), so the next wake will post it again.`);
+    return 1;
+  }
+  return 0;
+}
+
+/**
  * Whether `config` is the tracker's home project: the one whose project
  * config sits in this checkout, which is how the tracker decides it
  * (tracker/server.mjs loads the config from the folder it runs in).
@@ -469,12 +596,35 @@ function main(argv) {
   } catch (e) {
     console.log(`disk: cannot tell (the disk check stopped: ${e.message})`);
   }
+  const backupLog = laneFile(config, `${BACKUP_JOB}.log`, { home });
+  const offMiniRecord = laneFile(config, 'heartbeat-off-mini', { home });
+  let offMiniCode = 0;
+  try {
+    offMiniCode = runOffMiniCheck({
+      ...homeProject,
+      check,
+      busProject: config.busProject ?? null,
+      logPath: backupLog,
+      read: () => {
+        try { return { readable: true, text: readFileSync(backupLog, 'utf8') }; } catch (e) { return { readable: false, why: e.code || e.message }; }
+      },
+      host: hostname().replace(/\.local$/, ''),
+      post: busPost,
+      record: {
+        read: () => readStamp(offMiniRecord) || '',
+        write: (iso) => { mkdirSync(dirname(offMiniRecord), { recursive: true }); writeFileSync(offMiniRecord, `${iso}\n`); },
+        clear: () => clearStamp(offMiniRecord),
+      },
+    });
+  } catch (e) {
+    console.log(`off-Mini: cannot tell (the off-Mini check stopped: ${e.message})`);
+  }
   try {
     runCheckIn({ ...homeProject, check, settings, key: config.checkInUrlKey || ci.DEFAULT_KEY, ping: pingThroughDoppler });
   } catch (e) {
     console.log(`check-in: FAILED (the check-in step stopped: ${e.code || 'an error with no code'})`);
   }
-  process.exit(lanesCode || diskCode);
+  process.exit(lanesCode || diskCode || offMiniCode);
 }
 
 function runAsCommand() {

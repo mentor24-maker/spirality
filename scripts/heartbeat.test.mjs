@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX } from './heartbeat.mjs';
+import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
 import { spawnSync } from 'node:child_process';
 import { LANES } from '../lib/onboardLanes.mjs';
 
@@ -428,4 +428,124 @@ test('check-in: the --ping-check-in command exits 4 with no address and 1 naming
   assert.equal(plain.status, 1, plain.stderr);
   assert.equal(plain.stdout.trim(), `${PING_RESULT_PREFIX}the address in Doppler is not an https:// address`);
   assert.ok(!`${plain.stdout}${plain.stderr}`.includes('checkin.example.test'));
+});
+
+// --- the off-Mini copy (SP-453) -------------------------------------------------
+
+/** A backup log line as tracker/backup.mjs writes it: the time (Date#toString), then the words. */
+const backupLine = (ms, words) => `${new Date(ms).toString()} ${words}`;
+const okNight = (ms) => [backupLine(ms - 20_000, 'backup OK: /b/tracker-x.db (9 ticket(s)); kept the newest 14, removed 0.'),
+  backupLine(ms, 'off-Mini copy OK to example/repo: 4 launch agent(s) unchanged; database uploaded and read back.')].join('\n');
+
+/** One off-Mini check with a stand-in log, bus and record. */
+function offMiniRun({ text = '', readable = true, own = true, check = true, busProject = 'example-bus', failPost = false, failWrite = false, kept = { at: '' }, now = NOW }) {
+  const posts = [];
+  const lines = [];
+  const errs = [];
+  const code = runOffMiniCheck({
+    own, homeSlug: 'home-project', check, busProject, logPath: '/scratch/logs/x-tracker-backup.log', now, host: 'example-host',
+    read: () => (readable ? { readable: true, text } : { readable: false, why: 'ENOENT' }),
+    post: (t) => { posts.push(t); return failPost ? { ok: false, why: 'stub outage' } : { ok: true }; },
+    record: {
+      read: () => kept.at,
+      write: (iso) => { if (failWrite) { const e = new Error('disk full'); e.code = 'ENOSPC'; throw e; } kept.at = iso; },
+      clear: () => { kept.at = ''; },
+    },
+    out: (l) => lines.push(l), err: (l) => errs.push(l),
+  });
+  return { code, posts, lines, errs, kept };
+}
+
+test('off-Mini: the backup job is named as the installer names it, and its log is a lane file', () => {
+  const installer = readFileSync(join(REPO, 'scripts/install_loop_runner.sh'), 'utf8');
+  assert.equal(installer.match(/^BACKUP=(\S+)$/m)?.[1], BACKUP_JOB);
+  assert.equal(OFF_MINI_STALE_MS, 36 * HOUR);
+});
+
+test('off-Mini: reads the newest good copy, a newest failure after it, and a copy switched off', () => {
+  const at = NOW - 6 * HOUR;
+  assert.deepEqual(offMiniCopyState(okNight(at - 24 * HOUR) + '\n' + okNight(at)), { state: 'ok', at: Math.floor(at / 1000) * 1000, newestFailed: false });
+  const failed = offMiniCopyState(`${okNight(at)}\n${backupLine(at + HOUR, 'off-Mini copy FAILED: upload: 401. Tonight\'s backup on the Mini is made and kept.')}`);
+  assert.equal(failed.state, 'ok');
+  assert.equal(failed.newestFailed, true);
+  assert.deepEqual(offMiniCopyState(`${okNight(at)}\n${backupLine(at + HOUR, 'off-Mini copy skipped: TRACKER_OFF_MINI=off.')}`), { state: 'off', line: 'off-Mini copy skipped: TRACKER_OFF_MINI=off.' });
+  assert.deepEqual(offMiniCopyState(backupLine(at, 'off-Mini copy FAILED: clone: no network.')), { state: 'none' });
+  assert.deepEqual(offMiniCopyState(''), { state: 'none' });
+  // The line the real job wrote on the Mini, read as it is.
+  const real = offMiniCopyState('Mon Nov 30 2026 03:15:30 GMT-0700 (Mountain Standard Time) off-Mini copy OK to a/b: 48 launch agent(s) unchanged at 908bedd; database read back.');
+  assert.equal(new Date(real.at).toISOString(), '2026-11-30T10:15:30.000Z');
+});
+
+test('off-Mini: every run prints one off-Mini: line with the good copy\'s Mountain time and age; read-only posts nothing', () => {
+  const r = offMiniRun({ text: okNight(NOW - 6 * HOUR), check: false });
+  assert.equal(r.code, 0);
+  assert.equal(r.posts.length, 0);
+  assert.equal(r.lines.length, 1);
+  assert.match(r.lines[0], /^off-Mini: last good copy \d+\/\d+\/\d{4}, \d+:\d\d [AP]M MT \(6h 0m ago\)$/);
+});
+
+test('off-Mini: older than 36 hours --check posts one warning, nothing again within 6 hours, and one closing line after a fresh copy', () => {
+  const kept = { at: '' };
+  const oldCopy = okNight(NOW - 40 * HOUR);
+  const first = offMiniRun({ text: oldCopy, kept });
+  assert.equal(first.code, 0);
+  assert.match(first.lines[0], /STALE, more than 36h 0m old$/);
+  assert.equal(first.posts.length, 1);
+  assert.match(first.posts[0], /^\*\*The tracker's off-Mini copy is stale on example-host:\*\* the newest good copy is from .* MT, 40h 0m ago/);
+  assert.match(first.posts[0], /\/scratch\/logs\/x-tracker-backup\.log/);
+  assert.equal(kept.at, new Date(NOW).toISOString());
+
+  const again = offMiniRun({ text: oldCopy, kept, now: NOW + 2 * HOUR });
+  assert.equal(again.posts.length, 0, 'said once within 6 hours');
+  assert.match(again.lines.at(-1), /still stale; already said/);
+  assert.equal(offMiniRun({ text: oldCopy, kept, now: NOW + 7 * HOUR }).posts.length, 1, 'said again after 6 hours');
+
+  const fresh = offMiniRun({ text: `${oldCopy}\n${okNight(NOW + 8 * HOUR)}`, kept, now: NOW + 9 * HOUR });
+  assert.equal(fresh.posts.length, 1);
+  assert.match(fresh.posts[0], /^\*\*The tracker's off-Mini copy is fresh again on example-host:\*\* a good copy landed at /);
+  assert.equal(kept.at, '', 'the warning is forgotten');
+  assert.equal(offMiniRun({ text: okNight(NOW + 8 * HOUR), kept, now: NOW + 10 * HOUR }).posts.length, 0, 'closed once');
+});
+
+test('off-Mini: a fresh copy with no standing warning posts nothing', () => {
+  const r = offMiniRun({ text: okNight(NOW - 6 * HOUR) });
+  assert.equal(r.posts.length, 0);
+  assert.equal(r.code, 0);
+});
+
+test('off-Mini: a failed bus post is said in one line, not marked as said, and answers 1', () => {
+  const kept = { at: '' };
+  const r = offMiniRun({ text: okNight(NOW - 40 * HOUR), kept, failPost: true });
+  assert.equal(r.code, 1);
+  assert.equal(r.errs.length, 1);
+  assert.match(r.errs[0], /bus post FAILED \(stub outage\)\. Not marked as said/);
+  assert.equal(kept.at, '', 'the next wake tries again');
+  const closing = offMiniRun({ text: okNight(NOW - HOUR), kept: { at: new Date(NOW - 10 * HOUR).toISOString() }, failPost: true });
+  assert.equal(closing.code, 1);
+  assert.match(closing.errs[0], /fresh again, but the bus post saying so FAILED/);
+  assert.notEqual(closing.kept.at, '', 'the warning stands');
+  const unkept = offMiniRun({ text: okNight(NOW - 40 * HOUR), failWrite: true });
+  assert.equal(unkept.code, 1);
+  assert.match(unkept.errs[0], /marking it as said FAILED \(ENOSPC\)/);
+});
+
+test('off-Mini: an unreadable log or one with no good copy is "cannot tell", a skip is "switched off", and none of them posts', () => {
+  const gone = offMiniRun({ readable: false, kept: { at: new Date(NOW - 10 * HOUR).toISOString() } });
+  assert.deepEqual(gone.lines, ['off-Mini: cannot tell (the backup log /scratch/logs/x-tracker-backup.log could not be read: ENOENT)']);
+  assert.equal(gone.posts.length, 0);
+  const none = offMiniRun({ text: backupLine(NOW - HOUR, 'off-Mini copy FAILED: clone: no network.') });
+  assert.match(none.lines[0], /^off-Mini: cannot tell \(no "off-Mini copy OK" line in /);
+  assert.equal(none.posts.length, 0);
+  const off = offMiniRun({ text: `${okNight(NOW - 50 * HOUR)}\n${backupLine(NOW - HOUR, 'off-Mini copy skipped: TRACKER_OFF_MINI=off.')}` });
+  assert.deepEqual(off.lines, ['off-Mini: switched off (off-Mini copy skipped: TRACKER_OFF_MINI=off.)']);
+  assert.equal(off.posts.length, 0);
+});
+
+test('off-Mini: only the tracker\'s home project watches the copy (one machine, one warning)', () => {
+  const other = offMiniRun({ text: okNight(NOW - 40 * HOUR), own: false });
+  assert.deepEqual(other.lines, ['off-Mini: watched by home-project\'s relay, not this project\'s (one machine, one warning)']);
+  assert.equal(other.posts.length, 0);
+  const unsure = offMiniRun({ text: okNight(NOW - 40 * HOUR), own: { problem: 'no config' } });
+  assert.match(unsure.lines[0], /^off-Mini: not checked/);
+  assert.equal(offMiniRun({ text: okNight(NOW - 40 * HOUR), busProject: null }).posts.length, 0, 'no bus: nothing posted');
 });

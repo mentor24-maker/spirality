@@ -150,6 +150,10 @@ label_of() { echo "$PREFIX.$1"; }
 plist_of() { echo "$HOME/Library/LaunchAgents/$(label_of "$1").plist"; }
 log_of() { echo "$LOG_DIR/$SLUG-$1.log"; }
 lock_of() { echo "$LOG_DIR/$SLUG-$1.lock"; }
+# The reminder that the backup's failure was already posted, cleared by its
+# next good night (SP-453): lib/watchdogPosts.js failureStampFile names the
+# same file, as scripts/loop_runner.sh's FAILURE_STAMP does for a lane.
+backup_failure_stamp() { local stamps="$LOG_DIR/$SLUG-watchdogs"; echo "$stamps/failed-$BACKUP.stamp"; }
 wake_of() { echo "$LOG_DIR/$SLUG-$1.wake"; }
 
 # The program a lane's plist starts, and the folder it starts in (SP-271), so
@@ -326,6 +330,46 @@ status() {
   status_tracker
 }
 
+# The nightly backup's plist. It runs through scripts/run_backup.sh, so a
+# failed night posts an ALARM (SP-453). $1 is the node that runs the backup.
+backup_plist() {
+  local node="$1" label log
+  label="$(label_of "$BACKUP")"; log="$(log_of "$BACKUP")"
+  cat <<PLIST_BODY
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$label</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>$REPO/scripts/run_backup.sh</string>
+        <string>$node</string>
+        <string>$BACKUP</string>
+        <string>$log</string>
+        <string>$(backup_failure_stamp)</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>$REPO</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>$BACKUP_HOUR</integer>
+        <key>Minute</key>
+        <integer>$BACKUP_MINUTE</integer>
+    </dict>
+$(plist_env TRACKER_DB "$TRACKER_DB" TRACKER_BACKUP_DIR "$TRACKER_BACKUP_DIR")
+    <key>StandardOutPath</key>
+    <string>$log</string>
+    <key>StandardErrorPath</key>
+    <string>$log</string>
+</dict>
+</plist>
+PLIST_BODY
+}
+
 # The tracker server (kept alive, like the lanes) and its nightly backup (on
 # a calendar, like nothing else here). Appends to not_loaded on failure.
 install_tracker() {
@@ -370,36 +414,7 @@ PLIST_BODY
   fi
 
   label="$(label_of "$BACKUP")"; plist="$(plist_of "$BACKUP")"; log="$(log_of "$BACKUP")"
-  cat > "$plist" <<PLIST_BODY
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>$label</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>$node</string>
-        <string>--disable-warning=ExperimentalWarning</string>
-        <string>$REPO/tracker/backup.mjs</string>
-    </array>
-    <key>WorkingDirectory</key>
-    <string>$REPO</string>
-    <key>StartCalendarInterval</key>
-    <dict>
-        <key>Hour</key>
-        <integer>$BACKUP_HOUR</integer>
-        <key>Minute</key>
-        <integer>$BACKUP_MINUTE</integer>
-    </dict>
-$(plist_env TRACKER_DB "$TRACKER_DB" TRACKER_BACKUP_DIR "$TRACKER_BACKUP_DIR")
-    <key>StandardOutPath</key>
-    <string>$log</string>
-    <key>StandardErrorPath</key>
-    <string>$log</string>
-</dict>
-</plist>
-PLIST_BODY
+  backup_plist "$node" > "$plist"
   if reload_job "$label" "$plist"; then
     echo "Installed $label — nightly at $(printf '%02d:%02d' "$BACKUP_HOUR" "$BACKUP_MINUTE") into $TRACKER_BACKUP_DIR (newest 14 kept), log $log."
   else
@@ -520,6 +535,7 @@ PLIST_BODY
 print_plists() {
   for s in "${SKILLS[@]}"; do echo "=== $(plist_of "$s")"; lane_plist "$s"; done
   echo "=== $(plist_of "$RELAY")"; relay_plist
+  if tracker_configured; then echo "=== $(plist_of "$BACKUP")"; backup_plist "$(PATH="$LAUNCHD_PATH" command -v node)"; fi
 }
 
 # A project's lanes still running its own copy of the loop are only replaced

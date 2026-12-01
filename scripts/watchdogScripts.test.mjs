@@ -351,6 +351,53 @@ test('the lane runner\'s hook reports a failed pass, clears the reminder on a go
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the nightly backup\'s wrapper reports a failed night, clears the reminder on a good one, and keeps the backup\'s own exit (SP-453)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp453-backup-'));
+  try {
+    const repo = fakeRepo(dir, { 'report_job_failure.mjs': 0 });
+    fs.mkdirSync(path.join(repo, 'scripts', 'lib'), { recursive: true });
+    fs.copyFileSync(path.join(REPO, 'scripts', 'lib', 'lane_failure.sh'), path.join(repo, 'scripts', 'lib', 'lane_failure.sh'));
+    fs.copyFileSync(path.join(REPO, 'scripts', 'run_backup.sh'), path.join(repo, 'scripts', 'run_backup.sh'));
+    // A stand-in backup: says which line the real one would, exits as told.
+    fs.mkdirSync(path.join(repo, 'tracker'));
+    fs.writeFileSync(path.join(repo, 'tracker', 'backup.mjs'),
+      "const code = Number(process.env.BACKUP_EXIT || 0);\n"
+      + "console.log(code ? 'x off-Mini copy FAILED: stubbed' : 'x off-Mini copy OK to stub');\n"
+      + 'process.exit(code);\n');
+    const calls = path.join(dir, 'calls.txt');
+    const stamp = path.join(dir, 'watchdogs', 'failed-tracker-backup.stamp');
+    fs.mkdirSync(path.dirname(stamp));
+    const log = path.join(dir, 'backup.log');
+    // launchd's own bare PATH: the wrapper must find node from the path it is given.
+    const run = (code, extra = {}) => spawnSync('/bin/bash', [path.join(repo, 'scripts', 'run_backup.sh'), process.execPath, 'tracker-backup', log, stamp],
+      { encoding: 'utf8', timeout: 60000, env: { PATH: '/usr/bin:/bin', HOME: dir, CALLS: calls, BACKUP_EXIT: String(code), ...extra } });
+
+    fs.writeFileSync(stamp, 'then\n');
+    const good = run(0);
+    assert.equal(good.status, 0, good.stderr);
+    assert.match(good.stdout, /off-Mini copy OK/);
+    assert.equal(fs.existsSync(stamp), false, 'a good night clears the reminder');
+    assert.equal(fs.existsSync(calls), false, 'and reports nothing');
+
+    const bad = run(1);
+    assert.equal(bad.status, 1, 'the job keeps the backup\'s own exit');
+    assert.equal(fs.readFileSync(calls, 'utf8'), `report_job_failure.mjs --job tracker-backup --status 1 --log ${log}\n`);
+
+    const downed = run(1, { EXIT_report_job_failure_mjs: '1' });
+    assert.equal(downed.status, 1, 'a report that did not land never changes the exit');
+    assert.match(downed.stdout, /the failed-pass report for \/tracker-backup did NOT reach the bus \(exit 1/);
+
+    fs.rmSync(path.join(repo, 'scripts', 'lib', 'lane_failure.sh'));
+    const missing = run(3);
+    assert.equal(missing.status, 3);
+    assert.match(missing.stdout, /the backup exited 3; no failure report in this checkout/);
+
+    const asked = spawnSync('/bin/bash', [path.join(repo, 'scripts', 'run_backup.sh'), process.execPath], { encoding: 'utf8' });
+    assert.equal(asked.status, 2);
+    assert.match(asked.stderr, /usage: run_backup\.sh <node> <job> <log> <stamp-file>/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('the lane runner\'s sign-in hook posts one ALARM a day from a week before the end, and never fails (SP-388)', () => {
   const b = bench();
   try {
