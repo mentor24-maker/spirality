@@ -110,6 +110,7 @@ import { parseRepoFromRemoteUrl } from '../lib/branchCatchUp.js';
 import { catchUpReadyTickets } from '../lib/readyCatchUp.js';
 // A ticket left in Building by a build pass that died (SP-101).
 import passClaim from '../lib/passClaim.js';
+import passTimeout from '../lib/passTimeout.js';
 import { settingsPauseVerdict } from '../lib/pipelinePause.js';
 import { capInForce, wipCheckVerdict, unknownVerdict } from '../lib/wipCheck.js';
 import {
@@ -237,6 +238,11 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   pass-reconcile                                  FIRST in every build pass: the ticket the last runner pass claimed and left
                                                   in Building goes back (Rework if it has a PR, else Queued), with a note.
                                                   Exit 0 nothing to do / 3 handed one back / 1 a write failed / 2 could not tell
+  pass-timeout --pass <skill> --limit <seconds> --snapshot <file>
+                                                  the build runner, after the time limit stopped a pass: the ticket its claim
+                                                  marker names (still in Building) gets a note on what was running; the second
+                                                  stop since its last PR goes to the operator with a card. Exit 0 done or held
+                                                  nothing / 1 a step failed (named) / 2 bad flags
   get --task <id>                                 header + body, with one attachments: line per file on the ticket
   attachments --task <id> --to <folder>           save every file on the ticket into the folder, each checked against its
                                                   size; exit 1 if any did not save (or the tracker keeps no files)
@@ -1595,6 +1601,81 @@ if (cmd === 'whoami') {
   console.log(passClaim.reconcileMessage(decision, { destination }));
   reportLimits();
   process.exit(passClaim.reconcileExitCode({ action: decision.action, ok }));
+
+} else if (cmd === 'pass-timeout') {
+  // A PASS THE TIME LIMIT STOPPED (SP-455; lib/passTimeout.js). The runner
+  // calls this after run_with_time_limit.sh exits 124, with the process
+  // snapshot it took. The ticket the pass held gets a note naming what was
+  // running; the second stop since its last pull request goes to the operator
+  // with the card instead of back to the claim line. The ticket is the one
+  // the claim marker names, and only while it is still in Building: no
+  // marker, another lane's, or a ticket already handed on, and nothing is
+  // written. The runner ignores the exit code and logs what this prints.
+  const skill = arg('pass'), limitArg = arg('limit'), snapshotFile = arg('snapshot');
+  if (!skill || !limitArg) usage();
+  const limitSeconds = Number(limitArg);
+  if (!Number.isFinite(limitSeconds) || limitSeconds <= 0) { console.error(`--limit must be a number of seconds, got "${limitArg}". Nothing was written.`); process.exit(2); }
+  const marker = passClaim.readMarker(passMarkerPath());
+  if (!marker.found) { console.log(`pass-timeout: no ticket was held (no claim marker), so nothing was written.`); process.exit(0); }
+  if (!marker.record) { console.error(`pass-timeout: the claim marker could not be read (${marker.why}). Nothing was written; pass-reconcile reports it.`); process.exit(1); }
+  if (marker.record.skill !== skill) { console.log(`pass-timeout: no ticket was held by /${skill} (the claim marker is /${marker.record.skill || '?'}'s), so nothing was written.`); process.exit(0); }
+  const task = marker.record.task;
+  const seen = await readTaskOrNull(task);
+  if (!seen) { console.error(`pass-timeout: step "read the ticket" FAILED for ${task}. Nothing was written.`); process.exit(1); }
+  if (statusOf(seen) !== BUILDING) { console.log(`pass-timeout: ${task} is "${seen.status?.status ?? '?'}", not ${DISPLAY[BUILDING]}: the pass had handed it on, so nothing was written.`); process.exit(0); }
+
+  let text = null;
+  let why = '';
+  if (!snapshotFile) why = 'the runner named no snapshot file';
+  else {
+    try { text = readFileSync(snapshotFile, 'utf8'); } catch (err) { why = `the snapshot file could not be read (${err?.code || err?.message || err})`; }
+  }
+  const rows = passTimeout.blankRows(passTimeout.parseSnapshot(text ?? ''));
+  if (text !== null && !rows.length) why = 'the snapshot of its processes was empty (nothing was running, or the process list could not be taken)';
+  const stuck = rows.length ? passTimeout.describeStuck(rows) : passTimeout.unknownStuck(why);
+
+  const before = await readCommentsOrProblem(task);
+  if (before.problem) { console.error(`pass-timeout: step "read the comments" FAILED for ${task} (${before.problem}), so this stop cannot be counted. Nothing was written.`); process.exit(1); }
+  const decision = passTimeout.timeoutDecision(passTimeout.priorTimeouts(before.comments));
+  const at = clock(Date.now());
+  const note = passTimeout.timeoutNote({ skill, limitSeconds, at, rows, stuck, decision });
+  const posted = await tracker.postComment(task, { comment_text: note });
+  const noteId = String(posted.json?.id ?? '');
+  const back = posted.res.ok ? await readCommentsOrProblem(task) : { problem: `HTTP ${posted.res.status}` };
+  if (back.problem || !back.comments.some((c) => String(c.id) === noteId && String(c.comment_text || '').trim().startsWith(passTimeout.TIMEOUT_MARK))) {
+    console.error(`pass-timeout: step "post the time-out note" FAILED on ${task} (${back.problem || `comment ${noteId || '(no id)'} not found on read-back`}).`);
+    process.exit(1);
+  }
+  console.log(`pass-timeout: ${task} note ${noteId} posted (read back): stop ${decision.stop}, ${passTimeout.stuckSentence(stuck)}.`);
+  if (!decision.escalate) { reportLimits(); process.exit(0); }
+
+  // The second stop: the card, through `ask`'s own checks, then the move,
+  // guarded on Building so a ticket that moved since the read is left alone.
+  let card, commentBody;
+  try {
+    ({ card, comment: commentBody } = buildCard(passTimeout.escalationCard({ skill, limitSeconds, stuck, decision, at })));
+  } catch (err) { console.error(`pass-timeout: step "build the card" FAILED (${err.message}). ${task} stays in ${DISPLAY[BUILDING]}.`); process.exit(1); }
+  const cardPost = await tracker.postComment(task, { comment: commentBody });
+  const cardId = String(cardPost.json?.id ?? '');
+  const cardBack = cardPost.res.ok ? await readCommentsOrProblem(task) : { problem: `HTTP ${cardPost.res.status}` };
+  const stored = cardBack.problem ? null : cardBack.comments.find((c) => String(c.id) === cardId);
+  const lost = stored ? cardSurvived(card, stored.comment_text) : (cardBack.problem || `comment ${cardId || '(no id)'} not found on read-back`);
+  if (lost) { console.error(`pass-timeout: step "post the card" FAILED on ${task} (${lost}). The status has NOT moved.`); process.exit(1); }
+  const status = DISPLAY[NEEDS_YOUR_INPUT];
+  const moved = await tracker.updateTask(task, { status, assignees: { add: [OPERATOR_ID], rem: [] } }, { ifStatus: DISPLAY[BUILDING] });
+  const now = moved.json?.status?.status ?? '';
+  if (moved.moved || !moved.res.ok || statusOf(now) !== NEEDS_YOUR_INPUT) {
+    console.error(`pass-timeout: step "move to ${status}" FAILED on ${task} (${moved.moved ? 'it moved underneath this command' : moved.res.ok ? `the write came back "${now || '?'}"` : `HTTP ${moved.res.status}`}). Card ${cardId} is on the ticket.`);
+    process.exit(1);
+  }
+  const after = await readTaskOrNull(task);
+  if (!after || statusOf(after) !== NEEDS_YOUR_INPUT || !(after.assignees || []).some((a) => a.id === OPERATOR_ID)) {
+    console.error(`pass-timeout: step "read back the move" FAILED on ${task} (${after ? `it reads "${after.status?.status ?? '?'}", assigned: ${assigneeNames(after)}` : 'the ticket could not be read'}). Card ${cardId} is on the ticket.`);
+    process.exit(1);
+  }
+  console.log(`pass-timeout: ${task} card ${cardId} posted, "${DISPLAY[BUILDING]}" -> "${DISPLAY[statusOf(after)] ?? after.status.status}", assigned: ${assigneeNames(after)} (read back).`);
+  clearPassMarkerFor(task, after.status.status);
+  reportLimits();
 
 } else if (cmd === 'get') {
   const task = arg('task');
