@@ -409,6 +409,60 @@ take_sync_lock() {
   claim_lock "$SYNC_LOCK"
 }
 
+# packages_to_install
+# Prints "no" when the checkout's package files name no package for `npm ci`
+# to install (the lockfile has nothing past its root "" entry, or, with no
+# lockfile, package.json has no dependencies of any kind), and "yes"
+# otherwise. Files it cannot read or parse, or no node, print "yes" (or
+# nothing), which the caller treats as "there are packages": when in doubt,
+# install.
+packages_to_install() {
+  node -e '
+    const fs = require("fs");
+    const read = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return e.code === "ENOENT" ? null : undefined; } };
+    const some = (o) => !!o && typeof o === "object" && Object.keys(o).length > 0;
+    const lock = read("package-lock.json");
+    if (lock === undefined) { console.log("yes"); process.exit(0); }
+    if (lock) {
+      const pkgs = Object.keys(lock.packages || {}).filter((k) => k !== "");
+      console.log(pkgs.length > 0 || some(lock.dependencies) ? "yes" : "no");
+      process.exit(0);
+    }
+    const pkg = read("package.json");
+    if (pkg === undefined) { console.log("yes"); process.exit(0); }
+    const deps = pkg ? ["dependencies", "devDependencies", "optionalDependencies"].some((k) => some(pkg[k])) : false;
+    console.log(deps ? "yes" : "no");
+  ' 2>/dev/null
+}
+
+# reinstall_packages_if_changed OLD
+# The packages follow the lockfile, so a merged change to package.json or
+# package-lock.json takes effect on the next pass. But `npm ci` throws away
+# node_modules and reinstalls every package: minutes for a large project,
+# all of it inside the sync lock, and the project's running server loses its
+# packages meanwhile. So it runs only when the pull since OLD (where main was
+# before this pass synced) changed one of those two files, when OLD cannot be
+# read, or when the checkout has no node_modules at all, the same rule the
+# relay follows (SP-463). A missing node_modules counts only when the package
+# files name a package to install: a project with none (Spirality itself) gets
+# no node_modules from `npm ci`, so the folder would be missing on every pass
+# and every pass would reinstall. Run in the checkout, under the sync lock;
+# every line it has goes to stdout, for the caller's log. A failed `npm ci`
+# says so and the pass carries on.
+reinstall_packages_if_changed() {
+  local why=""
+  if [ ! -d node_modules ] && [ "$(packages_to_install)" != "no" ]; then
+    why="there is no node_modules in the checkout"
+  elif [ -z "$1" ]; then
+    why="where main was before the pull could not be read"
+  elif ! git diff --quiet "$1" HEAD -- package.json package-lock.json 2>/dev/null; then
+    why="the pull changed package.json or package-lock.json"
+  fi
+  [ -n "$why" ] || return 0
+  echo "[loop-runner] $(date "+%H:%M:%S") reinstalling packages: $why"
+  npm ci --silent 2>&1 || echo "[loop-runner] $(date "+%H:%M:%S") npm ci failed — running with the node_modules already present"
+}
+
 # The sleep between passes, in steps of WAKE_POLL seconds, so a wake file
 # ends it early. It never cuts a pass short: it only runs between passes. A
 # wake that arrived during the pass is still there, so the next pass starts at
@@ -622,9 +676,10 @@ while true; do
   if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "main" ] && [ -z "$(git status --porcelain)" ]; then
     if take_sync_lock; then
       git pull -q --ff-only origin main >> "$LOG" 2>&1 || echo "[loop-runner] $(date "+%H:%M:%S") pull of main refused (see above) — running on the checkout as it is" >> "$LOG"
-      # Dependencies follow the lockfile, so a merged change to package.json takes effect on the next pass.
-      npm ci --silent >> "$LOG" 2>&1 || echo "[loop-runner] $(date "+%H:%M:%S") npm ci failed — running with the node_modules already present" >> "$LOG"
-      # After npm ci, so a merge that adds a dependency restarts onto it.
+      # Packages are reinstalled only when the pull changed package.json or
+      # package-lock.json, or node_modules is missing (the function above).
+      reinstall_packages_if_changed "$BEFORE" >> "$LOG"
+      # After the reinstall, so a merge that adds a dependency restarts onto it.
       RESTARTED="$(restart_tracker_if_changed "$BEFORE" "$(git rev-parse HEAD 2>/dev/null)" "$PREFIX" "$TRACKER_PORT")"
       [ -n "$RESTARTED" ] && echo "[loop-runner] $(date "+%H:%M:%S") $RESTARTED" >> "$LOG"
       # And the project's own server, the same way: whichever runner pulls a
