@@ -26,10 +26,19 @@ export function prOpenedComment(prUrl, extra, { humanHours } = {}) {
   return `PR opened: ${prUrl}${hours}${tail ? `\n\n${tail}` : ''}`;
 }
 
-export function verdictComment(passed, note) {
+/**
+ * The verdict comment. A PASS that names `commit` carries it on the line
+ * straight after the heading line, `Reviewed commit: <sha>` (SP-470), where
+ * `mergeOnComment.reviewedCommitOf` reads it: the relay merges that commit
+ * and nothing pushed after it.
+ */
+export function verdictComment(passed, note, { commit = '' } = {}) {
   const tail = String(note || '').trim();
   const head = passed ? 'REVIEW: PASSED' : 'REVIEW: sent back to Rework';
-  return `${head}${tail ? ` — ${tail}` : ''}`;
+  const [first, ...rest] = tail ? tail.split('\n') : [''];
+  const pin = passed && commit ? `\nReviewed commit: ${String(commit).trim().toLowerCase()}` : '';
+  const more = rest.join('\n');
+  return `${head}${first ? ` — ${first}` : ''}${pin}${more ? `\n${more}` : ''}`;
 }
 
 export function commentsReadable(json) {

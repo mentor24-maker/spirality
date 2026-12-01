@@ -116,7 +116,7 @@ checks on it. Every write is read back before the command reports success.
 | `Rework` or `Queued` | `Building` | loop-build | `claim`. It reads the ticket's status itself and refuses (exit 3) if that status is not `Rework` or `Queued`; then it hands over to `status` guarded on the status it just read. `status` reads the ticket again, refuses if it has moved, and only then writes. That is still check-then-write, not an atomic swap: the guard narrows the window in which two passes can both claim, it does not close it, which is why only one build loop runs per project. The guard is on what `claim` read, not on what `queue --claimable` listed: a ticket listed as `Queued` that has since moved to `Rework` is still claimed. |
 | `Building` | `In review` | loop-build | *(Skill rule.)* Only after the PR is open, its body links the ticket, and `pr-opened` has recorded it on the ticket (see "Markers"). `status` does not check for a PR. |
 | `Building` | `Needs your input` | loop-build | `ask`, with an operator card. Used when the gates fail and the fix is out of scope, the ticket is too vague, or the work is too big for one pass. |
-| `In review` | `Ready to launch` | loop-review | `verdict --pass --if-status "In review"`, then `ask --status "Ready to launch"`. `ask` refuses unless the newest review verdict on the ticket is a PASS. |
+| `In review` | `Ready to launch` | loop-review | `verdict --pass --commit <sha> --if-status "In review"`, then `ask --status "Ready to launch"`. `ask` refuses unless the newest review verdict on the ticket is a PASS. |
 | `Rework`, `Queued`, `Building` or `In review` | `Live` | loop-build or loop-review | `fixup-live --if-status <status>`, for a ticket whose work GitHub reads as already merged: a catch-up ticket's PR ("Find out why PR #N ... will not merge": no `PR opened:` line of its own, a `- PR:` line under `## The branch`, SP-288), or the ticket's own recorded PR, merged under another ticket's merge or by hand (SP-406). An own PR whose merge is already recorded anywhere on the ticket (it is in a later round: a next slice, or a question asked between slices), or a description with a `Next slice:` line, is left alone. It moves the ticket, reads it back, clears assignees and posts one note naming the merge; Dane is never asked. `ask` refuses such a ticket, and refuses a second card on a ticket already in that status of his whose card he has not answered. |
 | `In review` | `Rework` | loop-review | `verdict --fail --if-status "In review"`, then `status --status Rework --if-status "In review"`. |
 | `In review` | `Needs your input` | loop-review | `ask`. Required instead of a fourth send-back (see "Four rounds, then ask"). |
@@ -505,6 +505,7 @@ those PRs had no ticket link either.
 
 ```
 REVIEW: PASSED — <one-line note>
+Reviewed commit: <the 40-character commit id review checked>
 REVIEW: sent back to Rework — <one-line note>
 ```
 
@@ -512,6 +513,21 @@ Written only by `verdict` (loop-review). A line counts as a verdict if it
 starts with `REVIEW`, an optional colon, and then `PASSED` or `SENT BACK`
 (any letter case). The destination after "sent back to" is not read, so
 older verdicts that say "sent back to Queued" still count as send-backs.
+
+**A PASS names the commit it reviewed (SP-470).** `verdict --pass --commit
+<sha>` writes the `Reviewed commit:` line, and refuses unless that commit is
+the pull request's head on GitHub at that moment (a ticket with no pull
+request at all, its own or one it was filed to unstick, needs none). The
+relay merges only that commit: before merging it walks back from the
+branch's head to it, and every commit on the way must be a merge of main
+whose contents are exactly what git's own merge makes (the catch-ups the
+relay does after each merge, SP-294). A catch-up ticket's own PASS on the
+same branch counts too. Anything else, a PASS with no commit, or a branch
+git cannot fetch is refused with a note, and `gh pr merge` always carries
+`--match-head-commit` with the head it checked. **Why (SP-470, from the
+SP-443 Bug Hunt):** "pushed after the review" was judged by a commit date,
+which whoever pushes sets, and a project with no pre-merge step merged
+whatever the branch held when the merge ran.
 
 **Why the verdict words are required (2026-09-01):** the reader used to
 accept any line starting with "Review". The operator card loop-review posts

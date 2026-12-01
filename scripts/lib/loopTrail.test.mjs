@@ -84,3 +84,16 @@ test('operatorSpokeLast keys on the user id of the newest comment', () => {
   assert.equal(operatorSpokeLast([c(1, 'answer: A', 10, dane), c(2, 'machine', 20)], dane), false);
   assert.equal(operatorSpokeLast([], dane), false);
 });
+
+test('SP-470: a PASS names the commit it reviewed on the line after the heading, where the relay reads it', async () => {
+  const { reviewedCommitOf, isReviewPassed: libPassed } = (await import('../../lib/mergeOnComment.js')).default;
+  const sha = 'abcdef0123456789abcdef0123456789abcdef01';
+  const text = verdictComment(true, 'all gates green\n\nDetails below.', { commit: sha.toUpperCase() });
+  assert.equal(text.split('\n')[0], 'REVIEW: PASSED — all gates green');
+  assert.equal(text.split('\n')[1], `Reviewed commit: ${sha}`);
+  assert.match(text, /Details below\.$/);
+  assert.equal(reviewedCommitOf(text), sha);
+  assert.ok(libPassed(text));
+  assert.equal(verdictComment(true, 'ok'), 'REVIEW: PASSED — ok', 'no commit given: no line');
+  assert.equal(verdictComment(false, 'test missing', { commit: sha }), 'REVIEW: sent back to Rework — test missing', 'a send-back pins nothing');
+});
