@@ -1,4 +1,4 @@
-## 2026-11-30 — Add the pass-timeout command the build runner already calls (#387)
+## 2026-12-01 — Add the pass-timeout command the build runner already calls (#387)
 
 When an automatic build pass runs past its two-hour limit, it is stopped. The
 runner then asks for a note on the ticket that pass was working on, saying
