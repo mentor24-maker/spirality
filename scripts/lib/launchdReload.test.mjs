@@ -62,7 +62,11 @@ function run({ loadedBefore = true, env = {} } = {}) {
       PATH: `${bin}:${process.env.PATH}`,
       FAKE_STATE: dir,
       FAKE_LABEL: LABEL,
-      LAUNCHD_WAIT_SECONDS: '3',
+      // Room for a busy machine: a passing case returns as soon as the job
+      // loads, so this only costs time when something is wrong. The two
+      // give-up cases below set their own short wait, since running out of
+      // time is what they check.
+      LAUNCHD_WAIT_SECONDS: '20',
       ...env,
     },
   });
