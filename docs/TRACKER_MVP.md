@@ -921,8 +921,9 @@ on. No service, no key: Messages sends it as the Apple ID it is signed into.
   has one. The log names the ticket, never the number.
 - **Proving it:** `npm run tracker:test-text -- --project <slug>` reads that
   project's alert phone from the running tracker (as the operator, through
-  `TRACKER_TOKEN_OPERATOR` in Doppler: a loop's sign-in is never shown the
-  phone) and sends one test text through the same sender. Exit 0 once
+  `TRACKER_TOKEN_OPERATOR` in Doppler, read from the project config's
+  `dopplerOperatorConfig` (`dev_operator` for Spirality) since SP-465: a
+  loop's sign-in is never shown the phone) and sends one test text through the same sender. Exit 0 once
   Messages accepted it, 1 with the reason.
 
 **Setting up texts on the Mini, once (Dane's hand-offs).**
@@ -997,7 +998,19 @@ the secret's **name** (`loop_runner.sh` derives it from the skill: `loop-build`
 `doppler run`. The value never enters the loop session's environment or its
 log. Only the machine seats can be named: the door refuses
 `TRACKER_TOKEN_OPERATOR` (or any other name), so no loop can sign in as the
-operator. A session started by hand (the switch session, a debugging
+operator. Nor can a loop read it (SP-465): it lives in its own Doppler
+config, the project config's `dopplerOperatorConfig` (`dev_operator`), and
+each lane pass reaches Doppler with a service token that reads the lanes'
+`dopplerConfig` alone (`dopplerLaneTokenFile`, handed to the pass as
+`DOPPLER_TOKEN` by `loop_runner.sh`). `bash scripts/move_operator_token.sh`
+put it there; `npm run tracker:signins` writes and checks it there. The
+wall stops at the Mac's own user: a pass that unset `DOPPLER_TOKEN` would
+fall back to the machine's own Doppler login, which the lane hook refuses
+by name but cannot prevent; closing that needs the lanes to run as a user
+of their own. Only Spirality's own lanes get the scoped token so far:
+another project's lanes run on the machine's login and say
+`LANE DOPPLER NOT SCOPED` in their log every pass
+(docs/ONBOARDING_A_PROJECT.md). A session started by hand (the switch session, a debugging
 session) names none and signs in as `hand-run`, its own machine seat, so
 the tracker shows its moves apart from the loops' and never as the operator's.
 Until the switch-over, Spirality's `tracker` is still `clickup`, so none of

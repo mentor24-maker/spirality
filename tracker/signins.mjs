@@ -76,6 +76,7 @@ import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import { TRACKER_SEATS, projectSeats } from '../scripts/lib/expectedSecrets.mjs';
 import { operatorImportKey } from './import.mjs';
 import { compareRepo } from '../scripts/lib/repoCheck.mjs';
+import { secretConfigName, withOperatorToken } from '../scripts/lib/operatorToken.mjs';
 
 /** The seats with the operator's name filled in from the project config. */
 export function seatsFor(operatorName, seats = TRACKER_SEATS) {
@@ -392,6 +393,20 @@ export async function checkSignins({ url, seats, env }) {
   return { ok, lines };
 }
 
+/**
+ * The Doppler writer and reader `create` hands createSignins, each seat's
+ * secret in the config the project config keeps it in (secretConfigName):
+ * the operator's in `dopplerOperatorConfig` when set, out of the lanes'
+ * reach (SP-465), every loop's in `dopplerConfig`.
+ */
+export function dopplerSecretStore(config, run = doppler) {
+  const where = (name) => ['--project', config.dopplerProject, '--config', secretConfigName(config, name)];
+  return {
+    setSecret: (name, value) => { run(['secrets', 'set', name, ...where(name), '--silent'], value); },
+    getSecret: (name) => run(['secrets', 'get', name, ...where(name), '--plain']).replace(/\n$/, ''),
+  };
+}
+
 function doppler(args, input) {
   const r = spawnSync('doppler', [...args, '--no-check-version'], { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
   if (r.error) throw new Error(`could not run doppler (${r.error.code})`);
@@ -483,6 +498,19 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     console.error(`${err.message}. Nothing was made or written.`);
     process.exit(1);
   }
+  // The operator's own sign-in is read from the config the project config
+  // keeps it in (scripts/lib/operatorToken.mjs); a guest has no such seat.
+  let env = process.env;
+  if (seats.some((s) => s.kind === 'human')) {
+    try {
+      const got = withOperatorToken({ config });
+      env = got.env;
+      if (got.warning) console.error(got.warning);
+    } catch (err) {
+      console.error(`${err.message} Nothing was made or written.`);
+      process.exit(1);
+    }
+  }
   if (guest && makeNew) {
     console.error('This project does not run the tracker (its config sets no trackerPort), so it never makes the tracker\'s database. Nothing was made or written. Run create for the project that runs the tracker first.');
     process.exit(1);
@@ -498,20 +526,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     if (own) asked = own.url;
     try {
       if (command === 'create') {
-        const where = ['--project', config.dopplerProject, '--config', config.dopplerConfig];
         result = await createSignins({
-          store, seats, env: process.env,
+          store, seats, env,
           project: { slug: config.projectSlug, name: values.name, prefix: values.prefix ?? config.trackerPrefix, repo: config.githubRepo },
           guest,
           operatorImport: guest ? null : operatorImportKey(config),
           operatorName: guest ? config.operatorName : null,
-          setSecret: (name, value) => { doppler(['secrets', 'set', name, ...where, '--silent'], value); },
-          getSecret: (name) => doppler(['secrets', 'get', name, ...where, '--plain']).replace(/\n$/, ''),
+          ...dopplerSecretStore(config),
           proveToken: (token) => whoIs(asked, token),
           tracker: { url: asked, home },
         });
       } else {
-        result = await checkSignins({ url: asked, seats, env: process.env });
+        result = await checkSignins({ url: asked, seats, env });
       }
     } finally {
       await own?.close();

@@ -64,6 +64,10 @@ const report = doctorReport(present, expected, configs);
 console.log(`Doppler project ${project}, config ${configs.join(', ')} (names only, never values)\n`);
 console.log(formatReport(report, configs));
 for (const p of problems) console.error(`\nCould not read config ${p}`);
+for (const row of report.rows) {
+  const where = Object.keys(row.cells).filter((c) => row.cells[c] === 'MUST GO');
+  if (where.length) console.log(`\ndoctor: ${row.name} is still in ${where.join(', ')}, which the lanes read (MUST GO): run scripts/move_operator_token.sh to move it.`);
+}
 console.log(report.ok
   ? '\ndoctor: every expected key is in Doppler.'
   : '\ndoctor: something is MISSING or unreadable. Add keys only through the Doppler dashboard.');

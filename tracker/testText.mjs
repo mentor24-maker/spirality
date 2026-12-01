@@ -6,7 +6,8 @@
  *
  * It reads the project's alert phone from the running tracker, signed in as
  * the operator (TRACKER_TOKEN_OPERATOR, from Doppler: a loop's sign-in is
- * never shown a phone), then sends a text shaped like a real hand-over's
+ * never shown a phone; read from the project config's dopplerOperatorConfig
+ * when it names one, scripts/lib/operatorToken.mjs), then sends a text shaped like a real hand-over's
  * through the same sender the tracker server uses. Exit 0 once Messages
  * accepted it; 1, with the reason, when it did not, the project has no
  * alert phone, or this machine cannot send texts.
@@ -22,8 +23,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import { handOverText, textSettings } from './notify.mjs';
-
-const TOKEN = 'TRACKER_TOKEN_OPERATOR';
+import { OPERATOR_SECRET as TOKEN, readOperatorToken } from '../scripts/lib/operatorToken.mjs';
 
 function fail(why) {
   console.error(`test-text: NOT sent. ${why}`);
@@ -45,7 +45,16 @@ let pageUrl = null;
 try { pageUrl = loadProjectConfig({ env: { ...process.env, TRACKER_URL: '' } }).trackerUrl; } catch { /* said below */ }
 const text = textSettings({ run: promisify(execFile) });
 if (!text.sendText) fail(text.why);
-if (!process.env[TOKEN]) fail(`${TOKEN} is not in Doppler ${config.dopplerProject}/${config.dopplerConfig}, so the project's alert phone cannot be read.`);
+// The operator's sign-in is in the config the project config keeps it in,
+// dopplerOperatorConfig when set, out of the lanes' reach (SP-465).
+let operator;
+try {
+  operator = readOperatorToken({ config });
+} catch (err) {
+  fail(err.message);
+}
+if (operator.warning) console.error(`test-text: ${operator.warning}`);
+if (!operator.token) fail(`${TOKEN} is not in Doppler ${operator.where}, so the project's alert phone cannot be read.`);
 
 if (!config.trackerApiUrl) fail('the settings file names no trackerUrl or trackerApiUrl, so there is no tracker to read the alert phone from.');
 if (!pageUrl) fail("the settings file names no trackerUrl, so the text would have no link that opens on a phone.");
@@ -54,7 +63,7 @@ const api = String(config.trackerApiUrl).replace(/\/+$/, '');
 let project;
 try {
   const res = await fetch(`${api}/projects/${encodeURIComponent(slug)}`, {
-    headers: { authorization: `Bearer ${process.env[TOKEN]}` },
+    headers: { authorization: `Bearer ${operator.token}` },
     signal: AbortSignal.timeout(15_000),
   });
   if (res.status === 404) fail(`the tracker has no project "${slug}".`);
