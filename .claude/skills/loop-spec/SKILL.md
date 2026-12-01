@@ -158,6 +158,8 @@ step to take.
    `npm run clickup -- describe --task <id> --body-file -` (it REPLACES the
    whole left column and reads the result back).
 
+   A defect ticket cites its mechanism: [Evidence, or it is a question](#evidence-or-it-is-a-question). A ClickUp list needs its statuses first: [First-time setup](#first-time-setup).
+
 4. **Report back.** List the tasks you filed (name + risk + one-line goal) and
    the total. Then say what the build loop is actually doing — **never tell
    Dane to start one without checking**. Spirality's lanes run on the
@@ -166,7 +168,24 @@ step to take.
    build or review loop by hand while they are loaded, because claiming a
    ticket is check-then-act.
 
-## Never say something is waiting on Dane without checking
+   Before saying anything waits on him, check: [Never say something is waiting on Dane without checking](#never-say-something-is-waiting-on-dane-without-checking). Anything put in front of him is [the operator card](#the-operator-card--the-only-thing-that-goes-in-the-right-column).
+
+## Guardrails
+
+- **Prefer low-risk tasks first** when ordering a new queue, so the loop earns
+  trust before touching anything that holds data or keys.
+- **Flag anything that can't be a clean small PR.** Propose how to slice it.
+- Never file a task whose acceptance criteria you couldn't verify yourself.
+- **Read your own "How to test" back as Dane.** A step he cannot act on
+  without asking a follow-up question is not a test step.
+- **Link files by commit, never by branch.** In test steps and cards, a GitHub file link names a commit (`.../blob/<commit>/<path>`, the commit from `git rev-parse HEAD` on the pushed branch), `main` for a file already on `main`, or the pull request's files tab (`.../pull/<n>/files`), never a branch: the branch is deleted when Dane merges and the link 404s. `comment`, `ask`, `describe` and `task` refuse a branch link (exit 2).
+- **A pipeline ticket needs a COST, not a gap.** File a ticket about the loop
+  machinery itself only when a failure actually cost something observable.
+  Otherwise it is one plain line in your report, not a ticket.
+
+## Reference
+
+### Never say something is waiting on Dane without checking
 
 ```bash
 npm run clickup -- waiting                    # what actually needs him
@@ -176,7 +195,7 @@ npm run clickup -- waiting --task <id>        # one ticket: status, assignee, la
 Read-only, exit **0** nothing of his / **3** something IS his / **1** could not
 tell. A ticket he has already answered must never be handed back to him twice.
 
-## The operator card — the only thing that goes in the right column
+### The operator card — the only thing that goes in the right column
 
 Anything a loop puts in front of Dane goes through **one** command, which
 posts the card and moves the status together:
@@ -202,7 +221,7 @@ output in a ``` fence, and one line "@@MEASURED 8:04pm" (Mountain time).
 
 `@@NEEDED` renders under a red banner, **NEEDED FROM DANE:**, last on the card.
 
-## Evidence, or it is a question
+### Evidence, or it is a question
 
 A **defect ticket must cite its mechanism**: the file and function (or line)
 of the code it claims is wrong, quoted — not the log line that prompted the
@@ -211,20 +230,7 @@ as a QUESTION (a ticket that asks, in its name) and let the builder's first
 step be reading the code. A threshold or trade-off names its measurement, or
 says plainly "not measured".
 
-## Guardrails
-
-- **Prefer low-risk tasks first** when ordering a new queue, so the loop earns
-  trust before touching anything that holds data or keys.
-- **Flag anything that can't be a clean small PR.** Propose how to slice it.
-- Never file a task whose acceptance criteria you couldn't verify yourself.
-- **Read your own "How to test" back as Dane.** A step he cannot act on
-  without asking a follow-up question is not a test step.
-- **Link files by commit, never by branch.** In test steps and cards, a GitHub file link names a commit (`.../blob/<commit>/<path>`, the commit from `git rev-parse HEAD` on the pushed branch), `main` for a file already on `main`, or the pull request's files tab (`.../pull/<n>/files`), never a branch: the branch is deleted when Dane merges and the link 404s. `comment`, `ask`, `describe` and `task` refuse a branch link (exit 2).
-- **A pipeline ticket needs a COST, not a gap.** File a ticket about the loop
-  machinery itself only when a failure actually cost something observable.
-  Otherwise it is one plain line in your report, not a ticket.
-
-## First-time setup
+### First-time setup
 
 (ClickUp projects only; the tracker carries the statuses itself, eight of
 them, `Requested` first: a request Dane filed from the tracker page that
