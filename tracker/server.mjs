@@ -33,7 +33,10 @@
  *        person whose role lacks ticket.edit or who is not on its project:
  *        `{ error: 'cannot-edit', ticket, project, role }`, or a ticket
  *        filed by a person whose role lacks ticket.create:
- *        `{ error: 'cannot-file', project, role }`
+ *        `{ error: 'cannot-file', project, role }`, or a tracker-wide
+ *        setting (a project's details, adding one, an invite, setup
+ *        answers, the stage colours) asked by someone who is not an admin:
+ *        `{ error: 'admin-only', role }`
  * A ticket's attachments are the one call whose body is not JSON: `POST
  * /tickets/<id>/attachments` takes the file's raw bytes
  * (`content-type: application/octet-stream`), its name in `x-file-name`
@@ -871,6 +874,22 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   }
 
   /**
+   * The check a tracker-wide setting makes before it reads the body: the
+   * caller (already known to be a person) is an admin. Changing or deleting
+   * a project, adding one, sending or cancelling an invite, a project's
+   * setup answers and the stage colours are an admin's alone; anyone else
+   * gets the same 403 `admin-only`, naming them and their role, and nothing
+   * has been written when it throws.
+   */
+  function requireAdmin(me, what) {
+    const role = store.roleOf(me.id);
+    if (role === 'admin') return;
+    throw new HttpError(403, 'admin-only',
+      `${me.name} (${role}) cannot ${what}, so nothing was changed; only an admin can.`,
+      { role });
+  }
+
+  /**
    * The ticket an id that moved to another project is now, or null (never a
    * throw): `/t/<old id>`, and an alarm text or a `Waits on:` line naming
    * it, keep reaching it. The door upper-cases ids, and so does every prefix.
@@ -910,13 +929,14 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [200, me];
     }
 
-    // Dane's page: "Set up a project" (tracker/setup.mjs). A person's only;
+    // Dane's page: "Set up a project" (tracker/setup.mjs). An admin's only;
     // the server reads the wizard's files and writes one, the answers file,
     // and never runs the setup itself: the page shows the command to paste.
     if (parts[0] === 'setup' && parts.length <= 2) {
       if (me.kind !== 'human') {
         throw new HttpError(403, 'people-only', 'only a person signed in to the tracker may read or change a project\'s setup; a machine may not.');
       }
+      requireAdmin(me, 'read or change a project\'s setup');
       if (!setup) throw new HttpError(503, 'no-setup', 'this tracker cannot read setups: its settings file was not usable when it started (its log says why).');
       try {
         if (parts.length === 1 && method === 'GET') return [200, setupList(setup)];
@@ -988,12 +1008,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [200, { projects, default: fallback, canEditMembers: me.kind === 'human' && store.roleOf(me.id) === 'admin' }];
     }
 
-    // Dane's page: the Create Project form. Only a person may add a project:
+    // Dane's page: the Create Project form. Only an admin may add a project:
     // a loop's or a hand-run session's token is refused and nothing is written.
     if (parts.length === 1 && parts[0] === 'projects' && method === 'POST') {
       if (me.kind !== 'human') {
         throw new HttpError(403, 'people-only', 'only a person signed in to the tracker may add a project; a machine may not.');
       }
+      requireAdmin(me, 'add a project');
       const body = await readJson(req);
       checkBody(body, me, PROJECT_FIELDS);
       if (typeof body.slug === 'string' && body.slug.trim() && (!SLUG.test(body.slug) || RESERVED_SLUGS.includes(body.slug))) {
@@ -1038,12 +1059,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
     }
 
-    // Dane's page: the Users page's "Invite someone". Only a person may
+    // Dane's page: the Users page's "Invite someone". Only an admin may
     // invite; the invite is made only if its email goes out.
     if (parts.length === 1 && parts[0] === 'invites' && method === 'POST') {
       if (me.kind !== 'human') {
         throw new HttpError(403, 'people-only', 'only a person signed in to the tracker may invite someone; a machine may not.');
       }
+      requireAdmin(me, 'invite someone');
       const body = await readJson(req);
       checkBody(body, me, ['email', 'site']);
       if (typeof body.email !== 'string' || !body.email.trim()) throw new HttpError(400, 'missing', 'type the email to invite.');
@@ -1069,19 +1091,21 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       if (me.kind !== 'human') {
         throw new HttpError(403, 'people-only', 'only a person signed in to the tracker may cancel an invite; a machine may not.');
       }
+      requireAdmin(me, 'cancel an invite');
       const r = store.cancelInvite(/^[0-9]+$/.test(parts[1]) ? Number(parts[1]) : parts[1]);
       log(`cancelled invite ${r.cancelled} actor=${me.id}`);
       return [200, r];
     }
 
     // Dane's page: the Settings page's stage colours. Anyone signed in reads
-    // them; only a person changes them, never a loop.
+    // them; only an admin changes them, never a loop.
     if (parts.length === 1 && parts[0] === 'stage-colours') {
       if (method === 'GET') return [200, stageColoursOf(store)];
       if (method === 'PUT') {
         if (me.kind !== 'human') {
           throw new HttpError(403, 'people-only', 'only a person can change the stage colours; a loop sign-in may not.');
         }
+        requireAdmin(me, 'change the stage colours');
         const body = await readJson(req);
         checkBody(body, me, ['colours']);
         store.setStageColours(body.colours);
@@ -1332,13 +1356,14 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [method === 'POST' ? 201 : 200, { project: project.slug, members: store.listMembers(project.slug) }];
     }
 
-    // Dane's page: the Edit project form and the Delete icon. Only a person
+    // Dane's page: the Edit project form and the Delete icon. Only an admin
     // may change or delete a project; a machine's token is refused and
     // nothing is written. A project with tickets is never deleted.
     if (parts.length === 2 && parts[0] === 'projects' && (method === 'PATCH' || method === 'DELETE')) {
       if (me.kind !== 'human') {
         throw new HttpError(403, 'people-only', `only a person signed in to the tracker may ${method === 'PATCH' ? 'change' : 'delete'} a project; a machine may not.`);
       }
+      requireAdmin(me, `${method === 'PATCH' ? 'change' : 'delete'} a project`);
       const project = requireProject(parts[1], me);
       if (method === 'PATCH') {
         const body = await readJson(req);
