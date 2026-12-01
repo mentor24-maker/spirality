@@ -56,6 +56,22 @@ only after tonight's has read back. The job's log
 `./scripts/install_loop_runner.sh --status` shows the newest of those lines
 as `off-Mini:` under `tracker-backup`.
 
+Nobody has to read the log for a failure to be heard (SP-453):
+
+- **A failed night posts an `ALARM:` on the bus** (and so a text). The job
+  runs the backup through `scripts/run_backup.sh`, which hands a non-zero
+  exit (`backup FAILED` or `off-Mini copy FAILED`) to the same failure report
+  a lane's failed pass gets: one `ALARM:` with the end of the log, at most
+  once every 6 hours. A good night clears it, so the next failure is said at
+  once.
+- **The heartbeat warns when no good copy has landed for a day and a half.**
+  Every relay wake, `npm run heartbeat` prints an `off-Mini:` line with the
+  newest good copy's time and age. Past 36 hours it posts one warning (at
+  most once every 6 hours) and, once a good copy lands, one closing line.
+  This catches the night the job never ran at all, which the `ALARM:` cannot.
+  A log it cannot read, or one with no good copy, is "cannot tell", never
+  fine; a copy switched off says so and posts nothing.
+
 The copy works in its own clone, `~/spirality-tracker/off-mini-clone`. It is
 safe to delete: the next night clones it again from GitHub.
 

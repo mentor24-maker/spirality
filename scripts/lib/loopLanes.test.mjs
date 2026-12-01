@@ -460,7 +460,7 @@ test('Spirality\'s own plists are what they always were: its own folder, no SPIR
   try {
     const own = ownManifest();
     const plists = printedPlists([], home);
-    assert.deepEqual(Object.keys(plists).sort(), [...lanes(), 'relay'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
+    assert.deepEqual(Object.keys(plists).sort(), [...lanes(), 'relay', 'tracker-backup'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
     for (const text of Object.values(plists)) {
       assert.equal(stringAfter(text, 'WorkingDirectory'), REPO.replace(/\/$/, ''));
       assert.doesNotMatch(text, /SPIRALITY_PROJECT/);
@@ -559,7 +559,8 @@ test('with no --project, the installer shows Spirality\'s own lanes wherever it 
   try {
     // Started in another project's folder (prefix com.normie), no --project.
     const fromThere = printedPlists([], home, project);
-    assert.deepEqual(Object.keys(fromThere).sort(), [...lanes(), 'relay'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
+    // Spirality's own runs the tracker, so its nightly backup is shown too (SP-453).
+    assert.deepEqual(Object.keys(fromThere).sort(), [...lanes(), 'relay', 'tracker-backup'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
     assert.ok(!Object.keys(fromThere).some((f) => f.startsWith('com.normie.')));
     for (const text of Object.values(fromThere)) {
       assert.equal(stringAfter(text, 'WorkingDirectory'), REPO.replace(/\/$/, ''));
@@ -581,6 +582,34 @@ test('with no --project, the installer shows Spirality\'s own lanes wherever it 
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(project, { recursive: true, force: true });
+  }
+});
+
+test('the nightly backup\'s plist runs it through run_backup.sh, naming its node, job, log and failure stamp (SP-453)', () => {
+  const home = scratchHome();
+  const own = ownManifest();
+  try {
+    const text = printedPlists([], home)[`${own.launchdPrefix}.tracker-backup.plist`];
+    assert.ok(text, 'the backup plist is printed for Spirality\'s own lanes');
+    const args = [...text.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/)[1].matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]);
+    const logDir = own.logDir.replace(/^~(?=\/|$)/, home);
+    const log = join(logDir, `${own.projectSlug}-tracker-backup.log`);
+    // The node is the first on launchd's PATH: Homebrew's on the Mini, the scratch one on CI.
+    assert.match(args[2], /^\/.*\/node$/);
+    assert.deepEqual([...args.slice(0, 2), ...args.slice(3)], [
+      '/bin/bash',
+      join(REPO, 'scripts/run_backup.sh'),
+      'tracker-backup',
+      log,
+      join(logDir, `${own.projectSlug}-watchdogs`, 'failed-tracker-backup.stamp'),
+    ]);
+    assert.equal(stringAfter(text, 'StandardOutPath'), log);
+    assert.equal(stringAfter(text, 'StandardErrorPath'), log);
+    assert.match(text, /<key>Hour<\/key>\s*<integer>3<\/integer>\s*<key>Minute<\/key>\s*<integer>15<\/integer>/, 'the schedule is unchanged');
+    assert.match(text, /<key>TRACKER_BACKUP_DIR<\/key>/);
+    assert.ok(existsSync(join(REPO, 'scripts/run_backup.sh')));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });
 
