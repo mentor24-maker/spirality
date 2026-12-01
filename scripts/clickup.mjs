@@ -114,6 +114,7 @@ import { capInForce, wipCheckVerdict, unknownVerdict } from '../lib/wipCheck.js'
 import {
   BUILD_SKILL, buildLockPath, lockState, writesMarker, seatGate, handbackDestination, leftoverWorktrees, markerBlocksClaim, handbackNote,
 } from '../lib/passHandback.js';
+import { runGh, ghFailure } from './lib/ghRun.mjs';
 import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLine, countLine, folderName, removalPlan, removalLine, failedLine, removalCountLine } from '../lib/staleWorktrees.js';
 
 // ── The ids, written down once ───────────────────────────────────────────────
@@ -518,9 +519,9 @@ function clock(ms) {
   return new Date(Number(ms)).toLocaleString('en-US', { timeZone: 'America/Denver', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+// Every gh call reads up to 64 MB and names a bigger answer as too big (SP-449).
 function gh(args) {
-  const out = spawnSync('gh', args, { encoding: 'utf8' });
-  return { ok: out.status === 0, stdout: String(out.stdout || ''), stderr: String(out.stderr || '') };
+  return runGh(args);
 }
 
 /**
@@ -1413,7 +1414,7 @@ if (cmd === 'whoami') {
   let prs = null;
   if (prsOut.ok) { try { prs = JSON.parse(prsOut.stdout); } catch { prs = null; } }
   if (!Array.isArray(prs)) {
-    console.log(`the pull requests for ${project.githubRepo} could not be listed: ${prsOut.ok ? 'GitHub answered with something that is not a list' : prsOut.stderr.trim().split('\n')[0] || 'gh failed'}`);
+    console.log(`the pull requests for ${project.githubRepo} could not be listed: ${ghFailure(prsOut)}`);
     process.exit(1);
   }
   // Which branches reached the remote: one reading, not one per worktree.
