@@ -1368,7 +1368,7 @@ test('the ticket page gets the first merge phrase from spirality.project.json, a
     for (const t of f.store.listTickets('alpha')) {
       const thread = (await f.call('GET', `/tickets/${t.id}/thread`)).body;
       assert.equal(thread.mergePhrase, config.mergePhrases[0]);
-      const comments = f.store.listComments(t.id).map((c) => ({ id: c.id, comment_text: c.body, date: String(Date.parse(c.createdAt)) }));
+      const comments = f.store.listComments(t.id).map((c) => ({ id: c.id, comment_text: c.body, date: String(Date.parse(c.createdAt)), user: { id: c.author, kind: f.store.getActor(c.author)?.kind } }));
       assert.equal(thread.pullRequest, mergeOnComment.findPullRequest(comments)?.url ?? null, t.id);
     }
   } finally { await f.cleanup(); }
