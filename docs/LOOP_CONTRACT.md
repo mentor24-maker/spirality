@@ -5,12 +5,16 @@ development loop that builds StarCaster, WaveCenter and Spirality. Each
 project links here instead of restating it. If a project's own docs and this
 file disagree, this file is right and the project's docs are a bug.
 
-Every rule below was checked against StarCaster's code as of 2026-10-11:
-`scripts/builder/loopStatuses.js`, `machineComment.js`, `operatorCard.js`,
-`costlyAsk.js`, `mergeOnComment.js`, `waitingOnOperator.js`, `loopTrail.js`,
-`sendBackRounds.js`, `busRelayPlan.js`, `autoMergeLane.js`,
-`clickupTicketLink.js`, `pullRequestTitle.js`, `wipCap.js`,
-`pipelineSweep.js`, `scripts/pipeline.mjs` and `scripts/clickup_direct.mjs`.
+The code these rules describe is Spirality's own, which every project's
+lanes run from this repository. As of 2026-11-30 (SP-459) it is:
+`lib/loopStatuses.js`, `lib/machineComment.js`, `lib/operatorCard.js`,
+`lib/costlyAsk.js`, `lib/mergeOnComment.js`, `lib/waitingOnOperator.js`,
+`lib/loopTrail.js`, `lib/sendBackRounds.js`, `lib/busRelayPlan.js`,
+`lib/autoMergeLane.js`, `lib/clickupTicketLink.js`, `lib/wipCap.js`,
+`lib/fileHold.js`, `lib/waitsOn.js`, the ticket script `scripts/clickup.mjs`
+(`npm run clickup`) and its two tracker doors,
+`scripts/tracker/apiTracker.mjs` and `scripts/tracker/clickupTracker.mjs`.
+A rule that names a file names Spirality's copy unless it says otherwise.
 Where a rule exists because something went wrong, the incident is named with
 its date, so the next person to want to "simplify" it can see what it costs.
 
@@ -20,7 +24,7 @@ Three kinds of rule appear below, and the difference matters:
   code does today.
 - **Skill rules**: written in the loop's skill file and followed by the agent;
   no script checks them. Each is marked *(skill rule)*.
-- **Conventions**: how the ClickUp list is set up or how the team works;
+- **Conventions**: how a project's queue is set up or how the team works;
   nothing in code reads them. Each is marked *(convention)*.
 
 Some refusals have a **written override**: a flag that walks past the
@@ -30,8 +34,9 @@ by eye, never a loop's shortcut.
 
 ## The words used here
 
-- **Ticket**: one piece of work, a task in a project's **Loop Queue** list in
-  ClickUp.
+- **Ticket**: one piece of work in a project's queue in **the tracker**
+  (`SP-12`, `SC-7`, `WC-3`). On a project still on ClickUp it is a task in
+  that project's **Loop Queue** list.
 - **Loop**: an agent session that runs one step of the work on a timer.
   There are three: `loop-spec` writes tickets (run by hand, with Dane),
   `loop-build` turns a ticket into a pull request, `loop-review` checks that
@@ -51,8 +56,9 @@ by eye, never a loop's shortcut.
 ## The eight statuses
 
 Every ticket is in exactly one of these, shown here in display order (the
-code's `STAGE_ORDER`, which is how the scripts print them; a ClickUp board
-may order its columns differently, see "Known differences today"):
+code's `STAGE_ORDER`, which is how the scripts print them; a board on a
+project still on ClickUp may order its columns differently, see "Known
+differences today"):
 
 | Status | What it means | Whose move |
 |---|---|---|
@@ -75,17 +81,19 @@ its own lane on the Mini) turns each request into specced tickets and hands
 every one to him in `Needs your input`; his "go" queues it. It exists only in the tracker (see "Known differences
 today").
 
-Facts about the list itself:
+Facts about the queue itself:
 
-- `Live` is a **closed-type** status in ClickUp, not merely the last one.
-  That is what makes finished work leave the open view. *(Convention: list
-  setup. No code checks it; all three live lists are set up this way.)*
+- `Live` is the tracker's **finished** status (`TERMINAL_STATUSES` in
+  `lib/loopStatuses.js`), not merely the last one. That is what makes
+  finished work leave the open view. On a project still on ClickUp the same
+  holds only because its list makes `Live` a closed-type status.
+  *(Convention there: list setup. No code checks it.)*
 - `Live` is the **only** finished status the loop's own status list names
   (Dane's decision, 2026-09-02). `complete`, `closed` and `done` are not
-  synonyms. StarCaster's work-in-progress count (`wipCap.js`) reports a
+  synonyms. The work-in-progress count (`lib/wipCap.js`) reports a
   ticket wearing one of them by name as unrecognised; other readers (the
-  `task-open` check, for one) treat any status of ClickUp's closed or done
-  type as finished. Before that decision two parts of StarCaster disagreed
+  `Waits on:` check in `scripts/clickup.mjs`, for one) treat any status of a
+  closed or done type as finished. Before that decision two parts of StarCaster disagreed
   about what "done" meant, four names against one, and both were steering
   the loop at once.
 - There is no `Won't do` status. A ticket that is not going to be built is
@@ -105,9 +113,10 @@ form, and here the branch, PR and notes all survive.
 
 ## Who may move a ticket, and how
 
-Every move goes through the project's ClickUp script
-(`npm run clickup -- <command>`), never the claude.ai ClickUp connector and
-never the ClickUp web page, because the script is the only door with the
+Every move goes through the ticket script (`npm run clickup -- <command>`,
+which keeps its old name and talks to whichever tracker the project's
+`spirality.project.json` names), never the claude.ai ClickUp connector and
+never a ClickUp web page, because the script is the only door with the
 checks on it. Every write is read back before the command reports success.
 
 | From | To | Who | How, and what has to be true |
@@ -168,10 +177,11 @@ any machine status **clears every assignee**. `status` and `ask` both do this
 themselves and verify it stuck, from the write's own response rather than a
 second read. Written overrides on `status`: `--assign <id>` names the
 assignee instead, `--clear-assignees` clears them even on a move into
-Dane's status, and `--no-auto-assign` turns the rule off for that one move. Dane's one view is ClickUp's "Assigned to
-me", which works across every project's space; a ticket in his status but
-not assigned to him is invisible to him, and is treated as a defect, not a
-cosmetic slip.
+Dane's status, and `--no-auto-assign` turns the rule off for that one move. Dane's one view is the tracker's Waiting on
+You page, across every project (`lib/waitingOnOperator.js`, the same verdict
+as `waiting`); a ticket in his status but not assigned to him is never
+listed there as waiting on him, and is treated as a defect, not a cosmetic
+slip. (On ClickUp the one view was its "Assigned to me".)
 
 ### The claim order
 
@@ -189,7 +199,8 @@ loop-build takes **every `Rework` ticket before any `Queued` one**:
   tickets nobody has started (`Requested`, `Queued`) down after them,
   keeping their order, so no two waiting tickets share a place; a started
   ticket is never rewritten by a reorder.
-  Place never beats priority, and a ClickUp task has none.
+  Place never beats priority, and a ticket on a project still on ClickUp
+  has none.
 
 Every list of tickets in one status (`queue --status`, the Tasks page) uses
 the same rule: priority, then place, then oldest.
@@ -495,7 +506,8 @@ The PR title is the ticket's name, byte for byte. `pr-opened` does **not**
 check this. In StarCaster the rule lives in `npm run ship`
 (`pullRequestTitle.js`), which titles the PR from the ticket and only warns,
 loudly, when it cannot; it never stops a ship over it. Elsewhere it is a
-*(skill rule)*.
+*(skill rule)*: `npm run clickup -- task-name --task <id>` prints the name
+to copy, and nothing checks the copy.
 
 **Why (2026-08-22):** four approved tickets had no `PR opened:` comment, so
 the merge step correctly refused to guess which PR they meant, and two of
@@ -686,7 +698,8 @@ The rules `ask` enforces:
   page cannot, and only the relay moves his tickets, on his word. *(SP-68,
   after SP-64's card asked exactly that.)*
 - **No `> ` blockquotes**, in a card or a description. ClickUp deletes
-  quoted lines on save, silently. Quote Dane's words inside a fenced code
+  quoted lines on save, silently, and the ClickUp door still serves a
+  project on ClickUp. Quote Dane's words inside a fenced code
   block instead. `ask` refuses a blockquote in `@@ASKED`, `@@CONTEXT`,
   `@@NEEDED` and `@@EVIDENCE`; it does not check `@@WHEN`, so keeping
   blockquotes out of that one is on the writer.
@@ -934,7 +947,7 @@ which Lane A did not cover, went seven hours with no merge while he slept:
   own entries (`server.js`, `docs/DOCTRINE.md`, its ClickUp client, its ship
   step and the rest) are `lib/fixtures/starcasterGovernancePaths.json`, which
   SP-25 writes into its settings; a test proves the two halves together block
-  everything StarCaster's code blocked. `lib/mergeMachineryGovernance.test.js`
+  everything StarCaster's own list blocked. `lib/mergeMachineryGovernance.test.js`
   fails the build if a file that can merge, or that the merge step imports, is
   one a lane would carry.
 - **Lane A:** every file the PR changes is a test, a file under `docs/`, or a
@@ -1060,8 +1073,9 @@ Written down so nobody mistakes them for the contract:
 
 - **Board order differs per list.** The order in "The eight statuses" is
   the code's display order (`STAGE_ORDER`). Read from ClickUp's API on
-  2026-10-11, the three live lists have the same seven statuses and no
-  others, in these orders:
+  2026-10-11, before the queues moved to the tracker, the three ClickUp
+  lists then live had the same seven statuses and no others, in these
+  orders:
   - Spirality: `Queued`, `Rework`, `Building`, `In review`,
     `Needs your input`, `Ready to launch`, `Live`
   - WaveCenter: `Queued`, `Building`, `Rework`, `In review`,
@@ -1103,8 +1117,9 @@ Written down so nobody mistakes them for the contract:
   is still his raw request, and the build loop's own "too vague to build,
   `ask`" rule is what stops it. If that costs something, it is its own
   ticket.
-- **`Requested` exists only in the tracker.** StarCaster's and WaveCenter's
-  ClickUp Loop Queue lists do not carry it, so a request filed from a page
-  can only be a tracker ticket.
+- **`Requested` exists only in the tracker.** The ClickUp Loop Queue
+  lists, kept read-only since the move, never carried it, and a project
+  still on ClickUp has none, so a request filed from a page can only be a
+  tracker ticket.
 - **Only StarCaster has auto-merge lanes.** See "StarCaster's auto-merge
   lanes" above.
