@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp } from './heartbeat.mjs';
+import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf } from './heartbeat.mjs';
 import { LANES } from '../lib/onboardLanes.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -243,4 +243,101 @@ test('a lane the project config names in projectLanes gets the same paused/runni
   assert.equal(laneSettings({ ok: true, text: SETTINGS }, 'loop-handoff', opts).paused, false, 'the whole pipeline is not paused: it runs');
   assert.equal(laneSettings({ ok: true, text: SETTINGS }, 'loop-handoff').paused, true, 'not named in projectLanes: still fails safe');
   assert.equal(laneSettings({ ok: false, why: 'down' }, 'loop-handoff', opts).paused, true, 'an unreadable page still pauses it');
+});
+
+// ---- Disk space (SP-447) ----
+
+const GiB = 1024 ** 3;
+const diskReading = (freeGb, totalGb = 228) => ({ ok: true, freeBytes: freeGb * GiB, totalBytes: totalGb * GiB, where: '/scratch/logs' });
+const DISK_SETTINGS = { ok: true, text: `${SETTINGS}\ndisk.warn-gb=20\ndisk.alarm-gb=5` };
+
+/** One disk check with a stand-in bus and record. */
+function diskRun({ reading, own = true, check = true, busProject = 'example-bus', settings = DISK_SETTINGS, failPost = false, kept = { text: '' }, now = NOW, failWrite = false }) {
+  const posts = [];
+  const lines = [];
+  const problems = [];
+  const code = runDiskCheck({
+    own, homeSlug: 'home-slug', check, busProject, reading, settings, host: 'example-host', now,
+    post: (text) => { posts.push(text); return failPost ? { ok: false, why: 'tracker down' } : { ok: true }; },
+    record: { read: () => kept.text, write: (text) => { if (failWrite) { const e = new Error('disk full'); e.code = 'ENOSPC'; throw e; } kept.text = text; } },
+    out: (l) => lines.push(l),
+    err: (l) => problems.push(l),
+  });
+  return { code, posts, lines, problems, kept };
+}
+
+test('disk: every run prints one disk: line with free, total and the warning limit in GB; read-only posts nothing', () => {
+  const r = diskRun({ reading: diskReading(6.4), check: false });
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.lines, ['disk: 6.4 GB free of 228 GB, warning below 20 GB, alarm below 5 GB: LOW']);
+  assert.equal(r.posts.length, 0);
+});
+
+test('disk: below the warning limit --check posts one warning, and nothing again within 6 hours', () => {
+  const kept = { text: '' };
+  const first = diskRun({ reading: diskReading(6.4), kept });
+  assert.equal(first.code, 0);
+  assert.equal(first.posts.length, 1);
+  assert.match(first.posts[0], /^\*\*Disk space is low on example-host: 6\.4 GB free of 228 GB\*\*/);
+  assert.match(first.lines.at(-1), /low: posted the warning on the bus/);
+  const again = diskRun({ reading: diskReading(6.3), kept, now: NOW + 2 * HOUR });
+  assert.equal(again.posts.length, 0);
+  assert.match(again.lines.at(-1), /disk space is low; already said/);
+});
+
+test('disk: below the alarm limit the post starts ALARM:, and space coming back gets one closing line', () => {
+  const kept = { text: '' };
+  const alarm = diskRun({ reading: diskReading(3), kept });
+  assert.match(alarm.posts[0], /^ALARM: the disk on example-host is nearly full/);
+  const back = diskRun({ reading: diskReading(40), kept, now: NOW + HOUR });
+  assert.equal(back.posts.length, 1);
+  assert.match(back.posts[0], /back above the warning limit/);
+  assert.equal(diskRun({ reading: diskReading(40), kept, now: NOW + 2 * HOUR }).posts.length, 0, 'said once');
+});
+
+test('disk: a failed read says "cannot tell", posts nothing and never fails the run', () => {
+  const r = diskRun({ reading: { ok: false, why: 'reading free space on /x failed: EIO' } });
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.lines, ['disk: cannot tell (reading free space on /x failed: EIO)']);
+  assert.equal(r.posts.length, 0);
+  const statfsFails = readDiskSpace('/no/such/folder/at/all', { statfs: () => { const e = new Error('nope'); e.code = 'EIO'; throw e; } });
+  assert.equal(statfsFails.ok, false);
+  assert.match(statfsFails.why, /^reading free space on \/ failed: EIO$/, 'a folder not made yet reads the nearest one that exists');
+});
+
+test('disk: a post that does not land is not recorded, so the next wake tries again; a Settings read that failed uses the defaults and says so', () => {
+  const kept = { text: '' };
+  const failed = diskRun({ reading: diskReading(6.4), kept, failPost: true, settings: { ok: false, why: 'the settings read exited 1' } });
+  assert.equal(failed.code, 1);
+  assert.match(failed.problems[0], /bus post FAILED \(tracker down\)\. Not marked as said/);
+  assert.equal(kept.text, '');
+  assert.match(failed.lines[0], /warning below 20 GB, alarm below 5 GB: LOW \(limits are the defaults: the Settings page could not be read/);
+  assert.equal(diskRun({ reading: diskReading(6.4), kept }).posts.length, 1);
+  const unkept = diskRun({ reading: diskReading(3), failWrite: true });
+  assert.equal(unkept.code, 1);
+  assert.match(unkept.problems[0], /keeping its record FAILED \(ENOSPC\)/);
+});
+
+test('disk: one machine, one warning: a project that is not the tracker\'s home prints one line and posts nothing', () => {
+  const r = diskRun({ reading: diskReading(1), own: false });
+  assert.deepEqual(r.lines, ["disk: watched by home-slug's relay, not this project's (one machine, one warning)"]);
+  assert.equal(r.posts.length, 0);
+  const unsure = diskRun({ reading: diskReading(1), own: { problem: 'no config' } });
+  assert.match(unsure.lines[0], /^disk: not checked \(cannot tell which project is the tracker's home: no config\)/);
+  assert.deepEqual(homeProjectOf({ projectSlug: 'a' }, { load: () => ({ projectSlug: 'a' }) }), { own: true, homeSlug: 'a' });
+  assert.deepEqual(homeProjectOf({ projectSlug: 'b' }, { load: () => ({ projectSlug: 'a' }) }), { own: false, homeSlug: 'a' });
+  assert.deepEqual(homeProjectOf({ projectSlug: 'b' }, { load: () => { throw new Error('bad'); } }), { own: { problem: 'bad' }, homeSlug: null });
+});
+
+test('disk: with no bus nothing is posted, the line is still printed', () => {
+  const r = diskRun({ reading: diskReading(1), busProject: null });
+  assert.equal(r.code, 0);
+  assert.equal(r.posts.length, 0);
+  assert.match(r.lines[0], /: ALARM$/);
+});
+
+test('disk: the real free-space read gives sensible numbers for this machine', () => {
+  const r = readDiskSpace(REPO);
+  assert.equal(r.ok, true, r.why);
+  assert.ok(r.totalBytes > 0 && r.freeBytes >= 0 && r.freeBytes <= r.totalBytes);
 });

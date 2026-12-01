@@ -12,6 +12,17 @@
  *
  * scripts/run_relay.sh runs `--check` after the relay part of every pass.
  *
+ * Disk space (SP-447): every run also prints one `disk:` line, the free space
+ * on the volume holding the project's log folder, read with fs.statfs, against
+ * the Settings page's two Disk Space limits (lib/diskSpace.js decides). With
+ * --check it posts a warning below the warning limit and an `ALARM:` below the
+ * alarm limit, each at most once every 6 hours, and one closing line once
+ * space recovers. Every project's relay runs this on the same machine, so only
+ * the tracker's home project (the one whose config sits in this checkout, as
+ * the tracker itself decides it) watches the disk; the others print one line
+ * saying so. A failed read is "cannot tell", never fine, and never fails the
+ * relay pass.
+ *
  * The decisions are lib/heartbeat.js (pure, moved from StarCaster's
  * lib/nodeHeartbeat.js). This file is the IO: it reads each lane's log in the
  * project's log folder, asks the Settings page (through the door's `settings`
@@ -26,10 +37,10 @@
  *   2  --check with no `busProject` in the project config: nowhere to post
  *   3  without --check: at least one lane is QUIET
  */
-import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, realpathSync, openSync, readSync, fstatSync, closeSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, realpathSync, openSync, readSync, fstatSync, closeSync, statfsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, namedProjectFolder } from '../lib/projectConfig.mjs';
@@ -40,6 +51,7 @@ import { defaultRead as readSettingsFromDoor, wakeFrom } from './lib/wakeSetting
 
 const require = createRequire(import.meta.url);
 const hb = require('../lib/heartbeat.js');
+const ds = require('../lib/diskSpace.js');
 const { mountainTime } = require('../lib/trackerBus.js');
 const { settingsPauseVerdict } = require('../lib/pipelinePause.js');
 
@@ -239,6 +251,87 @@ export function runHeartbeat({ config, check = false, now = Date.now(), readLog,
   return failed ? 1 : 0;
 }
 
+/**
+ * Free space on the volume holding `folder` (the nearest folder that exists,
+ * so a log folder not made yet still reads its disk): `{ ok, freeBytes,
+ * totalBytes, where }`, or `{ ok: false, why }`. `statfs` is passed in for the
+ * tests. Free is what an ordinary user may still write (bavail), as df shows.
+ */
+export function readDiskSpace(folder, { statfs = (p) => statfsSync(p) } = {}) {
+  let at = folder;
+  while (at && !existsSync(at) && dirname(at) !== at) at = dirname(at);
+  try {
+    const s = statfs(at);
+    return { ok: true, freeBytes: Number(s.bavail) * Number(s.bsize), totalBytes: Number(s.blocks) * Number(s.bsize), where: at };
+  } catch (e) {
+    return { ok: false, why: `reading free space on ${at} failed: ${e.code || e.message}`, where: at };
+  }
+}
+
+/**
+ * The disk part of one heartbeat run (SP-447). Every piece of IO is passed
+ * in, as for runHeartbeat:
+ *
+ *   own       true when this project is the tracker's home, false when not,
+ *             or `{ problem }` when that could not be told
+ *   homeSlug  the home project's slug, for the line saying who watches
+ *   check     true for --check
+ *   busProject  where posts go (from the project config); none: nothing posted
+ *   reading   readDiskSpace's answer
+ *   settings  the same `{ ok, text }` the lanes' part read
+ *   host      the machine's name, for the post
+ *   post      (text) -> { ok, why }
+ *   record    { read() -> text, write(text) }
+ *
+ * Answers 0, or 1 when a post that was due, or keeping its record, failed.
+ * A failed read is printed and posts nothing: it never fails the run.
+ */
+export function runDiskCheck({ own, homeSlug = null, check = false, busProject = null, reading, settings, host, post, record, now = Date.now(), out = console.log, err = console.error }) {
+  if (own && own.problem) { out(`disk: not checked (cannot tell which project is the tracker's home: ${own.problem})`); return 0; }
+  if (!own) { out(`disk: watched by ${homeSlug || 'the tracker\'s home project'}'s relay, not this project's (one machine, one warning)`); return 0; }
+  const limits = ds.limitsFrom(settings);
+  out(ds.diskLine(reading, limits));
+  if (!check || !busProject) return 0;
+  const level = ds.diskLevel(reading, limits);
+  let kept;
+  try { kept = ds.readRecord(record.read()); } catch { kept = ds.readRecord(''); }
+  const plan = ds.planDiskPost({ level, record: kept, now });
+  if (!plan.post) {
+    if (level === 'low' || level === 'critical') out(`heartbeat: disk space is ${level === 'critical' ? 'below the alarm limit' : 'low'}; ${plan.why}.`);
+    return 0;
+  }
+  const text = plan.post === 'recovered'
+    ? ds.renderRecoveredPost({ reading, limits, host })
+    : ds.renderLevelPost({ level: plan.post, reading, limits, host, where: reading.where || 'the log folder' });
+  const said = post(text);
+  if (!said.ok) {
+    err(`heartbeat: disk space is ${plan.post === 'recovered' ? 'back above the warning limit' : level}, and the bus post FAILED (${said.why}). Not marked as said, so the next wake tries again.`);
+    return 1;
+  }
+  out(`heartbeat: disk space ${plan.post === 'recovered' ? 'is back above the warning limit: said so' : `is ${plan.post === 'critical' ? 'below the alarm limit: posted the ALARM' : 'low: posted the warning'}`} on the bus.`);
+  try {
+    record.write(JSON.stringify(plan.next));
+  } catch (e) {
+    err(`heartbeat: the disk post landed, but keeping its record FAILED (${e.code || e.message}), so the next wake may say it again.`);
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Whether `config` is the tracker's home project: the one whose project
+ * config sits in this checkout, which is how the tracker decides it
+ * (tracker/server.mjs loads the config from the folder it runs in).
+ */
+export function homeProjectOf(config, { load = () => loadProjectConfig({ project: REPO }) } = {}) {
+  try {
+    const home = load().projectSlug;
+    return { own: home === config.projectSlug, homeSlug: home };
+  } catch (e) {
+    return { own: { problem: e.message }, homeSlug: null };
+  }
+}
+
 /** The real IO, for the command. */
 function main(argv) {
   const check = argv.includes('--check');
@@ -249,25 +342,46 @@ function main(argv) {
   const read = readSettingsFromDoor();
   const settings = read.status === 0 ? { ok: true, text: read.stdout } : { ok: false, why: `the settings read exited ${read.status}` };
   if (!settings.ok) console.error(`heartbeat: could not read the Settings page (${settings.why}): the lanes treat that as paused (they fail safe), so no lane is judged this wake.`);
-  const code = runHeartbeat({
+  const busPost = (text) => {
+    const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'bus-post', '--body-file', '-'], { cwd: REPO, input: text, encoding: 'utf8', timeout: 60_000 });
+    if (r.status === 0) return { ok: true };
+    const said = String(r.stderr || r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
+    return { ok: false, why: `bus-post exited ${r.status ?? (r.error && r.error.code) ?? 'without a code'}${said ? `: ${said.slice(0, 200)}` : ''}` };
+  };
+  const lanesCode = runHeartbeat({
     config,
     check,
     readLog: (lane) => readLaneLog(logOf(lane), lane),
     installed: (lane) => existsSync(join(home, 'Library', 'LaunchAgents', `${config.launchdPrefix}.${lane}.plist`)),
     settings,
-    post: (text) => {
-      const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'bus-post', '--body-file', '-'], { cwd: REPO, input: text, encoding: 'utf8', timeout: 60_000 });
-      if (r.status === 0) return { ok: true };
-      const said = String(r.stderr || r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
-      return { ok: false, why: `bus-post exited ${r.status ?? (r.error && r.error.code) ?? 'without a code'}${said ? `: ${said.slice(0, 200)}` : ''}` };
-    },
+    post: busPost,
     stamps: {
       read: (lane) => readStamp(stampOf(lane)),
       write: (lane, iso) => { mkdirSync(dirname(stampOf(lane)), { recursive: true }); writeFileSync(stampOf(lane), `${iso}\n`); },
       clear: (lane) => clearStamp(stampOf(lane)),
     },
   });
-  process.exit(code);
+  const homeProject = homeProjectOf(config);
+  const diskRecord = laneFile(config, 'heartbeat-disk', { home });
+  let diskCode = 0;
+  try {
+    diskCode = runDiskCheck({
+      ...homeProject,
+      check,
+      busProject: config.busProject ?? null,
+      reading: readDiskSpace(dirname(diskRecord)),
+      settings,
+      host: hostname().replace(/\.local$/, ''),
+      post: busPost,
+      record: {
+        read: () => (existsSync(diskRecord) ? readFileSync(diskRecord, 'utf8') : ''),
+        write: (text) => { mkdirSync(dirname(diskRecord), { recursive: true }); writeFileSync(diskRecord, `${text}\n`); },
+      },
+    });
+  } catch (e) {
+    console.log(`disk: cannot tell (the disk check stopped: ${e.message})`);
+  }
+  process.exit(lanesCode || diskCode);
 }
 
 function runAsCommand() {

@@ -1147,6 +1147,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (group?.notOnOwnProject && ownProject != null && project.slug === ownProject) {
           throw new HttpError(409, 'own-project', `${project.name} is the tracker's home project: its lanes always run main, so "${group.title}" is not set for it.`);
         }
+        // The disk is watched once per machine, by the home project's relay.
+        if (group?.onlyOnOwnProject && (ownProject == null || project.slug !== ownProject)) {
+          throw new HttpError(409, 'not-own-project', `"${group.title}" is set on the tracker's home project only: one machine, one watch${ownProject == null ? ', and this tracker cannot tell which project is its home' : ''}.`);
+        }
         let saved;
         try {
           saved = store.setPipelineSetting({ project: project.slug, setting: body.setting, value: body.value, actor: me.id });
