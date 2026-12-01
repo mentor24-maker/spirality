@@ -368,7 +368,8 @@ loop makes its own worktree per task):
 ### Which leftover worktrees can go
 
 Every build and review pass makes a worktree under `.claude/worktrees/`, and
-no pass removes one. To see which are finished (SP-421):
+no pass removes its own: the relay clears the finished ones once a day
+(below). To see which are finished (SP-421):
 
 ```bash
 npm run clickup -- stale-worktrees
@@ -420,14 +421,47 @@ With `--remove`, the list is replaced by one line per worktree:
   the worktree the command is running from, and a `STALE` one with no pull
   request that is not a `-review` checkout: a build pass's fresh worktree
   looks exactly like that until it writes its first file, so it is kept.
+  And any `STALE` one made, or last moved by git (a commit, merge or
+  checkout in it), under six hours ago, or whose time could not be read
+  (SP-444): run every day beside the lanes, the clean-up can meet a pass's
+  worktree in any shape, such as a fresh one whose branch name an old merged
+  pull request used, or a catch-up whose pull request merged while it waited
+  on the checks. The time comes from the worktree's `.git` file and its own
+  reflog, never its index, which any `git status` rewrites.
 - `FAILED <folder>: <git's first error line>`: git refused. The rest still
   run, and the command exits 1.
 
 `--dry-run` prints the same lines as `would remove ...` and runs no git
 removal and no branch delete. A count line ends it: removed, kept, failed.
 Only local branches are ever deleted, never a remote one, and the command
-never runs `git worktree prune`. Nothing runs it on a schedule: it is run by
-hand. It still makes no tracker write.
+never runs `git worktree prune`. It still makes no tracker write.
+
+**The relay runs it once a day (SP-444).** On 2026-11-30 the leftover
+worktrees filled the Mini's disk, so each project's relay pass now runs
+`stale-worktrees --remove` for that project
+(`scripts/lib/relay_worktree_cleanup.sh`), after the watchdogs:
+
+- **Once a day.** `<logDir>/<slug>-relay.worktree-cleanup` holds when the
+  last run finished. A wake less than 24 hours after it skips the step and
+  prints nothing. A run finished when the command printed its count line,
+  even when it exits 1 because git refused some removals (a locked worktree
+  is refused every time, so retrying the whole scan each wake would change
+  nothing): its `FAILED` lines wait in the log file for a person. A run
+  stopped at its limit, or one that printed no count line, writes no stamp,
+  so the next wake tries again. A stamp that could not be written says so,
+  and the next wake runs again. Delete the file to have the next wake run it.
+- **Its own time limit**, `RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS` (default
+  900), since a first run may remove hundreds.
+- **One line in the relay log**: `[relay] worktrees: <the count line>`
+  (with `exit 1: git refused some removals` when it did), or
+  `[relay] worktrees: the clean-up FAILED (exit <n>: ...)`. Each worktree's
+  own line is in `<logDir>/<slug>-worktree-cleanup.log`, overwritten on
+  every run.
+- **It never changes the relay pass's verdict** or stops it, like the
+  watchdogs.
+- `./scripts/run_relay.sh --dry-run` runs `stale-worktrees --remove
+  --dry-run` whatever the stamp says, prints the `would be removed` count,
+  and writes neither the stamp nor the log file.
 
 ### Installing or moving the runner
 
