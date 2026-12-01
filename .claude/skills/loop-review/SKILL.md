@@ -68,7 +68,7 @@ echo "${LOOP_RUNNER_PID:-}"
 npm run clickup -- queue --status "In review"                                 # FIRST LINE is the one to review
 npm run clickup -- get --task <id>                                            # the task, the recorded PR, the send-back count
 npm run clickup -- comments --task <id>                                       # the PR URL and every earlier verdict live here
-npm run clickup -- verdict --task <id> --pass --if-status "In review" --body-file -   # RECORD THE VERDICT FIRST — the gate reads this
+npm run clickup -- verdict --task <id> --pass --commit <sha> --if-status "In review" --body-file -   # RECORD THE VERDICT FIRST — the gate reads this; <sha> is the commit you reviewed
 npm run clickup -- verdict --task <id> --fail --if-status "In review" --body-file -   # ... or the send-back, same shape
 npm run clickup -- ask --task <id> --status "Ready to launch" --body-file -   # pass: card + status together
 npm run clickup -- ask --task <id> --status "Needs your input" --body-file -  # a judgment call only he can settle
@@ -151,8 +151,20 @@ look at; this is a check that runs in CI"*).
 4. **Decide — and record the verdict BEFORE you move anything.**
 
    ```bash
-   npm run clickup -- verdict --task <id> --pass --if-status "In review" --body-file -   # or --fail
+   npm run clickup -- verdict --task <id> --pass --commit <sha> --if-status "In review" --body-file -   # or --fail
    ```
+
+   **A PASS names the commit you reviewed (SP-470).** `<sha>` is the full
+   commit id your review worktree checked: `git rev-parse HEAD` there, after
+   a `git fetch` that showed nothing new on the branch. The command writes it
+   on the verdict as `Reviewed commit: <sha>` and refuses (exit 3) unless it
+   is the pull request's head on GitHub right now: something pushed after
+   you checked out is work you did not review, so fetch it and review it
+   too. The relay merges that commit and nothing pushed after it (clean
+   catch-ups of main excepted), so a PASS with the wrong commit blocks the
+   merge, and one with no commit is refused with a note asking for a fresh
+   review. A ticket with no pull request at all (its own or one it was filed
+   to unstick) passes without `--commit`.
 
    **`--if-status` is required, and it is the guard that matters.** A review
    takes minutes, and the ticket may have moved meanwhile. If the command

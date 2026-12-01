@@ -21,6 +21,9 @@ const LIST = '333';
 const sixty = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
 const CARD = `@@ASKED\nbuild the to-do list\n@@CONTEXT\n${sixty}\n@@NEEDED\nPick option A or B.\nYour move: Reply — A or B.`;
 
+// The pull request's head commit the fake `gh` reports, and the commit a PASS reviews (SP-470).
+const HEAD_SHA = 'a'.repeat(40);
+
 /**
  * A real tracker server on a temporary database, an operator and a loop each
  * holding a token, one project, and a project folder whose config points the
@@ -57,7 +60,7 @@ async function fixture({ serverOptions = {} } = {}) {
 
   const f = {
     dir, store, human, machine, humanToken, machineToken, url, project, server, bin,
-    set prBody(body) { writeFileSync(prFile, JSON.stringify({ body, url: 'https://github.com/owner/repo/pull/7' })); },
+    set prBody(body) { writeFileSync(prFile, JSON.stringify({ body, url: 'https://github.com/owner/repo/pull/7', headRefOid: HEAD_SHA })); },
     /** What the fake `gh pr view` prints, as an object. */
     set prJson(json) { writeFileSync(prFile, JSON.stringify(json)); },
     door(args, { stdin = '', token = machineToken, env: extra = {} } = {}) {
@@ -720,9 +723,19 @@ test('pr-opened records the PR and reads it back; then verdict --pass reads back
     assert.equal(unguarded.code, 2);
     const wrong = await f.door(['verdict', '--task', 'AL-1', '--pass', '--if-status', 'Building']);
     assert.equal(wrong.code, 3);
-    const pass = await f.door(['verdict', '--task', 'AL-1', '--pass', '--if-status', 'In review', '--body-file', '-'], { stdin: 'All good.' });
+    // A PASS names the commit it reviewed, and only the PR's head on GitHub will do (SP-470).
+    const bare = await f.door(['verdict', '--task', 'AL-1', '--pass', '--if-status', 'In review', '--body-file', '-'], { stdin: 'All good.' });
+    assert.equal(bare.code, 2, bare.err);
+    assert.match(bare.err, /must name the commit you reviewed/);
+    const stale = await f.door(['verdict', '--task', 'AL-1', '--pass', '--commit', 'b'.repeat(40), '--if-status', 'In review', '--body-file', '-'], { stdin: 'All good.' });
+    assert.equal(stale.code, 3, stale.err);
+    assert.match(stale.err, /PR #7 is at aaaaaaaaaaaa, not the commit you reviewed \(bbbbbbbbbbbb\)/);
+    assert.equal(f.store.listComments('AL-1').filter((c) => /REVIEW/.test(c.body)).length, 0, 'neither refusal wrote a verdict');
+    const pass = await f.door(['verdict', '--task', 'AL-1', '--pass', '--commit', HEAD_SHA, '--if-status', 'In review', '--body-file', '-'], { stdin: 'All good.' });
     assert.equal(pass.code, 0, pass.err);
     assert.match(pass.out, /^Task AL-1: verdict PASSED recorded as comment \d+, verified through the Ready-to-launch gate itself\.\n$/);
+    const written = f.store.listComments('AL-1').find((c) => /REVIEW: PASSED/.test(c.body));
+    assert.equal(written.body, `REVIEW: PASSED — All good.\nReviewed commit: ${HEAD_SHA}`);
   } finally { await f.cleanup(); }
 });
 
@@ -835,7 +848,7 @@ test('relay merges on his word and the merge marker lands as a reply, even after
     f.prBody = `Summary.\n\nTicket: ${f.url}/t/AL-1\n`;
     assert.equal((await f.door(['pr-opened', '--task', 'AL-1', '--pr', 'https://github.com/owner/repo/pull/7'])).code, 0);
     await f.door(['status', '--task', 'AL-1', '--status', 'In review']);
-    const pass = await f.door(['verdict', '--task', 'AL-1', '--pass', '--if-status', 'In review', '--body-file', '-'], { stdin: 'All good.' });
+    const pass = await f.door(['verdict', '--task', 'AL-1', '--pass', '--commit', HEAD_SHA, '--if-status', 'In review', '--body-file', '-'], { stdin: 'All good.' });
     assert.equal(pass.code, 0, pass.err);
     f.store.changeTicket('AL-1', { actor: f.machine.id, status: 'ready to launch', assignee: f.human.id });
     const word = f.store.postComment({ ticket: 'AL-1', author: f.human.id, body: 'merge' });
@@ -845,7 +858,7 @@ test('relay merges on his word and the merge marker lands as a reply, even after
     // closed connection. Here: a three-second keep-alive (fetch will not
     // reuse a connection on a shorter one) and a fake merge of four and a half.
     f.server.keepAliveTimeout = 3000;
-    const open = { number: 7, state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', url: 'https://github.com/owner/repo/pull/7', headRefName: 'one',
+    const open = { number: 7, state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', url: 'https://github.com/owner/repo/pull/7', headRefName: 'one', headRefOid: HEAD_SHA,
       statusCheckRollup: [{ __typename: 'CheckRun', name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS' }] };
     f.prJson = open;
     const merged = join(f.dir, 'merged.json');
