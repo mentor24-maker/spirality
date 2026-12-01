@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf } from './heartbeat.mjs';
+import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX } from './heartbeat.mjs';
+import { spawnSync } from 'node:child_process';
 import { LANES } from '../lib/onboardLanes.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -221,7 +222,7 @@ test('no list id, project name or label is written in the heartbeat\'s code: eve
     .map((k) => config[k])
     .filter((v) => typeof v === 'string' && v.length >= 3);
   assert.ok(literals.includes(config.projectSlug), 'the test reads the real config');
-  for (const file of ['lib/heartbeat.js', 'scripts/heartbeat.mjs', 'scripts/lib/relay_heartbeat.sh']) {
+  for (const file of ['lib/heartbeat.js', 'lib/checkIn.js', 'scripts/heartbeat.mjs', 'scripts/lib/relay_heartbeat.sh']) {
     const code = readFileSync(join(REPO, file), 'utf8');
     for (const v of literals) {
       assert.ok(!code.includes(v), `${file} names ${JSON.stringify(v)} from spirality.project.json; it must come from the project config`);
@@ -340,4 +341,91 @@ test('disk: the real free-space read gives sensible numbers for this machine', (
   const r = readDiskSpace(REPO);
   assert.equal(r.ok, true, r.why);
   assert.ok(r.totalBytes > 0 && r.freeBytes >= 0 && r.freeBytes <= r.totalBytes);
+});
+
+// ── The outside check-in (SP-450) ───────────────────────────────────────────
+
+/** A stand-in address: never a real one, and the tests check it is never printed. */
+const ADDRESS = 'https://checkin.example.test/ping/0f1e2d3c-secret-part';
+
+function checkInRun({ own = true, homeSlug = 'example', check = true, settings = { ok: true, text: SETTINGS }, ping = () => ({ ok: true }) } = {}) {
+  const lines = [];
+  const keys = [];
+  const result = runCheckIn({ own, homeSlug, check, settings, key: 'CHECKIN_URL', ping: (key) => { keys.push(key); return ping(key); }, out: (l) => lines.push(l) });
+  return { lines, keys, result };
+}
+
+test('check-in: with the key set and the tracker answering, one --check run pings exactly once and says so', () => {
+  const { lines, keys } = checkInRun();
+  assert.deepEqual(keys, ['CHECKIN_URL']);
+  assert.deepEqual(lines, ['check-in: pinged']);
+});
+
+test('check-in: a Settings read that failed sends nothing and says why', () => {
+  const { lines, keys } = checkInRun({ settings: { ok: false, why: 'the settings read exited 1' } });
+  assert.deepEqual(keys, []);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^check-in: not sent \(the tracker did not answer this wake: the settings read exited 1\)/);
+});
+
+test('check-in: no key in Doppler says "not set up", naming the key; a failed or timed-out ping says FAILED', () => {
+  assert.deepEqual(checkInRun({ ping: () => ({ missing: true }) }).lines, ['check-in: not set up (no CHECKIN_URL in Doppler)']);
+  assert.deepEqual(checkInRun({ ping: () => ({ ok: false, why: 'no answer within 10 seconds' }) }).lines, ['check-in: FAILED (no answer within 10 seconds)']);
+  const thrown = checkInRun({ ping: () => { const e = new Error(`boom ${ADDRESS}`); e.code = 'EBOOM'; throw e; } }).lines;
+  assert.deepEqual(thrown, ['check-in: FAILED (the ping could not run: EBOOM)']);
+});
+
+test('check-in: a project that is not the tracker\'s home, or a read-only run, sends nothing and says so in one line', () => {
+  const other = checkInRun({ own: false, homeSlug: 'home-project' });
+  assert.deepEqual(other.keys, []);
+  assert.deepEqual(other.lines, ["check-in: sent by home-project's relay, not this project's (one machine, one check-in)"]);
+  const unsure = checkInRun({ own: { problem: 'no config' } });
+  assert.deepEqual(unsure.keys, []);
+  assert.match(unsure.lines[0], /^check-in: not sent \(cannot tell which project is the tracker's home: no config\)/);
+  const readOnly = checkInRun({ check: false });
+  assert.deepEqual(readOnly.keys, []);
+  assert.deepEqual(readOnly.lines, ['check-in: not sent (only a --check run pings)']);
+});
+
+test('check-in: the ping GETs the address once with a time limit; failures name a status or code, never the address', async () => {
+  const calls = [];
+  const fetchOk = async (url, opts) => { calls.push({ url, opts }); return { ok: true, status: 200 }; };
+  assert.deepEqual(await pingCheckIn({ key: 'CHECKIN_URL', env: { CHECKIN_URL: ADDRESS }, fetch: fetchOk }), { ok: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, ADDRESS);
+  assert.equal(calls[0].opts.method, 'GET');
+  assert.ok(calls[0].opts.signal, 'a time limit is set');
+
+  assert.deepEqual(await pingCheckIn({ key: 'CHECKIN_URL', env: {}, fetch: fetchOk }), { missing: true });
+  assert.deepEqual(await pingCheckIn({ key: 'CHECKIN_URL', env: { CHECKIN_URL: '  ' }, fetch: fetchOk }), { missing: true });
+  assert.equal(calls.length, 1, 'no address, no request');
+
+  const answers = [
+    await pingCheckIn({ key: 'CHECKIN_URL', env: { CHECKIN_URL: ADDRESS }, fetch: async () => ({ ok: false, status: 404 }) }),
+    await pingCheckIn({ key: 'CHECKIN_URL', env: { CHECKIN_URL: ADDRESS }, fetch: async () => { const e = new TypeError(`fetch failed for ${ADDRESS}`); e.cause = { code: 'ENOTFOUND', message: `getaddrinfo ENOTFOUND ${ADDRESS}` }; throw e; } }),
+    await pingCheckIn({ key: 'CHECKIN_URL', env: { CHECKIN_URL: ADDRESS }, fetch: async () => { const e = new Error(`timed out ${ADDRESS}`); e.name = 'TimeoutError'; throw e; } }),
+    await pingCheckIn({ key: 'CHECKIN_URL', env: { CHECKIN_URL: ADDRESS.replace('https:', 'http:') }, fetch: fetchOk }),
+  ];
+  assert.deepEqual(answers.map((a) => a.why), [
+    'the service answered HTTP 404',
+    'the request failed: ENOTFOUND',
+    'no answer within 10 seconds',
+    'the address in Doppler is not an https:// address',
+  ]);
+  for (const a of answers) {
+    assert.equal(a.ok, false);
+    assert.ok(!a.why.includes('checkin.example.test'), `the reason never holds the address: ${a.why}`);
+  }
+  assert.equal(calls.length, 1, 'an http:// address is never requested');
+});
+
+test('check-in: the --ping-check-in command exits 4 with no address and 1 naming why, never printing the address', () => {
+  const run = (env) => spawnSync(process.execPath, [join(HERE, 'heartbeat.mjs'), '--ping-check-in', 'CHECKIN_URL'], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env }, timeout: 20_000 });
+  const none = run({});
+  assert.equal(none.status, 4, none.stderr);
+  assert.equal(none.stdout, '');
+  const plain = run({ CHECKIN_URL: ADDRESS.replace('https:', 'http:') });
+  assert.equal(plain.status, 1, plain.stderr);
+  assert.equal(plain.stdout.trim(), `${PING_RESULT_PREFIX}the address in Doppler is not an https:// address`);
+  assert.ok(!`${plain.stdout}${plain.stderr}`.includes('checkin.example.test'));
 });
