@@ -1753,14 +1753,14 @@ test('stage colours: anyone signed in reads all eight in STAGE_ORDER; a person s
   } finally { await f.cleanup(); }
 });
 
-test('project changes, adding a project, invites, setup answers and stage colours are an admin\'s alone: a contributor, reviewer or viewer is 403 admin-only and nothing changes; a loop is still people-only; an admin still succeeds', async () => {
+test('project changes, adding a project, invites, setup answers and stage colours are an admin\'s alone: an editor, contributor, reviewer or viewer is 403 admin-only and nothing changes; a loop is still people-only; an admin still succeeds', async () => {
   const f = await setupFixture();
   try {
     f.store.updateProject('alpha', { alertEmail: 'alerts@example.com' });
     f.store.makeLink({ purpose: 'invite', email: 'waiting@example.com', madeBy: f.human.id });
     const invite = f.store.listInvites()[0];
     const people = [];
-    for (const [name, role] of [['Carl', 'contributor'], ['Rita', 'reviewer'], ['Vera', 'viewer']]) {
+    for (const [name, role] of [['Eddie', 'editor'], ['Carl', 'contributor'], ['Rita', 'reviewer'], ['Vera', 'viewer']]) {
       const a = f.store.createActor({ kind: 'human', name });
       f.store.setRole({ actor: a.id, role, by: f.human.id });
       f.store.addMember({ project: 'alpha', actor: a.id, by: f.human.id });

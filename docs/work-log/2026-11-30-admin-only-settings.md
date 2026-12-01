@@ -10,5 +10,8 @@ answers before Dane ran the setup, or recolour the stages.
 Now those are an admin's alone. Anyone else gets a plain "only an admin can"
 refusal that names them and their role, and nothing is changed. The loops
 keep their own refusal, as before. Dane is the admin, so nothing changes for
-him; a new test signs in as a contributor, a reviewer and a viewer, tries
+him; a new test signs in as an editor, a contributor, a reviewer and a viewer, tries
 every one of these, and checks that nothing moved.
+
+The tracker's API reference (`docs/TRACKER_MVP.md`) now says the same:
+those routes take an admin's sign-in only, and name the two refusals.
