@@ -5,15 +5,23 @@
 #
 #   run_backup.sh <node> <job> <log> <stamp-file>
 #
-# Runs `<node> tracker/backup.mjs` (its lines go to stdout and stderr, which
+# First trims the logs in <log>'s folder (the project's logDir) so none
+# grows past its limit (SP-485, scripts/trim_logs.mjs): on 12/1 the tracker's
+# own log reached 560 MB and the disk filled. It runs before the backup, so a
+# disk full of logs is freed before the backup needs room; a log that could
+# not be trimmed fails the job (after the backup has run) with a
+# `log trim FAILED` line, and the backup still runs.
+#
+# Then runs `<node> tracker/backup.mjs` (its lines go to stdout and stderr, which
 # launchd writes to <log>), then hands its exit to report_lane_pass
 # (scripts/lib/lane_failure.sh), the same report a lane's failed pass gets:
 # a non-zero exit ("backup FAILED" or "off-Mini copy FAILED") posts one
 # `ALARM:` with the end of <log>, at most once every 6 hours; an exit of 0
 # clears <stamp-file>, so the next failure is said at once.
 #
-# The job always exits with the backup's own code: the report never changes
-# it, and a report that did not land is one line in <log> saying so.
+# The job exits with the backup's own code (or the trim's, when only the
+# trim failed): the report never changes it, and a report that did not land
+# is one line in <log> saying so.
 #
 # KNOWN RESIDUAL, BY DESIGN: the report shares the backup's own dependencies
 # (node, Doppler, the network). The heartbeat's stale off-Mini copy warning
@@ -28,8 +36,16 @@ fi
 NODE="$1" JOB="$2" LOG="$3" STAMP="$4"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
+TRIM=0
+if [ -f "$REPO/scripts/trim_logs.mjs" ]; then
+  "$NODE" "$REPO/scripts/trim_logs.mjs" --dir "$(dirname "$LOG")"
+  TRIM=$?
+fi
+
 "$NODE" --disable-warning=ExperimentalWarning "$REPO/tracker/backup.mjs"
 CODE=$?
+# The backup's own failure is the one said; a failed trim fails a good night.
+if [ "$CODE" -eq 0 ] && [ "$TRIM" -ne 0 ]; then CODE=$TRIM; fi
 
 # The report signs in to the tracker as the relay, a machine seat (the relay
 # owns the off-Mini watch too: heartbeat.mjs). With no TRACKER_TOKEN_NAME the
