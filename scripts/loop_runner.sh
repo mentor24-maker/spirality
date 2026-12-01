@@ -217,6 +217,62 @@ read_claude_token() {
   got=""
 }
 
+# The pass's own Doppler access (SP-465). This machine's Doppler login reads
+# every config of every project, the operator's own tracker sign-in among
+# them, and a pass is a Claude session that ticket text reaches. So when the
+# project config names `dopplerLaneTokenFile`, a file outside the repository
+# holding a Doppler service token that reads the lanes' own `dopplerConfig`
+# and nothing else (scripts/move_operator_token.sh makes it), the pass gets
+# that token as DOPPLER_TOKEN, and every doppler command it runs (the door's
+# `doppler run`) reaches that config only. It is read from the manifest of
+# the project this runner works for, whose Doppler the door reads. The value
+# is never printed or put on a command line; only the claude process, and
+# what it starts, gets it. Read every pass, so the file takes effect on the
+# next pass after it is written. A file named but missing or empty leaves the
+# pass on the machine's own login, as before, said in a line starting
+# LANE DOPPLER NOT SCOPED: a lane never stops for it. So does a project
+# that names no file while Spirality's own manifest keeps the operator's
+# sign-in in a config of its own (dopplerOperatorConfig): this machine's
+# login can read that config, so such a pass is not scoped either. Today
+# only Spirality's own lanes name a file; another project's lanes say this
+# line every pass until they get a token of their own
+# (docs/ONBOARDING_A_PROJECT.md).
+LANE_DOPPLER_FILE="$(node "$REPO/scripts/project_config.mjs" dopplerLaneTokenFile)" || { echo "[loop-runner] could not read dopplerLaneTokenFile from the project config" >&2; exit 1; }
+HOME_OPERATOR_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerOperatorConfig 2>/dev/null)"
+# Sets LANE_DOPPLER_TOKEN (empty when there is none) and LANE_DOPPLER_LINE
+# (empty when the project names no file). Run in this shell, never in $( ).
+read_lane_doppler_token() {
+  LANE_DOPPLER_TOKEN=""
+  LANE_DOPPLER_LINE=""
+  if [ -z "$LANE_DOPPLER_FILE" ]; then
+    if [ -n "$HOME_OPERATOR_CONFIG" ]; then
+      LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: this project's config names no dopplerLaneTokenFile, so this pass runs on this machine's own Doppler login, which can read the operator's sign-in in $TOKEN_PROJECT/$HOME_OPERATOR_CONFIG"
+    fi
+    return 0
+  fi
+  local got=""
+  local unscoped="this pass runs on this machine's own Doppler login, which also reads the operator's config; run scripts/move_operator_token.sh to make it"
+  if [ ! -f "$LANE_DOPPLER_FILE" ]; then
+    LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: no file at $LANE_DOPPLER_FILE (dopplerLaneTokenFile); $unscoped"
+    return 0
+  fi
+  if ! got="$(cat "$LANE_DOPPLER_FILE" 2>/dev/null)"; then
+    LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: $LANE_DOPPLER_FILE (dopplerLaneTokenFile) could not be read; $unscoped"
+    return 0
+  fi
+  got="${got%$'\n'}"
+  if [ -z "$got" ]; then
+    LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: $LANE_DOPPLER_FILE (dopplerLaneTokenFile) is empty; $unscoped"
+  elif [[ "$got" =~ [[:space:]] ]]; then
+    # A token is one word. Anything else is a file gone wrong; never logged.
+    LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: $LANE_DOPPLER_FILE (dopplerLaneTokenFile) does not hold a single word, so it is not used; $unscoped"
+  else
+    LANE_DOPPLER_TOKEN="$got"
+    LANE_DOPPLER_LINE="this pass reaches Doppler with the lanes' own service token from $LANE_DOPPLER_FILE, which reads the lanes' config only"
+  fi
+  got=""
+}
+
 # This loop's own tracker sign-in (docs/TRACKER_MVP.md, "Running it"): the
 # NAME of its Doppler secret, e.g. loop-build -> TRACKER_TOKEN_LOOP_BUILD.
 # The door reads the value inside its own `doppler run`, so the token never
@@ -749,6 +805,7 @@ while true; do
   LAST_REAL_PASS="$(date +%s)"
   read_model
   read_claude_token
+  read_lane_doppler_token
   # The pass's own Claude session id (SP-399), so what it spent can be read
   # from its transcript afterwards and put on the API Usage report. Lower
   # case, as Claude writes it; Node's when uuidgen is missing. With neither,
@@ -767,6 +824,7 @@ while true; do
   # and the time-in-status report can tell which pass ran on what.
   echo "===== $(date "+%Y-%m-%d %H:%M:%S") START /$SKILL (model: $PASS_MODEL) =====" >> "$LOG"
   echo "[loop-runner] $(date "+%H:%M:%S") $TOKEN_LINE" >> "$LOG"
+  if [ -n "$LANE_DOPPLER_LINE" ]; then echo "[loop-runner] $(date "+%H:%M:%S") $LANE_DOPPLER_LINE" >> "$LOG"; fi
   if [ -n "$PASS_SESSION" ]; then
     echo "[loop-runner] $(date "+%H:%M:%S") Claude session $PASS_SESSION" >> "$LOG"
   else
@@ -784,6 +842,8 @@ while true; do
   (
     if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
     CLAUDE_TOKEN=""
+    if [ -n "$LANE_DOPPLER_TOKEN" ]; then export DOPPLER_TOKEN="$LANE_DOPPLER_TOKEN"; fi
+    LANE_DOPPLER_TOKEN=""
     RUN_WITH_TIME_LIMIT_SNAPSHOT="$SNAPSHOT" \
     "$RUN_DIR/scripts/run_with_time_limit.sh" "${LOOP_PASS_LIMIT_SECONDS:-7200}" -- \
       env ${LANE_ENV_PAIRS[@]+"${LANE_ENV_PAIRS[@]}"} "$CLAUDE_BIN" -p "$PROMPT" ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} \
@@ -795,6 +855,7 @@ while true; do
   USED_TOKEN=""
   [ -n "$CLAUDE_TOKEN" ] && USED_TOKEN=yes
   CLAUDE_TOKEN=""
+  LANE_DOPPLER_TOKEN=""
   # `claude -p` exits 0 whenever it produced output, so the code is a fact
   # about the process, not a verdict on the pass. The pass's own report is.
   echo "===== $(date "+%Y-%m-%d %H:%M:%S") END /$SKILL (exit $CODE — not a verdict; the pass's report above is) =====" >> "$LOG"

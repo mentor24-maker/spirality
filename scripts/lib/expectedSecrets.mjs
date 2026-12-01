@@ -118,11 +118,24 @@ export function usesClickUp(config) {
 export function doctorTarget(config, secrets = EXPECTED_SECRETS) {
   const home = config.trackerPort != null;
   const clickup = usesClickUp(config);
-  const configs = [config.dopplerConfig];
+  const lanesConfig = config.dopplerConfig;
+  // The operator's own sign-in lives in a config of its own when the project
+  // config names one (SP-465, scripts/lib/operatorToken.mjs): it is expected
+  // there, and only there, so a copy left behind in the lanes' config is not
+  // what doctor counts.
+  const operatorConfig = home && config.dopplerOperatorConfig && config.dopplerOperatorConfig !== lanesConfig
+    ? config.dopplerOperatorConfig : null;
+  const operatorSecrets = new Set(TRACKER_SEATS.filter((s) => s.kind === 'human').map((s) => s.secret));
+  const configs = operatorConfig ? [lanesConfig, operatorConfig] : [lanesConfig];
   const lanes = laneSeats(config).map(({ secret, what }) => ({ name: secret, what }));
   const expected = [...secrets, ...lanes]
     .filter((s) => (home || (!s.trackerHome && !s.lanesHome)) && (clickup || !s.clickup))
-    .map(({ name, what }) => ({ name, what, configs }));
+    .map(({ name, what }) => (operatorConfig && operatorSecrets.has(name)
+      // A copy still in the lanes' config is one a lane can read: flagged,
+      // never "not needed". While it is there, the operator's config's copy
+      // may only be inherited from it (a branch config), so both show.
+      ? { name, what, configs: [operatorConfig], notIn: [lanesConfig] }
+      : { name, what, configs: [lanesConfig] }));
   return { project: config.dopplerProject, configs, expected };
 }
 
@@ -132,10 +145,14 @@ export function doctorTarget(config, secrets = EXPECTED_SECRETS) {
  * Returns one row per expected name and whether everything required is there.
  */
 export function doctorReport(present, expected, configs) {
-  const rows = expected.map(({ name, configs: needed }) => ({
+  const rows = expected.map(({ name, configs: needed, notIn = [] }) => ({
     name,
     cells: Object.fromEntries(configs.map((config) => {
       const names = present[config];
+      if (notIn.includes(config)) {
+        if (!names) return [config, 'unreadable'];
+        return [config, names.has(name) ? 'MUST GO' : 'not needed'];
+      }
       if (!needed.includes(config)) return [config, 'not needed'];
       if (!names) return [config, 'unreadable'];
       return [config, names.has(name) ? 'present' : 'MISSING'];

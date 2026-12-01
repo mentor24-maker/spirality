@@ -19,6 +19,17 @@ import { INTERVALS } from './loopSchedule.mjs';
 import scratchGit from '../../lib/scratchGit.js';
 
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
+
+/**
+ * Spirality's own manifest, for a scratch copy of the runner: the lanes'
+ * Doppler token file it names (SP-465) is left out, so no test ever reads
+ * this machine's real one, and so is the operator's config, so a scratch
+ * runner says nothing of either. The tests that need them name their own.
+ */
+function ownManifest() {
+  return { ...JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8')), dopplerLaneTokenFile: null, dopplerOperatorConfig: null };
+}
+
 const installer = readFileSync(join(REPO, 'scripts/install_loop_runner.sh'), 'utf8');
 
 function lanes() {
@@ -71,7 +82,7 @@ test('loop_runner.sh names its log, lock, sync lock and restart label from the s
     writeFileSync(join(scratch, 'scripts/pause_check.sh'), '#!/bin/bash\necho "running"\n', { mode: 0o755 });
     // A link, so project_config.mjs still finds lib/ beside the real file.
     for (const f of ['project_config.mjs', 'run_with_time_limit.sh']) symlinkSync(join(REPO, 'scripts', f), join(scratch, 'scripts', f));
-    const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+    const spirality = ownManifest();
     writeFileSync(join(scratch, 'spirality.project.json'), JSON.stringify({
       ...spirality, projectSlug: 'normie', launchdPrefix: 'com.normie', logDir,
     }));
@@ -120,7 +131,7 @@ test('loop_runner.sh names no project of its own', () => {
 // file, ends on time without one, and a wake sent during a pass neither stops
 // nor doubles it. Each test runs the real runner in a scratch copy, as above,
 // with the wake file looked for every second.
-async function withRunner({ interval, claude, wakeSetting = null, modelSetting = null, doppler = null }, body) {
+async function withRunner({ interval, claude, wakeSetting = null, modelSetting = null, doppler = null, laneTokenFile = null, operatorConfig = null }, body) {
   const scratch = mkdtempSync(join(tmpdir(), 'runner-wake-'));
   const logDir = mkdtempSync(join(tmpdir(), 'runner-wake-logs-'));
   let runner;
@@ -134,9 +145,11 @@ async function withRunner({ interval, claude, wakeSetting = null, modelSetting =
     if (wakeSetting) writeFileSync(join(scratch, 'scripts/lib/wakeSetting.mjs'), wakeSetting({ logDir }));
     // A stand-in for the model chosen on the Settings page (SP-239), the same way.
     if (modelSetting) writeFileSync(join(scratch, 'scripts/lib/modelSetting.mjs'), modelSetting({ logDir }));
-    const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+    const spirality = ownManifest();
     writeFileSync(join(scratch, 'spirality.project.json'), JSON.stringify({
       ...spirality, projectSlug: 'normie', launchdPrefix: 'com.normie', logDir,
+      dopplerLaneTokenFile: laneTokenFile ? laneTokenFile({ logDir }) : null,
+      dopplerOperatorConfig: operatorConfig,
     }));
     const wake = join(logDir, 'normie-loop-build.wake');
     // A stand-in doppler when the test gives one (SP-385); otherwise none at
@@ -149,9 +162,12 @@ async function withRunner({ interval, claude, wakeSetting = null, modelSetting =
     git('init', '-q', '-b', 'main');
     git('add', '-A');
     git('commit', '-q', '-m', 'scratch');
+    // A lane pass running these tests has its own DOPPLER_TOKEN (SP-465);
+    // the scratch runner starts without one, as launchd starts the real one.
+    const { DOPPLER_TOKEN: _outer, ...outerEnv } = scratchGit.scratchGitEnv();
     runner = spawn('bash', [join(scratch, 'scripts/loop_runner.sh'), 'loop-build', String(interval)], {
       cwd: scratch, detached: true, stdio: 'ignore',
-      env: { ...scratchGit.scratchGitEnv(), CLAUDE_BIN: fakeClaude, DOPPLER_BIN: fakeDoppler, RUN_WITH_TIME_LIMIT_POLL: '1', LOOP_WAKE_POLL_SECONDS: '1' },
+      env: { ...outerEnv, CLAUDE_BIN: fakeClaude, DOPPLER_BIN: fakeDoppler, RUN_WITH_TIME_LIMIT_POLL: '1', LOOP_WAKE_POLL_SECONDS: '1' },
     });
     const log = join(logDir, 'normie-loop-build.log');
     const read = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
@@ -324,7 +340,7 @@ async function tokenPass(doppler) {
 const OWN_SIGNIN = /^\[loop-runner\] \d\d:\d\d:\d\d .*; this pass uses this machine's own Claude sign-in$/m;
 
 test('with CLAUDE_CODE_OAUTH_TOKEN in Doppler, the pass\'s claude gets it in its environment, and the value is nowhere in the log (SP-385)', { timeout: 60_000 }, async () => {
-  const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const spirality = ownManifest();
   const r = await tokenPass(standInDoppler(`[ "$1 $2 $3" = "secrets get CLAUDE_CODE_OAUTH_TOKEN" ] && printf '%s\\n' '${TOKEN}'`));
   assert.equal(r.seen, TOKEN, 'claude did not get the token');
   assert.match(r.text, /^PASS HAS A TOKEN$/m);
@@ -386,7 +402,7 @@ function scratchHome() {
 /** A project checkout folder (not a git checkout) with its own manifest. */
 function scratchProject(overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'installer-project-'));
-  const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const spirality = ownManifest();
   writeFileSync(join(dir, 'spirality.project.json'), JSON.stringify({
     ...spirality, projectSlug: 'normie', launchdPrefix: 'com.normie', logDir: join(dir, 'logs'), ...overrides,
   }));
@@ -442,7 +458,7 @@ test('for a project, the installer writes plists whose program is Spirality\'s r
 test('Spirality\'s own plists are what they always were: its own folder, no SPIRALITY_PROJECT, even one left in the shell (SP-271)', () => {
   const home = scratchHome();
   try {
-    const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+    const own = ownManifest();
     const plists = printedPlists([], home);
     assert.deepEqual(Object.keys(plists).sort(), [...lanes(), 'relay'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
     for (const text of Object.values(plists)) {
@@ -491,7 +507,7 @@ test('installing for a project whose lanes run its own copy refuses, naming them
 
 test('a project naming Spirality\'s own label prefix or short name is refused before anything is printed or written (SP-271)', () => {
   const home = scratchHome();
-  const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const own = ownManifest();
   for (const clash of [{ launchdPrefix: own.launchdPrefix }, { projectSlug: own.projectSlug }]) {
     const project = scratchProject(clash);
     try {
@@ -509,7 +525,7 @@ test('a project naming Spirality\'s own label prefix or short name is refused be
 test('for a project, the clash guard reads Spirality\'s own values from Spirality\'s folder, wherever the installer is started from (SP-271 review)', () => {
   const home = scratchHome();
   const project = scratchProject();
-  const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const own = ownManifest();
   // A third project, sitting where the installer is started from, whose
   // prefix is the project's: the clash guard must still compare against
   // Spirality's own values, not this folder's.
@@ -539,7 +555,7 @@ test('for a project, the clash guard reads Spirality\'s own values from Spiralit
 test('with no --project, the installer shows Spirality\'s own lanes wherever it is started from, and still refuses a real clash (SP-312)', () => {
   const home = scratchHome();
   const project = scratchProject();
-  const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const own = ownManifest();
   try {
     // Started in another project's folder (prefix com.normie), no --project.
     const fromThere = printedPlists([], home, project);
@@ -615,7 +631,7 @@ function scratchPair() {
   const projectDir = join(root, 'normie');
   const logDir = join(root, 'logs');
   const git = (cwd, ...args) => scratchGit.git(cwd, ...args);
-  const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const spirality = ownManifest();
   for (const dir of [spiralityDir, projectDir]) {
     mkdirSync(dir);
     git(dir, 'init', '-q', '-b', 'main');
@@ -859,4 +875,81 @@ test('a runner for a named project refuses to start, saying why, when Spirality 
   } finally {
     rmSync(pair.root, { recursive: true, force: true });
   }
+});
+
+// The lanes' own Doppler access (SP-465): with dopplerLaneTokenFile naming a
+// file, the pass's claude gets its token as DOPPLER_TOKEN, the value nowhere
+// in the log and never seen by what the runner starts after the pass.
+const LANE_DOPPLER = 'dp.st.dev.standin-lane-doppler-9c1e';
+const dopplerTokenClaude = ({ logDir }) => [
+  `printf '%s' "\${DOPPLER_TOKEN-}" > "${logDir}/doppler-token-seen"`,
+  'if [ -n "${DOPPLER_TOKEN+x}" ]; then echo "PASS HAS DOPPLER_TOKEN"; else echo "PASS HAS NO DOPPLER_TOKEN"; fi',
+].join('\n');
+const dopplerWakeSetting = ({ logDir }) => [
+  "import { writeFileSync } from 'node:fs';",
+  `writeFileSync(${JSON.stringify(join(logDir, 'wake-saw'))}, process.env.DOPPLER_TOKEN === undefined ? 'no' : 'yes');`,
+  "console.log('3600');",
+].join('\n');
+
+async function laneDopplerPass(file, content) {
+  let out;
+  await withRunner({
+    interval: 3600, claude: dopplerTokenClaude, wakeSetting: dopplerWakeSetting,
+    laneTokenFile: ({ logDir }) => {
+      const at = join(logDir, file);
+      if (content != null) writeFileSync(at, content, { mode: 0o600 });
+      return at;
+    },
+  }, async ({ logDir, read, until }) => {
+    await until('the pass never finished', () => /sleeping 3600s/.test(read()), 30);
+    const seen = join(logDir, 'doppler-token-seen');
+    out = { text: read(), seen: existsSync(seen) ? readFileSync(seen, 'utf8') : null, wakeSaw: readFileSync(join(logDir, 'wake-saw'), 'utf8') };
+  });
+  return out;
+}
+
+test('with dopplerLaneTokenFile naming a file, the pass gets its token as DOPPLER_TOKEN, and the value is nowhere in the log (SP-465)', { timeout: 60_000 }, async () => {
+  const r = await laneDopplerPass('lanes.doppler-token', `${LANE_DOPPLER}\n`);
+  assert.equal(r.seen, LANE_DOPPLER, 'claude did not get the lanes\' Doppler token');
+  assert.match(r.text, /^PASS HAS DOPPLER_TOKEN$/m);
+  assert.ok(!r.text.includes('standin-lane-doppler'), 'the token reached the log');
+  assert.equal(r.wakeSaw, 'no', 'a script the runner starts after the pass saw the token');
+  assert.match(r.text, /^\[loop-runner\] \d\d:\d\d:\d\d this pass reaches Doppler with the lanes' own service token from .*lanes\.doppler-token, which reads the lanes' config only$/m);
+  assert.doesNotMatch(r.text, /LANE DOPPLER NOT SCOPED/);
+});
+
+test('a lanes\' Doppler token file that is missing, empty or not one word leaves the pass on the machine\'s login, said in one line, and the pass still runs (SP-465)', { timeout: 120_000 }, async () => {
+  const cases = [
+    [null, /LANE DOPPLER NOT SCOPED: no file at \S+missing\.doppler-token \(dopplerLaneTokenFile\); this pass runs on this machine's own Doppler login/],
+    ['', /LANE DOPPLER NOT SCOPED: \S+ \(dopplerLaneTokenFile\) is empty;/],
+    ['two words\n', /LANE DOPPLER NOT SCOPED: \S+ \(dopplerLaneTokenFile\) does not hold a single word, so it is not used;/],
+  ];
+  for (const [content, said] of cases) {
+    const r = await laneDopplerPass(content == null ? 'missing.doppler-token' : 'lanes.doppler-token', content);
+    assert.match(r.text, said);
+    assert.equal((r.text.match(/LANE DOPPLER NOT SCOPED/g) || []).length, 1, r.text);
+    assert.match(r.text, /^PASS HAS NO DOPPLER_TOKEN$/m);
+    assert.ok(!r.text.includes('two words'), 'the file\'s content reached the log');
+  }
+});
+
+test('with no dopplerLaneTokenFile, the runner says nothing of the lanes\' Doppler token and the pass gets none (SP-465)', { timeout: 60_000 }, async () => {
+  let text;
+  await withRunner({ interval: 3600, claude: dopplerTokenClaude, wakeSetting: dopplerWakeSetting }, async ({ read, until }) => {
+    await until('the pass never finished', () => /sleeping 3600s/.test(read()), 30);
+    text = read();
+  });
+  assert.match(text, /^PASS HAS NO DOPPLER_TOKEN$/m);
+  assert.doesNotMatch(text, /LANE DOPPLER|lanes' own service token/);
+});
+
+test('with no dopplerLaneTokenFile while Spirality keeps an operator\'s config, every pass says in one line it is not scoped, and still runs (SP-465 review)', { timeout: 60_000 }, async () => {
+  let text;
+  await withRunner({ interval: 3600, claude: dopplerTokenClaude, wakeSetting: dopplerWakeSetting, operatorConfig: 'dev_operator' }, async ({ read, until }) => {
+    await until('the pass never finished', () => /sleeping 3600s/.test(read()), 30);
+    text = read();
+  });
+  assert.match(text, /^\[loop-runner\] \d\d:\d\d:\d\d LANE DOPPLER NOT SCOPED: this project's config names no dopplerLaneTokenFile, so this pass runs on this machine's own Doppler login, which can read the operator's sign-in in \S+\/dev_operator$/m);
+  assert.equal((text.match(/LANE DOPPLER NOT SCOPED/g) || []).length, 1, text);
+  assert.match(text, /^PASS HAS NO DOPPLER_TOKEN$/m);
 });
