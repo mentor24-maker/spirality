@@ -118,11 +118,19 @@ export function usesClickUp(config) {
 export function doctorTarget(config, secrets = EXPECTED_SECRETS) {
   const home = config.trackerPort != null;
   const clickup = usesClickUp(config);
-  const configs = [config.dopplerConfig];
+  const lanesConfig = config.dopplerConfig;
+  // The operator's own sign-in lives in a config of its own when the project
+  // config names one (SP-465, scripts/lib/operatorToken.mjs): it is expected
+  // there, and only there, so a copy left behind in the lanes' config is not
+  // what doctor counts.
+  const operatorConfig = home && config.dopplerOperatorConfig && config.dopplerOperatorConfig !== lanesConfig
+    ? config.dopplerOperatorConfig : null;
+  const operatorSecrets = new Set(TRACKER_SEATS.filter((s) => s.kind === 'human').map((s) => s.secret));
+  const configs = operatorConfig ? [lanesConfig, operatorConfig] : [lanesConfig];
   const lanes = laneSeats(config).map(({ secret, what }) => ({ name: secret, what }));
   const expected = [...secrets, ...lanes]
     .filter((s) => (home || (!s.trackerHome && !s.lanesHome)) && (clickup || !s.clickup))
-    .map(({ name, what }) => ({ name, what, configs }));
+    .map(({ name, what }) => ({ name, what, configs: operatorConfig && operatorSecrets.has(name) ? [operatorConfig] : [lanesConfig] }));
   return { project: config.dopplerProject, configs, expected };
 }
 

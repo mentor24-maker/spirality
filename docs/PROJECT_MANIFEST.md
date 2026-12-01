@@ -59,6 +59,9 @@ What each version added:
     `laneHeartbeatCommand`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-442, 2026-11-30): `server`. A
     version 2 manifest needs no change.
+  - Added to version 2 later, both optional (SP-465, 2026-11-30):
+    `dopplerOperatorConfig` and `dopplerLaneTokenFile`. A version 2 manifest
+    needs no change.
 
 ## What each entry below says
 
@@ -167,6 +170,45 @@ The config inside that Doppler project the loops use.
 - **Kind**: text
 - **Required**: yes
 - **Example**: `"dev"`
+
+### `dopplerOperatorConfig`
+
+The config, in the same Doppler project, that holds the operator's own
+tracker sign-in (`TRACKER_TOKEN_OPERATOR`) on its own (SP-465). The lanes
+reach `dopplerConfig` only (see `dopplerLaneTokenFile`), so a sign-in kept
+here is out of their reach: no lane can post as the operator.
+`npm run tracker:test-text`, `npm run tracker:signins` and `npm run doctor`
+look for the operator's sign-in here, and nowhere else, once this is set.
+`scripts/move_operator_token.sh` makes the config (a branch config of
+`dopplerConfig`'s environment, so its name starts with that environment and
+an underscore), moves the sign-in into it and reads every step back.
+
+- **Kind**: text; `null` is the same as left out
+- **Required**: no (only the project that runs the tracker has an operator
+  sign-in)
+- **Default**: none (`null`): the operator's sign-in is read from
+  `dopplerConfig`, as before
+- **Example**: `"dev_operator"`
+
+### `dopplerLaneTokenFile`
+
+A file, outside the repository, holding a Doppler service token that reads
+`dopplerConfig` and nothing else (SP-465). `scripts/loop_runner.sh` hands it
+to each lane pass as `DOPPLER_TOKEN`, so the pass's Doppler commands (the
+door's `doppler run`) reach only the lanes' own config, even though this
+machine's own Doppler login reaches every config. The runner's own read of
+the lanes' Claude sign-in still uses the machine's login. A leading `~/` is
+the home folder. `scripts/move_operator_token.sh` makes the token and writes
+the file, readable by its owner only.
+
+When the file is named but missing or empty, the pass runs on the machine's
+own Doppler login, as before, and the log says so in a line starting
+`LANE DOPPLER NOT SCOPED`; a lane never stops for it.
+
+- **Kind**: text; `null` is the same as left out
+- **Required**: no
+- **Default**: none (`null`): passes use the machine's own Doppler login
+- **Example**: `"~/.config/spirality/spirality-lanes.doppler-token"`
 
 ### `launchdPrefix`
 

@@ -521,6 +521,23 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   A project that runs a lane of its own adds one more key per lane: see
   item 4, "A lane of the project's own".
 
+  **Where the operator's own sign-in lives (SP-465).** `TRACKER_TOKEN_OPERATOR`
+  is not kept in `dopplerConfig`, the config the lanes read: a lane that
+  could read it could post as the operator. The project that runs the
+  tracker names a config of its own for it, `dopplerOperatorConfig`
+  (Spirality's is `dev_operator`, a branch config of `dev`), and its lanes
+  reach Doppler with a service token that reads `dopplerConfig` alone, kept
+  outside the repository in the file `dopplerLaneTokenFile` names
+  (`~/.config/spirality/spirality-lanes.doppler-token` on the Mini).
+  `scripts/loop_runner.sh` hands it to every pass as `DOPPLER_TOKEN`.
+  `bash scripts/move_operator_token.sh`, run once by the operator on the
+  lanes' machine, makes the config and the token, moves the sign-in and
+  reads every step back; its last line is
+  `TRACKER_TOKEN_OPERATOR: only in dev_operator`. `npm run tracker:signins`,
+  `npm run tracker:test-text` and `npm run doctor` look for it there. A
+  project without these two fields keeps every key in `dopplerConfig`, as
+  before (docs/PROJECT_MANIFEST.md).
+
   The email keys and `TRACKER_TOKEN_OPERATOR` belong with the project that
   runs the tracker server (they are marked `trackerHome`); a project using
   Spirality's tracker does not need them, and its doctor does not ask for
@@ -564,7 +581,8 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   - The project that runs the tracker (its config sets `trackerPort`;
     Spirality) keeps the bare lane names (`loop-build`, `loop-review`,
     `loop-intake`, `relay`, `hand-run`) and holds the operator's own
-    sign-in, `TRACKER_TOKEN_OPERATOR`.
+    sign-in, `TRACKER_TOKEN_OPERATOR`, in its `dopplerOperatorConfig`
+    (item 3) when it names one.
   - Any other project (no `trackerPort`; Normie) gets one machine actor per
     lane named for itself and the lane (`normie loop-build`, ...), each
     token kept under the same secret names (`TRACKER_TOKEN_LOOP_BUILD`, ...)

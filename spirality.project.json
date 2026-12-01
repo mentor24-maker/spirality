@@ -8,6 +8,8 @@
   "githubRepo": "mentor24-maker/spirality",
   "dopplerProject": "spirality",
   "dopplerConfig": "dev",
+  "dopplerOperatorConfig": "dev_operator",
+  "dopplerLaneTokenFile": "~/.config/spirality/spirality-lanes.doppler-token",
   "launchdPrefix": "com.spirality",
   "logDir": "~/loop-logs",
   "mergePhrases": [

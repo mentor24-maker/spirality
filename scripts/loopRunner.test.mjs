@@ -199,6 +199,8 @@ function scratchRunner() {
   const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
   writeFileSync(join(scratch, 'spirality.project.json'), JSON.stringify({
     ...spirality, projectSlug: 'normie', launchdPrefix: 'com.normie', logDir,
+    // Never this machine's real lanes' Doppler token file (SP-465).
+    dopplerLaneTokenFile: null,
   }));
   const fakeClaude = join(scratch, 'fake-claude');
   writeFileSync(fakeClaude, '#!/bin/bash\necho "Please run /login"\n', { mode: 0o755 });

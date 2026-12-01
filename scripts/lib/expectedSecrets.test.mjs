@@ -10,7 +10,11 @@ import { EXPECTED_SECRETS, TRACKER_SEATS, doctorTarget, usesClickUp, doctorRepor
 import { ProjectConfigError, RESERVED_LANE_NAMES, validateProjectConfig } from '../../lib/projectConfig.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const SPIRALITY = JSON.parse(readFileSync(join(ROOT, 'spirality.project.json'), 'utf8'));
+const SPIRALITY_FILE = JSON.parse(readFileSync(join(ROOT, 'spirality.project.json'), 'utf8'));
+// Spirality as every project but the tracker's home sees it: one Doppler
+// config for everything. Its real file keeps the operator's own sign-in in a
+// config of its own (dopplerOperatorConfig, SP-465), tested on its own below.
+const { dopplerOperatorConfig: OPERATOR_CONFIG, ...SPIRALITY } = SPIRALITY_FILE;
 // A second project that does not run the tracker (no trackerPort).
 const { trackerPort, trackerHost, trackerDataDir, ...rest } = SPIRALITY;
 const GUEST = { ...rest, projectSlug: 'normie', dopplerProject: 'normie', dopplerConfig: 'prd', githubRepo: 'owner/normie', trackerPrefix: 'NO' };
@@ -406,4 +410,22 @@ test('claude_token_to_doppler.sh exits non-zero, saying so and never printing th
   assert.equal(spaced.status, 1);
   assert.match(spaced.stderr, /is not one token/);
   assert.equal(spaced.calls, '');
+});
+
+test('with dopplerOperatorConfig set, doctor expects the operator\'s sign-in there and nowhere else, every other key in dopplerConfig (SP-465)', () => {
+  assert.ok(OPERATOR_CONFIG, 'Spirality\'s own file names the operator\'s config');
+  const target = doctorTarget(SPIRALITY_FILE);
+  assert.deepEqual(target.configs, [SPIRALITY_FILE.dopplerConfig, OPERATOR_CONFIG]);
+  const operatorSeat = TRACKER_SEATS.find((s) => s.kind === 'human').secret;
+  for (const s of target.expected) {
+    assert.deepEqual(s.configs, s.name === operatorSeat ? [OPERATOR_CONFIG] : [SPIRALITY_FILE.dopplerConfig], s.name);
+  }
+  // A report with the operator's sign-in only in the lanes' config fails: it is missing where it belongs.
+  const lanesNames = new Set(target.expected.map((s) => s.name));
+  const left = doctorReport({ [SPIRALITY_FILE.dopplerConfig]: lanesNames, [OPERATOR_CONFIG]: new Set() }, target.expected, target.configs);
+  assert.equal(left.ok, false);
+  const row = left.rows.find((r) => r.name === operatorSeat);
+  assert.deepEqual(row.cells, { [SPIRALITY_FILE.dopplerConfig]: 'not needed', [OPERATOR_CONFIG]: 'MISSING' });
+  // A project that does not run the tracker has no operator seat, so the field changes nothing for it.
+  assert.deepEqual(doctorTarget({ ...GUEST, dopplerOperatorConfig: 'prd_operator' }).configs, ['prd']);
 });
