@@ -66,6 +66,7 @@ import { followReleases, QUIET_DAYS_KEY } from '../lib/releaseFollow.mjs';
 // from the package, so every project's relay decides the same way.
 import {
   mergeDecision, githubGate, isMergeCommand, MERGE_MARKER, parseMergeMarker,
+  byDateNewestFirst, isLoopVerdict, isReviewPassed, reviewedCommitOf, findPullRequest as findLoopPullRequest,
   refusalNotice, refusalBusLine, conflictHandOffNotice, mergedNotice, alreadyMergedPlan, unaskedMergePlan, mergeRecordedOnTicket, filesMadeLines, REFUSAL_CODES,
 } from '../lib/mergeOnComment.js';
 import {
@@ -109,6 +110,7 @@ import { parseRepoFromRemoteUrl } from '../lib/branchCatchUp.js';
 import { catchUpReadyTickets } from '../lib/readyCatchUp.js';
 // A ticket left in Building by a build pass that died (SP-101).
 import passClaim from '../lib/passClaim.js';
+import passTimeout from '../lib/passTimeout.js';
 import { settingsPauseVerdict } from '../lib/pipelinePause.js';
 import { capInForce, wipCheckVerdict, unknownVerdict } from '../lib/wipCheck.js';
 import {
@@ -236,6 +238,11 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   pass-reconcile                                  FIRST in every build pass: the ticket the last runner pass claimed and left
                                                   in Building goes back (Rework if it has a PR, else Queued), with a note.
                                                   Exit 0 nothing to do / 3 handed one back / 1 a write failed / 2 could not tell
+  pass-timeout --pass <skill> --limit <seconds> --snapshot <file>
+                                                  the build runner, after the time limit stopped a pass: the ticket its claim
+                                                  marker names (still in Building) gets a note on what was running; the second
+                                                  stop since its last PR goes to the operator with a card. Exit 0 done or held
+                                                  nothing / 1 a step failed (named) / 2 bad flags
   get --task <id>                                 header + body, with one attachments: line per file on the ticket
   attachments --task <id> --to <folder>           save every file on the ticket into the folder, each checked against its
                                                   size; exit 1 if any did not save (or the tracker keeps no files)
@@ -269,7 +276,9 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   transcript or nothing spent / 1 a write failed
   pr-files-refresh [--dry-run]                    the relay's step: re-read each open pull request's files when its branch
                                                   moved, forget merged or closed ones. Exit 1 if any read or write failed
-  verdict --task <id> --pass|--fail --if-status "In review" [--body-file <f|->] [--no-guard] [--fourth-round-anyway]
+  verdict --task <id> --pass --commit <sha>|--fail --if-status "In review" [--body-file <f|->] [--no-guard] [--fourth-round-anyway]
+                                                  a PASS names the commit reviewed (the PR's head on GitHub now, SP-470);
+                                                  the relay merges that commit and nothing pushed after it
   priority --task <id> --priority urgent|high|normal|low [--operator-asked]
   classify --task <id> [--type feature|fix|operational|documentation] [--started-by operator|client|agent]
            [--outcome done|wont-do|duplicate|test]   the ticket's class (SP-345, docs/LOOP_CONTRACT.md), each read
@@ -467,6 +476,24 @@ async function readComments(task) {
   return paged.comments;
 }
 
+/**
+ * The commit the catch-up ticket for PR `prNumber` reviewed, if one is on
+ * file on this ticket (`CONFLICT TICKET FILED:`) and its newest loop verdict
+ * is a PASS naming one (SP-470). That ticket's review covered the branch
+ * after a conflict was resolved on it, so the relay counts it beside the
+ * ticket's own PASS. [] when there is none or it cannot be read: the merge is
+ * then judged on the ticket's own PASS alone, which only ever refuses more.
+ */
+async function catchUpReviewedCommits(comments, prNumber) {
+  const filed = findConflictTicket(comments, prNumber);
+  if (!filed || !filed.id) return [];
+  const read = await readCommentsOrProblem(filed.id);
+  if (!read.comments) return [];
+  const verdict = byDateNewestFirst(read.comments).find(isLoopVerdict);
+  const sha = verdict && isReviewPassed(verdict.comment_text) ? reviewedCommitOf(verdict.comment_text) : '';
+  return sha ? [sha] : [];
+}
+
 /** readComments for a caller that must carry on: { comments } or { problem }, never an exit. */
 async function readCommentsOrProblem(task) {
   try {
@@ -624,7 +651,7 @@ async function readyToLaunchRefused(task, status) {
   if (gate.ok) return false;
   console.error(`\n"Ready to launch" is Dane's safe-to-merge signal, and ${gate.why}.`);
   console.error('Nothing was moved. If review really did pass, record the verdict first:');
-  console.error(`  npm run clickup -- verdict --task ${task} --pass --if-status "In review" --body-file -\n`);
+  console.error(`  npm run clickup -- verdict --task ${task} --pass --commit <the commit you reviewed> --if-status "In review" --body-file -\n`);
   return true;
 }
 
@@ -1045,6 +1072,9 @@ const REPO_ROOT = NAMED_PROJECT ?? SPIRALITY_ROOT;
 // Where the git reads that follow the current folder run (worktrees, the
 // claim marker): the named project's checkout, else the current folder.
 const GIT_CWD = NAMED_PROJECT ?? undefined;
+// The relay's git reads for the reviewed-commit check (SP-470): a fetch and
+// read-only queries in the project's checkout, where the relay merges from.
+const relayGit = (args) => spawnSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000 });
 
 /**
  * After PR `mergedNumber` merged: one `MAIN MOVED:` note on every ticket in a
@@ -1571,6 +1601,81 @@ if (cmd === 'whoami') {
   console.log(passClaim.reconcileMessage(decision, { destination }));
   reportLimits();
   process.exit(passClaim.reconcileExitCode({ action: decision.action, ok }));
+
+} else if (cmd === 'pass-timeout') {
+  // A PASS THE TIME LIMIT STOPPED (SP-455; lib/passTimeout.js). The runner
+  // calls this after run_with_time_limit.sh exits 124, with the process
+  // snapshot it took. The ticket the pass held gets a note naming what was
+  // running; the second stop since its last pull request goes to the operator
+  // with the card instead of back to the claim line. The ticket is the one
+  // the claim marker names, and only while it is still in Building: no
+  // marker, another lane's, or a ticket already handed on, and nothing is
+  // written. The runner ignores the exit code and logs what this prints.
+  const skill = arg('pass'), limitArg = arg('limit'), snapshotFile = arg('snapshot');
+  if (!skill || !limitArg) usage();
+  const limitSeconds = Number(limitArg);
+  if (!Number.isFinite(limitSeconds) || limitSeconds <= 0) { console.error(`--limit must be a number of seconds, got "${limitArg}". Nothing was written.`); process.exit(2); }
+  const marker = passClaim.readMarker(passMarkerPath());
+  if (!marker.found) { console.log(`pass-timeout: no ticket was held (no claim marker), so nothing was written.`); process.exit(0); }
+  if (!marker.record) { console.error(`pass-timeout: the claim marker could not be read (${marker.why}). Nothing was written; pass-reconcile reports it.`); process.exit(1); }
+  if (marker.record.skill !== skill) { console.log(`pass-timeout: no ticket was held by /${skill} (the claim marker is /${marker.record.skill || '?'}'s), so nothing was written.`); process.exit(0); }
+  const task = marker.record.task;
+  const seen = await readTaskOrNull(task);
+  if (!seen) { console.error(`pass-timeout: step "read the ticket" FAILED for ${task}. Nothing was written.`); process.exit(1); }
+  if (statusOf(seen) !== BUILDING) { console.log(`pass-timeout: ${task} is "${seen.status?.status ?? '?'}", not ${DISPLAY[BUILDING]}: the pass had handed it on, so nothing was written.`); process.exit(0); }
+
+  let text = null;
+  let why = '';
+  if (!snapshotFile) why = 'the runner named no snapshot file';
+  else {
+    try { text = readFileSync(snapshotFile, 'utf8'); } catch (err) { why = `the snapshot file could not be read (${err?.code || err?.message || err})`; }
+  }
+  const rows = passTimeout.blankRows(passTimeout.parseSnapshot(text ?? ''));
+  if (text !== null && !rows.length) why = 'the snapshot of its processes was empty (nothing was running, or the process list could not be taken)';
+  const stuck = rows.length ? passTimeout.describeStuck(rows) : passTimeout.unknownStuck(why);
+
+  const before = await readCommentsOrProblem(task);
+  if (before.problem) { console.error(`pass-timeout: step "read the comments" FAILED for ${task} (${before.problem}), so this stop cannot be counted. Nothing was written.`); process.exit(1); }
+  const decision = passTimeout.timeoutDecision(passTimeout.priorTimeouts(before.comments));
+  const at = clock(Date.now());
+  const note = passTimeout.timeoutNote({ skill, limitSeconds, at, rows, stuck, decision });
+  const posted = await tracker.postComment(task, { comment_text: note });
+  const noteId = String(posted.json?.id ?? '');
+  const back = posted.res.ok ? await readCommentsOrProblem(task) : { problem: `HTTP ${posted.res.status}` };
+  if (back.problem || !back.comments.some((c) => String(c.id) === noteId && String(c.comment_text || '').trim().startsWith(passTimeout.TIMEOUT_MARK))) {
+    console.error(`pass-timeout: step "post the time-out note" FAILED on ${task} (${back.problem || `comment ${noteId || '(no id)'} not found on read-back`}).`);
+    process.exit(1);
+  }
+  console.log(`pass-timeout: ${task} note ${noteId} posted (read back): stop ${decision.stop}, ${passTimeout.stuckSentence(stuck)}.`);
+  if (!decision.escalate) { reportLimits(); process.exit(0); }
+
+  // The second stop: the card, through `ask`'s own checks, then the move,
+  // guarded on Building so a ticket that moved since the read is left alone.
+  let card, commentBody;
+  try {
+    ({ card, comment: commentBody } = buildCard(passTimeout.escalationCard({ skill, limitSeconds, stuck, decision, at })));
+  } catch (err) { console.error(`pass-timeout: step "build the card" FAILED (${err.message}). ${task} stays in ${DISPLAY[BUILDING]}.`); process.exit(1); }
+  const cardPost = await tracker.postComment(task, { comment: commentBody });
+  const cardId = String(cardPost.json?.id ?? '');
+  const cardBack = cardPost.res.ok ? await readCommentsOrProblem(task) : { problem: `HTTP ${cardPost.res.status}` };
+  const stored = cardBack.problem ? null : cardBack.comments.find((c) => String(c.id) === cardId);
+  const lost = stored ? cardSurvived(card, stored.comment_text) : (cardBack.problem || `comment ${cardId || '(no id)'} not found on read-back`);
+  if (lost) { console.error(`pass-timeout: step "post the card" FAILED on ${task} (${lost}). The status has NOT moved.`); process.exit(1); }
+  const status = DISPLAY[NEEDS_YOUR_INPUT];
+  const moved = await tracker.updateTask(task, { status, assignees: { add: [OPERATOR_ID], rem: [] } }, { ifStatus: DISPLAY[BUILDING] });
+  const now = moved.json?.status?.status ?? '';
+  if (moved.moved || !moved.res.ok || statusOf(now) !== NEEDS_YOUR_INPUT) {
+    console.error(`pass-timeout: step "move to ${status}" FAILED on ${task} (${moved.moved ? 'it moved underneath this command' : moved.res.ok ? `the write came back "${now || '?'}"` : `HTTP ${moved.res.status}`}). Card ${cardId} is on the ticket.`);
+    process.exit(1);
+  }
+  const after = await readTaskOrNull(task);
+  if (!after || statusOf(after) !== NEEDS_YOUR_INPUT || !(after.assignees || []).some((a) => a.id === OPERATOR_ID)) {
+    console.error(`pass-timeout: step "read back the move" FAILED on ${task} (${after ? `it reads "${after.status?.status ?? '?'}", assigned: ${assigneeNames(after)}` : 'the ticket could not be read'}). Card ${cardId} is on the ticket.`);
+    process.exit(1);
+  }
+  console.log(`pass-timeout: ${task} card ${cardId} posted, "${DISPLAY[BUILDING]}" -> "${DISPLAY[statusOf(after)] ?? after.status.status}", assigned: ${assigneeNames(after)} (read back).`);
+  clearPassMarkerFor(task, after.status.status);
+  reportLimits();
 
 } else if (cmd === 'get') {
   const task = arg('task');
@@ -2192,10 +2297,60 @@ if (cmd === 'whoami') {
     }
     if (!note) { console.error('\nNOTHING WRITTEN: a send-back needs a reason (--body-file -). Its first line is what the board shows.\n'); process.exit(2); }
   }
-  const { id } = await postComment(task, { comment_text: verdictComment(passed, note) });
+  // A PASS names the commit it reviewed (SP-470), and that commit must be the
+  // pull request's head on GitHub right now: the relay merges that commit and
+  // nothing pushed after it. A ticket with no pull request at all (its own or
+  // one it was filed to unstick) has nothing to pin, so needs none.
+  let reviewed = '';
+  if (passed) {
+    reviewed = String(arg('commit') || '').trim().toLowerCase();
+    if (reviewed && !/^[0-9a-f]{40}$/.test(reviewed)) {
+      console.error(`\nNOTHING WRITTEN: --commit must be the full 40-character commit id you reviewed (\`git rev-parse HEAD\` in the PR's worktree), not "${reviewed}".\n`);
+      process.exit(2);
+    }
+    if (/^\s*Reviewed commit:/im.test(note)) {
+      console.error('\nNOTHING WRITTEN: the note carries its own "Reviewed commit:" line. Give the commit with --commit only; the command writes the line.\n');
+      process.exit(2);
+    }
+    const history = await readComments(task);
+    const own = findLoopPullRequest(history);
+    const read = own ? null : await readTask(task);
+    const target = own || unstuckPullRequest((read && (read.markdown_description || read.description)) || '');
+    if (target && !reviewed) {
+      console.error(`\nNOTHING WRITTEN: this ticket has PR #${target.number}, so a PASS must name the commit you reviewed:`);
+      console.error(`  npm run clickup -- verdict --task ${task} --pass --commit "$(git rev-parse HEAD)" --if-status "${ifStatus || 'In review'}" --body-file -`);
+      console.error('Run it in the worktree you reviewed, after `git fetch` shows nothing new on the branch. The relay merges that commit and nothing pushed after it.\n');
+      process.exit(2);
+    }
+    if (target) {
+      const view = gh(['pr', 'view', String(target.number), '--repo', `${target.owner}/${target.repo}`, '--json', 'headRefOid']);
+      let head = '';
+      try { head = view.ok ? String(JSON.parse(view.stdout).headRefOid || '').toLowerCase() : ''; } catch { head = ''; }
+      if (!head) {
+        console.error(`\nNOTHING WRITTEN: GitHub did not say which commit PR #${target.number} is at, so the reviewed commit cannot be checked. Try again.\n`);
+        process.exit(1);
+      }
+      if (head !== reviewed) {
+        console.error(`\nNOTHING WRITTEN: PR #${target.number} is at ${head.slice(0, 12)}, not the commit you reviewed (${reviewed.slice(0, 12)}).`);
+        console.error('Something was pushed after the commit you checked. Fetch it, review what changed, and pass the commit you actually reviewed.\n');
+        process.exit(3);
+      }
+    } else if (reviewed) {
+      console.error('\nNOTHING WRITTEN: --commit was given, but this ticket names no pull request (no "PR opened:" line and no "- PR:" line it was filed to unstick), so there is nothing to check it against.\n');
+      process.exit(2);
+    }
+  }
+  const { id } = await postComment(task, { comment_text: verdictComment(passed, note, { commit: reviewed }) });
   const after = await readComments(task);
   const gate = readyToLaunchGate(after);
   if (passed && !gate.ok) { console.error(`\nThe PASS verdict posted but does NOT read back as a pass: ${gate.why}.\n`); process.exit(1); }
+  if (passed && reviewed) {
+    const back = after.find((c) => String(c.id) === String(id));
+    if (reviewedCommitOf(back && back.comment_text) !== reviewed) {
+      console.error(`\nThe PASS posted as comment ${id}, but its "Reviewed commit:" line does not read back as ${reviewed}. The relay will refuse to merge on it; check the ticket by eye.\n`);
+      process.exit(1);
+    }
+  }
   if (!passed && gate.ok) { console.error('\nA send-back posted, but the newest verdict still reads as a PASS. Check the ticket by eye.\n'); process.exit(1); }
   const rounds = sendBackRounds(after);
   console.log(`Task ${task}: verdict ${passed ? 'PASSED' : `sent back (round ${rounds})`} recorded as comment ${id}, verified through the Ready-to-launch gate itself.`);
@@ -2853,7 +3008,8 @@ if (cmd === 'whoami') {
     const preMerge = project.preMergeCommand;
     if (dryRun) {
       const step = preMerge ? `would first run the pre-merge step \`${commandLine(preMerge)}\` for ${String(prJson.headRefOid || '').slice(0, 12) || 'an unknown commit'} (not run in a dry run), then merge ` : '';
-      say(task, 'would-merge', `${step}PR #${pr.number} (${gate.reason}); then "${dest.status}" because ${dest.why}`);
+      const pinned = `pinned to the reviewed commit ${String(decision.reviewedCommit).slice(0, 12)} (the head must be it, or it plus clean catch-ups of main; not checked in a dry run) `;
+      say(task, 'would-merge', `${step}PR #${pr.number} ${pinned}(${gate.reason}); then "${dest.status}" because ${dest.why}`);
       return;
     }
 
@@ -2866,12 +3022,17 @@ if (cmd === 'whoami') {
       pr,
       repo,
       headSha: String(prJson.headRefOid || ''),
+      // The commit the review PASS names (SP-470): the merge is refused
+      // unless the head is it plus clean catch-ups of main, and pinned.
+      reviewedSha: decision.reviewedCommit,
+      alsoReviewed: await catchUpReviewedCommits(comments, pr.number),
       baseBranch: String(prJson.baseRefName || ''),
       ticketId: task.id,
       runStep: (command, env, timeoutMs) => spawnSync(command[0], command.slice(1), {
         cwd: REPO_ROOT, env: { ...process.env, ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024,
       }),
       runGh: gh,
+      runGit: relayGit,
     });
     if (outcome.stage === 'pre-merge') {
       await refuse(outcome.refusal.why, outcome.refusal.plainEnglish, outcome.refusal.refusalCode);
@@ -3072,17 +3233,25 @@ if (cmd === 'whoami') {
   // commit, the MERGED read-back, the Live move, MAIN MOVED), so the two
   // paths cannot drift. Only the authorization differs: the hour, not his word.
   const laneMerge = async ({ task, pr, view }) => {
+    // The lanes merge on the hour, not his word, but on the same reviewed
+    // commit (SP-470): read from the newest verdict the loop wrote, read now.
+    const laneRead = await readCommentsOrProblem(task.id);
+    if (!laneRead.comments) return { outcome: 'refused', why: `the ticket's comments could not be read to find the commit review passed (${laneRead.problem})` };
+    const laneVerdict = byDateNewestFirst(laneRead.comments).find(isLoopVerdict);
     const outcome = mergeWithPreMergeStep({
       command: project.preMergeCommand,
       pr,
       repo,
       headSha: String(view.headRefOid || ''),
+      reviewedSha: laneVerdict && isReviewPassed(laneVerdict.comment_text) ? reviewedCommitOf(laneVerdict.comment_text) : '',
+      alsoReviewed: await catchUpReviewedCommits(laneRead.comments, pr.number),
       baseBranch: String(view.baseRefName || ''),
       ticketId: task.id,
       runStep: (command, env, timeoutMs) => spawnSync(command[0], command.slice(1), {
         cwd: REPO_ROOT, env: { ...process.env, ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024,
       }),
       runGh: gh,
+      runGit: relayGit,
     });
     if (outcome.stage === 'pre-merge') return { outcome: 'refused', why: outcome.refusal.why };
     if (!outcome.merged.ok) return { outcome: 'refused', why: `the merge command itself failed (${outcome.merged.stderr.trim().slice(0, 300)})` };

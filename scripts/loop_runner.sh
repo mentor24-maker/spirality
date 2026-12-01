@@ -860,9 +860,10 @@ while true; do
   # about the process, not a verdict on the pass. The pass's own report is.
   echo "===== $(date "+%Y-%m-%d %H:%M:%S") END /$SKILL (exit $CODE — not a verdict; the pass's report above is) =====" >> "$LOG"
   # A pass the time limit stopped has no report, so the door is asked to say
-  # what it was doing, on the ticket the pass held (lib/passTimeout.js). It
-  # never fails the runner: until the door has a `pass-timeout` command the
-  # line below logs its "Unknown command" answer and carries on.
+  # what it was doing, on the ticket the pass held (lib/passTimeout.js), and
+  # to hand that ticket to the operator on its second stop (SP-455). It never
+  # fails the runner: a failed step is logged, and an older release's door
+  # that has no `pass-timeout` answers "Unknown command", which is logged too.
   if [ "$CODE" -eq 124 ]; then
     # Spirality's door, from the Spirality folder this pass ran (a project's
     # checkout may have none, or an older copy); it acts for the exported project.

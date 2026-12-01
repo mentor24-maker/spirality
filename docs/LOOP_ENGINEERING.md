@@ -73,7 +73,7 @@ npm run clickup -- claim --task <id>                            # loop-build's a
 npm run clickup -- status --task <id> --status "In review"      # a machine-status move; assignees auto-cleared
 npm run clickup -- ask --task <id> --status "Needs your input" --body-file -   # hand it to Dane: card + status + assignment
 npm run clickup -- pr-opened --task <id> --pr <pr-url>          # record the PR (required; verifies both directions)
-npm run clickup -- verdict --task <id> --pass|--fail --if-status "In review" --body-file -   # the review verdict
+npm run clickup -- verdict --task <id> --pass --commit <sha>|--fail --if-status "In review" --body-file -   # the review verdict; a PASS names the commit reviewed
 npm run clickup -- describe --task <id> --body-file -           # REPLACE the description (left column)
 npm run clickup -- comment --task <id> --body-file -            # a plain note
 npm run clickup -- tag --task <id> --add wont-do                # kill or park (see below)
