@@ -358,6 +358,11 @@ test('the nightly backup\'s wrapper reports a failed night, clears the reminder 
     fs.mkdirSync(path.join(repo, 'scripts', 'lib'), { recursive: true });
     fs.copyFileSync(path.join(REPO, 'scripts', 'lib', 'lane_failure.sh'), path.join(repo, 'scripts', 'lib', 'lane_failure.sh'));
     fs.copyFileSync(path.join(REPO, 'scripts', 'run_backup.sh'), path.join(repo, 'scripts', 'run_backup.sh'));
+    // The stand-in reporter also records which tracker seat it would sign in as.
+    const seat = path.join(dir, 'seat.txt');
+    const reporter = path.join(repo, 'scripts', 'report_job_failure.mjs');
+    fs.writeFileSync(reporter, fs.readFileSync(reporter, 'utf8').replace('process.exit(',
+      `fs.appendFileSync(${JSON.stringify(seat)}, String(process.env.TRACKER_TOKEN_NAME) + '\\n');\nprocess.exit(`));
     // A stand-in backup: says which line the real one would, exits as told.
     fs.mkdirSync(path.join(repo, 'tracker'));
     fs.writeFileSync(path.join(repo, 'tracker', 'backup.mjs'),
@@ -382,6 +387,7 @@ test('the nightly backup\'s wrapper reports a failed night, clears the reminder 
     const bad = run(1);
     assert.equal(bad.status, 1, 'the job keeps the backup\'s own exit');
     assert.equal(fs.readFileSync(calls, 'utf8'), `report_job_failure.mjs --job tracker-backup --status 1 --log ${log}\n`);
+    assert.equal(fs.readFileSync(seat, 'utf8'), 'TRACKER_TOKEN_RELAY\n', 'the ALARM signs in as the relay, a machine seat, never the hand-run one');
 
     const downed = run(1, { EXIT_report_job_failure_mjs: '1' });
     assert.equal(downed.status, 1, 'a report that did not land never changes the exit');

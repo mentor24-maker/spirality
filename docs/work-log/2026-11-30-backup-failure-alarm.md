@@ -20,3 +20,11 @@ If it cannot read the log, it says "cannot tell" rather than "fine".
 
 The new launch agent takes effect the next time the installer is run on the
 Mini.
+
+**After review.** The review caught that the alarm would have been signed as
+if a person had run it by hand: the backup's wrapper named no tracker sign-in
+of its own, so the post fell back to the hand-run one. The wrapper now signs
+in as the relay, a machine sign-in, and a test checks the alarm sees it. Two
+small extras rode along: a night whose backup failed before the copy step now
+counts as a failed night in the heartbeat line, and the "not again until"
+line works out its hours from the same setting the posts use.

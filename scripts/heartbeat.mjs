@@ -252,7 +252,7 @@ export function runHeartbeat({ config, check = false, now = Date.now(), readLog,
   // never silences the alarm.
   for (const q of report.quiet) {
     if (!hb.dueAgain({ lastAt: stamps.read(q.role), now, everyMs: hb.REPOST_EVERY_MS })) {
-      out(`heartbeat: ${q.role} is still quiet; already said on the bus at ${when(stamps.read(q.role))}, not again until 6 hours after that.`);
+      out(`heartbeat: ${q.role} is still quiet; already said on the bus at ${when(stamps.read(q.role))}, not again until ${Math.round(hb.REPOST_EVERY_MS / 3600000)} hours after that.`);
       continue;
     }
     const said = post(hb.renderStalePost({ quiet: [q], project, now, when }));
@@ -354,7 +354,9 @@ export const BACKUP_JOB = 'tracker-backup';
  */
 export const OFF_MINI_STALE_MS = 36 * 60 * 60 * 1000;
 
-const OFF_MINI_LINE = /^(.+?) off-Mini copy (OK|FAILED|skipped)\b/;
+// A night whose backup itself failed writes no off-Mini line at all, only
+// `backup FAILED`, so that line counts as a failed night too.
+const OFF_MINI_LINE = /^(.+?) (?:off-Mini copy (OK|FAILED|skipped)|backup (FAILED))\b/;
 
 /**
  * What the backup log says of the off-Mini copy. Each night's line starts with
@@ -371,8 +373,9 @@ export function offMiniCopyState(text) {
     if (!m) continue;
     const at = Date.parse(m[1]);
     if (!Number.isFinite(at)) continue;
-    newest = { kind: m[2], at, line: line.trim() };
-    if (m[2] === 'OK') lastOk = at;
+    const kind = m[2] || m[3];
+    newest = { kind, at, line: line.trim() };
+    if (kind === 'OK') lastOk = at;
   }
   if (newest && newest.kind === 'skipped') return { state: 'off', line: newest.line.slice(newest.line.indexOf('off-Mini copy')) };
   if (lastOk === null) return { state: 'none' };
@@ -441,7 +444,7 @@ export function runOffMiniCheck({ own, homeSlug = null, check = false, busProjec
     return 0;
   }
   if (!hb.dueAgain({ lastAt: saidAt, now, everyMs: hb.REPOST_EVERY_MS })) {
-    out(`heartbeat: the off-Mini copy is still stale; already said on the bus at ${when(Date.parse(saidAt))}, not again until 6 hours after that.`);
+    out(`heartbeat: the off-Mini copy is still stale; already said on the bus at ${when(Date.parse(saidAt))}, not again until ${Math.round(hb.REPOST_EVERY_MS / 3600000)} hours after that.`);
     return 0;
   }
   const said = post(renderOffMiniStalePost({ at: copy.at, now, host, logPath, when }));

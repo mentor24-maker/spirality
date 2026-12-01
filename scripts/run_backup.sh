@@ -31,6 +31,13 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 "$NODE" --disable-warning=ExperimentalWarning "$REPO/tracker/backup.mjs"
 CODE=$?
 
+# The report signs in to the tracker as the relay, a machine seat (the relay
+# owns the off-Mini watch too: heartbeat.mjs). With no TRACKER_TOKEN_NAME the
+# door would fall back to the hand-run seat, and a 03:15 job's ALARM would
+# read as a person's session (CLAUDE.md: only a session started by hand signs
+# in as hand-run). Only the secret's NAME: the door reads its value itself.
+export TRACKER_TOKEN_NAME=TRACKER_TOKEN_RELAY
+
 # shellcheck source=lib/lane_failure.sh
 if [ -f "$REPO/scripts/lib/lane_failure.sh" ] && source "$REPO/scripts/lib/lane_failure.sh"; then
   # The report runs node by name: the one that ran the backup comes first.

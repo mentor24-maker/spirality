@@ -468,6 +468,9 @@ test('off-Mini: reads the newest good copy, a newest failure after it, and a cop
   const failed = offMiniCopyState(`${okNight(at)}\n${backupLine(at + HOUR, 'off-Mini copy FAILED: upload: 401. Tonight\'s backup on the Mini is made and kept.')}`);
   assert.equal(failed.state, 'ok');
   assert.equal(failed.newestFailed, true);
+  const noBackup = offMiniCopyState(`${okNight(at)}\n${backupLine(at + 24 * HOUR, 'backup FAILED: disk full No new backup was made; older ones are untouched.')}`);
+  assert.equal(noBackup.newestFailed, true, 'a night whose backup failed before the off-Mini step is a failed night too');
+  assert.equal(noBackup.at, Math.floor(at / 1000) * 1000);
   assert.deepEqual(offMiniCopyState(`${okNight(at)}\n${backupLine(at + HOUR, 'off-Mini copy skipped: TRACKER_OFF_MINI=off.')}`), { state: 'off', line: 'off-Mini copy skipped: TRACKER_OFF_MINI=off.' });
   assert.deepEqual(offMiniCopyState(backupLine(at, 'off-Mini copy FAILED: clone: no network.')), { state: 'none' });
   assert.deepEqual(offMiniCopyState(''), { state: 'none' });
