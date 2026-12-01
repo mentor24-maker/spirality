@@ -3954,7 +3954,7 @@ test('pipeline controls: anyone signed in reads them, defaults marked; the opera
     assert.equal(read.status, 200);
     assert.deepEqual(control(read.body, 'wake.loop-build'), { ...control(read.body, 'wake.loop-build'), value: '1800', isDefault: true });
     assert.equal(read.body.canChange, false, 'a loop may never change its own controls');
-    assert.deepEqual(read.body.groups.map((g) => g.wiredBy), [null, null, null, null, null]);
+    assert.deepEqual(read.body.groups.map((g) => g.wiredBy), [null, null, null, null, null, null]);
     // This tracker reads no loop logs, so no wake time claims what its lane used (SP-236).
     assert.deepEqual([control(read.body, 'wake.loop-build').used, control(read.body, 'wake.loop-build').inEffect], [null, null]);
     assert.equal(control(read.body, 'wip-cap').used, undefined, 'only a wake time has a value last used');
@@ -4012,6 +4012,34 @@ test('Quiet Days Before Moving: 0 to 30, default 0; set for another project, ref
     assert.equal(f.store.pipelineSettingChanges('home').length, 0, 'the refusal wrote nothing');
     const wake = await f.call('PUT', '/pipeline-controls/home', { at, token: f.humanToken, body: { setting: 'wake.relay', value: '900' } });
     assert.equal(wake.status, 200, 'the home project\'s other controls still change');
+  } finally { await f.cleanup(); }
+});
+
+test('Disk Space: set on the tracker\'s home project only, refused 409 elsewhere, and the alarm limit must sit below the warning limit (SP-447)', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'home', name: 'Home', prefix: 'HO', operator: f.human.id });
+    const at = await f.serve(f.store, { ownProject: 'home' });
+    const put = (slug, setting, value) => f.call('PUT', `/pipeline-controls/${slug}`, { at, token: f.humanToken, body: { setting, value } });
+    const home = (await f.call('GET', '/pipeline-controls/home', { at })).body;
+    assert.deepEqual(home.groups.find((g) => g.key === 'disk'), { key: 'disk', title: 'Disk Space', wiredBy: null, onlyOnOwnProject: true });
+    assert.equal(home.controls.find((c) => c.key === 'disk.warn-gb').value, '20');
+
+    const saved = await put('home', 'disk.warn-gb', '30');
+    assert.equal(saved.status, 200, saved.text);
+    assert.deepEqual(saved.body.saved, { setting: 'disk.warn-gb', from: '20', to: '30', changed: true });
+    const crossed = await put('home', 'disk.alarm-gb', '30');
+    assert.equal(crossed.status, 400, crossed.text);
+    assert.match(crossed.body.message, /alarm limit must be below the disk warning limit \(30 GB\)/);
+    const under = await put('home', 'disk.warn-gb', '5');
+    assert.equal(under.status, 400, under.text);
+    assert.equal((await put('home', 'disk.warn-gb', '1001')).status, 400);
+    assert.equal(f.store.pipelineSettingChanges('home').length, 1, 'refusals log nothing');
+
+    const other = await put('alpha', 'disk.warn-gb', '30');
+    assert.equal(other.status, 409, other.text);
+    assert.match(other.body.message, /"Disk Space" is set on the tracker's home project only/);
+    assert.equal(f.store.pipelineSettingChanges('alpha').length, 0, 'the refusal wrote nothing');
   } finally { await f.cleanup(); }
 });
 
