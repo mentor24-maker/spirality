@@ -74,15 +74,16 @@ export async function drawTicket(id, said = null, kept = null) {
       ${renderCloseAction(t)}
       ${renderGoAction(t)}
       ${renderPickAction(t)}
-      ${renderBugReportActions(t)}
-      ${renderReplyForm(t, me?.name)}`;
+      ${renderBugReportActions(t)}`;
+  // SP-486: in his two statuses the reply box is the last thing in the pod, under the Test Instructions.
+  const reply = renderReplyForm(t, me?.name);
   main.innerHTML = `
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
       ${renderHeldUp(t, sinceTime)}
-      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t) : renderQuickAction(t, { actions })}</div>
+      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t) : renderQuickAction(t, { actions, reply })}</div>
       <div class="act">
       ${renderCommands(t)}
-      ${inline ? actions : renderFilesMade(t)}
+      ${inline ? actions + reply : renderFilesMade(t)}
       <div class="details">${ticketBody}</div>
       ${renderDeleteAction(t)}
       </div>

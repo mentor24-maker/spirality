@@ -519,14 +519,17 @@ span.action.answer-in-icon { color: var(--status-ok-ink); }
 .quick .quick-actions { margin: 0 0 1.25rem; }
 .quick .quick-actions > :last-child { margin-bottom: 0; }
 .quick .ticket-name { margin: -0.5rem 0 1rem; font-size: var(--text-base); }
-/* SP-290: the status, first under the heading, in the page's own type; its line behind the "i". */
-.quick .status-line { position: relative; margin: -0.5rem 0 1rem; }
-.quick .status-name { font-weight: 600; }
+/* SP-290: the status, first under the heading; its line behind the "i". SP-486: in bold section-heading type. */
+.quick .status-line { position: relative; margin: -0.5rem 0 1rem; font-size: var(--text-lg); font-weight: 700; line-height: var(--leading-tight); }
+.quick .status-name { font-weight: 700; }
 .quick .status-info { display: inline-flex; vertical-align: middle; margin-left: 0.35rem; padding: 0.15rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--brand-blue); cursor: help; }
 .quick .status-info:hover, .quick .status-info:focus-visible, .quick .status-info[aria-expanded="true"] { background: var(--bg-hover); }
-.quick .status-tip { display: none; position: absolute; z-index: 5; left: 0; top: 100%; margin-top: 0.3rem; max-width: 26rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border-black); border-radius: var(--radius-input); background: var(--bg-surface); box-shadow: var(--shadow-pop); }
+.quick .status-tip { display: none; position: absolute; z-index: 5; left: 0; top: 100%; margin-top: 0.3rem; max-width: 26rem; font-size: var(--text-base); font-weight: 400; line-height: var(--leading-normal); padding: 0.5rem 0.75rem; border: 1px solid var(--border-black); border-radius: var(--radius-input); background: var(--bg-surface); box-shadow: var(--shadow-pop); }
 .quick .status-info:hover + .status-tip, .quick .status-info:focus-visible + .status-tip, .quick .status-info[aria-expanded="true"] + .status-tip { display: block; }
-.quick .request-heading { font-size: var(--text-base); color: var(--ink-secondary); font-weight: 600; margin: 1.25rem 0 0.35rem; }
+/* SP-486: Original Request, How the Loop Understood It and Test Instructions in bold section-heading type. */
+.quick .request-heading { font-size: var(--text-lg); color: var(--ink-primary); font-weight: 700; margin: 1.25rem 0 0.35rem; }
+/* SP-486: the reply box, last in his pod, under the Test Instructions. */
+.quick .quick-reply { margin: 1.25rem 0 0; }
 .quick .original-request { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 0.6rem 0.8rem; border-left: 3px solid var(--brand-blue); background: var(--bg-hover); }
 .quick .sliced-from { margin: 0.5rem 0 0; font-size: var(--text-base); }
 /* A website visitor's bug report (SP-286): their words in bold at body size, then where and who. */
