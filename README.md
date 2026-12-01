@@ -1,7 +1,7 @@
 # Alphire Spirality
 
 The AI development system: the shared loop that builds StarCaster, WaveCenter
-and itself. One ClickUp door, one runner, one set of skills, one definition of
+and itself. One tracker door, one runner, one set of skills, one definition of
 done, parameterised by a project config so every project runs the same loop
 and every lesson lands once.
 
