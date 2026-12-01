@@ -1,3 +1,8 @@
+**History, not a setup to follow.** This was the setup for the ClickUp Loop
+Queue the loop ran on until it moved to the tracker on the Mini. The ClickUp
+lists are now kept read-only as the record of what came before, and nothing
+reads from or writes to them: see [`docs/TRACKER_MVP.md`](TRACKER_MVP.md).
+
 # ClickUp setup for the Spirality Loop Queue — the statuses
 
 The **Loop Queue** list in the **Spirality** space was created on 2026-10-11

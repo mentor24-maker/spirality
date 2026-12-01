@@ -1,20 +1,25 @@
 # Loop Engineering on Spirality
 
-How Spirality is built: a **spec → build → review** loop, the same process
-StarCaster runs, pointed at Spirality's own ClickUp queue. Dane specs work in
-plain language; agent sessions build it into pull requests and independently
-review them; Dane merges. Nothing reaches `main` without a passing CI check
-and his word.
+How Spirality is built: a **spec → build → review** loop, pointed at
+Spirality's own queue in **the tracker**, the ticket system that runs on the
+Mini (`http://mac-mini.local:4180`, ids like `SP-12`). Which tracker, which
+project and which ids come from the project's manifest,
+`spirality.project.json`, never from the code. Dane specs work in plain
+language; agent sessions build it into pull requests and independently review
+them; Dane merges. Nothing reaches `main` without a passing CI check and his
+word.
 
-This file was seeded from WaveCenter's copy on 2026-10-11. Spirality's job is
-to make it ONE document for every repository that runs the loop; until then it
-reads as WaveCenter's did, with the names changed.
+The lanes run as launchd jobs on the Mini: the intake, build and review loops,
+and alongside them the bus relay, the heartbeat that says when a lane has gone
+quiet, and the watchdogs moved across from StarCaster
+([`docs/WATCHDOGS.md`](WATCHDOGS.md) says which ones, and how to run each by
+hand). Where a rule here was learned on StarCaster, its guide
+(`~/WebApps/starcaster/docs/LOOP_ENGINEERING.md`) has the incident.
 
-This is the seed version. StarCaster grew a bus relay, auto-merge lanes,
-pacing curves and a heartbeat over three months of incidents; Spirality
-starts with the parts that were right from day one and adds the rest only
-when a real cost shows up. Where a rule here was learned on StarCaster, its
-guide (`~/WebApps/starcaster/docs/LOOP_ENGINEERING.md`) has the incident.
+History: this file was first copied from WaveCenter's on 2026-10-11, when the
+loop still ran on a ClickUp list. The ClickUp lists are kept read-only as the
+record of what came before; nothing reads from or writes to them
+([`docs/TRACKER_MVP.md`](TRACKER_MVP.md)).
 
 ## The three steps
 
@@ -27,37 +32,37 @@ guide (`~/WebApps/starcaster/docs/LOOP_ENGINEERING.md`) has the incident.
 
 The skills live in `.claude/skills/`; Claude Code discovers them nowhere else.
 
-## ClickUp access — the ids, written down once
+## Tracker access — one door, set by the manifest
 
-Every ClickUp touch goes through **`npm run clickup -- <command>`**
-(`scripts/clickup.mjs`, wrapped in Doppler by `package.json`, so the token is
-supplied without any agent or human handling it). The claude.ai connector's
-shared budget starves under loop traffic; ClickUp's own API allows about 100
-requests a minute. Use the connector only when the script itself is broken,
-and say so.
+Every ticket touch goes through **`npm run clickup -- <command>`**
+(`scripts/clickup.mjs`, wrapped in Doppler by `package.json`, so each sign-in
+is supplied without any agent or human handling it). The name stayed from the
+ClickUp days; the door talks to whichever tracker `spirality.project.json`
+names. Never the claude.ai connector.
 
-| Thing | Id |
-|---|---|
-| Workspace ("Alphire AI Agency") | `90141423066` |
-| Spirality **space** | `90146476540` |
-| **Loop Queue list** (Spirality) | `901418065068` |
-| Dane's inbox — his **developer** seat, dane@alphire.agency | `48012725` |
-| The machine — **Pulse** / mentor24, holds the token; **never assign it** | `54254347` |
-| StarCaster's Loop Queue — a different project; **never file Spirality work there** | `901418546619` |
+The manifest fields the door reads:
 
-**Id trap:** a space id where a list id belongs earns ClickUp's misleading
-"Team not authorized" 401. `npm run clickup -- lists` resolves list ids by
-name.
+| Field | What it says | Spirality's value |
+|---|---|---|
+| `tracker` | which kind of tracker the door talks to | `"api"` (the tracker on the Mini) |
+| `trackerUrl` | the tracker's page, the address in a ticket link | `http://mac-mini.local:4180` |
+| `trackerApiUrl` | the address the loop itself calls | `http://127.0.0.1:4180` |
+| `trackerPrefix` | the letters before a ticket's number | `SP` |
+| `dopplerProject` / `dopplerConfig` | where the sign-ins are kept | `spirality` / `dev` |
 
-**Whose seat the token is.** Dane is two members of this workspace: his own
-developer seat (`48012725`) and Pulse, the workspace's service account
-(`54254347`). The API token in Doppler acts as **his own seat** — `npm run
-clickup -- whoami` says "Acting as: Dane" — exactly as StarCaster's does. So
-on ClickUp every comment the script posts ends with a `[machine]` marker
-line, stamped at the one place comments are sent. In the tracker each loop
-signs in as its own machine actor, no stamp is written, and every reader
-that asks "did Dane speak last?" reads the comment's author instead
-(`docs/LOOP_CONTRACT.md`, "Who is talking"; SP-26). Never assign Pulse.
+Every field, for every project, is in
+[`docs/PROJECT_MANIFEST.md`](PROJECT_MANIFEST.md). Work for another project
+goes in that project's own queue (StarCaster's tickets are `SC-`, WaveCenter's
+`WC-`), never here.
+
+**Who is signed in.** Each loop signs in to the tracker as its own machine
+actor (`loop-build`, `loop-review`, `relay`, ...), and a session started by
+hand signs in as `hand-run`, never as Dane. So who wrote a comment is read off
+its author, not guessed from its text: every reader that asks "did Dane speak
+last?" reads the comment's author ([`docs/LOOP_CONTRACT.md`](LOOP_CONTRACT.md),
+"Who is talking"). Comments written on ClickUp ended with a `[machine]` marker
+line, because there the token acted as Dane's own seat; the readers still
+strip that marker from those old comments, and nothing writes it any more.
 
 The everyday commands (`npm run clickup` bare prints the full list):
 
@@ -80,11 +85,13 @@ npm run clickup -- tag --task <id> --add wont-do                # kill or park (
 npm run clickup -- main-moved --pr <n> [--dry-run]               # after a merge: tell every in-flight ticket whether main moved under it
 ```
 
-Every write reads itself back. A 200 from ClickUp proves a request landed,
-not that the right thing did: statuses are per-list (a bare PUT returns 200
-for a status the list does not have), descriptions can save empty, and
-ClickUp **deletes `> ` blockquote lines** from comments and descriptions
-without saying so. The script refuses a blockquote before sending.
+Every write reads itself back (`CLAUDE.md`, engineering rule 5). An answer
+that says the request landed proves only that; the door reads the ticket again
+and checks that the status, the description or the comment is what it sent,
+and says so when it is not. The habit was learned on ClickUp, which accepted a
+status its list did not have, sometimes saved a description empty, and
+**deleted `> ` blockquote lines** from comments and descriptions without
+saying so. The script refuses a blockquote before sending.
 
 ## The eight statuses — and the two that are yours
 
