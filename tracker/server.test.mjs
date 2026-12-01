@@ -147,7 +147,10 @@ test('POST /projects/:slug/tickets/suggest-titles answers five titles from a stu
     const three = stubClaude(f.dir, 'three', `process.stdout.write('a\\nb\\nc\\n');`);
     const silent = stubClaude(f.dir, 'silent', '');
     const hang = stubClaude(f.dir, 'hang', 'setInterval(() => {}, 1000);');
-    const at = (command, extra = {}) => f.serve(f.store, { claudeCommand: command, suggestTimeoutMs: 400, ...extra });
+    // Each stub is a new Node process, slow to start on a busy machine: the
+    // ones meant to answer get several seconds, like the rest of this file.
+    // Only the hang case keeps a short budget, since its point is the cut-off.
+    const at = (command, extra = {}) => f.serve(f.store, { claudeCommand: command, suggestTimeoutMs: 5000, ...extra });
     const path = '/projects/alpha/tickets/suggest-titles';
     f.store.fileTicket({ project: 'alpha', name: 'Existing', status: 'queued', actor: f.machine.id });
     const before = JSON.stringify([f.store.listTickets('alpha'), f.store.listEvents('AL-1')]);
@@ -168,7 +171,7 @@ test('POST /projects/:slug/tickets/suggest-titles answers five titles from a stu
     assert.match(r3.body.message, /Try again, or write your own/);
     assert.equal((await f.call('POST', path, { at: await at(silent.command), body: { description: 'x' } })).status, 502);
     const started = Date.now();
-    const slow = await f.call('POST', path, { at: await at(hang.command), body: { description: 'x' } });
+    const slow = await f.call('POST', path, { at: await at(hang.command, { suggestTimeoutMs: 400 }), body: { description: 'x' } });
     assert.equal(slow.status, 504, slow.text);
     assert.ok(Date.now() - started < 3000, 'answered at the limit');
     const none = await f.call('POST', path, { at: await at(join(f.dir, 'no-such-claude')), body: { description: 'x' } });
