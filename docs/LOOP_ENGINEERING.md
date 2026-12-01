@@ -368,7 +368,8 @@ loop makes its own worktree per task):
 ### Which leftover worktrees can go
 
 Every build and review pass makes a worktree under `.claude/worktrees/`, and
-no pass removes one. To see which are finished (SP-421):
+no pass removes its own: the relay clears the finished ones once a day
+(below). To see which are finished (SP-421):
 
 ```bash
 npm run clickup -- stale-worktrees
@@ -426,8 +427,28 @@ With `--remove`, the list is replaced by one line per worktree:
 `--dry-run` prints the same lines as `would remove ...` and runs no git
 removal and no branch delete. A count line ends it: removed, kept, failed.
 Only local branches are ever deleted, never a remote one, and the command
-never runs `git worktree prune`. Nothing runs it on a schedule: it is run by
-hand. It still makes no tracker write.
+never runs `git worktree prune`. It still makes no tracker write.
+
+**The relay runs it once a day (SP-444).** On 2026-11-30 the leftover
+worktrees filled the Mini's disk, so each project's relay pass now runs
+`stale-worktrees --remove` for that project
+(`scripts/lib/relay_worktree_cleanup.sh`), after the watchdogs:
+
+- **Once a day.** `<logDir>/<slug>-relay.worktree-cleanup` holds when the
+  last run finished. A wake less than 24 hours after it skips the step and
+  prints nothing. A run that failed or hit its limit writes no stamp, so the
+  next wake tries again. Delete the file to have the next wake run it.
+- **Its own time limit**, `RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS` (default
+  900), since a first run may remove hundreds.
+- **One line in the relay log**: `[relay] worktrees: <the count line>`, or
+  `[relay] worktrees: the clean-up FAILED (exit <n>; ...)`. Each worktree's
+  own line is in `<logDir>/<slug>-worktree-cleanup.log`, overwritten on
+  every run.
+- **It never changes the relay pass's verdict** or stops it, like the
+  watchdogs.
+- `./scripts/run_relay.sh --dry-run` runs `stale-worktrees --remove
+  --dry-run` whatever the stamp says, prints the `would be removed` count,
+  and writes neither the stamp nor the log file.
 
 ### Installing or moving the runner
 

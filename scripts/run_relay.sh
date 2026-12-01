@@ -5,7 +5,8 @@
 # tracker the project config names), then one pass of the project's
 # application checks (`npm run app-checks`, SP-274), then the ticket
 # watchdogs (`stale-ready`, `stale-answer`, SP-267), then the throughput and
-# checkout-currency watchdogs (SP-268).
+# checkout-currency watchdogs (SP-268), then once a day the clean-up of
+# finished worktrees (SP-444).
 #
 #   ./scripts/run_relay.sh            # one pass, output to stdout
 #   ./scripts/run_relay.sh --dry-run  # one pass that prints and writes nothing
@@ -110,6 +111,10 @@ source "$REPO/scripts/lib/relay_watchdogs.sh"
 # runner without the file runs on without them.
 # shellcheck source=lib/relay_queue_watchdogs.sh
 [ -f "$REPO/scripts/lib/relay_queue_watchdogs.sh" ] && source "$REPO/scripts/lib/relay_queue_watchdogs.sh"
+# And once a day, the clean-up of finished worktrees (SP-444). A copy of this
+# runner without the file runs on without it.
+# shellcheck source=lib/relay_worktree_cleanup.sh
+[ -f "$REPO/scripts/lib/relay_worktree_cleanup.sh" ] && source "$REPO/scripts/lib/relay_worktree_cleanup.sh"
 # A pass is time-limited so a stuck one cannot hold the relay for good; two
 # passes never overlap, whatever the wake time, because the second finds the
 # lock held.
@@ -428,6 +433,22 @@ if declare -F run_relay_queue_watchdogs >/dev/null; then
   # and a release checkout is detached at a tag and behind main on purpose,
   # so read there it would cry STALE CHECKOUT on every pass (SP-276).
   (cd "$PROJECT" && run_relay_queue_watchdogs "$RUN_DIR" "${RELAY_QUEUE_WATCHDOG_LIMIT_SECONDS:-180}" "$BEFORE" "$PULL_OUTPUT" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus})
+fi
+
+# Then, once a day, the finished worktrees go (SP-444): every build and
+# review pass leaves one under the project's .claude/worktrees/, and on
+# 2026-11-30 they filled the Mini's disk. `npm run clickup -- stale-worktrees
+# --remove`, acting for this project, decides which go and removes them
+# (never forced, never one with edits, unpushed or in use). A wake less than
+# 24 hours after the last finished run skips it and prints nothing; a failed
+# or timed-out run writes no stamp, so the next wake tries again. One
+# `[relay] worktrees:` line here, each worktree's line in its own log file.
+# Its own time limit, since the first run may remove hundreds. It never
+# changes this pass's verdict or stops it. A dry run removes nothing and
+# writes no stamp.
+if declare -F run_relay_worktree_cleanup >/dev/null; then
+  run_relay_worktree_cleanup "$RUN_DIR" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" \
+    "$LOG_DIR/$SLUG-relay.worktree-cleanup" "$LOG_DIR/$SLUG-worktree-cleanup.log" ${DRY_RUN:+--dry-run}
 fi
 
 # A project's pass is over: its release checkout is no longer in use by this
