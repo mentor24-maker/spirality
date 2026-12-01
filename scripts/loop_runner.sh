@@ -294,11 +294,11 @@ if ! mkdir "$LOCK" 2>/dev/null; then
     echo "[loop-runner] $SKILL is already running (pid $LOCK_HOLDER_PID, lock: $LOCK). Refusing to start a second."
     exit 1
   fi
-  echo "[loop-runner] found a STALE lock ($LOCK_STALE_WHY) — clearing it and taking over." | tee -a "$LOG"
   if ! take_over_stale_lock "$LOCK"; then
-    echo "[loop-runner] another start took over the stale lock first ($LOCK). Refusing to start a second." | tee -a "$LOG"
+    echo "[loop-runner] another $SKILL runner is starting or taking over the lock ($LOCK; it looked stale: $LOCK_STALE_WHY). Refusing to start a second." | tee -a "$LOG"
     exit 1
   fi
+  echo "[loop-runner] found a STALE lock ($LOCK_STALE_WHY) — cleared it and took over." | tee -a "$LOG"
 fi
 claim_lock "$LOCK"
 # The pass reads this to know it is the runner's pass, not a hand-run session:
@@ -395,9 +395,9 @@ SYNC_LOCK="$LOG_DIR/$SLUG-sync.lock"
 take_sync_lock() {
   local waited=0 holder
   until mkdir "$SYNC_LOCK" 2>/dev/null; do
-    # Any lane's runner or the relay may hold it; anything else is stale.
+    # Any lane's runner, the relay or a release fetch may hold it; anything else is stale.
     holder="$(cat "$SYNC_LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "*loop_runner.sh *" "*run_relay.sh*"; then
+    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
       if take_over_stale_lock "$SYNC_LOCK"; then
         echo "[loop-runner] $(date "+%H:%M:%S") cleared a STALE sync lock ($LOCK_STALE_WHY)" >> "$LOG"
         break

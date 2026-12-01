@@ -184,11 +184,11 @@ if ! mkdir "$LOCK" 2>/dev/null; then
     echo "[relay] a relay pass is already running (pid $LOCK_HOLDER_PID, lock: $LOCK). Not starting a second."
     exit 0
   fi
-  echo "[relay] found a STALE lock ($LOCK_STALE_WHY) — clearing it and taking over."
   if ! take_over_stale_lock "$LOCK"; then
-    echo "[relay] another relay pass took over the stale lock first ($LOCK). Not starting a second."
+    echo "[relay] another relay pass is starting or taking over the lock ($LOCK; it looked stale: $LOCK_STALE_WHY). Not starting a second."
     exit 0
   fi
+  echo "[relay] found a STALE lock ($LOCK_STALE_WHY) — cleared it and took over."
 fi
 claim_lock "$LOCK"
 # What a refused pull said, for the checkout-currency watchdog to name
@@ -204,12 +204,12 @@ trap 'rm -rf "$LOCK" 2>/dev/null; [ -n "$PULL_OUTPUT" ] && rm -f "$PULL_OUTPUT";
 
 # The timid pull, under the loops' sync lock. Wait up to two minutes for the
 # other lane; a stale lock is cleared, judged as the lanes judge it: any lane's
-# runner or the relay may hold it, anything else is stale.
+# runner, the relay or a release fetch may hold it, anything else is stale.
 take_sync_lock() {
   local waited=0 holder
   until mkdir "$SYNC_LOCK" 2>/dev/null; do
     holder="$(cat "$SYNC_LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "*loop_runner.sh *" "*run_relay.sh*"; then
+    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
       if take_over_stale_lock "$SYNC_LOCK"; then
         echo "[relay] cleared a STALE sync lock ($LOCK_STALE_WHY)"
         break

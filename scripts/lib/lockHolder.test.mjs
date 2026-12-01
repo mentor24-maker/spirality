@@ -83,7 +83,7 @@ test("relay: a lock whose live pid is now some other program is STALE, cleared, 
     writeLock(lock, { pid: other.pid, boot: 'boot-A', started: 'Mon Jan  1 00:00:00 2024' });
     const reused = bash(relayPass(lock), { LOOP_RUNNER_BOOT_ID: 'boot-A' });
     assert.equal(reused.status, 0, reused.out);
-    assert.match(reused.out, new RegExp(`found a STALE lock \\(pid ${other.pid} is now a different process, started .*, not the holder started Mon Jan {2}1 00:00:00 2024\\) — clearing it and taking over\\.\\nRAN \\d+$`));
+    assert.match(reused.out, new RegExp(`found a STALE lock \\(pid ${other.pid} is now a different process, started .*, not the holder started Mon Jan {2}1 00:00:00 2024\\) — cleared it and took over\\.\\nRAN \\d+$`));
 
     // A lock written in an earlier boot (the 2026-11-26 restart), its pid alive again.
     rmSync(lock, { recursive: true, force: true });
@@ -129,12 +129,16 @@ echo "RAN" )`);
   }
 });
 
-test("relay: the sync lock is judged the same way: a stale holder is cleared, a live runner or relay is waited on", async () => {
+test("relay: the sync lock is judged the same way: a stale holder is cleared, a live runner, relay or release fetch is waited on", async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sp456-'));
   const other = liveScript(dir, 'AirPlayUIAgent');
   const runner = liveScript(dir, 'loop_runner.sh', ['loop-build', '1800']);
   const relay = liveScript(dir, 'run_relay.sh');
+  // A release fetch (scripts/lib/releaseCheckout.mjs) holds it under its own node pid, no start time.
+  writeFileSync(join(dir, 'releaseCheckout.mjs'), 'setTimeout(() => {}, 300_000);\n');
+  const fetch = spawn(process.execPath, [join(dir, 'releaseCheckout.mjs'), 'prepare', '--root', dir], { stdio: 'ignore', detached: true });
   try {
+    await untilCommand(fetch.pid, 'releaseCheckout.mjs');
     await untilCommand(other.pid, 'AirPlayUIAgent');
     await untilCommand(runner.pid, 'loop_runner.sh');
     await untilCommand(relay.pid, 'run_relay.sh');
@@ -147,14 +151,14 @@ test("relay: the sync lock is judged the same way: a stale holder is cleared, a 
     assert.match(stale.out, /^\[relay\] cleared a STALE sync lock \(pid \d+ is .*AirPlayUIAgent.*\)\nTOOK \d+$/);
     assert.ok(existsSync(join(sync, 'started')), 'the relay claims the sync lock with its start time');
 
-    for (const holder of [runner, relay]) {
+    for (const holder of [runner, relay, fetch]) {
       rmSync(sync, { recursive: true, force: true });
       writeLock(sync, { pid: holder.pid });
       assert.equal(bash(take).out, 'WAITED', `pid ${holder.pid} is a real holder`);
       assert.equal(readFileSync(join(sync, 'pid'), 'utf8').trim(), String(holder.pid));
     }
   } finally {
-    for (const c of [other, runner, relay]) c.kill('SIGKILL');
+    for (const c of [other, runner, relay, fetch]) c.kill('SIGKILL');
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -163,7 +167,7 @@ test("relay: the sync lock is judged the same way: a stale holder is cleared, a 
  * Two relay passes that both judge the same stale lock before either takes it
  * over: a barrier wraps take_over_stale_lock so both have judged it first.
  */
-test('two takers racing for one stale lock: exactly one runs, the other does not start', async () => {
+for (const takers of [2, 3]) test(`${takers} takers racing for one stale lock: exactly one runs, the others do not start`, async () => {
   for (let round = 0; round < 5; round++) {
     const dir = mkdtempSync(join(tmpdir(), 'sp456-race-'));
     try {
@@ -182,9 +186,9 @@ sleep 1`;
         c.stderr.on('data', (d) => { out += d; });
         c.on('close', (code) => res({ code, out }));
       });
-      const both = Promise.all([run(), run()]);
+      const both = Promise.all(Array.from({ length: takers }, run));
       try {
-        for (let i = 0; readdirSync(dir).filter((f) => f.startsWith('judged.')).length < 2; i++) {
+        for (let i = 0; readdirSync(dir).filter((f) => f.startsWith('judged.')).length < takers; i++) {
           assert.ok(i < 200, 'both takers should judge the lock stale');
           await new Promise((r) => setTimeout(r, 25));
         }
@@ -194,18 +198,20 @@ sleep 1`;
       const results = await both;
       const ran = results.filter((r) => /RAN \d+/.test(r.out));
       assert.equal(ran.length, 1, `round ${round}: exactly one ran:\n${results.map((r) => r.out).join('\n---\n')}`);
-      const lost = results.find((r) => !/RAN/.test(r.out));
+      for (const lost of results.filter((r) => !/RAN/.test(r.out))) {
       assert.equal(lost.code, 0);
-      assert.match(lost.out, /another relay pass took over the stale lock first/);
+      assert.match(lost.out, /another relay pass is starting or taking over the lock \(.*; it looked stale: pid 999999, no such process\)\. Not starting a second\./);
+      assert.doesNotMatch(lost.out, /STALE lock/, 'the loser never says it cleared anything');
+      }
       assert.equal(readFileSync(join(lock, 'pid'), 'utf8').trim(), ran[0].out.match(/RAN (\d+)/)[1], 'the winner holds the lock');
-      assert.deepEqual(readdirSync(dir).filter((f) => f.includes('.stale.')), [], 'nothing is left renamed aside');
+      assert.deepEqual(readdirSync(dir).filter((f) => f.includes('.stale.') || f.endsWith('.takeover')), [], 'nothing is left renamed aside, and the guard is gone');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }
 });
 
-test('a takeover that finds the lock replaced since it was judged puts it back and loses', () => {
+test('a takeover that finds the lock replaced since it was judged leaves it alone and loses', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sp456-'));
   try {
     const lock = join(dir, 'x.lock');
@@ -236,6 +242,80 @@ if take_over_stale_lock "${lock}"; then echo WON; else echo LOST; fi`);
 if take_over_stale_lock "${lock}"; then echo WON; else echo LOST; fi`);
     assert.equal(old.out, 'WON');
     assert.ok(existsSync(lock));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a start that makes the lock while a takeover is under way: exactly one of them holds it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp456-'));
+  try {
+    const lock = join(dir, 'x.lock');
+    writeLock(lock, { pid: 999999 });
+    // The taker judges it stale; a plain start then finds no lock between the
+    // rename and the mkdir (simulated by making it first) and wins with mkdir.
+    const r = bash(`lock_holder_live "${lock}" || true
+mv() { command mv "$@" && [ "$2" = "${lock}.stale.$$" ] && mkdir "${lock}" && echo 4242 > "${lock}/pid"; }
+if take_over_stale_lock "${lock}"; then echo WON; else echo LOST; fi`);
+    assert.equal(r.out, 'LOST');
+    assert.equal(readFileSync(join(lock, 'pid'), 'utf8').trim(), '4242', 'the plain start holds it');
+    assert.deepEqual(readdirSync(dir), ['x.lock']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a leftover renamed-aside folder of the same pid does not swallow the lock', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp456-'));
+  try {
+    const lock = join(dir, 'x.lock');
+    writeLock(lock, { pid: 999999 });
+    // Left by a process of the same pid before a reboot.
+    const r = bash(`mkdir "${lock}.stale.$$"; touch "${lock}.stale.$$/junk"
+lock_holder_live "${lock}" || true
+if take_over_stale_lock "${lock}"; then echo "WON $$ $(cat "${lock}/pid")"; else echo LOST; fi`);
+    const [, me, holder] = r.out.match(/^WON (\d+) (\d+)$/) || [];
+    assert.ok(me, r.out);
+    assert.equal(holder, me, 'the lock is claimed by the winner');
+    assert.deepEqual(readdirSync(dir), ['x.lock'], 'neither the leftover nor the stale lock is left beside it');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a takeover guard in use makes a taker lose; one left behind a minute ago is cleared', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp456-'));
+  try {
+    const lock = join(dir, 'x.lock');
+    writeLock(lock, { pid: 999999 });
+    mkdirSync(`${lock}.takeover`);
+    const take = `lock_holder_live "${lock}" || true
+if take_over_stale_lock "${lock}"; then echo WON; else echo LOST; fi`;
+    assert.equal(bash(take).out, 'LOST', 'another taker is inside the guard');
+    assert.equal(readFileSync(join(lock, 'pid'), 'utf8').trim(), '999999', 'and the lock is untouched');
+    // A taker killed inside the guard left it two minutes ago.
+    spawnSync('touch', ['-t', '202001010000', `${lock}.takeover`]);
+    assert.equal(bash(take).out, 'WON');
+    assert.deepEqual(readdirSync(dir), ['x.lock']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a late taker never moves a winner's lock aside, even when a plain start makes the lock meanwhile", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp456-'));
+  try {
+    const lock = join(dir, 'x.lock');
+    writeLock(lock, { pid: 999999 });
+    // Taker B judged the stale lock; taker A then won it and holds it (pid 4242);
+    // B's takeover runs late, and a third start's mkdir would land in any gap B opens.
+    const r = bash(`lock_holder_live "${lock}" || true
+rm -rf "${lock}"; mkdir "${lock}"; echo 4242 > "${lock}/pid"
+mv() { command mv "$@"; local s=$?; [ -e "${lock}" ] || { mkdir "${lock}"; echo 5353 > "${lock}/pid"; }; return $s; }
+if take_over_stale_lock "${lock}"; then echo WON; else echo LOST; fi`);
+    assert.equal(r.out, 'LOST');
+    assert.equal(readFileSync(join(lock, 'pid'), 'utf8').trim(), '4242', "the winner's lock is where it was");
+    assert.deepEqual(readdirSync(dir), ['x.lock'], 'nothing renamed aside');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

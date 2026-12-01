@@ -67,32 +67,51 @@ lock_holder_live() {
   return 1
 }
 
+# Who may hold Spirality's sync lock: any lane's runner, the relay, and a
+# release fetch. scripts/lib/releaseCheckout.mjs takes the same lock around its
+# git fetch and worktree add, writing its own node process's pid and no start
+# time, so its command line is what names it (SP-456 review: without this the
+# relay and the lanes called a live fetch STALE and pulled over it).
+SYNC_LOCK_HOLDERS=("*loop_runner.sh *" "*run_relay.sh*" "*releaseCheckout.mjs*")
+
 # take_over_stale_lock <lock dir>: take over the lock lock_holder_live has
-# just judged stale, so that of two takers who judged the same stale lock only
-# one wins (SP-456). Deleting it and then making it again let both win: each
-# deleted, the first made it, the second deleted that and made its own. Here
-# the stale folder is renamed aside, which only one process can do to one
-# folder, and then made afresh.
+# just judged stale, so that however many takers judged the same stale lock,
+# only one wins (SP-456). Deleting it and then making it again let two win:
+# each deleted, the first made it, the second deleted that and made its own.
 #
-# A taker that finds the folder it renamed is not the one it judged (another
-# taker had already replaced it) puts it back and loses; so does one whose
-# rename or `mkdir` fails, and one that finds a folder with no pid yet that is
-# less than a minute old (its maker has not written its pid yet). Exit 0: the
-# lock folder is this process's, to `claim_lock`. Exit 1: treat the lock as
-# held and do not start. The renamed-aside folder is removed.
+# Takers go one at a time through a guard folder beside the lock
+# ("<lock>.takeover", held for a moment). Inside it, a taker checks the lock is
+# still the very folder it judged (same folder, same pid) and not a fresh one
+# whose maker has not written its pid yet, renames it aside, makes it afresh
+# and claims it before letting the guard go, so the next taker finds a
+# claimed lock, not the one it judged, and loses. A start that simply finds
+# no lock makes its own with `mkdir`; then this taker's `mkdir` fails and it
+# loses. A guard left by a taker killed inside it is cleared once it is a
+# minute old. Exit 0: the lock is this process's, claimed. Exit 1: treat the
+# lock as held and do not start. Nothing is left renamed aside.
 take_over_stale_lock() {
-  local lock="$1" aside="$1.stale.$$" got_id got_pid
-  if [ -z "${LOCK_JUDGED_PID:-}" ] && [ -n "$(find "$lock" -prune -mmin -1 2>/dev/null)" ]; then
-    return 1
+  local lock="$1" guard="$1.takeover" aside="$1.stale.$$" got_id got_pid won=1
+  if ! mkdir "$guard" 2>/dev/null; then
+    [ -n "$(find "$guard" -prune -mmin +1 2>/dev/null)" ] || return 1
+    mv "$guard" "$guard.stale.$$" 2>/dev/null || return 1
+    if [ -z "$(find "$guard.stale.$$" -prune -mmin +1 2>/dev/null)" ]; then
+      # Another taker's fresh guard, not the old one: hand it back.
+      [ -e "$guard" ] || mv "$guard.stale.$$" "$guard" 2>/dev/null
+      return 1
+    fi
+    rm -rf "$guard.stale.$$"
+    mkdir "$guard" 2>/dev/null || return 1
   fi
-  mv "$lock" "$aside" 2>/dev/null || return 1
-  got_id="$(lock_folder_id "$aside")"
-  got_pid="$(cat "$aside/pid" 2>/dev/null || true)"
-  if [ -z "$got_id" ] || [ "$got_id" != "${LOCK_JUDGED_ID:-}" ] || [ "$got_pid" != "${LOCK_JUDGED_PID:-}" ]; then
-    # Someone else's fresh lock, not the stale one: hand it back untouched.
-    [ -e "$lock" ] || mv "$aside" "$lock" 2>/dev/null
-    return 1
-  fi
+  # A folder of this name can only be a leftover of an earlier boot's pid.
   rm -rf "$aside"
-  mkdir "$lock" 2>/dev/null || return 1
+  got_id="$(lock_folder_id "$lock")"
+  got_pid="$(cat "$lock/pid" 2>/dev/null || true)"
+  if [ -n "$got_id" ] && [ "$got_id" = "${LOCK_JUDGED_ID:-}" ] && [ "$got_pid" = "${LOCK_JUDGED_PID:-}" ] \
+     && { [ -n "$got_pid" ] || [ -z "$(find "$lock" -prune -mmin -1 2>/dev/null)" ]; } \
+     && mv "$lock" "$aside" 2>/dev/null; then
+    rm -rf "$aside"
+    if mkdir "$lock" 2>/dev/null; then claim_lock "$lock"; won=0; fi
+  fi
+  rm -rf "$guard"
+  return "$won"
 }

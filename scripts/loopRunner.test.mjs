@@ -163,26 +163,30 @@ test('a dead pid, and no pid at all, are stale as before', () => {
   }
 });
 
-test('the shared sync lock counts any lane runner or the relay, and nothing else', async () => {
+test('the shared sync lock counts any lane runner, the relay or a release fetch, and nothing else', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sp407-'));
   const relay = liveScript(dir, 'run_relay.sh');
   const review = liveScript(dir, 'loop_runner.sh', ['loop-review', '1800']);
   const other = liveScript(dir, 'AirPlayUIAgent');
+  // A release fetch holds the lock under its own node pid, with no start time (SP-456 review).
+  writeFileSync(join(dir, 'releaseCheckout.mjs'), 'setTimeout(() => {}, 300_000);\n');
+  const fetch = spawn(process.execPath, [join(dir, 'releaseCheckout.mjs'), 'prepare', '--root', dir], { stdio: 'ignore', detached: true });
   try {
     await untilCommand(relay.pid, 'run_relay.sh');
     await untilCommand(review.pid, 'loop-review');
     await untilCommand(other.pid, 'AirPlayUIAgent');
+    await untilCommand(fetch.pid, 'releaseCheckout.mjs');
     const sync = join(dir, 'x-sync.lock');
-    const patterns = ['*loop_runner.sh *', '*run_relay.sh*'];
-    for (const [pid, want] of [[relay.pid, /^LIVE/], [review.pid, /^LIVE/], [other.pid, /^STALE: .*AirPlayUIAgent/]]) {
+    const holders = [[relay.pid, /^LIVE/], [review.pid, /^LIVE/], [fetch.pid, /^LIVE/], [other.pid, /^STALE: .*AirPlayUIAgent/]];
+    for (const [pid, want] of holders) {
       writeLock(sync, { pid });
-      assert.match(withLockFunctions(check(sync, ...patterns)).out, want);
+      assert.match(withLockFunctions(`lock_holder_live "${sync}" "\${SYNC_LOCK_HOLDERS[@]}" && echo LIVE || echo "STALE: $LOCK_STALE_WHY"`).out, want);
     }
-    // The runner takes it through the same check, and the stale one is cleared and logged.
-    assert.match(RUNNER, /lock_holder_live "\$SYNC_LOCK" "\*loop_runner\.sh \*" "\*run_relay\.sh\*"/);
+    // The runner takes it through the same check and the same list of holders.
+    assert.match(RUNNER, /lock_holder_live "\$SYNC_LOCK" "\$\{SYNC_LOCK_HOLDERS\[@\]\}"/);
     assert.match(RUNNER, /claim_lock "\$SYNC_LOCK"/);
   } finally {
-    for (const c of [relay, review, other]) c.kill('SIGKILL');
+    for (const c of [relay, review, other, fetch]) c.kill('SIGKILL');
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -243,7 +247,7 @@ test('the runner takes over a lock an unrelated program holds, and refuses one i
     } finally {
       process.kill(-runner.pid, 'SIGKILL');
     }
-    assert.match(readFileSync(log, 'utf8'), new RegExp(`found a STALE lock \\(pid ${other.pid} is .*remindd.*, not this lane's runner\\) — clearing it and taking over\\.`));
+    assert.match(readFileSync(log, 'utf8'), new RegExp(`found a STALE lock \\(pid ${other.pid} is .*remindd.*, not this lane's runner\\) — cleared it and took over\\.`));
     assert.ok(readFileSync(join(lock, 'boot'), 'utf8').trim().length > 0, 'the new lock records its boot');
   } finally {
     other.kill('SIGKILL');
