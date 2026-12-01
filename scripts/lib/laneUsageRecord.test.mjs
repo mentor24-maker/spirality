@@ -58,7 +58,7 @@ function scratch({ doorSays = 'usage-record: /loop-build on SP-1, claude-x: 10 t
   mkdirSync(join(dir, 'bin'));
   mkdirSync(logs);
   for (const f of ['loop_runner.sh', 'run_with_time_limit.sh', 'loop_runner_delay.mjs', 'loop_policy.mjs']) copyFileSync(join(SCRIPTS, f), join(repo, 'scripts', f));
-  for (const f of ['back_to_main.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'laneSettings.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
+  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'laneSettings.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
   for (const f of ['loopRunnerGuard.js', 'loopPolicy.js', 'passClaim.js', 'pipelinePause.js', 'projectConfig.mjs', 'package.json']) copyFileSync(join(ROOT, 'lib', f), join(repo, 'lib', f));
   writeFileSync(join(repo, 'spirality.project.json'), JSON.stringify(manifest, null, 2));
   writeFileSync(join(repo, 'scripts', 'project_config.mjs'),

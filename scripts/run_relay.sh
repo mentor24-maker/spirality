@@ -89,6 +89,10 @@ while IFS= read -r line; do [ -n "$line" ] && SERVER_WATCH+=("$line"); done <<< 
 mkdir -p "$LOG_DIR"
 LOCK="$LOG_DIR/$SLUG-relay.lock"
 SYNC_LOCK="$LOG_DIR/$SLUG-sync.lock"
+# Who holds a lock, and how a stale one is taken over (SP-456): the lanes' own
+# helpers, so the relay and the runner judge a lock by one rule.
+# shellcheck source=lib/lock_holder.sh
+source "$REPO/scripts/lib/lock_holder.sh" || { echo "[relay] could not load $REPO/scripts/lib/lock_holder.sh" >&2; exit 1; }
 # After the relay part, one application-checks pass (SP-274).
 # shellcheck source=lib/relay_app_checks.sh
 source "$REPO/scripts/lib/relay_app_checks.sh"
@@ -171,19 +175,22 @@ echo ""
 echo "===== $(date '+%Y-%m-%d %H:%M:%S') START relay — $PROJECT ====="
 
 # One relay at a time. launchd never overlaps the same job, but a pass run by
-# hand during a scheduled one would; a stale lock (its pid gone) is announced
-# and taken over so a crash never leaves the relay dead behind it.
+# hand during a scheduled one would. A stale lock (its holder gone, from an
+# earlier boot, or its pid now some other program) is announced and taken over
+# by exactly one taker, so a crash or a restart never leaves the relay dead
+# behind it, judged by the lanes' own rule (SP-407, SP-456).
 if ! mkdir "$LOCK" 2>/dev/null; then
-  OLD_PID="$(cat "$LOCK/pid" 2>/dev/null || true)"
-  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
-    echo "[relay] a relay pass is already running (pid $OLD_PID, lock: $LOCK). Not starting a second."
+  if lock_holder_live "$LOCK" "*run_relay.sh*"; then
+    echo "[relay] a relay pass is already running (pid $LOCK_HOLDER_PID, lock: $LOCK). Not starting a second."
     exit 0
   fi
-  echo "[relay] found a STALE lock (pid ${OLD_PID:-unrecorded}, no such process) — clearing it and taking over."
-  rm -rf "$LOCK"
-  mkdir "$LOCK" 2>/dev/null || { echo "[relay] the lock could not be retaken. Stopping." >&2; exit 1; }
+  echo "[relay] found a STALE lock ($LOCK_STALE_WHY) — clearing it and taking over."
+  if ! take_over_stale_lock "$LOCK"; then
+    echo "[relay] another relay pass took over the stale lock first ($LOCK). Not starting a second."
+    exit 0
+  fi
 fi
-echo "$$" > "$LOCK/pid"
+claim_lock "$LOCK"
 # What a refused pull said, for the checkout-currency watchdog to name
 # (SP-268). A temporary file, removed when the pass ends.
 PULL_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/$SLUG-relay-pull.XXXXXX")" || PULL_OUTPUT=""
@@ -196,16 +203,22 @@ fi
 trap 'rm -rf "$LOCK" 2>/dev/null; [ -n "$PULL_OUTPUT" ] && rm -f "$PULL_OUTPUT"; [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$SYNC_LOCK"' EXIT
 
 # The timid pull, under the loops' sync lock. Wait up to two minutes for the
-# other lane; a lock whose pid is gone is cleared.
+# other lane; a stale lock is cleared, judged as the lanes judge it: any lane's
+# runner or the relay may hold it, anything else is stale.
 take_sync_lock() {
   local waited=0 holder
   until mkdir "$SYNC_LOCK" 2>/dev/null; do
     holder="$(cat "$SYNC_LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$SYNC_LOCK"; continue; fi
+    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "*loop_runner.sh *" "*run_relay.sh*"; then
+      if take_over_stale_lock "$SYNC_LOCK"; then
+        echo "[relay] cleared a STALE sync lock ($LOCK_STALE_WHY)"
+        break
+      fi
+    fi
     [ "$waited" -ge 120 ] && return 1
     sleep 5; waited=$((waited + 5))
   done
-  echo "$$" > "$SYNC_LOCK/pid"
+  claim_lock "$SYNC_LOCK"
 }
 # A checkout left on a branch that has merged and gone from origin (a new
 # project's lanes run from its setup branch until it merges) goes back to main

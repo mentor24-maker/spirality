@@ -61,7 +61,7 @@ function scratch({ extra = {}, pauseExit = 0, pauseText = 'held by the project',
   mkdirSync(join(repo, 'lib'), { recursive: true });
   mkdirSync(join(dir, 'bin'));
   for (const f of ['loop_runner.sh', 'run_with_time_limit.sh']) copyFileSync(join(SCRIPTS, f), join(repo, 'scripts', f));
-  for (const f of ['back_to_main.sh', 'tracker_restart.sh']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
+  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
   if (settings) {
     copyFileSync(join(SCRIPTS, 'lib', 'laneSettings.mjs'), join(repo, 'scripts', 'lib', 'laneSettings.mjs'));
     copyFileSync(join(ROOT, 'lib', 'projectConfig.mjs'), join(repo, 'lib', 'projectConfig.mjs'));

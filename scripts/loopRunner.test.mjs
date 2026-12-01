@@ -17,13 +17,12 @@ import scratchGit from '../lib/scratchGit.js';
 
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const RUNNER = readFileSync(join(REPO, 'scripts/loop_runner.sh'), 'utf8');
+const LOCK_HOLDER = join(REPO, 'scripts/lib/lock_holder.sh');
 
-/** The runner's lock functions, cut from the file itself so the test runs the shipped code. */
+/** The runner's lock functions, from the shared file the runner sources, so the test runs the shipped code (SP-456). */
 function lockFunctions() {
-  const start = RUNNER.indexOf('current_boot() {');
-  const end = RUNNER.indexOf('# One runner per skill.');
-  assert.ok(start > 0 && end > start, 'the lock functions are not where the test expects them in loop_runner.sh');
-  return RUNNER.slice(start, end);
+  assert.match(RUNNER, /source "\$REPO\/scripts\/lib\/lock_holder\.sh"/, 'the runner sources the shared lock functions');
+  return `source "${LOCK_HOLDER}"`;
 }
 
 /** Run `script` in bash with the lock functions loaded; returns { status, out }. */
@@ -194,6 +193,8 @@ function scratchRunner() {
   const logDir = mkdtempSync(join(tmpdir(), 'sp407-runner-logs-'));
   mkdirSync(join(scratch, 'scripts'));
   copyFileSync(join(REPO, 'scripts/loop_runner.sh'), join(scratch, 'scripts/loop_runner.sh'));
+  mkdirSync(join(scratch, 'scripts/lib'));
+  copyFileSync(LOCK_HOLDER, join(scratch, 'scripts/lib/lock_holder.sh'));
   writeFileSync(join(scratch, 'scripts/pause_check.sh'), '#!/bin/bash\necho "running"\n', { mode: 0o755 });
   for (const f of ['project_config.mjs', 'run_with_time_limit.sh']) symlinkSync(join(REPO, 'scripts', f), join(scratch, 'scripts', f));
   const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
