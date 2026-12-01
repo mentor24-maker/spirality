@@ -341,14 +341,14 @@ test('an operator card draws its NEEDED FROM DANE banner in the red box, as `ask
 
 test('the ticket page opens on the Quick Action section: in his two statuses one pod on the left to act from, the ticket open on the right (SP-416)', () => {
   const app = pageScript();
-  const page = /const actions = `([\s\S]*?)`;\n  main\.innerHTML = `\s*<section class="quick\$\{inline \? ' loop-has' : ' his-move'\}">([\s\S]*?)<\/section>\s*\$\{inline \? renderFilesMade\(t\) : ''\}`;/.exec(app);
+  const page = /const actions = `([\s\S]*?)`;\n  \/\/ SP-486[^\n]*\n  const reply = renderReplyForm\(t, me\?\.name\);\n  main\.innerHTML = `\s*<section class="quick\$\{inline \? ' loop-has' : ' his-move'\}">([\s\S]*?)<\/section>\s*\$\{inline \? renderFilesMade\(t\) : ''\}`;/.exec(app);
   assert.ok(page, 'Quick Action is the whole page: no Details fold after it');
   const [, actions, quick] = page;
-  // His move, in order: the answer-is-in line, Merge, Close, Go, Your Answer (SP-423), a held bug report's Approve and Reject, the reply box.
-  assert.match(actions, /^\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}\s*\$\{renderReplyForm\(t, me\?\.name\)\}\s*$/);
-  // Left: the pod, his title and status, then the actions (SP-424), then his words and brief (renderQuickAction); right: commands, files made, the ticket open, Delete.
-  assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t\) : renderQuickAction\(t, \{ actions \}\)\}<\/div>/);
-  assert.match(quick, /<div class="act">\s*\$\{renderCommands\(t\)\}\s*\$\{inline \? actions : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>\s*$/);
+  // His move, in order: the answer-is-in line, Merge, Close, Go, Your Answer (SP-423), a held bug report's Approve and Reject; the reply box on its own (SP-486).
+  assert.match(actions, /^\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}\s*$/);
+  // Left: the pod, his title and status, then the actions (SP-424), then his words and brief (renderQuickAction), the reply box last (SP-486); right: commands, files made, the ticket open, Delete.
+  assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t\) : renderQuickAction\(t, \{ actions, reply \}\)\}<\/div>/);
+  assert.match(quick, /<div class="act">\s*\$\{renderCommands\(t\)\}\s*\$\{inline \? actions \+ reply : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>\s*$/);
   // The status line, the description and the comments are all in the open block.
   const details = /const ticketBody = `([\s\S]*?)`;\n  const actions/.exec(app)?.[1] ?? '';
   for (const part of [/statusLabel\(t\)/, /renderMarkdown\(t\.description\)/, /\$\{comments \|\|/]) assert.match(details, part);
@@ -646,7 +646,7 @@ test('the ticket page puts the details in the right column, open, while a loop h
   assert.ok(at.every((i) => i >= 0), `all in the one block: ${order.filter((_, i) => at[i] < 0)}`);
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'in that order');
   // In the right column, open, under any actions, on a loop ticket; on his, open on the right too (SP-416).
-  assert.match(draw, /\$\{inline \? actions : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>/);
+  assert.match(draw, /\$\{inline \? actions \+ reply : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>/);
   assert.doesNotMatch(draw, /<details class="details">/);
   // The box posts its words untouched; a failed post says so and keeps them; a post that landed never says it did not.
   const wire = draw.slice(draw.indexOf("const commentForm = main.querySelector('form.add-comment');"), draw.indexOf("const form = main.querySelector('form.reply');"));
@@ -704,7 +704,7 @@ test('Approve and Reject ask first, naming the ticket, and changeProblem says wh
 
 test('the page wires Approve and Reject to guarded changes it reads back, and never says done over a failed write', () => {
   const app = pageScript();
-  assert.match(app, /\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}\s*\$\{renderReplyForm\(t, me\?\.name\)\}/, 'in the Quick Action column, where the reply box was');
+  assert.match(app, /\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}`;[\s\S]{0,160}const reply = renderReplyForm\(t, me\?\.name\);/, 'in the Quick Action column, above the reply box');
   assert.match(app, /api\('PATCH', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}`, \{ \.\.\.fields, ifStatus: t\.status, ifVersion: t\.version \}\)/, 'guarded on what the page was drawn with');
   assert.match(app, /bugButton\('form\.approve-action', approveQuestion\(t\), \[\s*\{ what: 'the move to Requested', write: async \(\) => changeProblem\(await patch\(\{ status: 'requested' \}\), \{ status: 'requested' \}\) \}/);
   assert.match(app, /bugButton\('form\.reject-action', rejectQuestion\(t\), \[[\s\S]*patch\(\{ status: 'live', tags: \[\.\.\.new Set\(\[\.\.\.t\.tags, WONT_DO_TAG\]\)\] \}\)[\s\S]*body: REJECT_COMMENT[\s\S]*posted\?\.body === REJECT_COMMENT/);
@@ -842,11 +842,12 @@ test('the ticket page draws his move straight under the status line, above his w
     'How the Loop Understood It', 'class="summary"', 'class="needed"'];
   let at = -1;
   for (const part of order) { const next = html.indexOf(part); assert.ok(next > at, `${part} comes next`); at = next; }
-  // Needs your input: the reply box and its hint come first too; a bug report's heading keeps the same order.
+  // Needs your input: the reply box comes last of all (SP-486); a bug report's heading keeps the same order.
   const asking = { ...t, status: 'needs your input', comments: [{ body: sp424Card('Reply A or B.\nYour move: Reply — A or B.') }] };
-  const nyi = renderQuickAction(asking, { actions: renderReplyForm(asking, 'Dane') });
-  assert.ok(nyi.indexOf('class="status-line"') < nyi.indexOf('<form class="reply">'));
-  assert.ok(nyi.indexOf('<form class="reply">') < nyi.indexOf('Original Request'));
+  const nyi = renderQuickAction(asking, { actions: '', reply: renderReplyForm(asking, 'Dane') });
+  assert.ok(nyi.indexOf('class="status-line"') < nyi.indexOf('Original Request'));
+  assert.ok(nyi.indexOf('class="needed"') < nyi.indexOf('<form class="reply">'));
+  assert.doesNotMatch(nyi, /quick-actions/, 'no empty box for his move when the reply is its only control');
   const report = renderQuickAction({ name: 'x', tags: ['bug-report'], status: 'needs your input', description: '## What they said\nIt broke.' }, { actions: '<form class="go-action"></form>' });
   assert.ok(report.indexOf('class="status-line"') < report.indexOf('go-action'));
   // No controls, no empty box; the phone page (no actions given) keeps its one red block.
@@ -855,6 +856,24 @@ test('the ticket page draws his move straight under the status line, above his w
   assert.match(renderQuickAction(t), /<p class="needed">Approve the merge[^<]*<a [^>]*>[^<]*<\/a><br>PR: /);
   const css = drawnCss();
   assert.match(css, /\n\.quick \.quick-actions \{ margin: 0 0 1\.25rem; \}/);
+});
+
+test('the ticket page lists status, his move, his words, the loop\'s brief, the Test Instructions, then Post Reply (SP-486)', () => {
+  const description = '## Asked\n```\nTweak the page\n\nmove the button\n```\n\n## Goal\nThe goal.';
+  const t = { id: 'SP-7', name: 'Tweak the page', description, status: 'Ready to launch', mergePhrase: 'merge',
+    pullRequest: 'https://github.com/o/r/pull/7', comments: [{ body: sp424Card(REVIEW_ASK) }] };
+  const html = renderQuickAction(t, { actions: renderMergeAction(t), reply: renderReplyForm(t, 'Dane') });
+  const order = ['class="status-line">Status:', 'class="btn btn-save">Merge</button>',
+    '<h2 class="request-heading">Original Request</h2>', '<h2 class="request-heading">How the Loop Understood It</h2>',
+    '<h2 class="request-heading">Test Instructions</h2>', '<div class="quick-reply"><form class="reply">', 'Post Reply</button>'];
+  let at = -1;
+  for (const part of order) { const next = html.indexOf(part); assert.ok(next > at, `${part} comes next`); at = next; }
+  // The phone page gives no reply: nothing is added there.
+  assert.doesNotMatch(renderQuickAction(t, { reply: renderReplyForm(t, 'Dane') }), /quick-reply/);
+  // The status line and the three headings are in bold section-heading type.
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\n\.quick \.status-line \{[^}]*font-size: var\(--text-lg\); font-weight: 700;/);
+  assert.match(css, /\n\.quick \.request-heading \{ font-size: var\(--text-lg\); color: var\(--ink-primary\); font-weight: 700;/);
 });
 
 test('on the ticket page only the ask\'s headline is bold red; PR: is bold, the checking steps sit under Test Instructions (SP-424)', () => {
@@ -1340,7 +1359,7 @@ test('the Go button posts the substrate\'s one go word, handed to the page by th
   } finally { await none.cleanup(); }
   const app = pageScript();
   assert.match(app, /wordButton\('form\.go-action', goQuestion\(t\), t\.goPhrase,/);
-  assert.match(app, /\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?\$\{renderReplyForm\(t, me\?\.name\)\}/, 'Go sits between Close and the reply box');
+  assert.match(app, /\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?`;[\s\S]{0,160}const reply = renderReplyForm\(t, me\?\.name\);/, 'Go sits between Close and the reply box');
 });
 
 test('no go word is written into the page\'s code, and the Go button is the same Save-green kind as Merge (UI_DOCTRINE 3, SP-415)', () => {
@@ -1405,7 +1424,7 @@ test('clicking Merge and confirming posts exactly the merge phrase as Dane\'s ow
   const draw = /\nasync function drawTicket\(id(?:, said = null(?:, kept = null)?)?\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
   assert.match(draw, /const wordButton = [\s\S]*wordButton\('form\.merge-action'[\s\S]*wordButton\('form\.close-action'/);
   assert.equal(app.match(/const wordButton = /g).length, 1);
-  assert.match(app, /const actions = `\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?\$\{renderReplyForm\(t, me\?\.name\)\}`;/, 'the answer-is-in line, then Merge, Close and Go, sit above the reply box (in the pod, SP-416)');
+  assert.match(app, /const actions = `\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?`;[\s\S]{0,160}const reply = renderReplyForm\(t, me\?\.name\);/, 'the answer-is-in line, then Merge, Close and Go, sit above the reply box (in the pod, SP-416)');
 });
 
 test('after a reply, Merge, Close or Go posts, the page stays at the top with no confirmation box', () => {
@@ -1812,7 +1831,7 @@ test.describe('Files Made: the files a ticket made, from its newest merge note',
     const app = pageScript();
     // Below the section while a loop has it; in his two statuses, in the right column above the ticket (SP-416).
     assert.match(app, /<\/section>\s*\$\{inline \? renderFilesMade\(t\) : ''\}`;/);
-    assert.match(app, /\$\{inline \? actions : renderFilesMade\(t\)\}\s*<div class="details">/);
+    assert.match(app, /\$\{inline \? actions \+ reply : renderFilesMade\(t\)\}\s*<div class="details">/);
     assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.files-made \{[^}]*background:[^}]*border:/);
   });
 });
