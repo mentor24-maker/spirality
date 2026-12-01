@@ -15,9 +15,15 @@
 #
 # Once a day, not on every wake: <stamp-file> holds when the last run
 # FINISHED (seconds since 1970). A wake less than 24 hours after it does
-# nothing and prints nothing. A run that failed or hit its limit writes no
-# stamp, so the next wake tries again. A missing, unreadable or future stamp
-# is due.
+# nothing and prints nothing. A run finished when the command printed its
+# count line, even when it exits 1 because some removals failed: git refuses
+# a locked worktree every time, and retrying the whole scan every ten minutes
+# under the relay lock would not change that, so that run is stamped too and
+# its FAILED lines wait in <log-file> for a person. Only a run stopped at its
+# limit, or one that printed no count line (it never got as far as removing),
+# writes no stamp, so the next wake tries again. A stamp that could not be
+# written says so, and the next wake runs again. A missing, unreadable or
+# future stamp is due.
 #
 # What it prints in the relay log is one line: the command's count line
 # (removed, kept, failed), prefixed `[relay] worktrees:`, or for a failure the
@@ -44,6 +50,17 @@ relay_worktree_cleanup_due() {
   return 1
 }
 
+# Write when this run finished, and read it back. One line when that fails:
+# without a stamp the next wake runs again, which is safe but slow.
+relay_worktree_cleanup_stamp() {
+  local stamp_file="$1" t
+  t="$(date +%s)"
+  { printf '%s\n' "$t" > "$stamp_file"; } 2>/dev/null
+  if [ "$(cat "$stamp_file" 2>/dev/null)" != "$t" ]; then
+    echo "[relay] worktrees: the time of this run could NOT be written to $stamp_file, so the next wake runs the clean-up again."
+  fi
+}
+
 run_relay_worktree_cleanup() {
   local repo="$1" limit="$2" stamp_file="$3" log_file="$4" dry="${5:-}" status out count
   local args=(stale-worktrees --remove)
@@ -65,12 +82,18 @@ run_relay_worktree_cleanup() {
   count="$(grep -E '^[0-9]+ (removed|would be removed), [0-9]+ kept, [0-9]+ failed$' "$out" 2>/dev/null | tail -1)"
   local where="each worktree's line is in $log_file"
   [ -n "$dry" ] && where="a dry run: nothing removed, nothing written"
-  if [ "$status" -eq 0 ]; then
-    echo "[relay] worktrees: ${count:-the clean-up finished but printed no count line} ($where)"
-    [ -z "$dry" ] && date +%s > "$stamp_file"
+  if [ "$status" -ne 124 ] && [ -n "$count" ]; then
+    # It finished: every worktree was looked at.
+    if [ "$status" -eq 0 ]; then
+      echo "[relay] worktrees: $count ($where)"
+    else
+      echo "[relay] worktrees: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again tomorrow."
+    fi
+    [ -z "$dry" ] && relay_worktree_cleanup_stamp "$stamp_file"
   else
     local why="exit $status"
     [ "$status" -eq 124 ] && why="exit 124: it ran past its ${limit}s limit and was stopped"
+    [ "$status" -ne 124 ] && why="$why: it printed no count line"
     echo "[relay] worktrees: the clean-up FAILED ($why${count:+; $count}; $where). The relay pass carries on and its verdict is unchanged; the next wake tries again."
   fi
   if [ -n "$dry" ] && [ "$out" != "/dev/null" ]; then

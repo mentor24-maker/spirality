@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +15,10 @@ const LIB = join(HERE, 'relay_worktree_cleanup.sh');
 const REPO = join(HERE, '..', '..');
 const DAY = 86400;
 
-function scratch() {
+// Every scratch folder is removed when its test ends.
+function scratch(t) {
   const repo = mkdtempSync(join(tmpdir(), 'relay-worktree-cleanup-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
   mkdirSync(join(repo, 'scripts'));
   mkdirSync(join(repo, 'bin'));
   mkdirSync(join(repo, 'logs'));
@@ -27,7 +29,7 @@ function scratch() {
     '[ -n "${NPM_SLEEP:-}" ] && sleep "$NPM_SLEEP"',
     'echo "removed wt-one (branch wt-one deleted)"',
     'echo "kept wt-two: ACTIVE"',
-    'echo "${NPM_COUNT:-1 removed, 1 kept, 0 failed}"',
+    '[ "${NPM_COUNT-x}" = "" ] || echo "${NPM_COUNT:-1 removed, 1 kept, 0 failed}"',
     'echo "  tracker: 2 request(s) this run" >&2',
     'exit "${NPM_EXIT:-0}"',
     '',
@@ -53,8 +55,8 @@ function step(s, args = [], env = {}, limit = '30') {
 
 const now = () => Math.floor(Date.now() / 1000);
 
-test('with no stamp it runs stale-worktrees --remove from the checkout, prints one count line and writes the stamp', () => {
-  const s = scratch();
+test('with no stamp it runs stale-worktrees --remove from the checkout, prints one count line and writes the stamp', (t) => {
+  const s = scratch(t);
   const before = now();
   const r = step(s);
   assert.equal(s.calls().length, 1);
@@ -72,8 +74,8 @@ test('with no stamp it runs stale-worktrees --remove from the checkout, prints o
   assert.doesNotMatch(r.stdout, /wt-one|tracker:/);
 });
 
-test('within 24 hours of the last finished run it runs nothing and prints nothing', () => {
-  const s = scratch();
+test('within 24 hours of the last finished run it runs nothing and prints nothing', (t) => {
+  const s = scratch(t);
   writeFileSync(s.stamp, `${now() - DAY + 120}\n`);
   const r = step(s);
   assert.equal(s.calls().length, 0);
@@ -82,8 +84,8 @@ test('within 24 hours of the last finished run it runs nothing and prints nothin
   assert.equal(existsSync(s.log), false);
 });
 
-test('more than 24 hours after the last finished run it runs again and moves the stamp on', () => {
-  const s = scratch();
+test('more than 24 hours after the last finished run it runs again and moves the stamp on', (t) => {
+  const s = scratch(t);
   const old = now() - DAY - 60;
   writeFileSync(s.stamp, `${old}\n`);
   const r = step(s);
@@ -92,38 +94,71 @@ test('more than 24 hours after the last finished run it runs again and moves the
   assert.ok(s.stampValue() > old);
 });
 
-test('an unreadable or future stamp counts as due', () => {
+test('an unreadable or future stamp counts as due', (t) => {
   for (const value of ['not a time\n', `${now() + 3600}\n`]) {
-    const s = scratch();
+    const s = scratch(t);
     writeFileSync(s.stamp, value);
     step(s);
     assert.equal(s.calls().length, 1, `stamp ${JSON.stringify(value)}`);
   }
 });
 
-test('a failure is one line naming the step and its exit code, writes no stamp and never fails the relay', () => {
-  const s = scratch();
+test('a run that finished with some removals refused says so, is stamped, and never fails the relay', (t) => {
+  // `stale-worktrees --remove` exits 1 when git refused any removal (a locked
+  // worktree, say). Every worktree was looked at, and retrying the whole scan
+  // every wake would not change git's answer, so tomorrow is soon enough.
+  const s = scratch(t);
+  const before = now();
   const r = step(s, [], { NPM_EXIT: '1', NPM_COUNT: '3 removed, 2 kept, 1 failed' });
   const lines = r.stdout.split('\n').filter(Boolean);
   assert.equal(lines.length, 2, r.stdout);
-  assert.match(lines[0], /^\[relay\] worktrees: the clean-up FAILED \(exit 1; 3 removed, 2 kept, 1 failed; each worktree's line is in /);
+  assert.match(lines[0], /^\[relay\] worktrees: 3 removed, 2 kept, 1 failed \(exit 1: git refused some removals, each one a FAILED line; each worktree's line is in .*\)\. They are tried again tomorrow\.$/);
   assert.equal(lines[1], 'returned 0');
-  assert.equal(s.stampValue(), null);
-  // So the next wake tries again.
+  assert.ok(s.stampValue() >= before);
+  step(s);
+  assert.equal(s.calls().length, 1, 'the next wake runs nothing');
+});
+
+test('a run that printed no count line is one line naming the step and its exit code, writes no stamp and never fails the relay', (t) => {
+  for (const exit of ['1', '0']) {
+    const s = scratch(t);
+    const r = step(s, [], { NPM_EXIT: exit, NPM_COUNT: '' });
+    const lines = r.stdout.split('\n').filter(Boolean);
+    assert.equal(lines.length, 2, r.stdout);
+    assert.match(lines[0], new RegExp(`^\\[relay\\] worktrees: the clean-up FAILED \\(exit ${exit}: it printed no count line; each worktree's line is in `));
+    assert.equal(lines[1], 'returned 0');
+    assert.equal(s.stampValue(), null, `exit ${exit}`);
+    // So the next wake tries again.
+    step(s);
+    assert.equal(s.calls().length, 2, `exit ${exit}`);
+  }
+});
+
+test('a stamp that could not be written says so after the count line, and the next wake runs again', (t) => {
+  const s = scratch(t);
+  // A folder where the stamp file should be: nothing can be written there.
+  mkdirSync(s.stamp);
+  const r = step(s);
+  const lines = r.stdout.split('\n').filter(Boolean);
+  assert.equal(lines.length, 3, r.stdout);
+  assert.match(lines[0], /^\[relay\] worktrees: 1 removed, 1 kept, 0 failed /);
+  assert.equal(lines[1], `[relay] worktrees: the time of this run could NOT be written to ${s.stamp}, so the next wake runs the clean-up again.`);
+  assert.equal(lines[2], 'returned 0');
+  assert.equal(r.stderr, '');
   step(s);
   assert.equal(s.calls().length, 2);
 });
 
-test('a run past its time limit is stopped, says so with exit 124, and writes no stamp', () => {
-  const s = scratch();
+test('a run past its time limit is stopped, says so with exit 124, and writes no stamp', (t) => {
+  const s = scratch(t);
   const r = step(s, [], { NPM_SLEEP: '10' }, '1');
   assert.match(r.stdout, /\[relay\] worktrees: the clean-up FAILED \(exit 124: it ran past its 1s limit and was stopped/);
   assert.match(r.stdout, /returned 0/);
   assert.equal(s.stampValue(), null);
 });
 
-test('a dry run passes --dry-run, runs whatever the stamp says, and writes neither the stamp nor the log', () => {
-  const s = scratch();
+test('a dry run passes --dry-run, runs whatever the stamp says, and writes neither the stamp nor the log', (t) => {
+  const s = scratch(t);
   const fresh = now() - 60;
   writeFileSync(s.stamp, `${fresh}\n`);
   const r = step(s, ['--dry-run'], { NPM_COUNT: '5 would be removed, 1 kept, 0 failed' });
@@ -134,15 +169,15 @@ test('a dry run passes --dry-run, runs whatever the stamp says, and writes neith
   assert.equal(existsSync(s.log), false);
 });
 
-test('a failed dry run shows the command\'s own words, since it keeps no log', () => {
-  const s = scratch();
-  const r = step(s, ['--dry-run'], { NPM_EXIT: '1' });
-  assert.match(r.stdout, /the clean-up FAILED \(exit 1;/);
+test('a failed dry run shows the command\'s own words, since it keeps no log', (t) => {
+  const s = scratch(t);
+  const r = step(s, ['--dry-run'], { NPM_EXIT: '1', NPM_COUNT: '' });
+  assert.match(r.stdout, /the clean-up FAILED \(exit 1: it printed no count line;/);
   assert.match(r.stdout, /\[relay\] worktrees said: kept wt-two: ACTIVE/);
   assert.match(r.stdout, /returned 0/);
 });
 
-test('run_relay.sh sources the step and runs it after the watchdogs, before the release is finished and the END line', () => {
+test('run_relay.sh sources the step and runs it after the watchdogs, before the release is finished and the END line', (t) => {
   const sh = readFileSync(join(REPO, 'scripts', 'run_relay.sh'), 'utf8');
   assert.match(sh, /source "\$REPO\/scripts\/lib\/relay_worktree_cleanup\.sh"/);
   const at = sh.indexOf('run_relay_worktree_cleanup "$RUN_DIR"');

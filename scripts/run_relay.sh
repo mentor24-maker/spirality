@@ -439,9 +439,10 @@ fi
 # review pass leaves one under the project's .claude/worktrees/, and on
 # 2026-11-30 they filled the Mini's disk. `npm run clickup -- stale-worktrees
 # --remove`, acting for this project, decides which go and removes them
-# (never forced, never one with edits, unpushed or in use). A wake less than
-# 24 hours after the last finished run skips it and prints nothing; a failed
-# or timed-out run writes no stamp, so the next wake tries again. One
+# (never forced, never one with edits, unpushed, in use, or made or used in
+# the last six hours). A wake less than 24 hours after the last finished run
+# skips it and prints nothing; a run stopped at its limit, or one that
+# printed no count line, writes no stamp, so the next wake tries again. One
 # `[relay] worktrees:` line here, each worktree's line in its own log file.
 # Its own time limit, since the first run may remove hundreds. It never
 # changes this pass's verdict or stops it. A dry run removes nothing and
