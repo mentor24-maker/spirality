@@ -1,4 +1,4 @@
-## 2026-12-01 — Bug Hunt - Phase 2 (#PR)
+## 2026-12-01 — Bug Hunt - Phase 2 (#392)
 
 A second review of the whole system ran, a day after the first. This time
 there were no groups: just the ten most important and urgent problems still
