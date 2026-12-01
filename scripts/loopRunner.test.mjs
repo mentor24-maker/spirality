@@ -262,25 +262,34 @@ test('the runner takes over a lock an unrelated program holds, and refuses one i
 // running server losing its packages meanwhile. These run the runner's own
 // function against a scratch checkout with a stand-in npm that records its calls.
 
-/** The runner's reinstall function, cut from the shipped script. */
+/** The runner's reinstall function and the packages check it calls, cut from the shipped script. */
 function reinstallFunction() {
   const m = RUNNER.match(/^reinstall_packages_if_changed\(\) \{\n[\s\S]*?\n\}\n/m);
   assert.ok(m, 'the runner defines reinstall_packages_if_changed');
+  const p = RUNNER.match(/^packages_to_install\(\) \{\n[\s\S]*?\n\}\n/m);
+  assert.ok(p, 'the runner defines packages_to_install');
   assert.match(RUNNER, /reinstall_packages_if_changed "\$BEFORE" >> "\$LOG"/, 'the pull step calls it with where main was before the pull');
   assert.doesNotMatch(RUNNER.replace(m[0], ''), /^\s*npm ci\b/m, 'no other npm ci in the runner');
-  return m[0];
+  return `${p[0]}\n${m[0]}`;
 }
 
-/** A scratch checkout with package files, a code file and node_modules, plus a stand-in npm. */
-function scratchCheckout({ npmExit = 0 } = {}) {
+/** A lockfile naming one package past its root entry, so `npm ci` would make node_modules. */
+const LOCK_WITH_A_PACKAGE = '{"lockfileVersion":3,"packages":{"":{"name":"scratch"},"node_modules/left-pad":{"version":"1.3.0"}}}\n';
+
+/**
+ * A scratch checkout with package files, a code file and node_modules, plus a
+ * stand-in npm. `lock` is the lockfile's text (by default one package), and
+ * `pkg` package.json's.
+ */
+function scratchCheckout({ npmExit = 0, lock = LOCK_WITH_A_PACKAGE, pkg = '{"name":"scratch"}\n' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'sp463-checkout-'));
   const bin = join(dir, '.bin');
   mkdirSync(bin);
   const calls = join(dir, '.npm-calls');
   writeFileSync(join(bin, 'npm'), `#!/bin/bash\necho "$*" >> "${calls}"\nexit ${npmExit}\n`, { mode: 0o755 });
   writeFileSync(join(dir, '.gitignore'), '.bin/\n.npm-calls\nnode_modules/\n');
-  writeFileSync(join(dir, 'package.json'), '{"name":"scratch"}\n');
-  writeFileSync(join(dir, 'package-lock.json'), '{"lockfileVersion":3}\n');
+  writeFileSync(join(dir, 'package.json'), pkg);
+  if (lock !== null) writeFileSync(join(dir, 'package-lock.json'), lock);
   writeFileSync(join(dir, 'code.js'), 'module.exports = 1;\n');
   mkdirSync(join(dir, 'node_modules'));
   const git = (...args) => scratchGit.git(dir, ...args);
@@ -345,6 +354,47 @@ test('a checkout with no node_modules, or no known starting point, gets its pack
     assert.match(r.out, /reinstalling packages: where main was before the pull could not be read$/);
   } finally {
     c.done();
+  }
+});
+
+// Review of PR #391: a project whose package files name no package (Spirality
+// itself) never gets a node_modules from `npm ci`, so counting the missing
+// folder as a reason reinstalled on every pass, with a reason that was wrong.
+test('a project with no packages and no node_modules is not reinstalled', () => {
+  const cases = [
+    { name: 'a lockfile with only its root entry (as Spirality\'s is)', lock: '{"lockfileVersion":3,"requires":true,"packages":{"":{"name":"scratch","engines":{"node":">=22"}}}}\n' },
+    { name: 'no lockfile, and package.json with no dependencies', lock: null },
+  ];
+  for (const k of cases) {
+    const c = scratchCheckout({ lock: k.lock });
+    try {
+      rmSync(join(c.dir, 'node_modules'), { recursive: true });
+      const r = c.run(c.git('rev-parse', 'HEAD'));
+      assert.equal(r.status, 0, k.name);
+      assert.deepEqual(r.npm, [], `${k.name}: npm was not called`);
+      assert.equal(r.out, '', `${k.name}: nothing logged`);
+    } finally {
+      c.done();
+    }
+  }
+});
+
+test('a missing node_modules still reinstalls when the package files name a package, or cannot be read', () => {
+  const cases = [
+    { name: 'no lockfile, package.json with devDependencies', lock: null, pkg: '{"name":"scratch","devDependencies":{"left-pad":"^1.3.0"}}\n' },
+    { name: 'an old lockfile with a dependencies map', lock: '{"lockfileVersion":1,"dependencies":{"left-pad":{"version":"1.3.0"}}}\n' },
+    { name: 'a lockfile that does not parse', lock: '{not json\n' },
+  ];
+  for (const k of cases) {
+    const c = scratchCheckout({ lock: k.lock, ...(k.pkg ? { pkg: k.pkg } : {}) });
+    try {
+      rmSync(join(c.dir, 'node_modules'), { recursive: true });
+      const r = c.run(c.git('rev-parse', 'HEAD'));
+      assert.deepEqual(r.npm, ['ci --silent'], k.name);
+      assert.match(r.out, /reinstalling packages: there is no node_modules in the checkout$/, k.name);
+    } finally {
+      c.done();
+    }
   }
 });
 

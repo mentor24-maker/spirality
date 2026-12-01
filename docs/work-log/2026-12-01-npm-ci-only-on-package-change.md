@@ -13,3 +13,10 @@ packages (`package.json` or `package-lock.json`), or when the packages folder
 is missing. That is the rule the relay already followed. When it does
 reinstall, the lane's log says so in one line starting
 `reinstalling packages:`, with the reason.
+
+Review caught one gap: a project that uses no packages at all, like
+Spirality itself, never gets a packages folder, so "the folder is missing"
+was true on every pass and every pass still reinstalled, with a reason that
+was wrong. A missing folder now counts only when the package files actually
+list a package to install (and, when they cannot be read, the lane installs
+to be safe).
