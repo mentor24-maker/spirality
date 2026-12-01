@@ -69,13 +69,14 @@ The same as WaveCenter, because they were learned the hard way:
 
 Every piece of work on this repository is a ticket in the **Spirality**
 project of **the tracker**, the ticket system that runs on the Mini
-(`http://mac-mini.local:4180`, ids like `SP-12`). It moved there from
-ClickUp's Loop Queue (list `901418065068`, space `90146476540`) in October
-2026; that list is kept untouched as the record to compare against during the
-week side by side, and nothing writes to it (`docs/TRACKER_MVP.md`).
-StarCaster's queue is still ClickUp list `901418546619` and WaveCenter's is
-`901422159126`; work for a project goes in that project's queue, substrate
-work goes here, never mixed.
+(`http://mac-mini.local:4180`, ids like `SP-12`). Every project's queue is
+its own project in the same tracker: StarCaster's tickets are `SC-`,
+WaveCenter's are `WC-`, and each project's `spirality.project.json` says so
+(`"tracker": "api"`). The ClickUp lists they all came from (Spirality's Loop
+Queue `901418065068`, StarCaster's `901418546619`, WaveCenter's
+`901422159126`) are kept read-only as the record of what came before; nothing
+reads from or writes to them (`docs/TRACKER_MVP.md`). Work for a project goes
+in that project's queue, substrate work goes here, never mixed.
 
 - Every ticket touch goes through `npm run clickup -- <command>`. The name
   stayed: it talks to whichever tracker `spirality.project.json` names, and
