@@ -17,13 +17,12 @@ import scratchGit from '../lib/scratchGit.js';
 
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const RUNNER = readFileSync(join(REPO, 'scripts/loop_runner.sh'), 'utf8');
+const LOCK_HOLDER = join(REPO, 'scripts/lib/lock_holder.sh');
 
-/** The runner's lock functions, cut from the file itself so the test runs the shipped code. */
+/** The runner's lock functions, from the shared file the runner sources, so the test runs the shipped code (SP-456). */
 function lockFunctions() {
-  const start = RUNNER.indexOf('current_boot() {');
-  const end = RUNNER.indexOf('# One runner per skill.');
-  assert.ok(start > 0 && end > start, 'the lock functions are not where the test expects them in loop_runner.sh');
-  return RUNNER.slice(start, end);
+  assert.match(RUNNER, /source "\$REPO\/scripts\/lib\/lock_holder\.sh"/, 'the runner sources the shared lock functions');
+  return `source "${LOCK_HOLDER}"`;
 }
 
 /** Run `script` in bash with the lock functions loaded; returns { status, out }. */
@@ -164,26 +163,30 @@ test('a dead pid, and no pid at all, are stale as before', () => {
   }
 });
 
-test('the shared sync lock counts any lane runner or the relay, and nothing else', async () => {
+test('the shared sync lock counts any lane runner, the relay or a release fetch, and nothing else', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sp407-'));
   const relay = liveScript(dir, 'run_relay.sh');
   const review = liveScript(dir, 'loop_runner.sh', ['loop-review', '1800']);
   const other = liveScript(dir, 'AirPlayUIAgent');
+  // A release fetch holds the lock under its own node pid, with no start time (SP-456 review).
+  writeFileSync(join(dir, 'releaseCheckout.mjs'), 'setTimeout(() => {}, 300_000);\n');
+  const fetch = spawn(process.execPath, [join(dir, 'releaseCheckout.mjs'), 'prepare', '--root', dir], { stdio: 'ignore', detached: true });
   try {
     await untilCommand(relay.pid, 'run_relay.sh');
     await untilCommand(review.pid, 'loop-review');
     await untilCommand(other.pid, 'AirPlayUIAgent');
+    await untilCommand(fetch.pid, 'releaseCheckout.mjs');
     const sync = join(dir, 'x-sync.lock');
-    const patterns = ['*loop_runner.sh *', '*run_relay.sh*'];
-    for (const [pid, want] of [[relay.pid, /^LIVE/], [review.pid, /^LIVE/], [other.pid, /^STALE: .*AirPlayUIAgent/]]) {
+    const holders = [[relay.pid, /^LIVE/], [review.pid, /^LIVE/], [fetch.pid, /^LIVE/], [other.pid, /^STALE: .*AirPlayUIAgent/]];
+    for (const [pid, want] of holders) {
       writeLock(sync, { pid });
-      assert.match(withLockFunctions(check(sync, ...patterns)).out, want);
+      assert.match(withLockFunctions(`lock_holder_live "${sync}" "\${SYNC_LOCK_HOLDERS[@]}" && echo LIVE || echo "STALE: $LOCK_STALE_WHY"`).out, want);
     }
-    // The runner takes it through the same check, and the stale one is cleared and logged.
-    assert.match(RUNNER, /lock_holder_live "\$SYNC_LOCK" "\*loop_runner\.sh \*" "\*run_relay\.sh\*"/);
+    // The runner takes it through the same check and the same list of holders.
+    assert.match(RUNNER, /lock_holder_live "\$SYNC_LOCK" "\$\{SYNC_LOCK_HOLDERS\[@\]\}"/);
     assert.match(RUNNER, /claim_lock "\$SYNC_LOCK"/);
   } finally {
-    for (const c of [relay, review, other]) c.kill('SIGKILL');
+    for (const c of [relay, review, other, fetch]) c.kill('SIGKILL');
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -194,6 +197,8 @@ function scratchRunner() {
   const logDir = mkdtempSync(join(tmpdir(), 'sp407-runner-logs-'));
   mkdirSync(join(scratch, 'scripts'));
   copyFileSync(join(REPO, 'scripts/loop_runner.sh'), join(scratch, 'scripts/loop_runner.sh'));
+  mkdirSync(join(scratch, 'scripts/lib'));
+  copyFileSync(LOCK_HOLDER, join(scratch, 'scripts/lib/lock_holder.sh'));
   writeFileSync(join(scratch, 'scripts/pause_check.sh'), '#!/bin/bash\necho "running"\n', { mode: 0o755 });
   for (const f of ['project_config.mjs', 'run_with_time_limit.sh']) symlinkSync(join(REPO, 'scripts', f), join(scratch, 'scripts', f));
   const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
@@ -242,7 +247,7 @@ test('the runner takes over a lock an unrelated program holds, and refuses one i
     } finally {
       process.kill(-runner.pid, 'SIGKILL');
     }
-    assert.match(readFileSync(log, 'utf8'), new RegExp(`found a STALE lock \\(pid ${other.pid} is .*remindd.*, not this lane's runner\\) — clearing it and taking over\\.`));
+    assert.match(readFileSync(log, 'utf8'), new RegExp(`found a STALE lock \\(pid ${other.pid} is .*remindd.*, not this lane's runner\\) — cleared it and took over\\.`));
     assert.ok(readFileSync(join(lock, 'boot'), 'utf8').trim().length > 0, 'the new lock records its boot');
   } finally {
     other.kill('SIGKILL');
