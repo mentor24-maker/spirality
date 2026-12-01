@@ -104,7 +104,9 @@
  *    the same transaction that makes it. A cancelled invite is deleted, so
  *    its link is refused as one the tracker never made.
  *  - A person has one of five roles (ROLES), each with a set of permissions
- *    (PERMISSIONS): recorded, not yet enforced. A person with no role row is
+ *    (PERMISSIONS): ticket.create, ticket.edit and ticket.delete are
+ *    enforced (canCreateTickets, canChangeTickets, canDeleteTickets), the
+ *    rest recorded only. A person with no role row is
  *    a contributor; a machine has no role. A role changes only through
  *    setRole, which refuses anyone but an admin and a change that would leave
  *    no admin, checked in the same transaction as the write. While nobody is
@@ -686,7 +688,7 @@ export const PERMISSIONS = Object.freeze([
   Object.freeze({ name: 'ticket.delete', description: 'Delete Tickets' }),
 ]);
 
-/** Which role has which permission. Recorded, not yet enforced anywhere. */
+/** Which role has which permission. The ticket ones are enforced (canCreateTickets, canChangeTickets, canDeleteTickets); the rest are recorded only. */
 const ROLE_PERMISSIONS = Object.freeze({
   admin: ['user.read', 'user.edit', 'ticket.read', 'ticket.create', 'ticket.edit', 'ticket.delete'],
   editor: ['user.read', 'ticket.read', 'ticket.create', 'ticket.edit', 'ticket.delete'],
@@ -1218,6 +1220,20 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     if (row.kind !== 'human') return true;
     const role = roleOf(actorId);
     if (!ROLE_PERMISSIONS[role]?.includes('ticket.edit')) return false;
+    return role === 'admin' || isMember(slug, actorId);
+  }
+
+  /**
+   * Whether an actor may file tickets in a project: a loop (a machine)
+   * always; a person when they see the project (a member, or an admin) and
+   * their role carries ticket.create (so a reviewer or viewer may not).
+   */
+  function canCreateTickets(actorId, slug) {
+    const row = db.prepare('SELECT kind FROM actors WHERE id = ?').get(actorId);
+    if (!row) return false;
+    if (row.kind !== 'human') return true;
+    const role = roleOf(actorId);
+    if (!ROLE_PERMISSIONS[role]?.includes('ticket.create')) return false;
     return role === 'admin' || isMember(slug, actorId);
   }
 
@@ -1847,6 +1863,11 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     /** Whether an actor may change tickets in a project: a machine always, a person who sees it (a member, or an admin) and whose role carries ticket.edit. */
     canChangeTickets(actorId, slug) {
       return canChangeTickets(actorId, slug);
+    },
+
+    /** Whether an actor may file tickets in a project: a machine always, a person who sees it (a member, or an admin) and whose role carries ticket.create. */
+    canCreateTickets(actorId, slug) {
+      return canCreateTickets(actorId, slug);
     },
 
     /**
