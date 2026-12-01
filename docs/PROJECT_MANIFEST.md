@@ -59,6 +59,8 @@ What each version added:
     `laneHeartbeatCommand`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-442, 2026-11-30): `server`. A
     version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-450, 2026-11-30):
+    `checkInUrlKey`. A version 2 manifest needs no change.
 
 ## What each entry below says
 
@@ -644,6 +646,27 @@ itself; Spirality only restarts it.
 - **Example**: `{"job": "server", "port": 4190, "watch": ["server/", "package.json", "package-lock.json"]}`
   (a project whose launchd job is `<launchdPrefix>.server`; Spirality has
   none: its tracker is `trackerPort`)
+
+### `checkInUrlKey`
+
+The name of the key in the project's Doppler that holds the outside check-in
+address (SP-450): a "dead-man's switch" service that texts or emails the
+operator when its pings stop. On every relay wake whose Settings page read
+back, `scripts/heartbeat.mjs --check` pings that address once, so a machine
+that lost power, network or disk, or a stopped tracker, is heard about from
+outside it. Only the tracker's home project pings (one machine, one
+check-in); every other project's heartbeat prints one line saying so and
+reads nothing. This field is the key's **name**, never the address: the
+address is a secret and lives only in Doppler. With no such key in Doppler
+the heartbeat prints `check-in: not set up (no <key> in Doppler)` and nothing
+else changes. [WATCHDOGS.md, "The outside check-in"](WATCHDOGS.md#the-outside-check-in-sp-450)
+has the steps that turn it on.
+
+- **Kind**: the name of a key in Doppler: capital letters, digits and
+  underscores, starting with a capital
+- **Required**: no
+- **Default**: `"CHECKIN_URL"`
+- **Example**: `"CHECKIN_URL"`
 
 ## Old names that still load (SP-130)
 

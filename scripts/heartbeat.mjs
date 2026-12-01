@@ -23,6 +23,17 @@
  * saying so. A failed read is "cannot tell", never fine, and never fails the
  * relay pass.
  *
+ * Outside check-in (SP-450): every `--check` run of the tracker's home project
+ * also pings an outside check-in service (a "dead-man's switch") that texts or
+ * emails Dane when the pings stop, so a machine that lost power, network or
+ * disk, or a stopped tracker, is heard about from outside instead of going
+ * silent. It pings only when the Settings page read back this wake. The
+ * address is a secret in Doppler under the key the project config names
+ * (`checkInUrlKey`); this file re-runs itself under the Doppler wrapper with
+ * `--ping-check-in <key>` to read it, and prints only `check-in: pinged`,
+ * `not set up` or `FAILED (<why>)`, never the address. lib/checkIn.js decides.
+ * A check-in that fails never changes the exit code.
+ *
  * The decisions are lib/heartbeat.js (pure, moved from StarCaster's
  * lib/nodeHeartbeat.js). This file is the IO: it reads each lane's log in the
  * project's log folder, asks the Settings page (through the door's `settings`
@@ -52,6 +63,7 @@ import { defaultRead as readSettingsFromDoor, wakeFrom } from './lib/wakeSetting
 const require = createRequire(import.meta.url);
 const hb = require('../lib/heartbeat.js');
 const ds = require('../lib/diskSpace.js');
+const ci = require('../lib/checkIn.js');
 const { mountainTime } = require('../lib/trackerBus.js');
 const { settingsPauseVerdict } = require('../lib/pipelinePause.js');
 
@@ -332,6 +344,82 @@ export function homeProjectOf(config, { load = () => loadProjectConfig({ project
   }
 }
 
+/**
+ * The check-in part of one heartbeat run (SP-450). `ping(key)` sends it and
+ * answers `{ ok }`, `{ missing }` or `{ ok: false, why }`; it is called at
+ * most once, and only when lib/checkIn.js checkInPlan says so. Prints one
+ * line. Answers nothing: a check-in never changes the run's exit code.
+ */
+export function runCheckIn({ own, homeSlug = null, check = false, settings, key = ci.DEFAULT_KEY, ping, out = console.log }) {
+  const plan = ci.checkInPlan({ own, homeSlug, check, settingsOk: Boolean(settings && settings.ok), settingsWhy: settings && settings.why });
+  if (!plan.ping) { out(plan.line); return; }
+  let result;
+  try {
+    result = ping(key);
+  } catch (e) {
+    result = { ok: false, why: `the ping could not run: ${e.code || 'an error with no code'}` };
+  }
+  out(ci.checkInLine(result, { key }));
+}
+
+/** What `--ping-check-in` prints before its reason, so the caller can tell its line from Doppler's. */
+export const PING_RESULT_PREFIX = 'check-in-result: ';
+
+/**
+ * Send the ping, run under Doppler: reads the address from `env[key]` and
+ * GETs it once with a 10-second limit. Answers `{ ok }`, `{ missing }` or
+ * `{ ok: false, why }`, the why never holding the address. `fetch` is passed
+ * in for the tests.
+ */
+export async function pingCheckIn({ key, env = process.env, fetch = globalThis.fetch, timeoutMs = ci.PING_TIMEOUT_MS } = {}) {
+  const address = String(env[key] ?? '').trim();
+  if (!address) return { missing: true };
+  const usable = ci.checkAddress(address);
+  if (!usable.ok) return { ok: false, why: usable.why };
+  try {
+    const res = await fetch(address, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
+    if (res.ok) return { ok: true };
+    return { ok: false, why: ci.pingFailureWhy({ status: res.status }) };
+  } catch (error) {
+    return { ok: false, why: ci.pingFailureWhy({ error, timeoutMs }) };
+  }
+}
+
+/** How long the Doppler wrapper and the ping together may take, in milliseconds. */
+export const PING_RUN_TIMEOUT_MS = 30_000;
+
+/**
+ * The real ping: this file again, under the Doppler wrapper, so the address
+ * goes from Doppler to the request and nowhere else. Reads the child's one
+ * result line; anything else is Doppler's own failure, said by its exit code
+ * and last line (which never holds a value).
+ */
+function pingThroughDoppler(key) {
+  const r = spawnSync('node', [join(REPO, 'scripts', 'with_doppler.mjs'), 'node', fileURLToPath(import.meta.url), '--ping-check-in', key],
+    { cwd: REPO, encoding: 'utf8', timeout: PING_RUN_TIMEOUT_MS });
+  if (r.error && r.error.code === 'ETIMEDOUT') return { ok: false, why: `the ping, Doppler included, took longer than ${PING_RUN_TIMEOUT_MS / 1000} seconds and was stopped` };
+  if (r.error) return { ok: false, why: `the ping could not run: ${r.error.code || 'an error with no code'}` };
+  if (r.status === 0) return { ok: true };
+  if (r.status === 4) return { missing: true };
+  const said = String(r.stdout || '').split('\n').find((l) => l.startsWith(PING_RESULT_PREFIX));
+  if (said) return { ok: false, why: said.slice(PING_RESULT_PREFIX.length).slice(0, 200) };
+  const last = String(r.stderr || '').trim().split('\n').filter(Boolean).pop() || '';
+  return { ok: false, why: `reading the address from Doppler failed (exit ${r.status ?? 'without a code'}${last ? `: ${last.slice(0, 200)}` : ''})` };
+}
+
+/** `--ping-check-in <key>`, run under Doppler: exit 0 pinged, 4 no address, 1 failed (one line says why). */
+async function pingCommand(key) {
+  if (!key || !/^[A-Z][A-Z0-9_]*$/.test(key)) {
+    console.log(`${PING_RESULT_PREFIX}the key to read is not a variable name`);
+    return 1;
+  }
+  const result = await pingCheckIn({ key });
+  if (result.ok) return 0;
+  if (result.missing) return 4;
+  console.log(`${PING_RESULT_PREFIX}${result.why}`);
+  return 1;
+}
+
 /** The real IO, for the command. */
 function main(argv) {
   const check = argv.includes('--check');
@@ -381,6 +469,11 @@ function main(argv) {
   } catch (e) {
     console.log(`disk: cannot tell (the disk check stopped: ${e.message})`);
   }
+  try {
+    runCheckIn({ ...homeProject, check, settings, key: config.checkInUrlKey || ci.DEFAULT_KEY, ping: pingThroughDoppler });
+  } catch (e) {
+    console.log(`check-in: FAILED (the check-in step stopped: ${e.code || 'an error with no code'})`);
+  }
   process.exit(lanesCode || diskCode);
 }
 
@@ -392,4 +485,9 @@ function runAsCommand() {
   }
 }
 
-if (runAsCommand()) main(process.argv.slice(2));
+if (runAsCommand()) {
+  const args = process.argv.slice(2);
+  const at = args.indexOf('--ping-check-in');
+  if (at >= 0) process.exitCode = await pingCommand(args[at + 1]);
+  else main(args);
+}
