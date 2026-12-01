@@ -2459,6 +2459,75 @@ test('sign-in checks do not block: another call is answered while one runs, and 
   } finally { await s.close(); await f.cleanup(); }
 });
 
+test('a sign-in still being checked counts against the per-email and door-wide limits until it is answered (SP-452)', () => {
+  let clock = 0;
+  const failures = failureCounter(() => clock);
+  for (let i = 0; i < 4; i++) failures.failed('public', 'a@example.com');
+  assert.equal(failures.locked('public', 'a@example.com'), false, 'four failures do not lock');
+  const release = failures.reserve('public', 'a@example.com');
+  assert.equal(failures.locked('public', 'a@example.com'), true, 'four failures and one check running reach the limit');
+  assert.equal(failures.locked('home', 'a@example.com'), false, 'the other door is counted apart');
+  assert.equal(failures.locked('public', 'b@example.com'), false, 'another email is not held');
+  release();
+  release();
+  assert.equal(failures.locked('public', 'a@example.com'), false, 'released once, however often it is called');
+  assert.equal(failures.pending(), 0, 'nothing is kept once every check is answered');
+
+  for (let i = 0; i < 29; i++) failures.failedAtDoor('home');
+  const releases = [failures.reserve('home', 'c@example.com')];
+  assert.equal(failures.doorLocked('home'), true, 'a check running counts against the door too');
+  releases.forEach((r) => r());
+  assert.equal(failures.doorLocked('home'), false);
+  assert.equal(failures.size(), 1, 'a check never adds a failure entry of its own');
+});
+
+test('guesses sent at once cannot slip past the per-email lock: after four wrong, three wrong and the right one at once are refused (SP-452)', async () => {
+  const f = await fixture();
+  const held = [];
+  let checks = 0;
+  const store = Object.create(f.store, {
+    checkPasswordAsync: {
+      value(args) {
+        checks += 1;
+        // Only the first five are held, so a try that slips past the lock
+        // is answered (and fails the test) rather than hanging it.
+        if (checks > 5) return f.store.checkPasswordAsync(args);
+        return new Promise((resolve) => { held.push(() => resolve(f.store.checkPasswordAsync(args))); });
+      },
+    },
+  });
+  const s = await signInServer(f, { store });
+  const waitFor = async (n) => { for (let i = 0; i < 200 && checks < n; i++) await new Promise((r) => setTimeout(r, 10)); assert.equal(checks, n); };
+  const releaseAll = () => { held.splice(0).forEach((r) => r()); };
+  try {
+    const first = [];
+    for (let i = 0; i < 4; i++) first.push(s.signIn({ email: s.email, password: `wrong ${i}` }));
+    await waitFor(4);
+    releaseAll();
+    assert.deepEqual((await Promise.all(first)).map((a) => a.status), [401, 401, 401, 401]);
+
+    // The fifth wrong guess is being checked; while it is, every other try
+    // for that email is refused, the right password too, with no check run.
+    const fifth = s.signIn({ email: s.email, password: 'wrong 5' });
+    await waitFor(5);
+    const atOnce = await Promise.all([
+      s.signIn({ email: s.email, password: 'wrong 6' }),
+      s.signIn({ email: s.email, password: s.password }),
+      s.signIn({ email: s.email, password: 'wrong 7' }),
+    ]);
+    assert.deepEqual(atOnce.map((a) => a.status), [429, 429, 429]);
+    assert.ok(atOnce.every((a) => a.body.error === 'locked' && a.cookie === null));
+    assert.equal(checks, 5, 'the refused tries ran no password check');
+    releaseAll();
+    assert.equal((await fifth).status, 401);
+
+    const after = await s.signIn({ email: s.email, password: s.password });
+    assert.equal(after.status, 429, 'the email is locked after five wrong guesses, as it was before');
+    assert.equal(after.body.error, 'locked');
+    assert.equal(checks, 5);
+  } finally { releaseAll(); await s.close(); await f.cleanup(); }
+});
+
 test('signing in no longer runs the blocking scrypt (SP-452)', () => {
   const source = readFileSync(new URL('./server.mjs', import.meta.url), 'utf8');
   const signin = source.slice(source.indexOf("if (url.pathname === '/signin')"), source.indexOf("if (url.pathname === '/signout')"));

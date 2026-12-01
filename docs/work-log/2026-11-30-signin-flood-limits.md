@@ -14,3 +14,11 @@ told straight away to wait a moment. And thirty failed sign-ins at one way in,
 whatever the emails, close that way in for fifteen minutes. The two ways in
 are counted apart, so a flood from the internet never stops Dane signing in
 on the Mini's own page.
+
+Review found a gap in the first version: because checks now run side by
+side, several guesses sent at the same moment all got past the lock before
+any of them was counted, so a right password could sign in after seven wrong
+ones. Now a guess still being checked counts as a failure until it is
+answered, so the fifth wrong guess for an email blocks every other try for it
+at once, exactly as before. And if a password is reset while the old one is
+being checked, the old one no longer gets in that one last time.

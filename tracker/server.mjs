@@ -460,13 +460,36 @@ function saysJson(req) {
  * that locks the door. A correct password never forgives the door's count.
  * A door's entry is dropped the same way once its window and lock have
  * passed; `doors()` is how many are kept.
+ *
+ * Checks still running count too. `reserve(door, email)` marks one attempt
+ * as being checked, and answers the function that unmarks it; until then the
+ * attempt counts against both limits as if it had failed, so several guesses
+ * sent at once cannot all pass the lock before any of them is counted
+ * (four wrong, then three wrong and the right one at once, would otherwise
+ * sign in after seven wrong). A serial sign-in is never affected: nothing is
+ * marked while its lock is checked.
  */
 export function failureCounter(now) {
   const byKey = new Map();
   const byDoor = new Map();
+  const pendingByKey = new Map();
+  const pendingByDoor = new Map();
   let sweptAt = -Infinity;
   const key = (door, email) => `${door}\n${email}`;
   const live = (entry, t) => entry.lockedUntil > t || entry.times.some((at) => t - at < FAILURE_WINDOW_MS);
+  /** Whether `k` in `map` is locked, or its recent failures plus the checks still running reach `limit`. */
+  function full(map, pending, k, limit) {
+    const t = now();
+    const entry = map.get(k);
+    if (entry && entry.lockedUntil > t) return true;
+    const recent = entry ? entry.times.filter((at) => t - at < FAILURE_WINDOW_MS).length : 0;
+    return recent + (pending.get(k) ?? 0) >= limit;
+  }
+  const bump = (pending, k, by) => {
+    const n = (pending.get(k) ?? 0) + by;
+    if (n > 0) pending.set(k, n);
+    else pending.delete(k);
+  };
   function sweep(t) {
     if (t - sweptAt < 60_000) return;
     sweptAt = t;
@@ -488,8 +511,7 @@ export function failureCounter(now) {
   }
   return {
     locked(door, email) {
-      const entry = byKey.get(key(door, email));
-      return Boolean(entry && entry.lockedUntil > now());
+      return full(byKey, pendingByKey, key(door, email), MAX_FAILURES);
     },
     failed(door, email) {
       const t = now();
@@ -503,8 +525,22 @@ export function failureCounter(now) {
       return byKey.size;
     },
     doorLocked(door) {
-      const entry = byDoor.get(door);
-      return Boolean(entry && entry.lockedUntil > now());
+      return full(byDoor, pendingByDoor, door, MAX_DOOR_FAILURES);
+    },
+    reserve(door, email) {
+      const k = key(door, email);
+      bump(pendingByKey, k, 1);
+      bump(pendingByDoor, door, 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        bump(pendingByKey, k, -1);
+        bump(pendingByDoor, door, -1);
+      };
+    },
+    pending() {
+      return pendingByKey.size + pendingByDoor.size;
     },
     failedAtDoor(door) {
       const t = now();
@@ -1998,10 +2034,14 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         throw new HttpError(429, 'busy', 'The tracker is busy signing people in. Wait a moment, then try again.');
       }
       checking[door] += 1;
+      // Counted against both limits until it is answered, so guesses sent
+      // at once cannot all slip past the lock checks above.
+      const release = failures.reserve(door, email);
       let person;
       try {
         person = await store.checkPasswordAsync({ email, password: body.password });
       } finally {
+        release();
         checking[door] -= 1;
         if (checking[door] === 0) refusalLogged.busy.delete(door);
       }

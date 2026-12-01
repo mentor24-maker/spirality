@@ -1403,6 +1403,18 @@ test('the asynchronous password check gives the same answers and lets other work
   } finally { cleanup(); }
 });
 
+test('a password reset while the old one is being checked does not let the old one sign in (SP-452)', async () => {
+  const { store, person, cleanup } = accountsFixture();
+  try {
+    store.setEmail(person.id, 'person@example.com');
+    store.setPassword(person.id, 'correct horse battery');
+    const checking = store.checkPasswordAsync({ email: 'person@example.com', password: 'correct horse battery' });
+    store.setPassword(person.id, 'a brand new passphrase');
+    assert.equal(await checking, null, 'the old password, checked as the reset landed, is refused');
+    assert.deepEqual(await store.checkPasswordAsync({ email: 'person@example.com', password: 'a brand new passphrase' }), person);
+  } finally { cleanup(); }
+});
+
 test('a password under 12 characters is refused and the old one stays', () => {
   const { store, person, cleanup } = accountsFixture();
   try {

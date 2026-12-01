@@ -1664,13 +1664,18 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
      * `checkPassword` for signing in, answered as a promise: the password
      * check does not block, so pages, lanes and other calls are answered
      * while it runs. An unknown email is still checked against a hash nobody
-     * matches, so it takes as long to refuse as a wrong password.
+     * matches, so it takes as long to refuse as a wrong password. A
+     * password changed while it was checked does not sign in.
      */
     async checkPasswordAsync({ email, password }) {
       const e = typeof email === 'string' ? email.trim().toLowerCase() : '';
       const row = db.prepare("SELECT id, password_hash FROM actors WHERE email = ? AND kind = 'human'").get(e);
       const matches = await passwordMatchesAsync(typeof password === 'string' ? password : '', row?.password_hash ?? NOBODY);
-      return row?.password_hash && matches ? this.getActor(num(row.id)) : null;
+      if (!row?.password_hash || !matches) return null;
+      // The password may have been reset while it was checked: the old one
+      // must not sign in once more.
+      const now = db.prepare("SELECT password_hash FROM actors WHERE id = ? AND kind = 'human'").get(row.id);
+      return now?.password_hash === row.password_hash ? this.getActor(num(row.id)) : null;
     },
 
     /**
