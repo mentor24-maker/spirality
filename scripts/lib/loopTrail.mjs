@@ -11,13 +11,13 @@
  * StarCaster's loopTrail.js and mergeOnComment.js.
  */
 
-import { isOperatorAuthored } from './machineComment.mjs';
+import { isOperatorAuthored, isMachineAuthored } from './machineComment.mjs';
+import { findPullRequest as findLoopPullRequest } from '../../lib/mergeOnComment.js';
 import { bodyNamesTicket as namesTicket } from '../../lib/clickupTicketLink.js';
 import { humanHoursLine } from '../../lib/humanHours.js';
 
 export const ESCALATE_AT_ROUND = 4;
 
-const PR_LINE = /PR opened:\s*(https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+))/i;
 const VERDICT_LINE = /^\s*REVIEW:\s*(PASSED|sent back to Rework)\b/i;
 
 export function prOpenedComment(prUrl, extra, { humanHours } = {}) {
@@ -50,13 +50,17 @@ export function newestFirst(comments) {
   return (comments || []).slice().sort((a, b) => (Number(b && b.date) || 0) - (Number(a && a.date) || 0));
 }
 
-/** The newest "PR opened:" line on a ticket, parsed. */
+/**
+ * The newest "PR opened:" line on a ticket, parsed: the one rule in
+ * lib/mergeOnComment.js, so the door and the relay's merge never name
+ * different pull requests (SP-480). Only a line the loop wrote counts
+ * (author kind `machine`, SP-454), and only at the start of a line: a
+ * person's comment quoting another ticket's "PR opened: <url>" used to win
+ * here, and the relay's "merged elsewhere" step then moved a Ready-to-launch
+ * ticket to Live on someone else's merged pull request.
+ */
 export function findPullRequest(comments) {
-  for (const c of newestFirst(comments)) {
-    const m = PR_LINE.exec(String((c && c.comment_text) || ''));
-    if (m) return { url: m[1], owner: m[2], repo: m[3], number: Number(m[4]), commentId: String(c.id) };
-  }
-  return null;
+  return findLoopPullRequest(comments);
 }
 
 export function prTrailLanded(comments, prNumber) {
@@ -84,6 +88,16 @@ export function isReviewVerdict(text) {
   return VERDICT_LINE.test(String(text || ''));
 }
 
+/**
+ * A review verdict the loop itself wrote (SP-480): the verdict line, by a
+ * machine author. A person typing "REVIEW: PASSED" is not a review, so the
+ * gate, the round count and the escalation read only these, the rule
+ * `isLoopVerdict` in lib/mergeOnComment.js already keeps (SP-454).
+ */
+function isLoopVerdictComment(comment) {
+  return Boolean(comment) && isMachineAuthored(comment) && isReviewVerdict(comment.comment_text);
+}
+
 export function isReviewPassed(text) {
   const m = VERDICT_LINE.exec(String(text || ''));
   return Boolean(m && /^passed$/i.test(m[1]));
@@ -91,7 +105,7 @@ export function isReviewPassed(text) {
 
 /** Ready to launch is refused unless the NEWEST verdict on the ticket is a PASS. */
 export function readyToLaunchGate(comments) {
-  const verdict = newestFirst(comments).find((c) => isReviewVerdict(c && c.comment_text));
+  const verdict = newestFirst(comments).find(isLoopVerdictComment);
   if (!verdict) {
     return { ok: false, why: 'no review verdict has been recorded on this ticket — loop-review has not passed it' };
   }
@@ -103,7 +117,7 @@ export function readyToLaunchGate(comments) {
 
 /** How many send-backs the ticket already carries. */
 export function sendBackRounds(comments) {
-  return (comments || []).filter((c) => isReviewVerdict(c && c.comment_text) && !isReviewPassed(c.comment_text)).length;
+  return (comments || []).filter((c) => isLoopVerdictComment(c) && !isReviewPassed(c.comment_text)).length;
 }
 
 /** The round number the NEXT send-back would be. */
@@ -118,7 +132,7 @@ export function wouldEscalate(comments) {
 
 /** One line per earlier send-back, for the escalation card. */
 export function roundSummaryLines(comments) {
-  const sent = newestFirst(comments).filter((c) => isReviewVerdict(c && c.comment_text) && !isReviewPassed(c.comment_text)).reverse();
+  const sent = newestFirst(comments).filter((c) => isLoopVerdictComment(c) && !isReviewPassed(c.comment_text)).reverse();
   return sent.map((c, i) => {
     const text = String(c.comment_text || '').replace(/^\s*REVIEW:\s*sent back to Rework\s*(—|-)?\s*/i, '').split('\n')[0].trim();
     return `round ${i + 1}: ${text || '(no reason recorded)'}`;
