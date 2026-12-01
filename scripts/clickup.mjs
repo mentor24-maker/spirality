@@ -322,8 +322,9 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   local branch only when its pull request is merged or closed and the branch holds
                                                   nothing past it. One line each: removed / would remove / kept / FAILED, then a
                                                   count line. UNPUSHED, ACTIVE, UNKNOWN, dirty ones and a no-pull-request one that is
-                                                  not a -review checkout (a fresh build) are kept; --dry-run changes nothing. Exit 1
-                                                  on any FAILED (SP-434)
+                                                  not a -review checkout (a fresh build) are kept, and so is any made or last moved
+                                                  by git under 6 hours ago (SP-444); --dry-run changes nothing. Exit 1 on any
+                                                  FAILED (SP-434)
   wip-check                                       read-only: may loop-build claim another ticket? One line, "room: N of CAP in flight"
                                                   (exit 0) or "full: N of CAP in flight (<ids>)" (exit 3), the cap from the Settings page
                                                   (SP-238). Exit 1 when it could not tell: the pass goes on without the cap
@@ -1480,12 +1481,29 @@ if (cmd === 'whoami') {
   const here = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   const realOf = (p) => { try { return realpathSync(p); } catch { return String(p); } };
   const herePath = here.status === 0 ? realOf(String(here.stdout).trim()) : '';
+  // When a worktree was made or git last moved it (SP-444): the newest of its
+  // `.git` file's birth (written by `git worktree add`) and its own reflog,
+  // logs/HEAD in its admin folder, which a commit, merge or checkout in it
+  // appends to. Never its index: any `git status` rewrites that. NaN when the
+  // `.git` file cannot be read; removalPlan() keeps a worktree it cannot date.
+  const touchedAt = (p) => {
+    let made;
+    let gitdir;
+    try {
+      const st = statSync(joinPath(p, '.git'));
+      made = st.birthtimeMs || st.mtimeMs;
+      gitdir = /^gitdir: (.+)$/m.exec(readFileSync(joinPath(p, '.git'), 'utf8'))?.[1]?.trim();
+    } catch { return NaN; }
+    if (!Number.isFinite(made)) return NaN;
+    if (!gitdir) return made;
+    try { return Math.max(made, statSync(joinPath(resolvePath(p, gitdir), 'logs', 'HEAD')).mtimeMs); } catch { return made; }
+  };
   const read = [];
   for (const e of passWorktrees(parseWorktreeList(listed.stdout))) {
     const st = spawnSync('git', ['-C', e.path, 'status', '--porcelain'], { encoding: 'utf8' });
     // A status git could not take counts as uncommitted edits: never removed on a reading not taken.
     const dirty = st.status !== 0 || String(st.stdout).trim() !== '';
-    const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: removing ? dirty : st.status === 0 && dirty, onMain: onMain(e), self: Boolean(herePath) && realOf(e.path) === herePath };
+    const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: removing ? dirty : st.status === 0 && dirty, onMain: onMain(e), self: Boolean(herePath) && realOf(e.path) === herePath, touchedMs: removing ? touchedAt(e.path) : NaN };
     const pr = prForBranch(prs, e);
     const id = pr ? findTicketId(pr.body) : '';
     // A finished pull request settles the flag on its own; its ticket is named, not read.
