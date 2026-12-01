@@ -50,6 +50,30 @@ const REFUSED = [
   'doppler',
   'doppler --version | head -1; doppler secrets get A',
   'printenv | grep TRACKER_TOKEN_OPERATOR',
+  // SP-479: the spellings the second Bug Hunt found getting past
+  'gh -R o/r pr merge 7',
+  'gh pr -R o/r merge 7',
+  'gh --repo x/y pr merge 7',
+  'gh --repo=x/y pr merge 7',
+  'gh pr --repo=x/y merge 7',
+  'gh --hostname github.com pr --repo x/y merge 7 --squash',
+  '$(which gh) pr merge 7',
+  '`which gh` pr merge 7',
+  '"$(command -v gh)" pr merge 7',
+  '$(type -p gh) -R o/r pr merge 7',
+  '"gh" pr merge 7',
+  '\'gh\' pr merge 7',
+  '\\gh pr merge 7',
+  'g\'\'h pr merge 7',
+  'gh "pr" "merge" 7',
+  'gh --repo x/y api -X PUT repos/o/r/pulls/1/merge',
+  '$(which gh) api -X PUT repos/o/r/pulls/1/merge',
+  '"doppler" secrets get X --plain',
+  '\'doppler\' run -- printenv',
+  '\\doppler secrets get X --plain',
+  '$(which doppler) secrets get X --plain',
+  '"$(command -v doppler)" run -- printenv',
+  '"/opt/homebrew/bin/doppler" secrets download --no-file',
 ];
 
 const ALLOWED = [
@@ -69,6 +93,19 @@ const ALLOWED = [
   'grep -n "doppler project" docs/X.md',
   'ls scripts/lib/doppler_helpers.mjs',
   'npm run verify',
+  // SP-479: everyday commands and the read-only forms in the new spellings
+  'gh pr view 7 --repo x/y',
+  'gh pr create --title t --body-file f',
+  'gh -R o/r pr view 7 --json mergeable,mergeStateStatus',
+  'gh pr create --title "Merge the two lists" --body-file f',
+  'gh pr create --title "" --body ""',
+  '$(which gh) pr checks 7 --watch',
+  '"doppler" me --json',
+  '\'doppler\' secrets --only-names --project p --config c',
+  '\\doppler me',
+  '$(which doppler) secrets --only-names',
+  'grep -n "doppler" docs/X.md',
+  'grep -rn \'gh\' scripts/lib',
 ];
 
 for (const command of REFUSED) {
