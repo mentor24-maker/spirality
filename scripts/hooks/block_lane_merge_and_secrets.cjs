@@ -23,6 +23,15 @@
  *     link) and `doppler secrets --only-names` (names, never values);
  *   - names `TRACKER_TOKEN_OPERATOR` at all.
  *
+ * The match covers the spellings the shell treats as the same command
+ * (SP-479, found by the second Bug Hunt): flags before or between the
+ * subcommand's words (`gh -R o/r pr merge`, `gh pr --repo=x/y merge`,
+ * `gh --repo x/y api ...`); the command reached through a lookup
+ * (`$(which gh)`, `` `which gh` ``, `"$(command -v gh)"`); and the name
+ * quoted, escaped or split by an empty quote pair (`"gh"`, `'doppler'`,
+ * `\doppler`, `g''h`). The two read-only Doppler forms stay allowed in any of
+ * these spellings.
+ *
  * A lane session is one `scripts/loop_runner.sh` started: it exports
  * LOOP_RUNNER_PID to every pass, and TRACKER_TOKEN_NAME naming the lane's own
  * tracker sign-in. A hand-run session has neither, and the hook lets every
@@ -44,10 +53,63 @@ function isLane(env) {
 /** A command word not glued to a longer name (`gh`, `/opt/homebrew/bin/gh`). */
 const WORD_START = String.raw`(?<![\w.-])`;
 
+/**
+ * The command with the GitHub CLI's and Doppler's names spelled plainly, so
+ * the tests below see one spelling (SP-479). The shell runs all of these as
+ * the plain command:
+ *   - reached through a lookup: `$(which gh)`, `` `which gh` ``,
+ *     `$(command -v gh)`, `$(type -p gh)`, `$(whence gh)`, any path in front;
+ *   - the name quoted or escaped: `"gh"`, `'doppler'`, `\doppler`;
+ *   - an empty quote pair inside a word: `g''h`, `dop""pler`.
+ */
+function plainSpelling(command) {
+  return command
+    .replace(/(?:''|"")/g, '')
+    .replace(/\$\(\s*(?:which|whence|command\s+-[vV]|type\s+-[pPa])\s+(?:-\S+\s+)*["']?([^\s"')]*?)["']?\s*\)/g, '$1')
+    .replace(/`\s*(?:which|whence|command\s+-[vV]|type\s+-[pPa])\s+(?:-\S+\s+)*["']?([^\s"'`]*?)["']?\s*`/g, '$1')
+    .replace(/(["'])\\?((?:[\w./-]*\/)?(?:gh|doppler))\1/g, ' $2 ')
+    .replace(/\\(gh|doppler)(?![\w.-])/g, '$1');
+}
+
 /** Each `gh ...` invocation's arguments, up to the next shell separator. */
 function ghInvocations(command) {
   const re = new RegExp(`${WORD_START}gh\\s+([^;&|\\n\`)]*)`, 'g');
   return [...command.matchAll(re)].map((m) => m[1]);
+}
+
+/** GitHub CLI flags that take the next word as their value. */
+const GH_VALUE_FLAGS = new Set(['-R', '--repo', '--hostname']);
+
+/**
+ * The words of a `gh` invocation that are not flags or flags' values, quotes
+ * dropped: `-R o/r pr --repo x/y merge 7` gives `pr merge 7`. The GitHub CLI
+ * takes `-R`/`--repo` before or after `pr`, so the merge test must skip it.
+ */
+function ghPositionals(args) {
+  const words = args.split(/\s+/).filter(Boolean).map((w) => w.replace(/['"\\]/g, ''));
+  const out = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w.startsWith('-')) {
+      if (GH_VALUE_FLAGS.has(w)) i++;
+      continue;
+    }
+    out.push(w);
+  }
+  return out;
+}
+
+/** Whether a `gh` invocation's arguments run `pr merge`, in any flag order. */
+function ghMerges(args) {
+  if (/(^|\s)pr\s+merge(\s|$)/.test(args)) return true;
+  const [first, second] = ghPositionals(args);
+  return first === 'pr' && second === 'merge';
+}
+
+/** Whether a `gh` invocation's arguments run `api`, in any flag order. */
+function ghCallsApi(args) {
+  if (/(^|\s)api(\s|$)/.test(args)) return true;
+  return ghPositionals(args)[0] === 'api';
 }
 
 /** Each `doppler ...` invocation's arguments (empty for a bare `doppler`). */
@@ -95,11 +157,12 @@ function refusal(command) {
   if (command.includes('TRACKER_TOKEN_OPERATOR')) {
     return 'it names TRACKER_TOKEN_OPERATOR, the operator\'s own tracker sign-in, which no lane may read or use (search the code for it with the Grep tool, not Bash)';
   }
-  for (const args of ghInvocations(command)) {
-    if (/(^|\s)pr\s+merge(\s|$)/.test(args)) {
+  const plain = plainSpelling(command);
+  for (const args of ghInvocations(plain)) {
+    if (ghMerges(args)) {
       return 'it runs `gh pr merge`; only the relay merges, on Dane\'s word';
     }
-    if (/(^|\s)api(\s|$)/.test(args)
+    if (ghCallsApi(args)
       && (/pulls\/[^\s/'"]+\/merge\b/.test(args)
         || /\/merges\b/.test(args)
         || /branches\/\S+\/protection/.test(args)
@@ -107,7 +170,7 @@ function refusal(command) {
       return 'it calls the GitHub API to merge or to change branch protection; only the relay merges, on Dane\'s word';
     }
   }
-  for (const args of dopplerInvocations(command)) {
+  for (const args of dopplerInvocations(plain)) {
     if (!isDopplerCommand(args) || dopplerAllowed(args)) continue;
     return 'it runs `doppler` directly, which can read any secret; use `npm run clickup -- ...` (the door runs Doppler itself), or `doppler secrets --only-names` for key names';
   }
