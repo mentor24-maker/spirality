@@ -174,7 +174,7 @@
  *    Tickets still carry their tags as words, and a deleted project's saved
  *    tags go with it.
  */
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import loopStatuses from '../lib/loopStatuses.js';
 import { checkControl, checkPair, ControlError, controlOf, withValues } from './pipelineControls.mjs';
@@ -621,6 +621,24 @@ function passwordMatches(password, stored) {
   const expected = Buffer.from(hash, 'base64url');
   const actual = scryptSync(String(password), Buffer.from(salt, 'base64url'), expected.length, { N: Number(N), r: Number(r), p: Number(p) });
   return timingSafeEqual(actual, expected);
+}
+
+/**
+ * `passwordMatches` without blocking: the slow scrypt runs on Node's worker
+ * threads, so the tracker keeps answering other calls while a sign-in is
+ * checked. The same answer, the same settings, the same constant-time compare.
+ */
+function passwordMatchesAsync(password, stored) {
+  const parts = String(stored ?? '').split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return Promise.resolve(false);
+  const [, N, r, p, salt, hash] = parts;
+  const expected = Buffer.from(hash, 'base64url');
+  return new Promise((resolve, reject) => {
+    scrypt(String(password), Buffer.from(salt, 'base64url'), expected.length, { N: Number(N), r: Number(r), p: Number(p) }, (err, actual) => {
+      if (err) reject(err);
+      else resolve(timingSafeEqual(actual, expected));
+    });
+  });
 }
 
 /** A stored hash nobody's password matches: checked against for an unknown email, so it takes as long as a known one. */
@@ -1639,6 +1657,19 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       const e = typeof email === 'string' ? email.trim().toLowerCase() : '';
       const row = db.prepare("SELECT id, password_hash FROM actors WHERE email = ? AND kind = 'human'").get(e);
       const matches = passwordMatches(typeof password === 'string' ? password : '', row?.password_hash ?? NOBODY);
+      return row?.password_hash && matches ? this.getActor(num(row.id)) : null;
+    },
+
+    /**
+     * `checkPassword` for signing in, answered as a promise: the password
+     * check does not block, so pages, lanes and other calls are answered
+     * while it runs. An unknown email is still checked against a hash nobody
+     * matches, so it takes as long to refuse as a wrong password.
+     */
+    async checkPasswordAsync({ email, password }) {
+      const e = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const row = db.prepare("SELECT id, password_hash FROM actors WHERE email = ? AND kind = 'human'").get(e);
+      const matches = await passwordMatchesAsync(typeof password === 'string' ? password : '', row?.password_hash ?? NOBODY);
       return row?.password_hash && matches ? this.getActor(num(row.id)) : null;
     },
 

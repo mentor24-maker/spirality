@@ -162,6 +162,15 @@ function cookieFlags(isPublic) {
 const MAX_FAILURES = 5;
 const FAILURE_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
+/**
+ * Sign-in failures at one door across every email: this many within the
+ * window refuse every sign-in at that door for LOCK_MS. Trying a fresh email
+ * each time never trips the per-email lock, and requests through the public
+ * address all come from the Mini itself, so there is no address to count by.
+ */
+const MAX_DOOR_FAILURES = 30;
+/** Password checks running at once at one door; one more is refused straight away. */
+const MAX_SIGNIN_CHECKS = 4;
 
 /**
  * Reset emails (`POST /account/forgot`), which need no token or session: one
@@ -444,9 +453,17 @@ function saysJson(req) {
  * that locks it; `cleared(email)` forgives both doors. Entries whose window
  * and lock have both passed are dropped (at most once a minute), so emails
  * tried at random never pile up; `size()` is how many are kept.
+ *
+ * Each door also counts its failures across every email:
+ * `doorLocked(door)` is whether that door refuses every sign-in for now;
+ * `failedAtDoor(door)` counts one more, and answers true when it is the one
+ * that locks the door. A correct password never forgives the door's count.
+ * A door's entry is dropped the same way once its window and lock have
+ * passed; `doors()` is how many are kept.
  */
 export function failureCounter(now) {
   const byKey = new Map();
+  const byDoor = new Map();
   let sweptAt = -Infinity;
   const key = (door, email) => `${door}\n${email}`;
   const live = (entry, t) => entry.lockedUntil > t || entry.times.some((at) => t - at < FAILURE_WINDOW_MS);
@@ -454,6 +471,20 @@ export function failureCounter(now) {
     if (t - sweptAt < 60_000) return;
     sweptAt = t;
     for (const [k, entry] of byKey) if (!live(entry, t)) byKey.delete(k);
+    for (const [k, entry] of byDoor) if (!live(entry, t)) byDoor.delete(k);
+  }
+  /** One more failure on `entry` (or a new one) in `map` at `k`; true when it is the one that locks. */
+  function count(map, k, limit, t) {
+    const entry = map.get(k) ?? { times: [], lockedUntil: 0 };
+    entry.times = entry.times.filter((at) => t - at < FAILURE_WINDOW_MS);
+    entry.times.push(t);
+    const locks = entry.times.length >= limit;
+    if (locks) {
+      entry.lockedUntil = t + LOCK_MS;
+      entry.times = [];
+    }
+    map.set(k, entry);
+    return locks;
   }
   return {
     locked(door, email) {
@@ -463,22 +494,25 @@ export function failureCounter(now) {
     failed(door, email) {
       const t = now();
       sweep(t);
-      const entry = byKey.get(key(door, email)) ?? { times: [], lockedUntil: 0 };
-      entry.times = entry.times.filter((at) => t - at < FAILURE_WINDOW_MS);
-      entry.times.push(t);
-      const locks = entry.times.length >= MAX_FAILURES;
-      if (locks) {
-        entry.lockedUntil = t + LOCK_MS;
-        entry.times = [];
-      }
-      byKey.set(key(door, email), entry);
-      return locks;
+      return count(byKey, key(door, email), MAX_FAILURES, t);
     },
     cleared(email) {
       for (const door of DOORS) byKey.delete(key(door, email));
     },
     size() {
       return byKey.size;
+    },
+    doorLocked(door) {
+      const entry = byDoor.get(door);
+      return Boolean(entry && entry.lockedUntil > now());
+    },
+    failedAtDoor(door) {
+      const t = now();
+      sweep(t);
+      return count(byDoor, door, MAX_DOOR_FAILURES, t);
+    },
+    doors() {
+      return byDoor.size;
     },
   };
 }
@@ -730,6 +764,11 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     log,
   });
   const failures = failureCounter(now);
+  // Sign-in password checks running now, per door, and whether a refusal
+  // has been logged since the door was last busy or last locked, so a flood
+  // writes one line, not one per try.
+  const checking = { public: 0, home: 0 };
+  const refusalLogged = { busy: new Set(), door: new Set() };
   // Each pull request's live state on GitHub, kept a minute. With no
   // reader (tests, the switch check) the page goes by status alone, as before.
   const prCache = readPrState ? prStateCache({ read: readPrState, now }) : null;
@@ -1944,9 +1983,34 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         log(`sign-in refused: that email is locked for 15 minutes after 5 failures (${door} door)`);
         throw new HttpError(429, 'locked', 'Too many tries for that email. Wait 15 minutes, then try again.');
       }
-      const person = store.checkPassword({ email, password: body.password });
+      if (failures.doorLocked(door)) {
+        if (!refusalLogged.door.has(door)) {
+          refusalLogged.door.add(door);
+          log(`sign-in refused: the ${door} door is locked for 15 minutes after ${MAX_DOOR_FAILURES} failures across all emails`);
+        }
+        throw new HttpError(429, 'door-locked', 'Too many failed sign-ins here. Wait 15 minutes, then try again.');
+      }
+      if (checking[door] >= MAX_SIGNIN_CHECKS) {
+        if (!refusalLogged.busy.has(door)) {
+          refusalLogged.busy.add(door);
+          log(`sign-in refused: ${MAX_SIGNIN_CHECKS} sign-in checks already running at the ${door} door`);
+        }
+        throw new HttpError(429, 'busy', 'The tracker is busy signing people in. Wait a moment, then try again.');
+      }
+      checking[door] += 1;
+      let person;
+      try {
+        person = await store.checkPasswordAsync({ email, password: body.password });
+      } finally {
+        checking[door] -= 1;
+        if (checking[door] === 0) refusalLogged.busy.delete(door);
+      }
       if (!person) {
         if (failures.failed(door, email)) log(`sign-in failed 5 times for one email in 15 minutes; it is locked for 15 minutes at the ${door} door`);
+        if (failures.failedAtDoor(door)) {
+          refusalLogged.door.delete(door);
+          log(`sign-in failed ${MAX_DOOR_FAILURES} times across all emails in 15 minutes; the ${door} door is locked for 15 minutes`);
+        }
         throw new HttpError(401, 'no-match', NO_MATCH);
       }
       failures.cleared(email);

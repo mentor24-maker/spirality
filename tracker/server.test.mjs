@@ -2373,6 +2373,99 @@ test('the sign-in failure count drops emails whose window and lock have both pas
   assert.equal(failures.size(), 1, 'a lock that has run out is dropped too');
 });
 
+test('the door-wide sign-in limit: 30 failures across any emails lock that door for 15 minutes, the other door is unaffected, and its entry is forgotten (SP-452)', () => {
+  let clock = 0;
+  const failures = failureCounter(() => clock);
+  for (let i = 0; i < 29; i++) assert.equal(failures.failedAtDoor('public'), false, `failure ${i + 1}`);
+  assert.equal(failures.doorLocked('public'), false);
+  assert.equal(failures.failedAtDoor('public'), true, 'the 30th failure locks the door');
+  assert.equal(failures.doorLocked('public'), true);
+  assert.equal(failures.doorLocked('home'), false, 'the home door is counted apart');
+  failures.cleared('anyone@example.com');
+  assert.equal(failures.doorLocked('public'), true, 'a correct password never forgives the door');
+  clock += 14 * 60_000;
+  assert.equal(failures.doorLocked('public'), true);
+  clock += 60_000;
+  assert.equal(failures.doorLocked('public'), false, 'the lock runs out after 15 minutes');
+  // Failures spread wider than the window never lock the door.
+  for (let i = 0; i < 40; i++) { failures.failedAtDoor('home'); clock += 60_000; }
+  assert.equal(failures.doorLocked('home'), false);
+  assert.equal(failures.doors(), 1, 'the public door, its lock run out, was dropped while home was counted');
+  clock += 16 * 60_000;
+  failures.failed('public', 'late@example.com');
+  assert.equal(failures.doors(), 0, 'a door whose window and lock have passed is dropped');
+});
+
+test('a flood of failed sign-ins through the public address, one fresh email each, locks the public door; the Mini\'s page still signs in (SP-452)', async () => {
+  const f = await fixture();
+  let clock = Date.parse('2026-11-30T18:00:00Z');
+  const s = await signInServer(f, { now: () => clock, publicUrl: 'https://mini.example.ts.net:8443' });
+  const outside = (b) => s.ask('POST', '/signin', { headers: { ...s.json, ...FUNNEL }, body: b });
+  try {
+    for (let i = 0; i < 30; i++) assert.equal((await outside({ email: `fresh${i}@example.com`, password: 'a guessed password' })).status, 401, `try ${i + 1}`);
+    assert.ok(f.lines.includes('sign-in failed 30 times across all emails in 15 minutes; the public door is locked for 15 minutes'), f.lines.join('\n'));
+    const refused = await outside({ email: s.email, password: s.password });
+    assert.equal(refused.status, 429, 'even an email that never failed, with the right password');
+    assert.equal(refused.body.error, 'door-locked');
+    assert.equal(refused.cookie, null);
+    assert.equal((await outside({ email: 'another@example.com', password: 'x' })).status, 429);
+    const lines = f.lines.filter((l) => /the public door is locked for 15 minutes after 30 failures/.test(l));
+    assert.equal(lines.length, 1, 'the refusals are logged once, not once per try');
+    assert.equal((await s.signIn({ email: s.email, password: s.password })).status, 200, 'the home door is unaffected');
+    clock += 15 * 60_000;
+    assert.equal((await outside({ email: s.email, password: s.password })).status, 200, 'the door opens again after 15 minutes');
+  } finally { await s.close(); await f.cleanup(); }
+});
+
+test('sign-in checks do not block: another call is answered while one runs, and past the cap one more is refused straight away without a check (SP-452)', async () => {
+  const f = await fixture();
+  const held = [];
+  let checks = 0;
+  // The store's own check, held open until the test lets it finish.
+  const store = Object.create(f.store, {
+    checkPasswordAsync: {
+      value(args) {
+        checks += 1;
+        return new Promise((resolve) => { held.push(() => resolve(f.store.checkPasswordAsync(args))); });
+      },
+    },
+  });
+  const s = await signInServer(f, { store });
+  try {
+    const running = [];
+    for (let i = 0; i < 4; i++) running.push(s.signIn({ email: s.email, password: i === 0 ? s.password : `wrong ${i}` }));
+    for (let i = 0; i < 100 && checks < 4; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(checks, 4);
+    const list = await f.call('GET', '/projects/alpha/tickets', { at: s.base });
+    assert.equal(list.status, 200, 'a ticket list is answered while four sign-ins are still being checked');
+
+    const fifth = await s.signIn({ email: s.email, password: s.password });
+    assert.equal(fifth.status, 429);
+    assert.equal(fifth.body.error, 'busy');
+    assert.equal(fifth.body.message, 'The tracker is busy signing people in. Wait a moment, then try again.');
+    assert.equal(checks, 4, 'the refused try ran no password check');
+    assert.equal((await s.signIn({ email: s.email, password: s.password })).status, 429);
+    assert.equal(f.lines.filter((l) => /sign-in checks already running at the home door/.test(l)).length, 1, 'logged once');
+
+    for (const release of held) release();
+    const answers = await Promise.all(running);
+    assert.deepEqual(answers.map((a) => a.status), [200, 401, 401, 401]);
+    held.length = 0;
+    const next = s.signIn({ email: s.email, password: s.password });
+    for (let i = 0; i < 100 && held.length < 1; i++) await new Promise((r) => setTimeout(r, 10));
+    held[0]();
+    assert.equal((await next).status, 200, 'once they finish, the next try is checked normally');
+    assert.equal(checks, 5);
+  } finally { await s.close(); await f.cleanup(); }
+});
+
+test('signing in no longer runs the blocking scrypt (SP-452)', () => {
+  const source = readFileSync(new URL('./server.mjs', import.meta.url), 'utf8');
+  const signin = source.slice(source.indexOf("if (url.pathname === '/signin')"), source.indexOf("if (url.pathname === '/signout')"));
+  assert.match(signin, /store\.checkPasswordAsync\(/);
+  assert.doesNotMatch(signin, /store\.checkPassword\(|scryptSync/);
+});
+
 test('reset emails are limited: one per account every 15 minutes, 4 a day, 20 an hour per door, and the answer never changes (SP-152)', async () => {
   const f = await fixture();
   let clock = Date.parse('2026-11-06T18:00:00Z');

@@ -1380,6 +1380,29 @@ test('a person\'s password: the right one finds them, a wrong one, an unknown em
   } finally { cleanup(); }
 });
 
+test('the asynchronous password check gives the same answers and lets other work run while it checks (SP-452)', async () => {
+  const { store, person, cleanup } = accountsFixture();
+  try {
+    store.setEmail(person.id, 'person@example.com');
+    assert.equal(await store.checkPasswordAsync({ email: 'person@example.com', password: 'correct horse battery' }), null, 'no password yet');
+    store.setPassword(person.id, 'correct horse battery');
+    assert.deepEqual(await store.checkPasswordAsync({ email: 'PERSON@example.com', password: 'correct horse battery' }), person);
+    assert.equal(await store.checkPasswordAsync({ email: 'person@example.com', password: 'correct horse batterY' }), null);
+    assert.equal(await store.checkPasswordAsync({ email: 'person@example.com', password: undefined }), null);
+
+    // An unknown email is still checked in full, against a hash nobody matches,
+    // and while any check runs the event loop keeps turning.
+    let turns = 0;
+    const timer = setInterval(() => { turns += 1; }, 1);
+    let unknown;
+    try {
+      unknown = await store.checkPasswordAsync({ email: 'nobody@example.com', password: 'correct horse battery' });
+    } finally { clearInterval(timer); }
+    assert.equal(unknown, null);
+    assert.ok(turns > 0, 'timers ran while the password was checked, so the check did not block');
+  } finally { cleanup(); }
+});
+
 test('a password under 12 characters is refused and the old one stays', () => {
   const { store, person, cleanup } = accountsFixture();
   try {
