@@ -203,7 +203,8 @@ test('both runners note HEAD before the back-to-main step, pull, then run the st
     const before = text.indexOf('BEFORE="$(git rev-parse HEAD');
     const backToMain = text.indexOf('MOVED="$(back_to_main_if_merged)"');
     const pull = text.indexOf('git pull -q --ff-only origin main');
-    const npmCi = text.indexOf('npm ci --silent');
+    // The lane runner reinstalls through its function (SP-463), the relay inline.
+    const npmCi = text.indexOf(name === 'loop_runner.sh' ? 'reinstall_packages_if_changed "$BEFORE"' : 'npm ci --silent');
     const call = text.indexOf('restart_tracker_if_changed "$BEFORE"');
     assert.ok(source > 0, `${name} sources tracker_restart.sh`);
     assert.ok(source < before && before < backToMain && backToMain < pull && pull < call,
