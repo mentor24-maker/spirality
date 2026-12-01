@@ -94,6 +94,59 @@ The relay runs it with `--check` on every wake, beside `stale-ready` and
 `stale-answer` (`scripts/lib/relay_watchdogs.sh`); a failure is one
 `[relay] the reconcile check FAILED` line that never changes its verdict.
 
+## The outside check-in (SP-450)
+
+Every watchdog above, and every text message, is sent by the tracker on the
+Mini. If the Mini loses power, network or disk, or the tracker stops, none of
+them can be sent, and the silence looks like "all quiet". The outside
+check-in is the one watcher that does not run on the Mini: a
+"dead-man's switch", a service on the internet that expects a ping every so
+often and texts or emails Dane when the pings stop.
+
+**What it covers.** On every relay wake, `scripts/heartbeat.mjs --check`
+sends one ping (a plain web request, 10-second limit) to the check-in
+address, but only when the tracker's Settings page answered that wake. So
+the pings stop, and the outside service raises its alarm, when the Mini is
+off or offline, its disk is too full to run the relay, the relay's schedule
+stopped, or the tracker is down. Only the tracker's home project pings (one
+machine, one check-in); every other project's heartbeat prints one line
+saying the home project's relay does it.
+
+**The key.** The address lives in the home project's Doppler under the key
+its manifest names in `checkInUrlKey` (default `CHECKIN_URL`;
+[PROJECT_MANIFEST.md](PROJECT_MANIFEST.md#checkinurlkey)). Anyone holding the
+address could ping in the Mini's place and hide an outage, so it is a secret:
+the heartbeat reads it through the Doppler wrapper and never prints it.
+
+**Every wake says one line** in the relay's log:
+
+- `check-in: pinged`
+- `check-in: not set up (no CHECKIN_URL in Doppler)`: nothing is sent until
+  the address is in Doppler
+- `check-in: not sent (the tracker did not answer this wake ...)`
+- `check-in: FAILED (<why>)`: the service did not answer, answered with an
+  error, or Doppler could not be read. The reason never holds the address.
+
+A failed or missing check-in never fails the relay pass and never changes
+the lane and disk checks or their exit code.
+
+**Turning it on (Dane, once).** This needs a browser sign-in and a secret
+value, so it is his:
+
+1. Sign up with a check-in service (Healthchecks.io and Cronitor both have
+   free plans) and make one check.
+2. Set its "no ping for" window to about twice the relay's wake time on the
+   Settings page (the relay wakes every 10 minutes by default, so about 20
+   minutes), and its alert to his phone or email.
+3. Copy the check's ping address into the project's Doppler on the Doppler
+   dashboard (never by a command, `DOCTRINE 4.1`) under `CHECKIN_URL`.
+4. Within one relay wake the log says `check-in: pinged`, and the service's
+   page shows the ping.
+
+By hand: `npm run heartbeat` prints `check-in: not sent (only a --check run
+pings)` and sends nothing; `npm run heartbeat -- --check` sends the ping and
+posts any lane or disk alarm that is due, as the relay does.
+
 ## The calls for Dane
 
 The sort follows [PLAN.md](PLAN.md) "What stays project-specific", which
