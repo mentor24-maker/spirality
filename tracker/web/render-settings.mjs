@@ -15,6 +15,7 @@ export function controlValueText(control, models = []) {
   if (control?.kind === 'seconds') return `${Number(v).toLocaleString('en-US')} seconds (${wakesEvery(Number(v))})`;
   if (control?.kind === 'switch') return v === 'on' ? 'On' : 'Off';
   if (control?.kind === 'model') return models.find((m) => m.id === v)?.label ?? v;
+  if (control?.kind === 'gigabytes') return `${v} GB`;
   if (control?.kind === 'days') return v === '0' ? '0 (moves only when named by hand)' : `${v} day${v === '1' ? '' : 's'}`;
   return v;
 }
@@ -52,7 +53,7 @@ export function modelLastPassText(control, models = []) {
 /** One control's input, named by its key: a number box, an On/Off choice or a model choice. */
 function controlInput(c, models, id, locked) {
   const off = locked ? ' disabled' : '';
-  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days') {
+  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes') {
     return `<input id="${id}" type="number" min="${c.min}" max="${c.max}" step="1" value="${escapeHtml(c.value)}"${off}>`;
   }
   const options = c.kind === 'switch' ? [{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }] : models;
@@ -130,6 +131,7 @@ export function renderPipelineControls(view, notes = {}, open = false) {
   };
   const group = (g) => {
     if (g.notOnOwnProject && view.own) return '';
+    if (g.onlyOnOwnProject && !view.own) return '';
     const controls = view.controls.filter((c) => c.group === g.key);
     if (!controls.length) return '';
     const notYet = g.wiredBy ? `<p class="quiet not-yet">Saved, but the lanes do not use this yet (${escapeHtml(g.wiredBy)}).</p>` : '';
