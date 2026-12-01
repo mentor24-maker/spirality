@@ -177,7 +177,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import loopStatuses from '../lib/loopStatuses.js';
-import { checkControl, ControlError, controlOf, withValues } from './pipelineControls.mjs';
+import { checkControl, checkPair, ControlError, controlOf, withValues } from './pipelineControls.mjs';
 import { projectLanesProblem } from '../lib/projectConfig.mjs';
 import { isReleaseName, rollBackTarget } from '../lib/releases.mjs';
 import { normalFiles } from '../lib/prFiles.js';
@@ -2690,8 +2690,15 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         if (who.kind !== 'human' || p.operator !== who.id) {
           throw new StoreError('not-operator', `only ${p.name}'s operator, signed in as a person, may change its pipeline controls.`);
         }
-        const before = this.pipelineSettings(project).find((x) => x.key === c.key).value;
+        const values = this.pipelineSettings(project);
+        const before = values.find((x) => x.key === c.key).value;
         if (before === to) return { setting: c.key, from: before, to, changed: false };
+        try {
+          checkPair(c.key, to, Object.fromEntries(values.map((x) => [x.key, x.value])));
+        } catch (err) {
+          if (err instanceof ControlError) throw new StoreError(err.code, err.message);
+          throw err;
+        }
         if (to === c.default) db.prepare('DELETE FROM pipeline_settings WHERE project = ? AND setting = ?').run(p.slug, c.key);
         else db.prepare('INSERT INTO pipeline_settings (project, setting, value) VALUES (?, ?, ?) ON CONFLICT (project, setting) DO UPDATE SET value = excluded.value').run(p.slug, c.key, to);
         const after = this.pipelineSettings(project).find((x) => x.key === c.key).value;

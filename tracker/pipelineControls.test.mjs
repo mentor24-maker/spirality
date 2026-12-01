@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CONTROLS, GROUPS, RELEASE_GROUP, LANES, MODEL_LANES, MODELS, checkControl, controlOf, controlsFor, settingLines, withValues } from './pipelineControls.mjs';
+import { CONTROLS, GROUPS, RELEASE_GROUP, LANES, MODEL_LANES, MODELS, checkControl, checkPair, controlOf, controlsFor, settingLines, withValues } from './pipelineControls.mjs';
 import { intervalOf } from '../scripts/lib/loopSchedule.mjs';
 import wipCap from '../lib/wipCap.js';
 
@@ -15,7 +15,8 @@ test('the defaults are today\'s behaviour, read from where it lives now (SP-224)
 });
 
 test('every group the lanes do not use yet names the ticket that wires it in (the wake times, SP-236, the pause switches, SP-237, the cap, SP-238, the models, SP-239, and Quiet Days Before Moving, SP-277, are all wired), and every control is in a group', () => {
-  assert.deepEqual(GROUPS.map((g) => [g.key, g.wiredBy]), [['wake', null], ['pause', null], ['cap', null], ['model', null], ['release-move', null]]);
+  assert.deepEqual(GROUPS.map((g) => [g.key, g.wiredBy]), [['wake', null], ['pause', null], ['cap', null], ['model', null], ['disk', null], ['release-move', null]]);
+  assert.deepEqual(GROUPS.filter((g) => g.onlyOnOwnProject).map((g) => g.key), ['disk'], 'one machine, one disk watch: only the home project sets it (SP-447)');
   assert.deepEqual(GROUPS.filter((g) => g.notOnOwnProject).map((g) => g.key), ['release-move'], 'only the release group is left out for the home project (SP-277)');
   assert.ok(CONTROLS.every((c) => GROUPS.some((g) => g.key === c.group)));
   assert.deepEqual(RELEASE_GROUP, { key: 'release', title: 'Spirality Release', wiredBy: 'SP-276' }, 'the release group is not a control, and SP-276 wires it in (SP-275)');
@@ -69,4 +70,21 @@ test('a project\'s own lanes each add one pause switch after the built-in ones, 
 test('no project id, slug or name is written into the controls (engineering rule 2)', () => {
   const text = readFileSync(new URL('./pipelineControls.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(text, /spirality|starcaster|wavecenter|9014\d{8}/i);
+});
+
+test('Disk Space: two whole-GB limits, 20 and 5 by default, 1 to 1,000, the alarm below the warning (SP-447)', () => {
+  assert.deepEqual(CONTROLS.filter((c) => c.group === 'disk').map((c) => [c.key, c.kind, c.default, c.title]),
+    [['disk.warn-gb', 'gigabytes', '20', 'Warning Below (GB)'], ['disk.alarm-gb', 'gigabytes', '5', 'Alarm Below (GB)']]);
+  assert.equal(checkControl('disk.warn-gb', ' 30 '), '30');
+  assert.equal(checkControl('disk.alarm-gb', 1), '1');
+  for (const value of [0, 1001, '2.5', 'lots', '']) {
+    assert.throws(() => checkControl('disk.warn-gb', value), { code: 'bad-setting', message: /disk warning limit must be a whole number from 1 to 1,000 GB/ }, String(value));
+  }
+  const values = { 'disk.warn-gb': '20', 'disk.alarm-gb': '5' };
+  assert.equal(checkPair('disk.alarm-gb', '19', values), undefined);
+  assert.equal(checkPair('disk.warn-gb', '6', values), undefined);
+  assert.throws(() => checkPair('disk.alarm-gb', '20', values), { code: 'bad-setting', message: /alarm limit must be below the disk warning limit \(20 GB\); "20" is not/ });
+  assert.throws(() => checkPair('disk.warn-gb', '5', values), { code: 'bad-setting', message: /warning limit must be above the disk alarm limit \(5 GB\); "5" is not/ });
+  assert.throws(() => checkPair('disk.warn-gb', '4', {}), { code: 'bad-setting' }, 'with nothing stored, the defaults are the other side');
+  assert.equal(checkPair('wip-cap', '3', values), undefined, 'other controls have no pair');
 });

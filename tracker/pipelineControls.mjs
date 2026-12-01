@@ -27,6 +27,14 @@
  *                  itself, 0 to 30; default 0, "only when named by hand"
  *                  (lib/releaseFollow.mjs, SP-277). The home project has
  *                  none to set: it always runs main (`notOnOwnProject`).
+ *   disk.warn-gb, disk.alarm-gb
+ *                  free space, in whole GB (1 to 1,000), below which the
+ *                  heartbeat warns on the bus, and below which it posts an
+ *                  ALARM; defaults 20 and 5 (lib/diskSpace.js, SP-447). The
+ *                  alarm limit must sit below the warning limit (checkPair).
+ *                  One machine, one warning: only the tracker's home
+ *                  project's relay watches the disk, so only the home
+ *                  project has them to set (`onlyOnOwnProject`).
  *
  * The lanes on the Mini read the wake times (SP-236: a lane before every
  * sleep, the relay after every ticked pass), the pause switches (SP-237:
@@ -41,6 +49,7 @@ import { intervalOf, WAKE_RANGE } from '../scripts/lib/loopSchedule.mjs';
 import { DEFAULT_MODEL, MODEL_LANES, MODELS } from '../scripts/lib/laneModels.mjs';
 import wipCap from '../lib/wipCap.js';
 import { RELEASE_GROUP_TITLE } from '../lib/releases.mjs';
+import diskSpace from '../lib/diskSpace.js';
 
 /** The lanes that wake on a timer and can be paused. */
 export const LANES = Object.freeze(['loop-intake', 'loop-build', 'loop-review', 'relay']);
@@ -56,6 +65,7 @@ export { MODEL_LANES, DEFAULT_MODEL, MODELS };
 export { WAKE_RANGE };
 export const CAP_RANGE = Object.freeze({ min: 1, max: 50 });
 export const QUIET_DAYS_RANGE = Object.freeze({ min: 0, max: 30 });
+export const DISK_GB_RANGE = diskSpace.GB_RANGE;
 
 /** The groups the page shows, in order, each with the ticket that makes the lanes use it (null once they do). */
 export const GROUPS = Object.freeze([
@@ -63,6 +73,7 @@ export const GROUPS = Object.freeze([
   Object.freeze({ key: 'pause', title: 'Pause and Resume', wiredBy: null }),
   Object.freeze({ key: 'cap', title: 'Work-in-Progress Cap', wiredBy: null }),
   Object.freeze({ key: 'model', title: 'Model per Lane', wiredBy: null }),
+  Object.freeze({ key: 'disk', title: 'Disk Space', wiredBy: null, onlyOnOwnProject: true }),
   Object.freeze({ key: 'release-move', title: 'Quiet Days Before Moving', wiredBy: null, notOnOwnProject: true }),
 ]);
 
@@ -93,6 +104,14 @@ export const CONTROLS = Object.freeze([
   ...MODEL_LANES.map((lane) => control({
     key: `model.${lane}`, group: 'model', kind: 'model', label: `${lane} model`, title: `${lane} Model`, default: DEFAULT_MODEL,
   })),
+  control({
+    key: diskSpace.WARN_KEY, group: 'disk', kind: 'gigabytes', label: 'disk warning limit', title: 'Warning Below (GB)',
+    default: String(diskSpace.DEFAULT_WARN_GB), ...DISK_GB_RANGE,
+  }),
+  control({
+    key: diskSpace.ALARM_KEY, group: 'disk', kind: 'gigabytes', label: 'disk alarm limit', title: 'Alarm Below (GB)',
+    default: String(diskSpace.DEFAULT_ALARM_GB), ...DISK_GB_RANGE,
+  }),
   control({
     key: 'release.quiet-days', group: 'release-move', kind: 'days',
     label: 'quiet days before moving to the newest release', title: 'Quiet Days Before Moving to the Newest Release', default: '0', ...QUIET_DAYS_RANGE,
@@ -152,9 +171,9 @@ function wholeNumber(value) {
 export function checkControl(key, value, projectLanes = []) {
   const c = controlOf(key, projectLanes);
   if (!c) throw new ControlError('unknown-setting', `there is no pipeline setting "${key}"; the settings are ${controlsFor(projectLanes).map((x) => x.key).join(', ')}.`);
-  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days') {
+  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes') {
     const n = wholeNumber(value);
-    const unit = c.kind === 'seconds' ? ' seconds' : c.kind === 'days' ? ' days' : '';
+    const unit = { seconds: ' seconds', days: ' days', gigabytes: ' GB' }[c.kind] ?? '';
     if (n == null || n < c.min || n > c.max) {
       throw new ControlError('bad-setting', `the ${c.label} must be a whole number from ${c.min.toLocaleString('en-US')} to ${c.max.toLocaleString('en-US')}${unit}; "${value}" is not.`);
     }
@@ -167,6 +186,25 @@ export function checkControl(key, value, projectLanes = []) {
   }
   if (value === DEFAULT_MODEL || MODELS.some((m) => m.id === value)) return value;
   throw new ControlError('bad-setting', `the ${c.label} must be "${DEFAULT_MODEL}" (Claude's default) or one of ${MODELS.map((m) => m.id).join(', ')}; "${value}" is not on the list.`);
+}
+
+/**
+ * The checks that need a second control's value, after checkControl has
+ * passed `value` (as it stores it): the disk alarm limit must sit below the
+ * disk warning limit, whichever of the two is being changed. `values` is
+ * `{ key: value }` for the project now (defaults included). Throws a
+ * ControlError saying what is wrong; answers nothing when all is well.
+ */
+export function checkPair(key, value, values = {}) {
+  const warnKey = diskSpace.WARN_KEY;
+  const alarmKey = diskSpace.ALARM_KEY;
+  if (key !== warnKey && key !== alarmKey) return;
+  const warn = Number(key === warnKey ? value : values[warnKey] ?? diskSpace.DEFAULT_WARN_GB);
+  const alarm = Number(key === alarmKey ? value : values[alarmKey] ?? diskSpace.DEFAULT_ALARM_GB);
+  if (alarm < warn) return;
+  throw new ControlError('bad-setting', key === alarmKey
+    ? `the disk alarm limit must be below the disk warning limit (${warn} GB); "${value}" is not.`
+    : `the disk warning limit must be above the disk alarm limit (${alarm} GB); "${value}" is not.`);
 }
 
 /**
