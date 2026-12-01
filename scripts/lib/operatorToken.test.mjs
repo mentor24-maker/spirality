@@ -28,33 +28,43 @@ test('the operator\'s secret is the one human seat\'s', () => {
 test('with no dopplerOperatorConfig, the operator\'s sign-in is dopplerConfig\'s, from the environment, and doppler is never asked', () => {
   const { run, calls } = fakeDoppler({});
   assert.equal(operatorConfigName(BASE), 'dev');
-  assert.deepEqual(readOperatorToken({ config: BASE, env: { [OPERATOR_SECRET]: 'held' }, doppler: run }), { token: 'held', where: 'proj/dev' });
-  assert.deepEqual(readOperatorToken({ config: BASE, env: {}, doppler: run }), { token: null, where: 'proj/dev' });
+  assert.deepEqual(readOperatorToken({ config: BASE, env: { [OPERATOR_SECRET]: 'held' }, doppler: run }), { token: 'held', where: 'proj/dev', warning: null });
+  assert.deepEqual(readOperatorToken({ config: BASE, env: {}, doppler: run }), { token: null, where: 'proj/dev', warning: null });
   const env = { [OPERATOR_SECRET]: 'held', OTHER: 'x' };
-  assert.equal(withOperatorToken({ config: BASE, env, doppler: run }), env);
+  assert.deepEqual(withOperatorToken({ config: BASE, env, doppler: run }), { env, warning: null });
   assert.equal(calls.length, 0);
 });
 
 test('with dopplerOperatorConfig set, the sign-in is read from that config only, never the copy in the environment (SP-465)', () => {
   const { run, calls } = fakeDoppler({ dev: { [OPERATOR_SECRET]: 'stale' }, dev_operator: { [OPERATOR_SECRET]: 'moved' } });
-  assert.deepEqual(readOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'stale' }, doppler: run }), { token: 'moved', where: 'proj/dev_operator' });
+  assert.deepEqual(readOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'stale' }, doppler: run }), { token: 'moved', where: 'proj/dev_operator', warning: null });
   assert.deepEqual(calls[0], ['secrets', 'get', OPERATOR_SECRET, '--project', 'proj', '--config', 'dev_operator', '--plain']);
-  const env = withOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'stale', OTHER: 'x' }, doppler: run });
+  const { env } = withOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'stale', OTHER: 'x' }, doppler: run });
   assert.deepEqual(env, { [OPERATOR_SECRET]: 'moved', OTHER: 'x' });
 });
 
 test('a moved config holding no sign-in reads as none, and the environment\'s copy is dropped', () => {
   const { run } = fakeDoppler({ dev_operator: {} });
   assert.equal(readOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'stale' }, doppler: run }).token, null);
-  assert.deepEqual(withOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'stale', OTHER: 'x' }, doppler: run }), { OTHER: 'x' });
+  assert.deepEqual(withOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'stale', OTHER: 'x' }, doppler: run }), { env: { OTHER: 'x' }, warning: null });
 });
 
-test('a config that cannot be read throws, naming the config and the script, never a value', () => {
+test('before the move script has made the operator\'s config, the sign-in doppler run put in the environment is used, with a warning (SP-465 review)', () => {
   const { run } = fakeDoppler({}, { fail: 'Doppler Error: Could not find requested config \'dev_operator\'' });
+  const got = readOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'held' }, doppler: run });
+  assert.equal(got.token, 'held');
+  assert.equal(got.where, 'proj/dev');
+  assert.match(got.warning, /^warning: Doppler proj\/dev_operator, .* does not exist yet, so the sign-in is read from proj\/dev, where the lanes can still read it too\. Run scripts\/move_operator_token\.sh/);
+  assert.doesNotMatch(got.warning, /held/);
+  assert.deepEqual(withOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'held', OTHER: 'x' }, doppler: run }).env, { [OPERATOR_SECRET]: 'held', OTHER: 'x' });
+  assert.equal(readOperatorToken({ config: MOVED, env: {}, doppler: run }).token, null);
+});
+
+test('a config that exists but cannot be read throws, naming the config, never a value', () => {
+  const { run } = fakeDoppler({}, { fail: 'Doppler Error: This token does not have access to requested config' });
   assert.throws(() => readOperatorToken({ config: MOVED, env: { [OPERATOR_SECRET]: 'stale' }, doppler: run }), (err) => {
     assert.ok(err instanceof OperatorTokenError);
     assert.match(err.message, /Doppler proj\/dev_operator/);
-    assert.match(err.message, /scripts\/move_operator_token\.sh/);
     assert.doesNotMatch(err.message, /stale/);
     return true;
   });

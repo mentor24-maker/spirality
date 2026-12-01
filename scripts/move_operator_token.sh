@@ -12,8 +12,11 @@
 #
 #   1. makes the operator's config, a branch config of the lanes' config's
 #      environment, unless it is there already;
-#   2. copies TRACKER_TOKEN_OPERATOR into it from the lanes' config, unless it
-#      is there already;
+#   2. writes TRACKER_TOKEN_OPERATOR into it, from the lanes' config, as its
+#      own value. Always, even when it already reads there: the operator's
+#      config is a branch config, and a branch config inherits every secret
+#      of its environment's root config, so a copy that only reads there
+#      would go the moment step 4 removes it from the lanes' config;
 #   3. makes a Doppler service token that reads the lanes' config only, and
 #      writes it to the lanes' token file, readable by its owner only
 #      (scripts/loop_runner.sh hands it to every pass as DOPPLER_TOKEN);
@@ -23,7 +26,10 @@
 #
 # A step that cannot be confirmed stops the script there, saying what, and
 # nothing after it runs: the sign-in is removed from the lanes' config only
-# once its copy reads back the same. No value is ever printed or put on a
+# once its copy reads back the same. If the operator's copy does not read
+# back the same after the removal and cannot be written back, or the run is
+# stopped (Ctrl-C, a closed window) in between, the sign-in is put back in
+# the lanes' config before the script ends, so it is never in neither. No value is ever printed or put on a
 # command line (`ps` shows those): values go to doppler on standard input,
 # and doppler's own output, which can include them, is thrown away.
 # Running it again is safe: a step already done says so and is skipped.
@@ -97,7 +103,7 @@ else
   ok "made $PROJECT/$OPERATOR, and it reads back"
 fi
 
-# 2. The sign-in, copied into it.
+# 2. The sign-in, written into it as its own value.
 echo "step 2: $KEY in $OPERATOR"
 has "$LANES"; IN_LANES=$?
 has "$OPERATOR"; IN_OPERATOR=$?
@@ -106,16 +112,16 @@ has "$OPERATOR"; IN_OPERATOR=$?
 if [ "$IN_LANES" -eq 0 ]; then
   VALUE="$(doppler secrets get "$KEY" --plain --project "$PROJECT" --config "$LANES" 2>/dev/null)" || fail "$KEY in $PROJECT/$LANES could not be read."
   [ -n "$VALUE" ] || fail "$KEY in $PROJECT/$LANES is empty; there is nothing to move."
-fi
-if [ "$IN_OPERATOR" -eq 0 ]; then
-  if [ -n "$VALUE" ] && ! same_as_value "$OPERATOR"; then
+  if [ "$IN_OPERATOR" -eq 0 ] && ! same_as_value "$OPERATOR"; then
     fail "$KEY is in both $LANES and $OPERATOR, with different values, so this cannot tell which is the operator's working sign-in. Nothing was changed; run npm run tracker:signins -- check to see which signs in."
   fi
-  ok "$KEY is in $PROJECT/$OPERATOR already"
-elif [ -n "$VALUE" ]; then
-  printf '%s' "$VALUE" | doppler secrets set "$KEY" --project "$PROJECT" --config "$OPERATOR" --silent >/dev/null 2>&1 || fail "Doppler refused to write $KEY to $PROJECT/$OPERATOR. Nothing else changed."
+  # Written even when it already reads the same: that copy may be inherited
+  # from the lanes' config, and would go with it in step 4.
+  printf '%s' "$VALUE" | doppler secrets set "$KEY" --project "$PROJECT" --config "$OPERATOR" --silent >/dev/null 2>&1 || fail "Doppler refused to write $KEY to $PROJECT/$OPERATOR. It is still in $LANES; nothing else changed."
   same_as_value "$OPERATOR" || fail "$KEY was written to $PROJECT/$OPERATOR but does not read back the same. It is still in $LANES; nothing else changed."
-  ok "copied $KEY to $PROJECT/$OPERATOR, and it reads back the same (the value is not shown)"
+  ok "wrote $KEY to $PROJECT/$OPERATOR as its own value, and it reads back the same (the value is not shown)"
+elif [ "$IN_OPERATOR" -eq 0 ]; then
+  ok "$KEY is in $PROJECT/$OPERATOR already, and no longer in $LANES"
 else
   fail "$KEY is in neither $PROJECT/$LANES nor $PROJECT/$OPERATOR, so there is no sign-in to move. Make one with npm run tracker:signins -- create, then run this again."
 fi
@@ -142,21 +148,46 @@ fi
 
 # 4. The sign-in, removed from the lanes' config.
 echo "step 4: $KEY out of $LANES"
+# put_back_in_lanes: writes VALUE back into the lanes' config and reads it
+# back; exit 0 when it reads back the same there.
+put_back_in_lanes() {
+  [ -n "$VALUE" ] || return 1
+  printf '%s' "$VALUE" | doppler secrets set "$KEY" --project "$PROJECT" --config "$LANES" --silent >/dev/null 2>&1 || return 1
+  same_as_value "$LANES"
+}
+# lost_after_removal <why>: the operator's copy is not sound after the
+# removal; the sign-in goes back to the lanes' config before stopping.
+lost_after_removal() {
+  if put_back_in_lanes; then
+    fail "$1 $KEY was put back in $PROJECT/$LANES and reads back the same there, so nothing is lost; the lanes can still read it. Run this again."
+  fi
+  fail "$1 Putting it back in $PROJECT/$LANES was refused too. Do not close this window: run this again at once, while this machine's Doppler login works, or make a new sign-in with npm run tracker:signins -- create."
+}
+# Stopped in between (Ctrl-C, a closed window): put it back first.
+on_stop() {
+  trap - INT TERM HUP
+  if [ -n "$VALUE" ] && ! same_as_value "$OPERATOR"; then
+    lost_after_removal "The run was stopped after removing $KEY from $PROJECT/$LANES."
+  fi
+  fail "The run was stopped during step 4. $KEY reads in $PROJECT/$OPERATOR."
+}
 has "$LANES"; IN_LANES=$?
 [ "$IN_LANES" -ne 1 ] || fail "Doppler $PROJECT/$LANES could not be read."
 if [ "$IN_LANES" -eq 3 ]; then
   ok "$KEY is not in $PROJECT/$LANES"
 else
+  trap on_stop INT TERM HUP
   doppler secrets delete "$KEY" --project "$PROJECT" --config "$LANES" --yes >/dev/null 2>&1 || fail "Doppler refused to remove $KEY from $PROJECT/$LANES. Its copy in $OPERATOR stands."
   has "$LANES"; [ $? -eq 3 ] || fail "$KEY was removed from $PROJECT/$LANES, but it still reads there."
   ok "removed $KEY from $PROJECT/$LANES, and it no longer reads there"
-fi
-# A branch config can lose a value its root config loses; the value read in
-# step 2 puts it back.
-if [ -n "$VALUE" ] && ! same_as_value "$OPERATOR"; then
-  printf '%s' "$VALUE" | doppler secrets set "$KEY" --project "$PROJECT" --config "$OPERATOR" --silent >/dev/null 2>&1 || fail "$KEY no longer reads the same in $PROJECT/$OPERATOR, and writing it back was refused. Run this again at once: it is still in this run only."
-  same_as_value "$OPERATOR" || fail "$KEY no longer reads the same in $PROJECT/$OPERATOR, even after writing it back."
-  ok "wrote $KEY back to $PROJECT/$OPERATOR after the removal touched it; it reads back the same"
+  # Step 2 wrote the operator's copy as its own value, so the removal should
+  # not touch it. If Doppler kept it as inherited anyway, write it back.
+  if [ -n "$VALUE" ] && ! same_as_value "$OPERATOR"; then
+    printf '%s' "$VALUE" | doppler secrets set "$KEY" --project "$PROJECT" --config "$OPERATOR" --silent >/dev/null 2>&1 || lost_after_removal "$KEY no longer reads the same in $PROJECT/$OPERATOR after the removal, and writing it back was refused."
+    same_as_value "$OPERATOR" || lost_after_removal "$KEY no longer reads the same in $PROJECT/$OPERATOR after the removal, even after writing it back."
+    ok "wrote $KEY back to $PROJECT/$OPERATOR after the removal touched it; it reads back the same"
+  fi
+  trap - INT TERM HUP
 fi
 VALUE=""
 

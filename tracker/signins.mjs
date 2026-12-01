@@ -503,7 +503,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   let env = process.env;
   if (seats.some((s) => s.kind === 'human')) {
     try {
-      env = withOperatorToken({ config });
+      const got = withOperatorToken({ config });
+      env = got.env;
+      if (got.warning) console.error(got.warning);
     } catch (err) {
       console.error(`${err.message} Nothing was made or written.`);
       process.exit(1);

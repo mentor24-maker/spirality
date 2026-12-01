@@ -18,7 +18,19 @@ sign-in, and reads every step back. It removes nothing until the copy is
 confirmed, and it can safely be run again. It ends with one line saying
 where the sign-in now lives.
 
-The protection has one honest limit, written into the tracker's notes. A
-pass that deliberately threw its key away would fall back to the Mac's own
-login. Closing that completely needs the lanes to run as a separate user on
-the Mac.
+The protection has two honest limits, written into the docs. A pass that
+deliberately threw its key away would fall back to the Mac's own login;
+closing that completely needs the lanes to run as a separate user on the
+Mac. And only Spirality's own lanes get the narrow key so far: StarCaster's
+and WaveCenter's lanes still use the Mac's login, and their log says so on
+every pass.
+
+Review sent it back once. Doppler's new drawer starts out seeing a copy of
+everything in the lanes' drawer, so the first version of the script could
+have believed the sign-in was already moved, and then lost it when the
+lanes' copy was removed. The script now always writes its own copy first,
+and if anything goes wrong after the removal it puts the sign-in back in the
+lanes' drawer before stopping, so it is never in neither. The hand tools
+also keep working, with a warning, in the time between this merging and
+Dane running the script, and the doctor check now flags a copy left behind
+in the lanes' drawer.

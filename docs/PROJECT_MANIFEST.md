@@ -178,7 +178,10 @@ tracker sign-in (`TRACKER_TOKEN_OPERATOR`) on its own (SP-465). The lanes
 reach `dopplerConfig` only (see `dopplerLaneTokenFile`), so a sign-in kept
 here is out of their reach: no lane can post as the operator.
 `npm run tracker:test-text`, `npm run tracker:signins` and `npm run doctor`
-look for the operator's sign-in here, and nowhere else, once this is set.
+look for the operator's sign-in here once this is set. While the config does
+not exist yet (the script has not run), the first two fall back to the copy
+in `dopplerConfig`, with a `warning:` line, and doctor marks any copy left in
+`dopplerConfig` `MUST GO`.
 `scripts/move_operator_token.sh` makes the config (a branch config of
 `dopplerConfig`'s environment, so its name starts with that environment and
 an underscore), moves the sign-in into it and reads every step back.
@@ -203,7 +206,11 @@ the file, readable by its owner only.
 
 When the file is named but missing or empty, the pass runs on the machine's
 own Doppler login, as before, and the log says so in a line starting
-`LANE DOPPLER NOT SCOPED`; a lane never stops for it.
+`LANE DOPPLER NOT SCOPED`; a lane never stops for it. A project that names
+no file while Spirality's own manifest names a `dopplerOperatorConfig` gets
+the same line every pass: its passes can still reach that config through
+the machine's login (docs/ONBOARDING_A_PROJECT.md, "Gap: another project's
+lanes are not scoped yet").
 
 - **Kind**: text; `null` is the same as left out
 - **Required**: no

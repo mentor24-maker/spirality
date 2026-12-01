@@ -53,6 +53,7 @@ try {
 } catch (err) {
   fail(err.message);
 }
+if (operator.warning) console.error(`test-text: ${operator.warning}`);
 if (!operator.token) fail(`${TOKEN} is not in Doppler ${operator.where}, so the project's alert phone cannot be read.`);
 
 if (!config.trackerApiUrl) fail('the settings file names no trackerUrl or trackerApiUrl, so there is no tracker to read the alert phone from.');

@@ -230,14 +230,26 @@ read_claude_token() {
 # what it starts, gets it. Read every pass, so the file takes effect on the
 # next pass after it is written. A file named but missing or empty leaves the
 # pass on the machine's own login, as before, said in a line starting
-# LANE DOPPLER NOT SCOPED: a lane never stops for it.
+# LANE DOPPLER NOT SCOPED: a lane never stops for it. So does a project
+# that names no file while Spirality's own manifest keeps the operator's
+# sign-in in a config of its own (dopplerOperatorConfig): this machine's
+# login can read that config, so such a pass is not scoped either. Today
+# only Spirality's own lanes name a file; another project's lanes say this
+# line every pass until they get a token of their own
+# (docs/ONBOARDING_A_PROJECT.md).
 LANE_DOPPLER_FILE="$(node "$REPO/scripts/project_config.mjs" dopplerLaneTokenFile)" || { echo "[loop-runner] could not read dopplerLaneTokenFile from the project config" >&2; exit 1; }
+HOME_OPERATOR_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerOperatorConfig 2>/dev/null)"
 # Sets LANE_DOPPLER_TOKEN (empty when there is none) and LANE_DOPPLER_LINE
 # (empty when the project names no file). Run in this shell, never in $( ).
 read_lane_doppler_token() {
   LANE_DOPPLER_TOKEN=""
   LANE_DOPPLER_LINE=""
-  [ -n "$LANE_DOPPLER_FILE" ] || return 0
+  if [ -z "$LANE_DOPPLER_FILE" ]; then
+    if [ -n "$HOME_OPERATOR_CONFIG" ]; then
+      LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: this project's config names no dopplerLaneTokenFile, so this pass runs on this machine's own Doppler login, which can read the operator's sign-in in $TOKEN_PROJECT/$HOME_OPERATOR_CONFIG"
+    fi
+    return 0
+  fi
   local got=""
   local unscoped="this pass runs on this machine's own Doppler login, which also reads the operator's config; run scripts/move_operator_token.sh to make it"
   if [ ! -f "$LANE_DOPPLER_FILE" ]; then

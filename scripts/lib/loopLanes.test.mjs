@@ -23,10 +23,11 @@ const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 /**
  * Spirality's own manifest, for a scratch copy of the runner: the lanes'
  * Doppler token file it names (SP-465) is left out, so no test ever reads
- * this machine's real one. The tests that need one name a scratch file.
+ * this machine's real one, and so is the operator's config, so a scratch
+ * runner says nothing of either. The tests that need them name their own.
  */
 function ownManifest() {
-  return { ...JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8')), dopplerLaneTokenFile: null };
+  return { ...JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8')), dopplerLaneTokenFile: null, dopplerOperatorConfig: null };
 }
 
 const installer = readFileSync(join(REPO, 'scripts/install_loop_runner.sh'), 'utf8');
@@ -130,7 +131,7 @@ test('loop_runner.sh names no project of its own', () => {
 // file, ends on time without one, and a wake sent during a pass neither stops
 // nor doubles it. Each test runs the real runner in a scratch copy, as above,
 // with the wake file looked for every second.
-async function withRunner({ interval, claude, wakeSetting = null, modelSetting = null, doppler = null, laneTokenFile = null }, body) {
+async function withRunner({ interval, claude, wakeSetting = null, modelSetting = null, doppler = null, laneTokenFile = null, operatorConfig = null }, body) {
   const scratch = mkdtempSync(join(tmpdir(), 'runner-wake-'));
   const logDir = mkdtempSync(join(tmpdir(), 'runner-wake-logs-'));
   let runner;
@@ -148,6 +149,7 @@ async function withRunner({ interval, claude, wakeSetting = null, modelSetting =
     writeFileSync(join(scratch, 'spirality.project.json'), JSON.stringify({
       ...spirality, projectSlug: 'normie', launchdPrefix: 'com.normie', logDir,
       dopplerLaneTokenFile: laneTokenFile ? laneTokenFile({ logDir }) : null,
+      dopplerOperatorConfig: operatorConfig,
     }));
     const wake = join(logDir, 'normie-loop-build.wake');
     // A stand-in doppler when the test gives one (SP-385); otherwise none at
@@ -939,4 +941,15 @@ test('with no dopplerLaneTokenFile, the runner says nothing of the lanes\' Doppl
   });
   assert.match(text, /^PASS HAS NO DOPPLER_TOKEN$/m);
   assert.doesNotMatch(text, /LANE DOPPLER|lanes' own service token/);
+});
+
+test('with no dopplerLaneTokenFile while Spirality keeps an operator\'s config, every pass says in one line it is not scoped, and still runs (SP-465 review)', { timeout: 60_000 }, async () => {
+  let text;
+  await withRunner({ interval: 3600, claude: dopplerTokenClaude, wakeSetting: dopplerWakeSetting, operatorConfig: 'dev_operator' }, async ({ read, until }) => {
+    await until('the pass never finished', () => /sleeping 3600s/.test(read()), 30);
+    text = read();
+  });
+  assert.match(text, /^\[loop-runner\] \d\d:\d\d:\d\d LANE DOPPLER NOT SCOPED: this project's config names no dopplerLaneTokenFile, so this pass runs on this machine's own Doppler login, which can read the operator's sign-in in \S+\/dev_operator$/m);
+  assert.equal((text.match(/LANE DOPPLER NOT SCOPED/g) || []).length, 1, text);
+  assert.match(text, /^PASS HAS NO DOPPLER_TOKEN$/m);
 });

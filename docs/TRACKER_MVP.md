@@ -1007,7 +1007,10 @@ put it there; `npm run tracker:signins` writes and checks it there. The
 wall stops at the Mac's own user: a pass that unset `DOPPLER_TOKEN` would
 fall back to the machine's own Doppler login, which the lane hook refuses
 by name but cannot prevent; closing that needs the lanes to run as a user
-of their own. A session started by hand (the switch session, a debugging
+of their own. Only Spirality's own lanes get the scoped token so far:
+another project's lanes run on the machine's login and say
+`LANE DOPPLER NOT SCOPED` in their log every pass
+(docs/ONBOARDING_A_PROJECT.md). A session started by hand (the switch session, a debugging
 session) names none and signs in as `hand-run`, its own machine seat, so
 the tracker shows its moves apart from the loops' and never as the operator's.
 Until the switch-over, Spirality's `tracker` is still `clickup`, so none of

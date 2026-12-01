@@ -1,8 +1,14 @@
 // scripts/move_operator_token.sh (SP-465) against a stand-in doppler that
 // keeps its configs, secrets and service tokens in a JSON file, so no test
 // ever reaches the real Doppler. The stand-in scopes a service token to its
-// one config the way Doppler does, and records every command line it is
-// given, so the tests can say no value was ever on one.
+// one config the way Doppler does, gives a branch config (any config whose
+// environment's root config is another) every secret of that root it does
+// not hold itself, as Doppler does, and records every command line it is
+// given, so the tests can say no value was ever on one. Knobs on the vault:
+// `refuse` ('set', 'create', or 'set-after-delete': a write to a branch
+// config once anything was removed), `sameIsInherited` (a write to a branch
+// config of the value it already inherits stores nothing of its own), and
+// `unscoped` (a service token reads every config).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, statSync, symlinkSync, copyFileSync } from 'node:fs';
@@ -29,15 +35,25 @@ const tokenConfig = process.env.DOPPLER_TOKEN ? v.tokens[process.env.DOPPLER_TOK
 if (process.env.DOPPLER_TOKEN && !tokenConfig) die('Invalid Auth token');
 const reach = (c) => { if (tokenConfig && tokenConfig !== c && !v.unscoped) die('This token does not have access to requested config'); };
 const [a, b, c] = args;
+const rootOf = (name) => { const cfg = v.configs[name]; const root = cfg && cfg.environment !== name ? v.configs[cfg.environment] : null; return root || null; };
+const read = (name, key) => { const cfg = v.configs[name]; if (key in cfg.secrets) return cfg.secrets[key]; const root = rootOf(name); return root && key in root.secrets ? root.secrets[key] : undefined; };
+const names = (name) => [...new Set([...Object.keys(v.configs[name].secrets), ...Object.keys((rootOf(name) || { secrets: {} }).secrets)])];
 if (a === 'configs' && b === 'get') { reach(c); const cfg = v.configs[c]; if (!cfg) die('Could not find requested config'); console.log(JSON.stringify({ name: c, environment: cfg.environment })); process.exit(0); }
 if (a === 'configs' && b === 'create') { if (v.refuse === 'create') die('forbidden'); v.configs[c] = { environment: opt('--environment'), secrets: {} }; save(); process.exit(0); }
 if (a === 'configs' && b === 'tokens' && c === 'create') { const t = 'dp.st.' + opt('--config') + '.' + Object.keys(v.tokens).length + 'x'; v.tokens[t] = opt('--config'); save(); console.log(t); process.exit(0); }
-if (a === 'secrets' && (b === undefined || b.startsWith('--'))) { const cfgName = opt('--config'); reach(cfgName); const cfg = v.configs[cfgName]; if (!cfg) die('Could not find requested config'); console.log(Object.keys(cfg.secrets).join('\n')); process.exit(0); }
+if (a === 'secrets' && (b === undefined || b.startsWith('--'))) { const cfgName = opt('--config'); reach(cfgName); const cfg = v.configs[cfgName]; if (!cfg) die('Could not find requested config'); console.log(names(cfgName).join('\n')); process.exit(0); }
 const cfgName = opt('--config'); reach(cfgName);
 const cfg = v.configs[cfgName]; if (!cfg) die('Could not find requested config');
-if (a === 'secrets' && b === 'get') { if (!(c in cfg.secrets)) die('Could not find requested secret: ' + c); console.log(cfg.secrets[c]); process.exit(0); }
-if (a === 'secrets' && b === 'set') { if (v.refuse === 'set') die('forbidden'); const value = fs.readFileSync(0, 'utf8'); cfg.secrets[c] = value; save(); console.log('| NAME | VALUE |\n| ' + c + ' | ' + value + ' |'); process.exit(0); }
-if (a === 'secrets' && b === 'delete') { delete cfg.secrets[c]; save(); process.exit(0); }
+if (a === 'secrets' && b === 'get') { const value = read(cfgName, c); if (value === undefined) die('Could not find requested secret: ' + c); console.log(value); process.exit(0); }
+if (a === 'secrets' && b === 'set') {
+  if (v.refuse === 'set') die('forbidden');
+  if (v.refuse === 'set-after-delete' && v.deleted && rootOf(cfgName)) die('forbidden');
+  const value = fs.readFileSync(0, 'utf8');
+  const root = rootOf(cfgName);
+  if (!(v.sameIsInherited && root && root.secrets[c] === value)) cfg.secrets[c] = value;
+  save(); console.log('| NAME | VALUE |\n| ' + c + ' | ' + value + ' |'); process.exit(0);
+}
+if (a === 'secrets' && b === 'delete') { delete cfg.secrets[c]; v.deleted = true; save(); process.exit(0); }
 die('stand-in does not know: ' + args.join(' '));
 `;
 
@@ -92,6 +108,43 @@ test('move_operator_token.sh moves the sign-in, makes an owner-only lanes\' toke
     assert.match(again.stdout, /holds a token that reads proj\/dev already/);
     assert.equal(Object.keys(again.vault.tokens).length, 1);
     assert.equal(again.stdout.trim().split('\n').at(-1), `${KEY}: only in dev_operator`);
+  } finally { s.cleanup(); }
+});
+
+test('with Doppler\'s branch inheritance, step 2 writes the operator\'s copy as its own value, so the removal never touches it (SP-465 review)', () => {
+  const s = scratch(START());
+  try {
+    const r = s.run();
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /wrote TRACKER_TOKEN_OPERATOR to proj\/dev_operator as its own value/);
+    assert.doesNotMatch(r.stdout, /wrote .* back to/);
+    assert.equal(r.vault.configs.dev_operator.secrets[KEY], SECRET_VALUE, 'the operator\'s copy is not its own');
+    neverShown(r);
+  } finally { s.cleanup(); }
+});
+
+test('an inherited copy whose write-back after the removal is refused goes back to the lanes\' config, never lost (SP-465 review)', () => {
+  const s = scratch({ ...START(), sameIsInherited: true, refuse: 'set-after-delete' });
+  try {
+    const r = s.run();
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /FAILED: .*writing it back was refused\. TRACKER_TOKEN_OPERATOR was put back in proj\/dev and reads back the same there, so nothing is lost/);
+    assert.equal(r.vault.configs.dev.secrets[KEY], SECRET_VALUE, 'the sign-in was lost from both configs');
+    assert.doesNotMatch(r.stdout, /^step 5/m);
+    assert.ok(!r.stdout.includes(': only in '), r.stdout);
+    neverShown(r);
+  } finally { s.cleanup(); }
+});
+
+test('an inherited copy is written back after the removal when Doppler kept the first write as inherited', () => {
+  const s = scratch({ ...START(), sameIsInherited: true });
+  try {
+    const r = s.run();
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /wrote TRACKER_TOKEN_OPERATOR back to proj\/dev_operator after the removal touched it/);
+    assert.equal(r.vault.configs.dev_operator.secrets[KEY], SECRET_VALUE);
+    assert.ok(!(KEY in r.vault.configs.dev.secrets));
+    neverShown(r);
   } finally { s.cleanup(); }
 });
 

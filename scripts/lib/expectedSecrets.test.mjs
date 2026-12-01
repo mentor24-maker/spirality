@@ -420,12 +420,22 @@ test('with dopplerOperatorConfig set, doctor expects the operator\'s sign-in the
   for (const s of target.expected) {
     assert.deepEqual(s.configs, s.name === operatorSeat ? [OPERATOR_CONFIG] : [SPIRALITY_FILE.dopplerConfig], s.name);
   }
-  // A report with the operator's sign-in only in the lanes' config fails: it is missing where it belongs.
+  // Before the move: in the lanes' config, and inherited into the operator's.
+  // Doctor flags the lanes' copy rather than calling it "not needed" (SP-465 review).
   const lanesNames = new Set(target.expected.map((s) => s.name));
+  const before = doctorReport({ [SPIRALITY_FILE.dopplerConfig]: lanesNames, [OPERATOR_CONFIG]: new Set([operatorSeat]) }, target.expected, target.configs);
+  assert.equal(before.ok, false);
+  assert.deepEqual(before.rows.find((r) => r.name === operatorSeat).cells, { [SPIRALITY_FILE.dopplerConfig]: 'MUST GO', [OPERATOR_CONFIG]: 'present' });
+  // After the move: only in the operator's config, and everything is in place.
+  const afterLanes = new Set([...lanesNames].filter((n) => n !== operatorSeat));
+  const after = doctorReport({ [SPIRALITY_FILE.dopplerConfig]: afterLanes, [OPERATOR_CONFIG]: new Set([operatorSeat]) }, target.expected, target.configs);
+  assert.equal(after.ok, true);
+  assert.deepEqual(after.rows.find((r) => r.name === operatorSeat).cells, { [SPIRALITY_FILE.dopplerConfig]: 'not needed', [OPERATOR_CONFIG]: 'present' });
+  // A report with the operator's sign-in only in the lanes' config fails: it is missing where it belongs.
   const left = doctorReport({ [SPIRALITY_FILE.dopplerConfig]: lanesNames, [OPERATOR_CONFIG]: new Set() }, target.expected, target.configs);
   assert.equal(left.ok, false);
   const row = left.rows.find((r) => r.name === operatorSeat);
-  assert.deepEqual(row.cells, { [SPIRALITY_FILE.dopplerConfig]: 'not needed', [OPERATOR_CONFIG]: 'MISSING' });
+  assert.deepEqual(row.cells, { [SPIRALITY_FILE.dopplerConfig]: 'MUST GO', [OPERATOR_CONFIG]: 'MISSING' });
   // A project that does not run the tracker has no operator seat, so the field changes nothing for it.
   assert.deepEqual(doctorTarget({ ...GUEST, dopplerOperatorConfig: 'prd_operator' }).configs, ['prd']);
 });

@@ -130,7 +130,12 @@ export function doctorTarget(config, secrets = EXPECTED_SECRETS) {
   const lanes = laneSeats(config).map(({ secret, what }) => ({ name: secret, what }));
   const expected = [...secrets, ...lanes]
     .filter((s) => (home || (!s.trackerHome && !s.lanesHome)) && (clickup || !s.clickup))
-    .map(({ name, what }) => ({ name, what, configs: operatorConfig && operatorSecrets.has(name) ? [operatorConfig] : [lanesConfig] }));
+    .map(({ name, what }) => (operatorConfig && operatorSecrets.has(name)
+      // A copy still in the lanes' config is one a lane can read: flagged,
+      // never "not needed". While it is there, the operator's config's copy
+      // may only be inherited from it (a branch config), so both show.
+      ? { name, what, configs: [operatorConfig], notIn: [lanesConfig] }
+      : { name, what, configs: [lanesConfig] }));
   return { project: config.dopplerProject, configs, expected };
 }
 
@@ -140,10 +145,14 @@ export function doctorTarget(config, secrets = EXPECTED_SECRETS) {
  * Returns one row per expected name and whether everything required is there.
  */
 export function doctorReport(present, expected, configs) {
-  const rows = expected.map(({ name, configs: needed }) => ({
+  const rows = expected.map(({ name, configs: needed, notIn = [] }) => ({
     name,
     cells: Object.fromEntries(configs.map((config) => {
       const names = present[config];
+      if (notIn.includes(config)) {
+        if (!names) return [config, 'unreadable'];
+        return [config, names.has(name) ? 'MUST GO' : 'not needed'];
+      }
       if (!needed.includes(config)) return [config, 'not needed'];
       if (!names) return [config, 'unreadable'];
       return [config, names.has(name) ? 'present' : 'MISSING'];
