@@ -98,3 +98,6 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist
 The plists name this Mini's paths (its home folder, its Node, its
 checkouts), so on a new machine with the same layout they work as they are;
 otherwise `./scripts/install_loop_runner.sh` writes Spirality's afresh.
+
+Rebuilding everything on a new Mac, in order, from the accounts to the first
+green lane pass: [REBUILD_ON_A_NEW_MAC.md](REBUILD_ON_A_NEW_MAC.md).
