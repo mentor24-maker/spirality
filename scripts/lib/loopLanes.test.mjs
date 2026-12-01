@@ -76,8 +76,9 @@ test('loop_runner.sh names its log, lock, sync lock and restart label from the s
   const scratch = mkdtempSync(join(tmpdir(), 'runner-names-'));
   const logDir = mkdtempSync(join(tmpdir(), 'runner-names-logs-'));
   try {
-    mkdirSync(join(scratch, 'scripts'));
+    mkdirSync(join(scratch, 'scripts/lib'), { recursive: true });
     copyFileSync(join(REPO, 'scripts/loop_runner.sh'), join(scratch, 'scripts/loop_runner.sh'));
+    copyFileSync(join(REPO, 'scripts/lib/lock_holder.sh'), join(scratch, 'scripts/lib/lock_holder.sh'));
     // A stand-in for the Settings page's pause check (SP-237): not paused.
     writeFileSync(join(scratch, 'scripts/pause_check.sh'), '#!/bin/bash\necho "running"\n', { mode: 0o755 });
     // A link, so project_config.mjs still finds lib/ beside the real file.
@@ -140,7 +141,7 @@ async function withRunner({ interval, claude, wakeSetting = null, modelSetting =
     copyFileSync(join(REPO, 'scripts/loop_runner.sh'), join(scratch, 'scripts/loop_runner.sh'));
     // A stand-in for the Settings page's pause check (SP-237): not paused.
     writeFileSync(join(scratch, 'scripts/pause_check.sh'), '#!/bin/bash\necho "running"\n', { mode: 0o755 });
-    for (const f of ['project_config.mjs', 'run_with_time_limit.sh', 'lib/wakeLane.mjs']) symlinkSync(join(REPO, 'scripts', f), join(scratch, 'scripts', f));
+    for (const f of ['project_config.mjs', 'run_with_time_limit.sh', 'lib/wakeLane.mjs', 'lib/lock_holder.sh']) symlinkSync(join(REPO, 'scripts', f), join(scratch, 'scripts', f));
     // A stand-in for the tracker's answer (SP-236), when the test gives one: never the live tracker.
     if (wakeSetting) writeFileSync(join(scratch, 'scripts/lib/wakeSetting.mjs'), wakeSetting({ logDir }));
     // A stand-in for the model chosen on the Settings page (SP-239), the same way.
@@ -669,7 +670,7 @@ function scratchPair() {
   for (const f of ['loop_runner.sh', 'run_relay.sh']) copyFileSync(join(REPO, 'scripts', f), join(spiralityDir, 'scripts', f));
   writeFileSync(join(spiralityDir, 'scripts/pause_check.sh'), '#!/bin/bash\necho "running"\n', { mode: 0o755 });
   for (const f of ['project_config.mjs', 'run_with_time_limit.sh']) symlinkSync(join(REPO, 'scripts', f), join(spiralityDir, 'scripts', f));
-  for (const f of ['back_to_main.sh', 'tracker_restart.sh', 'relay_app_checks.sh', 'relay_queue_watchdogs.sh', 'loopSchedule.mjs', 'releaseCheckout.mjs']) symlinkSync(join(REPO, 'scripts/lib', f), join(spiralityDir, 'scripts/lib', f));
+  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'relay_app_checks.sh', 'relay_queue_watchdogs.sh', 'loopSchedule.mjs', 'releaseCheckout.mjs']) symlinkSync(join(REPO, 'scripts/lib', f), join(spiralityDir, 'scripts/lib', f));
   // The real checkout-currency watchdog, so a relay on a release can be seen
   // to watch the project's checkout, never the release's (SP-276).
   symlinkSync(join(REPO, 'scripts/checkout_currency.mjs'), join(spiralityDir, 'scripts/checkout_currency.mjs'));
