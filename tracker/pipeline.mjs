@@ -146,31 +146,42 @@ export const FAILING_REASONS = Object.freeze({
 });
 
 /**
- * How many of a job's wake times a pass may run before it counts as stuck
+ * How many of a lane's wake times a pass may run before it counts as stuck
  * (SP-468). A lane runs its pass and then sleeps, so a pass longer than one
- * wake time is normal; six is far past any healthy pass of the relay (a
- * minute or two against its ten) and of a lane on its default half hour.
+ * wake time is normal; six is far past any healthy pass of a lane on its
+ * default half hour.
  */
 export const STALL_INTERVALS = 6;
 
 /**
- * The shortest stall limit, in seconds, whatever the wake time (SP-468). A
- * lane's pass may run up to its time limit, two hours by default
+ * The shortest stall limit for a lane, in seconds, whatever its wake time
+ * (SP-468). A lane's pass may run up to its time limit, two hours by default
  * (LOOP_PASS_LIMIT_SECONDS in scripts/loop_runner.sh), so a lane set to wake
  * every minute must still not call a long build stuck: three hours leaves the
- * runner time to stop it and write its END. The relay has no such limit; an
- * hour is many times its longest pass.
+ * runner time to stop it and write its END.
  */
-export const STALL_FLOOR = Object.freeze({ relay: 3600, lane: 3 * 3600 });
+export const STALL_FLOOR = 3 * 3600;
 
 /**
- * Seconds a pass of `job` may go without an END line before it is stuck:
- * STALL_INTERVALS of its wake time (`interval`, else its default), and never
- * less than its STALL_FLOOR.
+ * The relay's stall limit, in seconds (SP-468). A relay pass is cut off at
+ * its own time limit, 480 seconds by default (RELAY_PASS_LIMIT_SECONDS in
+ * scripts/run_relay.sh), and a healthy one takes about two minutes, whatever
+ * its wake time. So a relay START with no END after fifteen minutes is a pass
+ * that died: nearly twice the limit, room for the runner to stop it and write
+ * its END. On 2026-11-30 an hour's limit kept "Relay: running" up for the
+ * whole 40-minute outage; this one flags it within a quarter of an hour.
+ */
+export const RELAY_STALL_AFTER = 15 * 60;
+
+/**
+ * Seconds a pass of `job` may go without an END line before it is stuck: the
+ * relay's RELAY_STALL_AFTER, or for a lane STALL_INTERVALS of its wake time
+ * (`interval`, else its default) and never less than STALL_FLOOR.
  */
 export function stallAfterOf(job, interval) {
+  if (job === 'relay') return RELAY_STALL_AFTER;
   const every = Number.isFinite(interval) && interval > 0 ? interval : intervalOf(job);
-  return Math.max(STALL_INTERVALS * every, job === 'relay' ? STALL_FLOOR.relay : STALL_FLOOR.lane);
+  return Math.max(STALL_INTERVALS * every, STALL_FLOOR);
 }
 
 /** A name lookup that failed: the machine has lost its connection (or its DNS). */

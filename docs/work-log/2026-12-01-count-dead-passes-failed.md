@@ -22,3 +22,8 @@ Now two more cases count as failed:
 While a lane's passes keep dying, the next one to start is no longer shown
 as running either. So the Console's tiles stop promising "Now" for a lane
 that is not getting anywhere. Healthy lanes read exactly as before.
+
+Review sent the first version back: the relay was first given an hour, and
+replaying the real 11/30 log showed the Console would still have said
+"running" for the whole 40-minute outage. With the fifteen-minute limit the
+same log turns the relay red at 2:10 PM, twenty minutes before it recovered.

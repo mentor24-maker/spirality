@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { FAILING_AFTER, FAILING_REASONS, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, stallAfterOf, STAGES, STALL_FLOOR, STALL_INTERVALS } from './pipeline.mjs';
+import { FAILING_AFTER, FAILING_REASONS, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, RELAY_STALL_AFTER, stallAfterOf, STAGES, STALL_FLOOR, STALL_INTERVALS } from './pipeline.mjs';
 import { logClock, logDate } from './demoData.mjs';
 import { INTERVALS } from '../scripts/lib/loopSchedule.mjs';
 
@@ -508,15 +508,33 @@ test('one START with no END older than its stall limit is stuck: not running, no
   assert.deepEqual([long.running, long.failing], [true, false]);
 });
 
-test('the stall limit is several wake times, never shorter than a lane pass may run (SP-468)', () => {
+test('the stall limit is several wake times for a lane, never shorter than a lane pass may run (SP-468)', () => {
   assert.equal(STALL_INTERVALS, 6);
-  assert.equal(stallAfterOf('relay', 600), 3600);
-  assert.equal(stallAfterOf('relay', 1800), 6 * 1800);
-  assert.equal(stallAfterOf('relay', 60), STALL_FLOOR.relay, 'a relay set to wake every minute still gets an hour');
-  assert.equal(stallAfterOf('loop-build', 60), STALL_FLOOR.lane, 'a lane set to wake every minute is not stuck inside its own time limit');
-  assert.ok(STALL_FLOOR.lane > 7200, 'longer than the runner\'s default two-hour pass limit');
+  assert.equal(stallAfterOf('loop-build', 60), STALL_FLOOR, 'a lane set to wake every minute is not stuck inside its own time limit');
+  assert.ok(STALL_FLOOR > 7200, 'longer than the runner\'s default two-hour pass limit');
   assert.equal(stallAfterOf('loop-review', 3600), 6 * 3600);
-  assert.equal(stallAfterOf('loop-intake', null), Math.max(6 * INTERVALS['loop-intake'], STALL_FLOOR.lane), 'no wake time known: its default');
+  assert.equal(stallAfterOf('loop-intake', null), Math.max(6 * INTERVALS['loop-intake'], STALL_FLOOR), 'no wake time known: its default');
+});
+
+test('the relay\'s stall limit follows its pass time limit, not its wake time (SP-468)', () => {
+  const runner = readFileSync(join(REPO, 'scripts/run_relay.sh'), 'utf8');
+  const passLimit = Number(runner.match(/^PASS_LIMIT="\$\{RELAY_PASS_LIMIT_SECONDS:-(\d+)\}"$/m)[1]);
+  assert.ok(RELAY_STALL_AFTER > passLimit, `past run_relay.sh's ${passLimit}s pass limit, so a pass it is still allowed to finish is never called stuck`);
+  assert.ok(RELAY_STALL_AFTER <= 20 * 60, 'short enough to flag the 2026-11-30 outage while it ran');
+  for (const every of [60, 600, 1800, null]) assert.equal(stallAfterOf('relay', every), RELAY_STALL_AFTER);
+});
+
+test('the 2026-11-30 outage as the relay logged it: one pass died, the next sat open, and the stage stops saying running within a quarter of an hour (SP-468)', () => {
+  // The real log: two STARTs, 13:44:05 and 13:54:07; the passes after them wrote nothing.
+  const text = [relayStart(at('2026-11-30T13:34:00')), relayEnd(at('2026-11-30T13:36:00')), relayStart(at('2026-11-30T13:44:05')), relayStart(at('2026-11-30T13:54:07'))].join('\n');
+  const read = (t) => readStage(text, 'relay', { interval: 600, now: ms(t) });
+  // Six minutes into the second pass: it may yet finish.
+  assert.deepEqual([read('2026-11-30T14:00:00').running, read('2026-11-30T14:00:00').failedPasses], [true, 1]);
+  // Twenty minutes in, as the reviewer replayed it, and at 14:29 just before the relay recovered: stuck, not running.
+  for (const t of ['2026-11-30T14:14:00', '2026-11-30T14:20:00', '2026-11-30T14:29:00']) {
+    const stage = read(t);
+    assert.deepEqual([stage.running, stage.failing, stage.failingReason, stage.nextDue], [false, true, FAILING_REASONS.stalled, null], t);
+  }
 });
 
 test('GET /pipeline reads the clock it is given: a stuck lane is not running and its reason is the fixed words (SP-468)', () => {
