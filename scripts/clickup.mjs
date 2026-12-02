@@ -72,7 +72,7 @@ import {
 import {
   PR_VIEW_FIELDS, markerBookkeeping, recordBookkeeping, emptyBooks, mergeDestination, relayLine,
   handbackAnswer, earlierAnswerIds, handbackPlan, closePlan, questionCardMove, conflictFilingPlan, CATCH_UP_WORKED_STATUSES,
-  mergeWithPreMergeStep, commandLine, mergedBusLine, conflictBusLine, busAnnouncer, stalledHandOffPlan, remindStalledHandOff,
+  mergeWithPreMergeStep, relayTimeLeft, commandLine, mergedBusLine, conflictBusLine, busAnnouncer, stalledHandOffPlan, remindStalledHandOff,
 } from '../lib/relayLane.js';
 import {
   conflictTicketName, conflictTicketBody, conflictTicketFiledComment, findConflictTicket, unstuckPullRequest, aheadConflictVerdict,
@@ -132,6 +132,12 @@ import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLi
 // project's spirality.project.json (its tracker, prefix, queue, seats) and
 // does its git work in that checkout, so the project needs no copy of the
 // door. Unset: the manifest found from the current folder up, as always.
+// When this command's time began (SP-483): the runner's own clock, when
+// run_relay.sh gives it (its time limit started before npm and Doppler did),
+// else this process's start.
+const RELAY_STARTED_MS = /^\d+$/.test(String(process.env.RELAY_STARTED_AT_EPOCH || ''))
+  ? Number(process.env.RELAY_STARTED_AT_EPOCH) * 1000
+  : Date.now() - Math.round(process.uptime() * 1000);
 const NAMED_PROJECT = namedProjectFolder();
 let project;
 try {
@@ -2504,6 +2510,11 @@ if (cmd === 'whoami') {
   const who = project.operatorName;
   const unchecked = [];
   const say = (task, outcome, detail) => console.log(relayLine({ task, status: task.status?.status, outcome, detail }));
+  // What is left of this pass's budget (SP-483): run_relay.sh says how many
+  // seconds its time limit gives this command, so a project's pre-merge step
+  // is stopped, and refused with a note, before that limit kills the pass.
+  // No budget given (a run by hand): the step keeps its 10 minutes.
+  const timeLeftMs = relayTimeLeft({ limitSeconds: process.env.RELAY_TIME_LIMIT_SECONDS, startedAtMs: RELAY_STARTED_MS });
   // Every ticket read this pass, for the auto-merge lanes' stop switch, and
   // the Ready to launch ones this pass merged or closed, which no lane judges.
   const seen = new Map();
@@ -3092,7 +3103,14 @@ if (cmd === 'whoami') {
       }),
       runGh: gh,
       runGit: relayGit,
+      timeLeftMs,
     });
+    if (outcome.stage === 'deferred') {
+      // Nothing ran and nothing is written: his word stays unspent and the
+      // next pass runs the step with a fresh budget.
+      say(task, 'deferred', `PR #${pr.number}: ${outcome.why}`);
+      return;
+    }
     if (outcome.stage === 'pre-merge') {
       await refuse(outcome.refusal.why, outcome.refusal.plainEnglish, outcome.refusal.refusalCode);
       return;
@@ -3311,7 +3329,9 @@ if (cmd === 'whoami') {
       }),
       runGh: gh,
       runGit: relayGit,
+      timeLeftMs,
     });
+    if (outcome.stage === 'deferred') return { outcome: 'deferred', why: outcome.why };
     if (outcome.stage === 'pre-merge') return { outcome: 'refused', why: outcome.refusal.why };
     if (!outcome.merged.ok) return { outcome: 'refused', why: `the merge command itself failed (${outcome.merged.stderr.trim().slice(0, 300)})` };
     // `gh` exiting 0 is not a merge. Only MERGED, read back, is one.

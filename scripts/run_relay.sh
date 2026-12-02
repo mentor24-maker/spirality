@@ -336,7 +336,11 @@ if [ "$CHECKS_LISTED" = "none" ]; then RELAY_LIMIT="$PASS_LIMIT"; else RELAY_LIM
 RELAY_LIMIT=$(( RELAY_LIMIT - ${RELEASE_TOOK:-0} ))
 [ "$RELAY_LIMIT" -lt 60 ] && RELAY_LIMIT=60
 PASS_START=$(date +%s)
-"$RUN_DIR/scripts/run_with_time_limit.sh" "$RELAY_LIMIT" -- \
+# The relay is told its budget and when it began (SP-483), so a project's
+# pre-merge step is stopped, and refused with a note on its ticket, before
+# this time limit kills the whole pass with nothing said.
+RELAY_TIME_LIMIT_SECONDS="$RELAY_LIMIT" RELAY_STARTED_AT_EPOCH="$PASS_START" \
+  "$RUN_DIR/scripts/run_with_time_limit.sh" "$RELAY_LIMIT" -- \
   npm run --silent clickup -- relay "$@"
 status=$?
 
