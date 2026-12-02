@@ -246,6 +246,24 @@ Prose that mentions waiting does nothing; only the line counts
 a build loop could not start a step before the step it builds on had merged,
 and Dane looked for the plan in the Loop Queue and could not find it.
 
+**A loop of `Waits on:` lines (SP-476).** When open tickets wait on each other
+in a ring (A on B and B on A, A on B on C on A, or a ticket naming itself),
+the **oldest** ticket in the ring (by created date, ties by id) goes first:
+the other tickets in its ring no longer hold it back, while anything else
+still does (a ticket outside the ring that is still open or cannot be read,
+an unreadable line, the same-file hold). The rest of the ring stays held
+behind it, as does a ticket that only waits on the ring. `queue --claimable`
+and `claim` both print the ring on stderr, `loop in Waits on: SP-458 ->
+SP-468 -> SP-458; SP-458 (oldest) goes first`, and no description is ever
+rewritten to break it. `describe` refuses (exit 2, nothing written) a body
+whose `Waits on:` line would close a ring with the open tickets' current
+lines, naming the ring and the id to drop. A new ticket filed with `task`
+cannot close one, since nothing yet waits on it. **Why (2026-12-01):** SP-458
+and SP-468 each waited on the other, two more tickets waited behind them, and
+every pass printed "skipped ... still open" without ever saying that none of
+the four could be claimed; SP-458 was the log rotation, while the request log
+filled the disk.
+
 ### The files a ticket will likely change (2026-11-16)
 
 Every ticket a loop files names the files it will likely change, on a line
