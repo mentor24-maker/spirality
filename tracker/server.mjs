@@ -119,6 +119,7 @@ import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
 import { createLaneWaker } from './wakeLanes.mjs';
 import { listCommands, REPO_ROOT } from './commands.mjs';
 import { listDocs, readDoc } from './docsFolder.mjs';
+import { writeDueReports } from './progressReport.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import { CLASS_FIELDS, filedClass } from '../lib/ticketClass.js';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
@@ -1643,6 +1644,24 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         return [201, made];
       }
     }
+    // A project's weekly Dev Progress Reports (tracker/progressReport.mjs):
+    // the list, newest first and without their text, and one report. The
+    // list first writes this week's report when it is due and missing, so
+    // it is never a week behind; a report that could not be written is
+    // said in `problem`, and the ones kept are still listed.
+    if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'progress-reports' && method === 'GET') {
+      const project = requireProject(parts[1], me);
+      const { written, failed } = writeDueReports(store, { now: new Date(now()), projects: [project.slug] });
+      for (const w of written) log(`wrote the progress report for ${w.project}, week of ${w.week}`);
+      for (const f of failed) log(`progress report for ${f.project} not written: ${f.message}`);
+      return [200, { project: project.slug, reports: store.progressReports(project.slug), problem: failed[0] ? `This week's report could not be written: ${failed[0].message}` : null }];
+    }
+    if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'progress-reports' && method === 'GET') {
+      const project = requireProject(parts[1], me);
+      const report = /^[0-9]+$/.test(parts[3]) ? store.progressReport(project.slug, Number(parts[3])) : null;
+      if (!report) throw new HttpError(404, 'unknown-report', `${project.name} has no progress report ${parts[3]}.`);
+      return [200, { ...report, projectName: project.name }];
+    }
     if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'docs' && (method === 'GET' || method === 'DELETE')) {
       const project = requireProject(parts[1], me);
       const id = /^[0-9]+$/.test(parts[3]) ? Number(parts[3]) : null;
@@ -2376,6 +2395,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       waker,
       // Next-task suggestions run the same `claude` (TRACKER_CLAUDE, else the one on the PATH).
       suggest: { claudeBin: claudeCommand } });
+    // The weekly Dev Progress Reports: written at start and checked every
+    // hour, so each Monday's lands that day whether or not anyone opens Docs.
+    const writeReports = () => {
+      const { written, failed } = writeDueReports(store);
+      for (const w of written) log(`wrote the progress report for ${w.project}, week of ${w.week}`);
+      for (const f of failed) log(`progress report for ${f.project} not written: ${f.message}`);
+    };
+    writeReports();
+    setInterval(writeReports, 60 * 60 * 1000).unref();
     console.log(`tracker listening on http://${host}:${server.address().port}/`);
   } catch (err) {
     console.error(`tracker server did not start: ${err.message}`);
