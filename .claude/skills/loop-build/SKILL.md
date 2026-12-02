@@ -458,6 +458,28 @@ value, a billing screen, a browser login, or a decision only he can make.
 Each of those is an `ask`, saying which of the four it is. Anything else, you
 run yourself.
 
+**Never ask him again what he has already answered (SP-474).** Before any
+`ask`, read the ticket's `comments` for an answer of Dane's to the same
+question. When he has already chosen, and what his choice needs is work this
+lane may not do (a step only a hand-run session may take, or work that
+belongs to another project's queue), do not offer him the options again,
+reworded or not:
+
+- **Write one plain note instead of a card:** a `comment` naming his choice,
+  the step it needs and who must take it, e.g. "You chose A. That needs a
+  hand-run session to <the step>; nothing for you to decide."
+- **Leave the ticket where a hand-run session will find it** (the rule for
+  "A `Queued` ticket for a hand-run session only", in step 1), and **file the
+  step as its own ticket in the queue of the project that owns the work**,
+  waiting on nothing new from him. Name that ticket in the note.
+- **A card that still has to go to him** (the step needs his browser login,
+  say) opens with the answer it builds on ("You chose A on <date>") and asks
+  only for what is new, never the same options again.
+
+Why: a lane found the step behind his answer was another project's work and
+posted him a fresh A/B card that re-asked, in new words, what he had chosen
+an hour before; he could not tell the options apart (CAS-28, 2026-11-30).
+
 **A real secret value goes in on the Doppler dashboard, never by a command
 (`DOCTRINE 4.1`, SP-394).** The Doppler command that sets or uploads a secret
 shows the value: with no value it echoes what he types and waits for a line
