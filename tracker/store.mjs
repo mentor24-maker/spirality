@@ -473,6 +473,15 @@ CREATE TABLE IF NOT EXISTS next_suggestions (
   message     TEXT,
   at          TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS progress_reports (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  project     TEXT NOT NULL REFERENCES projects(slug),
+  week        TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  UNIQUE (project, week)
+);
 CREATE INDEX IF NOT EXISTS project_members_by_actor ON project_members (actor, project);
 CREATE INDEX IF NOT EXISTS attachments_by_ticket ON attachments (ticket, id);
 CREATE INDEX IF NOT EXISTS project_docs_by_project ON project_docs (project, id);
@@ -486,6 +495,9 @@ CREATE INDEX IF NOT EXISTS tickets_by_project ON tickets (project, status);
 CREATE INDEX IF NOT EXISTS comments_by_ticket ON comments (ticket, id);
 CREATE INDEX IF NOT EXISTS events_by_ticket ON events (ticket, id);
 `;
+
+/** A progress_reports row as the store answers it. */
+const progressReportFromRow = (r) => ({ id: num(r.id), project: r.project, week: r.week, title: r.title, body: r.body, createdAt: r.created_at });
 
 /** A refusal or a bad input, with a `code` a caller can branch on. */
 export class StoreError extends Error {
@@ -2058,6 +2070,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM project_releases WHERE project = ?').run(slug);
         db.prepare('DELETE FROM pr_files WHERE project = ?').run(slug);
         db.prepare('DELETE FROM next_suggestions WHERE project = ?').run(slug);
+        // Its weekly progress reports (tracker/progressReport.mjs) are about this project only.
+        db.prepare('DELETE FROM progress_reports WHERE project = ?').run(slug);
         // Its topics go too: there is no other way to remove them yet.
         db.prepare('DELETE FROM topics WHERE project = ?').run(slug);
         // And its saved tags, for the same reason.
@@ -3404,6 +3418,57 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     /** A ticket's history, oldest first. */
     listEvents(ticket) {
       return db.prepare('SELECT * FROM events WHERE ticket = ? ORDER BY id').all(String(ticket)).map(eventFromRow);
+    },
+
+    /**
+     * Every move of a project's tickets into `status`, oldest first:
+     * `[{ ticket, at }]`. The weekly progress report reads the moves into
+     * Live from it (tracker/progressReport.mjs).
+     */
+    statusMoves(project, status) {
+      return db.prepare("SELECT e.ticket, e.at FROM events e JOIN tickets t ON t.id = e.ticket WHERE t.project = ? AND e.field = 'status' AND e.to_value = ? ORDER BY e.id")
+        .all(String(project), canonicalStatus(status)).map((r) => ({ ticket: r.ticket, at: r.at }));
+    },
+
+    /**
+     * Keep a project's weekly progress report for `week` (its Monday,
+     * 'YYYY-MM-DD'). Written once: a second one for the same week is
+     * refused, never written over. Read back before it answers
+     * `{ id, project, week, title, body, createdAt }`.
+     */
+    saveProgressReport({ project, week, title, body, at = now() }) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(week))) throw new StoreError('bad-field', `a report's week is its Monday, YYYY-MM-DD, not "${week}".`);
+      requireText(title, "a report's title");
+      requireText(body, "a report's text");
+      return transaction(() => {
+        if (!this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
+        if (this.progressReportFor(project, week)) throw new StoreError('report-exists', `${project} already has its report for the week of ${week}; it is never written over.`);
+        const r = db.prepare('INSERT INTO progress_reports (project, week, title, body, created_at) VALUES (?, ?, ?, ?, ?)')
+          .run(String(project), String(week), String(title), String(body), at);
+        const back = this.progressReport(project, num(r.lastInsertRowid));
+        if (!back || back.week !== week || back.body !== String(body)) {
+          throw new StoreError('write-failed', `the progress report for ${project}, week of ${week}, did not read back.`);
+        }
+        return back;
+      });
+    },
+
+    /** A project's progress report for one week, with its text, or null. */
+    progressReportFor(project, week) {
+      const r = db.prepare('SELECT * FROM progress_reports WHERE project = ? AND week = ?').get(String(project), String(week));
+      return r ? progressReportFromRow(r) : null;
+    },
+
+    /** One of a project's progress reports by id, with its text, or null. */
+    progressReport(project, id) {
+      const r = db.prepare('SELECT * FROM progress_reports WHERE project = ? AND id = ?').get(String(project), Number(id));
+      return r ? progressReportFromRow(r) : null;
+    },
+
+    /** A project's progress reports, newest week first, without their text: `[{ id, week, title, createdAt }]`. */
+    progressReports(project) {
+      return db.prepare('SELECT id, week, title, created_at FROM progress_reports WHERE project = ? ORDER BY week DESC, id DESC').all(String(project))
+        .map((r) => ({ id: num(r.id), week: r.week, title: r.title, createdAt: r.created_at }));
     },
 
     close() {
