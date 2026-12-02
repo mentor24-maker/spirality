@@ -3493,8 +3493,8 @@ test('an invite made with a site emails a link to the site\'s page; without one,
     assert.ok(!f.store.listInvites().some((i) => i.email === 'nope@example.com'), 'and makes no invite');
 
     const bySite = await f.call('POST', '/invites', { at: s.base, token: s.siteToken, body: { email: 'self@example.com', site: s.site.id } });
-    assert.equal(bySite.status, 403, 'a site may not invite anyone: inviting stays people-only');
-    assert.equal(bySite.body.error, 'people-only');
+    assert.equal(bySite.status, 403, 'a site may not invite anyone: its token works only for Forgot password');
+    assert.equal(bySite.body.error, 'site-only');
   } finally { await s.close(); await f.cleanup(); }
 });
 
@@ -3524,6 +3524,52 @@ test('Forgot password with a site\'s token sends a link to the site\'s page; wit
     assert.ok(f.lines.includes(`reset link sent to actor ${f.human.id} through a site, good for 1 hour`));
     const log = f.lines.join('\n');
     for (const secret of [s.siteToken, f.machineToken, site.token, ...rest.map((r) => r.token)]) assert.ok(!log.includes(secret), 'no token or link in the log');
+  } finally { await s.close(); await f.cleanup(); }
+});
+
+test('a site\'s token works only for Forgot password: every other call with it, a read or a write, is 403 site-only and nothing changes; a loop\'s own token is unaffected', async () => {
+  const f = await fixture();
+  const s = await siteServer(f);
+  try {
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'x', status: 'queued' });
+    const controls = async () => (await f.call('GET', '/pipeline-controls/alpha', { at: s.base })).body;
+    const before = { ticket: f.store.getTicket(t.id), controls: await controls(), invites: f.store.listInvites() };
+    const asSite = (method, path, body) => f.call(method, path, { at: s.base, token: s.siteToken, body });
+    const calls = [
+      ['GET', '/me'],
+      ['GET', '/projects'],
+      ['GET', `/tickets/${t.id}`],
+      ['GET', '/projects/alpha/tickets'],
+      ['PATCH', `/tickets/${t.id}`, { status: 'building' }],
+      ['PATCH', `/tickets/${t.id}`, { status: 'ready-to-launch' }],
+      ['POST', `/tickets/${t.id}/comments`, { body: 'hi' }],
+      ['POST', '/projects/alpha/tickets', { name: 'y', status: 'queued' }],
+      ['DELETE', `/tickets/${t.id}`],
+      ['PUT', '/pipeline-controls/alpha', { setting: 'wake.loop-build', value: '900' }],
+      ['PUT', '/pipeline-controls/alpha/lanes', { lanes: ['loop-handoff'] }],
+    ];
+    for (const [method, path, body] of calls) {
+      const r = await asSite(method, path, body);
+      assert.equal(r.status, 403, `${method} ${path}: ${r.text}`);
+      assert.equal(r.body.error, 'site-only', `${method} ${path}`);
+      assert.match(r.body.message, /password-reset email.*nothing was read or written/);
+    }
+    assert.deepEqual(f.store.getTicket(t.id), before.ticket, 'the ticket is read back unchanged');
+    assert.equal(f.store.listTickets('alpha').length, 1, 'no ticket was filed');
+    assert.deepEqual(await controls(), before.controls, 'the lane controls are read back unchanged');
+    assert.deepEqual(f.store.listInvites(), before.invites);
+
+    const forgot = await s.ask('POST', '/account/forgot', { headers: { ...s.json, authorization: `Bearer ${s.siteToken}` }, body: { email: s.email } });
+    assert.equal(forgot.status, 200, forgot.text);
+    assert.match(forgot.body.sent, /^If that email has an account, a link to set a new password is on its way\./);
+    assert.equal(s.sent.length, 1);
+    assert.ok(linkIn(s.sent[0].text).address.startsWith(`${s.siteUrl}?link=`), 'the reset link still opens on the site');
+
+    const loop = await f.call('GET', `/tickets/${t.id}`, { at: s.base });
+    assert.equal(loop.status, 200, 'a loop\'s own token reads as before');
+    const moved = await f.call('PATCH', `/tickets/${t.id}`, { at: s.base, body: { status: 'building' } });
+    assert.equal(moved.status, 200, moved.text);
+    assert.equal(f.store.getTicket(t.id).status, 'building', 'and writes as before');
   } finally { await s.close(); await f.cleanup(); }
 });
 

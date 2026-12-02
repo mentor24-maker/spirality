@@ -2254,6 +2254,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       me = viaCookie ? store.actorForSession(sessionToken(req)) : store.actorForToken(bearerToken(req));
       if (me && viaCookie && me.kind !== 'human') me = null;
       if (!me) throw new HttpError(401, 'unauthorized', 'sign in, or send a valid token.');
+      // An outside site's token is made for one call, the Forgot Password
+      // one, which accountRoute answered above. Every other call with it is
+      // refused before anything is read or written, so a token leaked from
+      // the site's server cannot act as a loop (docs/OUTSIDE_SITE_API.md).
+      if (!viaCookie && store.siteUrlOf(me.id) != null) {
+        throw new HttpError(403, 'site-only', "a site's token may only ask for a password-reset email (POST /account/forgot); nothing was read or written.");
+      }
       if (viaCookie && req.method !== 'GET' && req.method !== 'HEAD' && !saysJson(req) && !isUpload(req, url.pathname)) {
         throw new HttpError(415, 'json-only', 'a write from the page must say content-type: application/json; nothing was written.');
       }
