@@ -15,9 +15,11 @@ Now two more cases count as failed:
   without a "finished" line between them. Three of those in a row turn the
   lane red, just as three ordinary failures do. The header then says
   "Relay keeps stopping before its passes finish since 1:44 PM".
-- **A pass that has run far longer than it ever should.** That means six
-  wake times, and never less than an hour for the relay or three hours for a
-  building lane. That pass is stuck, not running, and the header says so.
+- **A pass that has run far longer than it ever should.** For the relay
+  that is fifteen minutes: the relay stops any pass of its own after eight,
+  so one still open at fifteen has died. For a building lane it is six wake
+  times, and never less than three hours, because a build may run for two.
+  That pass is stuck, not running, and the header says so.
 
 While a lane's passes keep dying, the next one to start is no longer shown
 as running either. So the Console's tiles stop promising "Now" for a lane
