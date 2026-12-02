@@ -12,3 +12,9 @@ falls back to the half-hour retry). Spirality's lanes have the pause on. A
 wake from the tracker page still ends the sleep early. The other lanes hear
 about the limit for up to 8 hours as before, then each makes one try, finds
 the same limit and sleeps the rest of the way on its own.
+
+Review caught one more thing before it went out: a lane asleep for days
+wrote nothing to its log, and the watchdog that texts Dane when a lane goes
+silent would have called every lane dead about four times a day all week.
+The sleep now writes a short "still here, waiting on the usage limit" line
+every 15 minutes, so the watchdog sees the lane is alive and stays quiet.

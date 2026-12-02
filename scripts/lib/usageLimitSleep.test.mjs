@@ -37,7 +37,7 @@ function limitMessage(nowMs = Date.now()) {
  * with `sleep`, and a stand-in claude that notes each call, prints `say` and
  * exits `exit`.
  */
-function scratch({ sleep = true, say = limitMessage(), exit = 1 } = {}) {
+function scratch({ sleep = true, say = limitMessage(), exit = 1, env: extraEnv = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'usage-limit-'));
   const repo = join(dir, 'repo');
   const logs = join(dir, 'logs');
@@ -61,6 +61,7 @@ function scratch({ sleep = true, say = limitMessage(), exit = 1 } = {}) {
     DOPPLER_BIN: join(dir, 'bin', 'no-doppler'),
     LOOP_WAKE_POLL_SECONDS: '1',
     RUN_WITH_TIME_LIMIT_POLL: '1',
+    ...extraEnv,
   };
   return { dir, repo, logs, env, standdown: join(logs, 'proj-standdown'), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -100,6 +101,42 @@ test('on: a pass a usage limit closed sleeps the lane until the reset and writes
     assert.equal(marker.setBy, 'proj/loop-build');
     assert.ok(Date.parse(marker.until) > Date.now() + 50 * 60 * 1000, 'it holds until the reset');
     assert.equal(existsSync(join(s.logs, 'loops.standdown')), false, 'never a file every project would read');
+  } finally {
+    s.cleanup();
+  }
+});
+
+/** The weekly limit's own words, its reset `days` days from now, in Mountain time. */
+function weeklyMessage(days, nowMs = Date.now()) {
+  const at = new Date(nowMs + days * 24 * 60 * 60 * 1000);
+  const part = (o) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', ...o }).format(at);
+  const time = part({ hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?([AP])M$/, (_, x) => `${x.toLowerCase()}m`);
+  return `You've hit your weekly limit · resets ${part({ month: 'short' })} ${part({ day: 'numeric' })} at ${time} (America/Denver)`;
+}
+
+test('a days-long weekly-limit sleep keeps writing dated beats, so the heartbeat calls the lane fresh, never quiet (SP-484)', async () => {
+  const { lastBeatFromLog, recencyReport } = require('../../lib/heartbeat.js');
+  const s = scratch({ say: weeklyMessage(3), env: { LOOP_USAGE_LIMIT_BEAT_SECONDS: '1' } });
+  try {
+    const beats = /^===== .* SKIP \/loop-build \(usage limit, \d+s left until it resets; Claude not started\) =====$/gm;
+    const log = await runUntil(s, 'loop-build', { test: (t) => (t.match(beats) || []).length >= 3 });
+    const m = LIMIT_SLEEP.exec(log);
+    assert.ok(m, `the log shows the limit sleep:\n${log}`);
+    assert.ok(Number(m[1]) > 2 * 24 * 3600, `the weekly reset three days out is obeyed, got ${m[1]}s`);
+    assert.ok((log.match(beats) || []).length >= 3, `a dated SKIP line every step of the sleep:\n${log}`);
+    assert.equal(calls(s).length, 1, 'Claude is not started again while the limit holds');
+    const beat = lastBeatFromLog(log, 'loop-build');
+    const end = /^===== (\S+ \S+) END \/loop-build/m.exec(log)[1];
+    assert.ok(Date.parse(beat.lastLineAt) >= new Date(end.replace(' ', 'T')).getTime(), 'the newest beat is a sleep step, after the pass ended');
+    // Two hours into the sleep with the old single sleep there would be no new
+    // line; with a beat each step the newest line is never older than a step.
+    const report = recencyReport({
+      entries: [{ role: 'loop-build', beat: { readable: true, found: true, beat } }],
+      now: Date.parse(beat.at) + 15 * 60 * 1000,
+      emitters: { 'loop-build': { intervalMs: 30 * 60 * 1000, beatMeans: 'liveness' } },
+    });
+    assert.equal(report.quiet.length, 0, JSON.stringify(report));
+    assert.equal(report.fresh.length, 1);
   } finally {
     s.cleanup();
   }

@@ -606,8 +606,11 @@ window at 2:05am on 2026-09-02 took three passes in a row). With it `true`,
   already past, or a reset that cannot be read, sleeps half an hour and
   reads the next pass again. The stand-down file still holds the other lanes
   for at most 8 hours, so after that each makes one pass, meets the same
-  limit and sleeps the rest of the week on its own reading. A wake from the
-  tracker page ends any sleep early;
+  limit and sleeps the rest of the week on its own reading. The lane keeps
+  beating while it sleeps: every 15 minutes it writes a dated `SKIP` line
+  ("usage limit, <n>s left until it resets") and the project's stood-down
+  beat, so the heartbeat never calls a lane held for days quiet and texts a
+  false ALARM (SP-484). A wake from the tracker page ends any sleep early;
 - before every pass, after the pause checks, asks `scripts/loop_policy.mjs
   check`: while that stand-down holds, or inside a quiet window written in
   `<logDir>/<projectSlug>-loops.policy`, it starts no pass and logs why,

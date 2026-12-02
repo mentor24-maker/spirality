@@ -155,6 +155,11 @@ WAKE="$LOG_DIR/$SLUG-$SKILL.wake"
 # How often the sleep looks for the wake file, in seconds.
 WAKE_POLL="${LOOP_WAKE_POLL_SECONDS:-5}"
 case "$WAKE_POLL" in ""|*[!0-9]*|0) WAKE_POLL=5 ;; esac
+# How often a long usage-limit sleep writes its dated SKIP line (SP-484): a
+# weekly limit can hold a lane for days, and the heartbeat (lib/heartbeat.js)
+# calls a lane with no dated line for hours quiet and texts an ALARM.
+LIMIT_BEAT="${LOOP_USAGE_LIMIT_BEAT_SECONDS:-900}"
+case "$LIMIT_BEAT" in ""|*[!0-9]*|0) LIMIT_BEAT=900 ;; esac
 # The longest a lane goes without a real Claude pass while its queue is
 # empty, in seconds (SP-292): the work check skips empty passes only while
 # the last real one is younger than this. 0 turns the skipping off.
@@ -482,6 +487,27 @@ sleep_until_woken() {
     step=$WAKE_POLL
     [ $((total - slept)) -lt "$step" ] && step=$((total - slept))
     sleep "$step"; slept=$((slept + step))
+  done
+}
+
+# The usage-limit sleep (SP-396), $1 seconds, in steps of at most LIMIT_BEAT
+# (SP-484). Before each step: a dated SKIP line, which the heartbeat reads as
+# the lane alive (never as a pass), and, after the first, the project's
+# stood-down beat, as the stand-down check does; so a lane held for days by a weekly limit is never
+# called quiet. A wake file ends the whole sleep early, as before.
+sleep_usage_limit() {
+  local left="$1" step first=yes
+  local until_s=$(( $(date +%s) + left ))
+  while [ "$left" -gt 0 ]; do
+    echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL (usage limit, ${left}s left until it resets; Claude not started) =====" >> "$LOG"
+    # The pass's own stood-down beat was just sent; later steps send their own.
+    [ -z "$first" ] && lane_heartbeat --stood-down "a usage limit closed /$SKILL; the runner is sleeping ${left}s more until it resets"
+    first=""
+    step=$LIMIT_BEAT
+    [ "$left" -lt "$step" ] && step=$left
+    sleep_until_woken "$step"
+    [ -e "$WAKE" ] && return 0
+    left=$(( until_s - $(date +%s) ))
   done
 }
 
@@ -977,7 +1003,7 @@ while true; do
   if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
     rm -f "$WAKE"
     echo "[loop-runner] $(date "+%H:%M:%S") usage limit — sleeping ${GUARD_SECONDS}s before the next /$SKILL, until the limit resets (in place of the ${INTERVAL}s wake time; a wake ends it early)" >> "$LOG"
-    sleep_until_woken "$GUARD_SECONDS"
+    sleep_usage_limit "$GUARD_SECONDS"
     continue
   fi
   echo "[loop-runner] $(date "+%H:%M:%S") sleeping ${INTERVAL}s before the next /$SKILL (a wake ends it early)" >> "$LOG"
