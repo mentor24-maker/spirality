@@ -8,11 +8,13 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { gzipSync } from 'node:zlib';
 import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
 import { spawnSync } from 'node:child_process';
 import { LANES } from '../lib/onboardLanes.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const hbLib = createRequire(import.meta.url)('../lib/heartbeat.js');
 const REPO = join(HERE, '..');
 const HOUR = 3600_000;
 const NOW = Date.parse('2026-11-14T19:00:00.000Z');
@@ -208,6 +210,46 @@ test('a lane log is read from its end, and whole only when the end holds no date
   const whole = readLaneLog(file, 'loop-build', { tailBytes: 400 });
   assert.match(whole.text, /START \/loop-build/, 'no dated line in the tail, so the whole log was read');
   assert.deepEqual(readLaneLog(join(dir, 'none.log'), 'loop-build'), { readable: true, text: '' });
+});
+
+test('a log the nightly trim just emptied is read after its earlier copy: a pass started before the trim is still running (SP-458)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'heartbeat-trim-'));
+  const file = join(dir, 'lane.log');
+  writeFileSync(file, '');
+  writeFileSync(`${file}.1.gz`, gzipSync(`===== ${stamp(NOW - HOUR)} START /loop-build (model: default) =====\nworking\n`));
+  const read = readLaneLog(file, 'loop-build');
+  assert.equal(read.readable, true);
+  const b = hbLib.lastBeatFromLog(read.text, 'loop-build', { now: NOW, passLimitMs: 2 * HOUR });
+  assert.equal(b.found, true);
+  assert.equal(b.running, true, 'the START in the copy, with no END after it, is a pass under way');
+  // The lane writes again after the trim: the copy comes first, the log after it.
+  writeFileSync(file, `===== ${stamp(NOW - HOUR / 2)} END /loop-build (exit 0) =====\n`);
+  const later = readLaneLog(file, 'loop-build');
+  assert.equal(hbLib.lastBeatFromLog(later.text, 'loop-build', { now: NOW }).running, false);
+});
+
+test('a log holding a line for the lane never opens the earlier copy (SP-458)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'heartbeat-trim-'));
+  const file = join(dir, 'lane.log');
+  const readEarlier = () => { throw new Error('the earlier copy was read'); };
+  writeFileSync(file, passAt('loop-build', NOW - HOUR));
+  assert.equal(readLaneLog(file, 'loop-build', { readEarlier }).readable, true, 'whole log');
+  writeFileSync(file, passAt('loop-build', NOW - HOUR) + 'z'.repeat(2000) + '\n' + passAt('loop-build', NOW - HOUR / 2));
+  assert.equal(readLaneLog(file, 'loop-build', { tailBytes: 400, readEarlier }).readable, true, 'tail');
+});
+
+test('no earlier copy reads as no pass found; a damaged one as unreadable; neither throws (SP-458)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'heartbeat-trim-'));
+  const file = join(dir, 'lane.log');
+  writeFileSync(file, 'no dated lines here\n');
+  const none = readLaneLog(file, 'loop-build');
+  assert.equal(none.readable, true);
+  assert.equal(hbLib.lastBeatFromLog(none.text, 'loop-build').found, false);
+  writeFileSync(`${file}.1.gz`, 'damaged');
+  const bad = readLaneLog(file, 'loop-build');
+  assert.equal(bad.readable, false);
+  assert.match(bad.why, /damaged/);
+  assert.equal(readLaneLog(join(dir, 'missing.log'), 'loop-build').readable, true, 'no log and no copy');
 });
 
 test('the pass limits are the runners\' own', () => {

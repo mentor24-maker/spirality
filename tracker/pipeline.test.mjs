@@ -2,11 +2,12 @@
 // the runners' own line shapes, never the Mini's real ones.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { FAILING_AFTER, FAILING_REASONS, logFolderOf, pausedBy, pipelineOf, readStage, readTail, STAGES } from './pipeline.mjs';
+import { FAILING_AFTER, FAILING_REASONS, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, STAGES } from './pipeline.mjs';
 import { logClock, logDate } from './demoData.mjs';
 import { INTERVALS } from '../scripts/lib/loopSchedule.mjs';
 
@@ -396,4 +397,67 @@ test('a SKIP line (the work check found no work, SP-292) dates the sleeping line
   assert.equal(build.lastStart.toISOString(), at('2026-11-10T09:30:00').toISOString());
   assert.equal(build.nextDue.toISOString(), at('2026-11-12T14:05:03').toISOString(), 'dated by the skip, two days on');
   assert.equal(build.failedPasses, 2, 'skips neither add to nor clear the failed passes');
+});
+
+test('a log the nightly trim just emptied reads from its earlier copy: a pass started before the trim is running, a finished one keeps its times (SP-458)', () => {
+  const dir = scratch({ 'proj-loop-build.log': '', 'proj-loop-review.log': '' });
+  try {
+    writeFileSync(join(dir, 'proj-loop-build.log.1.gz'), gzipSync(`${start('loop-build', at('2026-12-01T01:58:00'))}\nworking\n`));
+    writeFileSync(join(dir, 'proj-loop-review.log.1.gz'), gzipSync([
+      start('loop-review', at('2026-12-01T01:00:00')),
+      end('loop-review', at('2026-12-01T01:10:00')),
+      sleeping('loop-review', at('2026-12-01T01:10:00')),
+    ].join('\n') + '\n'));
+    const { stages } = pipelineOf({ logDir: dir, slug: 'proj' });
+    const build = stages.find((s) => s.job === 'loop-build');
+    assert.equal(build.logged, true);
+    assert.equal(build.running, true, 'the START in the copy, with no END after it');
+    assert.equal(build.lastStart, at('2026-12-01T01:58:00').toISOString());
+    const review = stages.find((s) => s.job === 'loop-review');
+    assert.equal(review.running, false);
+    assert.equal(review.lastEnd, at('2026-12-01T01:10:00').toISOString());
+    assert.equal(review.nextDue, at('2026-12-01T01:40:00').toISOString());
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a log holding a pass for its job never opens the earlier copy (SP-458)', () => {
+  const dir = scratch({ 'proj-loop-build.log': start('loop-build', at('2026-12-01T03:00:00')) });
+  try {
+    const asked = [];
+    const readEarlier = (log) => { asked.push(log); return { readable: true, text: '' }; };
+    pipelineOf({ logDir: dir, slug: 'proj' }, { readEarlier });
+    assert.ok(!asked.some((log) => log.endsWith('proj-loop-build.log')), `the build log's copy was read: ${asked}`);
+    assert.ok(asked.some((log) => log.endsWith('proj-loop-review.log')), 'a log with nothing in it does look');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('no earlier copy is "no passes logged yet"; a damaged one is unreadable; neither throws (SP-458)', () => {
+  const dir = scratch({ 'proj-loop-build.log': '', 'proj-loop-review.log': '' });
+  try {
+    writeFileSync(join(dir, 'proj-loop-review.log.1.gz'), 'damaged');
+    const { stages } = pipelineOf({ logDir: dir, slug: 'proj' });
+    const build = stages.find((s) => s.job === 'loop-build');
+    assert.equal(build.logged, false);
+    assert.equal(build.unreadable, undefined);
+    const review = stages.find((s) => s.job === 'loop-review');
+    assert.equal(review.logged, false);
+    assert.equal(review.unreadable, true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an earlier copy is decompressed once until it changes, not on every ask of the Console (SP-458)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pipeline-'));
+  try {
+    const log = join(dir, 'proj-relay.log');
+    writeFileSync(`${log}.1.gz`, gzipSync('first\n'));
+    const one = readEarlierTail(log);
+    assert.equal(one.text, 'first\n');
+    assert.equal(readEarlierTail(log), one, 'the same answer, not a second read');
+    writeFileSync(`${log}.1.gz`, gzipSync('the next night\n'));
+    assert.equal(readEarlierTail(log).text, 'the next night\n');
+    rmSync(`${log}.1.gz`);
+    assert.deepEqual(readEarlierTail(log), { readable: true, text: '' });
+    mkdirSync(`${log}.1.gz`);
+    assert.equal(readEarlierTail(log).readable, false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
