@@ -51,6 +51,13 @@
  * its report, between START and END, has a line starting `FAILED:`. The
  * reason is one of FAILING_REASONS, matched in the newest failed pass's text
  * and never copied from it.
+ *
+ * A pass can also die without writing its END line at all (SP-468: on
+ * 2026-11-30 the Mini's disk filled and every relay pass for 40 minutes died
+ * that way, while the Console said "running" and its tiles "Now"). So a
+ * START followed by another START with no END between them is a failed pass
+ * (it never finished), and a START with no END older than its stall limit
+ * (stallAfterOf) is one too: that pass is stuck, not running.
  */
 import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -132,7 +139,50 @@ export const FAILING_AFTER = 3;
 export const FAILING_REASONS = Object.freeze({
   offline: "can't reach the internet",
   failing: 'keeps failing',
+  // Its passes start and die before they write an END line (SP-468).
+  unfinished: 'keeps stopping before its passes finish',
+  // One pass started and has run far past its stall limit (SP-468).
+  stalled: 'is stuck partway through a pass',
 });
+
+/**
+ * How many of a lane's wake times a pass may run before it counts as stuck
+ * (SP-468). A lane runs its pass and then sleeps, so a pass longer than one
+ * wake time is normal; six is far past any healthy pass of a lane on its
+ * default half hour.
+ */
+export const STALL_INTERVALS = 6;
+
+/**
+ * The shortest stall limit for a lane, in seconds, whatever its wake time
+ * (SP-468). A lane's pass may run up to its time limit, two hours by default
+ * (LOOP_PASS_LIMIT_SECONDS in scripts/loop_runner.sh), so a lane set to wake
+ * every minute must still not call a long build stuck: three hours leaves the
+ * runner time to stop it and write its END.
+ */
+export const STALL_FLOOR = 3 * 3600;
+
+/**
+ * The relay's stall limit, in seconds (SP-468). A relay pass is cut off at
+ * its own time limit, 480 seconds by default (RELAY_PASS_LIMIT_SECONDS in
+ * scripts/run_relay.sh), and a healthy one takes about two minutes, whatever
+ * its wake time. So a relay START with no END after fifteen minutes is a pass
+ * that died: nearly twice the limit, room for the runner to stop it and write
+ * its END. On 2026-11-30 an hour's limit kept "Relay: running" up for the
+ * whole 40-minute outage; this one flags it within a quarter of an hour.
+ */
+export const RELAY_STALL_AFTER = 15 * 60;
+
+/**
+ * Seconds a pass of `job` may go without an END line before it is stuck: the
+ * relay's RELAY_STALL_AFTER, or for a lane STALL_INTERVALS of its wake time
+ * (`interval`, else its default) and never less than STALL_FLOOR.
+ */
+export function stallAfterOf(job, interval) {
+  if (job === 'relay') return RELAY_STALL_AFTER;
+  const every = Number.isFinite(interval) && interval > 0 ? interval : intervalOf(job);
+  return Math.max(STALL_INTERVALS * every, STALL_FLOOR);
+}
 
 /** A name lookup that failed: the machine has lost its connection (or its DNS). */
 const NO_INTERNET = /Could not resolve host|ENOTFOUND|getaddrinfo/;
@@ -168,8 +218,17 @@ const jobOf = (word) => word.replace(/^\//, '');
  * `failingSince` is when the first of them started (its END, when its START
  * is out of view). `failing` is that count reaching FAILING_AFTER, and only
  * then is `failingReason` one of FAILING_REASONS rather than null.
+ *
+ * A START with another START after it and no END between is a finished,
+ * failed pass: it died (SP-468). A START with no END that is older than
+ * stallAfterOf at `now` (milliseconds, given so a test can fix the clock) is
+ * stuck: a failed pass too, `running` false, `nextDue` null (nothing is due
+ * while it holds the job), and the stage failing on its own, reason
+ * `stalled`. And while the passes before it keep dying unfinished, a fresh
+ * START is not taken as a pass under way: those did not finish either, so
+ * `running` is false and the Console stops saying "Now".
  */
-export function readStage(text, job, { interval = null } = {}) {
+export function readStage(text, job, { interval = null, now = Date.now() } = {}) {
   let lastStart = null;
   let lastEnd = null;
   let model = null;
@@ -188,6 +247,8 @@ export function readStage(text, job, { interval = null } = {}) {
       lastDated = at;
       if (jobOf(word) !== job || kind === 'SKIP') continue;
       if (kind === 'START') {
+        // A START with the last one still open: that pass died before its END (SP-468).
+        if (open) passes.push({ start: open.start, failed: true, offline: open.offline, unfinished: true });
         lastStart = { at, index };
         model = MODEL.exec(line)?.[1] ?? null;
         open = { start: at, reportFailed: false, offline: false };
@@ -215,20 +276,31 @@ export function readStage(text, job, { interval = null } = {}) {
     }
   }
   const every = sleep ? sleep.seconds : interval;
+  // The pass still open: stuck once it has gone past its stall limit (SP-468).
+  const stalled = Boolean(open) && now - open.start.getTime() > stallAfterOf(job, every) * 1000;
+  if (stalled) passes.push({ start: open.start, failed: true, offline: open.offline, unfinished: true, stalled: true });
   let failedPasses = 0;
   while (failedPasses < passes.length && passes[passes.length - 1 - failedPasses].failed) failedPasses += 1;
-  const failing = failedPasses >= FAILING_AFTER;
+  const failing = failedPasses >= FAILING_AFTER || stalled;
+  const newest = passes[passes.length - 1];
+  const reason = () => {
+    if (newest.offline) return FAILING_REASONS.offline;
+    if (newest.stalled) return FAILING_REASONS.stalled;
+    if (newest.unfinished) return FAILING_REASONS.unfinished;
+    return FAILING_REASONS.failing;
+  };
   const health = {
     failing,
     failedPasses,
     failingSince: failedPasses ? passes[passes.length - failedPasses].start : null,
-    failingReason: failing ? (passes[passes.length - 1].offline ? FAILING_REASONS.offline : FAILING_REASONS.failing) : null,
+    failingReason: failing ? reason() : null,
   };
   const slept = sleep ? sleep.seconds : null;
   if (!lastStart && !sleep && !lastEnd) return { logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: every, slept, nextDue: null, model: null, ...NOT_FAILING };
-  const running = Boolean(lastStart && (!lastEnd || lastStart.index > lastEnd.index));
+  // Open and fresh, and not after a run of passes that died unfinished (SP-468).
+  const running = Boolean(open) && !stalled && !(failing && newest.unfinished);
   let nextDue = null;
-  if (!running) {
+  if (!running && !stalled) {
     if (sleep && sleep.index > (lastStart?.index ?? 0)) nextDue = new Date(sleep.at.getTime() + sleep.seconds * 1000);
     else if (interval != null && lastStart) nextDue = new Date(lastStart.at.getTime() + interval * 1000);
   }
@@ -295,9 +367,10 @@ export function pausedBy(controls, job) {
  * nothing of its job's in it is read after its earlier copy, the
  * `<log>.1.gz` the nightly trim leaves (`readEarlier`, readEarlierTail);
  * a damaged copy is `unreadable` too. One stage never
- * fails the others.
+ * fails the others. `now` (milliseconds) is the clock a pass's stall limit
+ * is read against (readStage), given so a test can fix it.
  */
-export function pipelineOf({ logDir, slug }, { tailBytes = TAIL_BYTES, wake = {}, controls = null, readEarlier = readEarlierTail } = {}) {
+export function pipelineOf({ logDir, slug }, { tailBytes = TAIL_BYTES, wake = {}, controls = null, readEarlier = readEarlierTail, now = Date.now() } = {}) {
   const folder = logFolderOf(logDir);
   return {
     stages: STAGES.map(({ name, job }) => {
@@ -313,7 +386,7 @@ export function pipelineOf({ logDir, slug }, { tailBytes = TAIL_BYTES, wake = {}
       } catch {
         return unreadable;
       }
-      let stage = readStage(text, job, { interval: relayUsed ?? set });
+      let stage = readStage(text, job, { interval: relayUsed ?? set, now });
       if (!stage.logged) {
         // Nothing of this job's in the log: the nightly trim may just have
         // emptied it, so its last pass is in the earlier copy (SP-458).
@@ -321,7 +394,7 @@ export function pipelineOf({ logDir, slug }, { tailBytes = TAIL_BYTES, wake = {}
         if (!earlier.readable) return unreadable;
         if (earlier.text) {
           const joined = text ? `${earlier.text.replace(/\n?$/, '\n')}${text}` : earlier.text;
-          stage = readStage(joined, job, { interval: relayUsed ?? set });
+          stage = readStage(joined, job, { interval: relayUsed ?? set, now });
         }
       }
       const used = job === 'relay' ? relayUsed : stage.slept;
