@@ -934,7 +934,7 @@ above says merge, and before `gh pr merge`. Its environment carries:
   than merge work the step never saw. The step's last lines of output go in
   the `Merged:` note.
 - **Any other exit, a stop by signal, a step that cannot start, or one still
-  running after 10 minutes**: nothing is merged. The relay refuses through the
+  running at its time limit**: nothing is merged. The relay refuses through the
   ordinary refusal above (`pre-merge-step-failed`), naming the step and its
   last lines of output, and Dane's word stays unspent: each later pass runs
   the step again and merges once it passes, saying nothing new while it fails
@@ -944,6 +944,18 @@ above says merge, and before `gh pr merge`. Its environment carries:
   a fresh refusal every pass. A step that ran and failed may have made changes
   of its own, and the note says so. Because it can run again, a step must be
   safe to run twice.
+- **Its time limit** is 10 minutes or what is left of the relay's pass,
+  whichever is shorter (SP-483). The relay's pass has its own limit
+  (`scripts/run_relay.sh`: 480 seconds, less when the project lists
+  application checks), and a step still running when that limit came would
+  be killed with the whole pass: no refusal, no note, and every later ticket
+  in the pass skipped. So the runner tells the relay its budget, a minute of
+  it is kept back for writing the refusal and finishing the pass, and the
+  step gets the rest. The refusal note names the limit the step had. With
+  under 90 seconds of the pass left (the minute kept back plus 30 seconds
+  for the step), the step does not start: nothing is written, nothing
+  merges, his word stays unspent, and the relay's log says the next pass
+  will try. Run by hand, with no budget given, the step has its 10 minutes.
 - A dry run (`relay --dry-run`) says it would run the step, and runs nothing.
 
 Nothing runs after the merge, and nothing in Spirality knows what a project's
