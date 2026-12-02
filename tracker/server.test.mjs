@@ -3006,6 +3006,26 @@ test('GET /reports with from and to answers the custom range; one alone, an unre
   } finally { await f.cleanup(); }
 });
 
+test('GET /reports refuses a custom range longer than two years, so no request builds millions of days', async () => {
+  const f = await fixture();
+  try {
+    const twoYears = await f.call('GET', '/reports?from=2024-01-01T00:00:00.000Z&to=2026-01-01T00:00:00.000Z');
+    assert.equal(twoYears.status, 200);
+    assert.equal(twoYears.body.custom.days.length, 731);
+    // What the page sends for 2024-11-02 to 2026-11-01 in Mountain time: local midnight to
+    // 23:59:59.999, across a fall-back clock change, so 731 days and an hour less a millisecond.
+    const pageRange = await f.call('GET', '/reports?from=2024-11-02T06:00:00.000Z&to=2026-11-02T06:59:59.999Z');
+    assert.equal(pageRange.status, 200, 'two years of local days, picked on the page, are not refused');
+    for (const query of ['from=2024-01-01T00:00:00.000Z&to=2026-01-02T00:00:00.000Z', 'from=0000-01-01&to=9999-12-31']) {
+      const bad = await f.call('GET', `/reports?${query}`);
+      assert.equal(bad.status, 400, query);
+      assert.equal(bad.body.error, 'bad-field', query);
+      assert.match(bad.body.message ?? JSON.stringify(bad.body), /is longer than two years \(731 days\); pick a shorter one\./, query);
+    }
+    assert.equal((await f.call('GET', '/reports')).status, 200, 'the tracker still answers');
+  } finally { await f.cleanup(); }
+});
+
 test('GET /reports with type narrows the figures to that type, none for no type yet; an unknown type is a 400 (SP-347)', async () => {
   const f = await fixture();
   try {

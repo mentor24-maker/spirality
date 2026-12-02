@@ -450,7 +450,8 @@ test('Reporting: Task Productivity has Start Date and End Date pickers after the
   assert.match(fn, /<th class="count custom-range"><label for="report-to">End Date<\/label><input type="date" id="report-to"/);
   assert.ok(fn.indexOf('report-from') < fn.indexOf('report-to'), 'Start Date comes before End Date');
   assert.match(fn, /<span class="quiet">from \$\{escapeHtml\(dayLabel\(fromPicker\.value\)\)\}<\/span>/);
-  assert.match(fn, /'The start date is after the end date\.'/);
+  assert.match(fn, /showCustom\(r\.custom \?\? null, rangeProblem\(range\)\)/);
+  assert.match(fn.slice(fn.indexOf('const repick')), /const problem = rangeProblem\(picked\);\n\s*if \(problem\) \{ showCustom\(null, problem\); return; \}/);
   // A picker change asks /reports again for the same project and redraws only the custom cells.
   assert.match(fn, /api\('GET', reportsPath\(r\.project \?\? '', picked, r\.type \?\? ''\)\)/);
   assert.doesNotMatch(fn.slice(fn.indexOf('const repick')), /main\.innerHTML/);
@@ -458,7 +459,13 @@ test('Reporting: Task Productivity has Start Date and End Date pickers after the
   const helpers = app.slice(app.indexOf('function pickerDay('), app.indexOf('function reportsPath('));
   const reportsPathFn = app.slice(app.indexOf('function reportsPath('));
   const body = reportsPathFn.slice(0, reportsPathFn.indexOf('\n}\n') + 3);
-  const { defaultReportRange, reportsPath } = new Function(`${helpers}\n${body}\nreturn { defaultReportRange, reportsPath };`)();
+  const { defaultReportRange, reportsPath, rangeProblem } = new Function(`${helpers}\n${body}\nreturn { defaultReportRange, reportsPath, rangeProblem };`)();
+  // A range over two years is refused here, before the server is asked.
+  assert.equal(rangeProblem({ from: '2024-01-01', to: '2025-12-31' }), null, '731 days counting both ends');
+  assert.equal(rangeProblem({ from: '2024-01-01', to: '2026-01-01' }), 'Pick a range of two years or less.');
+  assert.equal(rangeProblem({ from: '2020-01-01', to: '2026-12-01' }), 'Pick a range of two years or less.');
+  assert.equal(rangeProblem({ from: '2026-12-01', to: '2026-11-01' }), 'The start date is after the end date.');
+  assert.equal(rangeProblem({ from: '', to: '2026-11-01' }), 'Pick both a start date and an end date.');
   assert.deepEqual(defaultReportRange(new Date(2026, 10, 13, 15, 0)), { from: '2026-10-14', to: '2026-11-13' });
   const path = new URL(`http://x${reportsPath('alpha', { from: '2026-10-14', to: '2026-11-13' })}`);
   assert.equal(path.searchParams.get('project'), 'alpha');
@@ -466,6 +473,10 @@ test('Reporting: Task Productivity has Start Date and End Date pickers after the
   assert.equal(path.searchParams.get('to'), new Date(2026, 10, 13, 23, 59, 59, 999).toISOString());
   assert.equal(reportsPath('', { from: '2026-11-14', to: '2026-11-13' }), '/reports', 'a start after the end is never asked for');
   assert.equal(reportsPath('', { from: '', to: '2026-11-13' }), '/reports');
+  // Changing the project or Type redraws through reportsPath with the pickers' range:
+  // one over two years is left out, so the page still loads and the note shows.
+  assert.equal(reportsPath('alpha', { from: '2020-01-01', to: '2026-12-01' }, 'fix'), '/reports?project=alpha&type=fix', 'a range over two years is never asked for');
+  assert.ok(new URL(`http://x${reportsPath('', { from: '2024-01-01', to: '2025-12-31' })}`).searchParams.has('from'), 'exactly two years is asked for');
   assert.equal(new URL(`http://x${reportsPath('alpha', {}, 'operational')}`).searchParams.get('type'), 'operational', 'the Type picker rides along (SP-347)');
   assert.equal(reportsPath('', {}, ''), '/reports', 'every type asks for none');
 });
