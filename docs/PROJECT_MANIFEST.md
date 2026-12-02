@@ -487,8 +487,11 @@ The project's own step in the relay's merge (SP-185): a command, the program
 then each argument as its own string (no shell), run from the repository root
 once every check says "merge" and before the pull request merges. It is told
 `LOOP_PR_NUMBER`, `LOOP_PR_URL`, `LOOP_HEAD_SHA`, `LOOP_BASE_BRANCH` and
-`LOOP_TICKET_ID`. Exit 0 merges; any other exit, or running past 10 minutes,
-merges nothing (`docs/LOOP_CONTRACT.md`, "A project's own pre-merge step").
+`LOOP_TICKET_ID`. Exit 0 merges; any other exit, or running past its time
+limit, merges nothing (`docs/LOOP_CONTRACT.md`, "A project's own pre-merge
+step"). The step gets 10 minutes or what is left of the relay's pass (less a
+minute kept back to write the refusal), whichever is shorter; with under 90
+seconds of the pass left it waits for the next pass (SP-483).
 
 - **Kind**: list of text, the program first, at least one; `null` is the same
   as left out
