@@ -92,7 +92,9 @@ import { CLASS_FIELDS, classValue, LOOP_FILING_CLASS } from '../lib/ticketClass.
 import stageCounts from '../lib/stageCounts.js';
 // A ticket's `Waits on:` line (task 86bctfun6): the claim leaves it alone
 // until every ticket it names is closed.
-import { waitsOn, waitsOnText, holdReasons, readWaitsOn } from '../lib/waitsOn.js';
+import {
+  waitsOn, waitsOnText, holdReasons, readWaitsOn, loopNodes, findWaitsOnLoops, loopReleases, loopLine, loopClosedBy,
+} from '../lib/waitsOn.js';
 import { isNoticeboard } from '../lib/loopNoticeboards.js';
 import waitingOnOperator from '../lib/waitingOnOperator.js';
 import { ticketLine, findTicketId } from '../lib/clickupTicketLink.js';
@@ -848,6 +850,26 @@ function refuseUnreadableWaitsOn(text, nothing) {
   process.exit(2);
 }
 
+/**
+ * Exit 2, before any write, when giving `task` the body's `Waits on:` line
+ * would close a loop with the open tickets' current lines (SP-476): two
+ * tickets waiting on each other are never claimed, so the loop is refused
+ * while the writer is still at the keyboard. A body that names no ticket is
+ * never checked, so it costs no read.
+ */
+async function refuseWaitsOnLoop(task, text, nothing) {
+  const waits = waitsOn(text);
+  if (!waits.length) return;
+  const open = await fetchAllTasks(LOOP_QUEUE_LIST, { markdown: true, strict: true });
+  const closed = loopClosedBy({ id: task, waits, nodes: loopNodes(open) });
+  if (!closed) return;
+  console.error(`\nThe body's "Waits on:" line would close a loop: ${closed.cycle.join(' -> ')}.`);
+  console.error('Tickets in a loop wait on each other, so the build loop holds all but the oldest of them.');
+  console.error(`Drop ${closed.drop} from this ticket's Waits on: line (or drop the line on the other side of the loop first).`);
+  console.error(`${nothing}\n`);
+  process.exit(2);
+}
+
 async function postComment(task, body) {
   // Every loop comment (comment, ask, verdict, pr-opened, bus-post) comes through here.
   // A card arrives as rich-text pieces; its code blocks (his own words) are quoted, not links.
@@ -1273,7 +1295,20 @@ if (cmd === 'claim') {
     process.exit(3);
   }
   const states = await prerequisiteStates([seen]);
-  const held = holdReasons(seen, (id) => states.get(id));
+  // A Waits on: loop (SP-476) is found among the same open tickets queue
+  // --claimable reads, so the two never disagree; read only when a
+  // prerequisite is open, since only then can the ticket be in one.
+  let open = null;
+  let releasedFrom;
+  if ([...states.values()].includes('open')) {
+    open = await fetchAllTasks(LOOP_QUEUE_LIST, { markdown: true });
+    const listed = open.some((t) => String(t.id).toUpperCase() === String(seen.id).toUpperCase());
+    const loops = findWaitsOnLoops(loopNodes(listed ? open : [...open, seen]))
+      .filter((l) => l.members.some((m) => m.toUpperCase() === String(seen.id).toUpperCase()));
+    for (const loop of loops) console.error(loopLine(loop));
+    releasedFrom = loopReleases(loops).get(String(seen.id).toLowerCase());
+  }
+  const held = holdReasons(seen, (id) => states.get(id), { releasedFrom });
   if (held.reasons.length) {
     console.error(`NOT claimed: "${task}" ${held.reasons.join('; ')}. Nothing was written.${held.unreadable ? '' : ' Take the next task.'}`);
     process.exit(held.unreadable ? 1 : 3);
@@ -1281,7 +1316,7 @@ if (cmd === 'claim') {
   // Same files as work in flight (SP-351): the same rule queue --claimable
   // applies, so the two never disagree.
   if (holdApplies(seen, { queuedStatus: QUEUED })) {
-    const open = await fetchAllTasks(LOOP_QUEUE_LIST, { markdown: true });
+    if (!open) open = await fetchAllTasks(LOOP_QUEUE_LIST, { markdown: true });
     const listed = open.some((t) => String(t.id).toUpperCase() === String(seen.id).toUpperCase());
     const files = await sharedFileHolds([seen], listed ? open : [...open, seen]);
     const hold = files.holds?.get(seen.id);
@@ -1380,8 +1415,13 @@ if (cmd === 'whoami') {
       return !isNoticeboard(t);
     });
     const states = await prerequisiteStates(ordered, tasks.map((t) => t.id));
+    // Waits on: loops among the open tickets (SP-476): the oldest in each
+    // goes first, and each loop is named once, as claim names it.
+    const loops = findWaitsOnLoops(loopNodes(tasks));
+    for (const loop of loops) console.error(loopLine(loop));
+    const releases = loopReleases(loops);
     wanted = ordered.filter((t) => {
-      const held = holdReasons(t, (id) => states.get(id));
+      const held = holdReasons(t, (id) => states.get(id), { releasedFrom: releases.get(String(t.id).toLowerCase()) });
       if (held.reasons.length) console.error(`skipped ${t.id}: ${held.reasons.join('; ')}`);
       return !held.reasons.length;
     });
@@ -1949,6 +1989,7 @@ if (cmd === 'whoami') {
   if (quoted.length) { console.error(`The body has "> " blockquote lines (${quoted.join(', ')}). ClickUp DELETES them. Nothing was written.`); process.exit(2); }
   refuseBranchLinks(body, 'Nothing was written.');
   refuseUnreadableWaitsOn(body, 'Nothing was written.');
+  await refuseWaitsOnLoop(task, body, 'Nothing was written.');
   const out = await tracker.updateTask(task, { markdown_description: body });
   if (!out.res.ok) die('replace description', out);
   const t = await readTask(task);

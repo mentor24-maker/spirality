@@ -365,6 +365,70 @@ test('Waits on: a dependent is skipped while its prerequisite is open, and claim
   } finally { await f.cleanup(); }
 });
 
+test('Waits on: a loop releases its oldest ticket in queue and claim alike; the rest stay held, and a chain off it is not released (SP-476)', async () => {
+  const f = await fixture();
+  try {
+    f.file({ name: 'older', description: 'Waits on: AL-2\n\n## Goal\nx' });
+    f.file({ name: 'newer', description: 'Waits on: AL-1\n\n## Goal\nx' });
+    f.file({ name: 'off the loop', description: 'Waits on: AL-1\n\n## Goal\nx' });
+    const q = await f.door(['queue', '--claimable']);
+    assert.equal(q.code, 0, q.err);
+    assert.deepEqual(q.out.trim().split('\n').map((l) => l.split('\t')[0]), ['AL-1']);
+    assert.match(q.err, /loop in Waits on: AL-1 -> AL-2 -> AL-1; AL-1 \(oldest\) goes first/);
+    assert.match(q.err, /skipped AL-2: waits on al-1 \(still open\)/);
+    assert.match(q.err, /skipped AL-3: waits on al-1 \(still open\)/);
+
+    const held = await f.door(['claim', '--task', 'AL-2']);
+    assert.equal(held.code, 3, held.err);
+    assert.match(held.err, /loop in Waits on: AL-1 -> AL-2 -> AL-1; AL-1 \(oldest\) goes first/);
+    assert.equal(f.store.getTicket('AL-2').status, 'queued');
+    const chain = await f.door(['claim', '--task', 'AL-3']);
+    assert.equal(chain.code, 3, chain.err);
+    assert.doesNotMatch(chain.err, /loop in Waits on/);
+    const first = await f.door(['claim', '--task', 'AL-1']);
+    assert.equal(first.code, 0, first.err);
+    assert.match(first.err, /AL-1 \(oldest\) goes first/);
+    assert.equal(f.store.getTicket('AL-1').status, 'building');
+  } finally { await f.cleanup(); }
+});
+
+test('Waits on: the oldest in a loop that also waits on an open ticket outside it stays held (SP-476)', async () => {
+  const f = await fixture();
+  try {
+    f.file({ name: 'older', description: 'Waits on: AL-2, AL-3\n\n## Goal\nx' });
+    f.file({ name: 'newer', description: 'Waits on: AL-1\n\n## Goal\nx' });
+    f.file({ name: 'outside', status: 'building' });
+    const q = await f.door(['queue', '--claimable']);
+    assert.equal(q.code, 0, q.err);
+    assert.match(q.err, /AL-1 \(oldest\) goes first/);
+    assert.match(q.err, /skipped AL-1: waits on al-3 \(still open\)/);
+    const claim = await f.door(['claim', '--task', 'AL-1']);
+    assert.equal(claim.code, 3, claim.err);
+    assert.match(claim.err, /waits on al-3 \(still open\)/);
+    assert.doesNotMatch(claim.err, /al-2/);
+  } finally { await f.cleanup(); }
+});
+
+test('describe refuses a Waits on line that would close a loop, naming it, and writes nothing; one that closes none is written (SP-476)', async () => {
+  const f = await fixture();
+  try {
+    f.file({ name: 'one', body: 'the spec' });
+    f.file({ name: 'two', description: 'Waits on: AL-1\n\n## Goal\nx' });
+    const before = (await f.door(['get', '--task', 'AL-1'])).out;
+    const loop = await f.door(['describe', '--task', 'AL-1', '--body-file', '-'], { stdin: 'the spec\n\nWaits on: AL-2\n' });
+    assert.equal(loop.code, 2, loop.err);
+    assert.match(loop.err, /would close a loop: AL-1 -> AL-2 -> AL-1/);
+    assert.match(loop.err, /Drop AL-2 from this ticket's Waits on: line/);
+    assert.match(loop.err, /Nothing was written/);
+    assert.equal((await f.door(['get', '--task', 'AL-1'])).out, before);
+
+    f.file({ name: 'three' });
+    const fine = await f.door(['describe', '--task', 'AL-1', '--body-file', '-'], { stdin: 'the spec\n\nWaits on: AL-3\n' });
+    assert.equal(fine.code, 0, fine.err);
+    assert.ok(f.store.getTicket('AL-1').description.includes('Waits on: AL-3'));
+  } finally { await f.cleanup(); }
+});
+
 test('Waits on: an imported line naming old ClickUp ids is claimable once they are Live, held as still open otherwise, never "could not be read" (SP-157)', async () => {
   const f = await fixture();
   try {
