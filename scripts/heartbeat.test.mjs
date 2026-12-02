@@ -338,6 +338,27 @@ test('disk: below the alarm limit the post starts ALARM:, and space coming back 
   assert.equal(diskRun({ reading: diskReading(40), kept, now: NOW + 2 * HOUR }).posts.length, 0, 'said once');
 });
 
+test('disk: a disk still filling is said again once free space halves, and under 1 GB as about to stop (SP-475)', () => {
+  const kept = { text: '' };
+  const first = diskRun({ reading: diskReading(4.2), kept });
+  assert.equal(first.posts.length, 1);
+  assert.equal(JSON.parse(kept.text).criticalFreeBytes, 4.2 * GiB, 'the free space at the ALARM is kept');
+  const held = diskRun({ reading: diskReading(3.3), kept, now: NOW + HOUR });
+  assert.equal(held.posts.length, 0);
+  assert.match(held.lines.at(-1), /below the alarm limit; already said at .*; not again until 6 hours after that, or below 2\.1 GB\.$/);
+  const again = diskRun({ reading: diskReading(1.4), kept, now: NOW + 2 * HOUR });
+  assert.equal(again.posts.length, 1);
+  assert.match(again.posts[0], /^ALARM: the disk on example-host is nearly full: 1\.4 GB/);
+  const stop = diskRun({ reading: diskReading(0.3), kept, now: NOW + 2 * HOUR + 60000 });
+  assert.equal(stop.posts.length, 1);
+  assert.match(stop.posts[0], /^ALARM: the disk on example-host is about to fill: 0\.3 GB/);
+  assert.match(stop.lines[0], /: ALARM, about to stop$/);
+  assert.match(stop.lines.at(-1), /under 1 GB: posted the about-to-stop ALARM on the bus/);
+  const quiet = diskRun({ reading: diskReading(0.2), kept, now: NOW + 3 * HOUR });
+  assert.equal(quiet.posts.length, 0);
+  assert.match(quiet.lines.at(-1), /disk space is under 1 GB; already said/);
+});
+
 test('disk: a failed read says "cannot tell", posts nothing and never fails the run', () => {
   const r = diskRun({ reading: { ok: false, why: 'reading free space on /x failed: EIO' } });
   assert.equal(r.code, 0);

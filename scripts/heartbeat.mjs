@@ -17,7 +17,8 @@
  * the Settings page's two Disk Space limits (lib/diskSpace.js decides). With
  * --check it posts a warning below the warning limit and an `ALARM:` below the
  * alarm limit, each at most once every 6 hours, and one closing line once
- * space recovers. Every project's relay runs this on the same machine, so only
+ * space recovers. The ALARM is said again sooner whenever free space halves
+ * since the last one, and once more under 1 GB, about to stop (SP-475). Every project's relay runs this on the same machine, so only
  * the tracker's home project (the one whose config sits in this checkout, as
  * the tracker itself decides it) watches the disk; the others print one line
  * saying so. A failed read is "cannot tell", never fine, and never fails the
@@ -329,9 +330,10 @@ export function runDiskCheck({ own, homeSlug = null, check = false, busProject =
   const level = ds.diskLevel(reading, limits);
   let kept;
   try { kept = ds.readRecord(record.read()); } catch { kept = ds.readRecord(''); }
-  const plan = ds.planDiskPost({ level, record: kept, now });
+  const plan = ds.planDiskPost({ level, record: kept, now, freeBytes: reading.freeBytes });
+  const where = { low: 'low', critical: 'below the alarm limit', stopping: `under ${ds.STOPPING_BELOW_GB} GB` };
   if (!plan.post) {
-    if (level === 'low' || level === 'critical') out(`heartbeat: disk space is ${level === 'critical' ? 'below the alarm limit' : 'low'}; ${plan.why}.`);
+    if (where[level]) out(`heartbeat: disk space is ${where[level]}; ${plan.why}.`);
     return 0;
   }
   const text = plan.post === 'recovered'
@@ -342,7 +344,8 @@ export function runDiskCheck({ own, homeSlug = null, check = false, busProject =
     err(`heartbeat: disk space is ${plan.post === 'recovered' ? 'back above the warning limit' : level}, and the bus post FAILED (${said.why}). Not marked as said, so the next wake tries again.`);
     return 1;
   }
-  out(`heartbeat: disk space ${plan.post === 'recovered' ? 'is back above the warning limit: said so' : `is ${plan.post === 'critical' ? 'below the alarm limit: posted the ALARM' : 'low: posted the warning'}`} on the bus.`);
+  const posted = { low: 'low: posted the warning', critical: 'below the alarm limit: posted the ALARM', stopping: `under ${ds.STOPPING_BELOW_GB} GB: posted the about-to-stop ALARM` };
+  out(`heartbeat: disk space ${plan.post === 'recovered' ? 'is back above the warning limit: said so' : `is ${posted[plan.post]}`} on the bus.`);
   try {
     record.write(JSON.stringify(plan.next));
   } catch (e) {
