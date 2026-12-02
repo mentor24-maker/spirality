@@ -30,9 +30,11 @@ CORS and its session token never reaches the browser's script.
    once; pipe it straight into the **site's own Doppler project**. It never
    goes in a repository, a log or the page's script.
 
-2. The token is a machine's token: with it, a call reads what a loop reads.
-   Keep it on the site's server. The site uses it for one thing only, the
-   "Forgot password?" call (below); everything a person does goes with
+2. The token works for one call only, call 11, "Forgot password?"
+   (`POST /account/forgot`, below). Every other call made with it is
+   refused with 403 `site-only` and nothing is read or written, so a token
+   leaked from the site's server can only ask for password-reset emails.
+   Keep it on the site's server. Everything a person does goes with
    **that person's** session, so the tracker records them as the author.
 
 ## The rule for the link
@@ -82,7 +84,7 @@ https://<the site's address>/spirality?link=<link token>
 
 (Behind the page: `POST /invites` with `{ email, site: <site actor id> }`;
 a `site` that is not a site actor is 400 `not-a-site` and nothing is sent.
-A site's token may not invite anyone: 403 `people-only`.)
+A site's token may not invite anyone: 403 `site-only`.)
 
 ### 2. What is this link for? `POST /account/link` (no token)
 
