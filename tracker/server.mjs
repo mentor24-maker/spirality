@@ -661,9 +661,20 @@ function flag(value) {
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 
 /**
+ * The longest custom range GET /reports builds: two years, in days. The
+ * answer holds one entry per day of the range, so an unbounded one (year 0
+ * to 9999) blocked the server and ran it out of memory. The hour of slack
+ * is the one a clock change adds: two years of whole local days, picked on
+ * the Reporting page, can span 731 days and an hour.
+ */
+const REPORT_RANGE_MAX_DAYS = 731;
+const REPORT_RANGE_MAX_MS = REPORT_RANGE_MAX_DAYS * 24 * 60 * 60 * 1000 + 60 * 60 * 1000;
+
+/**
  * GET /reports' custom range as `{ from, to }` in ms, or null when
  * neither is given. One without the other, one that is not an ISO date-time,
- * or `from` after `to` is a 400 naming the problem.
+ * `from` after `to`, or a range longer than REPORT_RANGE_MAX_DAYS is a 400
+ * naming the problem.
  */
 function readReportRange(fromText, toText) {
   const given = (v) => v != null && v !== '';
@@ -679,6 +690,9 @@ function readReportRange(fromText, toText) {
   const from = read('from', fromText);
   const to = read('to', toText);
   if (from > to) throw new HttpError(400, 'bad-field', `from (${fromText}) is after to (${toText}).`);
+  if (to - from > REPORT_RANGE_MAX_MS) {
+    throw new HttpError(400, 'bad-field', `The range from ${fromText} to ${toText} is longer than two years (${REPORT_RANGE_MAX_DAYS} days); pick a shorter one.`);
+  }
   return { from, to };
 }
 

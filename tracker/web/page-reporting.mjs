@@ -215,7 +215,10 @@ export async function drawReporting(chosen, range = defaultReportRange(), type =
   };
   const rangeProblem = (picked) => {
     if (!picked.from || !picked.to) return 'Pick both a start date and an end date.';
-    return picked.from > picked.to ? 'The start date is after the end date.' : null;
+    if (picked.from > picked.to) return 'The start date is after the end date.';
+    // Two years at most, counting both picked days: the server refuses a longer range.
+    const days = (Date.parse(picked.to) - Date.parse(picked.from)) / 86_400_000 + 1;
+    return days > 731 ? 'Pick a range of two years or less.' : null;
   };
   showCustom(r.custom ?? null, rangeProblem(range));
   const repick = async () => {

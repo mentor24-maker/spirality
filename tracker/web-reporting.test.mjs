@@ -451,6 +451,13 @@ test('Reporting: Task Productivity has Start Date and End Date pickers after the
   assert.ok(fn.indexOf('report-from') < fn.indexOf('report-to'), 'Start Date comes before End Date');
   assert.match(fn, /<span class="quiet">from \$\{escapeHtml\(dayLabel\(fromPicker\.value\)\)\}<\/span>/);
   assert.match(fn, /'The start date is after the end date\.'/);
+  // A range over two years is refused here, before the server is asked.
+  const problemSrc = fn.slice(fn.indexOf('const rangeProblem'), fn.indexOf('showCustom(r.custom'));
+  const rangeProblem = new Function(`${problemSrc}\nreturn rangeProblem;`)();
+  assert.equal(rangeProblem({ from: '2024-01-01', to: '2025-12-31' }), null, '731 days counting both ends');
+  assert.equal(rangeProblem({ from: '2024-01-01', to: '2026-01-01' }), 'Pick a range of two years or less.');
+  assert.equal(rangeProblem({ from: '2020-01-01', to: '2026-12-01' }), 'Pick a range of two years or less.');
+  assert.equal(rangeProblem({ from: '2026-12-01', to: '2026-11-01' }), 'The start date is after the end date.');
   // A picker change asks /reports again for the same project and redraws only the custom cells.
   assert.match(fn, /api\('GET', reportsPath\(r\.project \?\? '', picked, r\.type \?\? ''\)\)/);
   assert.doesNotMatch(fn.slice(fn.indexOf('const repick')), /main\.innerHTML/);
