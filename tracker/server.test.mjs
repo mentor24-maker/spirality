@@ -4,10 +4,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { connect } from 'node:net';
+import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { openStore, StoreError } from './store.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { startServer, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken } from './server.mjs';
+import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken } from './server.mjs';
 import { DANE_FIELDS, STEPS } from '../scripts/onboard/onboard.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 
@@ -50,6 +52,91 @@ async function fixture() {
   }
   return { dir, path, store, stores, human, machine, humanToken, machineToken, lines, serve, call, cleanup, tokens: [humanToken, machineToken] };
 }
+
+/** Send one raw HTTP/1.0 request line to `base` (fetch would tidy the address first); answers everything the server wrote. */
+function rawRequest(base, line) {
+  const { port } = new URL(base);
+  return new Promise((resolve, reject) => {
+    const socket = connect(Number(port), '127.0.0.1', () => socket.write(`${line}\r\nHost: 127.0.0.1\r\n\r\n`));
+    let text = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (d) => { text += d; });
+    socket.on('end', () => resolve(text));
+    socket.on('error', reject);
+  });
+}
+
+test('a malformed address (//[) is answered 400 bad-address and logged, and the tracker keeps answering', async () => {
+  const f = await fixture();
+  try {
+    const base = await f.serve();
+    for (const method of ['GET', 'POST']) {
+      const text = await rawRequest(base, `${method} //[ HTTP/1.0`);
+      assert.match(text.split('\r\n')[0], /^HTTP\/1\.1 400 Bad Request$/, text);
+      const body = JSON.parse(text.slice(text.indexOf('\r\n\r\n') + 4));
+      assert.equal(body.error, 'bad-address');
+      assert.match(body.message, /could not be read/);
+      assert.ok(f.lines.some((l) => l === `${method} //[ 400 actor=-`), f.lines.join('\n'));
+    }
+    // A query on an unreadable address never reaches the log.
+    await rawRequest(base, 'GET //[?token=secret-value HTTP/1.0');
+    assert.ok(!f.lines.some((l) => l.includes('secret-value')), f.lines.join('\n'));
+    const me = await f.call('GET', '/me', { at: base });
+    assert.equal(me.status, 200);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('malformed: a rejection after the reply has gone (a failing notifier) is logged and the server stays up', async () => {
+  const f = await fixture();
+  try {
+    const notifier = { afterWrite: async () => { throw new Error('mail door fell over'); } };
+    const base = await f.serve(f.store, { notifier });
+    const filed = await f.call('POST', '/projects/alpha/tickets', { at: base, body: { name: 'One ticket', status: 'Queued' } });
+    assert.equal(filed.status, 201);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(f.lines.some((l) => /^error POST \/projects\/alpha\/tickets \(outside the request's own error handling\): mail door fell over$/.test(l)), f.lines.join('\n'));
+    const me = await f.call('GET', '/me', { at: base });
+    assert.equal(me.status, 200);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('malformed: keepServing answers 500 when nothing was sent, cuts off a started reply, and the server keeps answering', async () => {
+  const lines = [];
+  let mode = 'throw-before';
+  const server = createServer(keepServing(async (req, res) => {
+    if (mode === 'throw-before') throw new Error('broke before answering');
+    if (mode === 'throw-after-start') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.write('half');
+      throw new Error('broke mid-answer');
+    }
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('fine');
+  }, (line) => lines.push(line)));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const first = await fetch(`${base}/x?token=secret-value`);
+    assert.equal(first.status, 500);
+    assert.equal((await first.json()).error, 'internal');
+    mode = 'throw-after-start';
+    await assert.rejects(fetch(`${base}/y`).then((r) => r.text()));
+    mode = 'fine';
+    const ok = await fetch(`${base}/z`);
+    assert.equal(await ok.text(), 'fine');
+    assert.deepEqual(lines, [
+      "error GET /x (outside the request's own error handling): broke before answering",
+      "error GET /y (outside the request's own error handling): broke mid-answer",
+    ]);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+  }
+});
 
 test('GET /me names the token\'s own actor, for a loop and for a person', async () => {
   const f = await fixture();

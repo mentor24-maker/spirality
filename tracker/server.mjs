@@ -2187,7 +2187,11 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   }
 
   return async function handle(req, res) {
-    const url = new URL(req.url, 'http://tracker.invalid');
+    // The address is read inside the error handling below: one that cannot
+    // be read (`//[`) used to throw before it, and the rejection stopped
+    // the whole tracker. Until it is read, the log names the raw address.
+    let url = null;
+    const path = () => url?.pathname ?? pathOnly(req.url);
     let me = null;
     let status;
     let wrote = null;
@@ -2205,6 +2209,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // refusals and errors are still logged.
     const logRequest = (line) => { if (!asPage || status >= 400) log(line); };
     try {
+      url = readAddress(req.url);
       const onward = asPage ? pageRedirect(url.pathname, req.headers.accept) : null;
       if (onward) {
         status = 302;
@@ -2258,18 +2263,58 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       } else {
         status = 500;
         send(res, status, { error: 'internal', message: 'the tracker failed; nothing was confirmed written.' });
-        log(`error ${req.method} ${url.pathname}: ${err?.message ?? err}`);
+        log(`error ${req.method} ${path()}: ${err?.message ?? err}`);
       }
     }
-    logRequest(`${req.method} ${url.pathname} ${status} actor=${me ? me.id : '-'}`);
+    logRequest(`${req.method} ${path()} ${status} actor=${me ? me.id : '-'}`);
     if (wrote && waker) waker.afterWrite(wrote, { actor: me });
     if (wrote && notifier) await notifier.afterWrite(wrote.ticket, wrote.changed, wrote.comment ? { comment: wrote.comment, on: wrote.on } : {});
   };
 }
 
+/**
+ * The request's address, read against a placeholder origin. One that cannot
+ * be read is the asker's mistake: a 400 in the shape every other 400 has.
+ */
+function readAddress(raw) {
+  try {
+    return new URL(raw, 'http://tracker.invalid');
+  } catch {
+    throw new HttpError(400, 'bad-address', 'the address could not be read; nothing was done.');
+  }
+}
+
+/** The raw address without its query, for a log line: a query can carry a sign-in link's token. */
+function pathOnly(raw) {
+  return String(raw ?? '').split('?')[0];
+}
+
+/**
+ * The handler as the server calls it: a rejection from it is logged and
+ * answered, never left to stop the process. A 500 goes out only when
+ * nothing has been sent yet; a reply already started is cut off instead,
+ * so a half-written answer is never passed off as a whole one.
+ */
+export function keepServing(handle, log = () => {}) {
+  return (req, res) => {
+    Promise.resolve()
+      .then(() => handle(req, res))
+      .catch((err) => {
+        log(`error ${req.method} ${pathOnly(req.url)} (outside the request's own error handling): ${err?.message ?? err}`);
+        try {
+          if (!res.headersSent) send(res, 500, { error: 'internal', message: 'the tracker failed; nothing was confirmed written.' });
+          else if (!res.writableEnded) res.destroy();
+        } catch (again) {
+          log(`error answering ${req.method} ${pathOnly(req.url)}: ${again?.message ?? again}`);
+        }
+      });
+  };
+}
+
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
 export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap }) {
-  const server = createServer(createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap }));
+  const handle = createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap });
+  const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
