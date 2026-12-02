@@ -1146,7 +1146,7 @@ test('GET /projects/:slug answers one project\'s details to a call and the page 
     const page = await fetch(`${await f.serve()}/projects/nope`, { headers: { accept: 'text/html' } });
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-type'), /^text\/html/);
-    assert.ok(f.lines.slice(base).some((l) => /GET \/projects\/nope 200 page/.test(l)));
+    assert.ok(!f.lines.slice(base).some((l) => /GET \/projects\/nope/.test(l)), 'a page served is not logged');
   } finally { await f.cleanup(); }
 });
 
@@ -1343,7 +1343,7 @@ test('unknown projects, tickets and addresses get 404; bad fields get 400; none 
   } finally { await f.cleanup(); }
 });
 
-test('a token never appears in any answer or any log line, and every request is logged with its actor id', async () => {
+test('a token never appears in any answer or any log line, and every write or refused request is logged with its actor id', async () => {
   const f = await fixture();
   try {
     const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'x', status: 'queued' });
@@ -1358,13 +1358,36 @@ test('a token never appears in any answer or any log line, and every request is 
       f.call('PATCH', `/tickets/${t.id}`, { body: { ifStatus: 'live', status: 'building' } }),
       f.call('GET', '/nowhere'),
     ]);
-    assert.equal(f.lines.length, answers.length);
+    // Logged: the refused GET /me, the POST, the PATCH and the 404. A
+    // successful read writes no line.
+    assert.equal(f.lines.length, 4);
     const everything = [...answers.map((a) => a.text), ...f.lines].join('\n');
     for (const token of f.tokens) assert.ok(!everything.includes(token), 'a token leaked into an answer or the log');
     assert.ok(!everything.includes('wrong-token'));
     assert.ok(!/token_hash|tokenHash/.test(everything));
-    assert.ok(f.lines.some((l) => l === `GET /me 200 actor=${f.machine.id}`));
+    assert.ok(!f.lines.some((l) => l.startsWith('GET /me 200')));
     assert.ok(f.lines.some((l) => l === 'GET /me 401 actor=-'));
+    assert.ok(f.lines.some((l) => l === `POST /tickets/${t.id}/comments 201 actor=${f.machine.id}`));
+  } finally { await f.cleanup(); }
+});
+
+test('a successful read writes no log line; a refused or missing read and every write still do', async () => {
+  const f = await fixture();
+  try {
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'x', status: 'queued' });
+    assert.equal((await f.call('GET', `/tickets/${t.id}`)).status, 200);
+    const base = await f.serve();
+    assert.equal((await fetch(`${base}/projects/alpha`, { method: 'HEAD', headers: { accept: 'text/html' } })).status, 200);
+    assert.equal((await fetch(`${base}/projects/alpha`, { headers: { accept: 'text/html' } })).status, 200);
+    assert.deepEqual(f.lines, [], 'a successful GET, HEAD or page read wrote a line');
+    assert.equal((await f.call('GET', '/me', { token: null })).status, 401);
+    assert.equal((await f.call('GET', '/tickets/SP-999999')).status, 404);
+    assert.equal((await f.call('POST', `/tickets/${t.id}/comments`, { body: { body: 'hello' } })).status, 201);
+    assert.deepEqual(f.lines, [
+      'GET /me 401 actor=-',
+      `GET /tickets/SP-999999 404 actor=${f.machine.id}`,
+      `POST /tickets/${t.id}/comments 201 actor=${f.machine.id}`,
+    ]);
   } finally { await f.cleanup(); }
 });
 
@@ -2605,7 +2628,7 @@ test('no password and no session token ever reaches the server log', async () =>
       assert.ok(!log.includes(secret), `the log carries a secret: ${secret.slice(0, 6)}…`);
     }
     assert.ok(f.lines.includes(`signed in actor=${f.human.id}`));
-    assert.ok(f.lines.includes(`GET /me 200 actor=${f.human.id}`));
+    assert.ok(!f.lines.includes(`GET /me 200 actor=${f.human.id}`), 'a successful read is not logged');
   } finally { await s.close(); await f.cleanup(); }
 });
 
