@@ -257,7 +257,8 @@ CREATE TABLE IF NOT EXISTS projects (
   repo        TEXT,
   alert_email TEXT,
   alert_phone TEXT,
-  overview    TEXT
+  overview    TEXT,
+  handover_email INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS tickets (
   id          TEXT PRIMARY KEY,
@@ -660,7 +661,7 @@ const NOBODY = hashPassword(randomBytes(32).toString('base64url'));
 const num = (v) => (v == null ? null : Number(v));
 
 /** The project fields updateProject may change; the slug and prefix never do. */
-const PROJECT_CHANGEABLE = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview']);
+const PROJECT_CHANGEABLE = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview', 'handOverEmail']);
 
 /** The columns an actor gained after the first databases were made. */
 const LATER_ACTOR_COLUMNS = Object.freeze({ token_hash: 'TEXT', email: 'TEXT', password_hash: 'TEXT', site_url: 'TEXT' });
@@ -681,8 +682,13 @@ export function checkSiteUrl(value) {
   return text;
 }
 
-/** The columns a project gained after the first databases were made, and their types. */
-const LATER_PROJECT_COLUMNS = Object.freeze({ url: 'TEXT', logo: 'TEXT', owner: 'INTEGER REFERENCES actors(id)', repo: 'TEXT', alert_email: 'TEXT', alert_phone: 'TEXT', overview: 'TEXT' });
+/**
+ * The columns a project gained after the first databases were made, and their
+ * types. `handover_email` is its Hand-Over Email switch, off (0) for every
+ * project until its Edit Project page turns it on (Dane, 2026-12-01: he reads
+ * the list, not the email).
+ */
+const LATER_PROJECT_COLUMNS = Object.freeze({ url: 'TEXT', logo: 'TEXT', owner: 'INTEGER REFERENCES actors(id)', repo: 'TEXT', alert_email: 'TEXT', alert_phone: 'TEXT', overview: 'TEXT', handover_email: 'INTEGER NOT NULL DEFAULT 0' });
 
 /**
  * The columns a ticket gained after the first databases were made. `place`
@@ -802,6 +808,12 @@ export const OVERVIEW_MAX = 20000;
  * missing, empty or only spaces. Anything but text, or more than
  * OVERVIEW_MAX characters, throws `bad-overview`.
  */
+/** The Hand-Over Email switch: true or false, nothing else. */
+function requireSwitch(value) {
+  if (typeof value !== 'boolean') throw new StoreError('bad-handover-email', `a project's hand-over email switch is true or false, not "${value}".`);
+  return value;
+}
+
 function optionalOverview(value) {
   if (value == null) return null;
   if (typeof value !== 'string') throw new StoreError('bad-overview', "a project's overview is text.");
@@ -819,6 +831,7 @@ function projectFromRow(row) {
     url: row.url, logo: row.logo, owner: num(row.owner), repo: row.repo,
     alertEmail: row.alert_email ?? null, alertPhone: row.alert_phone ?? null,
     overview: row.overview ?? null,
+    handOverEmail: Number(row.handover_email) === 1,
   };
 }
 
@@ -1983,7 +1996,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         throw err;
       }
       const made = this.getProject(slug);
-      const wanted = { slug, name, prefix, operator, url: address, logo: image, owner, repo: repository, alertEmail: email, alertPhone: phone, overview: null };
+      const wanted = { slug, name, prefix, operator, url: address, logo: image, owner, repo: repository, alertEmail: email, alertPhone: phone, overview: null, handOverEmail: false };
       if (!made || Object.keys(wanted).some((k) => made[k] !== wanted[k])) {
         throw new StoreError('write-failed', `project "${slug}" did not read back as written.`);
       }
@@ -1995,7 +2008,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
 
     /**
      * Change a project's name, web address, logo, owner, GitHub repository,
-     * alert email, alert phone or overview: only the fields
+     * alert email, alert phone, overview or Hand-Over Email switch: only the fields
      * given change. Its slug, prefix and operator are refused, never
      * changed. Read back before it is answered.
      */
@@ -2019,6 +2032,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       if ('alertEmail' in changes) wanted.alertEmail = optionalAlertEmail(changes.alertEmail);
       if ('alertPhone' in changes) wanted.alertPhone = optionalAlertPhone(changes.alertPhone);
       if ('overview' in changes) wanted.overview = optionalOverview(changes.overview);
+      if ('handOverEmail' in changes) wanted.handOverEmail = requireSwitch(changes.handOverEmail);
       if ('owner' in changes) {
         const owner = changes.owner ?? null;
         if (owner != null && this.getActor(requireActor(owner, 'the owner')).kind !== 'human') {
@@ -2026,8 +2040,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         }
         wanted.owner = owner;
       }
-      const r = db.prepare('UPDATE projects SET name = ?, url = ?, logo = ?, owner = ?, repo = ?, alert_email = ?, alert_phone = ?, overview = ? WHERE slug = ?')
-        .run(wanted.name, wanted.url, wanted.logo, wanted.owner, wanted.repo, wanted.alertEmail, wanted.alertPhone, wanted.overview, slug);
+      const r = db.prepare('UPDATE projects SET name = ?, url = ?, logo = ?, owner = ?, repo = ?, alert_email = ?, alert_phone = ?, overview = ?, handover_email = ? WHERE slug = ?')
+        .run(wanted.name, wanted.url, wanted.logo, wanted.owner, wanted.repo, wanted.alertEmail, wanted.alertPhone, wanted.overview, wanted.handOverEmail ? 1 : 0, slug);
       const saved = this.getProject(slug);
       if (num(r.changes) !== 1 || !saved || Object.keys(wanted).some((k) => saved[k] !== wanted[k])) {
         throw new StoreError('write-failed', `project "${slug}" did not read back as changed.`);

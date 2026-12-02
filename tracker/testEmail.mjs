@@ -9,7 +9,9 @@
  * the real one), files a test ticket, puts a question card on it and hands
  * it over to the operator. The notifier then sends the same email a real
  * hand-over sends, through the real service. Exit 0 once the service has
- * accepted it; 1, with the reason, when it did not or the email is off.
+ * accepted it; 1, with the reason, when it did not or the email is off. Its
+ * throwaway project has the Hand-Over Email switch on and no alert email, so
+ * it needs TRACKER_NOTIFY_TO in Doppler as well as the key.
  *
  * The link in the email points at the real tracker, where this test ticket
  * does not exist; that is expected.
@@ -31,6 +33,8 @@ const store = openStore(':memory:');
 const operator = store.createActor({ kind: 'human', name: config.operatorName });
 const loop = store.createActor({ kind: 'machine', name: 'Test email' });
 store.createProject({ slug: config.projectSlug, name: config.projectSlug, prefix: 'TEST', operator: operator.id });
+// Every project's Hand-Over Email starts off (SP-488); this throwaway one is switched on, so the test sends.
+store.updateProject(config.projectSlug, { handOverEmail: true });
 const ticket = store.fileTicket({
   project: config.projectSlug, actor: loop.id, status: 'building',
   name: 'Test hand-over: the tracker can email you',

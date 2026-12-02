@@ -425,8 +425,9 @@ export function projectsList(store, { only = null } = {}) {
  * a count for each of the eight statuses in the contract's STAGE_ORDER, the
  * board's own column order. Null when there is no such project.
  *
- * `withAlerts` adds its alert email and phone (each null when it has none),
- * for a person's Edit project form; a loop's answer never carries them.
+ * `withAlerts` adds its alert email and phone (each null when it has none)
+ * and its Hand-Over Email switch, for a person's Edit project form; a loop's
+ * answer never carries them.
  */
 export function projectDetailsOf(store, slug, { withAlerts = false } = {}) {
   const project = store.getProject(slug);
@@ -448,7 +449,7 @@ export function projectDetailsOf(store, slug, { withAlerts = false } = {}) {
     open: store.listTickets(project.slug, { open: true }).length,
     statuses: STAGE_ORDER.map((name) => ({ status: name, count: counts.get(statusOf(name)) })),
     members: store.listMembers(project.slug),
-    ...(withAlerts ? { alertEmail: project.alertEmail, alertPhone: project.alertPhone } : {}),
+    ...(withAlerts ? { alertEmail: project.alertEmail, alertPhone: project.alertPhone, handOverEmail: project.handOverEmail } : {}),
   };
 }
 

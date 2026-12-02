@@ -870,15 +870,30 @@ ever changes, change `trackerPublicUrl`, run
 `node scripts/tracker_page_site.mjs`, and deploy the folder again.
 
 **The hand-over email** goes out through Resend (Dane's choice,
-2026-10-28) when a ticket enters one of his two statuses. The server reads
-two names from the project's Doppler config when it starts: `RESEND_API_KEY`
-(the service's key) and `TRACKER_NOTIFY_TO` (his address). With either one
-missing, or Doppler unreadable, the server runs with the email off and says
-so once in its log. After adding or changing them, restart the server so it
+2026-10-28) when a ticket enters one of his two statuses, **but only for a
+project whose Hand-Over Email switch is on** (SP-488). The switch is a
+checkbox on each project's Edit Project page, beside Alert Email, and it
+starts off for every project: Dane reads the tracker's list through the day
+and never the emails, which were using up the Resend credits, about 100 a
+day by late November (Dane, SP-488, 2026-12-01: "make those emails
+optional, defaulting to not sending"). A hand-over in a project with the
+switch off sends no email and keeps none to send later; the hand-over text
+and the bus alarm text below do not read the switch. The server reads two
+names from the project's Doppler config when it starts: `RESEND_API_KEY`
+(the service's key) and `TRACKER_NOTIFY_TO` (his address, the default for a
+project with no alert email). With no key, or Doppler unreadable, the server
+runs with the email off. Without `TRACKER_NOTIFY_TO`, only a switched-on
+project with its own alert email gets one; one with neither gets none, said
+once in the log. Its log says once at startup whether the email is on and
+for which projects, by ticket prefix (`hand-over email: off for every
+project (each project's Edit Project page turns it on).`). The reset and
+invite emails need only the key and do not read the switch. After adding or
+changing the names, restart the server so it
 reads them again:
 `launchctl kickstart -k gui/$(id -u)/<launchdPrefix>.tracker`.
 `npm run tracker:test-email` sends one test hand-over through the same code,
-from a throwaway tracker in memory, without touching the real one.
+from a throwaway tracker in memory with its switch on, without touching the
+real one; it needs `TRACKER_NOTIFY_TO`.
 
 **Each project can have its own alert address** (SP-113). The Edit project
 page has an "Alert email" and an "Alert phone" box. A hand-over on a project

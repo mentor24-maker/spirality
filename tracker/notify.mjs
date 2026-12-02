@@ -22,16 +22,27 @@
  *    together cannot both retry the same kept email. The email and the text
  *    each have their own queue, so a slow one never holds up the other.
  *
+ * **Off unless the project turns it on** (Dane, SP-488, 2026-12-01: "I
+ * never check them. I am just checking the web list throughout the day").
+ * Each project has a Hand-Over Email switch on its Edit Project page, off
+ * for every project until he checks it. A hand-over in a project with the
+ * switch off sends no email and keeps none to send later; the list on the
+ * page is how he hears of it. The text and the bus alarm below do not read
+ * the switch.
+ *
  * **Where it goes.** To the ticket's project's alert email when the project
  * has one (its Edit project page), else to TRACKER_NOTIFY_TO, the tracker's
- * default address. The log line says which of the two, never the address.
+ * default address. The log line says which of the two, never the address. A
+ * project switched on with neither gets none, said once in the log until it
+ * has one.
  *
  * The mail service itself is a `send({ to, subject, text })` function handed
  * in, which resolves when the service accepted the message and throws when
  * it did not. Tests hand in a fake. The real one is Resend (Dane's choice,
  * 2026-10-28): `resendSender` makes it, and `mailSettingsFromEnv` builds it
- * from RESEND_API_KEY and TRACKER_NOTIFY_TO, which live in Doppler. With
- * either one missing the email is off, said once in the server's log. The
+ * from RESEND_API_KEY, which lives in Doppler, with TRACKER_NOTIFY_TO, the
+ * default address, beside it when Doppler has one. With no key the email is
+ * off, said once in the server's log (`handOverEmailLine`). The
  * key stays inside the sender; a log line here carries only a ticket id, a
  * status and the service's error message, with the key cut out of it.
  *
@@ -129,12 +140,14 @@ export function handOverText({ ticket, ask, pageUrl }) {
  * with ("to TRACKER_NOTIFY_TO"), throws when the service refused, or
  * resolves to null when this project cannot get one (a text to a project
  * with no alert phone), and then the hand-over is dropped rather than kept.
+ * `wants(ticket)` (default: always) says whether a new hand-over is kept at
+ * all: false for an email in a project whose switch is off.
  *
  * `retryMs` (0: the next change) is how long a kept hand-over waits before
  * it is tried again, doubling with each failed try up to `maxRetryMs`. A
  * write to the kept ticket itself tries it again at once.
  */
-function createChannel({ kind, store, deliver, log, retryMs = 0, maxRetryMs = retryMs, now = Date.now }) {
+function createChannel({ kind, store, deliver, log, wants = () => true, retryMs = 0, maxRetryMs = retryMs, now = Date.now }) {
   const sent = new Set();
   /** ticket id -> the one unsent hand-over it holds: `{ key, attempts, notBefore }`. */
   const pending = new Map();
@@ -188,6 +201,7 @@ function createChannel({ kind, store, deliver, log, retryMs = 0, maxRetryMs = re
     note(ticket, changed) {
       if (!ticket) return;
       if (changed.includes('status') && isHandOverStatus(ticket.status)) {
+        if (!wants(ticket)) return;
         const key = `${ticket.id}@${ticket.version}`;
         if (!sent.has(key)) pending.set(ticket.id, { key, attempts: 0, notBefore: 0 });
       } else if (pending.has(ticket.id)) {
@@ -349,7 +363,9 @@ export const TEXT_RETRY_MAX_MS = 30 * 60_000;
 /**
  * The notifier the server calls after every write it has already answered.
  * `send` is the mail service (null: email off), `to` is the default address
- * (a project's alert email goes first), `pageUrl` the tracker's address for
+ * (a project's alert email goes first; null: only projects with one get an
+ * email), and only a project whose Hand-Over Email switch is on gets one at
+ * all. `pageUrl` the tracker's address for
  * the email's link. `sendText({ to, text })` is the text service (null:
  * texts off), and `textPageUrl` (default `pageUrl`) the address for its
  * link, which must open on his phone; a text goes to the ticket's project's
@@ -364,11 +380,24 @@ export function createNotifier({
   setTimer = defaultSetTimer, clearTimer = clearTimeout,
 }) {
   const toldNoPhone = new Set();
+  const toldNoAddress = new Set();
   const channels = [];
 
   const email = send && createChannel({
     kind: 'email', store, log,
+    wants: (ticket) => Boolean(store.getProject(ticket.project)?.handOverEmail),
     async deliver(ticket, project) {
+      // Switched off while it waited: dropped, never sent.
+      if (!project?.handOverEmail) return null;
+      const slug = project.slug;
+      if (!project.alertEmail && !to) {
+        if (!toldNoAddress.has(slug)) {
+          toldNoAddress.add(slug);
+          log(`hand-over email: none for project "${slug}", which has no alert email, and ${MAIL_TO} is not in Doppler (its Edit project page sets an alert email).`);
+        }
+        return null;
+      }
+      toldNoAddress.delete(slug);
       const message = handOverEmail({
         ticket,
         projectName: project?.name ?? ticket.project,
@@ -512,16 +541,28 @@ export function resendSender({ apiKey, from = DEFAULT_FROM, fetch: doFetch = glo
 /**
  * The mail settings from the environment: `{ send, to, pageUrl }`, or
  * `{ send: null, why }` naming what is missing. `pageUrl` is the tracker's
- * address as Dane opens it, for the link in the email.
+ * address as Dane opens it, for the link in the email. Only the key is
+ * needed: `to` (TRACKER_NOTIFY_TO, the default address) is null when Doppler
+ * has none, and then only a project with its own alert email gets one.
  */
 export function mailSettingsFromEnv(env = process.env, { pageUrl = null, fetch } = {}) {
-  const missing = [MAIL_KEY, MAIL_TO].filter((name) => !env[name]);
-  if (missing.length) {
-    return { send: null, why: `${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not in Doppler, so the hand-over email is off.` };
-  }
+  if (!env[MAIL_KEY]) return { send: null, why: `${MAIL_KEY} is not in Doppler, so the hand-over email is off.` };
   if (!pageUrl) return { send: null, why: 'the tracker\'s own address is unknown, so the hand-over email is off.' };
   const send = resendSender({ apiKey: env[MAIL_KEY], from: env[MAIL_FROM] || DEFAULT_FROM, ...(fetch ? { fetch } : {}) });
-  return { send, to: env[MAIL_TO], pageUrl };
+  return { send, to: env[MAIL_TO] || null, pageUrl };
+}
+
+/**
+ * The one startup line about the hand-over email: whether it is on, and for
+ * which projects (their ticket prefixes), from the mail settings and the
+ * store's projects. Never an address and never the key.
+ */
+export function handOverEmailLine(mail, projects) {
+  if (!mail?.send) return `hand-over email: off. ${mail?.why ?? 'there is no mail service.'}`;
+  const on = projects.filter((p) => p.handOverEmail).map((p) => p.prefix);
+  if (!on.length) return "hand-over email: off for every project (each project's Edit Project page turns it on).";
+  const noDefault = mail.to ? '' : ` ${MAIL_TO} is not in Doppler, so a project with no alert email gets none.`;
+  return `hand-over email: on for ${on.join(', ')}, through Resend, linking to ${mail.pageUrl}.${noDefault}`;
 }
 
 /**

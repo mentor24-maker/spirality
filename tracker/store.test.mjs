@@ -700,7 +700,7 @@ test('deleting an imported ticket keeps its map rows, so the import cannot file 
 test('a project keeps its web address, logo and owner, and reads them back; none given is null', () => {
   const { store, human, cleanup } = fixture();
   try {
-    assert.deepEqual(store.getProject('alpha'), { slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: human.id, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null, overview: null });
+    assert.deepEqual(store.getProject('alpha'), { slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: human.id, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null, overview: null, handOverEmail: false });
     const made = store.createProject({
       slug: 'beta', name: 'Beta', prefix: 'BE',
       url: 'https://beta.example', logo: 'https://beta.example/logo.png', owner: human.id,
@@ -708,7 +708,7 @@ test('a project keeps its web address, logo and owner, and reads them back; none
     assert.deepEqual(made, {
       slug: 'beta', name: 'Beta', prefix: 'BE', operator: null,
       url: 'https://beta.example', logo: 'https://beta.example/logo.png', owner: human.id, repo: null,
-      alertEmail: null, alertPhone: null, overview: null,
+      alertEmail: null, alertPhone: null, overview: null, handOverEmail: false,
     });
     assert.deepEqual(store.getProject('beta'), made);
     assert.deepEqual(store.listProjects().map((p) => p.slug), ['alpha', 'beta']);
@@ -742,7 +742,7 @@ test('updateProject changes only the name, web address, logo and owner it is giv
     assert.deepEqual(changed, {
       slug: 'alpha', name: 'Alpha Two', prefix: 'AL', operator: human.id,
       url: 'https://alpha.example', logo: null, owner: human.id, repo: null,
-      alertEmail: null, alertPhone: null, overview: null,
+      alertEmail: null, alertPhone: null, overview: null, handOverEmail: false,
     });
     assert.deepEqual(store.getProject('alpha'), changed);
     // Only what is given changes; an empty address and a null owner are none.
@@ -1176,11 +1176,16 @@ test('a database made before projects had a web address, logo and owner gains th
 
     const store = openStore(path);
     try {
-      assert.deepEqual(store.getProject('old'), { slug: 'old', name: 'Old', prefix: 'OL', operator: 1, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null, overview: null });
+      assert.deepEqual(store.getProject('old'), { slug: 'old', name: 'Old', prefix: 'OL', operator: 1, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null, overview: null, handOverEmail: false });
       assert.deepEqual(store.listTickets('old').map((t) => [t.id, t.name, t.status, t.version]), [['OL-1', 'First', 'queued', 4], ['OL-2', 'Second', 'live', 1]]);
       // The next ticket still takes the old project's next number.
       assert.equal(store.fileTicket({ project: 'old', actor: 1, name: 'Third', status: 'queued' }).id, 'OL-3');
       assert.equal(store.createProject({ slug: 'new-one', name: 'New', prefix: 'NW', owner: 1, url: 'https://n.example' }).owner, 1);
+      // SP-488: the switch turns on and off, reads back, and refuses anything but true or false.
+      assert.equal(store.updateProject('old', { handOverEmail: true }).handOverEmail, true);
+      assert.equal(store.getProject('old').handOverEmail, true);
+      assert.throws(() => store.updateProject('old', { handOverEmail: 'on' }), { code: 'bad-handover-email' });
+      assert.equal(store.updateProject('old', { handOverEmail: false }).handOverEmail, false);
     } finally { store.close(); }
 
     // Opened a second time, nothing is added twice, and the old rows are byte-for-byte what they were.
@@ -1189,7 +1194,9 @@ test('a database made before projects had a web address, logo and owner gains th
     const raw = new DatabaseSync(path);
     try {
       assert.deepEqual(raw.prepare('PRAGMA table_info(projects)').all().map((c) => c.name),
-        ['slug', 'name', 'prefix', 'operator', 'next_number', 'url', 'logo', 'owner', 'repo', 'alert_email', 'alert_phone', 'overview']);
+        ['slug', 'name', 'prefix', 'operator', 'next_number', 'url', 'logo', 'owner', 'repo', 'alert_email', 'alert_phone', 'overview', 'handover_email']);
+      // SP-488: every project already there reads its Hand-Over Email switch as off.
+      assert.deepEqual(raw.prepare('SELECT slug, handover_email FROM projects ORDER BY slug').all().map((r) => [r.slug, r.handover_email]), [['new-one', 0], ['old', 0]]);
       // Every old column byte-for-byte; the one new column, place (SP-249), empty.
       assert.deepEqual(raw.prepare("SELECT * FROM tickets WHERE id IN ('OL-1', 'OL-2') ORDER BY id").all().map((r) => ({ ...r })),
         ticketsBefore.map((r) => ({ ...r, place: null, type: null, started_by: null, outcome: null })));

@@ -53,6 +53,7 @@ test('a project\'s details name its prefix, operator, open count and a count per
       overview: null,
       alertEmail: null,
       alertPhone: null,
+      handOverEmail: false,
       open: f.store.listTickets('alpha', { open: true }).length,
       statuses: loopStatuses.STAGE_ORDER.map((name) => ({
         status: name,
@@ -212,7 +213,14 @@ test('a project edited from the page shows its new name, web address, logo, GitH
     const edit = (await f.call('GET', '/projects/try-me')).body;
     assert.deepEqual([edit.alertEmail, edit.alertPhone], ['tried@example.com', '+18015550123']);
     const listed = (await f.call('GET', '/projects')).body.projects.find((p) => p.slug === 'try-me');
-    assert.ok(!('alertEmail' in listed) && !('alertPhone' in listed));
+    assert.ok(!('alertEmail' in listed) && !('alertPhone' in listed) && !('handOverEmail' in listed));
+    // SP-488: the Hand-Over Email switch starts off, saves, and reads back on the Edit form's GET.
+    assert.equal(edit.handOverEmail, false);
+    assert.equal((await f.call('PATCH', '/projects/try-me', { body: { handOverEmail: true } })).body.handOverEmail, true);
+    assert.equal((await f.call('GET', '/projects/try-me')).body.handOverEmail, true);
+    const refused = await f.call('PATCH', '/projects/try-me', { body: { handOverEmail: 'yes' } });
+    assert.equal(refused.status, 400);
+    assert.equal((await f.call('GET', '/projects/try-me')).body.handOverEmail, true, 'a refused value changes nothing');
   } finally { await f.cleanup(); }
 });
 
@@ -227,7 +235,14 @@ test('both project forms carry an Alert email and an Alert phone box with their 
     assert.match(form, /alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\),/, fn);
   }
   const table = app.slice(app.indexOf('async function drawProjects'), app.indexOf('/**', app.indexOf('async function drawProjects')));
-  assert.doesNotMatch(table, /alertEmail|alertPhone/, 'not in the projects table');
+  assert.doesNotMatch(table, /alertEmail|alertPhone|handOverEmail/, 'not in the projects table');
+});
+
+test('SP-488: Edit Project has a Hand-Over Email checkbox beside Alert Email, control on the left, checked only when saved on', () => {
+  const app = pageScript();
+  assert.match(app, /const HANDOVER_EMAIL_HINT = "Email a hand-over to the Alert Email \(or the tracker's default address\) when a ticket waits on you\. Off: no email; the list shows it\.";/);
+  const form = app.slice(app.indexOf('async function drawEditProject'), app.indexOf('/**', app.indexOf('async function drawEditProject')));
+  assert.match(form, /field\('alertEmail', 'Alert Email'[^\n]*\n\s*<label class="check"><input id="handOverEmail" type="checkbox"\$\{p\.handOverEmail \? ' checked' : ''\}> Hand-Over Email<\/label>\n\s*<span class="hint">\$\{HANDOVER_EMAIL_HINT\}<\/span>\n\s*\$\{field\('alertPhone'/);
 });
 
 test('a project deleted from the page is gone; the demo\'s own project, which has tickets, is refused and stays', async () => {
@@ -284,7 +299,7 @@ test('the Edit project form is a person\'s only, filled in, with the slug and pr
   for (const id of ['slug', 'prefix']) assert.match(form, new RegExp(`field\\('${id}',[^\\n]* disabled\\$\\{filled\\(p\\.${id}\\)\\}`), id);
   assert.match(form, /o\.id === p\.owner\?\.id \? ' selected' : ''/);
   // The change names only what may change; never the slug or prefix.
-  assert.match(form, /api\('PATCH', `\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, \{\n\s+name: value\('name'\), url: value\('url'\), logo: value\('logo'\), repo: value\('repo'\), owner: value\('owner'\) \? Number\(value\('owner'\)\) : null,\n\s+alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\n\s+\}\)/);
+  assert.match(form, /api\('PATCH', `\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, \{\n\s+name: value\('name'\), url: value\('url'\), logo: value\('logo'\), repo: value\('repo'\), owner: value\('owner'\) \? Number\(value\('owner'\)\) : null,\n\s+alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\n\s+handOverEmail: form\.querySelector\('#handOverEmail'\)\.checked,\n\s+\}\)/);
   assert.match(form, /note\.textContent = `Not saved: \$\{err\.message\}`;/);
   assert.ok(!/main\.innerHTML/.test(form.slice(form.indexOf("addEventListener('submit'"))), 'a refused save never redraws the form, so nothing typed is lost');
   // Saving opens the details page, which reads the project back from the server.
@@ -712,7 +727,7 @@ test('the Overview page shows the overview as Markdown above its key links, or "
   assert.match(app, /No overview yet\.\$\{me\?\.kind === 'human' \? ` <a href="\/projects\/\$\{encodeURIComponent\(p\.slug\)\}\/edit">Write one on Edit Project<\/a>\.` : ''\}/);
   // The Edit Project form's box, filled with what is saved and sent with the rest.
   assert.match(app, /<label for="overview">Overview<\/label>\s*<span class="hint">\$\{OVERVIEW_HINT\}<\/span>\s*<textarea id="overview" maxlength="20000">\$\{escapeHtml\(p\.overview \?\? ''\)\}<\/textarea>/);
-  assert.match(app, /alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\s*\}\);/);
+  assert.match(app, /alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\s*handOverEmail: form\.querySelector\('#handOverEmail'\)\.checked,\s*\}\);/);
   // The save is read back: an overview that did not stick is said.
   assert.match(app, /if \(\(saved\.overview \?\? ''\) !== \(overview\.trim\(\) \? overview : ''\)\) throw new Error\('the overview did not read back as typed\. Try again\.'\);/);
 });

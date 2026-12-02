@@ -411,6 +411,9 @@ const REPO_HINT = 'Optional. Where its pull requests live: owner/name, like my-o
 const ALERT_EMAIL_HINT = "Where hand-over alerts for this project go. Empty: the tracker's default address.";
 const ALERT_PHONE_HINT = 'For iMessage alerts, e.g. 801 555 0123, or +44 20 7946 0000 outside the US. Empty: no texts.';
 
+/** The Edit Project form's Hand-Over Email checkbox hint: off for every project until checked (Dane, 2026-12-01). */
+const HANDOVER_EMAIL_HINT = "Email a hand-over to the Alert Email (or the tracker's default address) when a ticket waits on you. Off: no email; the list shows it.";
+
 /** The Edit Project form's Overview box hint. */
 const OVERVIEW_HINT = "Optional. The project in your own words, shown on its Overview page. Markdown works, like a ticket's description: **bold**, [a link](https://example.com), - lists.";
 
@@ -474,7 +477,8 @@ export async function drawCreateProject() {
  * The Edit project form, for a person only: the Create Project form filled
  * in with what the server holds, and an Overview box, the project's own
  * words (Markdown) for its Overview page. Name, web address, logo, GitHub
- * repository, owner, the alert email and phone and the overview change;
+ * repository, owner, the alert email and phone, the Hand-Over Email
+ * switch and the overview change;
  * the slug and ticket prefix are shown but cannot, since every ticket's id
  * is built from them. Saving sends the change and opens the details page,
  * which reads it back from the server. A refused save shows the server's own
@@ -508,6 +512,8 @@ export async function drawEditProject(slug) {
       ${field('logo', 'Logo', "Optional. An image's web address, starting http:// or https://.", ` class="field-long" inputmode="url" spellcheck="false"${filled(p.logo)}`)}
       ${field('repo', 'GitHub Repository', REPO_HINT, ` class="field-long" autocapitalize="off" spellcheck="false"${filled(p.repo)}`)}
       ${field('alertEmail', 'Alert Email', ALERT_EMAIL_HINT, ` inputmode="email" autocapitalize="off" spellcheck="false"${filled(p.alertEmail)}`)}
+      <label class="check"><input id="handOverEmail" type="checkbox"${p.handOverEmail ? ' checked' : ''}> Hand-Over Email</label>
+      <span class="hint">${HANDOVER_EMAIL_HINT}</span>
       ${field('alertPhone', 'Alert Phone', ALERT_PHONE_HINT, ` inputmode="tel" autocomplete="tel" spellcheck="false"${filled(p.alertPhone)}`)}
       <label for="overview">Overview</label>
       <span class="hint">${OVERVIEW_HINT}</span>
@@ -531,6 +537,7 @@ export async function drawEditProject(slug) {
       const saved = await api('PATCH', `/projects/${encodeURIComponent(p.slug)}`, {
         name: value('name'), url: value('url'), logo: value('logo'), repo: value('repo'), owner: value('owner') ? Number(value('owner')) : null,
         alertEmail: value('alertEmail'), alertPhone: value('alertPhone'), overview,
+        handOverEmail: form.querySelector('#handOverEmail').checked,
       });
       // The answer is the project as read back: an overview that did not stick is said, never passed over.
       if ((saved.overview ?? '') !== (overview.trim() ? overview : '')) throw new Error('the overview did not read back as typed. Try again.');
