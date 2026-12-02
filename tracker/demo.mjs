@@ -28,6 +28,7 @@ import { CLOSE_PHRASE, GO_PHRASE, startServer } from './server.mjs';
 import { DEMO_OWN_PROJECT, DEMO_TOPICS, demoCodeSize, demoNewestRelease, demoPrState, demoSuggest, seedDemo, tickingClock, writeDemoLogs } from './demoData.mjs';
 import { setPasswordUrl } from './account.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
+import { buildReport, dueWeek } from './progressReport.mjs';
 
 /** The test operator's email, on a domain kept for examples, so nothing is ever sent to it. */
 const DEMO_EMAIL = 'operator@example.com';
@@ -60,6 +61,14 @@ try { config = loadProjectConfig(); mergePhrase = config.mergePhrases[0] ?? null
 // the topics the stand-in suggestions name.
 if (config?.githubRepo) store.updateProject('alpha', { repo: config.githubRepo });
 for (const name of DEMO_TOPICS) store.addTopic({ project: 'alpha', name, actor: operator.id });
+// Twelve earlier weeks of Dev Progress Reports on Alpha, so the Docs page
+// shows ten and View More Reports (SP-487); this week's is written when the
+// page first reads the list, as on the real tracker.
+for (let weeks = 12; weeks >= 1; weeks -= 1) {
+  const when = new Date(Date.now() - weeks * 7 * 24 * 60 * 60_000);
+  const report = buildReport({ project: store.getProject('alpha'), ...dueWeek(when), tickets: store.listTickets('alpha'), liveMoves: store.statusMoves('alpha', 'live'), at: when.toISOString() });
+  store.saveProgressReport({ project: 'alpha', ...report, at: when.toISOString() });
+}
 const accountMail = { send: printEmail, pageUrl: null, projectName: 'Demo' };
 // The Pipeline Status pod reads scratch logs in the demo's own folder, never
 // the Mini's real ones, written as Alpha's, so the Settings page shows what

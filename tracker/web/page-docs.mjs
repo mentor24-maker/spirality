@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine } from './render.mjs';
+import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports } from './render.mjs';
 import { api, setTitle, main, putTrail, projectToDraw, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused } from './app.mjs';
 
 /**
@@ -46,6 +46,7 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
     showCommands(commands);
     wireDocumentation(files);
     wireDiagramArrows();
+    showReports(null);
     putTrail([{ label: 'Docs' }]);
     if (firstDraw) scrollToNamed();
     return;
@@ -162,18 +163,57 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
   showCommands(commands);
   wireDocumentation(files);
   wireDiagramArrows();
+  showReports(project);
   putTrail([{ label: 'Docs' }]);
   if (firstDraw) scrollToNamed();
 }
 
 /**
- * The Docs page in two columns (SP-212): the Quick Claude Commands pod down
- * the left third, `rest` (Context Documents, Task Files, Reference Docs and
+ * The Docs page in two columns (SP-212): the Dev Progress Reports pod above
+ * the Quick Claude Commands pod down the left third, `rest` (Context Documents, Task Files, Reference Docs and
  * Work Log) on the right, under the Loop Queue diagram whose boxes open the
  * anatomy page (SP-337). A narrow screen stacks the pod above the rest
  * (app.css).
  */
-const docsColumns = (rest) => `<div class="docs-columns">${commandsSection()}<div class="docs-main">${renderLoopQueueDiagram(docAddress)}${rest}</div></div>`;
+const docsColumns = (rest) => `<div class="docs-columns"><div class="docs-side">${reportsSection()}${commandsSection()}</div><div class="docs-main">${renderLoopQueueDiagram(docAddress)}${rest}</div></div>`;
+
+/**
+ * The Dev Progress Reports pod: the picked project's weekly reports
+ * (tracker/progressReport.mjs), drawn into it by showReports once read.
+ */
+function reportsSection() {
+  return `<section class="reports-pod" aria-labelledby="reports-pod-title">
+    <h2 id="reports-pod-title">Dev Progress Reports</h2>
+    <p class="quiet">A report each Monday on the week before: what went Live, what is waiting on you, and how many tasks are in each status.</p>
+    <div id="report-list"><p class="quiet">Loading…</p></div>
+  </section>`;
+}
+
+/**
+ * Fill the Dev Progress Reports pod with `project`'s reports, the newest
+ * ten first (null: there are no projects). View More Reports shows the rest
+ * in the same pod and moves the keyboard to the first of them. A list that
+ * could not be read, or a report the tracker could not write, says so.
+ */
+async function showReports(project) {
+  const box = document.getElementById('report-list');
+  if (!box) return;
+  if (!project) {
+    box.innerHTML = '<p class="quiet">There are no projects yet.</p>';
+    return;
+  }
+  const read = await api('GET', `/projects/${encodeURIComponent(project.slug)}/progress-reports`).catch(() => null);
+  box.innerHTML = renderProgressReports(read?.reports ?? null, { slug: project.slug, projectName: project.name })
+    + (read?.problem ? `<p class="error">${escapeHtml(read.problem)}</p>` : '');
+  const more = box.querySelector('button.more-reports');
+  more?.addEventListener('click', () => {
+    const list = document.getElementById('more-reports');
+    list.hidden = false;
+    more.setAttribute('aria-expanded', 'true');
+    more.hidden = true;
+    list.querySelector('a')?.focus();
+  });
+}
 
 /**
  * The Quick Claude Commands pod (SP-179, SP-212): a search box over every
@@ -423,6 +463,8 @@ export async function drawDoc(path) {
     main.innerHTML = `<h1>Docs</h1><p>There is no documentation file at <code>${escapeHtml(where)}</code>.</p>${back}`;
     putTrail([{ label: 'Docs', href: '/docs' }, { label: 'Not Found' }]);
   };
+  const report = reportAt();
+  if (!path && report) return drawReport(report, back);
   // Any /docs/<name>/... the page does not know (another project's name, a typo): the same message, never a different page.
   if (!path) return missing(location.pathname);
   let doc;
@@ -445,6 +487,39 @@ export async function drawDoc(path) {
   putTrail([{ label: 'Docs', href: '/docs' }, { label: doc.title }]);
   // SP-331: the page is drawn after it loads, so the browser cannot jump to `#rework` itself; scroll to the heading the address names.
   scrollToNamed();
+}
+
+/** The progress report a `/docs/progress-reports/<project>/<n>` address opens, `{ slug, id }`, or null. */
+export const reportAt = () => {
+  const m = /^\/docs\/progress-reports\/([^/]+)\/([0-9]+)$/.exec(location.pathname);
+  if (!m) return null;
+  try { return { slug: decodeURIComponent(m[1]), id: m[2] }; } catch { return null; }
+};
+
+/**
+ * One weekly Dev Progress Report, drawn from its Markdown as a
+ * documentation file is. Its first "# " heading is the page's own heading.
+ * Read only: a report is written once and never changed.
+ */
+async function drawReport({ slug, id }, back) {
+  let report;
+  try {
+    report = await api('GET', `/projects/${encodeURIComponent(slug)}/progress-reports/${encodeURIComponent(id)}`);
+  } catch (err) {
+    if (!(err instanceof Refused) || err.status !== 404) throw err;
+    main.innerHTML = `<h1>Docs</h1><p>There is no progress report at <code>${escapeHtml(location.pathname)}</code>.</p>${back}`;
+    putTrail([{ label: 'Docs', href: '/docs' }, { label: 'Not Found' }]);
+    return;
+  }
+  const heading = `Dev Progress Report, ${report.title}`;
+  setTitle(`${heading} · Docs · Tracker`);
+  const body = report.body.replace(/^(?:[ \t]*\n)*#[ \t]+.*\n?/, '');
+  main.innerHTML = `
+    ${back}
+    <h1>${escapeHtml(heading)}</h1>
+    <section class="description doc">${renderMarkdown(body)}</section>
+    ${back}`;
+  putTrail([{ label: 'Docs', href: '/docs' }, { label: heading }]);
 }
 
 /** Scroll to the id the address names (`#rework`, `#loop-queue-diagram`): a page drawn after it loads cannot jump there itself (SP-331, SP-361). */

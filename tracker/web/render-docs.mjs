@@ -111,6 +111,30 @@ export function renderContextDocs({ project, docs = [] }, { size, timeOf }) {
   </section>`;
 }
 
+/** How many Dev Progress Reports the Docs page lists before View More Reports. */
+export const REPORTS_SHOWN = 10;
+
+/** The page address of one of a project's progress reports. */
+export const reportHref = (slug, id) => `/docs/progress-reports/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`;
+
+/**
+ * The Dev Progress Reports list on the Docs page (tracker/progressReport.mjs
+ * writes one each Monday): the newest REPORTS_SHOWN, then the rest in a list
+ * of their own, hidden until View More Reports opens it. `reports` is the
+ * project's list, newest first, or null when it could not be read.
+ */
+export function renderProgressReports(reports, { slug, projectName }) {
+  if (reports == null) return '<p class="quiet">The progress reports could not be read.</p>';
+  if (!reports.length) return `<p class="quiet">${escapeHtml(projectName)} has no progress reports yet. One is written each Monday.</p>`;
+  const item = (r) => `<li><a href="${reportHref(slug, r.id)}">${escapeHtml(r.title)}</a></li>`;
+  const shown = reports.slice(0, REPORTS_SHOWN);
+  const more = reports.slice(REPORTS_SHOWN);
+  return `<ul class="report-list">${shown.map(item).join('')}</ul>${more.length
+    ? `<ul class="report-list" id="more-reports" hidden>${more.map(item).join('')}</ul>
+    <button type="button" class="link more-reports" aria-expanded="false" aria-controls="more-reports">View More Reports</button>`
+    : ''}`;
+}
+
 /**
  * SP-195: the Docs page's Reference Docs and Work Log section. Every file
  * there is one of the repository's docs/ Markdown files; its kind comes

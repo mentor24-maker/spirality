@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderMarkdown, unwrapDoc, headingId, renderLoopQueueAnatomy, renderDiagramCut, LOOP_QUEUE_FIGURE_ID, matchCommands, renderCommandList, renderCommandView, renderCommandDetails, commandSummary, commandAbout, commandHref, renderContextDocs, renderLoopQueueDiagram, LOOP_QUEUE_DIAGRAM, LOOP_QUEUE_ARROWS, DIAGRAM_ARROW_HIT_WIDTH, renderArrowDetails, LOOP_QUEUE_STAGES, renderStageDetails, docInfo, docDay, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderDocumentation, DOC_KINDS } from './web/render.mjs';
+import { renderProgressReports, REPORTS_SHOWN, reportHref, renderMarkdown, unwrapDoc, headingId, renderLoopQueueAnatomy, renderDiagramCut, LOOP_QUEUE_FIGURE_ID, matchCommands, renderCommandList, renderCommandView, renderCommandDetails, commandSummary, commandAbout, commandHref, renderContextDocs, renderLoopQueueDiagram, LOOP_QUEUE_DIAGRAM, LOOP_QUEUE_ARROWS, DIAGRAM_ARROW_HIT_WIDTH, renderArrowDetails, LOOP_QUEUE_STAGES, renderStageDetails, docInfo, docDay, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderDocumentation, DOC_KINDS } from './web/render.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
 
@@ -293,7 +293,7 @@ test('the Docs page carries the Commands section; /docs/commands/<name> opens on
   const draw = app.slice(app.indexOf('async function drawDocs'), app.length);
   assert.match(draw, /await api\('GET', '\/commands'\)/);
   assert.match(draw, /<h2 id="commands-pod-title">Quick Claude Commands<\/h2>/);
-  assert.match(draw, /<div class="docs-columns">\$\{commandsSection\(\)\}<div class="docs-main">\$\{renderLoopQueueDiagram\(docAddress\)\}\$\{rest\}<\/div><\/div>/, 'the pod on the left, the rest on the right, under the Loop Queue diagram (SP-337)');
+  assert.match(draw, /<div class="docs-columns"><div class="docs-side">\$\{reportsSection\(\)\}\$\{commandsSection\(\)\}<\/div><div class="docs-main">\$\{renderLoopQueueDiagram\(docAddress\)\}\$\{rest\}<\/div><\/div>/, 'the pods on the left, Dev Progress Reports above Quick Claude Commands (SP-487), the rest on the right, under the Loop Queue diagram (SP-337)');
   assert.equal((draw.match(/\$\{docsColumns\(`/g) ?? []).length, 2, 'with projects and without, the page is drawn in the two columns');
   assert.doesNotMatch(draw, /\$\{commandsSection\(\)\}\s*\$\{documentation\}/, 'the pod is no longer a section between the others');
   assert.match(draw, /<dialog class="command-details" aria-labelledby="command-details-title">[\s\S]*<button type="submit" class="btn">Close<\/button>[\s\S]*<\/dialog>/);
@@ -621,4 +621,35 @@ test('the Docs page draws the anatomy file as that table, gives the diagram its 
   assert.match(css, /table\.anatomy td \{[^}]*vertical-align: top/);
   assert.match(css, /a\.anatomy-box:focus-visible \{[^}]*outline: 2px solid var\(--focus-ring-color\)/);
   assert.match(css, /svg\.anatomy-cut \{[^}]*max-width: 100%/);
+});
+
+// ── Dev Progress Reports (SP-487) ───────────────────────────────────────────
+
+test('the Dev Progress Reports pod lists the newest ten reports and keeps the rest behind View More Reports (SP-487)', () => {
+  const reports = Array.from({ length: 12 }, (_, i) => ({ id: 12 - i, week: `2026-09-${String(30 - i).padStart(2, '0')}`, title: `Week <${12 - i}>` }));
+  const html = renderProgressReports(reports, { slug: 'my proj', projectName: 'Mine' });
+  assert.equal(REPORTS_SHOWN, 10);
+  const [shown, more] = html.split('<ul class="report-list" id="more-reports" hidden>');
+  assert.equal((shown.match(/<li>/g) ?? []).length, 10, 'ten in the first list');
+  assert.equal((more.match(/<li>/g) ?? []).length, 2, 'the other two hidden until asked for');
+  assert.match(shown, /^<ul class="report-list"><li><a href="\/docs\/progress-reports\/my%20proj\/12">Week &lt;12&gt;<\/a><\/li>/, 'newest first, escaped, each linking to its own page');
+  assert.equal(reportHref('a', 3), '/docs/progress-reports/a/3');
+  assert.match(more, /<button type="button" class="link more-reports" aria-expanded="false" aria-controls="more-reports">View More Reports<\/button>/);
+  // Ten or fewer: no second list and no link.
+  const ten = renderProgressReports(reports.slice(0, 10), { slug: 'p', projectName: 'P' });
+  assert.doesNotMatch(ten, /more-reports/);
+  assert.match(renderProgressReports([], { slug: 'p', projectName: 'P&Q' }), /P&amp;Q has no progress reports yet\./);
+  assert.match(renderProgressReports(null, { slug: 'p', projectName: 'P' }), /could not be read/);
+  const app = pageScript();
+  const draw = app.slice(app.indexOf('async function drawDocs'), app.length);
+  assert.match(draw, /<h2 id="reports-pod-title">Dev Progress Reports<\/h2>/);
+  assert.match(draw, /api\('GET', `\/projects\/\$\{encodeURIComponent\(project\.slug\)\}\/progress-reports`\)\.catch\(\(\) => null\)/, 'a failed call leaves the rest of the page drawn');
+  assert.match(draw, /list\.hidden = false;\s*more\.setAttribute\('aria-expanded', 'true'\);/, 'View More Reports opens the list in the same pod');
+  assert.match(draw, /showReports\(null\);/, 'no projects says so in the pod');
+  assert.match(draw, /showReports\(project\);/);
+  const one = app.slice(app.indexOf('async function drawDoc('), app.indexOf('function scrollToNamed('));
+  assert.match(one, /const report = reportAt\(\);\s*if \(!path && report\) return drawReport\(report, back\);/, 'a report opens at its own address under Docs');
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /section\.reports-pod \{ background: var\(--pod-bg\); border: 1px solid var\(--navy-soft\);/, 'the same pod look as Quick Claude Commands');
+  assert.match(css, /\.docs-side \{ display: flex; flex-direction: column;/);
 });
