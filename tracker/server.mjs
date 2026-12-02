@@ -951,6 +951,34 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   }
 
   /**
+   * The check a person's change to a ticket makes on its status, before
+   * anything is written. Filing already lands a non-operator's ticket in
+   * Requested; this holds a later change to the same rule. A status equal to
+   * the ticket's own is not a move, so saving other fields still works. A
+   * move to the operator's two statuses is `ask`'s alone (a loop's sign-in,
+   * never a person's, the operator and admins included), so a mail or text
+   * saying "your turn" always comes from a real hand-over: 403
+   * `operator-status`. Any other move is the project's operator's or an
+   * admin's: anyone else gets 403 `cannot-move`. A loop is never checked.
+   */
+  function requireCanMove(me, ticket, status) {
+    if (me.kind !== 'human' || status == null) return;
+    const wanted = loopStatuses.statusOf(String(status));
+    if (wanted === ticket.status) return;
+    const role = store.roleOf(me.id);
+    if (loopStatuses.OPERATOR_HELD_STATUSES.includes(wanted)) {
+      throw new HttpError(403, 'operator-status',
+        `only ask, from a loop, puts a ticket in "${loopStatuses.DISPLAY[wanted]}", so ${ticket.id} was left as it was; a person cannot move it there.`,
+        { ticket: ticket.id, status: wanted, role });
+    }
+    const operator = store.getProject(ticket.project)?.operator ?? null;
+    if (me.id === operator || role === 'admin') return;
+    throw new HttpError(403, 'cannot-move',
+      `${me.name} (${role}) cannot move ${ticket.id} to "${loopStatuses.DISPLAY[wanted] ?? status}", so it was left as it was; the project's operator or an admin can move it.`,
+      { ticket: ticket.id, status: wanted, role });
+  }
+
+  /**
    * The check filing a ticket makes before it writes: ticket.create on the
    * project (a member, or an admin), and a loop always may
    * (`store.canCreateTickets`). A reviewer or viewer is refused with 403
@@ -1858,6 +1886,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         // a loop always may. Checked before anything else is read from the
         // body, so a refused edit changes nothing and bumps no version.
         requireCanChange(me, ticket.project, ticket.id);
+        requireCanMove(me, ticket, body.status);
         // The contract's hand-off signal: a ticket is assigned to its
         // project's operator or to nobody. A person's change is held to it
         // here; a loop's goes through the door, which already keeps it.

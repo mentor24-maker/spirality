@@ -920,6 +920,97 @@ test('PATCH /tickets/:id needs ticket.edit on the project: a reviewer or viewer 
   } finally { await f.cleanup(); }
 });
 
+test('cannot-move: a person who is not the project\'s operator or an admin cannot change a ticket\'s status, and nothing in the same body is saved; the operator and an admin can; the same status is not a move', async () => {
+  const f = await fixture();
+  try {
+    const person = (name, role, project = 'alpha') => {
+      const a = f.store.createActor({ kind: 'human', name });
+      if (project) f.store.addMember({ project, actor: a.id, by: f.human.id });
+      if (role) f.store.setRole({ actor: a.id, role, by: f.human.id });
+      return { ...a, token: f.store.issueToken(a.id) };
+    };
+    const carl = person('Carl', 'contributor');
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'original', status: 'requested' });
+
+    // A contributor's move is refused, alone or with another field, and writes nothing.
+    for (const body of [{ status: 'queued' }, { status: 'Queued', name: 'renamed by Carl' }]) {
+      const before = f.store.getTicket(t.id);
+      const r = await f.call('PATCH', `/tickets/${t.id}`, { token: carl.token, body });
+      assert.equal(r.status, 403, r.text);
+      assert.equal(r.body.error, 'cannot-move');
+      assert.equal(r.body.ticket, t.id);
+      assert.equal(r.body.status, 'queued');
+      assert.equal(r.body.role, 'contributor');
+      assert.match(r.body.message, /Carl \(contributor\) cannot move AL-\d+ to "Queued"/);
+      assert.match(r.body.message, /operator or an admin can move it/);
+      assert.deepEqual(f.store.getTicket(t.id), before, 'status, name and version unchanged');
+    }
+
+    // Not a move: another field alone, or the status the ticket already has.
+    const renamed = await f.call('PATCH', `/tickets/${t.id}`, { token: carl.token, body: { name: 'renamed by Carl' } });
+    assert.equal(renamed.status, 200, renamed.text);
+    assert.equal(f.store.getTicket(t.id).name, 'renamed by Carl');
+    const same = await f.call('PATCH', `/tickets/${t.id}`, { token: carl.token, body: { status: 'Requested', name: 'again' } });
+    assert.equal(same.status, 200, same.text);
+    assert.equal(f.store.getTicket(t.id).name, 'again');
+    assert.equal(f.store.getTicket(t.id).status, 'requested');
+
+    // The project's operator (a contributor by role) moves it.
+    const op = await f.call('PATCH', `/tickets/${t.id}`, { token: f.humanToken, body: { status: 'queued' } });
+    assert.equal(op.status, 200, op.text);
+    assert.equal(f.store.getTicket(t.id).status, 'queued');
+
+    // An admin who is not the operator moves it.
+    const ada = person('Ada', 'admin', null);
+    const byAdmin = await f.call('PATCH', `/tickets/${t.id}`, { token: ada.token, body: { status: 'requested' } });
+    assert.equal(byAdmin.status, 200, byAdmin.text);
+    assert.equal(f.store.getTicket(t.id).status, 'requested');
+
+    // A loop is not checked.
+    const byLoop = await f.call('PATCH', `/tickets/${t.id}`, { body: { status: 'queued' } });
+    assert.equal(byLoop.status, 200, byLoop.text);
+    assert.equal(f.store.getTicket(t.id).status, 'queued');
+  } finally { await f.cleanup(); }
+});
+
+test('operator-status: no person, operator and admin included, puts a ticket in Needs your input or Ready to launch by changing it; a loop\'s sign-in still can, so ask keeps working', async () => {
+  const f = await fixture();
+  try {
+    const person = (name, role, project = 'alpha') => {
+      const a = f.store.createActor({ kind: 'human', name });
+      if (project) f.store.addMember({ project, actor: a.id, by: f.human.id });
+      if (role) f.store.setRole({ actor: a.id, role, by: f.human.id });
+      return { ...a, token: f.store.issueToken(a.id) };
+    };
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'original', status: 'in review' });
+    const people = [
+      ['the operator', f.humanToken],
+      ['an admin', person('Ada', 'admin', null).token],
+      ['a contributor', person('Carl', 'contributor').token],
+    ];
+    for (const [who, token] of people) {
+      for (const status of ['needs your input', 'Ready to launch']) {
+        const before = f.store.getTicket(t.id);
+        const r = await f.call('PATCH', `/tickets/${t.id}`, { token, body: { status, name: `by ${who}` } });
+        assert.equal(r.status, 403, `${who}, ${status}: ${r.text}`);
+        assert.equal(r.body.error, 'operator-status', `${who}, ${status}`);
+        assert.equal(r.body.ticket, t.id);
+        assert.equal(r.body.status, status.toLowerCase());
+        assert.match(r.body.message, /only ask, from a loop, puts a ticket in/);
+        assert.deepEqual(f.store.getTicket(t.id), before, `${who}, ${status}: nothing written`);
+      }
+    }
+
+    // A loop's sign-in (ask goes through this route) still sets both.
+    for (const status of ['needs your input', 'ready to launch']) {
+      const r = await f.call('PATCH', `/tickets/${t.id}`, { body: { status } });
+      assert.equal(r.status, 200, `${status}: ${r.text}`);
+      assert.equal(f.store.getTicket(t.id).status, status);
+    }
+  } finally { await f.cleanup(); }
+});
+
+
 test('POST /projects/:slug/tickets needs ticket.create on the project: a reviewer or viewer member is 403 cannot-file and nothing is filed; anyone but the operator or a loop files into Requested whatever status they name', async () => {
   const f = await fixture();
   try {
