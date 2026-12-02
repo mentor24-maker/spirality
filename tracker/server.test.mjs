@@ -201,6 +201,147 @@ test('POST /projects/:slug/tickets/suggest-titles answers five titles from a stu
   } finally { await f.cleanup(); }
 });
 
+/**
+ * A stand-in `claude` that holds each run until the test lets it finish: it
+ * reads the run's key from the description ("run:<key>"), notes that it
+ * started, then waits for `release-<key>` beside itself and answers five
+ * titles, or exits non-zero when `fail-<key>` is there too.
+ */
+function gatedClaude(dir, name) {
+  const gate = join(dir, `${name}-gate`);
+  mkdirSync(gate, { recursive: true });
+  const five = ['Gate one', 'Gate two', 'Gate three', 'Gate four', 'Gate five'];
+  const stub = stubClaude(dir, name, `
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const key = (input.match(/run:(\\w+)/) ?? [])[1] ?? 'none';
+  const gate = ${JSON.stringify(gate)};
+  fs.appendFileSync(path.join(gate, 'started'), key + '\\n');
+  const wait = setInterval(() => {
+    if (!fs.existsSync(path.join(gate, 'release-' + key))) return;
+    clearInterval(wait);
+    if (fs.existsSync(path.join(gate, 'fail-' + key))) { process.stderr.write('failed on purpose'); process.exit(1); }
+    process.stdout.write(${JSON.stringify(five.join('\n'))});
+  }, 20);`);
+  const started = () => (existsSync(join(gate, 'started')) ? readFileSync(join(gate, 'started'), 'utf8').split('\n').filter(Boolean) : []);
+  return {
+    command: stub.command,
+    five,
+    started,
+    /** Wait until the run named `key` has started `times` times. */
+    async startedTimes(key, times = 1) {
+      const until = Date.now() + 10000;
+      while (started().filter((k) => k === key).length < times) {
+        if (Date.now() > until) throw new Error(`run ${key} never started (${started().join(',')})`);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    },
+    release(key, { fail = false } = {}) {
+      if (fail) writeFileSync(join(gate, `fail-${key}`), '');
+      writeFileSync(join(gate, `release-${key}`), '');
+    },
+  };
+}
+
+/** A person on project alpha, with a role, and their token. */
+function memberOf(f, name, role = null) {
+  const a = f.store.createActor({ kind: 'human', name });
+  f.store.addMember({ project: 'alpha', actor: a.id, by: f.human.id });
+  if (role) f.store.setRole({ actor: a.id, role, by: f.human.id });
+  return { ...a, token: f.store.issueToken(a.id) };
+}
+
+const TITLES_PATH = '/projects/alpha/tickets/suggest-titles';
+
+test('suggest-titles: the same person asking again while their run is going gets 429 busy, and claude starts once', async () => {
+  const f = await fixture();
+  try {
+    const gate = gatedClaude(f.dir, 'same-person');
+    const at = await f.serve(f.store, { claudeCommand: gate.command, suggestTimeoutMs: 10000 });
+    const first = f.call('POST', TITLES_PATH, { at, token: f.humanToken, body: { description: 'run:a' } });
+    await gate.startedTimes('a');
+    const again = await f.call('POST', TITLES_PATH, { at, token: f.humanToken, body: { description: 'run:a' } });
+    assert.equal(again.status, 429, again.text);
+    assert.equal(again.body.error, 'busy');
+    assert.equal(again.body.message, 'Titles are already being suggested for you. Wait for them, or try again in a moment.');
+    assert.ok(f.lines.some((l) => l === `suggest-titles: busy (person) actor=${f.human.id}`), f.lines.join(' | '));
+    gate.release('a');
+    const done = await first;
+    assert.equal(done.status, 200, done.text);
+    assert.deepEqual(done.body.titles, gate.five);
+    assert.deepEqual(gate.started(), ['a'], 'the second request ran nothing');
+  } finally { await f.cleanup(); }
+});
+
+test('suggest-titles: with the cap reached, anyone else gets 429 busy and nothing runs; once a run ends a new one runs', async () => {
+  const f = await fixture();
+  try {
+    const gate = gatedClaude(f.dir, 'cap');
+    const at = await f.serve(f.store, { claudeCommand: gate.command, suggestTimeoutMs: 10000, titleRunCap: 2 });
+    const carl = memberOf(f, 'Carl', 'contributor');
+    const edna = memberOf(f, 'Edna', 'editor');
+    const one = f.call('POST', TITLES_PATH, { at, token: f.humanToken, body: { description: 'run:one' } });
+    const two = f.call('POST', TITLES_PATH, { at, token: carl.token, body: { description: 'run:two' } });
+    await gate.startedTimes('one');
+    await gate.startedTimes('two');
+    const third = await f.call('POST', TITLES_PATH, { at, token: edna.token, body: { description: 'run:three' } });
+    assert.equal(third.status, 429, third.text);
+    assert.equal(third.body.error, 'busy');
+    assert.equal(third.body.message, 'The tracker is suggesting titles for others right now. Try again in a moment, or write your own.');
+    assert.ok(f.lines.some((l) => l === `suggest-titles: busy (tracker) actor=${edna.id}`), f.lines.join(' | '));
+    assert.ok(!gate.started().includes('three'), 'past the cap, nothing ran');
+
+    gate.release('one');
+    assert.equal((await one).status, 200);
+    gate.release('three');
+    const now = await f.call('POST', TITLES_PATH, { at, token: edna.token, body: { description: 'run:three' } });
+    assert.equal(now.status, 200, now.text);
+    gate.release('two');
+    assert.equal((await two).status, 200);
+    assert.deepEqual([...gate.started()].sort(), ['one', 'three', 'two']);
+  } finally { await f.cleanup(); }
+});
+
+test('suggest-titles: a run that fails or times out frees its place, so the same person can ask again at once', async () => {
+  const f = await fixture();
+  try {
+    const gate = gatedClaude(f.dir, 'fails');
+    const at = await f.serve(f.store, { claudeCommand: gate.command, suggestTimeoutMs: 10000, titleRunCap: 1 });
+    gate.release('bad', { fail: true });
+    const bad = await f.call('POST', TITLES_PATH, { at, token: f.humanToken, body: { description: 'run:bad' } });
+    assert.equal(bad.status, 502, bad.text);
+    gate.release('good');
+    const good = await f.call('POST', TITLES_PATH, { at, token: f.humanToken, body: { description: 'run:good' } });
+    assert.equal(good.status, 200, good.text);
+
+    // Timed out: the run is stopped at the limit and the place is free again.
+    const hang = stubClaude(f.dir, 'hang-free', 'setInterval(() => {}, 1000);');
+    const hangAt = await f.serve(f.store, { claudeCommand: hang.command, suggestTimeoutMs: 400, titleRunCap: 1 });
+    for (let i = 0; i < 2; i += 1) {
+      const slow = await f.call('POST', TITLES_PATH, { at: hangAt, token: f.humanToken, body: { description: 'x' } });
+      assert.equal(slow.status, 504, `try ${i + 1}: ${slow.text}`);
+    }
+    assert.ok(!f.lines.some((l) => l.startsWith('suggest-titles: busy')), f.lines.join(' | '));
+  } finally { await f.cleanup(); }
+});
+
+test('suggest-titles: a reviewer or viewer on the project is 403 cannot-file and claude never starts', async () => {
+  const f = await fixture();
+  try {
+    const gate = gatedClaude(f.dir, 'viewer');
+    const at = await f.serve(f.store, { claudeCommand: gate.command, suggestTimeoutMs: 10000 });
+    for (const [name, role] of [['Rita', 'reviewer'], ['Vera', 'viewer']]) {
+      const p = memberOf(f, name, role);
+      const r = await f.call('POST', TITLES_PATH, { at, token: p.token, body: { description: 'run:no' } });
+      assert.equal(r.status, 403, `${name}: ${r.text}`);
+      assert.equal(r.body.error, 'cannot-file');
+      assert.equal(r.body.role, role);
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(gate.started(), [], 'no run started');
+  } finally { await f.cleanup(); }
+});
+
 test('POST /projects/:slug/tickets/check names the project the words fit better, or none, and writes nothing', async () => {
   const f = await fixture();
   try {

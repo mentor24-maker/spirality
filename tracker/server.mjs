@@ -244,9 +244,20 @@ const SUGGEST_MESSAGES = Object.freeze({
   'too-slow': 'The title suggestions took too long and were stopped. Try again, or write your own.',
   'bad-answer': 'The title suggestions came back garbled. Try again, or write your own.',
   failed: 'No titles could be suggested this time. Try again, or write your own.',
+  busy: 'The tracker is suggesting titles for others right now. Try again in a moment, or write your own.',
 });
 /** The answer each refused suggestion gets (tracker/titleSuggest.mjs); any other code is 502. */
-const SUGGEST_REFUSALS = Object.freeze({ 'no-description': 400, 'no-claude': 503, 'too-slow': 504, 'bad-answer': 502, failed: 502 });
+const SUGGEST_REFUSALS = Object.freeze({ 'no-description': 400, 'no-claude': 503, 'too-slow': 504, 'bad-answer': 502, failed: 502, busy: 429 });
+/** The busy answer to a person whose own title run is still going. */
+const SUGGEST_BUSY_FOR_YOU = 'Titles are already being suggested for you. Wait for them, or try again in a moment.';
+/**
+ * How many title runs may go at once on the whole tracker. Each is a Claude
+ * run on this machine, drawing on the quota and memory the lanes need; past
+ * it a request is refused with 429 `busy`, never queued. Each person (and
+ * each loop) may have one going at a time. A test sets its own with
+ * `titleRunCap`.
+ */
+export const TITLE_RUN_CAP = 3;
 
 /** The fields a new project may carry. */
 const PROJECT_FIELDS = Object.freeze(['name', 'slug', 'prefix', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone']);
@@ -721,6 +732,7 @@ function readReportType(text) {
  * `claudeCommand` is the `claude` the title suggester runs:
  * TRACKER_CLAUDE when the server starts, else `claude` on the PATH; a test
  * names a stub. `suggestTimeoutMs` is how long one suggestion may take.
+ * `titleRunCap` is how many title runs may go at once (TITLE_RUN_CAP).
  * `claudeToken` is the long-lived Claude sign-in (loadClaudeToken) the
  * title and next-task suggestions run with, and nothing else is given; null
  * runs them on the machine's own sign-in, as before. It is never logged.
@@ -734,7 +746,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -782,6 +794,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   // The run's claude defaults to the handler's own claudeCommand, so a test
   // that gives a stub claudeCommand can never start the real claude here.
   const { run: suggestRun, ...suggestOptions } = suggest ?? {};
+  // The title runs going now, by the actor who asked: one each, and at most
+  // titleRunCap in all. Kept in memory; a restart starts with none.
+  const titleRuns = new Set();
   const suggester = createSuggester({
     store,
     options: { claudeBin: claudeCommand, ...suggestOptions, ...(claudeToken ? { claudeToken } : {}) },
@@ -1762,16 +1777,28 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
 
     // The Add Task box's title suggester: five titles from the
     // description, and the title typed when there is one, by a Claude run on
-    // this machine (tracker/titleSuggest.mjs). The same sign-in and project
-    // rules as the check above; it writes nothing.
+    // this machine (tracker/titleSuggest.mjs). It writes nothing. Only
+    // someone who may file a ticket on the project may start one (a reviewer
+    // or viewer is 403 `cannot-file` before the body is read), one run per
+    // person and titleRunCap in all; past either, 429 `busy`, never queued.
     if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'tickets' && parts[3] === 'suggest-titles' && method === 'POST') {
-      requireProject(parts[1], me);
+      const project = requireProject(parts[1], me);
+      requireCanFile(me, project.slug);
       const body = await readJson(req);
       checkBody(body, me, SUGGEST_FIELDS);
       for (const key of SUGGEST_FIELDS) {
         if (body[key] != null && typeof body[key] !== 'string') throw new HttpError(400, 'bad-field', `${key} must be text.`);
       }
       if (!body.description?.trim()) throw new HttpError(400, 'no-description', 'Write a description first: the titles are suggested from it.');
+      if (titleRuns.has(me.id)) {
+        log(`suggest-titles: busy (person) actor=${me.id}`);
+        throw new HttpError(SUGGEST_REFUSALS.busy, 'busy', SUGGEST_BUSY_FOR_YOU);
+      }
+      if (titleRuns.size >= titleRunCap) {
+        log(`suggest-titles: busy (tracker) actor=${me.id}`);
+        throw new HttpError(SUGGEST_REFUSALS.busy, 'busy', SUGGEST_MESSAGES.busy);
+      }
+      titleRuns.add(me.id);
       try {
         const titles = await suggestTitles({ description: body.description, title: body.title ?? null }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: claudeToken });
         return [200, { titles }];
@@ -1779,6 +1806,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (!(err instanceof TitleSuggestError)) throw err;
         log(`suggest-titles: no suggestions (${err.code}): ${err.message}`);
         throw new HttpError(SUGGEST_REFUSALS[err.code] ?? 502, err.code, SUGGEST_MESSAGES[err.code] ?? 'No titles could be suggested this time. Try again, or write your own.');
+      } finally {
+        // However the run ended, its place is free again.
+        titleRuns.delete(me.id);
       }
     }
 
@@ -2209,8 +2239,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken }) {
-  const server = createServer(createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken }));
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap }) {
+  const server = createServer(createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap }));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
