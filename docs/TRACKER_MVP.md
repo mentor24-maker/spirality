@@ -727,7 +727,11 @@ with no `trackerPort` (or a checkout with no `tracker/server.mjs`) never
 restarts anything. The server is down for a few seconds during the restart.
 
 Logs are in the configured log folder: `<projectSlug>-tracker.log` (one line
-per request: method, address, answer, actor id; never a token) and
+per write, and per read the tracker refused or could not answer: method,
+address, answer, actor id; never a token. A read that succeeded, a page
+served or a redirect writes no line: they were about 99 of every 100 lines
+and nobody read them. Sign-ins, refusals, errors and named events such as a
+deleted ticket are logged as before) and
 `<projectSlug>-tracker-backup.log` (one `backup OK` or `backup FAILED` line
 per night).
 
