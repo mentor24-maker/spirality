@@ -3957,7 +3957,8 @@ test('GET /pipeline answers each loop stage from the logs the project config nam
     const logs = join(f.dir, 'logs');
     mkdirSync(logs);
     const stamp = (d) => d.toLocaleString('sv-SE').replace('T', ' '); // 2026-11-09 18:22:34, local time
-    const began = new Date('2026-11-09T18:22:34');
+    // A minute ago, whole seconds as the log writes them: under way, not past its stall limit (SP-468).
+    const began = new Date(Math.floor((Date.now() - 60_000) / 1000) * 1000);
     writeFileSync(join(logs, 'alpha-loop-review.log'), `===== ${stamp(began)} START /loop-review =====\nreport text\n`);
     const server = await startServer({ store: f.store, port: 0, pipeline: { logDir: logs, slug: 'alpha' } });
     try {

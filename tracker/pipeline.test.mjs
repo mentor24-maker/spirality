@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { FAILING_AFTER, FAILING_REASONS, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, STAGES } from './pipeline.mjs';
+import { FAILING_AFTER, FAILING_REASONS, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, stallAfterOf, STAGES, STALL_FLOOR, STALL_INTERVALS } from './pipeline.mjs';
 import { logClock, logDate } from './demoData.mjs';
 import { INTERVALS } from '../scripts/lib/loopSchedule.mjs';
 
@@ -43,7 +43,8 @@ test('four stages from scratch logs: a sleeping lane, a running lane, the relay,
     'proj-relay.log': [relayStart(at('2026-11-09T18:37:36')), '[relay] working', relayEnd(at('2026-11-09T18:37:52'))].join('\n'),
   });
   try {
-    const answer = pipelineOf({ logDir: dir, slug: 'proj' });
+    // The clock a few minutes into Build's pass: under way, not stuck (SP-468).
+    const answer = pipelineOf({ logDir: dir, slug: 'proj' }, { now: at('2026-11-09T18:50:00').getTime() });
     const by = Object.fromEntries(answer.stages.map((s) => [s.name, s]));
     assert.deepEqual(answer.stages.map((s) => s.name), ['Relay', 'Build', 'Review', 'Intake']);
     assert.deepEqual(by.Review, {
@@ -126,7 +127,7 @@ test('a running relay says running; a log with no passes in it answers "no passe
     'p-loop-intake.log': '[loop-runner] another runner (pid 1) holds the lock; not starting a second.',
   });
   try {
-    const by = Object.fromEntries(pipelineOf({ logDir: dir, slug: 'p' }).stages.map((s) => [s.job, s]));
+    const by = Object.fromEntries(pipelineOf({ logDir: dir, slug: 'p' }, { now: at('2026-11-09T18:38:00').getTime() }).stages.map((s) => [s.job, s]));
     assert.equal(by.relay.running, true);
     assert.equal(by.relay.nextDue, null);
     assert.equal(by['loop-intake'].logged, false);
@@ -172,7 +173,7 @@ test('a sleeping line past midnight belongs to the next day; another job\'s line
   const build = readStage(text, 'loop-build');
   assert.equal(build.running, false);
   assert.equal(build.nextDue.toISOString(), at('2026-11-10T00:30:01').toISOString());
-  const review = readStage(text, 'loop-review');
+  const review = readStage(text, 'loop-review', { now: at('2026-11-10T00:05:00').getTime() });
   assert.equal(review.running, true);
   // A pass that ended with no sleeping line after it: its next time is not known.
   const noSleep = readStage([start('loop-intake', at('2026-11-09T10:00:00')), end('loop-intake', at('2026-11-09T10:02:00'))].join('\n'), 'loop-intake');
@@ -251,7 +252,7 @@ test('three relay passes in a row that could not resolve GitHub: failing since t
     { failing: true, failedPasses: 3, failingSince: firsts[0].toISOString(), failingReason: "can't reach the internet" },
   );
   // A fourth pass under way neither breaks the run nor adds to it.
-  const running = readStage([text, relayStart(at('2026-11-10T21:30:00'))].join('\n'), 'relay', { interval: 600 });
+  const running = readStage([text, relayStart(at('2026-11-10T21:30:00'))].join('\n'), 'relay', { interval: 600, now: at('2026-11-10T21:31:00').getTime() });
   assert.equal(running.running, true);
   assert.equal(running.failedPasses, 3);
   assert.equal(running.failing, true);
@@ -298,7 +299,7 @@ test('the reason comes from the newest failed pass: offline earlier, failing oth
     const offline = [0, 10, 20].flatMap((m) => [relayStart(at(`2026-11-10T21:${String(m).padStart(2, '0')}:00`)), said, relayFailed(at(`2026-11-10T21:${String(m).padStart(2, '0')}:10`))]);
     assert.equal(readStage(offline.join('\n'), 'relay').failingReason, FAILING_REASONS.offline, said);
   }
-  assert.deepEqual(Object.values(FAILING_REASONS).sort(), ["can't reach the internet", 'keeps failing']);
+  assert.deepEqual(Object.values(FAILING_REASONS).sort(), ["can't reach the internet", 'is stuck partway through a pass', 'keeps failing', 'keeps stopping before its passes finish']);
 });
 
 test('GET /pipeline\'s answer for a failing stage carries counts, a time and the fixed reason words, never a line of the log (SP-218)', () => {
@@ -408,7 +409,7 @@ test('a log the nightly trim just emptied reads from its earlier copy: a pass st
       end('loop-review', at('2026-12-01T01:10:00')),
       sleeping('loop-review', at('2026-12-01T01:10:00')),
     ].join('\n') + '\n'));
-    const { stages } = pipelineOf({ logDir: dir, slug: 'proj' });
+    const { stages } = pipelineOf({ logDir: dir, slug: 'proj' }, { now: at('2026-12-01T02:01:00').getTime() });
     const build = stages.find((s) => s.job === 'loop-build');
     assert.equal(build.logged, true);
     assert.equal(build.running, true, 'the START in the copy, with no END after it');
@@ -459,5 +460,74 @@ test('an earlier copy is decompressed once until it changes, not on every ask of
     assert.deepEqual(readEarlierTail(log), { readable: true, text: '' });
     mkdirSync(`${log}.1.gz`);
     assert.equal(readEarlierTail(log).readable, false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// SP-468: on 2026-11-30 the Mini's disk filled and every relay pass for 40
+// minutes died before its END line, while the Console said "running".
+const ms = (s) => at(s).getTime();
+
+test('relay passes that start and die with no END line: a START after a START is a failed pass, three of them make the stage failing and not running (SP-468)', () => {
+  const dying = ['2026-11-30T13:44:00', '2026-11-30T13:54:00', '2026-11-30T14:04:00'].map((t) => [relayStart(at(t)), 'pulling main']).flat();
+  const healthy = [relayStart(at('2026-11-30T13:34:00')), relayEnd(at('2026-11-30T13:34:30'))];
+  // Three STARTs and no END, the newest past the relay's stall limit: three failed passes.
+  const three = readStage([...healthy, ...dying].join('\n'), 'relay', { interval: 600, now: ms('2026-11-30T15:30:00') });
+  assert.deepEqual(
+    { failing: three.failing, failedPasses: three.failedPasses, running: three.running, failingSince: three.failingSince.toISOString(), failingReason: three.failingReason, nextDue: three.nextDue },
+    { failing: true, failedPasses: 3, running: false, failingSince: at('2026-11-30T13:44:00').toISOString(), failingReason: FAILING_REASONS.stalled, nextDue: null },
+  );
+  // The outage as it ran: a fourth START a minute old after three that died. Not "running", and its tiles stop saying "Now".
+  const fourth = readStage([...healthy, ...dying, relayStart(at('2026-11-30T14:14:00'))].join('\n'), 'relay', { interval: 600, now: ms('2026-11-30T14:15:00') });
+  assert.deepEqual(
+    [fourth.failing, fourth.failedPasses, fourth.running, fourth.failingReason],
+    [true, 3, false, FAILING_REASONS.unfinished],
+  );
+  assert.equal(fourth.nextDue.toISOString(), at('2026-11-30T14:24:00').toISOString(), 'the next tick is still known');
+  // Two dead and one fresh: not failing yet, and the fresh one is under way (the same three as bad exits need).
+  const early = readStage([...healthy, ...dying].join('\n'), 'relay', { interval: 600, now: ms('2026-11-30T14:05:00') });
+  assert.deepEqual([early.failing, early.failedPasses, early.running], [false, 2, true]);
+  // A pass that finishes after them clears it.
+  const back = readStage([...healthy, ...dying, relayEnd(at('2026-11-30T14:04:30'))].join('\n'), 'relay', { interval: 600, now: ms('2026-11-30T14:05:00') });
+  assert.deepEqual([back.failing, back.failedPasses, back.running], [false, 0, false]);
+});
+
+test('one START with no END older than its stall limit is stuck: not running, nothing due, the stage failing; a fresh one, or a long healthy build, still runs (SP-468)', () => {
+  const started = at('2026-11-30T10:00:00');
+  const text = [start('loop-build', at('2026-11-30T09:00:00')), end('loop-build', at('2026-11-30T09:20:00')), sleeping('loop-build', at('2026-11-30T09:20:00')), start('loop-build', started), 'building'].join('\n');
+  const limit = stallAfterOf('loop-build', 1800);
+  const stuck = readStage(text, 'loop-build', { now: started.getTime() + limit * 1000 + 1000 });
+  assert.deepEqual(
+    { running: stuck.running, failing: stuck.failing, failedPasses: stuck.failedPasses, failingSince: stuck.failingSince.toISOString(), failingReason: stuck.failingReason, nextDue: stuck.nextDue, lastStart: stuck.lastStart.toISOString() },
+    { running: false, failing: true, failedPasses: 1, failingSince: started.toISOString(), failingReason: FAILING_REASONS.stalled, nextDue: null, lastStart: started.toISOString() },
+  );
+  // A minute in: under way, exactly as before.
+  const fresh = readStage(text, 'loop-build', { now: started.getTime() + 60_000 });
+  assert.deepEqual([fresh.running, fresh.failing, fresh.failedPasses, fresh.failingReason, fresh.nextDue], [true, false, 0, null, null]);
+  // Two and a half hours in (a build may run its two-hour limit and more to write its END): still running.
+  const long = readStage(text, 'loop-build', { now: started.getTime() + 2.5 * 3600_000 });
+  assert.deepEqual([long.running, long.failing], [true, false]);
+});
+
+test('the stall limit is several wake times, never shorter than a lane pass may run (SP-468)', () => {
+  assert.equal(STALL_INTERVALS, 6);
+  assert.equal(stallAfterOf('relay', 600), 3600);
+  assert.equal(stallAfterOf('relay', 1800), 6 * 1800);
+  assert.equal(stallAfterOf('relay', 60), STALL_FLOOR.relay, 'a relay set to wake every minute still gets an hour');
+  assert.equal(stallAfterOf('loop-build', 60), STALL_FLOOR.lane, 'a lane set to wake every minute is not stuck inside its own time limit');
+  assert.ok(STALL_FLOOR.lane > 7200, 'longer than the runner\'s default two-hour pass limit');
+  assert.equal(stallAfterOf('loop-review', 3600), 6 * 3600);
+  assert.equal(stallAfterOf('loop-intake', null), Math.max(6 * INTERVALS['loop-intake'], STALL_FLOOR.lane), 'no wake time known: its default');
+});
+
+test('GET /pipeline reads the clock it is given: a stuck lane is not running and its reason is the fixed words (SP-468)', () => {
+  const dir = scratch({ 'proj-loop-review.log': [start('loop-review', at('2026-11-30T08:00:00')), 'SECRET-LOOKING report'].join('\n') });
+  try {
+    const review = pipelineOf({ logDir: dir, slug: 'proj' }, { now: ms('2026-11-30T14:00:00') }).stages.find((s) => s.job === 'loop-review');
+    assert.deepEqual(
+      [review.logged, review.running, review.nextDue, review.failing, review.failedPasses, review.failingReason],
+      [true, false, null, true, 1, 'is stuck partway through a pass'],
+    );
+    const fresh = pipelineOf({ logDir: dir, slug: 'proj' }, { now: ms('2026-11-30T08:05:00') }).stages.find((s) => s.job === 'loop-review');
+    assert.deepEqual([fresh.running, fresh.failing], [true, false]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
