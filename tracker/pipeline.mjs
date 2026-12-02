@@ -52,10 +52,11 @@
  * reason is one of FAILING_REASONS, matched in the newest failed pass's text
  * and never copied from it.
  */
-import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { intervalOf } from '../scripts/lib/loopSchedule.mjs';
+import { earlierCopyOf, readEarlierCopy } from '../lib/logTrim.mjs';
 
 /** The stages the pod shows, in its order, each with the job that runs it. */
 export const STAGES = Object.freeze([
@@ -93,6 +94,35 @@ export function readTail(file, bytes = TAIL_BYTES) {
   } finally {
     closeSync(fd);
   }
+}
+
+// The end of each earlier copy already read, by path, with the size and time
+// it had then: the Console asks every few seconds, and a copy only changes
+// once a night, so it is decompressed once per trim, not once per ask.
+const earlierSeen = new Map();
+
+/**
+ * The end of `log`'s earlier copy (`<log>.1.gz`, left by the nightly trim,
+ * SP-485), `tailBytes` of it from a whole line: `{ readable: true, text }`,
+ * empty text when there is no copy, or `{ readable: false }` when it is
+ * damaged (SP-458). Never throws.
+ */
+export function readEarlierTail(log, tailBytes = TAIL_BYTES) {
+  const copy = earlierCopyOf(log);
+  let stamp;
+  try {
+    const st = statSync(copy);
+    stamp = `${st.size}:${st.mtimeMs}:${tailBytes}`;
+  } catch (err) {
+    earlierSeen.delete(copy);
+    if (err?.code === 'ENOENT') return { readable: true, text: '' };
+    return { readable: false, why: err?.code || err?.message };
+  }
+  const seen = earlierSeen.get(copy);
+  if (seen && seen.stamp === stamp) return seen.read;
+  const read = readEarlierCopy(log, { tailBytes });
+  earlierSeen.set(copy, { stamp, read });
+  return read;
 }
 
 /** Failed passes in a row that make a stage failing: 30 minutes of the relay, 90 of a lane. */
@@ -261,10 +291,13 @@ export function pausedBy(controls, job) {
  * (a lane with no sleeping line in view sleeps the set value next).
  * A stage whose log is
  * missing, or has no pass in it yet, answers `logged: false`; one whose log
- * cannot be read answers that too, with `unreadable: true`. One stage never
+ * cannot be read answers that too, with `unreadable: true`. A log with
+ * nothing of its job's in it is read after its earlier copy, the
+ * `<log>.1.gz` the nightly trim leaves (`readEarlier`, readEarlierTail);
+ * a damaged copy is `unreadable` too. One stage never
  * fails the others.
  */
-export function pipelineOf({ logDir, slug }, { tailBytes = TAIL_BYTES, wake = {}, controls = null } = {}) {
+export function pipelineOf({ logDir, slug }, { tailBytes = TAIL_BYTES, wake = {}, controls = null, readEarlier = readEarlierTail } = {}) {
   const folder = logFolderOf(logDir);
   return {
     stages: STAGES.map(({ name, job }) => {
@@ -272,13 +305,25 @@ export function pipelineOf({ logDir, slug }, { tailBytes = TAIL_BYTES, wake = {}
       const set = seconds(wake?.[job]) ?? intervalOf(job);
       // The relay's next start comes from the wake time its tick goes by; the lanes write theirs as a sleeping line.
       const relayUsed = job === 'relay' ? (relayIntervalOf(folder, slug) ?? intervalOf(job)) : null;
+      const log = join(folder, `${slug}-${job}.log`);
+      const unreadable = { name, job, logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: relayUsed ?? set, set, used: relayUsed, nextDue: null, ...NOT_FAILING, paused, model: null, unreadable: true };
       let text;
       try {
-        text = readTail(join(folder, `${slug}-${job}.log`), tailBytes);
+        text = readTail(log, tailBytes);
       } catch {
-        return { name, job, logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: relayUsed ?? set, set, used: relayUsed, nextDue: null, ...NOT_FAILING, paused, model: null, unreadable: true };
+        return unreadable;
       }
-      const stage = readStage(text, job, { interval: relayUsed ?? set });
+      let stage = readStage(text, job, { interval: relayUsed ?? set });
+      if (!stage.logged) {
+        // Nothing of this job's in the log: the nightly trim may just have
+        // emptied it, so its last pass is in the earlier copy (SP-458).
+        const earlier = readEarlier(log, tailBytes);
+        if (!earlier.readable) return unreadable;
+        if (earlier.text) {
+          const joined = text ? `${earlier.text.replace(/\n?$/, '\n')}${text}` : earlier.text;
+          stage = readStage(joined, job, { interval: relayUsed ?? set });
+        }
+      }
       const used = job === 'relay' ? relayUsed : stage.slept;
       return {
         name, job, logged: stage.logged, running: stage.running,

@@ -65,6 +65,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, namedProjectFolder } from '../lib/projectConfig.mjs';
 import { LANES } from '../lib/onboardLanes.mjs';
+import { readEarlierCopy } from '../lib/logTrim.mjs';
 import { laneFile } from './lib/laneFiles.mjs';
 import { intervalOf } from './lib/loopSchedule.mjs';
 import { defaultRead as readSettingsFromDoor, wakeFrom } from './lib/wakeSetting.mjs';
@@ -119,32 +120,44 @@ export function laneSettings(settings, lane, { projectLanes = [] } = {}) {
 export const LOG_TAIL_BYTES = 512 * 1024;
 
 /**
- * A lane's log, the end of it first (SP-266 review): the build and review
- * logs are never rotated, and the heartbeat runs every relay wake. When the
- * tail holds no dated line for the lane (a long pass's output pushed its
- * START further back), the whole file is read, so a running pass is never
- * missed for being long.
+ * A lane's log, the end of it first (SP-266 review): the heartbeat runs every
+ * relay wake. When the tail holds no dated line for the lane (a long pass's
+ * output pushed its START further back), the whole file is read, so a
+ * running pass is never missed for being long.
+ *
+ * The nightly trim (SP-485, lib/logTrim.mjs) empties a log past its limit
+ * and keeps what it held as `<log>.1.gz`. Only when the whole log holds no
+ * dated line for the lane is that earlier copy read (SP-458), and the text
+ * returned is the copy followed by the log, so a pass that started before
+ * the trim still reads as running. A damaged copy reads as unreadable.
  */
-export function readLaneLog(file, lane, { tailBytes = LOG_TAIL_BYTES } = {}) {
-  if (!existsSync(file)) return { readable: true, text: '' };
+export function readLaneLog(file, lane, { tailBytes = LOG_TAIL_BYTES, readEarlier = readEarlierCopy } = {}) {
+  let text = '';
   let fd;
   try {
-    fd = openSync(file, 'r');
-    const size = fstatSync(fd).size;
-    if (size > tailBytes) {
-      const buf = Buffer.alloc(tailBytes);
-      const got = readSync(fd, buf, 0, tailBytes, size - tailBytes);
-      const tail = buf.subarray(0, got).toString('utf8');
-      // The first line of the tail may be cut part-way; drop it.
-      const text = tail.slice(tail.indexOf('\n') + 1);
+    if (existsSync(file)) {
+      fd = openSync(file, 'r');
+      const size = fstatSync(fd).size;
+      if (size > tailBytes) {
+        const buf = Buffer.alloc(tailBytes);
+        const got = readSync(fd, buf, 0, tailBytes, size - tailBytes);
+        const tail = buf.subarray(0, got).toString('utf8');
+        // The first line of the tail may be cut part-way; drop it.
+        const end = tail.slice(tail.indexOf('\n') + 1);
+        if (hb.lastBeatFromLog(end, lane).found) return { readable: true, text: end };
+      }
+      text = readFileSync(file, 'utf8');
       if (hb.lastBeatFromLog(text, lane).found) return { readable: true, text };
     }
-    return { readable: true, text: readFileSync(file, 'utf8') };
   } catch (e) {
     return { readable: false, why: e.code || e.message };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+  const earlier = readEarlier(file);
+  if (!earlier.readable) return { readable: false, why: earlier.why };
+  if (!earlier.text) return { readable: true, text };
+  return { readable: true, text: text ? `${earlier.text.replace(/\n?$/, '\n')}${text}` : earlier.text };
 }
 
 /**
