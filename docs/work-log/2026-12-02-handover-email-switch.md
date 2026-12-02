@@ -1,0 +1,3 @@
+## 2026-12-02 — The hand-over emails use up our Resend credits and Dane never reads them: make them optional and off by default (#413)
+
+Every time a ticket started waiting on Dane, the tracker sent him an email about it, about 100 a day across all the projects. He never reads them because he watches the tracker's list during the day, and they were using up the email service's credits. Each project's Edit Project page now has a "Hand-Over Email" checkbox, and it starts unchecked for every project, so no hand-over email goes out unless he turns one on. When it is on, the email goes where it always did. The texts to his phone, and the password-reset and invite emails, work exactly as before. The tracker's log says once at startup which projects have the email on.
