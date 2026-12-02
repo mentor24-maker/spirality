@@ -734,6 +734,16 @@ the value up or gets it from somewhere. His "done" is checked by name
 (`doppler secrets --only-names`, which shows no values) before work goes on,
 and a missing name gets a fresh card, not a build (2026-11-18, UB-7).
 
+A question Dane has already answered is never put to him again. When his
+answer needs work the lane that holds the ticket may not do (a hand-run
+session's step, or another project's), the lane writes one plain note naming
+his choice, the step and who takes it, leaves the ticket for a hand-run
+session and files the step in the queue of the project that owns it. A card
+that must still go to him opens with the answer it builds on and asks only
+for what is new. On 2026-11-30 he answered "A" on CAS-28; the next lane pass
+found the step was Spirality's and posted him a new A/B card re-asking the
+same thing in other words, and he could not tell the options apart (SP-474).
+
 ### A file link names a commit, never a branch (2026-11-09)
 
 Every GitHub file link a loop writes on a ticket (a card, a test step, a
