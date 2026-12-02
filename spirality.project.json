@@ -28,6 +28,7 @@
     ".github/workflows/"
   ],
   "autoMergeLanes": [],
+  "usageLimitSleep": true,
   "operatorName": "Dane",
   "projectSlug": "spirality",
   "legacyMachinePrefixes": [],
