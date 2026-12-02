@@ -2141,20 +2141,24 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     const isPublic = viaPublicAddress(req, publicHost);
     if (isPublic) res.setHeader('strict-transport-security', HSTS);
     const asPage = req.method === 'GET' || req.method === 'HEAD';
+    // A read that succeeded (or redirected) leaves no line: they were about
+    // 99 of every 100 lines in the log, and nobody read them. Writes,
+    // refusals and errors are still logged.
+    const logRequest = (line) => { if (!asPage || status >= 400) log(line); };
     try {
       const onward = asPage ? pageRedirect(url.pathname, req.headers.accept) : null;
       if (onward) {
         status = 302;
         res.writeHead(status, { location: onward + url.search, 'cache-control': 'no-store', vary: 'accept', 'content-length': 0 });
         res.end();
-        log(`${req.method} ${url.pathname} ${status} -> ${onward}`);
+        logRequest(`${req.method} ${url.pathname} ${status} -> ${onward}`);
         return;
       }
       const page = asPage ? pageFile(url.pathname, req.headers.accept) : null;
       if (page) {
         status = 200;
         sendPage(res, page);
-        log(`${req.method} ${url.pathname} ${status} page`);
+        logRequest(`${req.method} ${url.pathname} ${status} page`);
         return;
       }
       const account = await accountRoute(req, url, isPublic);
@@ -2162,7 +2166,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         const [code, body, headers, after] = account;
         status = code;
         send(res, status, body, headers);
-        log(`${req.method} ${url.pathname} ${status} actor=-`);
+        logRequest(`${req.method} ${url.pathname} ${status} actor=-`);
         if (after) await after().catch((err) => log(`error after ${req.method} ${url.pathname}: ${err?.message ?? err}`));
         return;
       }
@@ -2198,7 +2202,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         log(`error ${req.method} ${url.pathname}: ${err?.message ?? err}`);
       }
     }
-    log(`${req.method} ${url.pathname} ${status} actor=${me ? me.id : '-'}`);
+    logRequest(`${req.method} ${url.pathname} ${status} actor=${me ? me.id : '-'}`);
     if (wrote && waker) waker.afterWrite(wrote, { actor: me });
     if (wrote && notifier) await notifier.afterWrite(wrote.ticket, wrote.changed, wrote.comment ? { comment: wrote.comment, on: wrote.on } : {});
   };
