@@ -213,13 +213,6 @@ export async function drawReporting(chosen, range = defaultReportRange(), type =
     p.textContent = note ?? '';
     p.hidden = !note;
   };
-  const rangeProblem = (picked) => {
-    if (!picked.from || !picked.to) return 'Pick both a start date and an end date.';
-    if (picked.from > picked.to) return 'The start date is after the end date.';
-    // Two years at most, counting both picked days: the server refuses a longer range.
-    const days = (Date.parse(picked.to) - Date.parse(picked.from)) / 86_400_000 + 1;
-    return days > 731 ? 'Pick a range of two years or less.' : null;
-  };
   showCustom(r.custom ?? null, rangeProblem(range));
   const repick = async () => {
     const picked = { from: fromPicker.value, to: toPicker.value };
@@ -402,10 +395,29 @@ function dayLabel(value) {
 }
 
 /**
+ * The longest range the pickers may ask for, in days counting both picked
+ * days: the server's REPORT_RANGE_MAX_DAYS in tracker/server.mjs, which
+ * refuses a longer one. Change both together.
+ */
+const REPORT_RANGE_MAX_DAYS = 731;
+
+/**
+ * Why the pickers' range cannot be asked for, or null when it can: both
+ * dates picked, the start not after the end, and two years at most.
+ */
+function rangeProblem(picked) {
+  if (!picked?.from || !picked?.to) return 'Pick both a start date and an end date.';
+  if (picked.from > picked.to) return 'The start date is after the end date.';
+  const days = (Date.parse(picked.to) - Date.parse(picked.from)) / 86_400_000 + 1;
+  return days > REPORT_RANGE_MAX_DAYS ? 'Pick a range of two years or less.' : null;
+}
+
+/**
  * GET /reports for a project ('' for all), a type ('' for every type,
- * SP-347) and, when both pickers hold a
- * date with the start not after the end, the custom range from the start of
- * the start date to the end of the end date, local time (SP-240).
+ * SP-347) and, when the pickers' range has no rangeProblem, the custom range
+ * from the start of the start date to the end of the end date, local time
+ * (SP-240). A range the server would refuse is left out, so changing the
+ * project or Type with one picked still draws the page.
  */
 function reportsPath(slug, range, type = '') {
   const query = new URLSearchParams();
@@ -413,7 +425,7 @@ function reportsPath(slug, range, type = '') {
   if (type) query.set('type', type);
   const from = localDay(range?.from, 0, 0, 0, 0);
   const to = localDay(range?.to, 23, 59, 59, 999);
-  if (from && to && from <= to) {
+  if (from && to && !rangeProblem(range)) {
     query.set('from', from.toISOString());
     query.set('to', to.toISOString());
   }

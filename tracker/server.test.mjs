@@ -3012,6 +3012,10 @@ test('GET /reports refuses a custom range longer than two years, so no request b
     const twoYears = await f.call('GET', '/reports?from=2024-01-01T00:00:00.000Z&to=2026-01-01T00:00:00.000Z');
     assert.equal(twoYears.status, 200);
     assert.equal(twoYears.body.custom.days.length, 731);
+    // What the page sends for 2024-11-02 to 2026-11-01 in Mountain time: local midnight to
+    // 23:59:59.999, across a fall-back clock change, so 731 days and an hour less a millisecond.
+    const pageRange = await f.call('GET', '/reports?from=2024-11-02T06:00:00.000Z&to=2026-11-02T06:59:59.999Z');
+    assert.equal(pageRange.status, 200, 'two years of local days, picked on the page, are not refused');
     for (const query of ['from=2024-01-01T00:00:00.000Z&to=2026-01-02T00:00:00.000Z', 'from=0000-01-01&to=9999-12-31']) {
       const bad = await f.call('GET', `/reports?${query}`);
       assert.equal(bad.status, 400, query);
