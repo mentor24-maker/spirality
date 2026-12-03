@@ -52,3 +52,60 @@ reload_job() {
     return 1
   fi
 }
+
+# The same steps for a job in a named launchd domain (`system`, or
+# `gui/<uid>`), which the system-service install of the tracker needs
+# (install_loop_runner.sh --system-tracker): run as root, `launchctl list`
+# shows the system domain, never the desktop session's, so these ask
+# `launchctl print <domain>/<label>`, which answers for either domain and
+# for any user.
+
+# job_listed_in DOMAIN LABEL: launchd has the job in that domain.
+job_listed_in() { launchctl print "$1/$2" >/dev/null 2>&1; }
+
+# job_line_in DOMAIN LABEL: `<pid>\t<last exit code>\t<label>` in the shape
+# `launchctl list` prints ('-' for a pid or code launchd does not show), or
+# nothing when the job is not there, so one --status reader reads both.
+job_line_in() {
+  local out pid code
+  out="$(launchctl print "$1/$2" 2>/dev/null)" || return 0
+  pid="$(awk -F' = ' '$1 ~ /^[[:space:]]*pid$/ { print $2; exit }' <<<"$out")"
+  code="$(awk -F' = ' '$1 ~ /^[[:space:]]*last exit code$/ { print $2; exit }' <<<"$out")"
+  [[ "$code" =~ ^-?[0-9]+$ ]] || code="-"
+  printf '%s\t%s\t%s\n' "${pid:--}" "$code" "$2"
+}
+
+# stop_job_in DOMAIN LABEL: boot the job out and wait until launchd no
+# longer has it. 0 once it is gone (or was never there); 1, said on stderr,
+# when it is still there after LAUNCHD_WAIT_SECONDS.
+stop_job_in() {
+  local domain="$1" label="$2" deadline
+  deadline=$(( SECONDS + LAUNCHD_WAIT_SECONDS ))
+  launchctl bootout "$domain/$label" 2>/dev/null || true
+  while job_listed_in "$domain" "$label"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "NOT STOPPED: $domain/$label — launchd still had the job after ${LAUNCHD_WAIT_SECONDS}s." >&2
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+# load_job_in DOMAIN LABEL PLIST: load the plist into the domain, retrying a
+# failed bootstrap inside the same bounded wait, and read the load back.
+# 0 only when launchd has the job; otherwise NOT LOADED on stderr and 1.
+load_job_in() {
+  local domain="$1" label="$2" plist="$3" deadline err
+  deadline=$(( SECONDS + LAUNCHD_WAIT_SECONDS ))
+  until err="$(launchctl bootstrap "$domain" "$plist" 2>&1)"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "NOT LOADED: $domain/$label — launchctl bootstrap kept failing for ${LAUNCHD_WAIT_SECONDS}s. Last error: $err" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  if ! job_listed_in "$domain" "$label"; then
+    echo "NOT LOADED: $domain/$label — launchctl bootstrap reported success, but launchctl print does not show the job." >&2
+    return 1
+  fi
+}

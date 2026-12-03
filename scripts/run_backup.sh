@@ -54,6 +54,23 @@ if [ "$CODE" -eq 0 ] && [ "$TRIM" -ne 0 ]; then CODE=$TRIM; fi
 # in as hand-run). Only the secret's NAME: the door reads its value itself.
 export TRACKER_TOKEN_NAME=TRACKER_TOKEN_RELAY
 
+# The report's door reads that sign-in through `doppler run`. Run as a system
+# service (install_loop_runner.sh --system-tracker, SP-491) there may be no
+# one logged in, so the machine's Doppler login is locked: the lanes' own
+# service token (the project config's dopplerLaneTokenFile, which reads the
+# lanes' config only) is handed to it as DOPPLER_TOKEN, as loop_runner.sh
+# hands it to a lane pass. Never printed; a file that is missing, empty or
+# not a single word leaves the machine's own login, as before.
+if [ -z "${DOPPLER_TOKEN:-}" ]; then
+  TOKEN_FILE="$(cd "$REPO" && "$NODE" "$REPO/scripts/project_config.mjs" dopplerLaneTokenFile 2>/dev/null || true)"
+  if [ -n "$TOKEN_FILE" ] && [ -f "$TOKEN_FILE" ]; then
+    T="$(cat "$TOKEN_FILE" 2>/dev/null || true)"
+    T="${T%$'\n'}"
+    if [ -n "$T" ] && ! [[ "$T" =~ [[:space:]] ]]; then export DOPPLER_TOKEN="$T"; fi
+    T=""
+  fi
+fi
+
 # shellcheck source=lib/lane_failure.sh
 if [ -f "$REPO/scripts/lib/lane_failure.sh" ] && source "$REPO/scripts/lib/lane_failure.sh"; then
   # The report runs node by name: the one that ran the backup comes first.

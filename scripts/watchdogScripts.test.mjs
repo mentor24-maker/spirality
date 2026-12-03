@@ -362,7 +362,7 @@ test('the nightly backup\'s wrapper reports a failed night, clears the reminder 
     const seat = path.join(dir, 'seat.txt');
     const reporter = path.join(repo, 'scripts', 'report_job_failure.mjs');
     fs.writeFileSync(reporter, fs.readFileSync(reporter, 'utf8').replace('process.exit(',
-      `fs.appendFileSync(${JSON.stringify(seat)}, String(process.env.TRACKER_TOKEN_NAME) + '\\n');\nprocess.exit(`));
+      `fs.appendFileSync(${JSON.stringify(seat)}, String(process.env.TRACKER_TOKEN_NAME) + ' ' + (process.env.DOPPLER_TOKEN || '-') + '\\n');\nprocess.exit(`));
     // A stand-in backup: says which line the real one would, exits as told.
     fs.mkdirSync(path.join(repo, 'tracker'));
     fs.writeFileSync(path.join(repo, 'tracker', 'backup.mjs'),
@@ -387,7 +387,23 @@ test('the nightly backup\'s wrapper reports a failed night, clears the reminder 
     const bad = run(1);
     assert.equal(bad.status, 1, 'the job keeps the backup\'s own exit');
     assert.equal(fs.readFileSync(calls, 'utf8'), `report_job_failure.mjs --job tracker-backup --status 1 --log ${log}\n`);
-    assert.equal(fs.readFileSync(seat, 'utf8'), 'TRACKER_TOKEN_RELAY\n', 'the ALARM signs in as the relay, a machine seat, never the hand-run one');
+    assert.equal(fs.readFileSync(seat, 'utf8'), 'TRACKER_TOKEN_RELAY -\n', 'the ALARM signs in as the relay, a machine seat, never the hand-run one');
+
+    // With the lanes' token file named and holding one word, the report's
+    // Doppler gets it, so a system service with nobody logged in can still
+    // post the ALARM (SP-491). A file holding two words is not used.
+    const tokenFile = path.join(dir, 'lanes.doppler-token');
+    fs.writeFileSync(path.join(repo, 'scripts', 'project_config.mjs'),
+      `if (process.argv[2] === 'dopplerLaneTokenFile') console.log(${JSON.stringify(tokenFile)});\n`);
+    fs.writeFileSync(tokenFile, 'dp.st.fake\n');
+    fs.writeFileSync(seat, '');
+    assert.equal(run(1).status, 1);
+    assert.equal(fs.readFileSync(seat, 'utf8'), 'TRACKER_TOKEN_RELAY dp.st.fake\n');
+    fs.writeFileSync(tokenFile, 'two words\n');
+    fs.writeFileSync(seat, '');
+    run(1);
+    assert.equal(fs.readFileSync(seat, 'utf8'), 'TRACKER_TOKEN_RELAY -\n');
+    fs.rmSync(path.join(repo, 'scripts', 'project_config.mjs'));
 
     const downed = run(1, { EXIT_report_job_failure_mjs: '1' });
     assert.equal(downed.status, 1, 'a report that did not land never changes the exit');

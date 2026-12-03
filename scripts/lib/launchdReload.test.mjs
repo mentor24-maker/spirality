@@ -122,3 +122,33 @@ test('the installer parses, loads every job through reload_job, and fails the ru
   assert.equal((src.match(/not_loaded\+=\("\$(local_)?label"\)/g) || []).length, 4, 'every load that fails is counted');
   assert.match(src, /exit 1\n {2}fi\n\}/, 'a job not loaded fails the whole run');
 });
+
+// The domain-aware helpers the system-service install uses (SP-491): run as
+// root, `launchctl list` shows the system domain only, so they ask
+// `launchctl print <domain>/<label>`.
+test('job_line_in reads launchctl print into the list shape; stop_job_in and load_job_in say what failed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'launchd-domain-'));
+  const bin = join(dir, 'bin');
+  spawnSync('mkdir', ['-p', bin]);
+  writeFileSync(join(bin, 'launchctl'), `#!/bin/bash
+case "$1" in
+  print) [ -f "${dir}/up" ] || exit 113; printf 'x = {\\n\\tpid = 77\\n\\tlast exit code = 0\\n}\\n' ;;
+  bootout) [ -n "$STUCK" ] || rm -f "${dir}/up" ;;
+  bootstrap) [ -n "$FAILS" ] && { echo "Bootstrap failed: 5" >&2; exit 5; }; touch "${dir}/up" ;;
+esac
+`);
+  chmodSync(join(bin, 'launchctl'), 0o755);
+  const sh = (script, env = {}) => spawnSync('bash', ['-c', `set -euo pipefail; source "$1"; ${script}`, 'x', LIB], {
+    encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LAUNCHD_WAIT_SECONDS: '1', ...env },
+  });
+  assert.equal(sh('job_line_in system com.x.t').stdout, '', 'not loaded: nothing');
+  assert.equal(sh('load_job_in system com.x.t /p').status, 0);
+  assert.equal(sh('job_line_in system com.x.t').stdout, '77\t0\tcom.x.t\n');
+  const stuck = sh('stop_job_in system com.x.t', { STUCK: '1' });
+  assert.equal(stuck.status, 1);
+  assert.match(stuck.stderr, /NOT STOPPED: system\/com\.x\.t — launchd still had the job/);
+  assert.equal(sh('stop_job_in system com.x.t').status, 0);
+  const failed = sh('load_job_in system com.x.t /p', { FAILS: '1' });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /NOT LOADED: system\/com\.x\.t — launchctl bootstrap kept failing for 1s\. Last error: Bootstrap failed: 5/);
+});

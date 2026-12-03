@@ -185,9 +185,24 @@ For each other project, two cases:
 Its other jobs (StarCaster's workers, WaveCenter's ratings) come back the same
 way, from their plists.
 
+**Then the tracker as a system service (Dane, administrator password).**
+The installer above puts the tracker and its nightly backup in the desktop
+session, where a desktop crash or a log-out stops them. One command moves
+both to system services that start at boot with nobody logged in
+([TRACKER_MVP.md](TRACKER_MVP.md), "As system services"). It needs `sudo`,
+so a session prints it and Dane runs it:
+
+```bash
+sudo ~/WebApps/spirality/scripts/install_loop_runner.sh --system-tracker
+```
+
+The off-Mini copy keeps the launch agents only, not these, which is fine:
+the command writes them afresh from this Mac's paths. Undo:
+`sudo ~/WebApps/spirality/scripts/install_loop_runner.sh --uninstall-system-tracker`.
+
 **Good result:** `./scripts/install_loop_runner.sh --status` shows each lane
-and the relay `loaded: yes`, the tracker `answers: yes`, and
-`trust: yes`.
+and the relay `loaded: yes`, the tracker `kind: system service` and
+`answers: yes`, and `trust: yes`.
 
 ### 8. The lanes' Claude sign-in (Dane, only if it is gone)
 

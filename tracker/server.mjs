@@ -113,6 +113,7 @@ import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
 import { createSuggester, suggestKnown, ticketsInput } from './nextSuggest.mjs';
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
+import { dopplerAccess } from './dopplerAccess.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
@@ -2407,7 +2408,7 @@ function accountMailOf(env, pageUrl) {
  * from the project's Doppler config here; any failure leaves the email
  * off, said in the log, and never stops the server.
  */
-export async function loadMailSettings({ host, port, log = () => {} }) {
+export async function loadMailSettings({ host, port, log = () => {}, run = promisify(execFile) }) {
   if (process.env[MAIL_KEY]) {
     return { ...mailSettingsFromEnv(process.env, { pageUrl: pageUrlOf({ host, port }) }), account: accountMailOf(process.env, accountPageUrl({ host, port })) };
   }
@@ -2418,7 +2419,7 @@ export async function loadMailSettings({ host, port, log = () => {} }) {
     return { send: null, why: `the project config is not usable (${err.message}), so the hand-over email is off.`, account: null };
   }
   const { env, error } = await mailEnvFromDoppler({
-    project: config.dopplerProject, config: config.dopplerConfig, run: promisify(execFile),
+    project: config.dopplerProject, config: config.dopplerConfig, run,
   });
   if (error) return { send: null, why: `${error}, so the hand-over email is off.`, account: null };
   const pageUrl = pageUrlOf({ trackerUrl: config.trackerUrl, host, port });
@@ -2474,7 +2475,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const { db, port, host } = settingsFromEnv();
     const store = openStore(db);
     const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
-    const mail = await loadMailSettings({ host, port, log });
+    // How Doppler is reached: the lanes' scoped token when there is one, so a
+    // server started at boot with nobody logged in still reads its keys.
+    const doppler = dopplerAccess();
+    log(doppler.line);
+    const mail = await loadMailSettings({ host, port, log, run: doppler.run });
     log(handOverEmailLine(mail, store.listProjects()));
     const text = textSettings({ run: promisify(execFile) });
     // The text's link opens on his phone: always the shared address, never this machine's own 127.0.0.1.
@@ -2515,7 +2520,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     // The Add Task box's title suggester and the next-task suggestions run this claude.
     const claudeCommand = claudeCommandOf();
     log(`title and next-task suggestions: through "${claudeCommand}" on this machine${process.env[CLAUDE_COMMAND_VAR] ? ` (${CLAUDE_COMMAND_VAR})` : `; set ${CLAUDE_COMMAND_VAR} to name another`}.`);
-    const claudeSignIn = await loadClaudeToken();
+    const claudeSignIn = await loadClaudeToken({ run: doppler.run });
     log(claudeSignIn.line);
     const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: claudeSignIn.token, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.

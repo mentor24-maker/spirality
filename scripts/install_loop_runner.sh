@@ -13,6 +13,22 @@
 #   ./scripts/install_loop_runner.sh --uninstall  # remove them all from here
 #   ./scripts/install_loop_runner.sh --print-plists  # print the lane plists; writes and loads nothing
 #
+# The tracker and its nightly backup can run as system services instead
+# (LaunchDaemons in /Library/LaunchDaemons, run as the Mac's own user), which
+# macOS starts at boot with nobody logged in, so a desktop crash or a log-out
+# no longer takes the tracker down (SP-491: on 2026-12-01 the Mini's
+# WindowServer was killed, the desktop session ended, and every job in it
+# stopped). Writing there needs administrator rights, so these two are run
+# with sudo, by Dane; run without it they change nothing, print the exact
+# command and exit 3:
+#
+#   sudo ./scripts/install_loop_runner.sh --system-tracker            # move the tracker and its backup to system services
+#   sudo ./scripts/install_loop_runner.sh --uninstall-system-tracker  # put them back in the desktop session
+#   ./scripts/install_loop_runner.sh --print-system-plists            # print those plists; writes and loads nothing
+#
+# The lanes and the relay stay desktop-session jobs: they need the Claude
+# sign-in and Doppler login that live in that session.
+#
 # Any of these takes --project <checkout> (SP-271): the same lanes for ANOTHER
 # project, under that project's own launchdPrefix, log folder and short name,
 # whose program is Spirality's runner in THIS folder and whose working folder
@@ -41,7 +57,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-usage() { echo "usage: $0 [--install | --uninstall | --status | --print-plists] [--project <checkout>] [--take-over]" >&2; }
+usage() { echo "usage: $0 [--install | --uninstall | --status | --print-plists | --system-tracker | --uninstall-system-tracker | --print-system-plists] [--project <checkout>] [--take-over]" >&2; }
 ACTION=install
 PROJECT_ARG=""
 TAKE_OVER=""
@@ -54,9 +70,45 @@ while [ $# -gt 0 ]; do
     --status)             ACTION=status; shift ;;
     --print-plists)       ACTION=print; shift ;;
     --install)            ACTION=install; shift ;;
+    --system-tracker)     ACTION=system; shift ;;
+    --uninstall-system-tracker) ACTION=unsystem; shift ;;
+    --print-system-plists) ACTION=print-system; shift ;;
     *) usage; exit 2 ;;
   esac
 done
+
+# Who the jobs run as. Run with sudo (only the system-service steps may be),
+# that is the Mac user who ran sudo, never root, and HOME becomes that user's
+# own, so every ~ in the project config, every log and the plists' HOME name
+# that user's folders, not root's.
+AS_ROOT=""
+if [ "$(id -u)" = 0 ]; then
+  case "$ACTION" in
+    system|unsystem|status|print|print-system) ;;
+    *) echo "Refusing: run as root, this installer only does --system-tracker and --uninstall-system-tracker. Everything else goes in the desktop session of the Mac's own user: run it without sudo." >&2; exit 1 ;;
+  esac
+  TARGET_USER="${SUDO_USER:-}"
+  if [ -z "$TARGET_USER" ] || [ "$TARGET_USER" = root ]; then
+    echo "Refusing: run this with sudo from the account of the Mac user the tracker runs as (not from a root shell), so the service runs as that user." >&2
+    exit 1
+  fi
+  if ! [[ "$TARGET_USER" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]; then
+    echo "Refusing: '$TARGET_USER' (from sudo) is not a user name this installer can use." >&2
+    exit 1
+  fi
+  TARGET_HOME="$(dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null | awk '{ print $2; exit }')"
+  if [ -z "$TARGET_HOME" ] || [ ! -d "$TARGET_HOME" ]; then
+    echo "Refusing: could not find $TARGET_USER's home folder (dscl . -read /Users/$TARGET_USER NFSHomeDirectory)." >&2
+    exit 1
+  fi
+  export HOME="$TARGET_HOME"
+  AS_ROOT=yes
+else
+  TARGET_USER="$(id -un)"
+fi
+# Where the system services' plists go. SPIRALITY_DAEMONS_DIR is for the
+# tests only, which put them in a scratch folder.
+DAEMONS_DIR="${SPIRALITY_DAEMONS_DIR:-/Library/LaunchDaemons}"
 # The lanes that run a Claude skill in a kept-alive loop, and the relay,
 # which is a plain node pass on a timer. Different plist shapes, one installer.
 SKILLS=(loop-build loop-review loop-intake)
@@ -148,6 +200,10 @@ source "$REPO/scripts/lib/gh_auth.sh"
 
 label_of() { echo "$PREFIX.$1"; }
 plist_of() { echo "$HOME/Library/LaunchAgents/$(label_of "$1").plist"; }
+# The system service's plist (the tracker and its backup only).
+daemon_plist_of() { echo "$DAEMONS_DIR/$(label_of "$1").plist"; }
+# The one command that makes the tracker and its backup system services.
+system_command() { echo "sudo $REPO/scripts/install_loop_runner.sh --system-tracker"; }
 log_of() { echo "$LOG_DIR/$SLUG-$1.log"; }
 lock_of() { echo "$LOG_DIR/$SLUG-$1.lock"; }
 # The reminder that the backup's failure was already posted, cleared by its
@@ -258,13 +314,32 @@ tracker_url() {
   echo "http://$host:$TRACKER_PORT"
 }
 
+# status_job_header JOB NOTE: the tracker's or the backup's header, saying
+# which kind of job it is (SP-491): a system service, which macOS starts at
+# boot with nobody logged in, or a desktop-session job, which stops when the
+# session ends. NOTE follows a loaded line. The `schedule:` and `loaded:`
+# lines keep the lanes' shape, which lib/onboardLanes.mjs reads.
 status_job_header() {
-  local job="$1" label plist line
-  label="$(label_of "$job")"; plist="$(plist_of "$job")"
+  local job="$1" note="$2" label plist daemon line
+  label="$(label_of "$job")"; plist="$(plist_of "$job")"; daemon="$(daemon_plist_of "$job")"
   echo "── $job"
-  if [ -f "$plist" ]; then echo "schedule: INSTALLED at $plist"; else echo "schedule: not installed on this machine"; fi
-  line="$(loaded_line "$label")"
-  if [ -n "$line" ]; then echo "loaded:   yes — $line"; else echo "loaded:   no"; fi
+  if [ -f "$daemon" ]; then
+    echo "schedule: INSTALLED at $daemon"
+    echo "kind:     system service — macOS starts it at boot, with nobody logged in, and runs it as $(plist_string UserName "$daemon" || true)"
+    line="$(job_line_in system "$label")"
+    if [ -f "$plist" ]; then
+      echo "WARNING:  a desktop-session copy is installed too, at $plist, and two copies fight over the same port."
+      echo "          Remove it by running the system install again: $(system_command)"
+    fi
+  elif [ -f "$plist" ]; then
+    echo "schedule: INSTALLED at $plist"
+    echo "kind:     desktop-session job — it stops when the Mac's desktop session ends. To start it at boot instead: $(system_command)"
+    line="$(loaded_line "$label")"
+  else
+    echo "schedule: not installed on this machine"
+    line="$(loaded_line "$label")"
+  fi
+  if [ -n "$line" ]; then echo "loaded:   yes — $line"; echo "$note"; else echo "loaded:   no"; fi
 }
 
 status_tracker() {
@@ -279,8 +354,7 @@ status_tracker() {
     echo "tracker:  not run by this project (no trackerPort in the project config)"
     return
   fi
-  status_job_header "$TRACKER"
-  echo "          (columns: PID, last exit code, label. A PID here means the server is up right now.)"
+  status_job_header "$TRACKER" "          (columns: PID, last exit code, label. A PID here means the server is up right now.)"
   # /me without a token answers 401: the tracker's own answer to a knock with
   # no key. Silence, or any other answer, means it is not the tracker there.
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$(tracker_url)/me" 2>/dev/null || true)"
@@ -295,8 +369,7 @@ status_tracker() {
   if [ -f "$log" ]; then echo "log:      $log (last modified $(date -r "$log" '+%Y-%m-%d %H:%M'))"
   else echo "log:      $log (nothing written yet)"; fi
 
-  status_job_header "$BACKUP"
-  echo "          (runs nightly at $(printf '%02d:%02d' "$BACKUP_HOUR" "$BACKUP_MINUTE"); '-' for PID is normal between runs.)"
+  status_job_header "$BACKUP" "          (runs nightly at $(printf '%02d:%02d' "$BACKUP_HOUR" "$BACKUP_MINUTE"); '-' for PID is normal between runs.)"
   newest="$(ls -1 "$TRACKER_BACKUP_DIR"/tracker-*.db 2>/dev/null | tail -1 || true)"
   if [ -n "$newest" ]; then
     echo "backups:  $(ls -1 "$TRACKER_BACKUP_DIR"/tracker-*.db | wc -l | xargs) in $TRACKER_BACKUP_DIR, newest $(basename "$newest")"
@@ -330,10 +403,18 @@ status() {
   status_tracker
 }
 
+# user_keys USER: a system service's run-as keys (SP-491), so it runs as the
+# Mac's own user, with that user's groups; nothing for a desktop-session job.
+user_keys() {
+  [ -n "${1:-}" ] || return 0
+  printf '    <key>UserName</key>\n    <string>%s</string>\n    <key>InitGroups</key>\n    <true/>\n' "$1"
+}
+
 # The nightly backup's plist. It runs through scripts/run_backup.sh, so a
-# failed night posts an ALARM (SP-453). $1 is the node that runs the backup.
+# failed night posts an ALARM (SP-453). $1 is the node that runs the backup;
+# $2, for a system service, the user it runs as.
 backup_plist() {
-  local node="$1" label log
+  local node="$1" user="${2:-}" label log
   label="$(label_of "$BACKUP")"; log="$(log_of "$BACKUP")"
   cat <<PLIST_BODY
 <?xml version="1.0" encoding="UTF-8"?>
@@ -342,6 +423,7 @@ backup_plist() {
 <dict>
     <key>Label</key>
     <string>$label</string>
+$(user_keys "$user")
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
@@ -372,19 +454,19 @@ PLIST_BODY
 
 # The tracker server (kept alive, like the lanes) and its nightly backup (on
 # a calendar, like nothing else here). Appends to not_loaded on failure.
-install_tracker() {
-  local node label plist log
-  node="$(PATH="$LAUNCHD_PATH" command -v node)"
-  mkdir -p "$TRACKER_DATA_DIR" "$TRACKER_BACKUP_DIR"
-
-  label="$(label_of "$TRACKER")"; plist="$(plist_of "$TRACKER")"; log="$(log_of "$TRACKER")"
-  cat > "$plist" <<PLIST_BODY
+# The tracker server's plist: kept alive, like the lanes. $1 is the node
+# that runs it; $2, for a system service, the user it runs as.
+tracker_plist() {
+  local node="$1" user="${2:-}" label log
+  label="$(label_of "$TRACKER")"; log="$(log_of "$TRACKER")"
+  cat <<PLIST_BODY
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>Label</key>
     <string>$label</string>
+$(user_keys "$user")
     <key>ProgramArguments</key>
     <array>
         <string>$node</string>
@@ -407,18 +489,39 @@ $(plist_env TRACKER_DB "$TRACKER_DB" TRACKER_PORT "$TRACKER_PORT" TRACKER_HOST "
 </dict>
 </plist>
 PLIST_BODY
+}
+
+# The tracker server (kept alive, like the lanes) and its nightly backup (on
+# a calendar, like nothing else here). Appends to not_loaded on failure. A
+# job already installed as a system service is left to it: a desktop copy
+# beside it would fight it over the port (SP-491).
+install_tracker() {
+  local node label plist log
+  node="$(PATH="$LAUNCHD_PATH" command -v node)"
+  mkdir -p "$TRACKER_DATA_DIR" "$TRACKER_BACKUP_DIR"
+
+  label="$(label_of "$TRACKER")"; plist="$(plist_of "$TRACKER")"; log="$(log_of "$TRACKER")"
+  if [ -f "$(daemon_plist_of "$TRACKER")" ]; then
+    echo "Skipped $label: it runs as a system service ($(daemon_plist_of "$TRACKER")). To rewrite it: $(system_command)"
+  else
+  tracker_plist "$node" > "$plist"
   if reload_job "$label" "$plist"; then
     echo "Installed $label — kept alive, listening on $TRACKER_HOST:$TRACKER_PORT, database $TRACKER_DB, log $log."
   else
     not_loaded+=("$label")
   fi
+  fi
 
   label="$(label_of "$BACKUP")"; plist="$(plist_of "$BACKUP")"; log="$(log_of "$BACKUP")"
+  if [ -f "$(daemon_plist_of "$BACKUP")" ]; then
+    echo "Skipped $label: it runs as a system service ($(daemon_plist_of "$BACKUP")). To rewrite it: $(system_command)"
+  else
   backup_plist "$node" > "$plist"
   if reload_job "$label" "$plist"; then
     echo "Installed $label — nightly at $(printf '%02d:%02d' "$BACKUP_HOUR" "$BACKUP_MINUTE") into $TRACKER_BACKUP_DIR (newest 14 kept), log $log."
   else
     not_loaded+=("$label")
+  fi
   fi
 }
 
@@ -437,6 +540,12 @@ uninstall() {
     rm -f "$(plist_of "$s")"
     echo "Removed $(label_of "$s") from this machine."
   done
+  if [ -z "$PROJECT_DIR" ]; then
+    for s in "$TRACKER" "$BACKUP"; do
+      [ -f "$(daemon_plist_of "$s")" ] || continue
+      echo "Left $(label_of "$s"): it is a system service ($(daemon_plist_of "$s")). To remove it: sudo $REPO/scripts/install_loop_runner.sh --uninstall-system-tracker"
+    done
+  fi
   echo "Locks are left for the runners' own stale-lock handling. Confirm with: $0 --status"
   if [ -z "$PROJECT_DIR" ] && [ -n "$TRACKER_DATA_DIR" ]; then echo "The tracker's database and backups are left in $TRACKER_DATA_DIR."; fi
 }
@@ -653,9 +762,165 @@ install() {
   fi
 }
 
+# ---------------------------------------------------------------------------
+# The tracker and its backup as system services (SP-491).
+
+# Refuses (exit 1) anything the system services cannot be made for.
+system_preflight() {
+  if [ -n "$PROJECT_DIR" ]; then
+    echo "Refusing: the tracker is Spirality's own service, never installed for a project. Run it without --project." >&2
+    exit 1
+  fi
+  if ! tracker_configured || [ -z "$TRACKER_DATA_DIR" ]; then
+    echo "Refusing: the project config names no trackerPort or no trackerDataDir, so there is no tracker to install." >&2
+    exit 1
+  fi
+  # Printing writes nothing, so it may run anywhere; a job is never pointed
+  # at a worktree, which is deleted when its work ships.
+  if [ "${1:-}" != print ] && [ -f "$REPO/.git" ] && grep -q '^gitdir:.*worktrees' "$REPO/.git" 2>/dev/null; then
+    echo "Refusing: $REPO is a worktree, and worktrees get deleted when their work ships. Run this from the main checkout." >&2
+    exit 1
+  fi
+}
+
+# Run without sudo, a system step changes nothing and says the one command.
+need_root() {
+  local verb="$1"
+  [ -n "$AS_ROOT" ] && return 0
+  echo "Nothing was changed: $verb needs administrator rights, because the plists live in $DAEMONS_DIR."
+  echo "Run this one command on this Mac (it asks for the administrator password):"
+  echo
+  echo "  sudo $REPO/scripts/install_loop_runner.sh $2"
+  echo
+  exit 3
+}
+
+# Both system plists, each after a line naming its file; nothing is written.
+print_system_plists() {
+  local node
+  system_preflight print
+  node="$(PATH="$LAUNCHD_PATH" command -v node)"
+  echo "=== $(daemon_plist_of "$TRACKER")"; tracker_plist "$node" "$TARGET_USER"
+  echo "=== $(daemon_plist_of "$BACKUP")"; backup_plist "$node" "$TARGET_USER"
+}
+
+# A folder or file made by root for the jobs belongs to the user they run as,
+# so the server, the backup and the log trim can still write it.
+own_by_user() { chown "$TARGET_USER" "$@"; }
+
+# install_system_job JOB TEXT: put one job in the system domain. The desktop
+# copy is stopped and set aside first (two trackers would fight over the
+# port), and only deleted once the system copy is loaded; if that fails, the
+# system copy is removed and the desktop copy goes back where it was.
+install_system_job() {
+  local job="$1" text="$2" label plist agent tmp aside="" uid
+  label="$(label_of "$job")"; plist="$(daemon_plist_of "$job")"; agent="$(plist_of "$job")"
+  uid="$(id -u "$TARGET_USER")"
+  tmp="$(mktemp)"
+  printf '%s\n' "$text" > "$tmp"
+  if ! plutil -lint -s "$tmp"; then
+    echo "NOT LOADED: $label — the plist did not pass plutil -lint, so nothing was changed for it." >&2
+    rm -f "$tmp"; return 1
+  fi
+  if [ -f "$agent" ] || job_listed_in "gui/$uid" "$label"; then
+    if ! stop_job_in "gui/$uid" "$label"; then
+      echo "NOT LOADED: $label — the desktop-session copy did not stop, so the system copy was not started beside it." >&2
+      rm -f "$tmp"; return 1
+    fi
+    if [ -f "$agent" ]; then
+      aside="$LOG_DIR/$SLUG-$job.desktop-copy.plist"
+      mv "$agent" "$aside"
+      echo "Stopped the desktop-session copy of $label and set its plist aside at $aside."
+    fi
+  fi
+  if stop_job_in system "$label"; then
+    cp "$tmp" "$plist" && chmod 644 "$plist" && chown root:wheel "$plist" \
+      && load_job_in system "$label" "$plist" && {
+        rm -f "$tmp"
+        [ -z "$aside" ] || rm -f "$aside"
+        echo "Installed $label as a system service ($plist), run as $TARGET_USER."
+        return 0
+      }
+  fi
+  rm -f "$tmp" "$plist"
+  launchctl bootout "system/$label" 2>/dev/null || true
+  echo "NOT LOADED: $label as a system service; its plist was removed from $DAEMONS_DIR." >&2
+  if [ -n "$aside" ]; then
+    mv "$aside" "$agent"
+    if load_job_in "gui/$uid" "$label" "$agent"; then
+      echo "          The desktop-session copy is back in place and running ($agent)." >&2
+    else
+      echo "          The desktop-session copy is back at $agent, but did not load (no one is logged in?); it starts at the next login." >&2
+    fi
+  fi
+  return 1
+}
+
+system_install() {
+  local node failed=() f
+  system_preflight
+  need_root "making the tracker and its nightly backup system services" --system-tracker
+  node="$(PATH="$LAUNCHD_PATH" command -v node)" || { echo "Cannot find node on launchd's PATH ($LAUNCHD_PATH)." >&2; exit 1; }
+  # Made, if missing, for the user the jobs run as.
+  for f in "$TRACKER_DATA_DIR" "$TRACKER_BACKUP_DIR" "$LOG_DIR"; do
+    [ -d "$f" ] || { mkdir -p "$f" && own_by_user "$f"; }
+  done
+  # launchd opens the log before the job runs: made by root, the user's own
+  # log trim could not cut it.
+  for f in "$(log_of "$TRACKER")" "$(log_of "$BACKUP")"; do
+    [ -e "$f" ] || { touch "$f" && own_by_user "$f"; }
+  done
+  install_system_job "$TRACKER" "$(tracker_plist "$node" "$TARGET_USER")" || failed+=("$(label_of "$TRACKER")")
+  install_system_job "$BACKUP" "$(backup_plist "$node" "$TARGET_USER")" || failed+=("$(label_of "$BACKUP")")
+  echo
+  status_tracker
+  if [ "${#failed[@]}" -gt 0 ]; then
+    echo >&2
+    echo "FAILED: ${#failed[@]} job(s) are NOT system services: ${failed[*]} (the lines above say why and where each one is now)." >&2
+    exit 1
+  fi
+  echo
+  echo "Done. Undo with: sudo $REPO/scripts/install_loop_runner.sh --uninstall-system-tracker"
+}
+
+# Take the system services out and put the desktop-session copies back, so
+# the undo is one command.
+system_uninstall() {
+  local node uid s failed=() agent
+  system_preflight
+  need_root "taking the tracker and its nightly backup out of the system services" --uninstall-system-tracker
+  node="$(PATH="$LAUNCHD_PATH" command -v node)" || { echo "Cannot find node on launchd's PATH ($LAUNCHD_PATH)." >&2; exit 1; }
+  uid="$(id -u "$TARGET_USER")"
+  for s in "$TRACKER" "$BACKUP"; do
+    if ! stop_job_in system "$(label_of "$s")"; then failed+=("$(label_of "$s")"); continue; fi
+    rm -f "$(daemon_plist_of "$s")"
+    echo "Removed the system service $(label_of "$s")."
+    agent="$(plist_of "$s")"
+    mkdir -p "$(dirname "$agent")"
+    if [ "$s" = "$TRACKER" ]; then tracker_plist "$node" > "$agent"; else backup_plist "$node" > "$agent"; fi
+    own_by_user "$agent"
+    if load_job_in "gui/$uid" "$(label_of "$s")" "$agent"; then
+      echo "Installed $(label_of "$s") as a desktop-session job again ($agent)."
+    else
+      echo "Wrote $agent, but it did not load now (no one is logged in?); it starts at the next login." >&2
+      failed+=("$(label_of "$s")")
+    fi
+  done
+  echo
+  status_tracker
+  if [ "${#failed[@]}" -gt 0 ]; then
+    echo >&2
+    echo "FAILED: ${#failed[@]} job(s) are not running as desktop-session jobs now: ${failed[*]}." >&2
+    exit 1
+  fi
+}
+
 case "$ACTION" in
   uninstall) uninstall ;;
   status)    status ;;
   print)     print_plists ;;
   install)   install ;;
+  system)    system_install ;;
+  unsystem)  system_uninstall ;;
+  print-system) print_system_plists ;;
 esac
