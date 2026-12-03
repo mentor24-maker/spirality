@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { startServer } from './server.mjs';
 import {
-  createNotifier, DEFAULT_FROM, handOverEmail, handOverText, imessageSender, mailEnvFromDoppler, mailSettingsFromEnv,
+  createNotifier, DEFAULT_FROM, handOverEmail, handOverEmailLine, handOverText, imessageSender, mailEnvFromDoppler, mailSettingsFromEnv,
   newestAsk, osascriptArgs, resendSender, SEND_SCRIPT, TEXT_ASK_LIMIT, textSettings,
 } from './notify.mjs';
 import { execFile } from 'node:child_process';
@@ -44,6 +44,7 @@ async function fixture() {
   const tokens = [store.issueToken(dane.id), store.issueToken(loop.id)];
   const loopToken = tokens[1];
   store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id });
+  store.updateProject('alpha', { handOverEmail: true });
   const ticket = store.fileTicket({ project: 'alpha', actor: loop.id, name: 'Make the thing', status: 'building' });
   const mail = [];
   const lines = [];
@@ -236,7 +237,7 @@ test('with no mail service the notifier does nothing, and the server runs withou
     assert.deepEqual(notifier.pending(), []);
     const off = mailSettingsFromEnv({}, { pageUrl: PAGE });
     assert.equal(off.send, null);
-    assert.match(off.why, /RESEND_API_KEY and TRACKER_NOTIFY_TO are not in Doppler, so the hand-over email is off/);
+    assert.match(off.why, /^RESEND_API_KEY is not in Doppler, so the hand-over email is off/);
   } finally { store.close(); }
 });
 
@@ -313,6 +314,7 @@ test('a Resend refusal through the notifier: the move stands, the log has the re
     const dane = store.createActor({ kind: 'human', name: 'Dane' });
     const loop = store.createActor({ kind: 'machine', name: 'Loop' });
     store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id });
+    store.updateProject('alpha', { handOverEmail: true });
     const t = store.fileTicket({ project: 'alpha', actor: loop.id, name: 'X', status: 'building' });
     const moved = store.changeTicket(t.id, { actor: loop.id, status: 'needs your input', assignee: dane.id });
     const lines = [];
@@ -329,14 +331,91 @@ test('a Resend refusal through the notifier: the move stands, the log has the re
   } finally { store.close(); }
 });
 
-test('mailSettingsFromEnv: both names make a Resend sender; one missing, or no address for the link, keeps it off', () => {
+test('mailSettingsFromEnv: the key alone makes a Resend sender (TRACKER_NOTIFY_TO is only the default address); no key, or no address for the link, keeps it off', () => {
   const on = mailSettingsFromEnv({ RESEND_API_KEY: KEY, TRACKER_NOTIFY_TO: 'dane@example.com' }, { pageUrl: PAGE });
   assert.equal(typeof on.send, 'function');
   assert.equal(on.to, 'dane@example.com');
   assert.equal(on.pageUrl, PAGE);
   assert.ok(!JSON.stringify(on).includes(KEY), 'the key stays inside the sender');
-  assert.match(mailSettingsFromEnv({ RESEND_API_KEY: KEY }, { pageUrl: PAGE }).why, /^TRACKER_NOTIFY_TO is not in Doppler/);
+  const keyOnly = mailSettingsFromEnv({ RESEND_API_KEY: KEY }, { pageUrl: PAGE });
+  assert.equal(typeof keyOnly.send, 'function', 'the key alone builds a sender (SP-488)');
+  assert.equal(keyOnly.to, null);
+  assert.match(mailSettingsFromEnv({ TRACKER_NOTIFY_TO: 'd@e' }, { pageUrl: PAGE }).why, /^RESEND_API_KEY is not in Doppler/);
   assert.match(mailSettingsFromEnv({ RESEND_API_KEY: KEY, TRACKER_NOTIFY_TO: 'd@e' }).why, /address is unknown/);
+});
+
+test('SP-488: a project with the Hand-Over Email switch off (every project, at first) gets no email, and none is kept', async () => {
+  const f = await fixture();
+  try {
+    f.store.updateProject('alpha', { handOverEmail: false });
+    const before = f.store.getProject('alpha');
+    assert.equal(before.handOverEmail, false);
+    assert.equal((await f.ask(f.ticket.id)).status, 200);
+    assert.equal((await f.call('PATCH', `/tickets/${f.ticket.id}`, { status: 'ready to launch' })).status, 200);
+    assert.equal(f.mail.length, 0, 'no email sent');
+    assert.deepEqual(f.notifier.pending(), [], 'nothing kept to send later');
+    assert.ok(!f.lines.some((l) => l.startsWith('hand-over email')), f.lines.join('\n'));
+    // Switched on: the next hand-over goes, as before.
+    f.store.updateProject('alpha', { handOverEmail: true });
+    assert.equal((await f.call('PATCH', `/tickets/${f.ticket.id}`, { status: 'building' })).status, 200);
+    assert.equal((await f.call('PATCH', `/tickets/${f.ticket.id}`, { status: 'needs your input' })).status, 200);
+    assert.equal(f.mail.length, 1);
+    assert.equal(f.mail[0].to, 'dane@example.com');
+  } finally { await f.cleanup(); }
+});
+
+test('SP-488: an email kept after a failed send is dropped, not sent, once the project is switched off', async () => {
+  const f = await fixture();
+  try {
+    f.fake.fail = true;
+    await f.ask(f.ticket.id);
+    assert.equal(f.notifier.pending().length, 1);
+    f.fake.fail = false;
+    f.store.updateProject('alpha', { handOverEmail: false });
+    await f.call('POST', `/tickets/${f.ticket.id}/comments`, { body: 'any change' });
+    assert.equal(f.mail.length, 0);
+    assert.deepEqual(f.notifier.pending(), []);
+  } finally { await f.cleanup(); }
+});
+
+test('SP-488: a switched-on project with no alert email and no TRACKER_NOTIFY_TO gets none, said once; one with an alert email still gets it', async () => {
+  const store = openStore(':memory:');
+  try {
+    const dane = store.createActor({ kind: 'human', name: 'Dane' });
+    const loop = store.createActor({ kind: 'machine', name: 'Loop' });
+    store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id });
+    store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: dane.id, alertEmail: 'beta@example.com' });
+    store.updateProject('alpha', { handOverEmail: true });
+    store.updateProject('beta', { handOverEmail: true });
+    const mail = [];
+    const lines = [];
+    const notifier = createNotifier({ store, send: async (m) => { mail.push(m); }, to: null, pageUrl: PAGE, log: (l) => lines.push(l) });
+    for (const project of ['alpha', 'alpha', 'beta']) {
+      const t = store.fileTicket({ project, actor: loop.id, name: `Hand ${project}`, status: 'building' });
+      const moved = store.changeTicket(t.id, { actor: loop.id, status: 'needs your input', assignee: dane.id });
+      await notifier.afterWrite(moved.ticket, moved.changed);
+    }
+    assert.deepEqual(mail.map((m) => m.to), ['beta@example.com']);
+    assert.deepEqual(notifier.pending(), []);
+    const told = lines.filter((l) => /hand-over email: none for project "alpha"/.test(l));
+    assert.equal(told.length, 1, lines.join('\n'));
+    assert.ok(!lines.join('\n').includes('@'), 'no address in a log line');
+  } finally { store.close(); }
+});
+
+test('SP-488: handOverEmailLine says once whether the email is on, and for which prefixes, never an address or the key', () => {
+  const projects = [{ prefix: 'SP', handOverEmail: true }, { prefix: 'SC', handOverEmail: false }, { prefix: 'WC', handOverEmail: true }];
+  const on = mailSettingsFromEnv({ RESEND_API_KEY: KEY, TRACKER_NOTIFY_TO: 'dane@example.com' }, { pageUrl: PAGE });
+  assert.equal(handOverEmailLine(on, projects), `hand-over email: on for SP, WC, through Resend, linking to ${PAGE}.`);
+  assert.equal(handOverEmailLine(on, projects.map((p) => ({ ...p, handOverEmail: false }))),
+    "hand-over email: off for every project (each project's Edit Project page turns it on).");
+  const keyOnly = mailSettingsFromEnv({ RESEND_API_KEY: KEY }, { pageUrl: PAGE });
+  assert.match(handOverEmailLine(keyOnly, projects), /^hand-over email: on for SP, WC, .* TRACKER_NOTIFY_TO is not in Doppler, so a project with no alert email gets none\.$/);
+  assert.equal(handOverEmailLine(mailSettingsFromEnv({}, { pageUrl: PAGE }), projects),
+    'hand-over email: off. RESEND_API_KEY is not in Doppler, so the hand-over email is off.');
+  for (const line of [handOverEmailLine(on, projects), handOverEmailLine(keyOnly, projects)]) {
+    assert.ok(!line.includes('@') && !line.includes(KEY), line);
+  }
 });
 
 test('mailEnvFromDoppler keeps only the mail names, and a failed read says so without values', async () => {
@@ -376,6 +455,7 @@ async function bothFixture({ phone = PHONE, sendText = null } = {}) {
   const dane = store.createActor({ kind: 'human', name: 'Dane' });
   const loop = store.createActor({ kind: 'machine', name: 'Loop' });
   store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: phone });
+  store.updateProject('alpha', { handOverEmail: true });
   const fake = { mailFail: false, textFail: false };
   const mail = [];
   const texts = [];
@@ -484,6 +564,7 @@ test('an email that breaks before it is sent still lets the text go', async () =
   const dane = store.createActor({ kind: 'human', name: 'Dane' });
   const loop = store.createActor({ kind: 'machine', name: 'Loop' });
   store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
+  store.updateProject('alpha', { handOverEmail: true });
   const texts = [];
   const lines = [];
   // The email reads the comments first; that read breaks once.
@@ -558,6 +639,7 @@ test('the text links to its own address, the one that opens on a phone, not the 
   const dane = store.createActor({ kind: 'human', name: 'Dane' });
   const loop = store.createActor({ kind: 'machine', name: 'Loop' });
   store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
+  store.updateProject('alpha', { handOverEmail: true });
   const mail = [];
   const texts = [];
   const notifier = createNotifier({
@@ -610,6 +692,7 @@ test('with texts on and the email off, the notifier still texts', async () => {
   const dane = store.createActor({ kind: 'human', name: 'Dane' });
   const loop = store.createActor({ kind: 'machine', name: 'Loop' });
   store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
+  store.updateProject('alpha', { handOverEmail: true });
   const texts = [];
   const notifier = createNotifier({ store, send: null, pageUrl: PAGE, sendText: async (t) => { texts.push(t); } });
   assert.equal(notifier.enabled, true);

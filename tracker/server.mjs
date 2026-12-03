@@ -108,7 +108,7 @@ import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
-import { createNotifier, DEFAULT_FROM, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
+import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
 import { createSuggester, suggestKnown, ticketsInput } from './nextSuggest.mjs';
@@ -263,7 +263,7 @@ export const TITLE_RUN_CAP = 3;
 const PROJECT_FIELDS = Object.freeze(['name', 'slug', 'prefix', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone']);
 
 /** The fields a project change may carry. Its slug and prefix build every ticket's id, so they never change. */
-const PROJECT_CHANGE_FIELDS = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview']);
+const PROJECT_CHANGE_FIELDS = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview', 'handOverEmail']);
 const PROJECT_FIXED_FIELDS = Object.freeze(['slug', 'prefix']);
 
 /**
@@ -2423,7 +2423,6 @@ export async function loadMailSettings({ host, port, log = () => {} }) {
   if (error) return { send: null, why: `${error}, so the hand-over email is off.`, account: null };
   const pageUrl = pageUrlOf({ trackerUrl: config.trackerUrl, host, port });
   const mail = mailSettingsFromEnv(env, { pageUrl });
-  if (mail.send) log(`hand-over email: on, through Resend, linking to ${pageUrl}.`);
   return { ...mail, account: accountMailOf(env, accountPageUrl({ host, port })) };
 }
 
@@ -2476,7 +2475,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const store = openStore(db);
     const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
     const mail = await loadMailSettings({ host, port, log });
-    if (!mail.send) log(`hand-over email: off. ${mail.why}`);
+    log(handOverEmailLine(mail, store.listProjects()));
     const text = textSettings({ run: promisify(execFile) });
     // The text's link opens on his phone: always the shared address, never this machine's own 127.0.0.1.
     const textPageUrl = sharedPageUrl({ host, port });
