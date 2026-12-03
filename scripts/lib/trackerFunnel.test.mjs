@@ -255,6 +255,8 @@ const STUBS = {
   dscl: '#!/bin/bash\necho "NFSHomeDirectory: $FAKE_HOME"\n',
   chown: '#!/bin/bash\necho "chown $*" >> "$FAKE_STATE/calls"\n',
   plutil: '#!/bin/bash\ngrep -q "</plist>" "${@: -1}"\n',
+  // The process launchd runs holds the socket $FAKE_LSOF_SOCK (ours, unless a test says another copy holds it).
+  lsof: '#!/bin/bash\nprintf "p4242\\nn%s\\n" "$FAKE_LSOF_SOCK"\n',
   // The public address answers 502 for its first $FAKE_PUBLIC_502 calls, then 401.
   curl: `#!/bin/bash
 if [[ "$*" == *mini.invalid* ]] && [ -n "\${FAKE_PUBLIC_502:-}" ]; then
@@ -299,7 +301,7 @@ function systemScratch() {
         ...process.env, SPIRALITY_PROJECT: dir, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, 'home'), FAKE_HOME: join(dir, 'home'), FAKE_STATE: state,
         SUDO_USER: USER, SPIRALITY_DAEMONS_DIR: join(dir, 'LaunchDaemons'), SPIRALITY_AGENTS_DIR: agents,
         TAILSCALE_BIN: join(dir, 'tailscale'), TAILSCALED_BIN: join(dir, 'tailscaled'), FAKE_TS_STATE: join(dir, 'state.json'), FAKE_TS_LOG: join(dir, 'calls.log'),
-        LAUNCHD_WAIT_SECONDS: '2', TS_READY_WAIT_SECONDS: '1', FUNNEL_OUTSIDE_TRIES: '1', ...env,
+        LAUNCHD_WAIT_SECONDS: '2', TS_READY_WAIT_SECONDS: '1', FUNNEL_OUTSIDE_TRIES: '1', FAKE_LSOF_SOCK: sock, ...env,
       },
     });
     return r;
@@ -310,7 +312,7 @@ function systemScratch() {
     ...process.env, SPIRALITY_PROJECT: dir, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, 'home'), FAKE_HOME: join(dir, 'home'), FAKE_STATE: state,
     SUDO_USER: USER, SPIRALITY_DAEMONS_DIR: join(dir, 'LaunchDaemons'), SPIRALITY_AGENTS_DIR: agents,
     TAILSCALE_BIN: join(dir, 'tailscale'), TAILSCALED_BIN: join(dir, 'tailscaled'), FAKE_TS_STATE: join(dir, 'state.json'), FAKE_TS_LOG: join(dir, 'calls.log'),
-    LAUNCHD_WAIT_SECONDS: '2', TS_READY_WAIT_SECONDS: '1', FUNNEL_OUTSIDE_TRIES: '1', FAKE_ROOT: '1', ...extra,
+    LAUNCHD_WAIT_SECONDS: '2', TS_READY_WAIT_SECONDS: '1', FUNNEL_OUTSIDE_TRIES: '1', FAKE_LSOF_SOCK: sock, FAKE_ROOT: '1', ...extra,
   });
   return { dir, sock, theirs, unrelated, daemon, aside, state, loaded, go, root, env };
 }
@@ -434,10 +436,10 @@ test('the printed sudo command works from any folder: the config is read from th
   assert.match(r.stdout, /sudo \S+install_tracker_funnel\.sh --system-tailscale/);
 });
 
-/** Run --system-tailscale in its own process group, and send the group SIGNAL once stdout shows WHEN. */
-function cutOff(m, signal, when, extra = {}, { closeOutput = false } = {}) {
+/** Run the script (--system-tailscale unless ARGS say) in its own process group, and send the group SIGNAL once stdout shows WHEN. */
+function cutOff(m, signal, when, extra = {}, { closeOutput = false, args = ['--system-tailscale'] } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn('bash', [SCRIPT, '--system-tailscale'], { cwd: m.dir, detached: true, env: m.env(extra) });
+    const child = spawn('bash', [SCRIPT, ...args], { cwd: m.dir, detached: true, env: m.env(extra) });
     let out = ''; let err = ''; let sent = false;
     child.stdout.on('data', (d) => {
       out += d;
@@ -470,6 +472,7 @@ test('a switch cut off part way puts back what ran before, even with its termina
     const record = readFileSync(join(m.dir, 'logs', `${OWN_CONFIG.projectSlug}-tailscaled-switch.log`), 'utf8');
     assert.match(record, /Putting back what ran before/, `${signal}: the switch log keeps the record`);
     assert.match(record, /The desktop-session job com\.other\.tailscaled is back in place and running/);
+    if (signal !== 'SIGHUP') assert.match(r.err, /Putting back what ran before/, `${signal}: the rollback is said on the terminal`);
   }
   // While the new system copy is waiting to come up (it needs a sign-in), terminal gone.
   const m = systemScratch();
@@ -521,4 +524,73 @@ test('as root, only the system steps and --status run', () => {
   const r = m.root(['--off']);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Refusing: run as root/);
+});
+
+/** The stand-in launchd, with one call slowed once: MATCH is a bash test on "$1" and "$2". */
+function slowOnce(m, match) {
+  writeFileSync(join(m.dir, 'bin', 'launchctl'), FAKE_LAUNCHCTL.replace('case "$1" in', `case "$1" in\n  *) if ${match} && [ ! -e "$S/slowed" ]; then touch "$S/slowed"; sleep 2; fi ;;\nesac\ncase "$1" in`), { mode: 0o755 });
+}
+
+test('a switch cut off while the desktop job is still stopping starts it again', async () => {
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
+    const m = systemScratch();
+    slowOnce(m, '[ "$1" = bootout ] && [ "$2" = gui/501/com.other.tailscaled ]');
+    const r = await cutOff(m, signal, /Stopping the desktop-session job/);
+    assert.ok(r.sent);
+    assert.equal(r.status, 1, `${signal}: ${r.out}${r.err}`);
+    assert.equal(existsSync(m.daemon), false);
+    assert.equal(m.loaded('system', 'com.example.tailscaled'), false);
+    assert.ok(existsSync(m.theirs) && m.loaded(`gui-${UID}`, 'com.other.tailscaled'), `${signal}: the desktop job runs again: ${r.err}`);
+    assert.match(r.err, /Putting back what ran before/, `${signal}: said on the terminal`);
+    assert.match(r.out + r.err, /The desktop-session job com\.other\.tailscaled is back in place and running/);
+  }
+});
+
+test('an undo cut off while the system copy stops puts the system service back', async () => {
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
+    const m = systemScratch();
+    assert.equal(m.root(['--system-tailscale']).status, 0);
+    slowOnce(m, '[ "$1" = bootout ] && [ "$2" = system/com.example.tailscaled ]');
+    const r = await cutOff(m, signal, /Stopping the system service/, {}, { args: ['--uninstall-system-tailscale'] });
+    assert.ok(r.sent);
+    assert.equal(r.status, 1, `${signal}: ${r.out}${r.err}`);
+    assert.ok(existsSync(m.daemon) && m.loaded('system', 'com.example.tailscaled'), `${signal}: the system service runs again: ${r.err}`);
+    assert.equal(m.loaded(`gui-${UID}`, 'com.other.tailscaled'), false, 'never both');
+    assert.ok(existsSync(m.aside), 'the desktop job stays set aside');
+    assert.match(r.err, /The undo was cut off/);
+    assert.match(r.err, /The system service com\.example\.tailscaled is running again, as before; nothing was undone/);
+  }
+});
+
+test('an undo cut off while the desktop job loads still starts it', async () => {
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
+    const m = systemScratch();
+    assert.equal(m.root(['--system-tailscale']).status, 0);
+    slowOnce(m, `[ "$1" = bootstrap ] && [ "$2" = gui/${UID} ]`);
+    const r = await cutOff(m, signal, /Starting the desktop-session job/, {}, { args: ['--uninstall-system-tailscale'] });
+    assert.ok(r.sent);
+    assert.equal(r.status, 1, `${signal}: ${r.out}${r.err}`);
+    assert.equal(existsSync(m.daemon), false);
+    assert.equal(m.loaded('system', 'com.example.tailscaled'), false);
+    assert.ok(existsSync(m.theirs) && m.loaded(`gui-${UID}`, 'com.other.tailscaled'), `${signal}: the desktop job runs: ${r.err}`);
+    assert.match(r.err, /the desktop-session job is put back/);
+  }
+});
+
+test('an undo whose public address answers 502 once, then 401, is waited for: exit 0', () => {
+  const m = systemScratch();
+  assert.equal(m.root(['--system-tailscale']).status, 0);
+  const un = m.root(['--uninstall-system-tailscale'], { FAKE_PUBLIC_502: '1', FUNNEL_OUTSIDE_TRIES: '3', FUNNEL_OUTSIDE_PAUSE: '0' });
+  assert.equal(un.status, 0, un.stdout + un.stderr);
+  assert.match(un.stdout, /Waiting for https:\/\/mini\.invalid:8443\/me to answer/);
+  assert.match(un.stdout, /outside: .* answers 401/);
+});
+
+test('a tailscaled started some other way, answering on the socket, is never taken for the system service', () => {
+  const m = systemScratch();
+  const r = m.root(['--system-tailscale'], { FAKE_LSOF_SOCK: '/somewhere/else.sock' });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /NOT READY: com\.example\.tailscaled .* is not system\/com\.example\.tailscaled's own process \(pid 4242\)/);
+  assert.equal(existsSync(m.daemon), false);
+  assert.ok(existsSync(m.theirs) && m.loaded(`gui-${UID}`, 'com.other.tailscaled'), 'what ran before runs again');
 });
