@@ -700,12 +700,26 @@ with. So every lane's sync of main (`scripts/run_relay.sh` and
 `scripts/loop_runner.sh`, through `scripts/lib/tracker_restart.sh`) notes
 where main was before it synced, ahead of the step that puts a checkout back
 on main, since that step can move main too. When the sync moved main and the
-change touches **a file the server loads**, it restarts the job with
-`launchctl kickstart -k gui/$(id -u)/<launchdPrefix>.tracker`, waits up to 20
-seconds for the server to answer on `trackerPort`, and writes one line to that
-lane's log: `tracker restarted for <old>..<new>`, or a line in capitals
+change touches **a file the server loads**, it asks the running server to
+stop (a stop signal to the process listening on `trackerPort`, after checking
+that process is `tracker/server.mjs`), and launchd, which keeps the job alive,
+starts it again on the new code. It waits up to 20 seconds for the old process
+to be gone and the new one to answer on `trackerPort`, and writes one line to
+that lane's log: `tracker restarted for <old>..<new>`, or a line in capitals
 beginning `TRACKER RESTART` / `TRACKER NOT RESTARTED` saying what went wrong
-(including when it could not tell where main was, or what the server loads).
+(including when it could not tell where main was, or what the server loads,
+or found nothing, or something else, listening on the port).
+
+The restart needs neither `sudo` nor the desktop session (SP-489). Until
+then it was `launchctl kickstart -k gui/<uid>/...`, which only reaches a job
+in the logged-in desktop session; a job that runs as a system service
+started at boot can be kickstarted only by an administrator, which the lanes
+are not. A stop signal from the same user works for the job in either place.
+To restart the tracker by hand, the same way:
+
+```bash
+kill $(lsof -nP -t -iTCP:4180 -sTCP:LISTEN)   # 4180 = trackerPort; launchd starts it again within seconds
+```
 
 "A file the server loads" is the whole `tracker/` folder, every module
 `tracker/server.mjs` imports from outside it (in `lib/` and `scripts/`),
@@ -890,7 +904,8 @@ project (each project's Edit Project page turns it on).`). The reset and
 invite emails need only the key and do not read the switch. After adding or
 changing the names, restart the server so it
 reads them again:
-`launchctl kickstart -k gui/$(id -u)/<launchdPrefix>.tracker`.
+`kill $(lsof -nP -t -iTCP:<trackerPort> -sTCP:LISTEN)` (launchd starts it
+again within seconds).
 `npm run tracker:test-email` sends one test hand-over through the same code,
 from a throwaway tracker in memory with its switch on, without touching the
 real one; it needs `TRACKER_NOTIFY_TO`.
