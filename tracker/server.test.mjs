@@ -2990,18 +2990,52 @@ test('GET /reports with from and to answers the custom range; one alone, an unre
     const to = new Date(Date.now() + 3_600_000).toISOString();
     const r = await f.call('GET', `/reports?project=alpha&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body.custom, { from, to, started: 1, finished: 1, days: [{ day: from, started: 1, finished: 1 }] });
+    const countsOf = (c) => ({ from: c.from, to: c.to, started: c.started, finished: c.finished, days: c.days });
+    assert.deepEqual(countsOf(r.body.custom), { from, to, started: 1, finished: 1, days: [{ day: from, started: 1, finished: 1 }] });
     assert.deepEqual(r.body.finished, { week: 1, month: 1, all: 1 });
     assert.equal('custom' in (await f.call('GET', '/reports')).body, false);
     const later = new Date(Date.parse(to) + 60_000).toISOString();
     const empty = await f.call('GET', `/reports?from=${encodeURIComponent(to)}&to=${encodeURIComponent(later)}`);
-    assert.deepEqual(empty.body.custom, { from: to, to: later, started: 0, finished: 0, days: [{ day: to, started: 0, finished: 0 }] });
+    assert.deepEqual(countsOf(empty.body.custom), { from: to, to: later, started: 0, finished: 0, days: [{ day: to, started: 0, finished: 0 }] });
     for (const [query, says] of [
       [`from=${encodeURIComponent(from)}`, /to is missing/],
       [`to=${encodeURIComponent(to)}`, /from is missing/],
       [`from=yesterday&to=${encodeURIComponent(to)}`, /from must be an ISO date-time, not "yesterday"/],
       [`from=${encodeURIComponent(from)}&to=2026-13-45`, /to must be an ISO date-time/],
       [`from=${encodeURIComponent(to)}&to=${encodeURIComponent(from)}`, /is after to/],
+    ]) {
+      const bad = await f.call('GET', `/reports?${query}`);
+      assert.equal(bad.status, 400, query);
+      assert.equal(bad.body.error, 'bad-field', query);
+      assert.match(bad.body.message ?? JSON.stringify(bad.body), says, query);
+    }
+  } finally { await f.cleanup(); }
+});
+
+test('GET /reports with range=all answers the All Time figures as the custom range, from the first task filed; with from or to, or another range, it is a 400 (SP-495)', async () => {
+  const f = await fixture();
+  try {
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'x', status: 'queued' });
+    f.store.changeTicket(t.id, { actor: f.machine.id, status: 'live' });
+    const r = await f.call('GET', '/reports?project=alpha&range=all');
+    assert.equal(r.status, 200);
+    const c = r.body.custom;
+    assert.equal(c.from, f.store.listTickets('alpha').map((x) => x.createdAt).sort()[0]);
+    assert.equal(c.days[0].day, c.from, 'its days start on the first task\'s filing day');
+    assert.equal(c.started, r.body.started.all);
+    assert.equal(c.finished, r.body.finished.all);
+    assert.deepEqual(c.flow, r.body.flow.all);
+    assert.deepEqual(c.humanHours, r.body.humanHours.all);
+    assert.deepEqual(c.timeSplit, r.body.timeSplit.all);
+    assert.deepEqual(c.efficiency, r.body.efficiency.all);
+    assert.equal(c.growth.finished.reason, 'too-young');
+    assert.equal('custom' in (await f.call('GET', '/reports?project=alpha')).body, false, 'no range asked, no custom');
+    for (const [query, says] of [
+      ['range=all&from=2026-10-01', /range=all is every task, so it goes without from and to: drop from or range/],
+      ['range=all&to=2026-10-01', /drop to or range/],
+      ['range=all&from=2026-10-01&to=2026-10-02', /goes without from and to/],
+      ['range=bogus', /range must be all, not "bogus"/],
+      ['range=week', /range must be all, not "week"/],
     ]) {
       const bad = await f.call('GET', `/reports?${query}`);
       assert.equal(bad.status, 400, query);
