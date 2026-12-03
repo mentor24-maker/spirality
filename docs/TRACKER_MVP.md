@@ -708,7 +708,11 @@ to be gone and the new one to answer on `trackerPort`, and writes one line to
 that lane's log: `tracker restarted for <old>..<new>`, or a line in capitals
 beginning `TRACKER RESTART` / `TRACKER NOT RESTARTED` saying what went wrong
 (including when it could not tell where main was, or what the server loads,
-or found nothing, or something else, listening on the port).
+or found nothing, or something else, listening on the port). Each failure
+line ends with what to do by hand: the command below; or, when nothing is
+listening, to check the tracker log (launchd should be starting it) and how
+to start the job in either domain; or, when another program holds the port,
+to find out what it is before stopping anything.
 
 The restart needs neither `sudo` nor the desktop session (SP-489). Until
 then it was `launchctl kickstart -k gui/<uid>/...`, which only reaches a job

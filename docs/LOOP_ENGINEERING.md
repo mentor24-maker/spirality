@@ -257,7 +257,8 @@ CLAUDE_CODE_OAUTH_TOKEN from Doppler spirality/dev (the value is not shown).`
 or why not, and then they use the machine's own sign-in as before. A token
 stored after the tracker started reaches it at its next restart (any merge
 that changes the tracker restarts it; by hand,
-`launchctl kickstart -k gui/$(id -u)/com.spirality.tracker`).
+`kill $(lsof -nP -t -iTCP:4180 -sTCP:LISTEN)`, and launchd starts it again;
+see `docs/TRACKER_MVP.md`).
 
 So the question is never "shall I start one", it is "what is it doing":
 

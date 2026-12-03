@@ -155,7 +155,7 @@ tracker_is_ready() {
   [ -n "$headers" ] || { echo "The tracker does not answer at $LOCAL_ME; start it first (scripts/install_loop_runner.sh --status)." >&2; return 1; }
   printf '%s' "$headers" | grep -qi '^strict-transport-security:' && return 0
   echo "The tracker at $LOCAL_ME is running code from before SP-152: it would be published with no Secure cookie and no Strict-Transport-Security." >&2
-  echo "Restart it onto main first (launchctl kickstart -k gui/$(id -u)/$(cfg launchdPrefix).tracker), then run this again." >&2
+  echo "Restart it onto main first (kill \$(lsof -nP -t -iTCP:$TRACKER_PORT -sTCP:LISTEN); launchd starts it again), then run this again." >&2
   return 3
 }
 

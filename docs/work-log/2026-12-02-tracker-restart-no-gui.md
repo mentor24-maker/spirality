@@ -12,5 +12,11 @@ would need an administrator password, which the relay does not have. So now
 the relay simply asks the running tracker to stop (after checking it really
 is the tracker), and the Mac starts it again on the new code a moment later.
 That works the same wherever the tracker runs. If anything goes wrong, the
-relay's log still says so in capitals, with the exact command to restart it
-by hand.
+relay's log still says so in capitals, with what to do about it by hand.
+
+Review caught two of those hand instructions being wrong, and they are now
+fixed. When the tracker is already down, the log no longer offers a "stop
+it" command (there is nothing to stop); it says the Mac should be starting
+it, to check the tracker's log, and how to start it by hand. When some
+other program is sitting on the tracker's port, the log no longer offers a
+command that would stop that program; it says to find out what it is first.

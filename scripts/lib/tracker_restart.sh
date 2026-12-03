@@ -56,15 +56,19 @@ _lsof() {
 }
 
 # Set by a KICK, which runs in this shell (not a subshell) so they reach the
-# wait: _RESTART_WHY is why it failed; _RESTART_OLD_PID is the process it
+# wait: _RESTART_WHY is why it failed; _RESTART_ADVICE, when set, is what a
+# person should do about that failure, in place of the usual "restart it with
+# <hand command>" (which is wrong when there is nothing to stop, or when what
+# is on the port is not ours to stop); _RESTART_OLD_PID is the process it
 # signalled, and the wait does not ask the port until that one is gone, so
 # the old server's answer is never taken for the new one's.
 _RESTART_WHY=""
+_RESTART_ADVICE=""
 _RESTART_OLD_PID=""
 
 # _kick_launchd PREFIX JOB PORT: kickstart a desktop-session job.
 _kick_launchd() {
-  _RESTART_OLD_PID=""; _RESTART_WHY=""
+  _RESTART_OLD_PID=""; _RESTART_WHY=""; _RESTART_ADVICE=""
   launchctl kickstart -k "gui/$(id -u)/$1.$2" >/dev/null 2>&1 || { _RESTART_WHY="launchctl kickstart -k gui/$(id -u)/$1.$2 did not succeed"; return 1; }
 }
 
@@ -73,17 +77,25 @@ _kick_launchd() {
 # in. Refuses a listener that is not a tracker server (its command line must
 # name tracker/server.mjs), so a stranger on the port is never stopped.
 _kick_tracker_by_signal() {
-  local port="$3" pid cmd
-  _RESTART_OLD_PID=""; _RESTART_WHY=""
+  local label="$1.$2" port="$3" pid cmd
+  _RESTART_OLD_PID=""; _RESTART_WHY=""; _RESTART_ADVICE=""
   pid="$(_lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -n 1)"
   if [ -z "$pid" ]; then
+    # The tracker is down: there is no process to signal, so a kill command
+    # would do nothing. launchd's KeepAlive should be starting it already.
     _RESTART_WHY="nothing was listening on port $port to restart"
+    _RESTART_ADVICE="the tracker is down; launchd should already be starting it again, so check the tracker log first. To start it by hand: launchctl kickstart gui/$(id -u)/$label if it is a desktop-session job, or sudo launchctl kickstart system/$label if it is a system service"
     return 1
   fi
   cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
   case "$cmd" in
     *tracker/server.mjs*) ;;
-    *) _RESTART_WHY="the process on port $port (pid $pid: ${cmd:-gone}) is not the tracker server, so it was left alone"; return 1 ;;
+    *)
+      # Never advise stopping it: it is not ours, and the tracker cannot
+      # start while it holds the port.
+      _RESTART_WHY="the process on port $port (pid $pid: ${cmd:-gone}) is not the tracker server, so it was left alone"
+      _RESTART_ADVICE="find out what that program is before stopping anything (lsof -nP -iTCP:$port -sTCP:LISTEN); the tracker cannot start again while it holds the port"
+      return 1 ;;
   esac
   if ! kill -TERM "$pid" 2>/dev/null; then
     _RESTART_WHY="the signal to the tracker (pid $pid) was refused"
@@ -100,7 +112,8 @@ _kick_tracker_by_signal() {
 #   LOG    where to look when it did not come back.
 #   LIST   a function printing the watched paths, one per line.
 #   KICK   the function that restarts it, called with PREFIX JOB PORT.
-#   HAND   the command a person runs to restart it by hand.
+#   HAND   the command a person runs to restart it by hand (a KICK that
+#          sets _RESTART_ADVICE replaces it on its RESTART FAILED line).
 # The one copy of the logic both steps share: old and new HEAD, "could not
 # tell" is never "nothing moved", git diff's exit codes, the bounded wait.
 _restart_job_if_changed() {
@@ -135,7 +148,7 @@ _restart_job_if_changed() {
     return 1
   fi
   if ! "$kick" "$prefix" "$job" "$port"; then
-    echo "$upper RESTART FAILED for $range: ${_RESTART_WHY:-the restart did not succeed} — the server may be down or running old code; restart it with $hand"
+    echo "$upper RESTART FAILED for $range: ${_RESTART_WHY:-the restart did not succeed} — the server may be down or running old code; ${_RESTART_ADVICE:-restart it with $hand}"
     return 1
   fi
   # Any HTTP answer at all means the server is up; curl prints 000 when

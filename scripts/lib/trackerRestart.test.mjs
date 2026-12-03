@@ -137,8 +137,11 @@ test('a tracker that is a system service restarts the same way: no gui/ domain a
   assert.match(r.out, /^tracker restarted for \w+\.\.\w+$/);
   assert.equal(alive(pid), false);
   assert.deepEqual(r.launchctl, []);
-  // The code, not its comments (which tell the history).
-  const code = readFileSync(LIB, 'utf8').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  // The code, not its comments (which tell the history) nor the advice
+  // lines a person reads when it fails (they name the commands for starting
+  // a stopped job by hand, which this step never runs: r.launchctl above).
+  const code = readFileSync(LIB, 'utf8').split('\n').filter((l) => !/^\s*(#|_RESTART_ADVICE=")/.test(l)).join('\n');
+  assert.match(readFileSync(LIB, 'utf8'), /^\s*_RESTART_ADVICE="/m, 'the advice lines the scan skips are still there');
   assert.doesNotMatch(code, /\bsudo\b/);
   assert.doesNotMatch(code.slice(code.indexOf('restart_tracker_if_changed() {')).split('\n}\n')[0], /gui\//, 'the tracker step names no gui/ domain');
   assert.doesNotMatch(code.slice(code.indexOf('_kick_tracker_by_signal() {')).split('\n}\n')[0], /gui\/|launchctl/, 'nor does its restart');
@@ -222,12 +225,17 @@ function changedTracker() {
   return { s, old, neu };
 }
 
-test('nothing listening on the port: RESTART FAILED with the hand command, never a success line', () => {
+test('nothing listening on the port: RESTART FAILED saying the tracker is down and how to start it, never a kill with nothing to stop', () => {
   const { s, old, neu } = changedTracker();
   const r = run(s, old, neu);
   assert.equal(r.status, 1);
   assert.match(r.out, /^TRACKER RESTART FAILED for \w+\.\.\w+: nothing was listening on port 4180 to restart/);
-  assert.match(r.out, HAND);
+  assert.match(r.out, /the tracker is down; launchd should already be starting it again, so check the tracker log first/);
+  // A way to start it for either kind of job: the desktop session's domain
+  // and the system domain, each naming <prefix>.tracker.
+  assert.match(r.out, /launchctl kickstart gui\/\d+\/com\.example\.tracker if it is a desktop-session job/);
+  assert.match(r.out, /sudo launchctl kickstart system\/com\.example\.tracker if it is a system service$/);
+  assert.doesNotMatch(r.out, /kill /, 'no kill command: there is no process to stop');
   assert.doesNotMatch(r.out, /tracker restarted/);
   assert.deepEqual(r.curl, []);
 });
@@ -239,6 +247,8 @@ test('a process on the port that is not the tracker server is left alone and say
   assert.equal(r.status, 1);
   assert.match(r.out, new RegExp(`^TRACKER RESTART FAILED for \\w+\\.\\.\\w+: the process on port 4180 \\(pid ${pid}: python3 -m http.server 4180\\) is not the tracker server, so it was left alone`));
   assert.equal(alive(pid), true, 'the stranger was not signalled');
+  assert.match(r.out, /find out what that program is before stopping anything \(lsof -nP -iTCP:4180 -sTCP:LISTEN\); the tracker cannot start again while it holds the port$/);
+  assert.doesNotMatch(r.out, /kill /, 'never advise stopping a program that is not the tracker');
   assert.doesNotMatch(r.out, /tracker restarted/);
 });
 
