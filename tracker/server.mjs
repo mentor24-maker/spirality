@@ -113,6 +113,8 @@ import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
 import { createSuggester, suggestKnown, ticketsInput } from './nextSuggest.mjs';
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
+import { dopplerAccess } from './dopplerAccess.mjs';
+import { retryInBackground } from './keysRetry.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
@@ -808,12 +810,15 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   // The run's claude defaults to the handler's own claudeCommand, so a test
   // that gives a stub claudeCommand can never start the real claude here.
   const { run: suggestRun, ...suggestOptions } = suggest ?? {};
+  // The long-lived Claude sign-in now: a value, or a function when it may be read after the start.
+  const tokenNow = typeof claudeToken === 'function' ? claudeToken : () => claudeToken;
   // The title runs going now, by the actor who asked: one each, and at most
   // titleRunCap in all. Kept in memory; a restart starts with none.
   const titleRuns = new Set();
   const suggester = createSuggester({
     store,
-    options: { claudeBin: claudeCommand, ...suggestOptions, ...(claudeToken ? { claudeToken } : {}) },
+    // Read at each run: the sign-in can arrive after the start (claudeToken as a function).
+    options: { claudeBin: claudeCommand, ...suggestOptions, get claudeToken() { return tokenNow() ?? null; } },
     ...(suggestRun ? { run: suggestRun } : {}),
     // The open tickets with their tags and topics, and the project's own
     // topic and tag names: the only ones an answer may name.
@@ -1842,7 +1847,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
       titleRuns.add(me.id);
       try {
-        const titles = await suggestTitles({ description: body.description, title: body.title ?? null }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: claudeToken });
+        const titles = await suggestTitles({ description: body.description, title: body.title ?? null }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: tokenNow() });
         return [200, { titles }];
       } catch (err) {
         if (!(err instanceof TitleSuggestError)) throw err;
@@ -2407,7 +2412,7 @@ function accountMailOf(env, pageUrl) {
  * from the project's Doppler config here; any failure leaves the email
  * off, said in the log, and never stops the server.
  */
-export async function loadMailSettings({ host, port, log = () => {} }) {
+export async function loadMailSettings({ host, port, log = () => {}, run = promisify(execFile) }) {
   if (process.env[MAIL_KEY]) {
     return { ...mailSettingsFromEnv(process.env, { pageUrl: pageUrlOf({ host, port }) }), account: accountMailOf(process.env, accountPageUrl({ host, port })) };
   }
@@ -2418,9 +2423,10 @@ export async function loadMailSettings({ host, port, log = () => {} }) {
     return { send: null, why: `the project config is not usable (${err.message}), so the hand-over email is off.`, account: null };
   }
   const { env, error } = await mailEnvFromDoppler({
-    project: config.dopplerProject, config: config.dopplerConfig, run: promisify(execFile),
+    project: config.dopplerProject, config: config.dopplerConfig, run,
   });
-  if (error) return { send: null, why: `${error}, so the hand-over email is off.`, account: null };
+  // Doppler could not be read (no network yet, say): `retry` asks the caller to try again.
+  if (error) return { send: null, why: `${error}, so the hand-over email is off.`, account: null, retry: true };
   const pageUrl = pageUrlOf({ trackerUrl: config.trackerUrl, host, port });
   const mail = mailSettingsFromEnv(env, { pageUrl });
   return { ...mail, account: accountMailOf(env, accountPageUrl({ host, port })) };
@@ -2445,8 +2451,9 @@ export async function loadClaudeToken({ env = process.env, loadConfig = loadProj
   } catch (err) {
     return { token: null, line: `title and next-task suggestions: the project config is not usable (${err.message}), so no ${CLAUDE_TOKEN_VAR} was read; ${fallback}.` };
   }
-  const { token, why } = await claudeTokenFromDoppler({ project: config.dopplerProject, config: config.dopplerConfig, run });
-  if (!token) return { token: null, line: `title and next-task suggestions: ${why}; ${fallback}.` };
+  const { token, why, unreadable } = await claudeTokenFromDoppler({ project: config.dopplerProject, config: config.dopplerConfig, run });
+  // `retry`: Doppler could not be read (no network yet, say), so it is worth asking again.
+  if (!token) return { token: null, line: `title and next-task suggestions: ${why}; ${fallback}.`, retry: Boolean(unreadable) };
   return { token, line: `title and next-task suggestions: signed in with the long-lived ${CLAUDE_TOKEN_VAR} from Doppler ${config.dopplerProject}/${config.dopplerConfig} (the value is not shown).` };
 }
 
@@ -2474,7 +2481,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const { db, port, host } = settingsFromEnv();
     const store = openStore(db);
     const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
-    const mail = await loadMailSettings({ host, port, log });
+    // How Doppler is reached: the lanes' scoped token when there is one, so a
+    // server started at boot with nobody logged in still reads its keys.
+    const doppler = dopplerAccess();
+    log(doppler.line);
+    const mail = await loadMailSettings({ host, port, log, run: doppler.run });
     log(handOverEmailLine(mail, store.listProjects()));
     const text = textSettings({ run: promisify(execFile) });
     // The text's link opens on his phone: always the shared address, never this machine's own 127.0.0.1.
@@ -2482,7 +2493,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     log(text.sendText
       ? `hand-over text: on, through Messages on this Mac, to each project's alert phone, linking to ${textPageUrl}; an ALARM: post on a Team chat ticket is texted the same way.`
       : `hand-over text: off, and so is the bus alarm text. ${text.why}`);
-    const notifier = mail.send || text.sendText
+    // Made when the email may yet come on (mail.retry), so the keys can reach it late.
+    const notifier = mail.send || text.sendText || mail.retry
       ? createNotifier({ store, send: mail.send, to: mail.to, pageUrl: mail.pageUrl ?? textPageUrl, sendText: text.sendText, textPageUrl, log })
       : null;
     log(mail.account?.send ? `reset email: on, through Resend, linking to ${mail.account.pageUrl}.` : `reset email: off. ${MAIL_KEY} could not be read, so "Forgot password?" sends nothing.`);
@@ -2504,7 +2516,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     } catch (err) {
       log(`the New request form starts on the first project, the ticket page has no Merge button and no release can be named: the project config is not usable (${err.message}).`);
     }
-    const accountMail = mail.account && { ...mail.account, projectName: store.getProject(defaultProject)?.name ?? 'tracker' };
+    // Always an object, so keys read after the start can fill it in.
+    const accountMail = { send: null, pageUrl: null, ...mail.account, projectName: store.getProject(defaultProject)?.name ?? 'tracker' };
     const { setup, why: noSetup } = setupSettingsOf({ db: resolve(db) });
     log(setup ? `set up a project: on, reading ${setup.homeConfig.logDir}/onboard.` : `set up a project: off. ${noSetup}.`);
     // A ticket handed to a lane wakes it at once; the timers stay as the fallback.
@@ -2515,9 +2528,33 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     // The Add Task box's title suggester and the next-task suggestions run this claude.
     const claudeCommand = claudeCommandOf();
     log(`title and next-task suggestions: through "${claudeCommand}" on this machine${process.env[CLAUDE_COMMAND_VAR] ? ` (${CLAUDE_COMMAND_VAR})` : `; set ${CLAUDE_COMMAND_VAR} to name another`}.`);
-    const claudeSignIn = await loadClaudeToken();
+    const claudeSignIn = await loadClaudeToken({ run: doppler.run });
     log(claudeSignIn.line);
-    const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: claudeSignIn.token, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
+    let claudeToken = claudeSignIn.token;
+    // Started at boot as a system service, the server can ask Doppler before
+    // the network is up. It starts anyway, and asks again in the background
+    // for a bounded time, filling the keys in the moment Doppler answers.
+    if (mail.retry) {
+      retryInBackground({ what: 'email keys from Doppler', log, attempt: async () => {
+        const again = await loadMailSettings({ host, port, log, run: doppler.run });
+        if (again.retry) return false;
+        if (again.send) notifier?.setMail({ send: again.send, to: again.to, pageUrl: again.pageUrl });
+        if (again.account) Object.assign(accountMail, again.account);
+        log(handOverEmailLine(again, store.listProjects()));
+        log(accountMail.send ? `reset email: on, through Resend, linking to ${accountMail.pageUrl}.` : `reset email: off. ${MAIL_KEY} could not be read, so "Forgot password?" sends nothing.`);
+        return true;
+      } });
+    }
+    if (claudeSignIn.retry) {
+      retryInBackground({ what: 'the Claude sign-in from Doppler', log, attempt: async () => {
+        const again = await loadClaudeToken({ run: doppler.run });
+        if (again.retry) return false;
+        claudeToken = again.token;
+        log(again.line);
+        return true;
+      } });
+    }
+    const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: () => claudeToken, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       newestRelease: newestReleaseReader({ run: promisify(execFile), cwd: REPO_ROOT, remote: releaseRemote() }),
       waker,

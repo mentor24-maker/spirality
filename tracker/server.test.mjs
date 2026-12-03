@@ -685,6 +685,11 @@ test('loadClaudeToken reads CLAUDE_CODE_OAUTH_TOKEN from the project\'s Doppler,
     assert.match(r.line, line);
     assert.ok(!r.line.includes(SIGN_IN), r.line);
   }
+  // Only Doppler that could not be read is worth asking again (SP-491: a boot before the network is up).
+  for (const [over, retry] of [[{ run: fail('Unable to reach Doppler', 'ETIMEDOUT') }, true], [{ run: fail('Doppler Error: Could not find requested secret: CLAUDE_CODE_OAUTH_TOKEN') }, false], [{ run: answering(() => ({ stdout: '' })) }, false]]) {
+    const r = await loadClaudeToken({ env: {}, loadConfig: config, ...over });
+    assert.equal(r.retry, retry, r.line);
+  }
 
   // A token already in the server's environment: nothing is read, and its children inherit it as always.
   const before = calls.length;

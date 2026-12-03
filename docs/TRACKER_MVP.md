@@ -672,7 +672,10 @@ The tracker runs on the Mini as two launchd jobs (launchd is the Mac's own
 service manager: it starts a job at login, restarts it if it stops, and
 survives a reboot). `scripts/install_loop_runner.sh` installs them beside the
 loop lanes, but only for a project whose project config names a
-`trackerPort`; a project without one gets no tracker jobs.
+`trackerPort`; a project without one gets no tracker jobs. Installed that
+way they are **desktop-session jobs**, which stop when the Mac's desktop
+session ends; one command makes them **system services** that start at boot
+with nobody logged in ("As system services", below).
 
 | Job | What it does |
 |---|---|
@@ -743,6 +746,103 @@ move, so the restart happens once, and its line is in that lane's log:
 A pull that changes nothing the server loads restarts nothing, and a project
 with no `trackerPort` (or a checkout with no `tracker/server.mjs`) never
 restarts anything. The server is down for a few seconds during the restart.
+
+**As system services** (SP-491). On 2026-12-01 at 11:39 PM the Mini's
+WindowServer hung and macOS ended Dane's desktop session; the Mini did not
+restart, but every job in that session stopped, the tracker with them, and
+https://spirality.alphire.agency answered 502 until he logged back in. So the
+tracker and its nightly backup can run as system services (LaunchDaemons, in
+`/Library/LaunchDaemons`): macOS starts them at boot, with nobody logged in,
+and a desktop crash or a log-out leaves them running. They still run as the
+Mac's own user (the plist's `UserName`), so they read the same database and
+write the same logs. The loop lanes and the relay stay desktop-session jobs:
+they need the Claude sign-in and Doppler login that live in that session, so
+a desktop crash still pauses the loop, but no longer takes the site down.
+
+Writing to `/Library/LaunchDaemons` needs administrator rights, so Dane runs
+the one command, which asks for the administrator password:
+
+```bash
+sudo ~/WebApps/spirality/scripts/install_loop_runner.sh --system-tracker
+```
+
+Run without `sudo` (as a session would), it changes nothing, prints that
+exact command, and exits 3. With it, for each of the two jobs it stops the
+desktop-session copy and sets its plist aside (two trackers would fight over
+port 4180), saves the system plist already there (a re-run), loads the new
+system copy and reads the load back. For the tracker, launchd having the job
+is not enough (a server that crashes on every start is "loaded" too): it
+waits up to a minute (`TRACKER_ANSWER_WAIT_SECONDS`) for `/me` to answer
+401. Only then are the set-aside and saved plists deleted. If the new copy
+does not load or the tracker does not answer, it says so with `NOT LOADED`,
+`NOT ANSWERING` or `NOT INSTALLED`, then `FAILED`, never `Done`, removes the
+new plist, and puts back what ran before: the saved system copy if there was
+one, loaded again; the desktop copy only when no system copy is running, so
+two trackers never end up on one port (from the state where both were
+installed, the desktop plist stays set aside in the log folder, and the line
+says where). When a stop does not finish in
+time, nothing more is changed, and the line printed names the exact
+`launchctl bootstrap` command that starts the job again should the stop
+finish later. To see the two plists first, without writing
+anything: `./scripts/install_loop_runner.sh --print-system-plists`.
+
+To check: `./scripts/install_loop_runner.sh --status` shows each tracker job's
+`kind:` (`system service` or `desktop-session job`), still knocks on the
+tracker (`answers: yes`), and says whether the tracker has its keys for a
+restart with nobody logged in (`keys:`, or `KEYS NOT READY:` with why;
+"Its keys with nobody logged in" below). A later `./scripts/install_loop_runner.sh` leaves a
+job that is a system service alone, and `--uninstall` says it was left.
+
+To restart it by hand, the `kill` above works for either kind. With
+administrator rights, `sudo launchctl kickstart -k system/com.spirality.tracker`
+does the same. To undo (both jobs back in the desktop session, written afresh
+and loaded; a desktop copy already running is stopped first, so launchd does
+not refuse the load):
+
+```bash
+sudo ~/WebApps/spirality/scripts/install_loop_runner.sh --uninstall-system-tracker
+```
+
+The undo needs Dane logged in to the Mac's desktop (Screen Sharing works):
+with nobody logged in there is no desktop session to load the jobs into, so
+it refuses and changes nothing rather than leave the site down until the
+next login.
+
+**Its keys with nobody logged in.** The Mac's own Doppler login is kept in
+the login keychain, which stays locked until someone logs in, so a server
+started at boot could not read the email and suggestion keys with it. The
+server reads Doppler with the lanes' own service token instead
+(`dopplerLaneTokenFile`, made by `scripts/move_operator_token.sh`; it reads
+the lanes' `dopplerConfig` and nothing else, the only config the server
+reads), handed to each Doppler command as `DOPPLER_TOKEN` and never logged
+(`tracker/dopplerAccess.mjs`). The log's first lines say which:
+`Doppler: through the lanes' service token from ...`, or `Doppler: through
+this machine's own login, because ...` with the reason. The backup's failure
+report (`scripts/run_backup.sh`) reads its tracker sign-in the same way.
+That file is not on the Mini until Dane runs `bash
+scripts/move_operator_token.sh` (it writes to Doppler, so it is his step, no
+`sudo`). The installer checks for it and never fails the install over it,
+since the site stays up either way: `--system-tracker` and `--status` print
+`KEYS NOT READY:` with the reason and the two commands that fix it, the
+token script first and then a tracker restart. So Dane's order is the token
+script, then `sudo ... --system-tracker`.
+GitHub's `gh` keeps its sign-in in a file (`~/.config/gh/hosts.yml`), so the
+pull request checks and the off-Mini copy need no keychain.
+
+Not checked yet: the hand-over text, and the `ALARM:` text from a Team chat
+ticket, drive the Messages app, which may need the desktop session. Only the
+real switch can show whether a system service can still send them, so the
+installer's closing lines say to check the next text, and name the undo
+command. The tracker log's `hand-over text:` line and that next text tell.
+
+**A boot before the network is up.** Started at boot, the server can ask
+Doppler before Wi-Fi or DNS is up. It never waits for that to start serving:
+it starts with the email and the Claude sign-in for suggestions off, and asks
+Doppler again in the background at growing gaps (15 seconds up to 8 minutes,
+about a quarter hour in all, `tracker/keysRetry.mjs`), turning each on the
+moment Doppler answers, with the same log line a normal start writes. A key
+that is missing from Doppler is not asked about again; only a Doppler that
+could not be read is.
 
 Logs are in the configured log folder: `<projectSlug>-tracker.log` (one line
 per write, and per read the tracker refused or could not answer: method,

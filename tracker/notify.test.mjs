@@ -241,6 +241,32 @@ test('with no mail service the notifier does nothing, and the server runs withou
   } finally { store.close(); }
 });
 
+test('a mail service read after the start (setMail) turns the hand-over email on, once', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-notify-late-'));
+  const store = openStore(join(dir, 'tracker.db'));
+  try {
+    const dane = store.createActor({ kind: 'human', name: 'Dane' });
+    const loop = store.createActor({ kind: 'machine', name: 'Loop' });
+    store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id });
+    store.updateProject('alpha', { handOverEmail: true });
+    const ticket = store.fileTicket({ project: 'alpha', actor: loop.id, name: 'Make the thing', status: 'building' });
+    const notifier = createNotifier({ store, send: null, to: null, pageUrl: PAGE });
+    assert.equal(notifier.enabled, false);
+    const mail = [];
+    const send = async (m) => { mail.push(m); };
+    assert.equal(notifier.setMail({ send, to: 'dane@example.com', pageUrl: PAGE }), true);
+    assert.equal(notifier.enabled, true);
+    assert.equal(notifier.setMail({ send: async () => { throw new Error('a second channel'); }, to: 'x@example.com' }), false, 'already on: nothing changes');
+    store.changeTicket(ticket.id, { actor: loop.id, status: 'needs your input' });
+    const moved = store.getTicket(ticket.id);
+    assert.equal(moved.status, 'needs your input');
+    await notifier.afterWrite(moved, ['status']);
+    await notifier.settled();
+    assert.equal(mail.length, 1);
+    assert.equal(mail[0].to, 'dane@example.com');
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('handOverEmail keeps a ticket name on one line in the subject and encodes the link', () => {
   const email = handOverEmail({
     ticket: { id: 'AL 7', name: 'Two\nlines\r\nBcc: someone@example.com', status: 'ready to launch' },
