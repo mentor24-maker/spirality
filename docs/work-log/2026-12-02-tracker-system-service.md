@@ -1,4 +1,4 @@
-## 2026-12-02 — Run the tracker and its nightly backup as system services that start at boot (#PR)
+## 2026-12-02 — Run the tracker and its nightly backup as system services that start at boot (#415)
 
 On the night of December 1 the Mini's screen-drawing program hung and macOS
 ended Dane's desktop session. The Mini itself kept running, but every job
