@@ -383,7 +383,10 @@ export function createNotifier({
   const toldNoAddress = new Set();
   const channels = [];
 
-  const email = send && createChannel({
+  // The email channel, made now when there is a mail service, or later by
+  // setMail when the keys arrive after the server started (SP-491: a
+  // server started at boot may meet Doppler before the network is up).
+  const emailChannel = (send, to, pageUrl) => createChannel({
     kind: 'email', store, log,
     wants: (ticket) => Boolean(store.getProject(ticket.project)?.handOverEmail),
     async deliver(ticket, project) {
@@ -413,6 +416,7 @@ export function createNotifier({
       return where;
     },
   });
+  let email = send && emailChannel(send, to, pageUrl);
   if (email) channels.push(email);
 
   const text = sendText && createChannel({
@@ -447,7 +451,18 @@ export function createNotifier({
   const all = () => Promise.all([...channels, ...(alarms ? [alarms] : [])].map((c) => c.settled())).then(() => {});
 
   return {
-    enabled: channels.length > 0,
+    get enabled() { return channels.length > 0; },
+
+    /**
+     * Turn the hand-over email on after the start, with the mail service
+     * read late. Nothing when it is already on. True when it turned it on.
+     */
+    setMail({ send: lateSend = null, to: lateTo = null, pageUrl: latePageUrl = pageUrl } = {}) {
+      if (email || !lateSend) return false;
+      email = emailChannel(lateSend, lateTo, latePageUrl);
+      channels.push(email);
+      return true;
+    },
 
     /**
      * After a write: `ticket` as it now stands (null for a write that changed

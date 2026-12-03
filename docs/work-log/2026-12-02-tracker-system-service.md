@@ -25,3 +25,16 @@ the file that already holds it, and so does the backup's failure alarm.
 The loop lanes stay where they were: a desktop crash still pauses the loop,
 but it no longer takes the site down. Tailscale, which carries the public
 address, is the next slice.
+
+**After review (same day).** Review found four ways the switch could still
+leave the site down, and this round closes them. Running the install a second
+time no longer risks losing the working service: the system copy already
+there is saved and put back if the new one fails. "Done" now means the
+tracker really answers, not just that macOS took the job: the installer
+waits up to a minute for it, and undoes the switch if it never answers. A
+stop that takes too long prints the exact command that starts the job again.
+And a boot before Wi-Fi is up no longer leaves email and suggestions off for
+good: the server starts anyway and asks Doppler again in the background for
+about a quarter hour. The installer's last lines now tell Dane to check the
+next text from the tracker, since only the real switch can show whether the
+Messages app still sends them, and name the undo command.

@@ -769,10 +769,18 @@ sudo ~/WebApps/spirality/scripts/install_loop_runner.sh --system-tracker
 Run without `sudo` (as a session would), it changes nothing, prints that
 exact command, and exits 3. With it, for each of the two jobs it stops the
 desktop-session copy and sets its plist aside (two trackers would fight over
-port 4180), loads the system copy, and reads the load back; only then is the
-set-aside plist deleted. If the system copy does not load, it says so with
-`NOT LOADED` and `FAILED`, removes the system plist, and puts the desktop
-copy back and running. To see the two plists first, without writing
+port 4180), saves the system plist already there (a re-run), loads the new
+system copy and reads the load back. For the tracker, launchd having the job
+is not enough (a server that crashes on every start is "loaded" too): it
+waits up to a minute (`TRACKER_ANSWER_WAIT_SECONDS`) for `/me` to answer
+401. Only then are the set-aside and saved plists deleted. If the new copy
+does not load or the tracker does not answer, it says so with `NOT LOADED`,
+`NOT ANSWERING` or `NOT INSTALLED`, then `FAILED`, never `Done`, removes the
+new plist, and puts back what ran before: the saved system copy if there was
+one, else the desktop copy, loaded again. When a stop does not finish in
+time, nothing more is changed, and the line printed names the exact
+`launchctl bootstrap` command that starts the job again should the stop
+finish later. To see the two plists first, without writing
 anything: `./scripts/install_loop_runner.sh --print-system-plists`.
 
 To check: `./scripts/install_loop_runner.sh --status` shows each tracker job's
@@ -803,9 +811,20 @@ report (`scripts/run_backup.sh`) reads its tracker sign-in the same way.
 GitHub's `gh` keeps its sign-in in a file (`~/.config/gh/hosts.yml`), so the
 pull request checks and the off-Mini copy need no keychain.
 
-Not checked yet: the hand-over text drives the Messages app, which may need
-the desktop session; after the switch, the tracker log's `hand-over text:`
-line and the next text say whether it still goes out.
+Not checked yet: the hand-over text, and the `ALARM:` text from a Team chat
+ticket, drive the Messages app, which may need the desktop session. Only the
+real switch can show whether a system service can still send them, so the
+installer's closing lines say to check the next text, and name the undo
+command. The tracker log's `hand-over text:` line and that next text tell.
+
+**A boot before the network is up.** Started at boot, the server can ask
+Doppler before Wi-Fi or DNS is up. It never waits for that to start serving:
+it starts with the email and the Claude sign-in for suggestions off, and asks
+Doppler again in the background at growing gaps (15 seconds up to 8 minutes,
+about a quarter hour in all, `tracker/keysRetry.mjs`), turning each on the
+moment Doppler answers, with the same log line a normal start writes. A key
+that is missing from Doppler is not asked about again; only a Doppler that
+could not be read is.
 
 Logs are in the configured log folder: `<projectSlug>-tracker.log` (one line
 per write, and per read the tracker refused or could not answer: method,

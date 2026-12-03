@@ -109,3 +109,11 @@ load_job_in() {
     return 1
   fi
 }
+
+# start_command DOMAIN PLIST: the command that loads PLIST into DOMAIN, for
+# a line that tells Dane how to start a job again by hand (a stop that did
+# not finish in time may still finish later, and leave nothing running).
+# The installer prints it; it never loads a job any way but these helpers.
+start_command() {
+  if [ "$1" = system ]; then echo "sudo launchctl bootstrap system $2"; else echo "launchctl bootstrap $1 $2"; fi
+}

@@ -96,7 +96,7 @@ if [ "$(id -u)" = 0 ]; then
     echo "Refusing: '$TARGET_USER' (from sudo) is not a user name this installer can use." >&2
     exit 1
   fi
-  TARGET_HOME="$(dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null | awk '{ print $2; exit }')"
+  TARGET_HOME="$(dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null | awk '{ print $2; exit }' || true)"
   if [ -z "$TARGET_HOME" ] || [ ! -d "$TARGET_HOME" ]; then
     echo "Refusing: could not find $TARGET_USER's home folder (dscl . -read /Users/$TARGET_USER NFSHomeDirectory)." >&2
     exit 1
@@ -314,6 +314,13 @@ tracker_url() {
   echo "http://$host:$TRACKER_PORT"
 }
 
+# desktop_line LABEL: the job's loaded line in the desktop session. Run under
+# sudo, `launchctl list` shows only the system domain, so it asks the Mac
+# user's own gui/<uid> domain by name instead.
+desktop_line() {
+  if [ -n "$AS_ROOT" ]; then job_line_in "gui/$(id -u "$TARGET_USER")" "$1"; else loaded_line "$1"; fi
+}
+
 # status_job_header JOB NOTE: the tracker's or the backup's header, saying
 # which kind of job it is (SP-491): a system service, which macOS starts at
 # boot with nobody logged in, or a desktop-session job, which stops when the
@@ -334,12 +341,30 @@ status_job_header() {
   elif [ -f "$plist" ]; then
     echo "schedule: INSTALLED at $plist"
     echo "kind:     desktop-session job — it stops when the Mac's desktop session ends. To start it at boot instead: $(system_command)"
-    line="$(loaded_line "$label")"
+    line="$(desktop_line "$label")"
   else
     echo "schedule: not installed on this machine"
-    line="$(loaded_line "$label")"
+    line="$(desktop_line "$label")"
   fi
   if [ -n "$line" ]; then echo "loaded:   yes — $line"; echo "$note"; else echo "loaded:   no"; fi
+}
+
+# The HTTP code /me answers with no token (401 is the tracker's own answer to
+# a knock with no key), or nothing when nothing answered.
+tracker_answer_code() {
+  curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$(tracker_url)/me" 2>/dev/null || true
+}
+
+# wait_tracker_answers: 0 once /me answers 401, within
+# TRACKER_ANSWER_WAIT_SECONDS (default 60: a cold start opens the database
+# and asks Doppler first); 1 when it never did. launchd having the job is not
+# enough: a server that crashes on every start is "loaded" too (SP-491).
+wait_tracker_answers() {
+  local deadline=$(( SECONDS + ${TRACKER_ANSWER_WAIT_SECONDS:-60} ))
+  until [ "$(tracker_answer_code)" = 401 ]; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 1
+  done
 }
 
 status_tracker() {
@@ -357,7 +382,7 @@ status_tracker() {
   status_job_header "$TRACKER" "          (columns: PID, last exit code, label. A PID here means the server is up right now.)"
   # /me without a token answers 401: the tracker's own answer to a knock with
   # no key. Silence, or any other answer, means it is not the tracker there.
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$(tracker_url)/me" 2>/dev/null || true)"
+  code="$(tracker_answer_code)"
   if [ "$code" = "401" ]; then
     echo "answers:  yes — $(tracker_url) (listening on $TRACKER_HOST:$TRACKER_PORT)"
   else
@@ -452,8 +477,6 @@ $(plist_env TRACKER_DB "$TRACKER_DB" TRACKER_BACKUP_DIR "$TRACKER_BACKUP_DIR")
 PLIST_BODY
 }
 
-# The tracker server (kept alive, like the lanes) and its nightly backup (on
-# a calendar, like nothing else here). Appends to not_loaded on failure.
 # The tracker server's plist: kept alive, like the lanes. $1 is the node
 # that runs it; $2, for a system service, the user it runs as.
 tracker_plist() {
@@ -808,12 +831,18 @@ print_system_plists() {
 # so the server, the backup and the log trim can still write it.
 own_by_user() { chown "$TARGET_USER" "$@"; }
 
+# put_system_plist SRC DEST: copy a plist into the system folder, owned by root.
+put_system_plist() { cp "$1" "$2" && chmod 644 "$2" && chown root:wheel "$2"; }
+
 # install_system_job JOB TEXT: put one job in the system domain. The desktop
 # copy is stopped and set aside first (two trackers would fight over the
-# port), and only deleted once the system copy is loaded; if that fails, the
-# system copy is removed and the desktop copy goes back where it was.
+# port), and a system copy already there (a re-run) is saved; both are only
+# deleted once the new system copy is loaded and, for the tracker, answers.
+# If it does not, the new copy is removed and whatever ran before goes back:
+# the saved system copy, or else the desktop copy (SP-491 review: a failed
+# re-run once left no tracker at all).
 install_system_job() {
-  local job="$1" text="$2" label plist agent tmp aside="" uid
+  local job="$1" text="$2" label plist agent tmp aside="" prev="" uid
   label="$(label_of "$job")"; plist="$(daemon_plist_of "$job")"; agent="$(plist_of "$job")"
   uid="$(id -u "$TARGET_USER")"
   tmp="$(mktemp)"
@@ -825,6 +854,7 @@ install_system_job() {
   if [ -f "$agent" ] || job_listed_in "gui/$uid" "$label"; then
     if ! stop_job_in "gui/$uid" "$label"; then
       echo "NOT LOADED: $label — the desktop-session copy did not stop, so the system copy was not started beside it." >&2
+      echo "          The stop was already asked for and may still finish. If $label is not running a minute from now, start it again (as yourself, no sudo): $(start_command "gui/$uid" "$agent")" >&2
       rm -f "$tmp"; return 1
     fi
     if [ -f "$agent" ]; then
@@ -833,27 +863,53 @@ install_system_job() {
       echo "Stopped the desktop-session copy of $label and set its plist aside at $aside."
     fi
   fi
-  if stop_job_in system "$label"; then
-    cp "$tmp" "$plist" && chmod 644 "$plist" && chown root:wheel "$plist" \
-      && load_job_in system "$label" "$plist" && {
-        rm -f "$tmp"
-        [ -z "$aside" ] || rm -f "$aside"
-        echo "Installed $label as a system service ($plist), run as $TARGET_USER."
-        return 0
-      }
+  if [ -f "$plist" ]; then
+    prev="$(mktemp)"
+    cp "$plist" "$prev"
   fi
+  if ! stop_job_in system "$label"; then
+    echo "NOT LOADED: $label — the system copy already running did not stop, so its plist ($plist) was left as it was." >&2
+    echo "          The stop was already asked for and may still finish. If $label is not running a minute from now, start it again: $(start_command system "$plist")" >&2
+    rm -f "$tmp" "$prev"
+    restore_desktop_copy "$label" "$uid" "$aside" "$agent"
+    return 1
+  fi
+  if put_system_plist "$tmp" "$plist" && load_job_in system "$label" "$plist"; then
+    if [ "$job" != "$TRACKER" ] || wait_tracker_answers; then
+      rm -f "$tmp" "$prev"
+      [ -z "$aside" ] || rm -f "$aside"
+      echo "Installed $label as a system service ($plist), run as $TARGET_USER."
+      return 0
+    fi
+    echo "NOT ANSWERING: $label — launchd has it, but $(tracker_url)/me did not answer 401 within ${TRACKER_ANSWER_WAIT_SECONDS:-60}s. Its log says why: $(log_of "$TRACKER")" >&2
+  fi
+  stop_job_in system "$label" || true
   rm -f "$tmp" "$plist"
-  launchctl bootout "system/$label" 2>/dev/null || true
-  echo "NOT LOADED: $label as a system service; its plist was removed from $DAEMONS_DIR." >&2
-  if [ -n "$aside" ]; then
-    mv "$aside" "$agent"
-    if load_job_in "gui/$uid" "$label" "$agent"; then
-      echo "          The desktop-session copy is back in place and running ($agent)." >&2
+  echo "NOT INSTALLED: $label as a system service; the new plist was removed from $DAEMONS_DIR." >&2
+  if [ -n "$prev" ]; then
+    put_system_plist "$prev" "$plist"
+    rm -f "$prev"
+    if load_job_in system "$label" "$plist"; then
+      echo "          The system service as it was before is back in place and running ($plist)." >&2
     else
-      echo "          The desktop-session copy is back at $agent, but did not load (no one is logged in?); it starts at the next login." >&2
+      echo "          The system service's earlier plist is back at $plist, but did not load. Start it with: $(start_command system "$plist")" >&2
     fi
   fi
+  restore_desktop_copy "$label" "$uid" "$aside" "$agent"
   return 1
+}
+
+# restore_desktop_copy LABEL UID ASIDE AGENT: put a set-aside desktop plist
+# back where it was and load it (nothing when none was set aside).
+restore_desktop_copy() {
+  local label="$1" uid="$2" aside="$3" agent="$4"
+  [ -n "$aside" ] || return 0
+  mv "$aside" "$agent"
+  if load_job_in "gui/$uid" "$label" "$agent"; then
+    echo "          The desktop-session copy is back in place and running ($agent)." >&2
+  else
+    echo "          The desktop-session copy is back at $agent, but did not load (no one is logged in?); it starts at the next login." >&2
+  fi
 }
 
 system_install() {
@@ -880,7 +936,10 @@ system_install() {
     exit 1
   fi
   echo
-  echo "Done. Undo with: sudo $REPO/scripts/install_loop_runner.sh --uninstall-system-tracker"
+  echo "Done: the tracker answers, run by the system at boot."
+  echo "Check the next text you get from the tracker: texts go through the Messages app, and whether"
+  echo "Messages still sends them for a system service can only be seen on the real switch."
+  echo "If no text comes, or anything else is wrong, undo with: sudo $REPO/scripts/install_loop_runner.sh --uninstall-system-tracker"
 }
 
 # Take the system services out and put the desktop-session copies back, so
@@ -892,7 +951,10 @@ system_uninstall() {
   node="$(PATH="$LAUNCHD_PATH" command -v node)" || { echo "Cannot find node on launchd's PATH ($LAUNCHD_PATH)." >&2; exit 1; }
   uid="$(id -u "$TARGET_USER")"
   for s in "$TRACKER" "$BACKUP"; do
-    if ! stop_job_in system "$(label_of "$s")"; then failed+=("$(label_of "$s")"); continue; fi
+    if ! stop_job_in system "$(label_of "$s")"; then
+      echo "          Its plist was left in place. The stop was already asked for and may still finish; if $(label_of "$s") is not running a minute from now, start it again: $(start_command system "$(daemon_plist_of "$s")")" >&2
+      failed+=("$(label_of "$s")"); continue
+    fi
     rm -f "$(daemon_plist_of "$s")"
     echo "Removed the system service $(label_of "$s")."
     agent="$(plist_of "$s")"

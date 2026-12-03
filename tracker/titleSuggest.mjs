@@ -94,7 +94,8 @@ export async function claudeTokenFromDoppler({ project, config, run }) {
     ], { timeout: 20_000, maxBuffer: 64 * 1024 }));
   } catch (err) {
     if (/could not find requested secret/i.test(String(err?.stderr ?? ''))) return { token: null, why: `no ${CLAUDE_TOKEN_VAR} in Doppler ${project}/${config}` };
-    return { token: null, why: `Doppler ${project}/${config} could not be read for ${CLAUDE_TOKEN_VAR} (${err?.code ?? 'failed'})` };
+    // Unreadable (no network yet, say), not missing: worth asking again.
+    return { token: null, why: `Doppler ${project}/${config} could not be read for ${CLAUDE_TOKEN_VAR} (${err?.code ?? 'failed'})`, unreadable: true };
   }
   const token = String(out ?? '').replace(/\r?\n$/, '');
   if (!token) return { token: null, why: `${CLAUDE_TOKEN_VAR} in Doppler ${project}/${config} is empty` };
