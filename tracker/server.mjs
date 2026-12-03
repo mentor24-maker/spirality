@@ -686,7 +686,7 @@ function readReportRange(fromText, toText, rangeText = null) {
   if (given(rangeText)) {
     if (rangeText !== 'all') throw new HttpError(400, 'bad-field', `range must be all, not "${rangeText}".`);
     if (given(fromText) || given(toText)) {
-      throw new HttpError(400, 'bad-field', `range=all is every task, so it goes without from and to: drop ${given(fromText) ? 'from' : 'to'} or range.`);
+      throw new HttpError(400, 'bad-field', `range=all is every task, so it goes without from and to: drop ${given(fromText) && given(toText) ? 'from and to' : given(fromText) ? 'from' : 'to'}, or range.`);
     }
     return { all: true };
   }

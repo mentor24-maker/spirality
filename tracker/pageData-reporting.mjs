@@ -10,6 +10,7 @@ import ticketClass from '../lib/ticketClass.js';
 import loopNoticeboards from '../lib/loopNoticeboards.js';
 import { conflictReportOf } from './conflictReport.mjs';
 import { visibleProjects, trailComments } from './pageData-common.mjs';
+import { REPORT_ZONE, mountainDate, addDays } from './progressReport.mjs';
 
 const { STAGE_ORDER, LIVE, QUEUED, BUILDING, REWORK, OPERATOR_HELD_STATUSES, TERMINAL_STATUSES, statusOf } = loopStatuses;
 const { isMergeCommand, isReviewVerdict, isReviewPassed } = mergeOnComment;
@@ -78,6 +79,44 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function customDaysOf({ from, to }) {
   const count = Math.max(1, Math.round((to - from + 1) / DAY_MS));
   return Array.from({ length: count }, (_, i) => ({ day: new Date(from + i * DAY_MS).toISOString(), started: 0, finished: 0 }));
+}
+
+/**
+ * The instant a Mountain-time calendar date ('YYYY-MM-DD') begins, in ms.
+ * Midnight UTC of that date, moved by the zone's offset there; the offset
+ * is read again at the moved instant, so a clock change that day is met.
+ */
+function mountainMidnight(date) {
+  const [y, m, d] = String(date).split('-').map(Number);
+  const utc = Date.UTC(y, m - 1, d);
+  const offsetAt = (at) => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone: REPORT_ZONE, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    }).formatToParts(new Date(at)).map((p) => [p.type, Number(p.value)]));
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - at;
+  };
+  const guess = utc - offsetAt(utc);
+  return utc - offsetAt(guess);
+}
+
+/**
+ * All Time's days (SP-495): one per Mountain-time calendar date from the
+ * day `firstFiled` falls on through the day `now` falls on, oldest first,
+ * each `{ day, started: 0, finished: 0 }` with `day` the ISO time that
+ * date's midnight falls at, and `dateOf`, the index of the day a moment
+ * falls on. So a ticket counts on the date the Tasks by Day chart names,
+ * whatever the time of day it was filed or finished.
+ */
+export function allTimeDaysOf(firstFiled, now) {
+  const first = mountainDate(firstFiled);
+  const last = mountainDate(now);
+  const dates = [];
+  for (let date = first; date <= last; date = addDays(date, 1)) dates.push(date);
+  const index = new Map(dates.map((date, i) => [date, i]));
+  return {
+    days: dates.map((date) => ({ day: new Date(mountainMidnight(date)).toISOString(), started: 0, finished: 0 })),
+    dateOf: (when) => index.get(mountainDate(when)),
+  };
 }
 
 /**
@@ -409,10 +448,11 @@ function conflictsOf(store, projects) {
  * `custom.growth`, `{ started, finished }`, each a growthFigure comparing the
  * range with the stretch of the same length just before it.
  * `custom` may instead be `{ all: true }`: the same figures over all time,
- * equal to the fixed `all` range's, with `from` the first ticket filed in
- * scope (now, when there is none) and `to` now, so its days start on that
- * ticket's filing day. All time has no stretch before it, so its growth is
- * always 'too-young'.
+ * equal to the fixed `all` range's, with `from` the Mountain-time midnight
+ * of the day the first ticket in scope was filed (today, when there is none)
+ * and `to` now; its days are calendar days (allTimeDaysOf), so each ticket
+ * counts on the date it was filed or finished. All time has no stretch
+ * before it, so its growth carries the real counts with 'too-young'.
  *
  * `growth` (SP-241): per GROWTH_PERIODS key, `{ started, finished }`, each a
  * growthFigure comparing the last `days` days before `now` with the `days`
@@ -557,12 +597,16 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
     }
   }
   const allTimeDays = firstFiled == null ? 1 : Math.max(1, Math.ceil((now - firstFiled) / DAY_MS));
-  // All time runs from the first ticket filed in scope (now, with none) to now.
-  const range = custom ? (allTime ? { from: firstFiled ?? now, to: now } : { from: custom.from, to: custom.to }) : null;
-  const customDays = range ? customDaysOf(range) : [];
+  // All time runs from the Mountain-time midnight of the day the first
+  // ticket in scope was filed (today, with none) to now, one calendar day
+  // per entry; a picked range is split into 24-hour days from its start.
+  const allDays = allTime ? allTimeDaysOf(firstFiled ?? now, now) : null;
+  const range = custom ? (allTime ? { from: Date.parse(allDays.days[0].day), to: now } : { from: custom.from, to: custom.to }) : null;
+  const customDays = allTime ? allDays.days : range ? customDaysOf(range) : [];
+  const dayIndexOf = (when) => (allTime ? allDays.dateOf(when) ?? 0 : Math.floor((when - range.from) / DAY_MS));
   for (const kind of ['started', 'finished']) {
     for (const when of customTimes[kind]) {
-      const i = Math.floor((when - range.from) / DAY_MS);
+      const i = dayIndexOf(when);
       customDays[Math.max(0, Math.min(i, customDays.length - 1))][kind] += 1;
     }
   }
@@ -596,7 +640,7 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
   const fixed = (counts) => Object.fromEntries(REPORT_RANGES.map((r) => [r.key, counts[r.key]]));
   const customAnswer = () => {
     const growthOfCustom = (kind) => (allTime
-      ? growthFigure(customGrowth[kind].current, 0, { firstFiled: null, start: null })
+      ? growthFigure(kind === 'started' ? started.custom : finished.custom, 0, { firstFiled: null, start: null })
       : growthFigure(customGrowth[kind].current, customGrowth[kind].previous, { firstFiled, start: custom.from - 1 - customLength }));
     return {
       from: new Date(range.from).toISOString(),

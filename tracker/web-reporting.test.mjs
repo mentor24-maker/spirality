@@ -15,6 +15,7 @@ import loopStatuses from '../lib/loopStatuses.js';
 import loopNoticeboards from '../lib/loopNoticeboards.js';
 import { prOpenedComment } from '../scripts/lib/loopTrail.mjs';
 import { pageScript } from './pageScripts.mjs';
+import { mountainDate, addDays } from './progressReport.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
 
 // ── Reporting ────────────────────────────────────────────────────────────────
@@ -770,15 +771,47 @@ test('Reporting: all time as the custom range equals the fixed All Time figures,
       const filed = store.listProjects().flatMap((p) => loopNoticeboards.workTickets(store.listTickets(p.slug)))
         .filter((t) => type == null || t.type === type)
         .map((t) => Date.parse(t.createdAt));
-      const first = new Date(Math.min(...filed)).toISOString();
-      assert.equal(rep.custom.from, first, 'from the first task filed in scope');
-      assert.equal(rep.custom.days[0].day, first);
+      const firstDate = mountainDate(Math.min(...filed));
+      assert.equal(mountainDate(rep.custom.from), firstDate, 'from the first task filed in scope');
+      assert.equal(mountainDate(Date.parse(rep.custom.from) - 1), addDays(firstDate, -1), 'at that day\'s Mountain midnight');
+      assert.equal(rep.custom.days[0].day, rep.custom.from);
+      assert.equal(mountainDate(rep.custom.days.at(-1).day), mountainDate(now), 'through today');
       assert.equal(rep.custom.to, new Date(now).toISOString());
       const sum = (k) => rep.custom.days.reduce((n, d) => n + d[k], 0);
       assert.equal(sum('started'), rep.custom.started);
       assert.equal(sum('finished'), rep.custom.finished);
       assert.equal(rep.custom.growth.finished.reason, 'too-young', 'nothing comes before all time');
+      assert.equal(rep.custom.growth.started.current, rep.custom.started, 'growth carries the real started count');
+      assert.equal(rep.custom.growth.finished.current, rep.custom.finished, 'growth carries the real finished count');
     }
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Reporting: all time\'s days are Mountain calendar days, so a task counts on the date it was filed, whatever the hour (SP-495)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-all-days-'));
+  const clock = tickingClock();
+  const store = openStore(join(dir, 'tracker.db'), { now: clock });
+  try {
+    const loop = store.createActor({ kind: 'machine', name: 'Loop' });
+    store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL' });
+    const fileAt = (iso) => { clock.moveTo(Date.parse(iso)); store.fileTicket({ project: 'alpha', actor: loop.id, name: `filed ${iso}`, status: 'queued' }); };
+    // Oct 3 4pm, Oct 4 10am and Oct 6 1am, Mountain (MDT is UTC-6), asked at Oct 6 1:30am.
+    fileAt('2026-10-03T22:00:00Z');
+    fileAt('2026-10-04T16:00:00Z');
+    fileAt('2026-10-06T07:00:00Z');
+    const c = reportsOf(store, { now: Date.parse('2026-10-06T07:30:00Z'), custom: { all: true } }).custom;
+    assert.deepEqual(c.days.map((d) => [d.day, d.started]), [
+      ['2026-10-03T06:00:00.000Z', 1],
+      ['2026-10-04T06:00:00.000Z', 1],
+      ['2026-10-05T06:00:00.000Z', 0],
+      ['2026-10-06T06:00:00.000Z', 1],
+    ]);
+    assert.equal(c.from, '2026-10-03T06:00:00.000Z');
+    assert.deepEqual([c.growth.started.current, c.growth.started.reason], [3, 'too-young']);
+    // Across the clock change on Nov 1, midnight moves from 6:00 to 7:00 UTC.
+    const later = reportsOf(store, { now: Date.parse('2026-11-02T18:00:00Z'), custom: { all: true } }).custom;
+    assert.deepEqual(later.days.slice(-3).map((d) => d.day), ['2026-10-31T06:00:00.000Z', '2026-11-01T06:00:00.000Z', '2026-11-02T07:00:00.000Z']);
+    assert.equal(later.days.length, 31);
   } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

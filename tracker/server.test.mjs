@@ -8,6 +8,7 @@ import { connect } from 'node:net';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { openStore, StoreError } from './store.mjs';
+import { mountainDate } from './progressReport.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken } from './server.mjs';
 import { DANE_FIELDS, STEPS } from '../scripts/onboard/onboard.mjs';
@@ -3020,7 +3021,9 @@ test('GET /reports with range=all answers the All Time figures as the custom ran
     const r = await f.call('GET', '/reports?project=alpha&range=all');
     assert.equal(r.status, 200);
     const c = r.body.custom;
-    assert.equal(c.from, f.store.listTickets('alpha').map((x) => x.createdAt).sort()[0]);
+    const firstFiled = f.store.listTickets('alpha').map((x) => x.createdAt).sort()[0];
+    assert.equal(mountainDate(c.from), mountainDate(firstFiled), 'from the first task\'s filing day');
+    assert.equal(mountainDate(Date.parse(c.from) - 1) < mountainDate(c.from), true, 'at that day\'s Mountain midnight');
     assert.equal(c.days[0].day, c.from, 'its days start on the first task\'s filing day');
     assert.equal(c.started, r.body.started.all);
     assert.equal(c.finished, r.body.finished.all);
@@ -3031,9 +3034,9 @@ test('GET /reports with range=all answers the All Time figures as the custom ran
     assert.equal(c.growth.finished.reason, 'too-young');
     assert.equal('custom' in (await f.call('GET', '/reports?project=alpha')).body, false, 'no range asked, no custom');
     for (const [query, says] of [
-      ['range=all&from=2026-10-01', /range=all is every task, so it goes without from and to: drop from or range/],
-      ['range=all&to=2026-10-01', /drop to or range/],
-      ['range=all&from=2026-10-01&to=2026-10-02', /goes without from and to/],
+      ['range=all&from=2026-10-01', /range=all is every task, so it goes without from and to: drop from, or range/],
+      ['range=all&to=2026-10-01', /drop to, or range/],
+      ['range=all&from=2026-10-01&to=2026-10-02', /drop from and to, or range/],
       ['range=bogus', /range must be all, not "bogus"/],
       ['range=week', /range must be all, not "week"/],
     ]) {
