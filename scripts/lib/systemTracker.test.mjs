@@ -1,7 +1,7 @@
 // The tracker and its nightly backup as system services (SP-491):
 // install_loop_runner.sh --system-tracker, --uninstall-system-tracker and
 // --print-system-plists, run for real against a scratch copy of the
-// installer, with launchctl, id, dscl and chown stood in. Nothing here
+// installer, with launchctl, id, dscl, chown and plutil stood in. Nothing here
 // touches /Library/LaunchDaemons or this machine's launchd.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,6 +52,11 @@ esac
 const FAKE_DSCL = `#!/bin/bash
 echo "NFSHomeDirectory: $FAKE_HOME"
 `;
+// plutil is the Mac's own (CI runs on Linux): a plist with no <plist> fails its lint.
+const FAKE_PLUTIL = `#!/bin/bash
+echo "plutil $*" >> "$FAKE_STATE/calls"
+grep -q '</plist>' "\${@: -1}"
+`;
 const FAKE_CHOWN = `#!/bin/bash
 echo "chown $*" >> "$FAKE_STATE/calls"
 `;
@@ -74,7 +79,7 @@ function scratch() {
     ...own, launchdPrefix: 'com.scratch', projectSlug: 'scratch', logDir: join(root, 'logs'),
     trackerDataDir: join(root, 'data'), trackerPort: 1, trackerHost: '127.0.0.1',
   }));
-  for (const [name, text] of [['launchctl', FAKE_LAUNCHCTL], ['id', FAKE_ID], ['dscl', FAKE_DSCL], ['chown', FAKE_CHOWN]]) writeFileSync(join(bin, name), text, { mode: 0o755 });
+  for (const [name, text] of [['launchctl', FAKE_LAUNCHCTL], ['id', FAKE_ID], ['dscl', FAKE_DSCL], ['chown', FAKE_CHOWN], ['plutil', FAKE_PLUTIL]]) writeFileSync(join(bin, name), text, { mode: 0o755 });
   writeFileSync(join(state, 'calls'), '');
   // --status reads the checkout's branch: a git folder, as on the Mini.
   spawnSync('git', ['init', '-q', '-b', 'main', sp]);
@@ -157,6 +162,7 @@ test('with sudo: the desktop copies are stopped and removed first, then both loa
       const load = r.calls.indexOf(`bootstrap system ${s.daemon(job)}`);
       assert.ok(stop >= 0 && load > stop, `${job}: the desktop copy stops before the system copy loads\n${r.calls.join('\n')}`);
       assert.ok(r.calls.includes(`chown root:wheel ${s.daemon(job)}`), `${job}: owned by root`);
+      assert.ok(r.calls.some((c) => c.startsWith('plutil -lint')), 'the plist is linted before it is written');
       assert.match(r.stdout, new RegExp(`Installed com\\.scratch\\.${job} as a system service`));
     }
     assert.equal(readdirSync(join(s.root, 'logs')).filter((f) => f.includes('desktop-copy')).length, 0, 'the set-aside copies are gone once the system ones load');
