@@ -245,7 +245,9 @@ status_one() {
   echo "── $job"
   if [ -f "$plist" ]; then echo "schedule: INSTALLED at $plist"; else echo "schedule: not installed on this machine"; fi
   runs_line "$job"
-  line="$(loaded_line "$label")"
+  # Under sudo, `launchctl list` shows only system jobs, so the lanes are
+  # asked for in the desktop session by name (desktop_line).
+  line="$(desktop_line "$label")"
   if [ -n "$line" ]; then
     echo "loaded:   yes — $line"
     if [ "$job" = "$RELAY" ]; then
@@ -367,6 +369,39 @@ wait_tracker_answers() {
   done
 }
 
+# keys_line: one line saying how the tracker will reach Doppler for its keys
+# after a restart with nobody logged in (SP-491 review). The server uses the
+# lanes' service token in the file the config's dopplerLaneTokenFile names
+# (tracker/dopplerAccess.mjs reads it the same way); without that file it
+# falls back to this Mac's own Doppler login, which is locked until someone
+# logs in, so email stays off and suggestions lose their sign-in. The file's
+# contents are checked for shape only and never printed. 0 when the file is
+# usable, 1 when it is not.
+keys_line() {
+  local file got why=""
+  file="$(config_value dopplerLaneTokenFile 2>/dev/null || true)"
+  if [ -z "$file" ]; then
+    why="the project config names no dopplerLaneTokenFile"
+  elif [ ! -f "$file" ]; then
+    why="there is no file at $file (dopplerLaneTokenFile)"
+  elif ! got="$(cat "$file" 2>/dev/null)"; then
+    why="$file (dopplerLaneTokenFile) could not be read"
+  else
+    got="${got%$'\n'}"
+    if [ -z "$got" ]; then why="$file (dopplerLaneTokenFile) is empty"
+    elif [[ "$got" =~ [[:space:]] ]]; then why="$file (dopplerLaneTokenFile) does not hold a single word"; fi
+    got=""
+  fi
+  if [ -z "$why" ]; then
+    echo "keys:     the lanes' Doppler service token, from $file, so email and suggestions sign in after a restart with nobody logged in"
+    return 0
+  fi
+  echo "KEYS NOT READY: $why. The tracker then reads Doppler through this Mac's own login, which is locked after a restart with nobody logged in, so email stays off and suggestions lose their sign-in."
+  echo "          Make the file (as yourself, no sudo; it writes to Doppler): bash $REPO/scripts/move_operator_token.sh"
+  echo "          then restart the tracker onto it: kill \$(lsof -nP -t -iTCP:$TRACKER_PORT -sTCP:LISTEN)"
+  return 1
+}
+
 status_tracker() {
   local log code newest
   if [ -n "$PROJECT_DIR" ]; then
@@ -388,6 +423,7 @@ status_tracker() {
   else
     echo "answers:  NO — nothing answered at $(tracker_url)${code:+ (got HTTP $code)}"
   fi
+  keys_line || true
   if [ -f "$TRACKER_DB" ]; then echo "database: $TRACKER_DB ($(du -h "$TRACKER_DB" | cut -f1 | xargs))"
   else echo "database: $TRACKER_DB (not created yet; the server makes it on first start)"; fi
   log="$(log_of "$TRACKER")"
@@ -560,6 +596,15 @@ uninstall() {
   [ -n "$PROJECT_DIR" ] || jobs+=("$TRACKER" "$BACKUP")
   for s in "${jobs[@]}"; do
     launchctl bootout "gui/$(id -u)/$(label_of "$s")" 2>/dev/null || true
+    # A tracker job that is a system service is left (the line below says
+    # so); only a desktop copy beside it, if any, is removed here.
+    if [ -z "$PROJECT_DIR" ] && { [ "$s" = "$TRACKER" ] || [ "$s" = "$BACKUP" ]; } && [ -f "$(daemon_plist_of "$s")" ]; then
+      if [ -f "$(plist_of "$s")" ]; then
+        rm -f "$(plist_of "$s")"
+        echo "Removed the desktop-session copy of $(label_of "$s")."
+      fi
+      continue
+    fi
     rm -f "$(plist_of "$s")"
     echo "Removed $(label_of "$s") from this machine."
   done
@@ -900,10 +945,18 @@ install_system_job() {
 }
 
 # restore_desktop_copy LABEL UID ASIDE AGENT: put a set-aside desktop plist
-# back where it was and load it (nothing when none was set aside).
+# back where it was and load it (nothing when none was set aside). Only when
+# no system copy is running: with one back in place (a re-run from the state
+# where both were installed), or one that did not stop, a desktop copy beside
+# it would fight it for the port (SP-491 review), so the desktop plist stays
+# set aside, kept, and the line says where.
 restore_desktop_copy() {
   local label="$1" uid="$2" aside="$3" agent="$4"
   [ -n "$aside" ] || return 0
+  if job_listed_in system "$label"; then
+    echo "          The desktop-session copy stays set aside at $aside, because the system copy runs and two copies would fight over the port." >&2
+    return 0
+  fi
   mv "$aside" "$agent"
   if load_job_in "gui/$uid" "$label" "$agent"; then
     echo "          The desktop-session copy is back in place and running ($agent)." >&2
@@ -937,6 +990,14 @@ system_install() {
   fi
   echo
   echo "Done: the tracker answers, run by the system at boot."
+  # The site stays up without the key file, so it does not fail the install,
+  # but email and suggestions would be off after the next restart: say so
+  # where it cannot be missed, after the Done line.
+  if ! keys_line >/dev/null; then
+    echo
+    echo "NOT YET: email and suggestions after a restart with nobody logged in. The KEYS NOT READY line above"
+    echo "says why; its two commands (the token script first, then the tracker restart) fix it, no sudo."
+  fi
   echo "Check the next text you get from the tracker: texts go through the Messages app, and whether"
   echo "Messages still sends them for a system service can only be seen on the real switch."
   echo "If no text comes, or anything else is wrong, undo with: sudo $REPO/scripts/install_loop_runner.sh --uninstall-system-tracker"
@@ -950,7 +1011,22 @@ system_uninstall() {
   need_root "taking the tracker and its nightly backup out of the system services" --uninstall-system-tracker
   node="$(PATH="$LAUNCHD_PATH" command -v node)" || { echo "Cannot find node on launchd's PATH ($LAUNCHD_PATH)." >&2; exit 1; }
   uid="$(id -u "$TARGET_USER")"
+  # The desktop copies load into the user's desktop session. With nobody
+  # logged in (the undo run over SSH, say) there is none, and removing the
+  # system service would take the site down until the next login, so it
+  # refuses first, changing nothing (SP-491 review).
+  if ! launchctl print "gui/$uid" >/dev/null 2>&1; then
+    echo "Refusing: $TARGET_USER has no desktop session on this Mac right now (launchctl print gui/$uid found none), so the desktop-session copies could not start and the tracker would be down until the next login. Nothing was changed. Log in on the Mac (Screen Sharing works), then run this again." >&2
+    exit 1
+  fi
   for s in "$TRACKER" "$BACKUP"; do
+    # A desktop copy already running (left by an install that rolled back)
+    # would make launchd refuse the load below, so it is stopped first, as
+    # the install does.
+    if ! stop_job_in "gui/$uid" "$(label_of "$s")"; then
+      echo "          The system service $(label_of "$s") was left as it was. The stop of the desktop copy was already asked for and may still finish; if $(label_of "$s") is not running a minute from now, start it again (as yourself, no sudo): $(start_command "gui/$uid" "$(plist_of "$s")")" >&2
+      failed+=("$(label_of "$s")"); continue
+    fi
     if ! stop_job_in system "$(label_of "$s")"; then
       echo "          Its plist was left in place. The stop was already asked for and may still finish; if $(label_of "$s") is not running a minute from now, start it again: $(start_command system "$(daemon_plist_of "$s")")" >&2
       failed+=("$(label_of "$s")"); continue

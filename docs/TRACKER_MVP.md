@@ -777,25 +777,36 @@ waits up to a minute (`TRACKER_ANSWER_WAIT_SECONDS`) for `/me` to answer
 does not load or the tracker does not answer, it says so with `NOT LOADED`,
 `NOT ANSWERING` or `NOT INSTALLED`, then `FAILED`, never `Done`, removes the
 new plist, and puts back what ran before: the saved system copy if there was
-one, else the desktop copy, loaded again. When a stop does not finish in
+one, loaded again; the desktop copy only when no system copy is running, so
+two trackers never end up on one port (from the state where both were
+installed, the desktop plist stays set aside in the log folder, and the line
+says where). When a stop does not finish in
 time, nothing more is changed, and the line printed names the exact
 `launchctl bootstrap` command that starts the job again should the stop
 finish later. To see the two plists first, without writing
 anything: `./scripts/install_loop_runner.sh --print-system-plists`.
 
 To check: `./scripts/install_loop_runner.sh --status` shows each tracker job's
-`kind:` (`system service` or `desktop-session job`), and still knocks on the
-tracker (`answers: yes`). A later `./scripts/install_loop_runner.sh` leaves a
+`kind:` (`system service` or `desktop-session job`), still knocks on the
+tracker (`answers: yes`), and says whether the tracker has its keys for a
+restart with nobody logged in (`keys:`, or `KEYS NOT READY:` with why;
+"Its keys with nobody logged in" below). A later `./scripts/install_loop_runner.sh` leaves a
 job that is a system service alone, and `--uninstall` says it was left.
 
 To restart it by hand, the `kill` above works for either kind. With
 administrator rights, `sudo launchctl kickstart -k system/com.spirality.tracker`
 does the same. To undo (both jobs back in the desktop session, written afresh
-and loaded):
+and loaded; a desktop copy already running is stopped first, so launchd does
+not refuse the load):
 
 ```bash
 sudo ~/WebApps/spirality/scripts/install_loop_runner.sh --uninstall-system-tracker
 ```
+
+The undo needs Dane logged in to the Mac's desktop (Screen Sharing works):
+with nobody logged in there is no desktop session to load the jobs into, so
+it refuses and changes nothing rather than leave the site down until the
+next login.
 
 **Its keys with nobody logged in.** The Mac's own Doppler login is kept in
 the login keychain, which stays locked until someone logs in, so a server
@@ -808,6 +819,13 @@ reads), handed to each Doppler command as `DOPPLER_TOKEN` and never logged
 `Doppler: through the lanes' service token from ...`, or `Doppler: through
 this machine's own login, because ...` with the reason. The backup's failure
 report (`scripts/run_backup.sh`) reads its tracker sign-in the same way.
+That file is not on the Mini until Dane runs `bash
+scripts/move_operator_token.sh` (it writes to Doppler, so it is his step, no
+`sudo`). The installer checks for it and never fails the install over it,
+since the site stays up either way: `--system-tracker` and `--status` print
+`KEYS NOT READY:` with the reason and the two commands that fix it, the
+token script first and then a tracker restart. So Dane's order is the token
+script, then `sudo ... --system-tracker`.
 GitHub's `gh` keeps its sign-in in a file (`~/.config/gh/hosts.yml`), so the
 pull request checks and the off-Mini copy need no keychain.
 

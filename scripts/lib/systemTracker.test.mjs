@@ -18,15 +18,19 @@ const UID = '501';
 // launchd, kept in files: one file per loaded job, named <domain>__<label>
 // with the slash in gui/<uid> turned into a dash. FAKE_FAIL_SYSTEM makes
 // every bootstrap into the system domain fail, as a bad plist would;
-// FAKE_STUCK_GUI makes a bootout in the desktop session never finish. Like
-// the real one, \`list\` shows the system domain when run as root and the
-// desktop session's otherwise.
+// FAKE_STUCK_GUI makes a bootout in the desktop session never finish;
+// FAKE_NO_GUI means nobody is logged in, so there is no desktop session to
+// print. Like the real one, \`list\` shows the system domain when run as root
+// and the desktop session's otherwise, and \`bootstrap\` refuses a job that is
+// already loaded.
 const FAKE_LAUNCHCTL = `#!/bin/bash
 S="$FAKE_STATE"
 echo "$*" >> "$S/calls"
 key() { echo "$S/jobs/$(echo "$1" | tr '/' '-')__$2"; }
 case "$1" in
   print)
+    if [ "$2" = system ]; then exit 0; fi
+    if [ "$2" = "gui/${UID}" ]; then [ -z "\${FAKE_NO_GUI:-}" ] && exit 0; exit 113; fi
     d="\${2%/*}"; l="\${2##*/}"
     [ -f "$(key "$d" "$l")" ] || exit 113
     printf '%s = {\\n\\tpid = 4242\\n\\tlast exit code = 0\\n}\\n' "$2"; exit 0 ;;
@@ -37,6 +41,7 @@ case "$1" in
   bootstrap)
     if [ "$2" = system ] && [ -n "\${FAKE_FAIL_SYSTEM:-}" ]; then echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi
     l="$(awk '/<key>Label<\\/key>/ { getline; gsub(/.*<string>|<\\/string>.*/, ""); print; exit }' "$3")"
+    [ -f "$(key "$2" "$l")" ] && { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }
     touch "$(key "$2" "$l")"; exit 0 ;;
   list)
     printf 'PID\\tStatus\\tLabel\\n'
@@ -311,5 +316,111 @@ test('under sudo, a dscl that fails says so instead of ending silently', () => {
     const r = s.run(['--system-tracker'], { FAKE_ROOT: '1', FAKE_DSCL_FAIL: '1' });
     assert.equal(r.status, 1);
     assert.match(r.stderr, /could not find fakeuser's home folder/);
+  } finally { s.done(); }
+});
+
+test('with no lanes\' Doppler token file, the install still ends Done but says email and suggestions are not ready, naming both of Dane\'s commands; --status says the same', () => {
+  const s = scratch();
+  try {
+    const r = s.run(['--system-tracker'], { FAKE_ROOT: '1' });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /^KEYS NOT READY: there is no file at .*\/home\/\.config\/spirality\/spirality-lanes\.doppler-token \(dopplerLaneTokenFile\)\./m);
+    assert.match(r.stdout, /^ {10}Make the file \(as yourself, no sudo; it writes to Doppler\): bash .*\/scripts\/move_operator_token\.sh$/m);
+    assert.match(r.stdout, /^ {10}then restart the tracker onto it: kill \$\(lsof -nP -t -iTCP:1 -sTCP:LISTEN\)$/m);
+    assert.match(r.stdout, /^Done: the tracker answers/m);
+    assert.ok(r.stdout.indexOf('NOT YET: email and suggestions') > r.stdout.indexOf('Done: '), 'the reminder follows the Done line');
+    assert.ok(!r.calls.some((c) => /move_operator_token|doppler/.test(c)), 'the token script is never run');
+
+    const st = s.run(['--status']);
+    assert.match(st.stdout, /^KEYS NOT READY: there is no file at /m);
+
+    // An empty file, and one that is not a single word, are not usable either.
+    mkdirSync(join(s.home, '.config/spirality'), { recursive: true });
+    const file = join(s.home, '.config/spirality/spirality-lanes.doppler-token');
+    writeFileSync(file, '\n');
+    assert.match(s.run(['--status']).stdout, /^KEYS NOT READY: .* is empty\./m);
+    writeFileSync(file, 'two words\n');
+    assert.match(s.run(['--status']).stdout, /^KEYS NOT READY: .* does not hold a single word\./m);
+
+    // A usable file: one line saying so, never its contents, and no reminder.
+    writeFileSync(file, 'dp.st.scratchvalue\n');
+    const ok = s.run(['--system-tracker'], { FAKE_ROOT: '1' });
+    assert.equal(ok.status, 0, `${ok.stdout}\n${ok.stderr}`);
+    assert.match(ok.stdout, /^keys: {5}the lanes' Doppler service token, from .*doppler-token, so email and suggestions sign in/m);
+    assert.doesNotMatch(ok.stdout, /KEYS NOT READY|NOT YET/);
+    assert.doesNotMatch(ok.stdout + ok.stderr, /scratchvalue/, 'the token is never printed');
+  } finally { s.done(); }
+});
+
+test('the undo after an install that rolled back: the running desktop copies are stopped first, then loaded again, and it succeeds', () => {
+  const s = scratch();
+  try {
+    s.desktopCopy('tracker');
+    s.desktopCopy('tracker-backup');
+    const failed = s.run(['--system-tracker'], { FAKE_ROOT: '1', FAKE_FAIL_SYSTEM: '1' });
+    assert.equal(failed.status, 1);
+    assert.ok(s.loaded(`gui/${UID}`, 'tracker') && s.loaded(`gui/${UID}`, 'tracker-backup'), 'both desktop copies run after the rollback');
+    const u = s.run(['--uninstall-system-tracker'], { FAKE_ROOT: '1' });
+    assert.equal(u.status, 0, `${u.stdout}\n${u.stderr}`);
+    assert.doesNotMatch(u.stderr, /FAILED|did not load/);
+    for (const job of ['tracker', 'tracker-backup']) {
+      assert.ok(s.loaded(`gui/${UID}`, job), `${job}: running in the desktop session`);
+      assert.ok(!existsSync(s.daemon(job)) && !s.loaded('system', job), `${job}: no system copy`);
+    }
+  } finally { s.done(); }
+});
+
+test('the undo with nobody logged in refuses and changes nothing, so the site stays up', () => {
+  const s = scratch();
+  try {
+    const r0 = s.run(['--system-tracker'], { FAKE_ROOT: '1' });
+    assert.equal(r0.status, 0, r0.stderr);
+    const before = readFileSync(join(s.root, 'state/calls'), 'utf8');
+    const u = s.run(['--uninstall-system-tracker'], { FAKE_ROOT: '1', FAKE_NO_GUI: '1' });
+    assert.equal(u.status, 1);
+    assert.match(u.stderr, /^Refusing: fakeuser has no desktop session on this Mac right now .* Nothing was changed\./m);
+    for (const job of ['tracker', 'tracker-backup']) {
+      assert.ok(existsSync(s.daemon(job)) && s.loaded('system', job), `${job}: the system service is untouched`);
+      assert.ok(!existsSync(s.agent(job)), `${job}: no desktop plist written`);
+    }
+    const after = readFileSync(join(s.root, 'state/calls'), 'utf8').slice(before.length);
+    assert.ok(!/^(bootout|bootstrap)/m.test(after), after);
+  } finally { s.done(); }
+});
+
+test('a failed re-run from the state where both copies are installed puts back the system copy only, never a second tracker beside it', () => {
+  const s = scratch();
+  try {
+    const r0 = s.run(['--system-tracker'], { FAKE_ROOT: '1' });
+    assert.equal(r0.status, 0, r0.stderr);
+    s.desktopCopy('tracker');
+    const r = s.run(['--system-tracker'], { FAKE_ROOT: '1', FAKE_TRACKER_DEAD: '1' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /The system service as it was before is back in place and running/);
+    assert.match(r.stderr, /The desktop-session copy stays set aside at .*tracker\.desktop-copy\.plist, because the system copy runs/);
+    assert.ok(s.loaded('system', 'tracker'), 'the system copy runs');
+    assert.ok(!s.loaded(`gui/${UID}`, 'tracker'), 'no desktop copy beside it');
+    assert.ok(!existsSync(s.agent('tracker')), 'its plist is not back in LaunchAgents');
+    assert.ok(existsSync(join(s.root, 'logs', 'scratch-tracker.desktop-copy.plist')), 'it is kept, set aside');
+  } finally { s.done(); }
+});
+
+test('run under sudo, --status reads the lanes in the desktop session, and plain --uninstall never says it removed a system service', () => {
+  const s = scratch();
+  try {
+    const r0 = s.run(['--system-tracker'], { FAKE_ROOT: '1' });
+    assert.equal(r0.status, 0, r0.stderr);
+    s.desktopCopy('loop-build');
+    const st = s.run(['--status'], { FAKE_ROOT: '1' });
+    assert.equal(st.status, 0, st.stderr);
+    const build = st.stdout.slice(st.stdout.indexOf('── loop-build\n'), st.stdout.indexOf('── loop-review\n'));
+    assert.match(build, /^loaded:   yes — 4242\t0\tcom\.scratch\.loop-build$/m);
+
+    const u = s.run(['--uninstall']);
+    assert.equal(u.status, 0, `${u.stdout}\n${u.stderr}`);
+    assert.doesNotMatch(u.stdout, /^Removed com\.scratch\.tracker(-backup)? from this machine\.$/m);
+    assert.match(u.stdout, /^Left com\.scratch\.tracker: it is a system service/m);
+    assert.match(u.stdout, /^Removed com\.scratch\.loop-build from this machine\.$/m);
+    assert.ok(existsSync(s.daemon('tracker')));
   } finally { s.done(); }
 });

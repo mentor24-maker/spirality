@@ -38,3 +38,17 @@ good: the server starts anyway and asks Doppler again in the background for
 about a quarter hour. The installer's last lines now tell Dane to check the
 next text from the tracker, since only the real switch can show whether the
 Messages app still sends them, and name the undo command.
+
+**After the second review (same day).** The switch relies on a key file the
+Mini does not have yet: the lanes' own Doppler token, which is what lets the
+tracker read its email and suggestion keys with nobody logged in. The
+installer now checks for it, and when it is missing says so plainly (in the
+install's last lines and in `--status`) with the two commands that fix it,
+the token script first, then a tracker restart. The site still comes up
+without it, so it does not stop the install. Three more ways to end up with
+the wrong number of trackers are closed: the undo now stops a desktop copy
+that is already running before starting it again (it used to report a
+failure while both were fine); a failed re-run from the state where both
+kinds were installed puts back only the system copy, never a second tracker
+on the same port; and the undo refuses, changing nothing, when nobody is
+logged in, rather than take the site down until the next login.
