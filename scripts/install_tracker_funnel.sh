@@ -34,8 +34,13 @@
 # same socket (found by its plist, whatever its label) is stopped and its
 # plist set aside first, because two tailscaleds on one state folder fight;
 # if the system copy does not come up signed in under the public name, it is
-# removed and whatever ran before is put back. --uninstall-system-tailscale
-# is the undo. Without sudo, both change nothing and print the one command.
+# removed and whatever ran before is put back. The same rollback runs when
+# the switch is cut off part way (a hang-up when the terminal or connection
+# closes, Control-C, TERM, or an unexpected exit), and a terminal that has
+# closed never stops it; every step is also written to the switch log in
+# logDir. --uninstall-system-tailscale is the undo; it waits for the desktop
+# copy to answer before it says so. Without sudo, both change nothing and
+# print the one command, which works from any folder.
 #
 # WHAT IT NEVER TOUCHES. Only the one https port in trackerPublicUrl is
 # written. Every other Funnel and serve route (StarCaster's on 443) is read
@@ -92,7 +97,10 @@ else
   TARGET_USER="$(id -un)"
 fi
 
-cfg() { node "$REPO/scripts/project_config.mjs" "$1"; }
+# Read from the repository's folder, whatever folder the command is run
+# from: the printed sudo command is pasted into a new Terminal window, which
+# opens in the home folder.
+cfg() { (cd "$REPO" && node "$REPO/scripts/project_config.mjs" "$1"); }
 PUBLIC_URL="$(cfg trackerPublicUrl)" || exit 2
 TRACKER_PORT="$(cfg trackerPort)" || exit 2
 TS_LABEL="$(cfg tailscaleLabel)" || exit 2
@@ -137,8 +145,13 @@ AGENTS_DIR="${SPIRALITY_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
 DAEMON_PLIST="$DAEMONS_DIR/$TS_LABEL.plist"
 STATE_DIR="$(dirname "$SOCKET")"
 TS_LOG="$LOG_DIR/$SLUG-tailscaled.log"
-# Where a desktop-session job's plist waits while the system service runs.
-aside_of() { echo "$LOG_DIR/$SLUG-tailscaled.set-aside.$1.plist"; }
+# Where a desktop-session job's plist waits while the system service runs,
+# under its own file name, so the undo puts it back where it was.
+ASIDE_PREFIX="$LOG_DIR/$SLUG-tailscaled.set-aside."
+aside_of() { echo "$ASIDE_PREFIX${1##*/}"; }
+# The switch's own record: what it stopped, set aside and put back, kept
+# even when the terminal that ran it has closed.
+SWITCH_LOG="$LOG_DIR/$SLUG-tailscaled-switch.log"
 
 # The serve config as JSON ({} when there is none), or a failure.
 serve_json() {
@@ -182,17 +195,16 @@ plist_string() {
   awk -v k="<key>$1</key>" 'found && /<string>/ { sub(/.*<string>/, ""); sub(/<\/string>.*/, ""); print; exit } index($0, k) { found = 1 }' "$2" 2>/dev/null
 }
 
-# The labels of the desktop-session jobs that run tailscaled on our socket,
-# one a line: the job a system service replaces, whatever it is called
-# (on the Mini, StarCaster's), found by its plist naming the same socket.
+# The plists of the desktop-session jobs that run tailscaled on our socket,
+# one path a line: the job a system service replaces, whatever it and its
+# file are called (on the Mini, StarCaster's), found by naming the same socket.
 desktop_jobs() {
-  local f label
+  local f
   for f in "$AGENTS_DIR"/*.plist; do
     [ -f "$f" ] || continue
     grep -qF -- "<string>--socket=$SOCKET</string>" "$f" || continue
     grep -q '<string>[^<]*/tailscaled</string>' "$f" || continue
-    label="$(plist_string Label "$f")"
-    [ -n "$label" ] && echo "$label"
+    [ -n "$(plist_string Label "$f")" ] && echo "$f"
   done
   return 0
 }
@@ -213,7 +225,7 @@ desktop_row() {
 system_command() { echo "sudo $REPO/scripts/install_tracker_funnel.sh --system-tailscale"; }
 
 tailscaled_line() {
-  local row label
+  local row f
   if [ -f "$DAEMON_PLIST" ]; then
     row="$(job_line_in system "$TS_LABEL")"
     if [ -n "$row" ]; then
@@ -225,9 +237,9 @@ tailscaled_line() {
   fi
   row="$(desktop_row "$TS_LABEL")"
   if [ -z "$row" ]; then
-    while IFS= read -r label; do
-      [ -n "$label" ] || continue
-      row="$(desktop_row "$label")"
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      row="$(desktop_row "$(plist_string Label "$f")")"
       [ -n "$row" ] && break
     done < <(desktop_jobs)
   fi
@@ -247,7 +259,8 @@ show_status() {
   state="$(route_state "$json")"
   case "$state" in
     ours) echo "funnel:     on — $PUBLIC_URL proxies to $TARGET" ;;
-    none) echo "funnel:     OFF — nothing is published on port $FUNNEL_PORT; put it on with $0"; ok=1 ;;
+    none) echo "funnel:     OFF — nothing is published on port $FUNNEL_PORT; put it on with $REPO/scripts/install_tracker_funnel.sh (no sudo)"
+          [ -n "${ROUTE_OFF_OK:-}" ] || ok=1 ;;
     *)    echo "funnel:     NOT OURS — $state"; ok=1 ;;
   esac
   code="$(status_of "$LOCAL_ME")"
@@ -428,104 +441,176 @@ wait_ts_ready() {
 
 put_system_plist() { cp "$1" "$2" && chmod 644 "$2" && chown root:wheel "$2"; }
 
-# Put back the desktop-session jobs set aside by an install, and load them.
-# Never while the system copy runs: two tailscaleds on one state folder fight.
-restore_desktop_jobs() {
-  local uid="$1" f label agent n=0
-  if job_listed_in system "$TS_LABEL"; then
-    echo "          The desktop-session job stays set aside, because the system copy runs and two copies would fight over Tailscale's state." >&2
-    return 0
-  fi
-  for f in "$LOG_DIR/$SLUG-tailscaled.set-aside."*.plist; do
-    [ -f "$f" ] || continue
-    label="${f##*/$SLUG-tailscaled.set-aside.}"; label="${label%.plist}"
-    agent="$AGENTS_DIR/$label.plist"
-    mv "$f" "$agent"
-    [ -z "$AS_ROOT" ] || chown "$TARGET_USER" "$agent"
-    n=$((n + 1))
-    if load_job_in "gui/$uid" "$label" "$agent"; then
-      echo "The desktop-session job $label is back in place and running ($agent)."
-    else
-      echo "The desktop-session job $label is back at $agent, but did not load (no one is logged in?); it starts at the next login." >&2
-      return 1
-    fi
-  done
-  [ "$n" -gt 0 ]
+# A line for the record: said on stdout (or stderr, with -e), and added to
+# the switch log. A terminal that has closed never stops the script here.
+note() {
+  local fd=1
+  [ "$1" = -e ] && { fd=2; shift; }
+  printf '%s\n' "$*" >&"$fd" 2>/dev/null || true
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$SWITCH_LOG" 2>/dev/null || true
 }
 
+# Put back the desktop-session jobs set aside by an install, and start them.
+# 0 only when every one is back in place and loaded. Never while the system
+# copy can run: two tailscaleds on one state folder fight.
+#  - The system service's plist is in place (it starts at boot): the jobs
+#    stay set aside, or both would start after the next reboot and login.
+#  - The system copy is still stopping: the plists go back (so a login starts
+#    them), but nothing is started now, and the line says the one command.
+#  - A desktop copy already loaded is stopped before it is loaded again.
+restore_desktop_jobs() {
+  local uid="$1" f agent label n=0 rc=0
+  if [ -f "$DAEMON_PLIST" ]; then
+    note -e "          The desktop-session job stays set aside (${ASIDE_PREFIX}*), because the system service's plist ($DAEMON_PLIST) is in place and starts at boot; two copies would fight over Tailscale's state."
+    return 1
+  fi
+  for f in "$ASIDE_PREFIX"*.plist; do
+    [ -f "$f" ] || continue
+    agent="$AGENTS_DIR/${f#"$ASIDE_PREFIX"}"
+    label="$(plist_string Label "$f")"
+    if ! mv "$f" "$agent"; then
+      note -e "FAILED: could not move $f back to $agent."
+      rc=1; continue
+    fi
+    [ -z "$AS_ROOT" ] || chown "$TARGET_USER" "$agent" || true
+    n=$((n + 1))
+    if job_listed_in system "$TS_LABEL"; then
+      note -e "          The desktop-session job $label is back at $agent (it starts at the next login), but was not started now: the system copy $TS_LABEL has not finished stopping. Once it has, start it (as yourself, no sudo): $(start_command "gui/$uid" "$agent")"
+      rc=1; continue
+    fi
+    if ! stop_job_in "gui/$uid" "$label"; then
+      note -e "          The desktop-session job $label is back at $agent, but an earlier copy of it did not stop, so it was not started again."
+      rc=1; continue
+    fi
+    if load_job_in "gui/$uid" "$label" "$agent"; then
+      note "The desktop-session job $label is back in place and running ($agent)."
+    else
+      note -e "          The desktop-session job $label is back at $agent, but did not load (no one is logged in?); it starts at the next login, or now with (as yourself, no sudo): $(start_command "gui/$uid" "$agent")"
+      rc=1
+    fi
+  done
+  [ "$n" -gt 0 ] || return 1
+  return "$rc"
+}
+
+# ── the switch, and its undo when it does not finish ─────────────────────
+# From the moment the first desktop-session job stops until the system copy
+# answers signed in, the Mac may have no Tailscale at all, and a connection
+# carried by that same Tailscale (Screen Sharing over the tailnet) drops at
+# exactly then. So every way out of that window puts back what ran before:
+# a failed step, an unexpected exit under set -e, and HUP (the terminal or
+# connection closed), INT (Control-C) and TERM. SW_ACTIVE marks the window.
+SW_ACTIVE="" SW_UID="" SW_TMP="" SW_PREV="" SW_WROTE=""
+
+rollback_switch() {
+  set +e
+  trap '' HUP INT TERM PIPE
+  [ -n "$SW_ACTIVE" ] || return 0
+  SW_ACTIVE=""
+  note -e "Putting back what ran before ($1)."
+  if [ -n "$SW_WROTE" ]; then
+    stop_job_in system "$TS_LABEL"
+    rm -f "$DAEMON_PLIST"
+    note -e "NOT INSTALLED: $TS_LABEL as a system service; the new plist was removed from $DAEMONS_DIR."
+  fi
+  if [ -n "$SW_PREV" ]; then
+    if put_system_plist "$SW_PREV" "$DAEMON_PLIST" && load_job_in system "$TS_LABEL" "$DAEMON_PLIST"; then
+      note -e "          The system service as it was before is back in place and running."
+    else
+      note -e "          The system service's earlier plist is back at $DAEMON_PLIST, but did not load. Start it with: $(start_command system "$DAEMON_PLIST")"
+    fi
+    rm -f "$SW_PREV"
+  fi
+  rm -f "$SW_TMP"
+  restore_desktop_jobs "$SW_UID"
+  note -e "          The full record of this run: $SWITCH_LOG"
+  return 0
+}
+
+switch_exit() { [ -z "$SW_ACTIVE" ] || rollback_switch "the script stopped part way, exit $1"; }
+
 system_install() {
-  local tsd tmp prev="" uid label agent state jobs=()
+  local tsd label f agent state route jobs=()
   need_root "making tailscaled a system service" --system-tailscale
   tsd="${TAILSCALED_BIN:-}"
   [ -n "$tsd" ] || tsd="$(find_tsd)" || { echo "tailscaled is not installed here (brew install tailscale)." >&2; exit 1; }
-  uid="$(id -u "$TARGET_USER")"
+  SW_UID="$(id -u "$TARGET_USER")"
   [ -d "$LOG_DIR" ] || { mkdir -p "$LOG_DIR" && chown "$TARGET_USER" "$LOG_DIR"; }
   # launchd opens the log before the job runs: made by root, the user could not trim it.
-  [ -e "$TS_LOG" ] || { touch "$TS_LOG" && chown "$TARGET_USER" "$TS_LOG"; }
-  tmp="$(mktemp)"
-  system_plist "$tsd" > "$tmp"
-  if ! plutil -lint -s "$tmp"; then
+  for f in "$TS_LOG" "$SWITCH_LOG"; do [ -e "$f" ] || { touch "$f" && chown "$TARGET_USER" "$f"; }; done
+  SW_TMP="$(mktemp)"
+  system_plist "$tsd" > "$SW_TMP"
+  if ! plutil -lint -s "$SW_TMP"; then
     echo "NOT INSTALLED: the plist did not pass plutil -lint, so nothing was changed." >&2
-    rm -f "$tmp"; exit 1
+    rm -f "$SW_TMP"; exit 1
   fi
-  while IFS= read -r label; do [ -n "$label" ] && jobs+=("$label"); done < <(desktop_jobs)
+  while IFS= read -r f; do [ -n "$f" ] && jobs+=("$f"); done < <(desktop_jobs)
+  # A write to a terminal that has closed fails (it does not kill the
+  # script), so set -e reaches the EXIT trap and the rollback.
+  trap '' PIPE
+  trap 'switch_exit $?' EXIT
+  trap 'rollback_switch "a hang-up signal: the terminal or the connection closed"; exit 1' HUP
+  trap 'rollback_switch "interrupted (Control-C)"; exit 1' INT
+  trap 'rollback_switch "stopped by a TERM signal"; exit 1' TERM
+  SW_ACTIVE=yes
+  note "Switching tailscaled to the system service $TS_LABEL."
   # The desktop-session jobs on the same socket stop first, and their plists
   # are set aside (kept, for the undo), so none starts again at the next login.
-  for label in ${jobs[@]+"${jobs[@]}"}; do
-    if ! stop_job_in "gui/$uid" "$label"; then
-      echo "NOT INSTALLED: the desktop-session job $label did not stop, so the system copy was not started beside it." >&2
-      echo "          The stop was already asked for and may still finish. If $label is not running a minute from now, start it again (as yourself, no sudo): $(start_command "gui/$uid" "$AGENTS_DIR/$label.plist")" >&2
-      rm -f "$tmp"; restore_desktop_jobs "$uid" || true; exit 1
+  for f in ${jobs[@]+"${jobs[@]}"}; do
+    label="$(plist_string Label "$f")"
+    if ! stop_job_in "gui/$SW_UID" "$label"; then
+      note -e "NOT INSTALLED: the desktop-session job $label did not stop, so the system copy was not started beside it."
+      note -e "          The stop was already asked for and may still finish. If $label is not running a minute from now, start it again (as yourself, no sudo): $(start_command "gui/$SW_UID" "$f")"
+      rollback_switch "a desktop-session job did not stop"; exit 1
     fi
-    mv "$AGENTS_DIR/$label.plist" "$(aside_of "$label")"
-    echo "Stopped the desktop-session job $label and set its plist aside at $(aside_of "$label")."
+    mv "$f" "$(aside_of "$f")"
+    note "Stopped the desktop-session job $label and set its plist aside at $(aside_of "$f")."
   done
-  if [ -f "$DAEMON_PLIST" ]; then prev="$(mktemp)"; cp "$DAEMON_PLIST" "$prev"; fi
+  if [ -f "$DAEMON_PLIST" ]; then SW_PREV="$(mktemp)"; cp "$DAEMON_PLIST" "$SW_PREV"; fi
   if ! stop_job_in system "$TS_LABEL"; then
-    echo "NOT INSTALLED: the system copy already running did not stop, so its plist ($DAEMON_PLIST) was left as it was." >&2
-    rm -f "$tmp" "$prev"; restore_desktop_jobs "$uid" || true; exit 1
+    note -e "NOT INSTALLED: the system copy already running did not stop, so its plist ($DAEMON_PLIST) was left as it was."
+    rollback_switch "the running system copy did not stop"; exit 1
   fi
-  if put_system_plist "$tmp" "$DAEMON_PLIST" && load_job_in system "$TS_LABEL" "$DAEMON_PLIST"; then
+  SW_WROTE=yes
+  if put_system_plist "$SW_TMP" "$DAEMON_PLIST" && load_job_in system "$TS_LABEL" "$DAEMON_PLIST"; then
     if state="$(wait_ts_ready)"; then
-      rm -f "$tmp" "$prev"
-      echo "Installed $TS_LABEL as a system service ($DAEMON_PLIST), run as $TARGET_USER; it answers, signed in as $PUBLIC_NAME."
+      SW_ACTIVE=""
+      rm -f "$SW_TMP" "$SW_PREV"
+      note "Installed $TS_LABEL as a system service ($DAEMON_PLIST), run as $TARGET_USER; it answers, signed in as $PUBLIC_NAME."
       echo
-      if ! show_status; then
+      # A new Funnel route can take a minute to answer from outside; and on
+      # a new Mac the route only goes on in the next step, so a route that
+      # is off is said, not failed (docs/REBUILD_ON_A_NEW_MAC.md step 10).
+      route="$(serve_json 2>/dev/null)" && route="$(route_state "$route")" || route=unknown
+      [ "$route" != ours ] || wait_for_outside
+      if ! ROUTE_OFF_OK=yes show_status; then
         echo >&2
         echo "NOT DONE: Tailscale runs as a system service, but a line above did not pass; it says what to fix." >&2
-        echo "Undo, if needed: sudo $REPO/scripts/install_tracker_funnel.sh --uninstall-system-tailscale" >&2
+        echo "Undo, if needed: $(undo_command)" >&2
         exit 1
       fi
       echo
       echo "Done: Tailscale runs as a system service and starts at boot, with nobody logged in."
-      echo "Undo, if anything is wrong: sudo $REPO/scripts/install_tracker_funnel.sh --uninstall-system-tailscale"
+      [ "$route" != none ] || echo "The public route is off; put it on (no sudo): $REPO/scripts/install_tracker_funnel.sh"
+      echo "Undo, if anything is wrong: $(undo_command)"
       return 0
     fi
-    echo "NOT READY: $TS_LABEL — launchd has it, but within ${TS_READY_WAIT_SECONDS:-60}s $state. Its log: $TS_LOG" >&2
+    note -e "NOT READY: $TS_LABEL — launchd has it, but within ${TS_READY_WAIT_SECONDS:-60}s $state. Its log: $TS_LOG"
   fi
-  stop_job_in system "$TS_LABEL" || true
-  rm -f "$tmp" "$DAEMON_PLIST"
-  echo "NOT INSTALLED: $TS_LABEL as a system service; the new plist was removed from $DAEMONS_DIR." >&2
-  if [ -n "$prev" ]; then
-    put_system_plist "$prev" "$DAEMON_PLIST"; rm -f "$prev"
-    if load_job_in system "$TS_LABEL" "$DAEMON_PLIST"; then
-      echo "          The system service as it was before is back in place and running." >&2
-    else
-      echo "          The system service's earlier plist is back at $DAEMON_PLIST, but did not load. Start it with: $(start_command system "$DAEMON_PLIST")" >&2
-    fi
-  fi
-  restore_desktop_jobs "$uid" || true
+  rollback_switch "the system copy did not come up"
   exit 1
 }
 
+undo_command() { echo "sudo $REPO/scripts/install_tracker_funnel.sh --uninstall-system-tailscale"; }
+
 system_uninstall() {
-  local uid f n=0
+  local uid f n=0 state
   need_root "taking tailscaled out of the system services" --uninstall-system-tailscale
   uid="$(id -u "$TARGET_USER")"
-  for f in "$LOG_DIR/$SLUG-tailscaled.set-aside."*.plist; do [ -f "$f" ] && n=$((n + 1)); done
+  for f in "$ASIDE_PREFIX"*.plist; do [ -f "$f" ] && n=$((n + 1)); done
   # Refuse, changing nothing, when nothing could take the system copy's place.
   if [ "$n" = 0 ]; then
-    echo "Refusing: no desktop-session job was set aside ($(aside_of '<label>')), so removing the system service would leave no tailscaled at all. Nothing was changed." >&2
+    echo "Refusing: no desktop-session job was set aside (${ASIDE_PREFIX}<file>.plist), so removing the system service would leave no tailscaled at all. Nothing was changed." >&2
     exit 1
   fi
   if ! launchctl print "gui/$uid" >/dev/null 2>&1; then
@@ -536,9 +621,18 @@ system_uninstall() {
     echo "          Its plist was left in place. If $TS_LABEL is not running a minute from now, start it again: $(start_command system "$DAEMON_PLIST")" >&2
     exit 1
   fi
+  # Once the system plist is gone, a stop part way still puts the desktop job back.
+  trap '' PIPE
+  trap 'set +e; trap "" HUP INT TERM PIPE; restore_desktop_jobs "$uid"; exit 1' HUP INT TERM
   rm -f "$DAEMON_PLIST"
-  echo "Removed the system service $TS_LABEL."
+  note "Removed the system service $TS_LABEL."
   restore_desktop_jobs "$uid" || { echo "FAILED: the desktop-session job is not running now (the line above says where it is)." >&2; exit 1; }
+  trap - HUP INT TERM
+  # tailscaled takes a moment to answer on its socket after it starts.
+  if ! state="$(wait_ts_ready)"; then
+    echo "FAILED: the desktop-session job is loaded, but within ${TS_READY_WAIT_SECONDS:-60}s $state. Its log is the one its plist names." >&2
+    exit 1
+  fi
   echo
   show_status
 }

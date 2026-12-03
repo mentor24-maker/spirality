@@ -15,3 +15,13 @@ and kept to one side; if the new service does not come up signed in under
 the right name, the command puts the old job back by itself. A second
 command undoes the switch, and the status check now says which kind of job
 is running and warns when it is still one that stops with the desktop session.
+
+After review, the switch got safer. If the command is cut off part way (the
+Terminal window or the connection closes, which can happen at exactly that
+moment because that connection may run over the same Tailscale, or someone
+presses Control-C), it now puts the old job back on its own instead of
+leaving the Mini with no Tailscale at all, and writes what it did to a log
+file. It no longer reports a good install as failed when the public address
+needs a few seconds to answer, or when, on a new Mac, the route has not been
+put on yet. The printed command now works from any folder, and the undo
+waits for Tailscale to answer before it says it worked.

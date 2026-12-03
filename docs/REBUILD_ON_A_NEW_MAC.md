@@ -257,8 +257,12 @@ address down until Dane logged in again). So on a new Mac:
    `sudo ./scripts/install_tracker_funnel.sh --system-tailscale`. It writes
    the plist itself; nothing from the backup is needed for it. It checks the
    new copy comes up signed in as `mac-mini.tail7fc5c6.ts.net`, and takes
-   itself back out, saying why, if not. Run without `sudo` it changes
-   nothing and prints this command.
+   itself back out, saying why, if not, or if the run is cut off part way
+   (the window closed, Control-C); `~/loop-logs/spirality-tailscaled-switch.log`
+   keeps what it did. The route is not on yet on a new Mac, so its status
+   says `funnel: OFF` and it still ends `Done:`, naming the next step. Run
+   without `sudo` it changes nothing and prints this command, which works
+   from any folder.
 3. **Dane** puts the route on (sessions are refused putting the tracker on
    the internet): `./scripts/install_tracker_funnel.sh`. It stops, saying
    why, if the tracker is not answering or `tailscaled` is not loaded.
@@ -266,7 +270,7 @@ address down until Dane logged in again). So on a new Mac:
 **StarCaster's old job.** `--system-tailscale` stops any desktop-session job
 that runs `tailscaled` on the same socket (on the Mini, StarCaster's
 `com.starcaster.tailscaled`) and sets its plist aside in the log folder
-(`~/loop-logs/spirality-tailscaled.set-aside.<label>.plist`), because two
+(`~/loop-logs/spirality-tailscaled.set-aside.<its file name>`), because two
 copies on one state folder fight. To bring it back:
 `sudo ./scripts/install_tracker_funnel.sh --uninstall-system-tailscale`
 removes the system service and puts the set-aside plist back, loaded (with
