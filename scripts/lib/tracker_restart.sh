@@ -7,7 +7,7 @@
 # code it started with until it is restarted, so on 2026-11-06 the Mini's
 # tracker had been up since Nov 4 and was missing about 16 merges (SP-150).
 # So when a pull moved HEAD and the change touches a file the server loads,
-# restart the tracker's launchd job and check it answers again. "A file the
+# restart the tracker and check it answers again. "A file the
 # server loads" is tracker/, every module it imports from outside it, the
 # project config and the package files, worked out from its imports by
 # scripts/lib/trackerFiles.mjs so the list cannot drift (the first cut watched
@@ -18,6 +18,17 @@
 # on old code after two merges on 2026-11-30 (SP-442), so the same step
 # restarts it: restart_server_if_changed below, the same logic with the
 # manifest's job, port and watched paths in place of the tracker's.
+#
+# How the tracker is restarted (SP-489): the step asks the running server to
+# exit (a TERM signal to the process listening on its port, which runs as the
+# same user as the lanes) and launchd's KeepAlive starts it again on the new
+# code. Until then it was `launchctl kickstart -k gui/<uid>/...`, which names
+# the desktop session's launchd domain: on 2026-12-01 that session crashed
+# and took the tracker with it, and a job moved out of the session into the
+# `system` domain can only be kickstarted by an administrator, which the
+# relay is not. A signal needs neither `sudo` nor the `gui/` domain, so the
+# same restart works for the job in either place. The project server keeps
+# the kickstart: it is still a desktop-session job.
 #
 # Nothing project-specific lives here: the caller passes the launchd label
 # prefix, the job, the port and the paths, all read from the project config.
@@ -39,20 +50,76 @@ _server_watched_paths() {
   printf '%s\n' "${_SERVER_WATCH[@]}"
 }
 
-# _restart_job_if_changed NAME OLD NEW PREFIX JOB PORT PROBE LIMIT LOADS LOG LIST
+# lsof is in /usr/sbin, which a stripped PATH can leave out.
+_lsof() {
+  if command -v lsof >/dev/null 2>&1; then lsof "$@"; else /usr/sbin/lsof "$@"; fi
+}
+
+# Set by a KICK, which runs in this shell (not a subshell) so they reach the
+# wait: _RESTART_WHY is why it failed; _RESTART_ADVICE, when set, is what a
+# person should do about that failure, in place of the usual "restart it with
+# <hand command>" (which is wrong when there is nothing to stop, or when what
+# is on the port is not ours to stop); _RESTART_OLD_PID is the process it
+# signalled, and the wait does not ask the port until that one is gone, so
+# the old server's answer is never taken for the new one's.
+_RESTART_WHY=""
+_RESTART_ADVICE=""
+_RESTART_OLD_PID=""
+
+# _kick_launchd PREFIX JOB PORT: kickstart a desktop-session job.
+_kick_launchd() {
+  _RESTART_OLD_PID=""; _RESTART_WHY=""; _RESTART_ADVICE=""
+  launchctl kickstart -k "gui/$(id -u)/$1.$2" >/dev/null 2>&1 || { _RESTART_WHY="launchctl kickstart -k gui/$(id -u)/$1.$2 did not succeed"; return 1; }
+}
+
+# _kick_tracker_by_signal PREFIX JOB PORT: send TERM to the tracker listening
+# on PORT, so launchd's KeepAlive starts it again, whichever domain its job is
+# in. Refuses a listener that is not a tracker server (its command line must
+# name tracker/server.mjs), so a stranger on the port is never stopped.
+_kick_tracker_by_signal() {
+  local label="$1.$2" port="$3" pid cmd
+  _RESTART_OLD_PID=""; _RESTART_WHY=""; _RESTART_ADVICE=""
+  pid="$(_lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -n 1)"
+  if [ -z "$pid" ]; then
+    # The tracker is down: there is no process to signal, so a kill command
+    # would do nothing. launchd's KeepAlive should be starting it already.
+    _RESTART_WHY="nothing was listening on port $port to restart"
+    _RESTART_ADVICE="the tracker is down; launchd should already be starting it again, so check the tracker log first. To start it by hand: launchctl kickstart gui/$(id -u)/$label if it is a desktop-session job, or sudo launchctl kickstart system/$label if it is a system service"
+    return 1
+  fi
+  cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
+  case "$cmd" in
+    *tracker/server.mjs*) ;;
+    *)
+      # Never advise stopping it: it is not ours, and the tracker cannot
+      # start while it holds the port.
+      _RESTART_WHY="the process on port $port (pid $pid: ${cmd:-gone}) is not the tracker server, so it was left alone"
+      _RESTART_ADVICE="find out what that program is before stopping anything (lsof -nP -iTCP:$port -sTCP:LISTEN); the tracker cannot start again while it holds the port"
+      return 1 ;;
+  esac
+  if ! kill -TERM "$pid" 2>/dev/null; then
+    _RESTART_WHY="the signal to the tracker (pid $pid) was refused"
+    return 1
+  fi
+  _RESTART_OLD_PID="$pid"
+}
+
+# _restart_job_if_changed NAME OLD NEW PREFIX JOB PORT PROBE LIMIT LOADS LOG LIST KICK HAND
 #   NAME   "tracker" or "server": the word every line starts with.
 #   PROBE  the path asked on PORT to see the server is up again.
 #   LIMIT  seconds to wait for that answer.
 #   LOADS  what the watched paths are, for the could-not-tell lines.
 #   LOG    where to look when it did not come back.
 #   LIST   a function printing the watched paths, one per line.
+#   KICK   the function that restarts it, called with PREFIX JOB PORT.
+#   HAND   the command a person runs to restart it by hand (a KICK that
+#          sets _RESTART_ADVICE replaces it on its RESTART FAILED line).
 # The one copy of the logic both steps share: old and new HEAD, "could not
 # tell" is never "nothing moved", git diff's exit codes, the bounded wait.
 _restart_job_if_changed() {
-  local name="$1" old="$2" new="$3" prefix="$4" job="$5" port="$6" probe="$7" limit="$8" loads="$9" log="${10}" list="${11}"
+  local name="$1" old="$2" new="$3" prefix="$4" job="$5" port="$6" probe="$7" limit="$8" loads="$9" log="${10}" list="${11}" kick="${12}" hand="${13}"
   local upper range code waited=0 answer watched
   upper="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
-  local hand="launchctl kickstart -k gui/$(id -u)/$prefix.$job"
   # An empty side means git could not say where HEAD was: that is "could not
   # tell", never "nothing moved".
   if [ -z "$old" ] || [ -z "$new" ]; then
@@ -80,17 +147,20 @@ _restart_job_if_changed() {
     echo "$upper NOT RESTARTED for $range: the project config names no launchdPrefix — the server is running old code"
     return 1
   fi
-  if ! launchctl kickstart -k "gui/$(id -u)/$prefix.$job" >/dev/null 2>&1; then
-    echo "$upper RESTART FAILED for $range: $hand did not succeed — the server may be down or running old code"
+  if ! "$kick" "$prefix" "$job" "$port"; then
+    echo "$upper RESTART FAILED for $range: ${_RESTART_WHY:-the restart did not succeed} — the server may be down or running old code; ${_RESTART_ADVICE:-restart it with $hand}"
     return 1
   fi
   # Any HTTP answer at all means the server is up; curl prints 000 when
-  # nothing answered.
+  # nothing answered. While the signalled process is still alive, the answer
+  # would be the old code's, so the port is not asked yet.
   while :; do
-    answer="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$port$probe" 2>/dev/null || true)"
-    if [ -n "$answer" ] && [ "$answer" != "000" ]; then
-      echo "$name restarted for $range"
-      return 0
+    if [ -z "$_RESTART_OLD_PID" ] || ! kill -0 "$_RESTART_OLD_PID" 2>/dev/null; then
+      answer="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$port$probe" 2>/dev/null || true)"
+      if [ -n "$answer" ] && [ "$answer" != "000" ]; then
+        echo "$name restarted for $range"
+        return 0
+      fi
     fi
     [ "$waited" -ge "$limit" ] && break
     sleep 1; waited=$((waited + 1))
@@ -114,8 +184,11 @@ restart_tracker_if_changed() {
   # from Spirality's): there is nothing here for a pull to make stale.
   [ -f tracker/server.mjs ] || return 0
   # Any HTTP answer at all (/me with no token answers 401) means it is up.
+  # The hand command works for the job in the desktop session or the system
+  # domain alike: stop the process, launchd starts it again.
   _restart_job_if_changed tracker "$old" "$new" "$prefix" tracker "$port" /me "${TRACKER_RESTART_WAIT:-20}" \
-    "the tracker server loads" "the tracker log" _tracker_watched_paths
+    "the tracker server loads" "the tracker log" _tracker_watched_paths \
+    _kick_tracker_by_signal "kill \$(lsof -nP -t -iTCP:$port -sTCP:LISTEN)"
 }
 
 # restart_server_if_changed OLD NEW PREFIX JOB PORT [WATCH...]
@@ -134,5 +207,6 @@ restart_server_if_changed() {
   shift 5
   local -a _SERVER_WATCH=("$@")
   _restart_job_if_changed server "$old" "$new" "$prefix" "$job" "$port" / "${SERVER_RESTART_WAIT:-20}" \
-    "the project's server watches" "the server's own log" _server_watched_paths
+    "the project's server watches" "the server's own log" _server_watched_paths \
+    _kick_launchd "launchctl kickstart -k gui/$(id -u)/$prefix.$job"
 }
