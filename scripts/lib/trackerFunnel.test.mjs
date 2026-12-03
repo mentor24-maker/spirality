@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -36,6 +36,13 @@ if (args[0] !== '--socket' || !args[1]) { console.error('no --socket'); process.
 const rest = args.slice(2);
 const state = JSON.parse(readFileSync(process.env.FAKE_TS_STATE, 'utf8'));
 const save = () => writeFileSync(process.env.FAKE_TS_STATE, JSON.stringify(state));
+if (rest.join(' ') === 'status --json') {
+  // Up only while the stand-in launchd has a copy of tailscaled loaded (SP-492).
+  const jobs = process.env.FAKE_STATE ? require('node:fs').readdirSync(process.env.FAKE_STATE + '/jobs') : ['x'];
+  if (!jobs.some((j) => j.endsWith('tailscaled'))) { console.error('failed to connect to local tailscaled'); process.exit(1); }
+  process.stdout.write(JSON.stringify({ BackendState: process.env.FAKE_TS_BACKEND || 'Running', Self: { DNSName: (process.env.FAKE_TS_NAME || 'mini.invalid') + '.' } }));
+  process.exit(0);
+}
 if (rest.join(' ') === 'serve status --json') { process.stdout.write(Object.keys(state).length ? JSON.stringify(state) : ''); process.exit(0); }
 if (rest[0] === 'funnel') {
   if (process.env.FAKE_TS_FAIL) { console.error('funnel failed'); process.exit(1); }
@@ -57,7 +64,9 @@ console.error('unknown call: ' + rest.join(' ')); process.exit(1);
 
 function scratch(port, { loaded = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tracker-funnel-'));
-  const config = { ...OWN_CONFIG, trackerPort: port, trackerPublicUrl: PUBLIC, tailscaleLabel: 'com.example.tailscaled', tailscaleSocket: join(dir, 'ts.sock') };
+  const config = { ...OWN_CONFIG, trackerPort: port, trackerPublicUrl: PUBLIC, tailscaleLabel: 'com.example.tailscaled', tailscaleSocket: join(dir, 'ts.sock'), logDir: join(dir, 'logs') };
+  mkdirSync(join(dir, 'LaunchDaemons'));
+  mkdirSync(join(dir, 'LaunchAgents'));
   writeFileSync(join(dir, 'spirality.project.json'), JSON.stringify(config));
   writeFileSync(join(dir, 'tailscale'), FAKE_TS);
   chmodSync(join(dir, 'tailscale'), 0o755);
@@ -74,7 +83,7 @@ function run(dir, args = [], extra = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn('bash', [SCRIPT, ...args], {
       cwd: dir,
-      env: { ...process.env, FUNNEL_OUTSIDE_TRIES: '2', FUNNEL_OUTSIDE_PAUSE: '0', TAILSCALE_BIN: join(dir, 'tailscale'), LAUNCHCTL_BIN: join(dir, 'launchctl'), FAKE_TS_STATE: join(dir, 'state.json'), FAKE_TS_LOG: join(dir, 'calls.log'), ...extra },
+      env: { ...process.env, SPIRALITY_DAEMONS_DIR: join(dir, 'LaunchDaemons'), SPIRALITY_AGENTS_DIR: join(dir, 'LaunchAgents'), FUNNEL_OUTSIDE_TRIES: '2', FUNNEL_OUTSIDE_PAUSE: '0', TAILSCALE_BIN: join(dir, 'tailscale'), LAUNCHCTL_BIN: join(dir, 'launchctl'), FAKE_TS_STATE: join(dir, 'state.json'), FAKE_TS_LOG: join(dir, 'calls.log'), ...extra },
     });
     let out = '';
     let err = '';
@@ -194,4 +203,187 @@ test('bad usage exits 2', () => {
   const r = spawnSync('bash', [SCRIPT, '--bogus'], { encoding: 'utf8' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage:/);
+});
+
+// ── tailscaled as a system service (SP-492) ───────────────────────────────
+// --system-tailscale, --uninstall-system-tailscale and the status line, run
+// for real against launchd, id, dscl, chown, plutil and curl stood in (as
+// scripts/lib/systemTracker.test.mjs does for the tracker). Nothing here
+// touches /Library/LaunchDaemons or this machine's launchd.
+const UID = '501';
+const USER = 'fakeuser';
+// launchd kept in files, one per loaded job: <domain>__<label>, gui/<uid> as gui-<uid>.
+const FAKE_LAUNCHCTL = `#!/bin/bash
+S="$FAKE_STATE"
+echo "$*" >> "$S/calls"
+key() { echo "$S/jobs/$(echo "$1" | tr '/' '-')__$2"; }
+case "$1" in
+  print)
+    if [ "$2" = "gui/${UID}" ]; then [ -z "\${FAKE_NO_GUI:-}" ] && exit 0; exit 113; fi
+    d="\${2%/*}"; l="\${2##*/}"
+    [ -f "$(key "$d" "$l")" ] || exit 113
+    printf '%s = {\\n\\tpid = 4242\\n\\tlast exit code = 0\\n}\\n' "$2"; exit 0 ;;
+  bootout)
+    d="\${2%/*}"; l="\${2##*/}"; rm -f "$(key "$d" "$l")"; exit 0 ;;
+  bootstrap)
+    l="$(awk '/<key>Label<\\/key>/ { getline; gsub(/.*<string>|<\\/string>.*/, ""); print; exit }' "$3")"
+    [ -f "$(key "$2" "$l")" ] && { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }
+    touch "$(key "$2" "$l")"; exit 0 ;;
+  list)
+    for f in "$S/jobs/gui-${UID}__"*; do [ -e "$f" ] && printf '123\\t0\\t%s\\n' "\${f##*__}"; done
+    exit 0 ;;
+esac
+exit 0
+`;
+const FAKE_ID = `#!/bin/bash
+case "$*" in
+  -u) [ -n "\${FAKE_ROOT:-}" ] && echo 0 || echo ${UID} ;;
+  -un) [ -n "\${FAKE_ROOT:-}" ] && echo root || echo ${USER} ;;
+  "-u ${USER}") echo ${UID} ;;
+  *) exec /usr/bin/id "$@" ;;
+esac
+`;
+const STUBS = {
+  launchctl: FAKE_LAUNCHCTL,
+  id: FAKE_ID,
+  dscl: '#!/bin/bash\necho "NFSHomeDirectory: $FAKE_HOME"\n',
+  chown: '#!/bin/bash\necho "chown $*" >> "$FAKE_STATE/calls"\n',
+  plutil: '#!/bin/bash\ngrep -q "</plist>" "${@: -1}"\n',
+  curl: '#!/bin/bash\nprintf 401\n',
+};
+
+/** A scratch Mac: the funnel's scratch folder, a home, a stand-in launchd, and StarCaster's desktop tailscaled loaded on our socket. */
+function systemScratch() {
+  const dir = scratch(1);
+  const bin = join(dir, 'bin');
+  const state = join(dir, 'launchd');
+  for (const d of [bin, join(state, 'jobs'), join(dir, 'home'), join(dir, 'logs')]) mkdirSync(d, { recursive: true });
+  for (const [name, text] of Object.entries(STUBS)) writeFileSync(join(bin, name), text, { mode: 0o755 });
+  writeFileSync(join(state, 'calls'), '');
+  // The tracker's route is already on, as on the Mini: it lives in tailscaled's state.
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({
+    TCP: { ...STARCASTER.TCP, 8443: { HTTPS: true } },
+    Web: { ...STARCASTER.Web, 'mini.invalid:8443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:1' } } } },
+    AllowFunnel: { ...STARCASTER.AllowFunnel, 'mini.invalid:8443': true },
+  }));
+  writeFileSync(join(dir, 'tailscaled'), '#!/bin/bash\n', { mode: 0o755 });
+  const sock = join(dir, 'ts.sock');
+  const agents = join(dir, 'LaunchAgents');
+  const theirs = join(agents, 'com.other.tailscaled.plist');
+  writeFileSync(theirs, `<plist><dict><key>Label</key>\n<string>com.other.tailscaled</string>\n<key>ProgramArguments</key>\n<array>\n<string>/opt/x/bin/tailscaled</string>\n<string>--socket=${sock}</string>\n</array></dict></plist>\n`);
+  // A job on another socket is someone else's and is never touched.
+  const unrelated = join(agents, 'com.other.unrelated.plist');
+  writeFileSync(unrelated, `<plist><dict><key>Label</key>\n<string>com.other.unrelated</string>\n<string>/opt/x/bin/tailscaled</string>\n<string>--socket=/elsewhere.sock</string>\n</dict></plist>\n`);
+  writeFileSync(join(state, 'jobs', `gui-${UID}__com.other.tailscaled`), '');
+  writeFileSync(join(state, 'jobs', `gui-${UID}__com.other.unrelated`), '');
+  const daemon = join(dir, 'LaunchDaemons', 'com.example.tailscaled.plist');
+  const loaded = (domain, label) => existsSync(join(state, 'jobs', `${domain}__${label}`));
+  const go = (args, env = {}) => {
+    const r = spawnSync('bash', [SCRIPT, ...args], {
+      cwd: dir, encoding: 'utf8',
+      env: {
+        ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, 'home'), FAKE_HOME: join(dir, 'home'), FAKE_STATE: state,
+        SUDO_USER: USER, SPIRALITY_DAEMONS_DIR: join(dir, 'LaunchDaemons'), SPIRALITY_AGENTS_DIR: agents,
+        TAILSCALE_BIN: join(dir, 'tailscale'), TAILSCALED_BIN: join(dir, 'tailscaled'), FAKE_TS_STATE: join(dir, 'state.json'), FAKE_TS_LOG: join(dir, 'calls.log'),
+        LAUNCHD_WAIT_SECONDS: '2', TS_READY_WAIT_SECONDS: '1', FUNNEL_OUTSIDE_TRIES: '1', ...env,
+      },
+    });
+    return r;
+  };
+  const root = (args, env = {}) => go(args, { FAKE_ROOT: '1', ...env });
+  return { dir, sock, theirs, unrelated, daemon, loaded, go, root };
+}
+
+test('--system-tailscale without sudo changes nothing and prints the one command (exit 3)', () => {
+  const m = systemScratch();
+  const r = m.go(['--system-tailscale']);
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stdout, /needs administrator rights/);
+  assert.match(r.stdout, /sudo \S+install_tracker_funnel\.sh --system-tailscale/);
+  assert.equal(existsSync(m.daemon), false);
+  assert.ok(existsSync(m.theirs));
+  assert.ok(m.loaded(`gui-${UID}`, 'com.other.tailscaled'));
+  // --status names the desktop-session job on our socket, and says it stops with the session.
+  const st = m.go(['--status']);
+  assert.match(st.stdout, /tailscaled: desktop-session job — 123\t0\tcom\.other\.tailscaled\. It stops when the Mac's desktop session ends/);
+  assert.match(st.stdout, /to start it at boot instead: sudo \S+ --system-tailscale/);
+});
+
+test('--system-tailscale: the desktop job on our socket is stopped and set aside, the system service runs as the user on the same state, and the undo puts it back', () => {
+  const m = systemScratch();
+  const r = m.root(['--system-tailscale']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const plist = readFileSync(m.daemon, 'utf8');
+  assert.match(plist, /<key>Label<\/key>\s*<string>com\.example\.tailscaled<\/string>/);
+  assert.match(plist, /<key>UserName<\/key>\s*<string>fakeuser<\/string>/);
+  assert.ok(plist.includes(`<string>--socket=${m.sock}</string>`), 'the same socket');
+  assert.ok(plist.includes(`<string>--statedir=${m.dir}</string>`), 'the same state folder: no new sign-in, the same name');
+  assert.ok(plist.includes('<string>--tun=userspace-networking</string>'));
+  assert.ok(m.loaded('system', 'com.example.tailscaled'));
+  assert.equal(m.loaded(`gui-${UID}`, 'com.other.tailscaled'), false, 'two copies on one state folder never run');
+  assert.equal(existsSync(m.theirs), false, 'its plist is set aside so the next login does not start it');
+  assert.ok(existsSync(join(m.dir, 'logs', `${OWN_CONFIG.projectSlug}-tailscaled.set-aside.com.other.tailscaled.plist`)));
+  assert.ok(existsSync(m.unrelated) && m.loaded(`gui-${UID}`, 'com.other.unrelated'), 'a job on another socket is left alone');
+  assert.match(r.stdout, /Installed com\.example\.tailscaled as a system service .* signed in as mini\.invalid/);
+  assert.match(r.stdout, /tailscaled: system service com\.example\.tailscaled — 4242\t0\tcom\.example\.tailscaled/);
+  assert.match(r.stdout, /funnel: +on/);
+  assert.match(r.stdout, /Done: Tailscale runs as a system service/);
+
+  // --status, without sudo, reads the system domain.
+  const st = m.go(['--status']);
+  assert.equal(st.status, 0, st.stdout + st.stderr);
+  assert.match(st.stdout, /tailscaled: system service com\.example\.tailscaled — 4242/);
+
+  // The undo: the system service goes, the desktop job comes back loaded.
+  const un = m.root(['--uninstall-system-tailscale']);
+  assert.equal(un.status, 0, un.stdout + un.stderr);
+  assert.equal(existsSync(m.daemon), false);
+  assert.equal(m.loaded('system', 'com.example.tailscaled'), false);
+  assert.ok(existsSync(m.theirs) && m.loaded(`gui-${UID}`, 'com.other.tailscaled'));
+  assert.match(un.stdout, /The desktop-session job com\.other\.tailscaled is back in place and running/);
+  assert.match(un.stdout, /tailscaled: desktop-session job/);
+
+  // With nothing set aside, the undo refuses: it would leave no tailscaled at all.
+  const again = m.root(['--uninstall-system-tailscale']);
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /Refusing: no desktop-session job was set aside/);
+});
+
+test('a system copy that needs a sign-in, or comes up under another name, is removed and the desktop job put back', () => {
+  for (const [env, why] of [[{ FAKE_TS_BACKEND: 'NeedsLogin' }, /needs a browser sign-in/], [{ FAKE_TS_NAME: 'mini-1.invalid' }, /runs as mini-1\.invalid, not mini\.invalid/]]) {
+    const m = systemScratch();
+    const r = m.root(['--system-tailscale'], env);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, why);
+    assert.match(r.stderr, /NOT INSTALLED: com\.example\.tailscaled as a system service/);
+    assert.equal(existsSync(m.daemon), false);
+    assert.equal(m.loaded('system', 'com.example.tailscaled'), false);
+    assert.ok(existsSync(m.theirs) && m.loaded(`gui-${UID}`, 'com.other.tailscaled'), 'what ran before runs again');
+  }
+});
+
+test('the undo with nobody logged in refuses and changes nothing', () => {
+  const m = systemScratch();
+  assert.equal(m.root(['--system-tailscale']).status, 0);
+  const r = m.root(['--uninstall-system-tailscale'], { FAKE_NO_GUI: '1' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /has no desktop session on this Mac right now/);
+  assert.ok(existsSync(m.daemon) && m.loaded('system', 'com.example.tailscaled'));
+});
+
+test('a system service that comes up but whose status fails is never called done', () => {
+  const m = systemScratch();
+  writeFileSync(join(m.dir, 'state.json'), JSON.stringify(STARCASTER));
+  const r = m.root(['--system-tailscale']);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /funnel: +OFF/);
+  assert.match(r.stderr, /NOT DONE: Tailscale runs as a system service, but a line above did not pass/);
+  assert.doesNotMatch(r.stdout, /Done:/);
+});
+
+test('as root, only the system steps and --status run', () => {
+  const m = systemScratch();
+  const r = m.root(['--off']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Refusing: run as root/);
 });

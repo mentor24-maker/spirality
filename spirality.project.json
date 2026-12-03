@@ -43,6 +43,6 @@
   "trackerApiUrl": "http://127.0.0.1:4180",
   "trackerPublicUrl": "https://mac-mini.tail7fc5c6.ts.net:8443",
   "trackerPageUrl": "https://spirality.alphire.agency",
-  "tailscaleLabel": "com.starcaster.tailscaled",
+  "tailscaleLabel": "com.spirality.tailscaled",
   "tailscaleSocket": "~/.tailscale/tailscaled.sock"
 }

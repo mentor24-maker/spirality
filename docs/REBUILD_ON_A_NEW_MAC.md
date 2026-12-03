@@ -233,32 +233,46 @@ command (`DOCTRINE 4.1`).
 
 ### 10. Tailscale and the public route
 
-The public route needs `tailscaled` running, and today
-`spirality.project.json` says it runs under a **StarCaster** launch job:
-`"tailscaleLabel": "com.starcaster.tailscaled"`. That job is StarCaster's
-plist, kept in the backup with the others
-(`launch-agents/com.starcaster.tailscaled.plist`), and it runs
-`/opt/homebrew/opt/tailscale/bin/tailscaled` with its state in
-`~/.tailscale` and the socket `tailscaleSocket` names
-(`~/.tailscale/tailscaled.sock`). So on a new Mac:
+The public route needs `tailscaled` running. It runs as Spirality's own
+system service, `com.spirality.tailscaled` (`tailscaleLabel`), in
+`/Library/LaunchDaemons`, which macOS starts at boot with nobody logged in
+(SP-492). It runs `/opt/homebrew/opt/tailscale/bin/tailscaled` as the Mac's
+own user, with its state in `~/.tailscale` and the socket `tailscaleSocket`
+names (`~/.tailscale/tailscaled.sock`). Before SP-492 it was StarCaster's
+desktop-session job `com.starcaster.tailscaled`, which stopped whenever the
+desktop session ended (on 2026-12-01 a WindowServer hang took the public
+address down until Dane logged in again). So on a new Mac:
 
-1. **A session** puts that one plist back, as in step 7 ("Getting a launch
-   agent back"), even if StarCaster itself is not being brought back yet:
-   Spirality's public route depends on it. Its paths name the home folder;
-   on a different user name, edit them in the copied plist first.
-2. **Dane** signs the new Mac in to Tailscale (a browser login):
-   `tailscale --socket ~/.tailscale/tailscaled.sock up`, then in the
-   Tailscale admin page removes the dead Mini and names the new machine
-   `mac-mini`, so the public name `mac-mini.tail7fc5c6.ts.net` stays the
-   same. Turning Funnel on for the machine, if the admin page asks, is his
-   too.
+1. **Dane** signs the new Mac in to Tailscale (a browser login). In a
+   Terminal window, start Tailscale by hand on the same state folder and
+   socket the service uses:
+   `$(brew --prefix tailscale)/bin/tailscaled --tun=userspace-networking --statedir=$HOME/.tailscale --socket=$HOME/.tailscale/tailscaled.sock`;
+   in a second window, `tailscale --socket ~/.tailscale/tailscaled.sock up`
+   and the browser sign-in it opens. In the Tailscale admin page he removes
+   the dead Mini and names the new machine `mac-mini`, so the public name
+   `mac-mini.tail7fc5c6.ts.net` stays the same. Turning Funnel on for the
+   machine, if the admin page asks, is his too. Then Control-C in the first
+   window.
+2. **Dane** makes it a system service (it needs his administrator password):
+   `sudo ./scripts/install_tracker_funnel.sh --system-tailscale`. It writes
+   the plist itself; nothing from the backup is needed for it. It checks the
+   new copy comes up signed in as `mac-mini.tail7fc5c6.ts.net`, and takes
+   itself back out, saying why, if not. Run without `sudo` it changes
+   nothing and prints this command.
 3. **Dane** puts the route on (sessions are refused putting the tracker on
    the internet): `./scripts/install_tracker_funnel.sh`. It stops, saying
-   why, if the tracker is not answering or `tailscaled` is not loaded under
-   the label above.
+   why, if the tracker is not answering or `tailscaled` is not loaded.
 
-Moving `tailscaled` to a Spirality job of its own would end the dependency;
-that is a separate ticket, if Dane wants it.
+**StarCaster's old job.** `--system-tailscale` stops any desktop-session job
+that runs `tailscaled` on the same socket (on the Mini, StarCaster's
+`com.starcaster.tailscaled`) and sets its plist aside in the log folder
+(`~/loop-logs/spirality-tailscaled.set-aside.<label>.plist`), because two
+copies on one state folder fight. To bring it back:
+`sudo ./scripts/install_tracker_funnel.sh --uninstall-system-tailscale`
+removes the system service and puts the set-aside plist back, loaded (with
+Dane logged in; it refuses otherwise, changing nothing). Never run
+StarCaster's own `scripts/install_tailscale.sh` while the system service
+runs: it would start a second copy.
 
 **Good result:** `./scripts/install_tracker_funnel.sh --status` exits 0, and
 `https://spirality.alphire.agency/` shows the sign-in screen.

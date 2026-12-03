@@ -419,18 +419,26 @@ with the tracker's sign-in screen.
 ### `tailscaleLabel`
 
 The launchd label of the job that keeps Tailscale running on the tracker's
-machine. The Funnel script checks it is loaded and never changes it.
+machine. `scripts/install_tracker_funnel.sh --status` checks it is loaded,
+and `sudo scripts/install_tracker_funnel.sh --system-tailscale` installs it
+as a system service under this label, which macOS starts at boot with nobody
+logged in (SP-492). Until then `--status` also finds a desktop-session job
+that runs `tailscaled` on the same socket, whatever its label, and says it
+stops with the desktop session.
 
 - **Kind**: text; `null` is the same as left out
 - **Required**: no (but needed by the Funnel script)
 - **Default**: none (`null`)
-- **Example**: `"com.starcaster.tailscaled"`
+- **Example**: `"com.spirality.tailscaled"`
 - **Leaving the manifest**: a fact about the machine.
 
 ### `tailscaleSocket`
 
 The socket Tailscale's background half listens on, on the tracker's machine
-(it runs without root). A leading `~/` is the home folder.
+(it runs without root). A leading `~/` is the home folder. Its folder is
+also where `tailscaled` keeps its saved state (the sign-in, the machine's
+Tailscale name and the Funnel routes): the system service runs with
+`--statedir` set to it, so moving to the system service needs no new sign-in.
 
 - **Kind**: text; `null` is the same as left out
 - **Required**: no (but needed by the Funnel script)
