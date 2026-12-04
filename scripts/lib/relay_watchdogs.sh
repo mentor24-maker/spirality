@@ -19,6 +19,14 @@
 # With --no-bus none of them runs and nothing is printed here: the relay says
 # once per pass that the bus watchdogs were skipped (relay_no_bus_line).
 #
+# Then, for a project whose config sets trackerPublicUrl (SP-490), and with a
+# bus or without (it posts only when it has to, and a project with no bus
+# gets the log line alone):
+#   node <repo>/scripts/funnel_watchdog.mjs        the public address dead while the tracker answers: reconnect Tailscale
+# run under its own limit, RELAY_FUNNEL_LIMIT_SECONDS (default 300: it pauses,
+# reconnects and waits for the address). A project with no trackerPublicUrl
+# prints nothing for it.
+#
 # It NEVER fails the relay: whatever the watchdogs do, this returns 0. A
 # failure is one line naming the watchdog and its exit code, so the relay
 # pass carries on to its END line with its own verdict unchanged.
@@ -31,6 +39,7 @@ run_relay_watchdogs() {
       --no-bus) nobus=yes ;;
     esac
   done
+  run_relay_funnel_watchdog "$repo" ${dry:+--dry-run}
   [ -n "$nobus" ] && return 0
   local args=(--check)
   [ -n "$dry" ] && args+=(--dry-run)
@@ -49,6 +58,27 @@ run_relay_watchdogs() {
       echo "[relay] the $name check FAILED (exit $status; its lines above say why). The relay pass carries on and its verdict is unchanged."
     fi
   done
+  return 0
+}
+
+# The funnel watchdog (SP-490). Skipped without a word when the project's
+# config reads and sets no trackerPublicUrl; a config that cannot be read, or
+# a checkout with no project_config.mjs, runs it (it says what is wrong).
+run_relay_funnel_watchdog() {
+  local repo="$1" file="$1/scripts/funnel_watchdog.mjs" status url
+  shift
+  if [ ! -f "$file" ]; then
+    echo "funnel: not in this checkout (no scripts/funnel_watchdog.mjs), so the public address is not watched"
+    return 0
+  fi
+  if [ -f "$repo/scripts/project_config.mjs" ] && url="$(node "$repo/scripts/project_config.mjs" trackerPublicUrl 2>/dev/null)" && [ -z "$url" ]; then
+    return 0
+  fi
+  "$repo/scripts/run_with_time_limit.sh" "${RELAY_FUNNEL_LIMIT_SECONDS:-300}" -- node "$file" "$@"
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "[relay] the funnel check FAILED (exit $status; its lines above say why). The relay pass carries on and its verdict is unchanged."
+  fi
   return 0
 }
 
