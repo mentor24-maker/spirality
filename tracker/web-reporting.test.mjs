@@ -315,15 +315,16 @@ test('Reporting is in the header after Tasks and Topics, served at /reporting, a
   } finally { await f.cleanup(); }
 });
 
-test('Reporting: the first table is Task Productivity, Tasks started above Tasks finished, and its note names Started first (SP-230)', () => {
+test('Reporting: the first table is Task Productivity: one row, Started, Finished and Growth Rate for the timeframe picked (SP-230, SP-496)', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('));
   const page = fn.slice(fn.indexOf('<h1>Reporting</h1>'));
   const firstHeading = page.match(/<h2>([^<]*)<\/h2>/);
   assert.equal(firstHeading[1], 'Task Productivity');
   assert.doesNotMatch(app, /Tasks Finished and Started/);
-  assert.match(page, /<p class="quiet">Started: filed in that time\. Finished: moved to Live in that time and still Live, and not closed as Won't Do, Duplicate or Test\.<\/p>/);
-  assert.match(page, /<tbody>\$\{line\('Tasks started', r\.started\)\}\$\{line\('Tasks finished', r\.finished\)\}<\/tbody>/);
+  assert.match(page, /<p class="quiet">Started: filed in the timeframe picked\. Finished: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test\./);
+  assert.match(page, /table\('productivity', \['Started', 'Finished', 'Growth Rate'\], `<tr>\$\{cell\(\(x\) => Number\(x\.started\)\)\}\$\{cell\(\(x\) => Number\(x\.finished\)\)\}\$\{cell\(\(x\) => growthCell\(x\.growth\?\.finished\)\)\}<\/tr>`\)/);
+  assert.doesNotMatch(fn, /r\.ranges|r\.growthPeriods|report-growth|time-split-range/, 'no table draws the fixed ranges, no growth or range picker of its own');
 });
 
 test('Reporting: a custom range counts tasks started and finished on its start and end dates, not the day before or after (SP-240)', () => {
@@ -402,17 +403,12 @@ test('Reporting: the custom range splits started and finished by day, one entry 
   } finally { r.done(); }
 });
 
-test('Reporting: a bar chart sits right of the Task Productivity table, redrawn with the custom cells and gone on a bad range (SP-368)', () => {
+test('Reporting: a bar chart sits right of the Task Productivity table, drawn from the timeframe\'s days and gone on a bad range (SP-368, SP-496)', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
   // Its place: one row, the table first, the chart after it.
-  assert.match(fn, /<div class="productivity-row">\s*<div class="table-wrap"><table class="counts report productivity">[\s\S]*?<\/table><\/div>\s*<figure class="productivity-chart" hidden><\/figure>\s*<\/div>/);
-  // Redrawn wherever the custom cells are: on arrival, on a picker change from that answer, emptied on a bad range.
-  const show = fn.slice(fn.indexOf('const showCustom'), fn.indexOf('const rangeProblem'));
-  assert.match(show, /chart\.innerHTML = figures \? productivityChart\(figures\.days, from\) : '';/);
-  assert.match(show, /chart\.hidden = !figures;/);
-  assert.match(fn, /if \(problem\) \{ showCustom\(null, problem\); return; \}/);
-  assert.match(fn, /showCustom\(again\.custom, null, picked\.from\)/);
+  assert.match(fn, /<div class="productivity-row">\s*\$\{table\('productivity'[\s\S]*?\)\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom\) : ''\}<\/figure>\s*<\/div>/);
+  assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.productivity-row \{ display: flex; flex-wrap: wrap;/);
   assert.match(css, /\.productivity-chart \{[^}]*margin: 0 0 0 auto;/, 'right-aligned');
@@ -446,36 +442,45 @@ test('Reporting: a bar chart sits right of the Task Productivity table, redrawn 
   assert.doesNotMatch(empty, /<svg/);
 });
 
-test('Reporting: Task Productivity has Start Date and End Date pickers after the fixed ranges, 30 days ago to today, redrawn in place (SP-240)', () => {
+test('Reporting: one Timeframe dropdown with Start Date and End Date beside Project and Type; a preset fills the dates, a date picked makes it Custom Range (SP-240, SP-496)', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function pickerDay('));
-  assert.match(fn, /<th class="count custom-range"><label for="report-from">Start Date<\/label><input type="date" id="report-from"/);
-  assert.match(fn, /<th class="count custom-range"><label for="report-to">End Date<\/label><input type="date" id="report-to"/);
-  assert.ok(fn.indexOf('report-from') < fn.indexOf('report-to'), 'Start Date comes before End Date');
-  assert.match(fn, /<span class="quiet">from \$\{escapeHtml\(dayLabel\(fromPicker\.value\)\)\}<\/span>/);
-  assert.match(fn, /showCustom\(r\.custom \?\? null, rangeProblem\(range\)\)/);
-  assert.match(fn.slice(fn.indexOf('const repick')), /const problem = rangeProblem\(picked\);\n\s*if \(problem\) \{ showCustom\(null, problem\); return; \}/);
-  // A picker change asks /reports again for the same project and redraws only the custom cells.
-  assert.match(fn, /api\('GET', reportsPath\(r\.project \?\? '', picked, r\.type \?\? ''\)\)/);
-  assert.doesNotMatch(fn.slice(fn.indexOf('const repick')), /main\.innerHTML/);
-  // The helpers, run here: the default range, and the local-day edges sent to the server.
+  const bar = fn.slice(fn.indexOf('<form class="report-scope">'), fn.indexOf('</form>'));
+  assert.match(bar, /<label class="timeframe-picker">Timeframe: <select id="report-timeframe">/);
+  assert.match(bar, /<label class="date-picker">Start Date: <input type="date" id="report-from"/);
+  assert.match(bar, /<label class="date-picker">End Date: <input type="date" id="report-to"/);
+  assert.ok(bar.indexOf('report-type') < bar.indexOf('report-timeframe') && bar.indexOf('report-timeframe') < bar.indexOf('report-from') && bar.indexOf('report-from') < bar.indexOf('report-to'), 'Project, Type, Timeframe, Start Date, End Date');
+  // A preset redraws with its dates; a date changed redraws as Custom Range; Project and Type keep what is picked.
+  assert.match(fn, /timeframePicker\.value === 'custom' \? picked\(\) : timeframeOf\(timeframePicker\.value\)/);
+  assert.match(fn, /redraw\(r\.project \?\? '', \{ \.\.\.picked\(\), preset: 'custom' \}, r\.type \?\? ''\)/);
+  assert.match(fn, /redraw\(e\.target\.value, picked\(\), r\.type \?\? ''\)/, 'a project change keeps the timeframe');
+  assert.match(fn, /redraw\(r\.project \?\? '', picked\(\), e\.target\.value\)/, 'a Type change keeps the timeframe');
+  assert.match(fn, /if \(mine !== drawn\) return;/, 'the newest ask wins');
+  // The helpers, run here: the presets, and the local-day edges sent to the server.
   const helpers = app.slice(app.indexOf('function pickerDay('), app.indexOf('function reportsPath('));
   const reportsPathFn = app.slice(app.indexOf('function reportsPath('));
   const body = reportsPathFn.slice(0, reportsPathFn.indexOf('\n}\n') + 3);
-  const { defaultReportRange, reportsPath, rangeProblem } = new Function(`${helpers}\n${body}\nreturn { defaultReportRange, reportsPath, rangeProblem };`)();
+  const { TIMEFRAMES, timeframeOf, reportsPath, rangeProblem } = new Function(`${helpers}\n${body}\nreturn { TIMEFRAMES, timeframeOf, reportsPath, rangeProblem };`)();
+  assert.deepEqual(TIMEFRAMES.map((t) => t.label), ['Last 7 Days', 'Last 30 Days', 'Last Quarter', 'All Time', 'Custom Range']);
+  const today = new Date(2026, 10, 13, 15, 0);
+  assert.deepEqual(timeframeOf('month', today), { preset: 'month', from: '2026-10-14', to: '2026-11-13' });
+  assert.deepEqual(timeframeOf('week', today), { preset: 'week', from: '2026-11-06', to: '2026-11-13' });
+  assert.deepEqual(timeframeOf('quarter', today), { preset: 'quarter', from: '2026-08-15', to: '2026-11-13' }, '90 days ago and today');
+  assert.deepEqual(timeframeOf('all', today), { preset: 'all', from: '', to: '' }, 'All Time empties the dates');
   // A range over two years is refused here, before the server is asked.
   assert.equal(rangeProblem({ from: '2024-01-01', to: '2025-12-31' }), null, '731 days counting both ends');
   assert.equal(rangeProblem({ from: '2024-01-01', to: '2026-01-01' }), 'Pick a range of two years or less.');
   assert.equal(rangeProblem({ from: '2020-01-01', to: '2026-12-01' }), 'Pick a range of two years or less.');
   assert.equal(rangeProblem({ from: '2026-12-01', to: '2026-11-01' }), 'The start date is after the end date.');
   assert.equal(rangeProblem({ from: '', to: '2026-11-01' }), 'Pick both a start date and an end date.');
-  assert.deepEqual(defaultReportRange(new Date(2026, 10, 13, 15, 0)), { from: '2026-10-14', to: '2026-11-13' });
-  const path = new URL(`http://x${reportsPath('alpha', { from: '2026-10-14', to: '2026-11-13' })}`);
+  const path = new URL(`http://x${reportsPath('alpha', { preset: 'custom', from: '2026-10-14', to: '2026-11-13' })}`);
   assert.equal(path.searchParams.get('project'), 'alpha');
   assert.equal(path.searchParams.get('from'), new Date(2026, 9, 14, 0, 0, 0, 0).toISOString());
   assert.equal(path.searchParams.get('to'), new Date(2026, 10, 13, 23, 59, 59, 999).toISOString());
   assert.equal(reportsPath('', { from: '2026-11-14', to: '2026-11-13' }), '/reports', 'a start after the end is never asked for');
   assert.equal(reportsPath('', { from: '', to: '2026-11-13' }), '/reports');
+  assert.equal(reportsPath('', { preset: 'all', from: '', to: '' }), '/reports?range=all', 'All Time asks for range=all, with no dates');
+  assert.equal(reportsPath('alpha', timeframeOf('all'), 'fix'), '/reports?project=alpha&type=fix&range=all');
   // Changing the project or Type redraws through reportsPath with the pickers' range:
   // one over two years is left out, so the page still loads and the note shows.
   assert.equal(reportsPath('alpha', { from: '2020-01-01', to: '2026-12-01' }, 'fix'), '/reports?project=alpha&type=fix', 'a range over two years is never asked for');
@@ -522,19 +527,10 @@ test('Reporting growth: 4 started this week against 2 the week before is +100%, 
   } finally { r.done(); }
 });
 
-test('Reporting: Growth Rate is the last Task Productivity column, a Weekly/Monthly/Annual picker redrawn without asking the server (SP-241)', () => {
+test('Reporting: Growth Rate is the timeframe\'s own figure, read from the answer; the cell says its quiet phrases (SP-241, SP-496)', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function pickerDay('));
-  const head = fn.slice(fn.indexOf('const productivityHead'), fn.indexOf('const line ='));
-  assert.match(head, /<label for="report-growth">Growth Rate<\/label><select id="report-growth">\$\{r\.growthPeriods\.map/);
-  assert.ok(head.indexOf('report-to') < head.indexOf('report-growth'), 'Growth Rate comes after End Date');
-  assert.match(head, /i === 0 \? ' selected' : ''/);
-  const row = fn.slice(fn.indexOf('const line ='), fn.indexOf('// A flow row'));
-  assert.ok(row.indexOf('data-custom=') < row.indexOf('data-growth='), 'the growth cell is the last in each row');
-  // The picker redraws from the answer it already has: no api() call in it.
-  const show = fn.slice(fn.indexOf('const showGrowth'), fn.indexOf("growthPicker.addEventListener('change', showGrowth)"));
-  assert.match(show, /r\.growth\[growthPicker\.value\]/);
-  assert.doesNotMatch(show, /api\(/);
+  assert.match(fn, /growthCell\(x\.growth\?\.finished\)/);
   // The cell itself, run here.
   const src = app.slice(app.indexOf('function growthCell('));
   const growthCell = new Function(`${src.slice(0, src.indexOf('\n}\n') + 3)}\nreturn growthCell;`)();
@@ -954,14 +950,17 @@ test('Reporting time split: a range with nothing open has a zero total and no sh
   } finally { r.done(); }
 });
 
-test('the Reporting page draws Where the Time Goes from the server: four buckets by range, its note, a range picker, task links', () => {
+test('the Reporting page draws Where the Time Goes from the server: four buckets for the timeframe, its note, the tasks with the most time, task links', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('/**\n * The Settings page'));
   assert.match(draw, /<h2>Where the Time Goes<\/h2>\s*<p class="quiet">[^<]*Working: in Building\.[^<]*Waiting on You:[^<]*Broken:[^<]*Waiting for a Lane:[^<]*In review[^<]*waiting, not broken\.<\/p>/);
   for (const label of ['Working', 'Waiting for a Lane', 'Waiting on You', 'Broken']) assert.match(draw, new RegExp(`'${label}'\\]`), label);
-  assert.match(draw, /r\.timeSplit\[g\.key\]/, 'figures per range, from the server');
-  assert.match(draw, /<span class="quiet">none in this range<\/span>/, 'nothing open is said in words, never 0 hours');
-  assert.match(draw, /<label for="time-split-range">Tasks with the Most Time In<\/label>/);
+  assert.match(draw, /table\('time-split', BUCKET_LABELS\.map\(\(\[, label\]\) => label\), `<tr>\$\{splitCells\}<\/tr>`\)/, 'one row, one column per bucket');
+  assert.match(draw, /x\.timeSplit/, 'figures for the timeframe, from the server');
+  assert.match(draw, /<span class="quiet">\$\{text\}<\/span>/);
+  assert.match(draw, /quiet\('none in this timeframe'\)/, 'nothing open is said in words, never 0 hours');
+  assert.match(draw, /<h3>Tasks with the Most Time<\/h3>/);
+  assert.doesNotMatch(draw, /time-split-range|Tasks with the Most Time In/, 'the list follows the timeframe: no range picker of its own');
   assert.match(draw, /<a href="\/t\/\$\{encodeURIComponent\(x\.id\)\}">/, 'each task id links to its page');
   assert.match(draw, /escapeHtml\(x\.name\)/);
   assert.match(draw, /spanOf\(Number\(ms\)\)/, 'durations in the page\'s own wording');
@@ -972,20 +971,25 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('/** A share as a figure'));
   assert.match(draw, /<label class="type-picker">Type: <select id="report-type"><option value="">Any<\/option>\$\{r\.types\.map/, 'Type reads as on the Tasks bar: "Type: ", "Any" for no filter (SP-403)');
-  assert.match(draw, /#report-type'\)\.addEventListener\('change', \(e\) => \{\s*drawReporting\(r\.project \?\? '', \{ from: fromPicker\.value, to: toPicker\.value \}, e\.target\.value\)/);
-  assert.match(draw, /drawReporting\(e\.target\.value, \{ from: fromPicker\.value, to: toPicker\.value \}, r\.type \?\? ''\)/, 'a project change keeps the type');
+  assert.match(draw, /#report-type'\)\.addEventListener\('change', \(e\) => redraw\(r\.project \?\? '', picked\(\), e\.target\.value\)\)/);
+  assert.match(draw, /redraw\(e\.target\.value, picked\(\), r\.type \?\? ''\)/, 'a project change keeps the type');
   const order = ['Task Productivity', 'By Type', 'Efficiency', 'Who Started the Finished Tasks', 'Closed Without Finishing', 'Human Hours of Work Done'];
   const at = order.map((h) => draw.indexOf(`<h2>${h}</h2>`));
   assert.ok(at.every((i) => i > 0), 'every section is drawn');
   assert.deepEqual(at.slice().sort((a, b) => a - b), at, 'in this order, after Task Productivity');
   for (const h of order.slice(1, 5)) assert.match(draw, new RegExp(`<h2>${h}</h2>\\s*<p class="quiet">[^<]+</p>`), `${h} says how it is counted`);
   assert.match(draw, /<h2>By Type<\/h2>\s*<p class="quiet">Every type[^<]*No Type Yet, never guessed\.<\/p>/);
-  assert.match(draw, /r\.byType\[k\.key\]/);
+  assert.match(draw, /x\.byType\[k\.key\]\.started/);
+  assert.match(draw, /x\.byType\[k\.key\]\.finished/);
+  assert.match(draw, /table\('by-type named', \['Type', 'Started', 'Finished'\]/, 'a row per type, one column per figure');
   assert.match(draw, /Operational per Feature Finished/);
-  assert.match(draw, /no feature finished in this range/, 'no feature is said in words, never a division by zero');
+  assert.match(draw, /no feature finished in this timeframe/, 'no feature is said in words, never a division by zero');
   assert.match(draw, /Time on Operational Tasks/);
-  assert.match(draw, /countRows\(r\.starters, r\.startedBy\)/);
-  assert.match(draw, /countRows\(r\.endings, r\.notFinished\)/);
+  assert.match(draw, /countRows\(r\.starters, 'startedBy'\)/);
+  assert.match(draw, /countRows\(r\.endings, 'notFinished'\)/);
+  assert.match(draw, /\['Started By', 'Tasks'\]/);
+  assert.match(draw, /\['Ended As', 'Tasks'\]/);
+  assert.match(draw, /\['Operational per Feature Finished', 'Time on Operational Tasks'\]/);
   assert.match(draw, /Showing \$\{escapeHtml\(typePicked\.label\)\} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type\./);
   assert.doesNotMatch(draw, /'Feature'|'Operational'|'Agent Session'|"Won't Do"/, 'the types, starters and endings come from the server, never typed out');
   assert.doesNotMatch(draw, /style="/, 'no inline style: the page\'s rules drop them');
@@ -996,8 +1000,10 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('/**\n * The Settings page'));
   assert.ok(draw.length > 0);
   assert.match(draw, /api\('GET', reportsPath\(slug, range, type\)\)/);
+  assert.match(draw, /const f = r\.custom \?\? null;/, 'one timeframe: the server\'s custom figures');
   assert.match(draw, /if \(slug\) query\.set\('project', slug\);/);
-  assert.match(draw, /r\.ranges\.map/);
+  assert.doesNotMatch(draw, /r\.ranges/, 'no fixed-range column is drawn');
+  assert.doesNotMatch(draw, /<th class="count">\$\{escapeHtml\(g\.label\)\}<\/th>/, 'no fixed-range header');
   assert.match(draw, /r\.open\.map/);
   assert.match(draw, /savedProject\(\)/, 'it opens on the selected project');
   assert.match(draw, /project: renderProjectPicker\(projects, r\.project, \{ all: true \}\)/, 'the shared picker, All Projects first (SP-403)');
@@ -1005,13 +1011,13 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.match(draw, /el\.style\.setProperty\('--stage-border', look\.border\);/);
   assert.match(draw, /escapeHtml\(s\.status\)/);
   for (const title of ['Time to Finish', 'Sent Back', 'Waiting on You']) assert.match(draw, new RegExp(`flow\\('${title}',\\s*'[^']+'`), `${title} has its how-it-is-counted line`);
-  assert.match(draw, /r\.flow\[g\.key\]/, 'flow figures per range, from the server');
+  assert.match(draw, /x\.flow\.finished/, 'flow figures for the timeframe, from the server');
   assert.match(draw, /<h2>Human Hours of Work Done<\/h2>\s*<p class="quiet">[^<]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
-  assert.match(draw, /r\.humanHours\[g\.key\]/, 'human-hours figures per range, from the server');
-  assert.match(draw, /h\.estimated \? escapeHtml\(cell\(h\)\) : '<span class="quiet">no estimates yet in this range<\/span>'/, 'no estimates is said in words, never 0 hours');
-  assert.match(draw, /of \$\{Number\(h\.finished\)\} estimated/);
-  assert.match(draw, /about \$\{Number\(h\.perDay\)\} human hour/);
-  assert.match(draw, /f\.finished \? .* : '<span class="quiet">none finished in this range<\/span>'/);
+  assert.match(draw, /x\.humanHours\.estimated \? escapeHtml\(hoursOf\(x\.humanHours\.hours\)\) : quiet\('no estimates yet in this timeframe'\)/, 'no estimates is said in words, never 0 hours');
+  assert.match(draw, /\['Total', 'Tasks with an Estimate', 'Per Day'\]/);
+  assert.match(draw, /of \$\{Number\(x\.humanHours\.finished\)\} estimated/);
+  assert.match(draw, /about \$\{Number\(x\.humanHours\.perDay\)\} human hour/);
+  assert.match(draw, /const noneFinished = quiet\('none finished in this timeframe'\);/);
   assert.match(draw, /r\.waitingNow/);
   assert.match(app, /markNav\(reporting \? 'reporting' :/);
   assert.match(app, /if \(reporting\) \{\s*await drawReporting\(\);/);
