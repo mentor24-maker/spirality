@@ -676,10 +676,20 @@ const REPORT_RANGE_MAX_MS = REPORT_RANGE_MAX_DAYS * 24 * 60 * 60 * 1000 + 60 * 6
  * GET /reports' custom range as `{ from, to }` in ms, or null when
  * neither is given. One without the other, one that is not an ISO date-time,
  * `from` after `to`, or a range longer than REPORT_RANGE_MAX_DAYS is a 400
- * naming the problem.
+ * naming the problem. `range=all` asks for the same figures over all time,
+ * `{ all: true }`: the two-year limit is for picked dates only, since all
+ * time runs from the first task filed. It goes alone: with `from` or `to`,
+ * or any other `range`, it is a 400 naming the clash.
  */
-function readReportRange(fromText, toText) {
+function readReportRange(fromText, toText, rangeText = null) {
   const given = (v) => v != null && v !== '';
+  if (given(rangeText)) {
+    if (rangeText !== 'all') throw new HttpError(400, 'bad-field', `range must be all, not "${rangeText}".`);
+    if (given(fromText) || given(toText)) {
+      throw new HttpError(400, 'bad-field', `range=all is every task, so it goes without from and to: drop ${given(fromText) && given(toText) ? 'from and to' : given(fromText) ? 'from' : 'to'}, or range.`);
+    }
+    return { all: true };
+  }
   if (!given(fromText) && !given(toText)) return null;
   if (!given(fromText) || !given(toText)) {
     throw new HttpError(400, 'bad-field', `from and to go together: ${given(fromText) ? 'to' : 'from'} is missing.`);
@@ -1416,12 +1426,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // (`?project=<slug>`) or, with none named, every project. Read-only.
     // `from` and `to` (ISO date-times, both or neither) add the Task
     // Productivity table's own range; one alone, an unreadable
-    // one, or `from` after `to` is refused, never answered as zero. `type`
+    // one, or `from` after `to` is refused, never answered as zero.
+    // `range=all` asks for the same figures over all time instead. `type`
     // narrows the figures to one type of ticket; an unknown one is refused.
     if (parts.length === 1 && parts[0] === 'reports' && method === 'GET') {
       const slug = url.searchParams.get('project');
       const scope = scopeOf(me);
-      const custom = readReportRange(url.searchParams.get('from'), url.searchParams.get('to'));
+      const custom = readReportRange(url.searchParams.get('from'), url.searchParams.get('to'), url.searchParams.get('range'));
       const type = readReportType(url.searchParams.get('type'));
       const reports = reportsOf(store, { project: slug == null || slug === '' ? null : slug, only: scope, custom, type });
       if (!reports) throw notFound('unknown-project', `project "${slug}"`, scope);

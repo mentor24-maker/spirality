@@ -12,8 +12,10 @@ import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { reportsOf, REPORT_RANGES, GROWTH_PERIODS, timeSplitOf, isFailureNote, TIME_BUCKETS, REPORT_TYPES, REPORT_STARTERS } from './pageData.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
+import loopNoticeboards from '../lib/loopNoticeboards.js';
 import { prOpenedComment } from '../scripts/lib/loopTrail.mjs';
 import { pageScript } from './pageScripts.mjs';
+import { mountainDate, addDays } from './progressReport.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
 
 // ── Reporting ────────────────────────────────────────────────────────────────
@@ -348,7 +350,8 @@ test('Reporting: a custom range counts tasks started and finished on its start a
     finishAt('2026-10-09T23:00:00Z');
     finishAt('2026-10-16T01:00:00Z');
     const rep = reportsOf(r.store, { now: r.now, custom });
-    const { days, ...totals } = rep.custom;
+    const { from, to, started, finished, days } = rep.custom;
+    const totals = { from, to, started, finished };
     assert.deepEqual(totals, { from: '2026-10-10T00:00:00.000Z', to: '2026-10-15T23:59:59.999Z', started: 2, finished: 2 });
     assert.equal(days.length, 6, 'one day each, Oct 10 to Oct 15 (SP-368)');
     // The fixed ranges are counted as before, and with no range there is no custom figure.
@@ -358,7 +361,7 @@ test('Reporting: a custom range counts tasks started and finished on its start a
     assert.deepEqual(rep.finished, plain.finished);
     // One project only: beta has none of them.
     const beta = reportsOf(r.store, { project: 'beta', now: r.now, custom }).custom;
-    assert.deepEqual({ ...beta, days: undefined }, { ...totals, days: undefined, started: 0, finished: 0 });
+    assert.deepEqual({ from: beta.from, to: beta.to, started: beta.started, finished: beta.finished }, { ...totals, started: 0, finished: 0 });
     assert.ok(beta.days.every((d) => d.started === 0 && d.finished === 0));
   } finally { r.done(); }
 });
@@ -675,6 +678,140 @@ test('the demo spreads its finished tasks over the last month, so every range ha
       const h = humanHours[key];
       assert.ok(h.hours > 0 && h.perDay > 0 && h.notEstimated > 0, `${key} ${JSON.stringify(h)}`);
     }
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** One fixed range's figures out of a reportsOf answer, in the shape `custom` gives them. */
+function fixedFiguresOf(rep, key) {
+  const column = (table) => Object.fromEntries(Object.entries(table).map(([row, counts]) => [row, counts[key]]));
+  return {
+    started: rep.started[key],
+    finished: rep.finished[key],
+    flow: rep.flow[key],
+    humanHours: rep.humanHours[key],
+    timeSplit: rep.timeSplit[key],
+    byType: Object.fromEntries(Object.entries(rep.byType).map(([k, v]) => [k, { started: v.started[key], finished: v.finished[key] }])),
+    efficiency: rep.efficiency[key],
+    startedBy: column(rep.startedBy),
+    notFinished: column(rep.notFinished),
+  };
+}
+
+test('Reporting: a custom range of the last 7 days carries every per-range figure, each equal to Last 7 Days (SP-495)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-demo-custom-'));
+  const clock = tickingClock();
+  const store = openStore(join(dir, 'tracker.db'), { now: clock });
+  try {
+    seedDemo(store, { operatorName: 'Dane', clock });
+    const now = clock.time();
+    // Both ends included: a millisecond after 7 days ago, up to now, is the same span as Last 7 Days.
+    const custom = { from: now - 7 * DAY + 1, to: now };
+    for (const type of [null, 'feature']) {
+      const rep = reportsOf(store, { now, custom, type });
+      const want = fixedFiguresOf(rep, 'week');
+      for (const [figure, value] of Object.entries(want)) {
+        assert.deepEqual(rep.custom[figure], value, `${type ?? 'every type'}: custom.${figure} equals week`);
+      }
+      assert.deepEqual(rep.custom.growth, rep.growth.week, `${type ?? 'every type'}: growth against the 7 days before`);
+      // The fixed ranges are unchanged by asking for the custom one.
+      const plain = reportsOf(store, { now, type });
+      for (const key of ['started', 'finished', 'flow', 'humanHours', 'timeSplit', 'byType', 'efficiency', 'startedBy', 'notFinished', 'growth']) {
+        assert.deepEqual(rep[key], plain[key], `${type ?? 'every type'}: ${key} as without a custom range`);
+      }
+    }
+    // The demo gives the comparison something to compare.
+    const rep = reportsOf(store, { now, custom });
+    assert.ok(rep.custom.finished > 0 && rep.custom.flow.timeToFinish.median > 0 && rep.custom.humanHours.hours > 0, JSON.stringify(rep.custom.flow));
+    assert.ok(rep.custom.timeSplit.total > 0 && rep.custom.timeSplit.tickets.length > 0);
+    assert.equal(rep.custom.humanHours.days, 7);
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Reporting: a custom range\'s growth compares it with the stretch of the same length just before it (SP-495)', () => {
+  const r = reportingStore();
+  try {
+    const at = (iso) => Date.parse(iso);
+    const finishAt = (iso) => {
+      r.clock.moveTo(at('2026-09-01T12:00:00Z'));
+      const { id } = r.store.fileTicket({ project: 'alpha', actor: r.loop.id, name: `done ${iso}`, status: 'queued' });
+      r.clock.moveTo(at(iso));
+      r.store.changeTicket(id, { actor: r.loop.id, status: 'live' });
+    };
+    // Five days, Oct 10 to Oct 14; the five before them are Oct 5 to Oct 9.
+    const custom = { from: at('2026-10-10T00:00:00Z'), to: at('2026-10-14T23:59:59.999Z') };
+    finishAt('2026-10-10T00:00:00Z');
+    finishAt('2026-10-12T10:00:00Z');
+    finishAt('2026-10-14T23:00:00Z');
+    finishAt('2026-10-05T00:00:00Z');
+    finishAt('2026-10-09T23:59:59Z');
+    finishAt('2026-10-04T23:00:00Z');
+    finishAt('2026-10-15T01:00:00Z');
+    const growth = reportsOf(r.store, { now: r.now, custom }).custom.growth;
+    assert.deepEqual(growth.finished, { current: 3, previous: 2, change: 50, reason: null });
+    assert.deepEqual(growth.started, { current: 0, previous: 0, change: null, reason: 'none-before' });
+    // A project younger than the range and the stretch before it: no fair number.
+    const young = reportsOf(r.store, { now: r.now, custom: { from: at('2026-09-03T00:00:00Z'), to: at('2026-09-05T23:59:59.999Z') } }).custom.growth;
+    assert.equal(young.finished.reason, 'too-young');
+    assert.equal(young.finished.change, null);
+  } finally { r.done(); }
+});
+
+test('Reporting: all time as the custom range equals the fixed All Time figures, its days from the first task\'s filing (SP-495)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-demo-all-'));
+  const clock = tickingClock();
+  const store = openStore(join(dir, 'tracker.db'), { now: clock });
+  try {
+    seedDemo(store, { operatorName: 'Dane', clock });
+    const now = clock.time();
+    for (const type of [null, 'feature']) {
+      const rep = reportsOf(store, { now, custom: { all: true }, type });
+      for (const [figure, value] of Object.entries(fixedFiguresOf(rep, 'all'))) {
+        assert.deepEqual(rep.custom[figure], value, `${type ?? 'every type'}: custom.${figure} equals all`);
+      }
+      const filed = store.listProjects().flatMap((p) => loopNoticeboards.workTickets(store.listTickets(p.slug)))
+        .filter((t) => type == null || t.type === type)
+        .map((t) => Date.parse(t.createdAt));
+      const firstDate = mountainDate(Math.min(...filed));
+      assert.equal(mountainDate(rep.custom.from), firstDate, 'from the first task filed in scope');
+      assert.equal(mountainDate(Date.parse(rep.custom.from) - 1), addDays(firstDate, -1), 'at that day\'s Mountain midnight');
+      assert.equal(rep.custom.days[0].day, rep.custom.from);
+      assert.equal(mountainDate(rep.custom.days.at(-1).day), mountainDate(now), 'through today');
+      assert.equal(rep.custom.to, new Date(now).toISOString());
+      const sum = (k) => rep.custom.days.reduce((n, d) => n + d[k], 0);
+      assert.equal(sum('started'), rep.custom.started);
+      assert.equal(sum('finished'), rep.custom.finished);
+      assert.equal(rep.custom.growth.finished.reason, 'too-young', 'nothing comes before all time');
+      assert.equal(rep.custom.growth.started.current, rep.custom.started, 'growth carries the real started count');
+      assert.equal(rep.custom.growth.finished.current, rep.custom.finished, 'growth carries the real finished count');
+    }
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Reporting: all time\'s days are Mountain calendar days, so a task counts on the date it was filed, whatever the hour (SP-495)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-all-days-'));
+  const clock = tickingClock();
+  const store = openStore(join(dir, 'tracker.db'), { now: clock });
+  try {
+    const loop = store.createActor({ kind: 'machine', name: 'Loop' });
+    store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL' });
+    const fileAt = (iso) => { clock.moveTo(Date.parse(iso)); store.fileTicket({ project: 'alpha', actor: loop.id, name: `filed ${iso}`, status: 'queued' }); };
+    // Oct 3 4pm, Oct 4 10am and Oct 6 1am, Mountain (MDT is UTC-6), asked at Oct 6 1:30am.
+    fileAt('2026-10-03T22:00:00Z');
+    fileAt('2026-10-04T16:00:00Z');
+    fileAt('2026-10-06T07:00:00Z');
+    const c = reportsOf(store, { now: Date.parse('2026-10-06T07:30:00Z'), custom: { all: true } }).custom;
+    assert.deepEqual(c.days.map((d) => [d.day, d.started]), [
+      ['2026-10-03T06:00:00.000Z', 1],
+      ['2026-10-04T06:00:00.000Z', 1],
+      ['2026-10-05T06:00:00.000Z', 0],
+      ['2026-10-06T06:00:00.000Z', 1],
+    ]);
+    assert.equal(c.from, '2026-10-03T06:00:00.000Z');
+    assert.deepEqual([c.growth.started.current, c.growth.started.reason], [3, 'too-young']);
+    // Across the clock change on Nov 1, midnight moves from 6:00 to 7:00 UTC.
+    const later = reportsOf(store, { now: Date.parse('2026-11-02T18:00:00Z'), custom: { all: true } }).custom;
+    assert.deepEqual(later.days.slice(-3).map((d) => d.day), ['2026-10-31T06:00:00.000Z', '2026-11-01T06:00:00.000Z', '2026-11-02T07:00:00.000Z']);
+    assert.equal(later.days.length, 31);
   } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
