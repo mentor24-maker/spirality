@@ -182,3 +182,46 @@ test('run_relay.sh asks about the bus once and hands --no-bus to every watchdog 
   }
   assert.ok(sh.indexOf('relay_bus_state "$REPO"') < sh.indexOf('run_relay_heartbeat "$RUN_DIR"'));
 });
+
+// The funnel watchdog (SP-490): run for a project that sets trackerPublicUrl,
+// skipped silently for one that does not, and never able to fail the relay.
+function funnelScratch({ url }) {
+  const s = scratch();
+  writeFileSync(join(s.repo, 'scripts', 'funnel_watchdog.mjs'), `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(join(s.repo, 'calls'))}, 'funnel ' + process.argv.slice(2).join(' ') + '\\n');
+process.exit(Number(process.env.FUNNEL_EXIT || 0));
+`);
+  writeFileSync(join(s.repo, 'scripts', 'project_config.mjs'), `if (process.argv[2] !== 'trackerPublicUrl') process.exit(2);
+console.log(${JSON.stringify(url)});
+`);
+  return s;
+}
+
+test('the funnel watchdog runs first for a project with a trackerPublicUrl, and a dry run passes --dry-run', () => {
+  const s = funnelScratch({ url: 'https://example.ts.net:8443' });
+  step(s);
+  step(s, ['--dry-run']);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith('funnel')), ['funnel ', 'funnel --dry-run']);
+});
+
+test('a project with no trackerPublicUrl runs no funnel watchdog and says nothing about it', () => {
+  const s = funnelScratch({ url: '' });
+  const r = step(s);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith('funnel')), []);
+  assert.doesNotMatch(r.stdout, /funnel/);
+});
+
+test('a failing funnel watchdog is one FAILED line, the ticket watchdogs still run, and the relay is not failed', () => {
+  const s = funnelScratch({ url: 'https://example.ts.net:8443' });
+  const r = step(s, [], { FUNNEL_EXIT: '1' });
+  assert.equal(r.stdout.split('\n').filter((l) => /\[relay\] the funnel check FAILED \(exit 1;/.test(l)).length, 1, r.stdout);
+  assert.deepEqual(s.calls().filter((c) => !c.startsWith('funnel')), ['stale_ready --check', 'stale_answer --check', 'reconcile --check']);
+  assert.match(r.stdout, /returned 0/);
+});
+
+test('a checkout without the funnel watchdog says so in one line', () => {
+  const s = scratch();
+  const r = step(s);
+  assert.match(r.stdout, /funnel: not in this checkout \(no scripts\/funnel_watchdog\.mjs\)/);
+  assert.match(r.stdout, /returned 0/);
+});
