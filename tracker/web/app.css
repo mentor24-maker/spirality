@@ -392,10 +392,9 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; }
 .productivity-chart .chart-empty { margin: var(--space-5) 0; text-align: center; }
 @media (max-width: 800px) { .productivity-chart { flex-basis: 100%; max-width: none; margin-left: 0; } }
-table.counts th.custom-range { vertical-align: top; }
-table.counts th.custom-range label { display: block; }
-/* The custom range's date boxes: the browser's own date width and the table's smaller type, so the counts columns stay on one line. */
-table.counts th.custom-range :is(input, select) { width: auto; padding: var(--space-1) var(--space-2); font-size: var(--text-sm); font-weight: normal; margin-top: var(--space-1); }
+/* Reporting's timeframe (SP-496): the date boxes in the filter bar take the browser's own date width. */
+.timeframe-picker, .date-picker { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
+form.report-scope input[type="date"] { width: auto; }
 /* Where the Time Goes' task list (SP-220): wide enough for a name, the id and the durations on one line each. */
 .table-wrap:has(> table.counts.report.time-split-tickets) { max-width: 64rem; }
 table.time-split-tickets td:first-child, table.time-split-tickets td.count { white-space: nowrap; }
