@@ -22,11 +22,14 @@
  */
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_MODEL, MODELS, MODEL_LANES } from './laneModels.mjs';
+import { BY_TICKET, BY_TICKET_LANES, DEFAULT_MODEL, MODELS, MODEL_LANES } from './laneModels.mjs';
 import { defaultRead, lastSaid, READ_TIMEOUT_MS } from './wakeSetting.mjs';
 
 /** The values a lane's model may be: Claude's default, or one on the Settings page's list. */
 export const ALLOWED = Object.freeze([DEFAULT_MODEL, ...MODELS.map((m) => m.id)]);
+
+/** The values `lane` may be set to: ALLOWED, plus "by ticket" on the lanes that offer it (SP-493). */
+export const allowedFor = (lane) => (BY_TICKET_LANES.includes(lane) ? [...ALLOWED, BY_TICKET] : ALLOWED);
 
 /**
  * `lane`'s model in the `settings` command's output (`name=value` lines):
@@ -37,7 +40,7 @@ export function modelFrom(text, lane) {
   const line = String(text ?? '').split('\n').map((l) => l.trim()).find((l) => l.startsWith(key));
   if (line == null) return { problem: `the tracker's settings have no model.${lane} line` };
   const value = line.slice(key.length);
-  if (!ALLOWED.includes(value)) {
+  if (!allowedFor(lane).includes(value)) {
     const shown = value.length > 60 ? `${value.slice(0, 60)}…` : value;
     return { problem: `the tracker answered model.${lane}=${shown}, which is not "${DEFAULT_MODEL}" or a model on the Settings page's list (${MODELS.map((m) => m.id).join(', ')})` };
   }

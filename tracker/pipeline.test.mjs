@@ -382,6 +382,11 @@ test('a lane\'s model is the one its newest START line names; an older START lin
   }
 });
 
+test('a START line that adds the by-ticket choice still names its model (SP-493)', () => {
+  const line = `===== ${logDate(at('2026-11-13T12:00:00'))} START /loop-build (model: claude-haiku-5-5, by ticket SP-12, documentation) =====`;
+  assert.equal(readStage(line, 'loop-build').model, 'claude-haiku-5-5');
+});
+
 test('a SKIP line (the work check found no work, SP-292) dates the sleeping lines after it but is not a pass: days of skips still give the right next time, and the last pass is the last real one', () => {
   const skip = (job, d) => `===== ${logDate(d)} SKIP /${job} (no work: no claimable ticket (Rework or Queued); Claude not started) =====`;
   const text = [

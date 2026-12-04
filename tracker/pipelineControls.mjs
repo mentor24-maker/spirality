@@ -46,7 +46,7 @@
  * the Settings page says so under it, and that ticket sets its own to null.
  */
 import { intervalOf, WAKE_RANGE } from '../scripts/lib/loopSchedule.mjs';
-import { DEFAULT_MODEL, MODEL_LANES, MODELS } from '../scripts/lib/laneModels.mjs';
+import { BY_TICKET, BY_TICKET_LANES, DEFAULT_MODEL, MODEL_LANES, MODELS } from '../scripts/lib/laneModels.mjs';
 import wipCap from '../lib/wipCap.js';
 import { RELEASE_GROUP_TITLE } from '../lib/releases.mjs';
 import diskSpace from '../lib/diskSpace.js';
@@ -59,7 +59,7 @@ export const LANES = Object.freeze(['loop-intake', 'loop-build', 'loop-review', 
  * be set to, listed once beside the other lane constants, where the runner's
  * own check (scripts/lib/modelSetting.mjs) reads them too.
  */
-export { MODEL_LANES, DEFAULT_MODEL, MODELS };
+export { MODEL_LANES, DEFAULT_MODEL, MODELS, BY_TICKET, BY_TICKET_LANES };
 
 /** The shortest and longest wake time, in seconds (kept with the defaults), and the cap's range. */
 export { WAKE_RANGE };
@@ -165,7 +165,7 @@ function wholeNumber(value) {
  * `value` as `key` stores it (always text), or a ControlError saying what is
  * wrong in words Dane can act on. Seconds, days and the cap are whole
  * numbers in range; a switch is `on` or `off` (true and false are read as those); a
- * model is `default` or one of MODELS. `projectLanes` is the project's own
+ * model is `default` or one of MODELS (`by-ticket` too, for loop-build only). `projectLanes` is the project's own
  * lanes: their switches are its settings too, and no other project's.
  */
 export function checkControl(key, value, projectLanes = []) {
@@ -185,6 +185,11 @@ export function checkControl(key, value, projectLanes = []) {
     throw new ControlError('bad-setting', `"${c.label}" is on or off; "${value}" is neither.`);
   }
   if (value === DEFAULT_MODEL || MODELS.some((m) => m.id === value)) return value;
+  if (value === BY_TICKET) {
+    const lane = key.slice('model.'.length);
+    if (BY_TICKET_LANES.includes(lane)) return value;
+    throw new ControlError('bad-setting', `"By Ticket" is only for ${BY_TICKET_LANES.join(', ')}; the ${c.label} must be "${DEFAULT_MODEL}" (Claude's default) or one of ${MODELS.map((m) => m.id).join(', ')}.`);
+  }
   throw new ControlError('bad-setting', `the ${c.label} must be "${DEFAULT_MODEL}" (Claude's default) or one of ${MODELS.map((m) => m.id).join(', ')}; "${value}" is not on the list.`);
 }
 

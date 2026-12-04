@@ -194,7 +194,7 @@ const REPORT_FAILED = /^FAILED:/;
 const DATED = /^===== (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) (START|END|SKIP) (\S+)/;
 const EXIT = /\(exit (\d+)/;
 // The model a lane's START line names (SP-239): `default` or an id, nothing else.
-const MODEL = /\(model: ([a-z0-9.-]{1,60})\)/;
+const MODEL = /\(model: ([a-z0-9.-]{1,60})(?:, [^)]{0,100})?\)/;
 // The runner adds "(a wake ends it early)" after the lane's name (SP-219).
 const SLEEPING = /^\[loop-runner\] (\d{2}):(\d{2}):(\d{2}) sleeping (\d+)s before the next \/(\S+)(?: .*)?$/;
 

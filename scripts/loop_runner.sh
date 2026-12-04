@@ -638,6 +638,7 @@ read_wake_time() {
 # the START line names.
 read_model() {
   PASS_MODEL=default
+  PASS_MODEL_NOTE=""
   MODEL_ARGS=()
   local said code
   said="$(node "$RUN_DIR/scripts/lib/modelSetting.mjs" "$SKILL" 2>/dev/null)"
@@ -645,6 +646,32 @@ read_model() {
   if [ "$code" -eq 0 ]; then
     case "$said" in
       default) return 0 ;;
+      by-ticket)
+        # "By Ticket" (SP-493, the build lane only): the model comes from the
+        # type of the ticket the pass will claim, read ahead of the claim by
+        # scripts/lib/ticketModel.mjs ("<model> <ticket> <type>", or one line
+        # saying why not, when the pass runs on Claude's default).
+        local chosen
+        chosen="$(node "$RUN_DIR/scripts/lib/ticketModel.mjs" 2>/dev/null)"
+        code=$?
+        if [ "$code" -eq 0 ]; then
+          # Three fields, each checked again here (like the model id above):
+          # the ticket id and the type go into the START line, so neither may
+          # carry anything but plain characters.
+          local cm cid ctype
+          read -r cm cid ctype <<< "$chosen"
+          case "$cm" in *[!a-z0-9.-]*|"") cm="" ;; esac
+          case "$cid" in *[!A-Za-z0-9-]*|"") cm="" ;; esac
+          case "$ctype" in *[!a-z\ ]*|"") cm="" ;; esac
+          case "$cm" in
+            claude-?*)
+              PASS_MODEL="$cm"; MODEL_ARGS=(--model "$cm")
+              PASS_MODEL_NOTE=", by ticket $cid, $ctype"
+              return 0 ;;
+          esac
+        fi
+        echo "[loop-runner] $(date "+%H:%M:%S") could not choose /$SKILL's model by ticket (${chosen:-no answer}) — this pass runs on Claude's default" >> "$LOG"
+        return 0 ;;
       *[!a-z0-9.-]*) ;;
       claude-?*) PASS_MODEL="$said"; MODEL_ARGS=(--model "$said"); return 0 ;;
     esac
@@ -857,7 +884,7 @@ while true; do
   echo "" >> "$LOG"
   # The START line names the model, so the Settings page (tracker/pipeline.mjs)
   # and the time-in-status report can tell which pass ran on what.
-  echo "===== $(date "+%Y-%m-%d %H:%M:%S") START /$SKILL (model: $PASS_MODEL) =====" >> "$LOG"
+  echo "===== $(date "+%Y-%m-%d %H:%M:%S") START /$SKILL (model: $PASS_MODEL$PASS_MODEL_NOTE) =====" >> "$LOG"
   echo "[loop-runner] $(date "+%H:%M:%S") $TOKEN_LINE" >> "$LOG"
   if [ -n "$LANE_DOPPLER_LINE" ]; then echo "[loop-runner] $(date "+%H:%M:%S") $LANE_DOPPLER_LINE" >> "$LOG"; fi
   if [ -n "$PASS_SESSION" ]; then

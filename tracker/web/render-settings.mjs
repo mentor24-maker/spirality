@@ -46,6 +46,7 @@ export function modelLastPassText(control, models = []) {
   const last = control?.lastModel;
   if (last == null) return 'Last pass ran on: not known on this machine yet.';
   const label = models.find((m) => m.id === last)?.label ?? last;
+  if (control.value === 'by-ticket' && last !== 'default') return `In effect: the last pass ran on ${label}, chosen from its ticket's type.`;
   if (last === control.value) return `In effect: the last pass ran on ${label}.`;
   return `Last pass ran on: ${label}. The lane's next pass picks this up.`;
 }
@@ -56,7 +57,9 @@ function controlInput(c, models, id, locked) {
   if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes') {
     return `<input id="${id}" type="number" min="${c.min}" max="${c.max}" step="1" value="${escapeHtml(c.value)}"${off}>`;
   }
-  const options = c.kind === 'switch' ? [{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }] : models;
+  // "By Ticket" (SP-493) is offered on the build lane's model only.
+  const offered = (m) => m.id !== 'by-ticket' || c.key === 'model.loop-build';
+  const options = c.kind === 'switch' ? [{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }] : models.filter(offered);
   return `<select id="${id}"${off}>${options.map((o) => `<option value="${escapeHtml(o.id)}"${o.id === c.value ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select>`;
 }
 
