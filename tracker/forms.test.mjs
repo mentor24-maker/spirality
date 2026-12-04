@@ -101,6 +101,6 @@ test('forms whose own layout rules were removed are .fields forms, and a locked 
   assert.match(css, /:is\(input, select, textarea\):is\(\[readonly\], :disabled\) \{[^}]*background: var\(--bg-hover\)/);
   // Keyboard focus shows the focus ring, not only the border a click gives.
   assert.match(css, /:is\(input, select, textarea\):focus-visible \{[^}]*var\(--focus-ring-color\)/);
-  // The Reporting custom range's date boxes keep their own width, so the counts table does not widen.
-  assert.match(css, /table\.counts th\.custom-range :is\(input, select\) \{[^}]*width: auto;/);
+  // The Reporting timeframe's date boxes keep their own width, so the filter bar does not stretch them (SP-496).
+  assert.match(css, /form\.report-scope input\[type="date"\] \{[^}]*width: auto;/);
 });

@@ -22,25 +22,26 @@ export function spanOf(ms) {
 }
 
 /**
- * The Reporting page: how many tasks were started and finished in each of
- * the server's time ranges (Task Productivity), and how many are open in each stage now, for the
- * selected project or for all of them, and how the finished ones flowed:
- * time to finish, how many were sent back, and time waiting on the
- * operator, and the human hours of work the finished ones add up to, by the
- * build loop's estimates, and where every task's time went (Where the Time
- * Goes: working, waiting for a lane, waiting on the operator, broken), with
- * the tasks that took the most time in the range picked. Every figure is worked out by the
- * server (pageData.mjs reportsOf); the page only draws them, so the ranges
- * and the stages come from its answer, never typed out here. A stage wears
- * its Settings colour as properties, never as markup. Task Productivity
- * also has its own range (SP-240): a Start Date and an End Date picker in
- * its header, 30 days ago to today on arrival (`range` keeps the picked dates
- * when the project changes); a picker change asks the server again and
- * redraws only those cells. Its last column, Growth Rate (SP-241), shows
- * the server's growth figures for the timeframe picked in its header
- * (Weekly on arrival), redrawn from the same answer. Merge Conflicts
- * (SP-295, conflictSection) shows conflicts per merged pull request by the
- * pipeline settings in force, and lists each conflict.
+ * The Reporting page: a project's figures for ONE timeframe, picked at the
+ * top (SP-496): a Timeframe dropdown (Last 7 Days, Last 30 Days, Last
+ * Quarter, All Time, Custom Range) beside the Start Date and End Date
+ * pickers, Last 30 Days on arrival. A preset fills the dates (All Time empties
+ * them); changing a date switches the dropdown to Custom Range, and the dates
+ * picked are the ones asked for. Every table draws one column per figure
+ * from the `custom` part of the server's answer (the picked dates, or `all`
+ * for All Time): Task Productivity (Started, Finished, Growth Rate against the
+ * stretch of the same length just before, with the Tasks by Day chart
+ * beside it), By Type, Efficiency, Who Started the Finished Tasks, Closed
+ * Without Finishing, Human Hours of Work Done, Time to Finish, Sent Back,
+ * Waiting on You and Where the Time Goes with the tasks that took the most
+ * time. Any change to the timeframe, the project or Type asks the server
+ * again and redraws the page, keeping the others. A range the server would
+ * refuse (a date missing, start after end, over two years) shows its message
+ * and leaves the figures empty. Every figure is worked out by the server
+ * (pageData.mjs reportsOf); the page only draws them. A stage wears its
+ * Settings colour as properties, never as markup. Merge Conflicts (SP-295,
+ * conflictSection) is all time, by the pipeline settings in force, and Open
+ * Now is right now; neither follows the timeframe.
  *
  * By type (SP-347): a Type picker beside the project (`type`, '' for every
  * type) asks the server again for that type's figures; By Type,
@@ -51,125 +52,118 @@ export function spanOf(ms) {
  * Duplicate or Test, which no other figure counts as finished. The types,
  * starters and endings, with their labels, come from the server's answer.
  */
-export async function drawReporting(chosen, range = defaultReportRange(), type = '') {
+let drawn = 0;
+export async function drawReporting(chosen, range = timeframeOf('month'), type = '') {
+  const mine = ++drawn;
   const { projects } = await api('GET', '/projects');
   const slug = chosen !== undefined ? chosen : (projects.some((p) => p.slug === savedProject()) ? savedProject() : '');
   const r = await api('GET', reportsPath(slug, range, type));
+  if (mine !== drawn) return;
   setTitle('Reporting · Tracker');
-  const head = `<tr><th>Report</th>${r.ranges.map((g) => `<th class="count">${escapeHtml(g.label)}</th>`).join('')}</tr>`;
-  // Task Productivity's own range (SP-240): a Start Date and an End Date column after the fixed ones, a picker in each header.
-  const productivityHead = `<tr><th>Report</th>${r.ranges.map((g) => `<th class="count">${escapeHtml(g.label)}</th>`).join('')}`
-    + `<th class="count custom-range"><label for="report-from">Start Date</label><input type="date" id="report-from" value="${escapeHtml(range.from)}"></th>`
-    + `<th class="count custom-range"><label for="report-to">End Date</label><input type="date" id="report-to" value="${escapeHtml(range.to)}"></th>`
-    // Growth Rate (SP-241): the last column, its timeframe picked in the header; the periods come from the server's answer.
-    + `<th class="count custom-range growth-rate"><label for="report-growth">Growth Rate</label><select id="report-growth">${r.growthPeriods.map((g, i) => `<option value="${escapeHtml(g.key)}"${i === 0 ? ' selected' : ''}>${escapeHtml(g.label)}</option>`).join('')}</select></th></tr>`;
-  const line = (label, counts) => `<tr><td class="name">${label}</td>${r.ranges.map((g) => `<td class="count">${Number(counts[g.key])}</td>`).join('')}`
-    + `<td class="count" data-custom-from></td><td class="count" data-custom="${counts === r.started ? 'started' : 'finished'}"></td>`
-    + `<td class="count" data-growth="${counts === r.started ? 'started' : 'finished'}"></td></tr>`;
-  // A flow row: one cell per range, "none finished in this range" where nothing finished.
-  const flowLine = (label, cell) => `<tr><td class="name">${label}</td>${r.ranges.map((g) => {
-    const f = r.flow[g.key];
-    return `<td class="count">${f.finished ? escapeHtml(cell(f)) : '<span class="quiet">none finished in this range</span>'}</td>`;
-  }).join('')}</tr>`;
+  // The one timeframe's figures; null on a range that could not be asked for, so every cell is left empty.
+  const f = r.custom ?? null;
+  const problem = range.preset === 'all' ? null : rangeProblem(range);
+  const cell = (draw) => `<td class="count">${f ? draw(f) : ''}</td>`;
+  const quiet = (text) => `<span class="quiet">${text}</span>`;
+  const table = (cls, headers, rows) => `<div class="table-wrap"><table class="counts report ${cls}"><thead><tr>${headers.map((h, i) => `<th${i === 0 && cls.includes('named') ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   const span = (ms) => (ms == null ? 'none counted' : spanOf(ms));
-  const flow = (title, how, rows) => `
+  const noneFinished = quiet('none finished in this timeframe');
+  // A flow row: each cell says "none finished in this timeframe" where nothing finished.
+  const flowCell = (draw) => cell((x) => (x.flow.finished ? escapeHtml(draw(x.flow)) : noneFinished));
+  const flow = (title, how, headers, cells) => `
     <h2>${title}</h2>
     <p class="quiet">${how}</p>
-    <div class="table-wrap"><table class="counts report flow"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
-  // A human-hours row: "no estimates yet in this range" where none was recorded, never 0 hours.
-  const hoursLine = (label, cell) => `<tr><td class="name">${label}</td>${r.ranges.map((g) => {
-    const h = r.humanHours[g.key];
-    return `<td class="count">${h.estimated ? escapeHtml(cell(h)) : '<span class="quiet">no estimates yet in this range</span>'}</td>`;
-  }).join('')}</tr>`;
-  const estimatedLine = `<tr><td class="name">Tasks with an estimate</td>${r.ranges.map((g) => {
-    const h = r.humanHours[g.key];
-    return `<td class="count">${h.finished ? `${Number(h.estimated)} of ${Number(h.finished)} estimated` : '<span class="quiet">none finished in this range</span>'}</td>`;
-  }).join('')}</tr>`;
+    ${table('flow', headers, `<tr>${cells}</tr>`)}`;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
-  // Where the Time Goes (SP-220): the four buckets by range, then the tickets with the most time in one range.
+  // Where the Time Goes (SP-220): the four buckets for the timeframe, then the tasks with the most time in it.
   const BUCKET_LABELS = [['working', 'Working'], ['lane', 'Waiting for a Lane'], ['operator', 'Waiting on You'], ['broken', 'Broken']];
   const bucketSpan = (ms) => (Number(ms) > 0 ? spanOf(Number(ms)) : 'none');
-  const splitLine = (key, label) => `<tr><td class="name">${label}</td>${r.ranges.map((g) => {
-    const t = r.timeSplit[g.key];
-    if (!t.total) return '<td class="count"><span class="quiet">none in this range</span></td>';
+  const splitCells = BUCKET_LABELS.map(([key]) => cell((x) => {
+    const t = x.timeSplit;
+    if (!t.total) return quiet('none in this timeframe');
     const b = t.buckets[key];
-    return `<td class="count">${escapeHtml(bucketSpan(b.ms))} (${Math.round(Number(b.share) * 100)}%)</td>`;
-  }).join('')}</tr>`;
-  const splitTable = BUCKET_LABELS.map(([key, label]) => splitLine(key, label)).join('');
-  const splitTickets = (rangeKey) => {
-    const t = r.timeSplit[rangeKey];
-    if (!t || !t.tickets.length) return '<p class="quiet">No task was open in this range.</p>';
+    return `${escapeHtml(bucketSpan(b.ms))} (${Math.round(Number(b.share) * 100)}%)`;
+  })).join('');
+  const splitTickets = () => {
+    const t = f?.timeSplit;
+    if (!t || !t.tickets.length) return '<p class="quiet">No task was open in this timeframe.</p>';
     const rows = t.tickets.map((x) => `<tr><td><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a></td><td class="name">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(bucketSpan(x.total))}</td>${BUCKET_LABELS.map(([key]) => `<td class="count">${escapeHtml(bucketSpan(x[key]))}</td>`).join('')}</tr>`).join('');
     return `<div class="table-wrap"><table class="counts report time-split-tickets"><thead><tr><th>Task</th><th>Name</th><th class="count">Total</th>${BUCKET_LABELS.map(([, label]) => `<th class="count">${label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   };
   const conflictsHtml = conflictSection(r.conflicts);
-  // By type (SP-347): one row per type, finished and started in each range, over every type.
-  const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${r.ranges.map((g) => {
-    const c = r.byType[k.key];
-    return `<td class="count">${Number(c.finished[g.key])} finished, ${Number(c.started[g.key])} started</td>`;
-  }).join('')}</tr>`).join('');
-  const perFeatureLine = `<tr><td class="name">Operational per Feature Finished</td>${r.ranges.map((g) => {
-    const e = r.efficiency[g.key];
-    return `<td class="count">${e.operationalPerFeature == null ? '<span class="quiet">no feature finished in this range</span>' : `${escapeHtml(Number(e.operationalPerFeature).toFixed(2))} (${Number(e.operational)} to ${Number(e.features)})`}</td>`;
-  }).join('')}</tr>`;
-  const opTimeLine = `<tr><td class="name">Time on Operational Tasks</td>${r.ranges.map((g) => {
-    const t = r.efficiency[g.key].operationalTime;
-    return `<td class="count">${t.share == null ? '<span class="quiet">none in this range</span>' : `${escapeHtml(bucketSpan(t.ms))} (${Math.round(Number(t.share) * 100)}%)`}</td>`;
-  }).join('')}</tr>`;
-  const countRows = (rows, counts) => rows.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${r.ranges.map((g) => `<td class="count">${Number(counts[k.key][g.key])}</td>`).join('')}</tr>`).join('');
+  // By type (SP-347): one row per type, started and finished in the timeframe, over every type.
+  const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x.byType[k.key].started))}${cell((x) => Number(x.byType[k.key].finished))}</tr>`).join('');
+  const perFeatureCell = cell((x) => {
+    const e = x.efficiency;
+    return e.operationalPerFeature == null ? quiet('no feature finished in this timeframe') : `${escapeHtml(Number(e.operationalPerFeature).toFixed(2))} (${Number(e.operational)} to ${Number(e.features)})`;
+  });
+  const opTimeCell = cell((x) => {
+    const t = x.efficiency.operationalTime;
+    return t.share == null ? quiet('none in this timeframe') : `${escapeHtml(bucketSpan(t.ms))} (${Math.round(Number(t.share) * 100)}%)`;
+  });
+  const countRows = (rows, key) => rows.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x[key][k.key]))}</tr>`).join('');
+  const hoursCells = cell((x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : quiet('no estimates yet in this timeframe')))
+    + cell((x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)} estimated` : noneFinished))
+    + cell((x) => (x.humanHours.estimated ? `about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day` : quiet('no estimates yet in this timeframe')));
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
+  // The chart names its days from the first day's date: the Start Date picked, or, for All Time, the Mountain-time day the answer's days begin on.
+  const chartFrom = f && range.preset === 'all' ? new Date(f.from).toLocaleDateString('en-CA', { timeZone: 'America/Denver' }) : range.from;
+  const frames = TIMEFRAMES.map((t) => `<option value="${t.key}"${t.key === range.preset ? ' selected' : ''}>${t.label}</option>`).join('');
   main.innerHTML = `
     <h1>Reporting</h1>
     <p class="page-desc">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
     <form class="report-scope">${renderFilterBar({
     project: renderProjectPicker(projects, r.project, { all: true }),
-    pickers: `<label class="type-picker">Type: <select id="report-type"><option value="">Any</option>${r.types.map((k) => `<option value="${escapeHtml(k.key)}"${k.key === r.type ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}</select></label>`,
+    pickers: [
+      `<label class="type-picker">Type: <select id="report-type"><option value="">Any</option>${r.types.map((k) => `<option value="${escapeHtml(k.key)}"${k.key === r.type ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}</select></label>`,
+      `<label class="timeframe-picker">Timeframe: <select id="report-timeframe">${frames}</select></label>`,
+      `<label class="date-picker">Start Date: <input type="date" id="report-from" value="${escapeHtml(range.from)}"></label>`,
+      `<label class="date-picker">End Date: <input type="date" id="report-to" value="${escapeHtml(range.to)}"></label>`,
+    ],
   })}</form>
     ${scopeNote}
+    <p class="quiet custom-range-note"${problem ? '' : ' hidden'}>${escapeHtml(problem ?? '')}</p>
     <h2>Task Productivity</h2>
-    <p class="quiet">Started: filed in that time. Finished: moved to Live in that time and still Live, and not closed as Won't Do, Duplicate or Test.</p>
+    <p class="quiet">Started: filed in the timeframe picked. Finished: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test. Growth Rate: finished tasks compared with the same length of time just before it.</p>
     <div class="productivity-row">
-      <div class="table-wrap"><table class="counts report productivity"><thead>${productivityHead}</thead><tbody>${line('Tasks started', r.started)}${line('Tasks finished', r.finished)}</tbody></table></div>
-      <figure class="productivity-chart" hidden></figure>
+      ${table('productivity', ['Started', 'Finished', 'Growth Rate'], `<tr>${cell((x) => Number(x.started))}${cell((x) => Number(x.finished))}${cell((x) => growthCell(x.growth?.finished))}</tr>`)}
+      <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom) : ''}</figure>
     </div>
-    <p class="quiet custom-range-note" hidden></p>
     <h2>By Type</h2>
     <p class="quiet">Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.</p>
-    <div class="table-wrap"><table class="counts report by-type"><thead>${head}</thead><tbody>${typeRows}</tbody></table></div>
+    ${table('by-type named', ['Type', 'Started', 'Finished'], typeRows)}
     <h2>Efficiency</h2>
-    <p class="quiet">Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished: operational tasks finished for each feature finished in that time. Time on Operational Tasks: their share of all task time in that range, counted as in Where the Time Goes.</p>
-    <div class="table-wrap"><table class="counts report efficiency"><thead>${head}</thead><tbody>${perFeatureLine}${opTimeLine}</tbody></table></div>
+    <p class="quiet">Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished: operational tasks finished for each feature finished in the timeframe picked. Time on Operational Tasks: their share of all task time in it, counted as in Where the Time Goes.</p>
+    ${table('efficiency', ['Operational per Feature Finished', 'Time on Operational Tasks'], `<tr>${perFeatureCell}${opTimeCell}</tr>`)}
     <h2>Who Started the Finished Tasks</h2>
-    <p class="quiet">Of the tasks finished in that time, how many you, a client or an agent session started. Not Recorded: tasks that do not say.</p>
-    <div class="table-wrap"><table class="counts report started-by"><thead>${head}</thead><tbody>${countRows(r.starters, r.startedBy)}</tbody></table></div>
+    <p class="quiet">Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.</p>
+    ${table('started-by named', ['Started By', 'Tasks'], countRows(r.starters, 'startedBy'))}
     <h2>Closed Without Finishing</h2>
-    <p class="quiet">Tasks moved to Live in that time that ended Won't Do, Duplicate or Test. No other figure on this page counts them as finished.</p>
-    <div class="table-wrap"><table class="counts report not-finished"><thead>${head}</thead><tbody>${countRows(r.endings, r.notFinished)}</tbody></table></div>
+    <p class="quiet">Tasks moved to Live in the timeframe picked that ended Won't Do, Duplicate or Test. No other figure on this page counts them as finished.</p>
+    ${table('not-finished named', ['Ended As', 'Tasks'], countRows(r.endings, 'notFinished'))}
     <h2>Human Hours of Work Done</h2>
-    <p class="quiet">For tasks finished in that time: the build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work. An estimate, not a measurement; tasks with none are left out of the total, and counted here.</p>
-    <div class="table-wrap"><table class="counts report human-hours"><thead>${head}</thead><tbody>${hoursLine('Total', (h) => hoursOf(h.hours))}${estimatedLine}${hoursLine('Per day', (h) => `about ${Number(h.perDay)} human hour${Number(h.perDay) === 1 ? '' : 's'} a day`)}</tbody></table></div>
+    <p class="quiet">For tasks finished in the timeframe picked: the build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work. An estimate, not a measurement; tasks with none are left out of the total, and counted here.</p>
+    ${table('human-hours', ['Total', 'Tasks with an Estimate', 'Per Day'], `<tr>${hoursCells}</tr>`)}
     ${flow('Time to Finish',
-    'For tasks finished in that time: from first entering Queued to entering Live. Tasks that never entered Queued are left out, and counted here.',
-    flowLine('Middle (median)', (f) => span(f.timeToFinish.median))
-      + flowLine('Longest', (f) => span(f.timeToFinish.longest))
-      + flowLine('Left out, never Queued', (f) => String(Number(f.timeToFinish.leftOut))))}
+    'For tasks finished in the timeframe picked: from first entering Queued to entering Live. Tasks that never entered Queued are left out, and counted here.',
+    ['Middle (Median)', 'Longest', 'Left Out, Never Queued'],
+    flowCell((fl) => span(fl.timeToFinish.median)) + flowCell((fl) => span(fl.timeToFinish.longest)) + flowCell((fl) => String(Number(fl.timeToFinish.leftOut))))}
     ${flow('Sent Back',
-    'Of the tasks finished in that time, how many review sent to Rework at least once (a task sent back twice counts once).',
-    flowLine('Sent back at least once', (f) => `${Number(f.sentBack.count)} of ${Number(f.finished)} (${Math.round(f.sentBack.share * 100)}%)`))}
+    'Of the tasks finished in the timeframe picked, how many review sent to Rework at least once (a task sent back twice counts once).',
+    ['Sent Back at Least Once'],
+    flowCell((fl) => `${Number(fl.sentBack.count)} of ${Number(fl.finished)} (${Math.round(fl.sentBack.share * 100)}%)`))}
     ${flow('Waiting on You',
-    'For tasks finished in that time: time spent in Needs your input or Ready to launch before going Live, added up and the middle (median) task.',
-    flowLine('Total', (f) => span(f.waiting.total)) + flowLine('Middle (median)', (f) => span(f.waiting.median)))}
+    'For tasks finished in the timeframe picked: time spent in Needs your input or Ready to launch before going Live, added up and the middle (median) task.',
+    ['Total', 'Middle (Median)'],
+    flowCell((fl) => span(fl.waiting.total)) + flowCell((fl) => span(fl.waiting.median)))}
     <p class="waiting-now">Waiting on you right now: <strong>${Number(r.waitingNow)}</strong> task${Number(r.waitingNow) === 1 ? '' : 's'} in Needs your input or Ready to launch.</p>
     <h2>Where the Time Goes</h2>
-    <p class="quiet">Every task's time in that range, open ones too, Live left out. Working: in Building. Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing. Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts. A loop that failed without writing on the task shows as waiting, not broken.</p>
-    <div class="table-wrap"><table class="counts report time-split"><thead>${head}</thead><tbody>${splitTable}</tbody></table></div>
-    <form class="report-scope time-split-range">
-      <label for="time-split-range">Tasks with the Most Time In</label>
-      <select id="time-split-range">${r.ranges.map((g, i) => `<option value="${escapeHtml(g.key)}"${i === 0 ? ' selected' : ''}>${escapeHtml(g.label)}</option>`).join('')}</select>
-    </form>
-    <div class="time-split-list">${splitTickets(r.ranges[0]?.key)}</div>
+    <p class="quiet">Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building. Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing. Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts. A loop that failed without writing on the task shows as waiting, not broken.</p>
+    ${table('time-split', BUCKET_LABELS.map(([, label]) => label), `<tr>${splitCells}</tr>`)}
+    <h3>Tasks with the Most Time</h3>
+    <div class="time-split-list">${splitTickets()}</div>
     ${conflictsHtml}
     <h2>Open Now</h2>
     <p class="quiet">Tasks in each stage that is not Live.</p>
@@ -183,56 +177,22 @@ export async function drawReporting(chosen, range = defaultReportRange(), type =
     el.style.setProperty('--stage-tint', look.tint);
     el.style.setProperty('--stage-text', look.text);
   }
-  main.querySelector('#time-split-range').addEventListener('change', (e) => {
-    main.querySelector('.time-split-list').innerHTML = splitTickets(e.target.value);
-  });
-  // Growth Rate: the picker redraws both cells from the answer already here, never asking the server again.
-  const growthPicker = main.querySelector('#report-growth');
-  const showGrowth = () => {
-    const period = r.growth[growthPicker.value];
-    for (const cell of main.querySelectorAll('[data-growth]')) cell.innerHTML = growthCell(period?.[cell.dataset.growth]);
-  };
-  showGrowth();
-  growthPicker.addEventListener('change', showGrowth);
-  // The custom range: a picker change asks again and redraws only those cells; the newest ask wins.
+  // Any change asks the server again and redraws the page, keeping the others; the newest ask wins (`drawn`).
+  const timeframePicker = main.querySelector('#report-timeframe');
   const fromPicker = main.querySelector('#report-from');
   const toPicker = main.querySelector('#report-to');
-  let asked = 0;
-  const showCustom = (figures, note, from = fromPicker.value) => {
-    for (const cell of main.querySelectorAll('[data-custom-from]')) {
-      cell.innerHTML = figures ? `<span class="quiet">from ${escapeHtml(dayLabel(fromPicker.value))}</span>` : '';
-    }
-    // The chart beside the table (SP-368): drawn from the same answer, gone with a bad range.
-    const chart = main.querySelector('.productivity-chart');
-    chart.innerHTML = figures ? productivityChart(figures.days, from) : '';
-    chart.hidden = !figures;
-    for (const cell of main.querySelectorAll('[data-custom]')) {
-      cell.textContent = figures ? String(Number(figures[cell.dataset.custom])) : '';
-    }
-    const p = main.querySelector('.custom-range-note');
-    p.textContent = note ?? '';
-    p.hidden = !note;
+  const redraw = (project, picked, kind) => {
+    drawReporting(project, picked, kind).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
   };
-  showCustom(r.custom ?? null, rangeProblem(range));
-  const repick = async () => {
-    const picked = { from: fromPicker.value, to: toPicker.value };
-    const ask = ++asked;
-    const problem = rangeProblem(picked);
-    if (problem) { showCustom(null, problem); return; }
-    const again = await api('GET', reportsPath(r.project ?? '', picked, r.type ?? ''));
-    if (ask === asked) showCustom(again.custom, null, picked.from);
-  };
+  const picked = () => ({ preset: timeframePicker.value, from: fromPicker.value, to: toPicker.value });
+  timeframePicker.addEventListener('change', () => {
+    redraw(r.project ?? '', timeframePicker.value === 'custom' ? picked() : timeframeOf(timeframePicker.value), r.type ?? '');
+  });
   for (const picker of [fromPicker, toPicker]) {
-    picker.addEventListener('change', () => {
-      repick().catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
-    });
+    picker.addEventListener('change', () => redraw(r.project ?? '', { ...picked(), preset: 'custom' }, r.type ?? ''));
   }
-  main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => {
-    drawReporting(e.target.value, { from: fromPicker.value, to: toPicker.value }, r.type ?? '').catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
-  });
-  main.querySelector('#report-type').addEventListener('change', (e) => {
-    drawReporting(r.project ?? '', { from: fromPicker.value, to: toPicker.value }, e.target.value).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
-  });
+  main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
+  main.querySelector('#report-type').addEventListener('change', (e) => redraw(r.project ?? '', picked(), e.target.value));
   putTrail([{ label: 'Reporting' }]);
 }
 
@@ -376,10 +336,24 @@ function pickerDay(date) {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
-/** The Task Productivity table's range on arrival: 30 days ago to today, in the browser's own time zone. */
-function defaultReportRange(today = new Date()) {
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30);
-  return { from: pickerDay(start), to: pickerDay(today) };
+/**
+ * The timeframes the dropdown offers (SP-496), with the days back from today
+ * each starts at; All Time has no dates and Custom Range keeps the ones picked.
+ */
+const TIMEFRAMES = [
+  { key: 'week', label: 'Last 7 Days', days: 7 },
+  { key: 'month', label: 'Last 30 Days', days: 30 },
+  { key: 'quarter', label: 'Last Quarter', days: 90 },
+  { key: 'all', label: 'All Time', days: null },
+  { key: 'custom', label: 'Custom Range', days: null },
+];
+
+/** A preset timeframe as `{ preset, from, to }`: its dates in the browser's own time zone, today last; All Time has none. */
+function timeframeOf(preset, today = new Date()) {
+  const t = TIMEFRAMES.find((x) => x.key === preset);
+  if (!t || t.days == null) return { preset, from: '', to: '' };
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - t.days);
+  return { preset, from: pickerDay(start), to: pickerDay(today) };
 }
 
 /** A picker's YYYY-MM-DD as a local Date at `hours:minutes:seconds.ms`, or null when it is not one. */
@@ -414,9 +388,9 @@ function rangeProblem(picked) {
 
 /**
  * GET /reports for a project ('' for all), a type ('' for every type,
- * SP-347) and, when the pickers' range has no rangeProblem, the custom range
- * from the start of the start date to the end of the end date, local time
- * (SP-240). A range the server would refuse is left out, so changing the
+ * SP-347) and the timeframe: `range=all` for All Time, else, when the
+ * pickers' range has no rangeProblem, the custom range from the start of the
+ * start date to the end of the end date, local time (SP-240). A range the server would refuse is left out, so changing the
  * project or Type with one picked still draws the page.
  */
 function reportsPath(slug, range, type = '') {
@@ -425,7 +399,9 @@ function reportsPath(slug, range, type = '') {
   if (type) query.set('type', type);
   const from = localDay(range?.from, 0, 0, 0, 0);
   const to = localDay(range?.to, 23, 59, 59, 999);
-  if (from && to && !rangeProblem(range)) {
+  if (range?.preset === 'all') {
+    query.set('range', 'all');
+  } else if (from && to && !rangeProblem(range)) {
     query.set('from', from.toISOString());
     query.set('to', to.toISOString());
   }
