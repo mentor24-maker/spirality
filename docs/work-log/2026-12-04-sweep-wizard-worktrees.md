@@ -1,4 +1,4 @@
-## 2026-12-04 — The worktree cleanup only runs for projects whose relay runs from Spirality: clean every project's worktrees on the Mini (#PR)
+## 2026-12-04 — The worktree cleanup only runs for projects whose relay runs from Spirality: clean every project's worktrees on the Mini (#421)
 
 Every build and review pass leaves a finished working folder behind, and on 12/1 those folders helped fill the Mini's disk. The daily cleanup that removes them only ran for projects whose relay is Spirality's own script. WaveCenter, Upwork Blaster, PressPlay and Normie still run their own older copy, so they kept every folder (WaveCenter had 100).
 
