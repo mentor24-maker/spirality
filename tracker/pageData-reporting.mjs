@@ -10,6 +10,7 @@ import ticketClass from '../lib/ticketClass.js';
 import loopNoticeboards from '../lib/loopNoticeboards.js';
 import { conflictReportOf } from './conflictReport.mjs';
 import { visibleProjects, trailComments } from './pageData-common.mjs';
+import { REPORT_ZONE, mountainDate, addDays } from './progressReport.mjs';
 
 const { STAGE_ORDER, LIVE, QUEUED, BUILDING, REWORK, OPERATOR_HELD_STATUSES, TERMINAL_STATUSES, statusOf } = loopStatuses;
 const { isMergeCommand, isReviewVerdict, isReviewPassed } = mergeOnComment;
@@ -78,6 +79,44 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function customDaysOf({ from, to }) {
   const count = Math.max(1, Math.round((to - from + 1) / DAY_MS));
   return Array.from({ length: count }, (_, i) => ({ day: new Date(from + i * DAY_MS).toISOString(), started: 0, finished: 0 }));
+}
+
+/**
+ * The instant a Mountain-time calendar date ('YYYY-MM-DD') begins, in ms.
+ * Midnight UTC of that date, moved by the zone's offset there; the offset
+ * is read again at the moved instant, so a clock change that day is met.
+ */
+function mountainMidnight(date) {
+  const [y, m, d] = String(date).split('-').map(Number);
+  const utc = Date.UTC(y, m - 1, d);
+  const offsetAt = (at) => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone: REPORT_ZONE, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    }).formatToParts(new Date(at)).map((p) => [p.type, Number(p.value)]));
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - at;
+  };
+  const guess = utc - offsetAt(utc);
+  return utc - offsetAt(guess);
+}
+
+/**
+ * All Time's days (SP-495): one per Mountain-time calendar date from the
+ * day `firstFiled` falls on through the day `now` falls on, oldest first,
+ * each `{ day, started: 0, finished: 0 }` with `day` the ISO time that
+ * date's midnight falls at, and `dateOf`, the index of the day a moment
+ * falls on. So a ticket counts on the date the Tasks by Day chart names,
+ * whatever the time of day it was filed or finished.
+ */
+export function allTimeDaysOf(firstFiled, now) {
+  const first = mountainDate(firstFiled);
+  const last = mountainDate(now);
+  const dates = [];
+  for (let date = first; date <= last; date = addDays(date, 1)) dates.push(date);
+  const index = new Map(dates.map((date, i) => [date, i]));
+  return {
+    days: dates.map((date) => ({ day: new Date(mountainMidnight(date)).toISOString(), started: 0, finished: 0 })),
+    dateOf: (when) => index.get(mountainDate(when)),
+  };
 }
 
 /**
@@ -401,6 +440,19 @@ function conflictsOf(store, projects) {
  * ranges, with both ends included. Without it the answer has no `custom`.
  * `custom.days` (SP-368) splits those two counts by day for the Task
  * Productivity chart (customDaysOf), so the days add up to the totals.
+ * Beside them `custom` carries every other per-range figure for that one
+ * range, counted exactly as a fixed range of the same span is: `flow`,
+ * `humanHours` (over the range's days), `timeSplit`, `byType` (per type,
+ * `{ started, finished }`), `efficiency`, `startedBy` and `notFinished` (one
+ * count per row), so the page can show one timeframe at a time. And
+ * `custom.growth`, `{ started, finished }`, each a growthFigure comparing the
+ * range with the stretch of the same length just before it.
+ * `custom` may instead be `{ all: true }`: the same figures over all time,
+ * equal to the fixed `all` range's, with `from` the Mountain-time midnight
+ * of the day the first ticket in scope was filed (today, when there is none)
+ * and `to` now; its days are calendar days (allTimeDaysOf), so each ticket
+ * counts on the date it was filed or finished. All time has no stretch
+ * before it, so its growth carries the real counts with 'too-young'.
  *
  * `growth` (SP-241): per GROWTH_PERIODS key, `{ started, finished }`, each a
  * growthFigure comparing the last `days` days before `now` with the `days`
@@ -431,48 +483,60 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
     projects = projects.filter((p) => p.slug === project);
     if (!projects.length) return null;
   }
-  const zero = () => Object.fromEntries(REPORT_RANGES.map((r) => [r.key, 0]));
+  const allTime = custom != null && custom.all === true;
+  // Every stretch a per-range figure is counted over, as (start, end] in ms,
+  // null for no bound: the fixed ranges, then the picked one under `custom`.
+  // A picked range includes both its ends, so it starts a millisecond before
+  // `from`; all time is unbounded, the same as the fixed `all`.
+  const windows = REPORT_RANGES.map((r) => ({ key: r.key, start: r.days == null ? null : now - r.days * DAY_MS, end: r.days == null ? null : now }));
+  if (custom) windows.push({ key: 'custom', start: allTime ? null : custom.from - 1, end: allTime ? null : custom.to });
+  const within = (w, when) => (w.start == null || when > w.start) && (w.end == null || when <= w.end);
+  const zero = () => Object.fromEntries(windows.map((w) => [w.key, 0]));
+  const perWindow = (make) => Object.fromEntries(windows.map((w) => [w.key, make()]));
   const finished = zero();
   const started = zero();
-  const inRange = (r, when) => r.days == null || (when > now - r.days * DAY_MS && when <= now);
-  const customCounts = { started: 0, finished: 0 };
-  const customDays = custom ? customDaysOf(custom) : [];
+  // The picked range's own moments, split by day once its days are known.
+  const customTimes = { started: [], finished: [] };
   const growthCounts = Object.fromEntries(GROWTH_PERIODS.map((g) => [g.key, {
     started: { current: 0, previous: 0 }, finished: { current: 0, previous: 0 },
   }]));
+  // The same comparison for the picked range: the stretch of its length just before it.
+  const customLength = custom && !allTime ? custom.to - custom.from + 1 : null;
+  const customGrowth = { started: { current: 0, previous: 0 }, finished: { current: 0, previous: 0 } };
   const tally = (counts, at, kind) => {
     const when = Date.parse(at);
     if (Number.isNaN(when)) return;
-    for (const r of REPORT_RANGES) {
-      if (inRange(r, when)) counts[r.key] += 1;
+    for (const w of windows) {
+      if (within(w, when)) counts[w.key] += 1;
     }
-    if (custom && when >= custom.from && when <= custom.to) {
-      customCounts[kind] += 1;
-      customDays[Math.min(Math.floor((when - custom.from) / DAY_MS), customDays.length - 1)][kind] += 1;
-    }
+    if (custom && within(windows[windows.length - 1], when)) customTimes[kind].push(when);
     for (const g of GROWTH_PERIODS) {
       const span = g.days * DAY_MS;
       if (when > now - span && when <= now) growthCounts[g.key][kind].current += 1;
       else if (when > now - 2 * span && when <= now - span) growthCounts[g.key][kind].previous += 1;
     }
+    if (customLength != null) {
+      if (when >= custom.from && when <= custom.to) customGrowth[kind].current += 1;
+      else if (when >= custom.from - customLength && when < custom.from) customGrowth[kind].previous += 1;
+    }
   };
-  const flows = Object.fromEntries(REPORT_RANGES.map((r) => [r.key, []]));
-  const estimates = Object.fromEntries(REPORT_RANGES.map((r) => [r.key, []]));
+  const flows = perWindow(() => []);
+  const estimates = perWindow(() => []);
   let firstFiled = null;
   let waitingNow = 0;
   const colours = store.stageColours();
   const openStages = STAGE_ORDER.filter((name) => !TERMINAL_STATUSES.includes(statusOf(name)));
   const open = new Map(openStages.map((name) => [statusOf(name), 0]));
-  const split = Object.fromEntries(REPORT_RANGES.map((r) => [r.key, []]));
+  const split = perWindow(() => []);
   const byType = Object.fromEntries(REPORT_TYPES.map((k) => [k.key, { started: zero(), finished: zero() }]));
   const startedBy = Object.fromEntries(REPORT_STARTERS.map((k) => [k.key, zero()]));
   const notFinished = Object.fromEntries(REPORT_NOT_FINISHED.map((k) => [k.key, zero()]));
-  const typeTime = Object.fromEntries(REPORT_RANGES.map((r) => [r.key, { operational: 0, total: 0 }]));
-  /** Add one to `counts` for every fixed range `at` (ISO) falls in. */
+  const typeTime = perWindow(() => ({ operational: 0, total: 0 }));
+  /** Add one to `counts` for every window `at` (ISO) falls in. */
   const inRanges = (counts, at) => {
     const when = Date.parse(at);
     if (Number.isNaN(when)) return;
-    for (const r of REPORT_RANGES) if (inRange(r, when)) counts[r.key] += 1;
+    for (const w of windows) if (within(w, when)) counts[w.key] += 1;
   };
   const machineActor = new Map();
   const isMachineActor = (id) => {
@@ -496,12 +560,12 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       const ofType = typeKey(ticket);
       const picked = type == null || ofType === type;
       const stretches = timeSplitOf(statusSteps(store, ticket), comments, { now });
-      for (const r of REPORT_RANGES) {
-        const totals = bucketTotals(stretches, r.days == null ? null : now - r.days * DAY_MS, now);
+      for (const w of windows) {
+        const totals = bucketTotals(stretches, w.start, w.end ?? now);
         const total = TIME_BUCKETS.reduce((n, b) => n + totals[b], 0);
-        typeTime[r.key].total += total;
-        if (ofType === 'operational') typeTime[r.key].operational += total;
-        if (total > 0 && picked) split[r.key].push({ id: ticket.id, name: ticket.name, project: p.slug, total, ...totals });
+        typeTime[w.key].total += total;
+        if (ofType === 'operational') typeTime[w.key].operational += total;
+        if (total > 0 && picked) split[w.key].push({ id: ticket.id, name: ticket.name, project: p.slug, total, ...totals });
       }
       const done = finishedAt(store, ticket);
       inRanges(byType[ofType].started, ticket.createdAt);
@@ -521,10 +585,10 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
         if (!Number.isNaN(doneAt)) {
           const flow = flowOf(statusSteps(store, ticket), doneAt);
           const hours = findHumanHours(trailComments(store, ticket.id));
-          for (const r of REPORT_RANGES) {
-            if (!inRange(r, doneAt)) continue;
-            flows[r.key].push(flow);
-            estimates[r.key].push(hours);
+          for (const w of windows) {
+            if (!within(w, doneAt)) continue;
+            flows[w.key].push(flow);
+            estimates[w.key].push(hours);
           }
         }
       }
@@ -532,56 +596,94 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       if (OPERATOR_HELD_STATUSES.includes(ticket.status)) waitingNow += 1;
     }
   }
+  const allTimeDays = firstFiled == null ? 1 : Math.max(1, Math.ceil((now - firstFiled) / DAY_MS));
+  // All time runs from the Mountain-time midnight of the day the first
+  // ticket in scope was filed (today, with none) to now, one calendar day
+  // per entry; a picked range is split into 24-hour days from its start.
+  const allDays = allTime ? allTimeDaysOf(firstFiled ?? now, now) : null;
+  const range = custom ? (allTime ? { from: Date.parse(allDays.days[0].day), to: now } : { from: custom.from, to: custom.to }) : null;
+  const customDays = allTime ? allDays.days : range ? customDaysOf(range) : [];
+  const dayIndexOf = (when) => (allTime ? allDays.dateOf(when) ?? 0 : Math.floor((when - range.from) / DAY_MS));
+  for (const kind of ['started', 'finished']) {
+    for (const when of customTimes[kind]) {
+      const i = dayIndexOf(when);
+      customDays[Math.max(0, Math.min(i, customDays.length - 1))][kind] += 1;
+    }
+  }
+  const humanHoursOf = (key, days) => humanHoursFigures(estimates[key], days);
+  const efficiencyOf = (key) => {
+    const features = byType.feature.finished[key];
+    const operational = byType.operational.finished[key];
+    const t = typeTime[key];
+    return {
+      features,
+      operational,
+      operationalPerFeature: features ? Math.round((operational / features) * 100) / 100 : null,
+      operationalTime: { ms: t.operational, total: t.total, share: t.total > 0 ? t.operational / t.total : null },
+    };
+  };
+  const timeSplitFor = (key) => {
+    const rows = split[key];
+    const total = rows.reduce((n, t) => n + t.total, 0);
+    const buckets = Object.fromEntries(TIME_BUCKETS.map((b) => {
+      const ms = rows.reduce((n, t) => n + t[b], 0);
+      return [b, { ms, share: total > 0 ? ms / total : null }];
+    }));
+    const tickets = rows.slice()
+      .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id, undefined, { numeric: true }))
+      .slice(0, TIME_SPLIT_TICKETS);
+    return { total, buckets, tickets };
+  };
+  /** One window's counts out of a per-window table, keyed the same: `{ [row]: { [window]: n } }` to `{ [row]: n }`. */
+  const columnOf = (table, key) => Object.fromEntries(Object.entries(table).map(([row, counts]) => [row, counts[key]]));
+  /** The fixed ranges only, out of a per-window table, so the picked range never shows among them. */
+  const fixed = (counts) => Object.fromEntries(REPORT_RANGES.map((r) => [r.key, counts[r.key]]));
+  const customAnswer = () => {
+    const growthOfCustom = (kind) => (allTime
+      ? growthFigure(kind === 'started' ? started.custom : finished.custom, 0, { firstFiled: null, start: null })
+      : growthFigure(customGrowth[kind].current, customGrowth[kind].previous, { firstFiled, start: custom.from - 1 - customLength }));
+    return {
+      from: new Date(range.from).toISOString(),
+      to: new Date(range.to).toISOString(),
+      started: started.custom,
+      finished: finished.custom,
+      days: customDays,
+      flow: flowFigures(flows.custom),
+      humanHours: humanHoursOf('custom', allTime ? allTimeDays : customDays.length),
+      timeSplit: timeSplitFor('custom'),
+      byType: Object.fromEntries(REPORT_TYPES.map((k) => [k.key, { started: byType[k.key].started.custom, finished: byType[k.key].finished.custom }])),
+      efficiency: efficiencyOf('custom'),
+      startedBy: columnOf(startedBy, 'custom'),
+      notFinished: columnOf(notFinished, 'custom'),
+      growth: { started: growthOfCustom('started'), finished: growthOfCustom('finished') },
+    };
+  };
   return {
     project: project == null ? null : projects[0].slug,
     projectName: project == null ? null : projects[0].name,
     ranges: REPORT_RANGES.map(({ key, label }) => ({ key, label })),
-    finished,
-    started,
+    finished: fixed(finished),
+    started: fixed(started),
     open: openStages.map((name) => ({ status: name, count: open.get(statusOf(name)), colour: colours[statusOf(name)] ?? null })),
     flow: Object.fromEntries(REPORT_RANGES.map((r) => [r.key, flowFigures(flows[r.key])])),
-    humanHours: Object.fromEntries(REPORT_RANGES.map((r) => {
-      const days = r.days ?? (firstFiled == null ? 1 : Math.max(1, Math.ceil((now - firstFiled) / DAY_MS)));
-      return [r.key, humanHoursFigures(estimates[r.key], days)];
-    })),
+    humanHours: Object.fromEntries(REPORT_RANGES.map((r) => [r.key, humanHoursOf(r.key, r.days ?? allTimeDays)])),
     waitingNow,
     type,
     types: REPORT_TYPES.map(({ key, label }) => ({ key, label })),
-    byType,
-    efficiency: Object.fromEntries(REPORT_RANGES.map((r) => {
-      const features = byType.feature.finished[r.key];
-      const operational = byType.operational.finished[r.key];
-      const t = typeTime[r.key];
-      return [r.key, {
-        features,
-        operational,
-        operationalPerFeature: features ? Math.round((operational / features) * 100) / 100 : null,
-        operationalTime: { ms: t.operational, total: t.total, share: t.total > 0 ? t.operational / t.total : null },
-      }];
-    })),
+    byType: Object.fromEntries(REPORT_TYPES.map((k) => [k.key, { started: fixed(byType[k.key].started), finished: fixed(byType[k.key].finished) }])),
+    efficiency: Object.fromEntries(REPORT_RANGES.map((r) => [r.key, efficiencyOf(r.key)])),
     starters: REPORT_STARTERS.map(({ key, label }) => ({ key, label })),
-    startedBy,
+    startedBy: Object.fromEntries(Object.entries(startedBy).map(([k, counts]) => [k, fixed(counts)])),
     endings: REPORT_NOT_FINISHED.map(({ key, label }) => ({ key, label })),
-    notFinished,
+    notFinished: Object.fromEntries(Object.entries(notFinished).map(([k, counts]) => [k, fixed(counts)])),
     conflicts: conflictsOf(store, projects),
-    ...(custom ? { custom: { from: new Date(custom.from).toISOString(), to: new Date(custom.to).toISOString(), ...customCounts, days: customDays } } : {}),
+    ...(custom ? { custom: customAnswer() } : {}),
     growthPeriods: GROWTH_PERIODS.map(({ key, label }) => ({ key, label })),
     growth: Object.fromEntries(GROWTH_PERIODS.map((g) => {
       const start = now - 2 * g.days * DAY_MS;
       const figure = (kind) => growthFigure(growthCounts[g.key][kind].current, growthCounts[g.key][kind].previous, { firstFiled, start });
       return [g.key, { started: figure('started'), finished: figure('finished') }];
     })),
-    timeSplit: Object.fromEntries(REPORT_RANGES.map((r) => {
-      const rows = split[r.key];
-      const total = rows.reduce((n, t) => n + t.total, 0);
-      const buckets = Object.fromEntries(TIME_BUCKETS.map((b) => {
-        const ms = rows.reduce((n, t) => n + t[b], 0);
-        return [b, { ms, share: total > 0 ? ms / total : null }];
-      }));
-      const tickets = rows.slice()
-        .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id, undefined, { numeric: true }))
-        .slice(0, TIME_SPLIT_TICKETS);
-      return [r.key, { total, buckets, tickets }];
-    })),
+    timeSplit: Object.fromEntries(REPORT_RANGES.map((r) => [r.key, timeSplitFor(r.key)])),
   };
 }
