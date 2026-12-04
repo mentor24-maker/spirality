@@ -12,7 +12,7 @@
  * table) on Opus. Review and intake never use it.
  *
  * THE LOOK-AHEAD. The runner learns the ticket only when the pass claims it,
- * so this reads it first the way the pass will: the first line of
+ * so this reads it first the way the pass will: `pass-reconcile`, then the first line of
  * `queue --claimable` (Rework before Queued), then `get` for its type. The
  * lane builds one ticket at a time, so the two agree except in a rare race.
  * Anything that cannot be read is a failure with one line saying why, and the
@@ -80,10 +80,14 @@ function failed(what, r) {
  * saying why no model could be chosen. `run(args)` is a stand-in for tests.
  */
 export function chooseModel({ run = defaultRun } = {}) {
+  // The pass's own first step: a ticket a dead pass left in Building goes back
+  // to Rework, which the queue reads first. Exit 0 and 3 are both normal.
+  const rec = run(['pass-reconcile']);
+  if (rec.error || (rec.status !== 0 && rec.status !== 3)) return { code: 1, line: failed('pass-reconcile', rec) };
   const q = run(['queue', '--claimable']);
   if (q.error || q.status !== 0) return { code: 1, line: failed('the queue read', q) };
   const id = firstClaimable(q.stdout);
-  if (id == null) return { code: 1, line: 'the queue has no claimable ticket to choose a model from' };
+  if (id == null) return { code: 1, line: 'nothing to claim yet, so no ticket to choose a model from' };
   const g = run(['get', '--task', id]);
   if (g.error || g.status !== 0) return { code: 1, line: failed(`reading ${id}`, g) };
   const type = typeFromGet(g.stdout);

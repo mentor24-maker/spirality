@@ -407,5 +407,8 @@ test('"By Ticket" is offered in loop-build\'s model choice only, and its last pa
     }
     assert.match(modelLastPassText({ value: 'by-ticket', lastModel: 'claude-opus-5-5' }, view.models), /^In effect: the last pass ran on Opus 5\.5, chosen from its ticket/);
     assert.equal(controlValueText({ kind: 'model', value: 'by-ticket' }, view.models), 'By Ticket');
+    assert.match(modelLastPassText({ value: 'by-ticket', lastModel: 'default' }, view.models), /fell back to Claude's default/);
+    const row = renderPipelineControls({ ...view, controls: view.controls.map((c) => (c.key === 'model.loop-build' ? { ...c, value: 'by-ticket', lastModel: 'claude-sonnet-5-5' } : c)) });
+    assert.match(/data-control="model\.loop-build"[\s\S]*?<\/tr>/.exec(row)[0], /<span class="in-effect">In effect/);
   } finally { await f.cleanup(); }
 });

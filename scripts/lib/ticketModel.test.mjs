@@ -47,7 +47,7 @@ test('typeFromGet reads the header only', () => {
   assert.equal(typeFromGet('id: SP-1\n---\ntype: feature'), undefined);
 });
 
-const runner = (queue, get) => (args) => (args[0] === 'queue' ? queue : get);
+const runner = (queue, get, calls = []) => (args) => { calls.push(args[0]); return args[0] === 'queue' ? queue : args[0] === 'pass-reconcile' ? { status: 0, stdout: '', stderr: '', error: null } : get; };
 const ok = (stdout) => ({ status: 0, stdout, stderr: '', error: null });
 
 test('chooseModel answers model, ticket and type', () => {
@@ -57,9 +57,19 @@ test('chooseModel answers model, ticket and type', () => {
 
 test('chooseModel says why in one line when it cannot choose', () => {
   assert.match(chooseModel({ run: runner({ status: 1, stdout: '', stderr: 'fetch failed\n', error: null }, ok('')) }).line, /^the queue read failed \(exit 1: fetch failed\)$/);
-  assert.match(chooseModel({ run: runner(ok('0 task(s) claimable'), ok('')) }).line, /no claimable ticket/);
+  assert.match(chooseModel({ run: runner(ok('0 task(s) claimable'), ok('')) }).line, /nothing to claim/);
   assert.match(chooseModel({ run: runner(ok(QUEUE), { status: 1, stdout: '', stderr: 'nope', error: null }) }).line, /^reading SP-493 failed/);
   assert.match(chooseModel({ run: runner(ok(QUEUE), ok('id: SP-493\n---')) }).line, /printed no type line/);
   assert.match(chooseModel({ run: runner({ status: null, stdout: '', stderr: '', error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) }, ok('')) }).line, /took longer than/);
   for (const r of [chooseModel({ run: runner({ status: 1, stdout: '', stderr: '', error: null }, ok('')) })]) assert.equal(r.code, 1);
+});
+
+test('chooseModel runs pass-reconcile before it reads the queue, and takes exit 3 as normal', () => {
+  const calls = [];
+  chooseModel({ run: runner(ok(QUEUE), ok('id: SP-493\ntype:     fix\n---'), calls) });
+  assert.deepEqual(calls, ['pass-reconcile', 'queue', 'get']);
+  const run3 = (args) => (args[0] === 'pass-reconcile' ? { status: 3, stdout: '', stderr: '', error: null } : args[0] === 'queue' ? ok(QUEUE) : ok('type: fix\n---'));
+  assert.equal(chooseModel({ run: run3 }).code, 0);
+  const bad = (args) => (args[0] === 'pass-reconcile' ? { status: 1, stdout: '', stderr: 'no\n', error: null } : ok(QUEUE));
+  assert.match(chooseModel({ run: bad }).line, /^pass-reconcile failed \(exit 1: no\)$/);
 });
