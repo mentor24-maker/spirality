@@ -984,6 +984,24 @@ so it is done **by a hand-run session, with Dane's word**, never by a loop.
    `spirality.project.json`; once merged and the tracker restarted, invite
    and reset emails link to the name.
 
+**The funnel watchdog** (SP-490). On 2026-12-02 the tracker and `tailscaled`
+both ran, yet the public address answered nothing for 20 minutes; only
+`tailscale down` then `up` fixed it. `scripts/funnel_watchdog.mjs` now runs on
+every relay wake (every 10 minutes) for a project whose config sets
+`trackerPublicUrl`, under its own limit (`RELAY_FUNNEL_LIMIT_SECONDS`, 300).
+It checks that the tracker answers `401` at `127.0.0.1:<trackerPort>/me` and
+that the outside address does too, through `trackerPageUrl` (not the `ts.net`
+name, which can answer from inside the tailnet while Funnel's relays are
+dead). A dead outside address is checked again after 20 seconds; still dead,
+it reads the Mini's name from `tailscale status --json`, runs `down` then `up
+--hostname=<that name>`, and checks until the address answers or 90 seconds
+pass. At most one reconnect an hour. A reconnect that worked is one log line
+and a plain note on the bus; one that did not, or a failed `down`/`up`, is one
+`ALARM:` (texted), at most once every 6 hours, and says so. A tracker that
+does not answer on the Mini is left alone. By hand:
+`node scripts/funnel_watchdog.mjs --dry-run` prints what it would do and
+runs and posts nothing.
+
 **Undo:** remove the name from `spirality-tracker-page` and add it back to
 StarCaster's project; nothing on the Mini changes. If the Funnel address
 ever changes, change `trackerPublicUrl`, run

@@ -410,7 +410,10 @@ run_relay_heartbeat "$RUN_DIR" "${RELAY_HEARTBEAT_LIMIT_SECONDS:-180}" ${DRY_RUN
 # scripts/stale_answer.mjs). They run on every wake, whatever the steps above
 # did, each under its own time limit, and they never change this pass's
 # verdict or stop it: a failure is one line naming the watchdog and its exit
-# code. A dry run reads and prints only.
+# code. A dry run reads and prints only. The same step first runs the funnel
+# watchdog (SP-490) for a project with a trackerPublicUrl: the public address
+# dead while the tracker answers reconnects Tailscale, under its own limit
+# (RELAY_FUNNEL_LIMIT_SECONDS), and never changes this pass's verdict.
 run_relay_watchdogs "$RUN_DIR" "${RELAY_WATCHDOG_LIMIT_SECONDS:-180}" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
 
 # Then which files each open pull request changes (SP-349): a pull request
