@@ -90,6 +90,9 @@ function scratch() {
   copyFileSync(join(REPO, 'scripts/install_loop_runner.sh'), join(sp, 'scripts/install_loop_runner.sh'));
   symlinkSync(join(REPO, 'scripts/project_config.mjs'), join(sp, 'scripts/project_config.mjs'));
   for (const f of ['launchd_reload.sh', 'gh_auth.sh', 'loopSchedule.mjs', 'releaseCheckout.mjs', 'claudeTrust.mjs']) symlinkSync(join(REPO, 'scripts/lib', f), join(sp, 'scripts/lib', f));
+  // The command-drift check --status runs (SP-499).
+  symlinkSync(join(REPO, 'scripts/plist_drift.mjs'), join(sp, 'scripts/plist_drift.mjs'));
+  symlinkSync(join(REPO, 'scripts/lib/plistDrift.mjs'), join(sp, 'scripts/lib/plistDrift.mjs'));
   symlinkSync(process.execPath, join(home, '.local/bin/node'));
   const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
   writeFileSync(join(sp, 'spirality.project.json'), JSON.stringify({
@@ -443,7 +446,7 @@ test('--status says when the installed backup plist still runs the old command, 
     writeFileSync(s.daemon('tracker-backup'), `<plist><dict><key>ProgramArguments</key>\n<array>\n<string>/bin/bash</string>\n<string>/elsewhere/scripts/run_backup.sh</string>\n</array></dict></plist>\n`);
     const other = s.run(['--status']);
     assert.match(other.stdout, /^runs:     \/elsewhere\/scripts\/run_backup\.sh — not the one beside this installer/m);
-    assert.doesNotMatch(other.stdout, /OUT OF DATE/);
+    assert.doesNotMatch(other.stdout, /^runs:     OUT OF DATE/m);
     rmSync(s.daemon('tracker-backup'));
 
     // The installer's own plist for it is current.
@@ -454,5 +457,70 @@ test('--status says when the installed backup plist still runs the old command, 
     const fresh = s.run(['--status']);
     assert.match(fresh.stdout, /^runs:     .*scripts\/run_backup\.sh \(the log trim and the failure ALARM run with each backup\)$/m);
     assert.doesNotMatch(fresh.stdout, /OUT OF DATE/);
+  } finally { s.done(); }
+});
+
+// --status says whether each installed job runs the command the installer would
+// write now (SP-499), the way the 12/1 backup plist should have been caught.
+function installAsExpected(s) {
+  const printed = s.run(['--print-expected-plists']);
+  assert.equal(printed.status, 0, printed.stderr);
+  const files = new Map();
+  let current = null;
+  for (const line of printed.stdout.split('\n')) {
+    const m = /^=== (.+)$/.exec(line);
+    if (m) { current = m[1]; files.set(current, []); } else if (current) files.get(current).push(line);
+  }
+  return files;
+}
+const commandLine = (out, job) => {
+  const at = out.indexOf(`── ${job}\n`);
+  assert.ok(at >= 0, `no ${job} section`);
+  const rest = out.slice(at + 1);
+  const next = rest.indexOf('\n── ');
+  return (rest.slice(0, next < 0 ? undefined : next).match(/^command:.*$/m) || [''])[0];
+};
+
+test('--status: a backup plist still running tracker/backup.mjs is OUT OF DATE with both commands and the plain install; matching plists are up to date (SP-499)', () => {
+  const s = scratch();
+  try {
+    const files = installAsExpected(s);
+    for (const [path, lines] of files) {
+      if (path.startsWith(s.daemons)) continue; // desktop-session copies only
+      writeFileSync(path, lines.join('\n'));
+    }
+    const ok = s.run(['--status']);
+    assert.equal(ok.status, 0, ok.stderr);
+    for (const job of ['loop-build', 'relay', 'tracker', 'tracker-backup']) assert.equal(commandLine(ok.stdout, job), 'command:  up to date', job);
+
+    const backup = s.agent('tracker-backup');
+    const text = readFileSync(backup, 'utf8');
+    // Only an environment value and a time differ: still up to date.
+    writeFileSync(backup, text.replace('<integer>3</integer>', '<integer>4</integer>').replace(/(<key>TRACKER_BACKUP_DIR<\/key>\s*<string>)[^<]*/, '$1/elsewhere'));
+    assert.equal(commandLine(s.run(['--status']).stdout, 'tracker-backup'), 'command:  up to date');
+
+    // The old command: node tracker/backup.mjs.
+    writeFileSync(backup, text.replace(/<array>[\s\S]*?<\/array>/, '<array>\n        <string>/usr/bin/node</string>\n        <string>tracker/backup.mjs</string>\n    </array>'));
+    const r = s.run(['--status']);
+    const line = commandLine(r.stdout, 'tracker-backup');
+    assert.match(line, /^command:  OUT OF DATE: installed runs \/usr\/bin\/node tracker\/backup\.mjs, the installer now writes \/bin\/bash .*\/scripts\/run_backup\.sh /);
+    assert.ok(line.endsWith(` Run ${s.sp}/scripts/install_loop_runner.sh --install to update it.`), line);
+    assert.equal(commandLine(r.stdout, 'tracker'), 'command:  up to date');
+  } finally { s.done(); }
+});
+
+test('--status: an out-of-date system service names the sudo system install; a plist it cannot read says so on its line (SP-499)', () => {
+  const s = scratch();
+  try {
+    const files = installAsExpected(s);
+    for (const [path, lines] of files) if (path.startsWith(s.daemons)) writeFileSync(path, lines.join('\n'));
+    writeFileSync(s.daemon('tracker-backup'), readFileSync(s.daemon('tracker-backup'), 'utf8').replace(/<array>[\s\S]*?<\/array>/, '<array>\n        <string>/usr/bin/node</string>\n        <string>tracker/backup.mjs</string>\n    </array>'));
+    writeFileSync(s.daemon('tracker'), 'not a plist at all\n');
+    const r = s.run(['--status']);
+    assert.equal(r.status, 0, r.stderr);
+    const backup = commandLine(r.stdout, 'tracker-backup');
+    assert.match(backup, /^command:  OUT OF DATE: installed runs \/usr\/bin\/node tracker\/backup\.mjs,/);
+    assert.ok(backup.endsWith(` Run sudo ${s.sp}/scripts/install_loop_runner.sh --system-tracker to update it.`), backup);
+    assert.match(commandLine(r.stdout, 'tracker'), /^command:  could not be checked: .*no ProgramArguments/);
   } finally { s.done(); }
 });
