@@ -1,0 +1,9 @@
+## 2026-12-05 — Warn when a job on the Mini runs an older command than the installer now writes (#427)
+
+The Mini runs its background jobs from small settings files (plists) that only the installer writes. When we changed what the installer writes, nothing told us the Mini was still running the old one. That is how the nightly backup kept running its old command on 12/1 while its fix was marked Live, so the log trim and the backup-failure alarm never ran.
+
+Now there is a check. `install_loop_runner.sh --status` prints one `command:` line per job saying `up to date`, or `OUT OF DATE` with the old command, the new one and the exact command that updates it (a plain install for a desktop job, the `sudo` one for a system service). Once a day the relay posts one warning on the bus naming each out-of-date job, says nothing when all match, and does not repeat the same warning the next day. Only the command is compared, so a different time or setting never raises it.
+
+Nothing reruns the installer: that stays a step Dane takes on the Mini. First read on the real machine already shows one honest finding: the relay's installed job lacks `--tick`.
+
+**Review round 1 (same PR).** The first version only checked Spirality's own jobs, but the same installer also writes StarCaster's and Cassidy's lanes and relay. Those were never compared, so a change to them could have drifted silently, the 12/1 failure again. The daily check now runs once for Spirality and once for each project whose relay runs Spirality's script, each with its own memory of what it already said, so a project's warning is said once. A project still on its own old copy of the loop is left out: it runs a different program on purpose. Also: arguments are compared one by one, a changed lane interval is reported (the doc now says so), and `--status` run from a worktree says it cannot compare instead of calling every job out of date.

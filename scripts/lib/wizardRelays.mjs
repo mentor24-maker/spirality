@@ -15,7 +15,8 @@
  *   skipped<TAB><plist><TAB><reason>       one that cannot be swept, and why
  *
  * Relays that run Spirality's own script are left out: they clean their own
- * worktrees. Nothing here names a project: everything comes from the plists
+ * worktrees. With `--own` it is the other way round: only the projects whose
+ * relay runs Spirality's script (Spirality's own relay excluded). Nothing here names a project: everything comes from the plists
  * and each checkout's own manifest.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
@@ -51,7 +52,7 @@ function slugOf(checkout) {
  * Every relay plist in `agentsDir` that does not run `<repo>/scripts/run_relay.sh`:
  * `{ plist, project: {slug, checkout} }` or `{ plist, skipped: reason }`.
  */
-export function wizardRelays({ agentsDir, repo }) {
+export function wizardRelays({ agentsDir, repo, own: wantOwn = false }) {
   const own = real(join(repo, 'scripts', 'run_relay.sh'));
   let names = [];
   try { names = readdirSync(agentsDir).filter((n) => /\.relay\.plist$/.test(n)).sort(); } catch { return []; }
@@ -61,8 +62,10 @@ export function wizardRelays({ agentsDir, repo }) {
     let text;
     try { text = readFileSync(plist, 'utf8'); } catch (err) { out.push({ plist, skipped: `could not be read (${err.code || err.message})` }); continue; }
     const program = plistString(text, 'ProgramArguments');
-    if (program && real(program) === own) continue;
+    const runsOwn = Boolean(program) && real(program) === own;
+    if (wantOwn !== runsOwn) continue;
     const checkout = plistString(text, 'WorkingDirectory');
+    if (wantOwn && real(checkout) === real(repo)) continue; // Spirality's own relay
     if (!checkout || !existsSync(checkout)) { out.push({ plist, skipped: `its WorkingDirectory (${checkout || 'none'}) is not a folder on this machine` }); continue; }
     if (!existsSync(join(checkout, 'spirality.project.json'))) { out.push({ plist, skipped: `${checkout} holds no spirality.project.json` }); continue; }
     const slug = slugOf(checkout);
@@ -76,7 +79,8 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
   const arg = (n) => { const i = process.argv.indexOf(n); return i === -1 ? undefined : process.argv[i + 1]; };
   const agentsDir = arg('--agents'); const repo = arg('--repo');
   if (!agentsDir || !repo) { console.error('usage: wizardRelays.mjs --agents <LaunchAgents folder> --repo <Spirality folder>'); process.exit(2); }
-  for (const r of wizardRelays({ agentsDir, repo })) {
+  // --own lists the projects whose relay runs Spirality's script instead (the daily plist-drift check, SP-499).
+  for (const r of wizardRelays({ agentsDir, repo, own: process.argv.includes('--own') })) {
     console.log(r.project ? `project\t${r.project.slug}\t${r.project.checkout}` : `skipped\t${r.plist}\t${r.skipped}`);
   }
 }
