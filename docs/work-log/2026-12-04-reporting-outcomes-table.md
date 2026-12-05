@@ -1,4 +1,4 @@
-## 2026-12-04 — On reporting, combine the following into a single table, with each of the following as columns: (#PR)
+## 2026-12-04 — On reporting, combine the following into a single table, with each of the following as columns: (#423)
 
 The Reporting page had four separate little tables for how finished work went:
 Sent Back, Waiting on You, Closed Without Finishing and Time to Finish. Each
