@@ -65,9 +65,14 @@ export function roundsFromGet(text) {
   return undefined;
 }
 
-/** True when any comment text carries the note `pass-timeout` posts (lib/passTimeout.js). */
+/**
+ * True when a comment STARTS with the note `pass-timeout` posts for a build
+ * pass (lib/passTimeout.js counts its own notes the same way). A review or
+ * intake pass's note, or a comment that only quotes one, does not count.
+ */
 export function hasTimeLimitStop(text) {
-  return String(text ?? '').includes(TIMEOUT_MARK);
+  const mark = `${TIMEOUT_MARK} a /loop-build pass`;
+  return String(text ?? '').split('\n').some((line) => line.startsWith(mark));
 }
 
 /** The ticket id on the first task line of `queue --claimable`'s output, or null. */
@@ -120,8 +125,8 @@ export function chooseModel({ run = defaultRun } = {}) {
   const base = modelForType(type);
   const label = type === '(none)' ? 'no type' : type;
   // SP-494: one step up after a send-back or a time-limit stop, however many.
-  // History that cannot be read leaves the choice as the type table made it,
-  // and a second line says so.
+  // When either read fails the history is unknown, so the choice stays as the
+  // type table made it, with no reason, and a second line says why.
   const reasons = [];
   let unread = null;
   const rounds = roundsFromGet(g.stdout);
@@ -130,10 +135,10 @@ export function chooseModel({ run = defaultRun } = {}) {
   const c = run(['comments', '--task', id]);
   if (c.error || c.status !== 0) unread = unread ?? failed(`reading ${id}'s comments`, c);
   else if (hasTimeLimitStop(c.stdout)) reasons.push('a time-limit stop');
+  if (unread) return { code: 0, line: `${base} ${id} ${label}\nhistory not read (${unread}), so the type's choice stands` };
   const model = reasons.length ? stepUp(base) : base;
   const why = reasons.length && model !== base ? `, up one after ${reasons.join(' and ')}` : '';
-  const second = unread ? `\nhistory not read (${unread}), so no step up was considered` : '';
-  return { code: 0, line: `${model} ${id} ${label}${why}${second}` };
+  return { code: 0, line: `${model} ${id} ${label}${why}` };
 }
 
 function runAsCommand() {

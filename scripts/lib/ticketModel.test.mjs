@@ -105,8 +105,14 @@ test('history that cannot be read keeps the table\'s choice and says so on a sec
   const r = chooseModel({ run: hist('documentation', 1, bad) });
   assert.equal(r.code, 0);
   const [first, second] = r.line.split('\n');
-  assert.equal(first, `${SONNET} SP-493 documentation, up one after a send-back`);
-  assert.match(second, /^history not read \(reading SP-493's comments failed/);
+  assert.equal(first, `${HAIKU} SP-493 documentation`);
+  assert.match(second, /^history not read \(reading SP-493's comments failed.*so the type's choice stands$/);
   const none = chooseModel({ run: (a) => (a[0] === 'get' ? ok('type: fix\n---') : hist('fix', 0, QUIET)(a)) });
   assert.match(none.line, /^claude-sonnet-5-5 SP-493 fix\nhistory not read \(SP-493 printed no rounds line\)/);
+});
+test('a review or intake pass note, or a quoted one, does not step up a build', () => {
+  const review = ok('1 comment\n⏱ Time limit: a /loop-review pass was stopped');
+  assert.equal(chooseModel({ run: hist('documentation', 0, review) }).line, `${HAIKU} SP-493 documentation`);
+  const quoted = ok('1 comment\nSee > ⏱ Time limit: a /loop-build pass was stopped earlier');
+  assert.equal(chooseModel({ run: hist('documentation', 0, quoted) }).line, `${HAIKU} SP-493 documentation`);
 });
