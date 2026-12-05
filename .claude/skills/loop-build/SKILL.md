@@ -242,6 +242,25 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    are unknown: say so on the ticket and in your report, and never treat it
    as none.
 
+   **Read the project's context documents first.** The Docs page keeps files
+   for the project as a whole. Save them outside the repository, into this
+   lane's own folder, emptied at the start of each pass, and read every one before writing any code:
+
+   ```bash
+   CTX=/tmp/<project>-context-build && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"
+   ```
+
+   It prints `saved <path> (<size> bytes)` per file (`context-docs: (none)`
+   when there are none). Read only the files on those `saved` lines, never
+   whatever else a folder holds: one folder per lane, emptied first, keeps a document Dane
+   removed out of what you read, and two lanes never share it. Empty it at
+   the start, not the end: a pass that dies leaves nothing behind for long. It exits non-zero naming any file that did not save; that is a
+   failure you report, never one you build past. A tracker that keeps no
+   context documents (ClickUp) prints so on the error stream and exits
+   non-zero: report that in one line and carry on, the same as `attachments:
+   (not kept on ClickUp)`. Never copy one into the repository or a pull
+   request.
+
    **Apply the type he chose before building (SP-346).** `get` prints the
    ticket's `type:` (called its kind until 2026-11-28, SP-426). When Dane's
    reply to the intake card (or any later comment of his) names a different
@@ -427,6 +446,7 @@ npm run clickup -- claim --task <id>                                   # safe cl
 npm run clickup -- likely-files --task <id> --files <path>,<path>      # an older ticket naming no files: add its Likely files: line first
 npm run clickup -- get --task <id>                                     # header + body; also shows any recorded PR, send-back rounds and attachments
 npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments  # save the ticket's files, to read before building
+CTX=/tmp/<project>-context-build && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"   # the project's Context Documents, into this lane's own emptied folder, to read first
 npm run clickup -- comments --task <id>                                # the review notes live here on a Rework ticket
 npm run clickup -- pr-opened --task <id> --pr <pr-url> --human-hours <N> --body-file -   # record the PR — REQUIRED, and it verifies itself
 npm run clickup -- status --task <id> --status "In review"             # hand off (assignees auto-cleared)

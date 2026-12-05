@@ -254,6 +254,9 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   get --task <id>                                 header + body, with one attachments: line per file on the ticket
   attachments --task <id> --to <folder>           save every file on the ticket into the folder, each checked against its
                                                   size; exit 1 if any did not save (or the tracker keeps no files)
+  context-docs [--to <folder>]                    the project's Context Documents: list them, or with --to save each into the
+                                                  folder, checked against its size; exit 1 if any did not save (or the tracker
+                                                  keeps none)
   task-name --task <id>                           the name and nothing else (for a PR title)
   move --task <id> --to <project slug>            move a ticket, with every comment, file, tag and event, into another
                                                   tracker project under its next id; the old id keeps opening it. Read
@@ -536,9 +539,9 @@ function attachmentLine(a) {
  * any name in `taken`: the name itself, then `stem-2.ext`, `stem-3.ext`, ...
  * Only the file name's last part is used, so a name can never leave the folder.
  */
-function freeFileName(folder, name, taken) {
+function freeFileName(folder, name, taken, fallback = 'attachment') {
   let base = basename(String(name).replace(/\\/g, '/'));
-  if (!base || base === '.' || base === '..') base = 'attachment';
+  if (!base || base === '.' || base === '..') base = fallback;
   const ext = extname(base);
   const stem = ext ? base.slice(0, -ext.length) : base;
   for (let n = 1; ; n += 1) {
@@ -1837,6 +1840,74 @@ if (cmd === 'whoami') {
     process.exit(1);
   }
   console.error(`${listed.files.length} attachment(s) on ${task} saved to ${folder}`);
+
+} else if (cmd === 'context-docs') {
+  // The project's Context Documents (the tracker's Docs page): listed, or
+  // saved into a folder for the pass to read before it starts (SP-501).
+  const to = arg('to');
+  if (flag('to') && (!to || to.startsWith('--'))) {
+    console.error('context-docs: --to needs a folder after it; nothing was listed or saved.');
+    process.exit(1);
+  }
+  const listed = await tracker.listProjectDocs();
+  if (listed.unsupported) {
+    console.error(listed.json?.err || 'this tracker keeps no context documents');
+    process.exit(1);
+  }
+  if (!listed.res.ok) die('read the context documents', listed);
+  const docs = listed.json.docs;
+  if (!to) {
+    if (!docs.length) console.log('context-docs: (none)');
+    for (const d of docs) console.log(`context-doc: ${d.name} (${d.size} bytes, doc ${d.id})`);
+    reportLimits();
+    process.exit(0);
+  }
+  if (!docs.length) {
+    console.log('context-docs: (none); nothing to save');
+    reportLimits();
+    process.exit(0);
+  }
+  const folder = resolvePath(to);
+  try {
+    mkdirSync(folder, { recursive: true });
+  } catch (err) {
+    console.error(`could not make the folder ${folder} (${err.message}); nothing was saved.`);
+    process.exit(1);
+  }
+  const taken = new Set();
+  const failed = [];
+  for (const d of docs) {
+    const got = await tracker.downloadProjectDoc(d.id);
+    if (!got.res.ok || !got.bytes) {
+      failed.push(d.name);
+      console.error(`NOT saved ${d.name} (doc ${d.id}): HTTP ${got.res.status} ${got.json?.err || String(got.text || '').slice(0, 300)}`);
+      continue;
+    }
+    if (got.bytes.length !== Number(d.size)) {
+      failed.push(d.name);
+      console.error(`NOT saved ${d.name} (doc ${d.id}): ${got.bytes.length} bytes arrived, the tracker lists ${d.size}`);
+      continue;
+    }
+    const name = freeFileName(folder, d.name, taken, 'context-doc');
+    const path = joinPath(folder, name);
+    try {
+      writeFileSync(path, got.bytes, { flag: 'wx' });
+      taken.add(name);
+      const onDisk = statSync(path).size;
+      if (onDisk !== Number(d.size)) throw new Error(`${onDisk} bytes on disk, the tracker lists ${d.size}`);
+    } catch (err) {
+      failed.push(d.name);
+      console.error(`NOT saved ${d.name} (doc ${d.id}) to ${path}: ${err.message}`);
+      continue;
+    }
+    console.log(`saved ${path} (${d.size} bytes)`);
+  }
+  reportLimits();
+  if (failed.length) {
+    console.error(`\n${failed.length} of ${docs.length} context document(s) did NOT save: ${failed.join(', ')}`);
+    process.exit(1);
+  }
+  console.error(`${docs.length} context document(s) saved to ${folder}`);
 
 } else if (cmd === 'task-name') {
   const task = arg('task');

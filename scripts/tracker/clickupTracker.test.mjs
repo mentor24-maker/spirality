@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createClickupTracker, NO_ATTACHMENTS_ON_CLICKUP } from './clickupTracker.mjs';
+import { createClickupTracker, NO_ATTACHMENTS_ON_CLICKUP, NO_CONTEXT_DOCS_ON_CLICKUP } from './clickupTracker.mjs';
 import { isMachineComment } from '../lib/machineComment.mjs';
 import { ARCHIVE_MAX_PAGES } from '../../lib/commentPages.js';
 
@@ -218,6 +218,21 @@ test('attachments on ClickUp: no request, and the command exits 1 with a plain s
     assert.equal(r.out, '');
     assert.equal(r.err.trim(), NO_ATTACHMENTS_ON_CLICKUP);
     assert.equal(existsSync(join(r.dir, 'saved')), false);
+  } finally { await api.close(); }
+});
+
+test('context-docs on ClickUp: no request, exit 1 with a plain sentence on stderr, never "(none)" (SP-501)', async () => {
+  const api = await fakeClickup();
+  try {
+    for (const args of [['context-docs'], ['context-docs', '--to', '<dir>/saved']]) {
+      const r = await clickupDoor(api.apiBase, args);
+      assert.equal(r.code, 1);
+      assert.equal(r.out, '');
+      assert.doesNotMatch(r.out, /\(none\)/);
+      assert.equal(r.err.trim(), NO_CONTEXT_DOCS_ON_CLICKUP);
+      assert.equal(existsSync(join(r.dir, 'saved')), false);
+    }
+    assert.equal(api.seen.length, 0);
   } finally { await api.close(); }
 });
 

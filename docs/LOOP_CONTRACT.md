@@ -15,6 +15,8 @@ lanes run from this repository. As of 2026-11-30 (SP-459) it is:
 (`npm run clickup`) and its two tracker doors,
 `scripts/tracker/apiTracker.mjs` and `scripts/tracker/clickupTracker.mjs`.
 A rule that names a file names Spirality's copy unless it says otherwise.
+Each lane (intake, build, review) first saves and reads the project's context
+documents with `npm run clickup -- context-docs --to <folder>` (SP-501) *(skill rule)*.
 Where a rule exists because something went wrong, the incident is named with
 its date, so the next person to want to "simplify" it can see what it costs.
 
