@@ -25,6 +25,11 @@ function scratch(t) {
   copyFileSync(join(HERE, '..', 'run_with_time_limit.sh'), join(repo, 'scripts', 'run_with_time_limit.sh'));
   writeFileSync(join(repo, 'bin', 'npm'), [
     '#!/bin/sh',
+    // The bus post (SP-508): record the message, answer as told, touch nothing else.
+    'case "$*" in *bus-post*)',
+    `  echo "project=$SPIRALITY_PROJECT $(pwd)" >> "${join(repo, 'bus-calls')}"`,
+    `  for a in "$@"; do f="$a"; done; cat "$f" >> "${join(repo, 'bus-bodies')}"`,
+    '  exit "${NPM_BUS_EXIT:-0}" ;; esac',
     `echo "$(pwd) $*" >> "${join(repo, 'calls')}"`,
     '[ -n "${NPM_SLEEP:-}" ] && sleep "$NPM_SLEEP"',
     'echo "removed wt-one (branch wt-one deleted)"',
@@ -40,6 +45,9 @@ function scratch(t) {
   const log = join(repo, 'logs', 'proj-worktree-cleanup.log');
   return {
     repo, stamp, log,
+    busCalls: () => (existsSync(join(repo, 'bus-calls')) ? readFileSync(join(repo, 'bus-calls'), 'utf8').split('\n').filter(Boolean) : []),
+    busBodies: () => (existsSync(join(repo, 'bus-bodies')) ? readFileSync(join(repo, 'bus-bodies'), 'utf8') : ''),
+    failures: () => (existsSync(`${stamp}.failures`) ? readFileSync(`${stamp}.failures`, 'utf8').trim() : null),
     calls: () => readFileSync(join(repo, 'calls'), 'utf8').split('\n').filter(Boolean),
     stampValue: () => (existsSync(stamp) ? Number(readFileSync(stamp, 'utf8').trim()) : null),
   };
@@ -311,4 +319,80 @@ test('run_relay.sh hands the clean-up Spirality\'s folder and the project\'s, ne
   const sh = readFileSync(join(REPO, 'scripts', 'run_relay.sh'), 'utf8');
   assert.match(sh, /RELAY_WORKTREE_CLEANUP_PROJECT="\$PROJECT" run_relay_worktree_cleanup "\$REPO"/);
   assert.doesNotMatch(sh, /run_relay_worktree_cleanup "\$RUN_DIR"/);
+});
+
+// A cleanup that keeps failing says so on the bus (SP-508).
+const FAIL = { NPM_EXIT: '2', NPM_COUNT: '' };
+const run = (s, args = [], env = FAIL) => { rmSync(s.stamp, { force: true }); return step(s, args, env); };
+
+test('one failed run posts nothing; the second in a row posts once, naming the project, the failure and the log', (t) => {
+  const s = scratch(t);
+  const r1 = run(s);
+  assert.match(r1.stdout, /clean-up FAILED/);
+  assert.equal(s.busCalls().length, 0);
+  assert.equal(s.failures().split(' ')[0], '1');
+  const r2 = run(s);
+  assert.equal(s.busCalls().length, 1);
+  assert.match(s.busCalls()[0], /^project= .*relay-worktree-cleanup-/, 'posted from the folder the door is in');
+  const body = s.busBodies();
+  assert.match(body, /worktree clean-up for proj has failed 2 runs in a row/);
+  assert.match(body, /the clean-up FAILED \(exit 2: it printed no count line\)/);
+  assert.match(body, /proj-worktree-cleanup\.log/);
+  assert.match(r2.stdout, /posted it on the bus/);
+  assert.match(r2.stdout, /returned 0/);
+});
+
+test('a third failure inside six hours posts nothing, and one after six hours posts again', (t) => {
+  const s = scratch(t);
+  run(s); run(s);
+  assert.equal(s.busCalls().length, 1);
+  run(s); run(s);
+  assert.equal(s.busCalls().length, 1, 'still inside six hours');
+  const [n] = s.failures().split(' ');
+  writeFileSync(`${s.stamp}.failures`, `${n} ${now() - 6 * 3600 - 5}\n`);
+  run(s);
+  assert.equal(s.busCalls().length, 2);
+});
+
+test('a finished run with 0 failed resets the count, so the next single failure posts nothing', (t) => {
+  const s = scratch(t);
+  run(s);
+  run(s, [], {});
+  assert.equal(s.failures().split(' ')[0], '0');
+  run(s);
+  assert.equal(s.busCalls().length, 0);
+});
+
+test('a finished run with some removals refused counts as failed', (t) => {
+  const s = scratch(t);
+  const env = { NPM_EXIT: '1', NPM_COUNT: '3 removed, 2 kept, 1 failed' };
+  run(s, [], env);
+  const r = run(s, [], env);
+  assert.equal(s.busCalls().length, 1);
+  assert.match(s.busBodies(), /3 removed, 2 kept, 1 failed \(exit 1: git refused some removals\)/);
+  assert.match(r.stdout, /returned 0/);
+});
+
+test('a project with no bus, and a dry run, post nothing and say so', (t) => {
+  const s = scratch(t);
+  run(s, ['--no-bus']);
+  const r = run(s, ['--no-bus']);
+  assert.equal(s.busCalls().length, 0);
+  assert.match(r.stdout, /this project has no bus, so nothing was posted/);
+  const d = scratch(t);
+  for (let i = 0; i < 3; i++) step(d, ['--dry-run'], FAIL);
+  const r2 = step(d, ['--dry-run'], FAIL);
+  assert.equal(d.busCalls().length, 0);
+  assert.equal(d.failures(), null, 'a dry run writes no count');
+  assert.doesNotMatch(r2.stdout, /posted it on the bus/);
+});
+
+test('a bus post that fails says so, is tried again, and the clean-up still returns 0', (t) => {
+  const s = scratch(t);
+  run(s);
+  const r = run(s, [], { ...FAIL, NPM_BUS_EXIT: '1' });
+  assert.match(r.stdout, /bus message did NOT land \(bus-post exit 1\)/);
+  assert.match(r.stdout, /returned 0/);
+  run(s);
+  assert.equal(s.busCalls().length, 2, 'the next failed run tries again');
 });

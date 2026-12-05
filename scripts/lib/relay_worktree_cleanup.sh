@@ -3,7 +3,7 @@
 # sourced by scripts/run_relay.sh and by its test
 # (scripts/lib/relayWorktreeCleanup.test.mjs).
 #
-#   run_relay_worktree_cleanup <spirality-folder> <limit-seconds> <stamp-file> <log-file> [--dry-run]
+#   run_relay_worktree_cleanup <spirality-folder> <limit-seconds> <stamp-file> <log-file> [--dry-run] [--no-bus]
 #
 # Every build and review pass leaves a worktree under .claude/worktrees/, and
 # on 2026-11-30 they filled the Mini's disk. This runs the existing
@@ -31,6 +31,17 @@
 # step and its exit code. Each worktree's own line goes to <log-file>,
 # overwritten on every run, so the relay log stays short.
 #
+# A failed run is also counted (SP-508), in <stamp-file>.failures: a run counts
+# as failed when the clean-up FAILED line is printed or its count line shows
+# one or more failed worktrees, and a finished run with 0 failed resets the
+# count. The second failed run in a row posts ONE message on the project's bus
+# (through the door's `bus-post`, from <spirality-folder>) naming the project,
+# what failed and the log file, and no more than one every six hours however
+# many runs go on failing. A dry run, or a project with no bus (--no-bus), posts
+# nothing and says so in the relay log. A post that does not land is one line
+# saying so and is tried again on the next failed run; it never changes the
+# return, which stays 0.
+#
 # A dry run passes --dry-run (prints "would be removed" and removes nothing),
 # runs whatever the stamp says, and writes neither the stamp nor <log-file>.
 #
@@ -46,10 +57,14 @@
 # `[relay] worktrees (<slug>):` line; one project failing or running past its
 # limit does not stop the next, and the sweep also returns 0.
 #
-#   run_relay_worktree_sweep <repo> <limit-seconds> <log-dir> <agents-dir> <note-stamp> [--dry-run]
+#   run_relay_worktree_sweep <repo> <limit-seconds> <log-dir> <agents-dir> <note-stamp> [--dry-run] [--no-bus]
 
 # One day, in seconds: the least time between two finished runs.
 RELAY_WORKTREE_CLEANUP_EVERY=86400
+# Failed runs in a row before the bus hears of it, and the least time between
+# two messages about one project (SP-508).
+RELAY_WORKTREE_CLEANUP_FAILS_BEFORE_POST=2
+RELAY_WORKTREE_CLEANUP_REPOST_EVERY=21600
 
 # Is a run due? 0 yes, 1 not yet. Due when the stamp is missing, not a
 # number, in the future, or at least a day old.
@@ -73,9 +88,73 @@ relay_worktree_cleanup_stamp() {
   fi
 }
 
+# Count this run (SP-508). $1 = <stamp-file>.failures (holds "<failed in a row>
+# <when the last message landed, or 0>"), $2 = "failed" or "ok", then the rest
+# is the words for the message. Prints at most one relay line. Returns 0.
+relay_worktree_cleanup_note_run() {
+  local file="$1" result="$2" what="$3" tag="$4" repo="$5" log_file="$6" dry="$7" nobus="$8"
+  local n=0 last=0 now body status label
+  if [ "$result" = "ok" ]; then
+    # A finished run with nothing failed: forget the streak, keep when we last spoke.
+    [ -n "$dry" ] && return 0
+    { read -r n last < "$file"; } 2>/dev/null || true
+    case "$last" in ""|*[!0-9]*) last=0 ;; esac
+    [ "${n:-0}" = "0" ] && return 0
+    { printf '0 %s\n' "$last" > "$file"; } 2>/dev/null
+    return 0
+  fi
+  { read -r n last < "$file"; } 2>/dev/null || true
+  case "$n" in ""|*[!0-9]*) n=0 ;; esac
+  case "$last" in ""|*[!0-9]*) last=0 ;; esac
+  n=$((n + 1))
+  now="$(date +%s)"
+  if [ "$n" -lt "$RELAY_WORKTREE_CLEANUP_FAILS_BEFORE_POST" ]; then
+    [ -z "$dry" ] && { printf '%s %s\n' "$n" "$last" > "$file"; } 2>/dev/null
+    return 0
+  fi
+  # A last-post time in the future is as good as none.
+  if [ "$now" -ge "$last" ] && [ $((now - last)) -lt "$RELAY_WORKTREE_CLEANUP_REPOST_EVERY" ]; then
+    [ -z "$dry" ] && { printf '%s %s\n' "$n" "$last" > "$file"; } 2>/dev/null
+    return 0
+  fi
+  if [ -n "$dry" ]; then
+    echo "[relay] $tag: failed $n runs in a row; a dry run posts nothing to the bus."
+    return 0
+  fi
+  if [ -n "$nobus" ]; then
+    { printf '%s %s\n' "$n" "$last" > "$file"; } 2>/dev/null
+    echo "[relay] $tag: failed $n runs in a row; this project has no bus, so nothing was posted."
+    return 0
+  fi
+  label="${RELAY_WORKTREE_CLEANUP_LABEL:-$(basename "$log_file" -worktree-cleanup.log)}"
+  body="$(mktemp "${TMPDIR:-/tmp}/relay-worktree-cleanup-post.XXXXXX")" || {
+    echo "[relay] $tag: failed $n runs in a row, but the bus message could not be prepared (no temporary file). The next failed run tries again."
+    return 0
+  }
+  printf '%s\n' "The worktree clean-up for $label has failed $n runs in a row: $what. Each worktree's line is in $log_file. The clean-up keeps trying; this message is said at most once every 6 hours." > "$body"
+  (cd "$repo" && env ${RELAY_WORKTREE_CLEANUP_PROJECT:+SPIRALITY_PROJECT="$RELAY_WORKTREE_CLEANUP_PROJECT"} SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 \
+    RUN_WITH_TIME_LIMIT_POLL=1 RUN_WITH_TIME_LIMIT_GRACE=5 \
+    "$repo/scripts/run_with_time_limit.sh" "${RELAY_WORKTREE_CLEANUP_POST_LIMIT_SECONDS:-90}" -- \
+    npm run --silent clickup -- bus-post --body-file "$body") >/dev/null 2>&1
+  status=$?
+  rm -f "$body"
+  if [ "$status" -ne 0 ]; then
+    { printf '%s %s\n' "$n" "$last" > "$file"; } 2>/dev/null
+    echo "[relay] $tag: failed $n runs in a row, and the bus message did NOT land (bus-post exit $status). The next failed run tries again."
+    return 0
+  fi
+  { printf '%s %s\n' "$n" "$now" > "$file"; } 2>/dev/null
+  echo "[relay] $tag: failed $n runs in a row: posted it on the bus (not again for 6 hours)."
+  return 0
+}
+
 run_relay_worktree_cleanup() {
-  local repo="$1" limit="$2" stamp_file="$3" log_file="$4" dry="${5:-}" status out count
+  local repo="$1" limit="$2" stamp_file="$3" log_file="$4" dry="" nobus="" flag status out count
   local args=(stale-worktrees --remove)
+  shift 4
+  for flag in "$@"; do
+    case "$flag" in --dry-run) dry="--dry-run" ;; --no-bus) nobus=yes ;; esac
+  done
   if [ "$dry" = "--dry-run" ]; then
     args+=(--dry-run)
   elif ! relay_worktree_cleanup_due "$stamp_file"; then
@@ -111,11 +190,17 @@ run_relay_worktree_cleanup() {
       echo "[relay] $tag: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again tomorrow."
     fi
     [ -z "$dry" ] && relay_worktree_cleanup_stamp "$stamp_file"
+    if [ "${count##*, }" != "0 failed" ]; then
+      relay_worktree_cleanup_note_run "$stamp_file.failures" failed "$count (exit $status: git refused some removals)" "$tag" "$repo" "$log_file" "$dry" "$nobus"
+    else
+      relay_worktree_cleanup_note_run "$stamp_file.failures" ok "" "$tag" "$repo" "$log_file" "$dry" "$nobus"
+    fi
   else
     local why="exit $status"
     [ "$status" -eq 124 ] && why="exit 124: it ran past its ${limit}s limit and was stopped"
     [ "$status" -ne 124 ] && why="$why: it printed no count line"
     echo "[relay] $tag: the clean-up FAILED ($why${count:+; $count}; $where). The relay pass carries on and its verdict is unchanged; the next wake tries again."
+    relay_worktree_cleanup_note_run "$stamp_file.failures" failed "the clean-up FAILED ($why${count:+; $count})" "$tag" "$repo" "$log_file" "$dry" "$nobus"
   fi
   if [ -n "$dry" ] && [ "$out" != "/dev/null" ]; then
     # A dry run keeps no log file, so a failure's own words are shown here.
@@ -126,7 +211,12 @@ run_relay_worktree_cleanup() {
 }
 
 run_relay_worktree_sweep() {
-  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" note_stamp="$5" dry="${6:-}" lines kind a b said=""
+  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" note_stamp="$5" dry="" flags=() flag lines kind a b said=""
+  shift 5
+  for flag in "$@"; do
+    flags+=("$flag")
+    case "$flag" in --dry-run) dry="--dry-run" ;; esac
+  done
   if ! lines="$(node "$repo/scripts/lib/wizardRelays.mjs" --agents "$agents_dir" --repo "$repo" 2>&1)"; then
     echo "[relay] worktrees (sweep): could not list the project relays in $agents_dir, so no other project's worktrees were cleared this wake: $(printf '%s' "$lines" | tail -1)"
     return 0
@@ -135,7 +225,7 @@ run_relay_worktree_sweep() {
     case "$kind" in
       project)
         RELAY_WORKTREE_CLEANUP_LABEL="$a" RELAY_WORKTREE_CLEANUP_PROJECT="$b" \
-          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/$a-relay.worktree-cleanup" "$log_dir/$a-worktree-cleanup.log" $dry </dev/null ;;
+          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/$a-relay.worktree-cleanup" "$log_dir/$a-worktree-cleanup.log" "${flags[@]+"${flags[@]}"}" </dev/null ;;
       skipped)
         # Said once a day (or in a dry run), not on every wake.
         if [ -n "$dry" ] || relay_worktree_cleanup_due "$note_stamp"; then
