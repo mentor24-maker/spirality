@@ -58,6 +58,19 @@ export function bellColour(waitingCount) {
 }
 
 /**
+ * The favicon badge for the same count (SP-497): `{ text, colour }`, or null
+ * when nothing waits (or the count is missing), which means the plain icon.
+ * Ten or more reads `9+`; the colour is the bell's, as a hex the canvas can use
+ * (yellow for one to three, red for more).
+ */
+export const BADGE_COLOURS = { yellow: '#f5b301', red: '#d92d20' };
+export function faviconBadge(waitingCount) {
+  const colour = bellColour(waitingCount);
+  if (colour === 'grey') return null;
+  return { text: waitingCount > 9 ? '9+' : String(waitingCount), colour: BADGE_COLOURS[colour] };
+}
+
+/**
  * The bus count in the header (Dane's choice D on the bus ticket: "the page count for
  * everything else"), from GET /bus: `{ text, href, title }`, or null when
  * nothing on the bus is unseen (or the answer is missing). It opens the

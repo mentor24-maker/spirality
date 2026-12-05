@@ -152,7 +152,8 @@ test('/projects/new is the page to a browser, and its logo can be drawn: the loc
     assert.equal(page.status, 200);
     assert.equal(await page.text(), readFileSync(WEB('index.html'), 'utf8'));
     const csp = page.headers.get('content-security-policy');
-    assert.match(csp, /img-src 'self' http: https:/);
+    assert.match(csp, /img-src 'self' http: https: data:;/);
+    assert.doesNotMatch(csp, /(script|style)-src[^;]*data:/);
     assert.match(csp, /script-src 'self';/);
     assert.match(csp, /default-src 'none'/);
   } finally { await f.cleanup(); }
