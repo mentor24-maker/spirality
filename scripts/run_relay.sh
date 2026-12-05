@@ -467,6 +467,15 @@ if declare -F run_relay_worktree_cleanup >/dev/null; then
   fi
 fi
 
+# Then, once a day, Spirality's own relay checks that every launchd job on
+# this machine runs the command the installer writes now (SP-499): one bus
+# warning naming each out-of-date job and the command that updates it, nothing
+# when all match. Only Spirality's own relay (one check covers the machine),
+# and with a bus to post to. Never changes this pass's verdict or stops it.
+if [ -n "$OWN" ] && [ -z "$NO_BUS" ] && declare -F run_relay_plist_drift >/dev/null; then
+  run_relay_plist_drift "$REPO" "${RELAY_PLIST_DRIFT_LIMIT_SECONDS:-120}" "$LOG_DIR/$SLUG-relay.plist-drift" ${DRY_RUN:+--dry-run}
+fi
+
 # A project's pass is over: its release checkout is no longer in use by this
 # relay, and any checkout nothing needs any more is removed (SP-276). It
 # never changes this pass's verdict. A dry run removes nothing.

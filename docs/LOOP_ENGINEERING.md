@@ -487,6 +487,24 @@ warns too. The runner was first installed from its own branch (it was not on
 `main` yet), so once that pull request merges, put the Mini back:
 `git -C ~/WebApps/spirality checkout main && git -C ~/WebApps/spirality pull`.
 
+**A change to a plist in the installer is not done until the Mini runs it.**
+Editing `scripts/install_loop_runner.sh` changes only what the installer
+*would* write; the machine keeps running the old command until someone runs
+the installer there. On 12/1 the nightly backup's plist still ran
+`node tracker/backup.mjs` after the pull requests that made it run
+`scripts/run_backup.sh` were Live, so the log trim and the backup-failure
+ALARM never ran, and nothing said so (SP-499). Two things now say so.
+`--status` prints a `command:` line per job: `up to date`, or `OUT OF DATE:
+installed runs <old>, the installer now writes <new>. Run <the exact command>
+to update it.` (a plain `--install` for a desktop-session job, `sudo ...
+--system-tracker` for a system service). And once a day Spirality's own relay
+posts one `Warning:` on the bus naming each out-of-date job and its command,
+nothing when all match, and not the same list again on a later day. Only the
+command (`ProgramArguments`) is compared, so a different environment value or
+time is never reported (`scripts/lib/plistDrift.mjs`,
+`scripts/plist_drift.mjs`). Neither reruns the installer: a session never does
+that on the Mini, and the system install needs Dane's `sudo`.
+
 Your day:
 
 1. **Morning:** run `loop-spec` in a session, answer its questions, approve
