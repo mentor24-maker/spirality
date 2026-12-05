@@ -21,6 +21,9 @@ import { pageComments } from '../../lib/commentPages.js';
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
+/** A project's context documents are kept only by the tracker (docs/TRACKER_MVP.md, "Context Documents"). */
+export const NO_CONTEXT_DOCS_ON_CLICKUP = 'Context documents are kept only in the tracker; this project\'s tickets are on ClickUp, where this door keeps none. Nothing was read or saved.';
+
 /** Files on a ticket are kept only by the tracker (docs/TRACKER_MVP.md, "Attachments"). */
 export const NO_ATTACHMENTS_ON_CLICKUP = 'Attachments are kept only in the tracker; this project\'s tickets are on ClickUp, where this door reads no files. Nothing was saved.';
 /** SP-349: which files each open pull request changes is kept only in the tracker. */
@@ -247,5 +250,7 @@ export function createClickupTracker({ token, apiBase, timeoutMs, log = console.
     /** No request is made: the door says so, never "(none)". */
     listAttachments: async () => unsupported(NO_ATTACHMENTS_ON_CLICKUP),
     downloadAttachment: async () => unsupported(NO_ATTACHMENTS_ON_CLICKUP),
+    listProjectDocs: async () => unsupported(NO_CONTEXT_DOCS_ON_CLICKUP),
+    downloadProjectDoc: async () => unsupported(NO_CONTEXT_DOCS_ON_CLICKUP),
   };
 }

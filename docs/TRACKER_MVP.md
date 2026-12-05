@@ -187,8 +187,10 @@ account_links  token hash, purpose (setup|invite|reset), email, actor,
   limit and refusals as an attachment, in the `project_docs` table, so the
   nightly backup (a copy of the whole database) holds them with no change to
   `tracker/backup.mjs`. It is never edited; it is removed one at a time, and
-  a project that still holds any is not deleted (409 `has-docs`). The build
-  loop does not read them automatically.
+  a project that still holds any is not deleted (409 `has-docs`). The lanes
+  read them (SP-501): `npm run clickup -- context-docs` lists them, and
+  `context-docs --to <folder>` saves each, checked against its size; intake,
+  build and review run it before they start.
 - **A topic** is a key aspect of one project (SP-243): its features,
   mostly, but also its constituents or challenges. In Dane's words, "when
   there is a parent feature with a series of children, there is a topic."

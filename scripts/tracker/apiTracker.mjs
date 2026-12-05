@@ -568,6 +568,20 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
     /** One attachment's bytes: `{ res, bytes }`, with `bytes` a Buffer when `res.ok`. */
     downloadAttachment: (task, id) => download(`${ticketPath(task)}/attachments/${encodeURIComponent(String(id))}`),
 
+    /**
+     * The configured project's context documents, without their bytes:
+     * `json.docs` is `[{ id, name, type, size, addedBy, createdAt }]`.
+     */
+    async listProjectDocs() {
+      const out = await call('GET', `/projects/${encodeURIComponent(project)}/docs`);
+      if (!out.res.ok) return out;
+      if (!Array.isArray(out.json?.docs)) return refused(502, 'the tracker answered without a document list.');
+      return withJson(out, { docs: out.json.docs });
+    },
+
+    /** One context document's bytes: `{ res, bytes }`, with `bytes` a Buffer when `res.ok`. */
+    downloadProjectDoc: (id) => download(`/projects/${encodeURIComponent(project)}/docs/${encodeURIComponent(String(id))}`),
+
     /** A comment's replies, oldest first, in ClickUp's `{ comments }` shape. */
     async listReplies(commentId) {
       const ticket = commentTicket.get(String(commentId));
