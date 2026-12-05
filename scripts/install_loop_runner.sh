@@ -408,14 +408,20 @@ keys_line() {
 # 12/1 outage: the plist still ran tracker/backup.mjs, so the log trim and the
 # failure ALARM never ran). Says so, with the command that fixes it.
 backup_runs_line() {
-  local plist
+  local plist script
   plist="$(daemon_plist_of "$BACKUP")"; [ -f "$plist" ] || plist="$(plist_of "$BACKUP")"
   [ -f "$plist" ] || return 0
-  if grep -qF "<string>$REPO/scripts/run_backup.sh</string>" "$plist"; then
-    echo "runs:     $REPO/scripts/run_backup.sh (the log trim and the failure ALARM run with each backup)"
+  # ProgramArguments is /bin/bash, then the script: the second <string> of it.
+  script="$(awk '/<key>ProgramArguments<\/key>/ { f = 1; next } f && /<string>/ { n++; if (n == 2) { sub(/.*<string>/, ""); sub(/<\/string>.*/, ""); print; exit } } f && /<\/array>/ { exit }' "$plist" 2>/dev/null)"
+  if [ -z "$script" ]; then
+    echo "runs:     cannot read what $plist runs"
+  elif [ "$script" = "$REPO/scripts/run_backup.sh" ]; then
+    echo "runs:     $script (the log trim and the failure ALARM run with each backup)"
+  elif [ "$(basename "$script")" = "run_backup.sh" ]; then
+    echo "runs:     $script — not the one beside this installer ($REPO); the log trim and the failure ALARM run with each backup"
   else
-    echo "runs:     OUT OF DATE — $plist does not run $REPO/scripts/run_backup.sh, so the log trim and the backup-failure ALARM never run."
-    echo "          Rewrite it: $(if [ -f "$(daemon_plist_of "$BACKUP")" ]; then system_command; else echo "$0 --install"; fi)"
+    echo "runs:     OUT OF DATE — $plist runs $script, not scripts/run_backup.sh, so the log trim and the backup-failure ALARM never run."
+    echo "          Rewrite it: $(if [ -f "$(daemon_plist_of "$BACKUP")" ]; then system_command; else echo "$REPO/scripts/install_loop_runner.sh --install"; fi)"
   fi
 }
 

@@ -431,8 +431,20 @@ test('--status says when the installed backup plist still runs the old command, 
     // The 12/1 shape: a plist written before run_backup.sh existed.
     writeFileSync(s.agent('tracker-backup'), `<plist><dict><key>Label</key>\n<string>com.scratch.tracker-backup</string>\n<key>ProgramArguments</key>\n<array>\n<string>/usr/bin/node</string>\n<string>${s.sp}/tracker/backup.mjs</string>\n</array></dict></plist>\n`);
     const old = s.run(['--status']);
-    assert.match(old.stdout, /^runs:     OUT OF DATE — .*tracker-backup\.plist does not run .*scripts\/run_backup\.sh, so the log trim and the backup-failure ALARM never run\.$/m);
+    assert.match(old.stdout, /^runs:     OUT OF DATE — .*tracker-backup\.plist runs .*tracker\/backup\.mjs, not scripts\/run_backup\.sh, so the log trim and the backup-failure ALARM never run\.$/m);
     assert.match(old.stdout, /^          Rewrite it: .*install_loop_runner\.sh --install$/m);
+
+    // A system service's plist for the old command advises the sudo command.
+    writeFileSync(s.daemon('tracker-backup'), `<plist><dict><key>ProgramArguments</key>\n<array>\n<string>/usr/bin/node</string>\n<string>${s.sp}/tracker/backup.mjs</string>\n</array></dict></plist>\n`);
+    const sys = s.run(['--status']);
+    assert.match(sys.stdout, /^runs:     OUT OF DATE — /m);
+    assert.match(sys.stdout, /^          Rewrite it: sudo .*install_loop_runner\.sh --system-tracker$/m);
+    // run_backup.sh from another folder is not a false alarm.
+    writeFileSync(s.daemon('tracker-backup'), `<plist><dict><key>ProgramArguments</key>\n<array>\n<string>/bin/bash</string>\n<string>/elsewhere/scripts/run_backup.sh</string>\n</array></dict></plist>\n`);
+    const other = s.run(['--status']);
+    assert.match(other.stdout, /^runs:     \/elsewhere\/scripts\/run_backup\.sh — not the one beside this installer/m);
+    assert.doesNotMatch(other.stdout, /OUT OF DATE/);
+    rmSync(s.daemon('tracker-backup'));
 
     // The installer's own plist for it is current.
     const printed = s.run(['--print-plists']).stdout;
