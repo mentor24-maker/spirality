@@ -100,18 +100,18 @@ step to take.
    as none.
 
    **Read the project's context documents first.** The Docs page keeps files
-   for the project as a whole. Save them outside the repository, into a
-   folder made fresh for this pass, and read every one before writing a word of the spec:
+   for the project as a whole. Save them outside the repository, into this
+   lane's own folder, emptied at the start of each pass, and read every one before writing a word of the spec:
 
    ```bash
-   CTX="$(mktemp -d /tmp/<project>-context.XXXXXX)" && npm run clickup -- context-docs --to "$CTX"
+   CTX=/tmp/<project>-context-intake && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"
    ```
 
    It prints `saved <path> (<size> bytes)` per file (`context-docs: (none)`
    when there are none). Read only the files on those `saved` lines, never
-   whatever else a folder holds: a fresh folder per pass keeps a document Dane
-   removed, or a copy from another lane running at the same time, out of what
-   you read. It exits non-zero naming any file that did not save; that is a
+   whatever else a folder holds: one folder per lane, emptied first, keeps a document Dane
+   removed out of what you read, and two lanes never share it. Empty it at
+   the start, not the end: a pass that dies leaves nothing behind for long. It exits non-zero naming any file that did not save; that is a
    failure you report, never one you write past. A tracker that keeps no
    context documents (ClickUp) prints so on the error stream and exits
    non-zero: report that in one line and carry on, the same as `attachments:
@@ -365,7 +365,7 @@ makes:
 npm run clickup -- queue --status Requested                     # the requests, first line = the one to take
 npm run clickup -- get --task <id>                              # his title and his words
 npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments   # save the files he attached, to read
-npm run clickup -- context-docs --to "$CTX"                              # the project's Context Documents, into a fresh mktemp -d folder, to read first
+CTX=/tmp/<project>-context-intake && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"   # the project's Context Documents, into this lane's own emptied folder, to read first
 npm run clickup -- comments --task <id>                         # anything he added since
 npm run clickup -- task --name "..." --status Requested --tags <tag> --type <k> --started-by <s> --body-file -   # a further slice
 npm run clickup -- describe --task <id> --body-file -           # REPLACE the description with the spec

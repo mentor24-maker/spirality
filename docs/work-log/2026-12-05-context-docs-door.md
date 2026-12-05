@@ -20,3 +20,11 @@ note that a tracker with no documents (ClickUp) is reported and the lane
 carries on, for `--to` with no folder to be an error instead of a quiet
 list, for the command to appear in the skills' command lists, and for an
 unnamed document to be saved as `context-doc` rather than `attachment`.
+
+**Second review round.** Each of the three lanes now saves the project's
+documents into its own folder (`/tmp/<project>-context-build`, `-intake`,
+`-review`) and empties it at the start of every pass, so copies no longer pile
+up on the Mini's disk and two lanes never share a folder. The command lists in
+the build and intake skills now show the whole command, with the folder set in
+the same line. A new test runs the real command against a ClickUp project and
+checks it exits 1 with a plain sentence and never says "(none)".

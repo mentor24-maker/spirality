@@ -83,9 +83,9 @@ echo "${LOOP_RUNNER_PID:-}"
    the merge goes in cleanly after all, the note is out of date; carry on.
 
 3. **Verify independently — do not trust the build loop's word.**
-   - **Read the project's context documents first:** into a folder made
-     fresh for this pass, `CTX="$(mktemp -d /tmp/<project>-context.XXXXXX)" &&
-     npm run clickup -- context-docs --to "$CTX"`, then read every file on its
+   - **Read the project's context documents first:** into this lane's
+     own folder, emptied first, `CTX=/tmp/<project>-context-review && rm -rf "$CTX" &&
+     mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"`, then read every file on its
      `saved <path>` lines (never whatever else a folder holds). It exits
      non-zero naming any file that did not save: report that, never review
      past it. A tracker that keeps no context documents (ClickUp) says so and
