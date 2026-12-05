@@ -35,7 +35,7 @@
  * an emailed link's own page. The link's token is sent only in a JSON body,
  * never in an address.
  */
-import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
+import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -118,6 +118,40 @@ function showBell() {
   bell.dataset.colour = bellColour(waitingCount);
 }
 
+/** The plain icon's address, and the page's icon link. */
+const PLAIN_ICON = '/web/icon.png';
+let iconImage = null;
+
+/** Put the Waiting on you count on the tab's icon: a round badge over the icon, or the plain icon when nothing waits. */
+function showFavicon() {
+  const link = document.querySelector('link[rel="icon"]');
+  if (!link) return;
+  const badge = faviconBadge(waitingCount);
+  if (!badge) { link.href = PLAIN_ICON; return; }
+  const draw = () => {
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(iconImage, 0, 0, size, size);
+    const r = 22;
+    ctx.beginPath();
+    ctx.arc(size - r, size - r, r, 0, Math.PI * 2);
+    ctx.fillStyle = badge.colour;
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold ${badge.text.length > 1 ? 24 : 32}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badge.text, size - r, size - r + 2);
+    link.href = canvas.toDataURL('image/png');
+  };
+  if (iconImage) { draw(); return; }
+  const img = new Image();
+  img.onload = () => { iconImage = img; if (faviconBadge(waitingCount)) showFavicon(); };
+  img.src = PLAIN_ICON;
+}
+
 /** Read the waiting count again and put it in the tab title and the bell. A failed read leaves both alone. */
 async function refreshCount() {
   if (!me) return;
@@ -130,6 +164,7 @@ async function refreshCount() {
   }
   document.title = tabTitle(waitingCount, pageTitle);
   showBell();
+  showFavicon();
   await refreshBus();
 }
 
@@ -450,6 +485,7 @@ function signedOutHeader(title) {
   me = null;
   lastDrawn = null;
   waitingCount = null;
+  showFavicon();
   who.textContent = '';
   headerProject.hidden = true;
   signOut.hidden = true;
@@ -517,6 +553,7 @@ async function drawWaiting() {
   const { waiting, unsure } = await api('GET', '/waiting');
   waitingCount = waiting.length;
   showBell();
+  showFavicon();
   setTitle('Waiting on You · Tracker');
   const rows = (list) => list.map((t) => `
     <tr>
