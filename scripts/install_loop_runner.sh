@@ -402,6 +402,23 @@ keys_line() {
   return 1
 }
 
+# backup_runs_line: which program the installed nightly backup plist runs
+# (SP-498). A change to backup_plist reaches the Mini only when the installer
+# is run there; until then the old plist keeps running the old command (the
+# 12/1 outage: the plist still ran tracker/backup.mjs, so the log trim and the
+# failure ALARM never ran). Says so, with the command that fixes it.
+backup_runs_line() {
+  local plist
+  plist="$(daemon_plist_of "$BACKUP")"; [ -f "$plist" ] || plist="$(plist_of "$BACKUP")"
+  [ -f "$plist" ] || return 0
+  if grep -qF "<string>$REPO/scripts/run_backup.sh</string>" "$plist"; then
+    echo "runs:     $REPO/scripts/run_backup.sh (the log trim and the failure ALARM run with each backup)"
+  else
+    echo "runs:     OUT OF DATE — $plist does not run $REPO/scripts/run_backup.sh, so the log trim and the backup-failure ALARM never run."
+    echo "          Rewrite it: $(if [ -f "$(daemon_plist_of "$BACKUP")" ]; then system_command; else echo "$0 --install"; fi)"
+  fi
+}
+
 status_tracker() {
   local log code newest
   if [ -n "$PROJECT_DIR" ]; then
@@ -431,6 +448,7 @@ status_tracker() {
   else echo "log:      $log (nothing written yet)"; fi
 
   status_job_header "$BACKUP" "          (runs nightly at $(printf '%02d:%02d' "$BACKUP_HOUR" "$BACKUP_MINUTE"); '-' for PID is normal between runs.)"
+  backup_runs_line
   newest="$(ls -1 "$TRACKER_BACKUP_DIR"/tracker-*.db 2>/dev/null | tail -1 || true)"
   if [ -n "$newest" ]; then
     echo "backups:  $(ls -1 "$TRACKER_BACKUP_DIR"/tracker-*.db | wc -l | xargs) in $TRACKER_BACKUP_DIR, newest $(basename "$newest")"

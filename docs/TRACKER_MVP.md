@@ -692,7 +692,7 @@ with nobody logged in ("As system services", below).
 | Job | What it does |
 |---|---|
 | `<launchdPrefix>.tracker` | Runs `tracker/server.mjs`, kept alive: if it stops, launchd starts it again within seconds. |
-| `<launchdPrefix>.tracker-backup` | Runs `tracker/backup.mjs` every night at 03:15 Mini time. |
+| `<launchdPrefix>.tracker-backup` | Runs `scripts/run_backup.sh` every night at 03:15 Mini time: the backup, then the log trim, with an ALARM on the bus when a night fails. |
 
 The settings come from the project config (`spirality.project.json`):
 
@@ -1314,7 +1314,11 @@ by Resend: the page says the email did not go out, and no invite is left.
 
 The `tracker` section should say `loaded: yes` with a number (the running
 process) and `answers: yes`. The `tracker-backup` section should say
-`loaded: yes`, how many backups there are, and the last night's line.
+`loaded: yes`, a `runs:` line naming `scripts/run_backup.sh`, how many backups
+there are, and the last night's line. A `runs:` line that says `OUT OF DATE`
+means the plist on the machine predates the installer: a change to a plist in
+the installer reaches a machine only when the installer is run there, so
+`--status` says so (SP-498, after the 12/1 outage).
 
 To make a backup now instead of waiting for the night:
 

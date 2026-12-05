@@ -424,3 +424,23 @@ test('run under sudo, --status reads the lanes in the desktop session, and plain
     assert.ok(existsSync(s.daemon('tracker')));
   } finally { s.done(); }
 });
+
+test('--status says when the installed backup plist still runs the old command, and not when it runs run_backup.sh (SP-498)', () => {
+  const s = scratch();
+  try {
+    // The 12/1 shape: a plist written before run_backup.sh existed.
+    writeFileSync(s.agent('tracker-backup'), `<plist><dict><key>Label</key>\n<string>com.scratch.tracker-backup</string>\n<key>ProgramArguments</key>\n<array>\n<string>/usr/bin/node</string>\n<string>${s.sp}/tracker/backup.mjs</string>\n</array></dict></plist>\n`);
+    const old = s.run(['--status']);
+    assert.match(old.stdout, /^runs:     OUT OF DATE — .*tracker-backup\.plist does not run .*scripts\/run_backup\.sh, so the log trim and the backup-failure ALARM never run\.$/m);
+    assert.match(old.stdout, /^          Rewrite it: .*install_loop_runner\.sh --install$/m);
+
+    // The installer's own plist for it is current.
+    const printed = s.run(['--print-plists']).stdout;
+    const body = printed.split(/^=== .*tracker-backup\.plist\n/m)[1];
+    assert.ok(body, 'the backup plist is printed');
+    writeFileSync(s.agent('tracker-backup'), body);
+    const fresh = s.run(['--status']);
+    assert.match(fresh.stdout, /^runs:     .*scripts\/run_backup\.sh \(the log trim and the failure ALARM run with each backup\)$/m);
+    assert.doesNotMatch(fresh.stdout, /OUT OF DATE/);
+  } finally { s.done(); }
+});
