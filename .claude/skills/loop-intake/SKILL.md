@@ -99,6 +99,20 @@ step to take.
    are unknown: say so on the ticket and in your report, and never treat it
    as none.
 
+   **Read the project's context documents first.** The Docs page keeps files
+   for the project as a whole. Save them outside the repository and read every
+   one before writing a word of the spec:
+
+   ```bash
+   npm run clickup -- context-docs --to /tmp/<project>-context
+   ```
+
+   It prints `saved <path> (<size> bytes)` per file (`context-docs: (none)`
+   when there are none) and exits non-zero naming any file that did not save,
+   or when the tracker keeps none (ClickUp); a file that did not save is a
+   failure you report, never one you write past. Never copy one into the
+   repository or a pull request.
+
    Then read the repository as far as you need
    to (`CLAUDE.md`, `docs/`, the files the request touches) to know what it
    would take. A request is **too unclear to spec** when two reasonable

@@ -242,6 +242,20 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    are unknown: say so on the ticket and in your report, and never treat it
    as none.
 
+   **Read the project's context documents first.** The Docs page keeps files
+   for the project as a whole. Save them outside the repository and read every
+   one before writing any code:
+
+   ```bash
+   npm run clickup -- context-docs --to /tmp/<project>-context
+   ```
+
+   It prints `saved <path> (<size> bytes)` per file (`context-docs: (none)`
+   when there are none) and exits non-zero naming any file that did not save,
+   or when the tracker keeps none (ClickUp); a file that did not save is a
+   failure you report, never one you build past. Never copy one into the
+   repository or a pull request.
+
    **Apply the type he chose before building (SP-346).** `get` prints the
    ticket's `type:` (called its kind until 2026-11-28, SP-426). When Dane's
    reply to the intake card (or any later comment of his) names a different
