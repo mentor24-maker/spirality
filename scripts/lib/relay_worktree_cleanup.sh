@@ -3,12 +3,13 @@
 # sourced by scripts/run_relay.sh and by its test
 # (scripts/lib/relayWorktreeCleanup.test.mjs).
 #
-#   run_relay_worktree_cleanup <repo> <limit-seconds> <stamp-file> <log-file> [--dry-run]
+#   run_relay_worktree_cleanup <spirality-folder> <limit-seconds> <stamp-file> <log-file> [--dry-run]
 #
 # Every build and review pass leaves a worktree under .claude/worktrees/, and
 # on 2026-11-30 they filled the Mini's disk. This runs the existing
-# `npm run clickup -- stale-worktrees --remove` from <repo> (the door, acting
-# for the relay's project, so it reads that project's worktrees) under its own
+# `npm run clickup -- stale-worktrees --remove` from <spirality-folder> (Spirality's
+# own door, acting for the project named in RELAY_WORKTREE_CLEANUP_PROJECT, so it
+# reads that project's worktrees) under its own
 # time limit. What it removes is that command's decision alone
 # (lib/staleWorktrees.js): never forced, never a worktree with edits, unpushed
 # or still in use.
@@ -86,9 +87,14 @@ run_relay_worktree_cleanup() {
   if [ -n "$dry" ]; then
     out="$(mktemp "${TMPDIR:-/tmp}/relay-worktree-cleanup.XXXXXX")" || out="/dev/null"
   fi
-  # For a project still on a wizard copy (the sweep below) the door acts for
-  # that project's checkout, named in RELAY_WORKTREE_CLEANUP_PROJECT.
-  (cd "$repo" && ${RELAY_WORKTREE_CLEANUP_PROJECT:+env SPIRALITY_PROJECT="$RELAY_WORKTREE_CLEANUP_PROJECT"} "$repo/scripts/run_with_time_limit.sh" "$limit" -- npm run --silent clickup -- "${args[@]}") > "$out" 2>&1
+  # <repo> is SPIRALITY'S OWN folder, whose door has the command: never the
+  # project's checkout (a wizard copy's door may lack `stale-worktrees`, SP-507)
+  # and never a release checkout (it may be older than the command). The door
+  # acts for the project's checkout, named in RELAY_WORKTREE_CLEANUP_PROJECT.
+  # The one opt-in below lets it read a manifest written before
+  # `manifestVersion` existed (lib/projectConfig.mjs ACCEPT_UNVERSIONED_ENV);
+  # only this clean-up sets it, so every other command still refuses one.
+  (cd "$repo" && env ${RELAY_WORKTREE_CLEANUP_PROJECT:+SPIRALITY_PROJECT="$RELAY_WORKTREE_CLEANUP_PROJECT"} SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 "$repo/scripts/run_with_time_limit.sh" "$limit" -- npm run --silent clickup -- "${args[@]}") > "$out" 2>&1
   status=$?
   # The command's own count line: "N removed, K kept, F failed" (or "would be
   # removed"), the last one it printed.

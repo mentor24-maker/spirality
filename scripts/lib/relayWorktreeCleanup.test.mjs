@@ -180,7 +180,7 @@ test('a failed dry run shows the command\'s own words, since it keeps no log', (
 test('run_relay.sh sources the step and runs it after the watchdogs, before the release is finished and the END line', (t) => {
   const sh = readFileSync(join(REPO, 'scripts', 'run_relay.sh'), 'utf8');
   assert.match(sh, /source "\$REPO\/scripts\/lib\/relay_worktree_cleanup\.sh"/);
-  const at = sh.indexOf('run_relay_worktree_cleanup "$RUN_DIR"');
+  const at = sh.indexOf('run_relay_worktree_cleanup "$REPO"');
   assert.ok(at > 0, 'it is called');
   assert.ok(at > sh.indexOf('run_relay_queue_watchdogs "$RUN_DIR"'), 'after the watchdogs');
   assert.ok(at < sh.indexOf('releaseCheckout.mjs" finish'), 'before the release checkout is finished');
@@ -282,4 +282,33 @@ test('run_relay.sh runs the sweep only for Spirality\'s own relay, right after i
   assert.ok(sweepAt < sh.indexOf('releaseCheckout.mjs" finish'));
   assert.match(sh.slice(sweepAt - 140, sweepAt), /\[ -n "\$OWN" \]/);
   assert.match(sh, /\$\{DRY_RUN:\+--dry-run\}\n  fi\nfi/);
+});
+
+test('the clean-up runs Spirality\'s own door from Spirality\'s folder, acting for the project, with the old-manifest opt-in (SP-507)', (t) => {
+  const s = scratch(t);
+  const project = join(s.repo, 'projects', 'starcaster');
+  mkdirSync(project, { recursive: true });
+  // The project's own checkout holds an older door that has never heard of the command.
+  mkdirSync(join(project, 'bin'));
+  writeFileSync(join(project, 'bin', 'npm'), '#!/bin/sh\necho \'Unknown command "stale-worktrees".\'\nexit 2\n');
+  chmodSync(join(project, 'bin', 'npm'), 0o755);
+  writeFileSync(join(s.repo, 'bin', 'npm'), [
+    '#!/bin/sh',
+    `echo "$(pwd) project=$SPIRALITY_PROJECT accept=$SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST $*" >> "${join(s.repo, 'calls')}"`,
+    'echo "1 removed, 0 kept, 0 failed"',
+    '',
+  ].join('\n'));
+  const r = step(s, [], { RELAY_WORKTREE_CLEANUP_PROJECT: project, PATH: `${join(s.repo, 'bin')}:${process.env.PATH}` });
+  assert.match(r.stdout, /\[relay\] worktrees: 1 removed, 0 kept, 0 failed/);
+  const [call] = s.calls();
+  assert.equal(s.calls().length, 1);
+  assert.ok(call.startsWith(`${s.repo} `) || call.includes(s.repo), call);
+  assert.ok(!call.startsWith(project), 'never run from the project\'s checkout');
+  assert.match(call, new RegExp(`project=${project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} accept=1 run --silent clickup -- stale-worktrees --remove$`));
+});
+
+test('run_relay.sh hands the clean-up Spirality\'s folder and the project\'s, never the release checkout', () => {
+  const sh = readFileSync(join(REPO, 'scripts', 'run_relay.sh'), 'utf8');
+  assert.match(sh, /RELAY_WORKTREE_CLEANUP_PROJECT="\$PROJECT" run_relay_worktree_cleanup "\$REPO"/);
+  assert.doesNotMatch(sh, /run_relay_worktree_cleanup "\$RUN_DIR"/);
 });
