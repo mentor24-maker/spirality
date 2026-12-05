@@ -498,11 +498,17 @@ ALARM never ran, and nothing said so (SP-499). Two things now say so.
 installed runs <old>, the installer now writes <new>. Run <the exact command>
 to update it.` (a plain `--install` for a desktop-session job, `sudo ...
 --system-tracker` for a system service). And once a day Spirality's own relay
-posts one `Warning:` on the bus naming each out-of-date job and its command,
-nothing when all match, and not the same list again on a later day. Only the
-command (`ProgramArguments`) is compared, so a different environment value or
-time is never reported (`scripts/lib/plistDrift.mjs`,
-`scripts/plist_drift.mjs`). Neither reruns the installer: a session never does
+posts one `Warning:` on the bus per project naming each out-of-date job and its
+command: Spirality's own jobs, then each project whose relay runs Spirality's
+script (their jobs come from the same installer, with `--project`). Nothing
+when all match, and not the same list again on a later day. A project still on
+its own wizard copy is not checked: its jobs run another program by design.
+Only the command (`ProgramArguments`, item by item) is compared, so a different
+environment value, working folder or start time is not reported; a lane's
+interval is one of its arguments, so changing a default interval in
+`loopSchedule.mjs` is. `--status` run from a worktree says it cannot compare
+(a worktree's paths are never the installed jobs'), instead of calling every job
+out of date (`scripts/lib/plistDrift.mjs`, `scripts/plist_drift.mjs`). Neither reruns the installer: a session never does
 that on the Mini, and the system install needs Dane's `sudo`.
 
 Your day:

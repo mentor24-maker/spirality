@@ -9,9 +9,10 @@
  * ran, and the change passed as Live. This compares what is installed with
  * what the installer prints, and says so.
  *
- * Only `ProgramArguments` is compared: the command. An environment value, a
- * time or a working folder that differs is not reported (it would warn every
- * day and be ignored).
+ * Only `ProgramArguments` is compared, item by item: the command and its
+ * arguments, which for a lane include its interval. An environment value, a
+ * start time or a working folder that differs is not reported (it would warn
+ * every day and be ignored).
  *
  * The expected side is the installer's `--print-expected-plists` output: one
  * `=== <path>` line per plist, then the plist. Every path in it is where that
@@ -68,6 +69,7 @@ export function jobName(path) {
 }
 
 const words = (args) => args.join(' ');
+const sameArgs = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * Compare every job the installer would write with what is installed.
@@ -115,7 +117,7 @@ export function compareJobs({ expected, daemonsDir, readFile = (p) => readFileSy
     }
     result.installed = haveArgs;
     result.expected = wantArgs;
-    if (words(haveArgs) !== words(wantArgs)) result.status = 'drift';
+    if (!sameArgs(haveArgs, wantArgs)) result.status = 'drift';
     results.push(result);
   }
   return results;

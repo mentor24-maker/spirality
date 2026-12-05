@@ -467,13 +467,18 @@ if declare -F run_relay_worktree_cleanup >/dev/null; then
   fi
 fi
 
-# Then, once a day, Spirality's own relay checks that every launchd job on
-# this machine runs the command the installer writes now (SP-499): one bus
-# warning naming each out-of-date job and the command that updates it, nothing
-# when all match. Only Spirality's own relay (one check covers the machine),
-# and with a bus to post to. Never changes this pass's verdict or stops it.
+# Then, once a day, Spirality's own relay checks that the launchd jobs the
+# installer manages run the command it writes now (SP-499): Spirality's own,
+# then each project whose relay runs Spirality's script (a project on its own
+# wizard copy is not checked). One bus warning per project naming each
+# out-of-date job and the command that updates it, nothing when all match.
+# Only Spirality's own relay, and with a bus to post to. Never changes this pass's verdict or stops it.
 if [ -n "$OWN" ] && [ -z "$NO_BUS" ] && declare -F run_relay_plist_drift >/dev/null; then
   run_relay_plist_drift "$REPO" "${RELAY_PLIST_DRIFT_LIMIT_SECONDS:-120}" "$LOG_DIR/$SLUG-relay.plist-drift" ${DRY_RUN:+--dry-run}
+  if declare -F run_relay_plist_drift_sweep >/dev/null; then
+    run_relay_plist_drift_sweep "$REPO" "${RELAY_PLIST_DRIFT_LIMIT_SECONDS:-120}" "$LOG_DIR" \
+      "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" ${DRY_RUN:+--dry-run}
+  fi
 fi
 
 # A project's pass is over: its release checkout is no longer in use by this

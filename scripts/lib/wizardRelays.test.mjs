@@ -97,3 +97,18 @@ test('plistString reads the first string after a key', () => {
   assert.equal(plistString(plist('/a/b', '/c'), 'WorkingDirectory'), '/c');
   assert.equal(plistString('<plist/>', 'WorkingDirectory'), '');
 });
+
+test('--own lists the projects whose relay runs Spirality\'s script, and not Spirality\'s own relay or a wizard copy (SP-499)', (t) => {
+  const s = setup(t);
+  const own = join(s.repo, 'scripts', 'run_relay.sh');
+  const third = s.project('third', { projectSlug: 'third' });
+  const other = s.project('other', { projectSlug: 'other' });
+  s.relay('com.x.relay', own, s.repo);
+  s.relay('com.y.relay', own, third);
+  s.relay('com.other.relay', join(other, 'scripts', 'run_relay.sh'), other);
+  assert.deepEqual(wizardRelays({ agentsDir: s.agents, repo: s.repo, own: true }), [
+    { plist: join(s.agents, 'com.y.relay.plist'), project: { slug: 'third', checkout: third } },
+  ]);
+  const cli = spawnSync('node', [HELPER, '--own', '--agents', s.agents, '--repo', s.repo], { encoding: 'utf8' });
+  assert.equal(cli.stdout, `project\tthird\t${third}\n`);
+});

@@ -119,9 +119,12 @@ relay_no_bus_line() {
 # unreadable or future stamp is due. A dry run runs whatever the stamp says,
 # writes no stamp and posts nothing.
 #
-# Run only from Spirality's own relay (the installer is Spirality's, and one
-# check covers the machine). A checkout without scripts/plist_drift.mjs
-# prints nothing. It NEVER fails the relay: this returns 0, and a failure is
+# Run only from Spirality's own relay (the installer is Spirality's). It
+# covers Spirality's own jobs, and run_relay_plist_drift_sweep below covers each
+# project whose relay runs Spirality's script, the installer writing their jobs
+# with --project; a project still on its own wizard copy is not checked (its
+# jobs run another program by design). A checkout without
+# scripts/plist_drift.mjs prints nothing. It NEVER fails the relay: this returns 0, and a failure is
 # one line.
 RELAY_PLIST_DRIFT_EVERY=86400
 relay_plist_drift_due() {
@@ -138,6 +141,9 @@ run_relay_plist_drift() {
   local file="$repo/scripts/plist_drift.mjs" installer="$repo/scripts/install_loop_runner.sh"
   [ -f "$file" ] && [ -f "$installer" ] || return 0
   local args=(check --installer "$installer")
+  # For a project (the sweep below) the check reads that project's jobs and
+  # keeps its own memory of what it said.
+  [ -n "${RELAY_PLIST_DRIFT_PROJECT:-}" ] && args+=(--project "$RELAY_PLIST_DRIFT_PROJECT" --label "$RELAY_PLIST_DRIFT_LABEL")
   if [ "$dry" = "--dry-run" ]; then
     args+=(--dry-run)
   elif ! relay_plist_drift_due "$stamp_file"; then
@@ -156,5 +162,26 @@ run_relay_plist_drift() {
       echo "[relay] plist drift: the time of this run could NOT be written to $stamp_file, so the next wake checks again."
     fi
   fi
+  return 0
+}
+
+#   run_relay_plist_drift_sweep <repo> <limit-seconds> <log-dir> <agents-dir> [--dry-run]
+# The same check for each project whose relay runs Spirality's script (found
+# with scripts/lib/wizardRelays.mjs --own, the relay plists on the machine),
+# each with its own stamp in <log-dir>, named for its slug, so one project's
+# warning is said once a day and one failing does not stop the next. It also
+# returns 0.
+run_relay_plist_drift_sweep() {
+  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" dry="${5:-}" lines kind a b
+  [ -f "$repo/scripts/lib/wizardRelays.mjs" ] || return 0
+  if ! lines="$(node "$repo/scripts/lib/wizardRelays.mjs" --own --agents "$agents_dir" --repo "$repo" 2>&1)"; then
+    echo "[relay] plist drift (projects): could not list the project relays in $agents_dir, so no project's jobs were checked this wake: $(printf '%s' "$lines" | tail -1)"
+    return 0
+  fi
+  while IFS=$'\t' read -r kind a b; do
+    [ "$kind" = project ] || continue
+    RELAY_PLIST_DRIFT_LABEL="$a" RELAY_PLIST_DRIFT_PROJECT="$b" \
+      run_relay_plist_drift "$repo" "$limit" "$log_dir/$a-relay.plist-drift" $dry </dev/null
+  done <<< "$lines"
   return 0
 }

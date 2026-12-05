@@ -15,7 +15,11 @@
  *
  * The expected plists come from `bash <installer> --print-expected-plists`,
  * or from standard input with `--expected -` (the installer's own --status
- * pipes them). `--agent-command` and `--system-command` override the update
+ * pipes them). `--project <checkout>` (with `--label <slug>`) checks the jobs
+ * the installer writes for that project, one daily memory file per project;
+ * the update commands then carry `--project`. `--from-worktree` makes `status`
+ * say that the installer was run from a worktree, whose paths differ from the
+ * installed jobs', instead of comparing. `--agent-command` and `--system-command` override the update
  * commands, which default to `<installer> --install` and
  * `sudo <installer> --system-tracker`.
  *
@@ -34,8 +38,8 @@ import { checkAndPost, compareJobs, parseExpected, statusLine } from './lib/plis
 const require = createRequire(import.meta.url);
 
 /** Where the daily check keeps the list it last said. */
-export function stateFile({ logDir, slug }) {
-  return join(logDir, `${slug}-watchdogs`, 'plist-drift.state');
+export function stateFile({ logDir, slug }, label = '') {
+  return join(logDir, `${slug}-watchdogs`, label ? `plist-drift-${label}.state` : 'plist-drift.state');
 }
 
 function fileState(file) {
@@ -59,11 +63,17 @@ async function main(argv) {
     return 2;
   }
   const installer = arg('installer');
+  const project = arg('project');
+  const label = arg('label');
+  if (label && !/^[a-z0-9][a-z0-9-]*$/i.test(label)) {
+    console.error('plist_drift: --label must be a plain project slug.');
+    return 2;
+  }
   let expectedText;
   if (arg('expected') === '-') {
     expectedText = readFileSync(0, 'utf8');
   } else if (installer) {
-    const out = spawnSync('bash', [installer, '--print-expected-plists'], { encoding: 'utf8', timeout: 120_000 });
+    const out = spawnSync('bash', [installer, '--print-expected-plists', ...(project ? ['--project', project] : [])], { encoding: 'utf8', timeout: 120_000 });
     if (out.status !== 0) {
       console.error(`plist drift: could not read what the installer would write (${installer} --print-expected-plists exited ${out.status ?? out.error?.code}: ${String(out.stderr || '').trim().split('\n')[0].slice(0, 200)}). Nothing checked.`);
       return 1;
@@ -74,7 +84,7 @@ async function main(argv) {
     return 2;
   }
   const commands = {
-    agentCommand: arg('agent-command') || (installer ? `${installer} --install` : 'the installer with --install'),
+    agentCommand: arg('agent-command') || (installer ? `${installer} --install${project ? ` --project ${project}` : ''}` : 'the installer with --install'),
     systemCommand: arg('system-command') || (installer ? `sudo ${installer} --system-tracker` : 'the installer with --system-tracker, under sudo'),
     takeOverCommand: arg('take-over-command'),
   };
@@ -82,7 +92,10 @@ async function main(argv) {
   const expected = parseExpected(expectedText);
 
   if (mode === 'status') {
-    for (const r of compareJobs({ expected, daemonsDir })) console.log(`${r.job}\t${statusLine(r, commands)}`);
+    const fromWorktree = argv.includes('--from-worktree');
+    for (const r of compareJobs({ expected, daemonsDir })) {
+      console.log(`${r.job}\t${fromWorktree ? 'command:  not compared: this --status was run from a worktree, whose paths differ from the installed jobs\'. Run it from the main checkout to compare.' : statusLine(r, commands)}`);
+    }
     return 0;
   }
 
@@ -99,9 +112,9 @@ async function main(argv) {
     expected,
     daemonsDir,
     commands,
-    state: fileState(stateFile(settings)),
+    state: fileState(stateFile(settings, label)),
     post: async (text) => postToBus(text),
-    node: nodeName(),
+    node: label ? `${nodeName()} (project ${label})` : nodeName(),
     when: posts.mountainTime(new Date().toISOString()),
     dry: argv.includes('--dry-run'),
   });

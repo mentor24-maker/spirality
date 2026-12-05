@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -286,4 +286,31 @@ test('a dry run passes --dry-run, runs whatever the stamp says and writes no sta
   const r = driftStep(none);
   assert.equal(r.stdout.trim(), 'returned 0');
   assert.equal(existsSync(none.stamp), false);
+});
+
+// The sweep over projects installed from Spirality (SP-499): each gets its own
+// check, --project and stamp; Spirality's own relay and wizard copies are not named.
+test('the plist-drift sweep checks each project whose relay runs Spirality\'s script, with its own project, label and stamp (SP-499)', () => {
+  const s = driftScratch();
+  mkdirSync(join(s.repo, 'scripts', 'lib'));
+  writeFileSync(join(s.repo, 'scripts', 'lib', 'wizardRelays.mjs'), `console.log('project\\talpha\\t/p/alpha'); console.log('project\\tbeta\\t/p/beta'); console.log('skipped\\tx\\twhy');\n`);
+  const run = () => spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_plist_drift_sweep "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', join(s.repo, 'logs'), join(s.repo, 'agents')], {
+    encoding: 'utf8', env: { ...process.env, RUN_WITH_TIME_LIMIT_POLL: '1' },
+  });
+  mkdirSync(join(s.repo, 'logs'));
+  const first = run();
+  const installer = join(s.repo, 'scripts', 'install_loop_runner.sh');
+  assert.deepEqual(s.calls(), [`check --installer ${installer} --project /p/alpha --label alpha`, `check --installer ${installer} --project /p/beta --label beta`]);
+  assert.match(first.stdout, /returned 0/);
+  assert.ok(existsSync(join(s.repo, 'logs', 'alpha-relay.plist-drift')) && existsSync(join(s.repo, 'logs', 'beta-relay.plist-drift')));
+  run();
+  assert.equal(s.calls().length, 2, 'a day has not passed: nothing runs again');
+  // One project failing leaves no stamp, does not stop the next, and never fails the relay.
+  rmSync(join(s.repo, 'logs', 'alpha-relay.plist-drift'));
+  const failing = spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_plist_drift_sweep "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', join(s.repo, 'logs'), join(s.repo, 'agents')], {
+    encoding: 'utf8', env: { ...process.env, RUN_WITH_TIME_LIMIT_POLL: '1', DRIFT_EXIT: '1' },
+  });
+  assert.match(failing.stdout, /plist drift check FAILED/);
+  assert.match(failing.stdout, /returned 0/);
+  assert.equal(existsSync(join(s.repo, 'logs', 'alpha-relay.plist-drift')), false);
 });

@@ -256,8 +256,11 @@ drift_load() {
   agent="$own --install"; system="sudo $own --system-tracker"
   if [ -n "$PROJECT_DIR" ]; then agent="$agent --project $PROJECT_DIR"; takeover="$agent --take-over"; fi
   errfile="$(mktemp "${TMPDIR:-/tmp}/plist-drift.XXXXXX")"
+  # A worktree's paths are never the installed jobs' (a worktree is deleted when its
+  # work ships), so a comparison from one would call every job out of date.
+  local wt=""; [ -f "$REPO/.git" ] && wt="--from-worktree"
   if DRIFT_OUT="$(print_expected_plists 2>"$errfile" | PATH="$LAUNCHD_PATH" node "$REPO/scripts/plist_drift.mjs" status --expected - --installer "$own" \
-        --daemons-dir "$DAEMONS_DIR" --agent-command "$agent" --system-command "$system" --take-over-command "$takeover" 2>>"$errfile")"; then
+        --daemons-dir "$DAEMONS_DIR" --agent-command "$agent" --system-command "$system" --take-over-command "$takeover" $wt 2>>"$errfile")"; then
     DRIFT_ERR=""
   else
     DRIFT_OUT=""
