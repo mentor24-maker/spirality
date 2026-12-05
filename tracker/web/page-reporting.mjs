@@ -66,14 +66,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const cell = (draw) => `<td class="count">${f ? draw(f) : ''}</td>`;
   const quiet = (text) => `<span class="quiet">${text}</span>`;
   const table = (cls, headers, rows) => `<div class="table-wrap"><table class="counts report ${cls}"><thead><tr>${headers.map((h, i) => `<th${i === 0 && cls.includes('named') ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  const span = (ms) => (ms == null ? 'none counted' : spanOf(ms));
   const noneFinished = quiet('none finished in this timeframe');
-  // A flow row: each cell says "none finished in this timeframe" where nothing finished.
-  const flowCell = (draw) => cell((x) => (x.flow.finished ? escapeHtml(draw(x.flow)) : noneFinished));
-  const flow = (title, how, headers, cells) => `
-    <h2>${title}</h2>
-    <p class="quiet">${how}</p>
-    ${table('flow', headers, `<tr>${cells}</tr>`)}`;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   // Where the Time Goes (SP-220): the four buckets for the timeframe, then the tasks with the most time in it.
   const BUCKET_LABELS = [['working', 'Working'], ['lane', 'Waiting for a Lane'], ['operator', 'Waiting on You'], ['broken', 'Broken']];
@@ -140,24 +133,10 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <h2>Who Started the Finished Tasks</h2>
     <p class="quiet">Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.</p>
     ${table('started-by named', ['Started By', 'Tasks'], countRows(r.starters, 'startedBy'))}
-    <h2>Closed Without Finishing</h2>
-    <p class="quiet">Tasks moved to Live in the timeframe picked that ended Won't Do, Duplicate or Test. No other figure on this page counts them as finished.</p>
-    ${table('not-finished named', ['Ended As', 'Tasks'], countRows(r.endings, 'notFinished'))}
     <h2>Human Hours of Work Done</h2>
     <p class="quiet">For tasks finished in the timeframe picked: the build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work. An estimate, not a measurement; tasks with none are left out of the total, and counted here.</p>
     ${table('human-hours', ['Total', 'Tasks with an Estimate', 'Per Day'], `<tr>${hoursCells}</tr>`)}
-    ${flow('Time to Finish',
-    'For tasks finished in the timeframe picked: from first entering Queued to entering Live. Tasks that never entered Queued are left out, and counted here.',
-    ['Middle (Median)', 'Longest', 'Left Out, Never Queued'],
-    flowCell((fl) => span(fl.timeToFinish.median)) + flowCell((fl) => span(fl.timeToFinish.longest)) + flowCell((fl) => String(Number(fl.timeToFinish.leftOut))))}
-    ${flow('Sent Back',
-    'Of the tasks finished in the timeframe picked, how many review sent to Rework at least once (a task sent back twice counts once).',
-    ['Sent Back at Least Once'],
-    flowCell((fl) => `${Number(fl.sentBack.count)} of ${Number(fl.finished)} (${Math.round(fl.sentBack.share * 100)}%)`))}
-    ${flow('Waiting on You',
-    'For tasks finished in the timeframe picked: time spent in Needs your input or Ready to launch before going Live, added up and the middle (median) task.',
-    ['Total', 'Middle (Median)'],
-    flowCell((fl) => span(fl.waiting.total)) + flowCell((fl) => span(fl.waiting.median)))}
+    ${outcomesHtml(f?.outcomes, r.endings)}
     <p class="waiting-now">Waiting on you right now: <strong>${Number(r.waitingNow)}</strong> task${Number(r.waitingNow) === 1 ? '' : 's'} in Needs your input or Ready to launch.</p>
     <h2>Where the Time Goes</h2>
     <p class="quiet">Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building. Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing. Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts. A loop that failed without writing on the task shows as waiting, not broken.</p>
@@ -192,6 +171,11 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     picker.addEventListener('change', () => redraw(r.project ?? '', { ...picked(), preset: 'custom' }, r.type ?? ''));
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
+  const outcomes = main.querySelector('.outcomes-toggle');
+  outcomes?.addEventListener('click', () => {
+    const shut = main.querySelector('table.outcomes').classList.toggle('collapsed');
+    outcomes.textContent = shut ? 'Show All Tasks' : 'Show Totals Only';
+  });
   main.querySelector('#report-type').addEventListener('change', (e) => redraw(r.project ?? '', picked(), e.target.value));
   putTrail([{ label: 'Reporting' }]);
 }
@@ -254,6 +238,29 @@ function productivityChart(days, from) {
     + `<line class="chart-axis" x1="${left}" y1="${topPad + plotH}" x2="${W - right}" y2="${topPad + plotH}"></line>`
     + `<line class="chart-grid" x1="${left}" y1="${topPad}" x2="${W - right}" y2="${topPad}"></line>`;
   return `${head}<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tasks started and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">${scale}${bars}${dates}</svg>`;
+}
+
+/**
+ * The Outcomes table (SP-502): Sent Back, Waiting on You, Closed (Not
+ * Finished) and Time to Finish for the timeframe in one table, from the
+ * server's `custom.outcomes`. A Totals row first, then one row per task that
+ * finished or was closed without finishing in it; a button folds the table
+ * down to the Totals row. Sent Back is the times review sent a task to Rework
+ * (the total adds them up), Waiting on You and Time to Finish are medians.
+ */
+function outcomesHtml(o, endings) {
+  const how = `<p class="quiet">Every task finished in the timeframe picked, and every task closed without finishing in it (Won't Do, Duplicate or Test), one row each, newest first. Sent Back: times review sent the task to Rework, added up in the totals. Waiting on You: time in Needs your input or Ready to launch before going Live; the totals show the middle (median) task. Closed (Not Finished): how the task ended, counted in the totals. Time to Finish: first entering Queued to entering Live, the middle (median) in the totals; tasks never Queued are left out of it.</p>`;
+  if (!o) return `<h2>Outcomes</h2>${how}`;
+  const span = (ms) => (ms == null ? '<span class="quiet">none counted</span>' : escapeHtml(spanOf(ms)));
+  const ended = (key) => escapeHtml(endings.find((k) => k.key === key)?.label ?? key);
+  const totals = `<tr class="total"><td class="name">Totals</td><td class="count">${Number(o.sentBack)}</td><td class="count">${o.finished ? span(o.waitingMedian) : '<span class="quiet">none finished</span>'}</td><td class="count">${Number(o.closed)}</td><td class="count">${o.finished ? span(o.toFinishMedian) : '<span class="quiet">none finished</span>'}</td></tr>`;
+  const rows = o.tasks.map((x) => `<tr class="task-row"><td class="name"><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a> ${escapeHtml(x.name)}</td><td class="count">${x.sentBack == null ? '' : Number(x.sentBack)}</td><td class="count">${x.waited == null ? '' : span(x.waited)}</td><td class="count">${x.closed ? ended(x.closed) : ''}</td><td class="count">${x.closed ? '' : span(x.toFinish)}</td></tr>`).join('');
+  const more = o.total > o.listed ? `<p class="quiet">The newest ${Number(o.listed)} of ${Number(o.total)} tasks are listed; the totals count every one.</p>` : '';
+  return `<h2>Outcomes</h2>
+    ${how}
+    <p><button type="button" class="btn btn-sm outcomes-toggle">Show Totals Only</button></p>
+    <div class="table-wrap"><table class="counts report outcomes"><thead><tr><th>Task</th><th class="count">Sent Back (#)</th><th class="count">Waiting on You (Median)</th><th class="count">Closed (Not Finished) (#)</th><th class="count">Time to Finish (Median)</th></tr></thead><tbody>${totals}${rows}</tbody></table></div>
+    ${more}`;
 }
 
 /** A share as a figure to two places: "0.29", or a quiet phrase when nothing merged. */

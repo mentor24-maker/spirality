@@ -205,6 +205,7 @@ function flowOf(steps, doneAt) {
   return {
     toFinish: queued && queued[0] <= doneAt ? doneAt - queued[0] : null,
     sentBack: steps.some(([at, status]) => status === REWORK && at <= doneAt),
+    rounds: steps.filter(([at, status]) => status === REWORK && at <= doneAt).length,
     waited,
   };
 }
@@ -322,6 +323,9 @@ function bucketTotals(stretches, start, end) {
 
 /** How many tickets the Where the Time Goes section lists per range, most time first. */
 export const TIME_SPLIT_TICKETS = 10;
+
+/** The most tasks the picked timeframe's outcomes table lists (SP-502); its totals count every one. */
+export const OUTCOME_TASKS = 200;
 
 /** The middle of a list of numbers (the mean of the middle two when even); null when empty. */
 function median(values) {
@@ -538,6 +542,9 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
     if (Number.isNaN(when)) return;
     for (const w of windows) if (within(w, when)) counts[w.key] += 1;
   };
+  // The picked timeframe's one row per task that finished or was closed without finishing in it (SP-502).
+  const customWindow = custom ? windows[windows.length - 1] : null;
+  const outcomeRows = [];
   const machineActor = new Map();
   const isMachineActor = (id) => {
     if (!machineActor.has(id)) machineActor.set(id, store.getActor(id)?.kind === 'machine');
@@ -573,7 +580,12 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       if (!picked) continue;
       if (!done && ticket.status === LIVE) {
         const closed = closedLiveAt(store, ticket);
-        if (closed && notFinished[ticket.outcome]) inRanges(notFinished[ticket.outcome], closed);
+        if (closed && notFinished[ticket.outcome]) {
+          inRanges(notFinished[ticket.outcome], closed);
+          if (customWindow && within(customWindow, Date.parse(closed))) {
+            outcomeRows.push({ id: ticket.id, name: ticket.name, project: p.slug, at: Date.parse(closed), sentBack: null, waited: null, closed: ticket.outcome, toFinish: null });
+          }
+        }
       }
       tally(started, ticket.createdAt, 'started');
       const filed = Date.parse(ticket.createdAt);
@@ -589,6 +601,9 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
             if (!within(w, doneAt)) continue;
             flows[w.key].push(flow);
             estimates[w.key].push(hours);
+          }
+          if (customWindow && within(customWindow, doneAt)) {
+            outcomeRows.push({ id: ticket.id, name: ticket.name, project: p.slug, at: doneAt, sentBack: flow.rounds, waited: flow.waited, closed: null, toFinish: flow.toFinish });
           }
         }
       }
@@ -639,6 +654,18 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
   /** The fixed ranges only, out of a per-window table, so the picked range never shows among them. */
   const fixed = (counts) => Object.fromEntries(REPORT_RANGES.map((r) => [r.key, counts[r.key]]));
   const customAnswer = () => {
+    const newest = outcomeRows.slice().sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, undefined, { numeric: true }));
+    const finishedRows = newest.filter((x) => x.closed == null);
+    const outcomes = {
+      sentBack: finishedRows.reduce((n, x) => n + x.sentBack, 0),
+      waitingMedian: median(finishedRows.map((x) => x.waited)),
+      closed: newest.length - finishedRows.length,
+      toFinishMedian: median(finishedRows.map((x) => x.toFinish).filter((ms) => ms != null)),
+      finished: finishedRows.length,
+      total: newest.length,
+      listed: Math.min(newest.length, OUTCOME_TASKS),
+      tasks: newest.slice(0, OUTCOME_TASKS).map((x) => ({ ...x, at: new Date(x.at).toISOString() })),
+    };
     const growthOfCustom = (kind) => (allTime
       ? growthFigure(kind === 'started' ? started.custom : finished.custom, 0, { firstFiled: null, start: null })
       : growthFigure(customGrowth[kind].current, customGrowth[kind].previous, { firstFiled, start: custom.from - 1 - customLength }));
@@ -656,6 +683,7 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       startedBy: columnOf(startedBy, 'custom'),
       notFinished: columnOf(notFinished, 'custom'),
       growth: { started: growthOfCustom('started'), finished: growthOfCustom('finished') },
+      outcomes,
     };
   };
   return {
