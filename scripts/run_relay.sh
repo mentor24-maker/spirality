@@ -455,7 +455,9 @@ fi
 # changes this pass's verdict or stops it. A dry run removes nothing and
 # writes no stamp.
 if declare -F run_relay_worktree_cleanup >/dev/null; then
-  run_relay_worktree_cleanup "$RUN_DIR" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" \
+  # Spirality's own folder ($REPO), never $RUN_DIR: a project's relay runs a
+  # release checkout there, which can be older than `stale-worktrees` (SP-507).
+  RELAY_WORKTREE_CLEANUP_PROJECT="$PROJECT" run_relay_worktree_cleanup "$REPO" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" \
     "$LOG_DIR/$SLUG-relay.worktree-cleanup" "$LOG_DIR/$SLUG-worktree-cleanup.log" ${DRY_RUN:+--dry-run}
   # Spirality's own relay also clears the worktrees of every project whose
   # relay still runs its own wizard copy and so never gets the step above
