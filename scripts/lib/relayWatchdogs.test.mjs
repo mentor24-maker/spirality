@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -224,4 +224,66 @@ test('a checkout without the funnel watchdog says so in one line', () => {
   const r = step(s);
   assert.match(r.stdout, /funnel: not in this checkout \(no scripts\/funnel_watchdog\.mjs\)/);
   assert.match(r.stdout, /returned 0/);
+});
+
+// The daily plist-drift check (SP-499): run_relay_plist_drift, with a stand-in
+// scripts/plist_drift.mjs that records what it was asked and exits as told.
+function driftScratch({ standIn = true } = {}) {
+  const repo = mkdtempSync(join(tmpdir(), 'relay-plist-drift-'));
+  mkdirSync(join(repo, 'scripts'));
+  copyFileSync(join(HERE, '..', 'run_with_time_limit.sh'), join(repo, 'scripts', 'run_with_time_limit.sh'));
+  writeFileSync(join(repo, 'scripts', 'install_loop_runner.sh'), '#!/bin/bash\n');
+  if (standIn) {
+    writeFileSync(join(repo, 'scripts', 'plist_drift.mjs'), `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(join(repo, 'calls'))}, process.argv.slice(2).join(' ') + '\\n');
+process.exit(Number(process.env.DRIFT_EXIT || 0));
+`);
+  }
+  writeFileSync(join(repo, 'calls'), '');
+  return { repo, stamp: join(repo, 'stamp'), calls: () => readFileSync(join(repo, 'calls'), 'utf8').split('\n').filter(Boolean) };
+}
+
+function driftStep(s, args = [], env = {}) {
+  return spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_plist_drift "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', s.stamp, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, RUN_WITH_TIME_LIMIT_POLL: '1', ...env },
+  });
+}
+
+test('the plist-drift check runs once a day: it runs, stamps, and the next wake does nothing and prints nothing (SP-499)', () => {
+  const s = driftScratch();
+  const first = driftStep(s);
+  assert.deepEqual(s.calls(), [`check --installer ${join(s.repo, 'scripts', 'install_loop_runner.sh')}`]);
+  assert.match(first.stdout, /returned 0/);
+  assert.match(readFileSync(s.stamp, 'utf8'), /^\d+\n$/);
+  const second = driftStep(s);
+  assert.equal(s.calls().length, 1, 'less than a day later it does not run');
+  assert.equal(second.stdout.trim(), 'returned 0');
+  // A day later it is due again.
+  writeFileSync(s.stamp, `${Math.floor(Date.now() / 1000) - 86400 - 5}\n`);
+  driftStep(s);
+  assert.equal(s.calls().length, 2);
+});
+
+test('a failing plist-drift check is one FAILED line, writes no stamp (so the next wake tries again), and the relay is never failed (SP-499)', () => {
+  const s = driftScratch();
+  const r = driftStep(s, [], { DRIFT_EXIT: '1' });
+  assert.match(r.stdout, /\[relay\] the plist drift check FAILED \(exit 1;/);
+  assert.match(r.stdout, /returned 0/);
+  assert.equal(existsSync(s.stamp), false);
+  driftStep(s);
+  assert.equal(s.calls().length, 2);
+});
+
+test('a dry run passes --dry-run, runs whatever the stamp says and writes no stamp; a checkout without the check prints nothing (SP-499)', () => {
+  const s = driftScratch();
+  const fresh = `${Math.floor(Date.now() / 1000)}\n`;
+  writeFileSync(s.stamp, fresh);
+  driftStep(s, ['--dry-run']);
+  assert.match(s.calls()[0], / --dry-run$/);
+  assert.equal(readFileSync(s.stamp, 'utf8'), fresh, 'the stamp is left as it was');
+  const none = driftScratch({ standIn: false });
+  const r = driftStep(none);
+  assert.equal(r.stdout.trim(), 'returned 0');
+  assert.equal(existsSync(none.stamp), false);
 });

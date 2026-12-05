@@ -4,6 +4,8 @@
 #
 #   run_relay_watchdogs <repo> <limit-seconds> [--dry-run] [--no-bus]
 #   relay_bus_state <repo>          prints yes, no or unknown (SP-386)
+#   run_relay_plist_drift <repo> <limit-seconds> <stamp-file> [--dry-run]
+#                                   once a day: does each launchd job run the command the installer writes now? (SP-499)
 #
 # Runs, each under its own time limit, one after the other:
 #   node <repo>/scripts/stale_ready.mjs --check    a ticket stuck in Ready to launch
@@ -99,4 +101,60 @@ relay_bus_state() {
 # watchdogs' failures (SP-386).
 relay_no_bus_line() {
   echo "[relay] bus watchdogs skipped: ${1:-this project} has no bus (no busProject in its project config), so the heartbeat, stale-ready, stale-answer, reconcile, throughput and checkout-currency checks post nothing. This is expected, not a failure; the heartbeat, throughput and checkout-currency readings still print here."
+}
+
+# The daily plist-drift check (SP-499). A change to a plist in
+# scripts/install_loop_runner.sh reaches the Mini only when the installer is
+# run there (on 12/1 the backup's plist still ran the old command, so the log
+# trim and the failure ALARM never ran). `node scripts/plist_drift.mjs check`
+# compares each installed job's command with what the installer would write
+# now and posts ONE plain warning on the bus naming each out-of-date job and
+# the command that updates it; nothing when all match, and the same list is
+# not said again on a later day.
+#
+# Once a day, not on every wake: <stamp-file> holds when the last run
+# FINISHED (seconds since 1970); a wake less than 24 hours after it does
+# nothing and prints nothing. Only a run that exited 0 writes the stamp, so a
+# post that did not land is tried again on the next wake. A missing,
+# unreadable or future stamp is due. A dry run runs whatever the stamp says,
+# writes no stamp and posts nothing.
+#
+# Run only from Spirality's own relay (the installer is Spirality's, and one
+# check covers the machine). A checkout without scripts/plist_drift.mjs
+# prints nothing. It NEVER fails the relay: this returns 0, and a failure is
+# one line.
+RELAY_PLIST_DRIFT_EVERY=86400
+relay_plist_drift_due() {
+  local stamp_file="$1" now="${2:-$(date +%s)}" last
+  last="$(cat "$stamp_file" 2>/dev/null || true)"
+  case "$last" in ""|*[!0-9]*) return 0 ;; esac
+  [ "$now" -lt "$last" ] && return 0
+  [ $((now - last)) -ge "$RELAY_PLIST_DRIFT_EVERY" ] && return 0
+  return 1
+}
+
+run_relay_plist_drift() {
+  local repo="$1" limit="$2" stamp_file="$3" dry="${4:-}" status t
+  local file="$repo/scripts/plist_drift.mjs" installer="$repo/scripts/install_loop_runner.sh"
+  [ -f "$file" ] && [ -f "$installer" ] || return 0
+  local args=(check --installer "$installer")
+  if [ "$dry" = "--dry-run" ]; then
+    args+=(--dry-run)
+  elif ! relay_plist_drift_due "$stamp_file"; then
+    return 0
+  fi
+  "$repo/scripts/run_with_time_limit.sh" "$limit" -- node "$file" "${args[@]}"
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "[relay] the plist drift check FAILED (exit $status; its lines above say why). The relay pass carries on and its verdict is unchanged."
+    return 0
+  fi
+  if [ "$dry" != "--dry-run" ]; then
+    t="$(date +%s)"
+    { printf '%s\n' "$t" > "$stamp_file"; } 2>/dev/null
+    if [ "$(cat "$stamp_file" 2>/dev/null)" != "$t" ]; then
+      echo "[relay] plist drift: the time of this run could NOT be written to $stamp_file, so the next wake checks again."
+    fi
+  fi
+  return 0
 }

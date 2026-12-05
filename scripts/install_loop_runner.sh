@@ -12,6 +12,7 @@
 #   ./scripts/install_loop_runner.sh --status     # installed? running? locks? last pass?
 #   ./scripts/install_loop_runner.sh --uninstall  # remove them all from here
 #   ./scripts/install_loop_runner.sh --print-plists  # print the lane plists; writes and loads nothing
+#   ./scripts/install_loop_runner.sh --print-expected-plists  # every plist it would write, system copies too (SP-499); what --status and the relay's daily check compare against
 #
 # The tracker and its nightly backup can run as system services instead
 # (LaunchDaemons in /Library/LaunchDaemons, run as the Mac's own user), which
@@ -57,7 +58,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-usage() { echo "usage: $0 [--install | --uninstall | --status | --print-plists | --system-tracker | --uninstall-system-tracker | --print-system-plists] [--project <checkout>] [--take-over]" >&2; }
+usage() { echo "usage: $0 [--install | --uninstall | --status | --print-plists | --print-expected-plists | --system-tracker | --uninstall-system-tracker | --print-system-plists] [--project <checkout>] [--take-over]" >&2; }
 ACTION=install
 PROJECT_ARG=""
 TAKE_OVER=""
@@ -69,6 +70,7 @@ while [ $# -gt 0 ]; do
     --uninstall|--remove) ACTION=uninstall; shift ;;
     --status)             ACTION=status; shift ;;
     --print-plists)       ACTION=print; shift ;;
+    --print-expected-plists) ACTION=print-expected; shift ;;
     --install)            ACTION=install; shift ;;
     --system-tracker)     ACTION=system; shift ;;
     --uninstall-system-tracker) ACTION=unsystem; shift ;;
@@ -84,7 +86,7 @@ done
 AS_ROOT=""
 if [ "$(id -u)" = 0 ]; then
   case "$ACTION" in
-    system|unsystem|status|print|print-system) ;;
+    system|unsystem|status|print|print-system|print-expected) ;;
     *) echo "Refusing: run as root, this installer only does --system-tracker and --uninstall-system-tracker. Everything else goes in the desktop session of the Mac's own user: run it without sudo." >&2; exit 1 ;;
   esac
   TARGET_USER="${SUDO_USER:-}"
@@ -238,6 +240,42 @@ runs_line() {
   fi
 }
 
+# drift_line JOB: the `command:` line (SP-499) saying whether the installed
+# plist runs the command this installer would write now: `up to date`, or
+# OUT OF DATE with both commands and the exact command that updates it. Only
+# ProgramArguments is compared (lib/plistDrift.mjs), so an environment value or
+# a time that differs is not reported. Read once per run; a check that cannot
+# run is one line, never the end of --status.
+DRIFT_LOADED=""
+DRIFT_OUT=""
+DRIFT_ERR=""
+drift_load() {
+  [ -z "$DRIFT_LOADED" ] || return 0
+  DRIFT_LOADED=yes
+  local own="$REPO/scripts/install_loop_runner.sh" agent system takeover="" errfile
+  agent="$own --install"; system="sudo $own --system-tracker"
+  if [ -n "$PROJECT_DIR" ]; then agent="$agent --project $PROJECT_DIR"; takeover="$agent --take-over"; fi
+  errfile="$(mktemp "${TMPDIR:-/tmp}/plist-drift.XXXXXX")"
+  if DRIFT_OUT="$(print_expected_plists 2>"$errfile" | PATH="$LAUNCHD_PATH" node "$REPO/scripts/plist_drift.mjs" status --expected - --installer "$own" \
+        --daemons-dir "$DAEMONS_DIR" --agent-command "$agent" --system-command "$system" --take-over-command "$takeover" 2>>"$errfile")"; then
+    DRIFT_ERR=""
+  else
+    DRIFT_OUT=""
+    DRIFT_ERR="$(head -c 300 "$errfile" | tr '\n' ' ')"
+  fi
+  rm -f "$errfile"
+}
+drift_line() {
+  local job="$1" row
+  drift_load
+  row="$(printf '%s\n' "$DRIFT_OUT" | awk -F'\t' -v j="$job" '$1 == j { print $2; exit }')"
+  if [ -n "$row" ]; then echo "$row"
+  elif [ -n "$DRIFT_ERR" ] && { [ -f "$(plist_of "$job")" ] || [ -f "$(daemon_plist_of "$job")" ]; }; then
+    echo "command:  could not be checked: ${DRIFT_ERR}"
+  fi
+  return 0
+}
+
 status_one() {
   local job="$1" label plist lock log line
   label="$(label_of "$job")"; plist="$(plist_of "$job")"
@@ -245,6 +283,7 @@ status_one() {
   echo "── $job"
   if [ -f "$plist" ]; then echo "schedule: INSTALLED at $plist"; else echo "schedule: not installed on this machine"; fi
   runs_line "$job"
+  drift_line "$job"
   # Under sudo, `launchctl list` shows only system jobs, so the lanes are
   # asked for in the desktop session by name (desktop_line).
   line="$(desktop_line "$label")"
@@ -349,6 +388,7 @@ status_job_header() {
     line="$(desktop_line "$label")"
   fi
   if [ -n "$line" ]; then echo "loaded:   yes — $line"; echo "$note"; else echo "loaded:   no"; fi
+  drift_line "$job"
 }
 
 # The HTTP code /me answers with no token (401 is the tracker's own answer to
@@ -739,6 +779,21 @@ print_plists() {
   if tracker_configured; then echo "=== $(plist_of "$BACKUP")"; backup_plist "$(PATH="$LAUNCHD_PATH" command -v node)"; fi
 }
 
+# Every plist the installer would write for this project, desktop-session and
+# system-service copies both (SP-499), each after a line naming its file;
+# nothing is written. scripts/plist_drift.mjs compares them with what is
+# installed, so --status and the relay's daily check can say a job still runs
+# an older command.
+print_expected_plists() {
+  print_plists
+  if tracker_configured; then
+    local node; node="$(PATH="$LAUNCHD_PATH" command -v node)"
+    echo "=== $(plist_of "$TRACKER")"; tracker_plist "$node"
+    echo "=== $(daemon_plist_of "$TRACKER")"; tracker_plist "$node" "$TARGET_USER"
+    echo "=== $(daemon_plist_of "$BACKUP")"; backup_plist "$node" "$TARGET_USER"
+  fi
+}
+
 # A project's lanes still running its own copy of the loop are only replaced
 # with --take-over: that is the switch-over, Dane's step (SP-271).
 # $1 is the verb named in the refusal: install and uninstall both replace or
@@ -1081,6 +1136,7 @@ case "$ACTION" in
   uninstall) uninstall ;;
   status)    status ;;
   print)     print_plists ;;
+  print-expected) print_expected_plists ;;
   install)   install ;;
   system)    system_install ;;
   unsystem)  system_uninstall ;;
