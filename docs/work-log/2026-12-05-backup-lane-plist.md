@@ -1,0 +1,3 @@
+## 2026-12-05 — The 12/1 disk-full outage happened with its fixes Live: put the nightly log trim on the Mini and clean every project's worktrees (#426)
+
+The Mini's nightly backup was still running the old command, so the log trim and the backup-failure alarm that were built after the 12/1 outage never ran, and the status page gave no hint. The installer's status report now has a line for the backup that says either "runs the new command" or "OUT OF DATE", with the command that fixes it, so a plist change that never reached the machine is noticed instead of passing as done. The Mini's own plist still needs the installer run there.
