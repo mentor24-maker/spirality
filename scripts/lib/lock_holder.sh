@@ -24,10 +24,21 @@ process_started() { ps -p "$1" -o lstart= 2>/dev/null | sed 's/^ *//; s/ *$//'; 
 process_command() { ps -p "$1" -o command= 2>/dev/null | sed 's/^ *//; s/ *$//'; }
 
 # Write this process's ownership into the lock folder it has just made.
+#
+# Each record is worked out first and put in place by a rename, so a reader
+# never sees one empty or half-written. The runner claims a lock a takeover has
+# already claimed; writing straight into the files used to empty `boot` for the
+# moment `sysctl` ran, with `started` already there from the first claim.
 claim_lock() {
-  echo "$$" > "$1/pid"
-  current_boot > "$1/boot"
-  process_started "$$" > "$1/started"
+  local lock="$1" boot started
+  boot="$(current_boot)"
+  started="$(process_started "$$")"
+  put_record "$lock/pid" "$$"
+  put_record "$lock/boot" "$boot"
+  put_record "$lock/started" "$started"
+}
+put_record() {
+  printf '%s\n' "$2" > "$1.new.$$" && mv -f "$1.new.$$" "$1"
 }
 
 # The folder's identity (its inode number), so a takeover can tell the folder
