@@ -967,17 +967,17 @@ test('the Reporting page draws Where the Time Goes from the server: four buckets
   for (const heading of ['Task', 'Name', 'Total']) assert.match(draw, new RegExp(`<th(?: class="count")?>${heading}</th>`), heading);
 });
 
-test('the Reporting page draws the by-type sections from the server: a Type picker, By Type, Efficiency, Who Started, Closed Without Finishing (SP-347)', () => {
+test('the Reporting page draws the by-type sections from the server: a Type picker, By Type, Efficiency, Who Started (SP-347)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('/** A share as a figure'));
   assert.match(draw, /<label class="type-picker">Type: <select id="report-type"><option value="">Any<\/option>\$\{r\.types\.map/, 'Type reads as on the Tasks bar: "Type: ", "Any" for no filter (SP-403)');
   assert.match(draw, /#report-type'\)\.addEventListener\('change', \(e\) => redraw\(r\.project \?\? '', picked\(\), e\.target\.value\)\)/);
   assert.match(draw, /redraw\(e\.target\.value, picked\(\), r\.type \?\? ''\)/, 'a project change keeps the type');
-  const order = ['Task Productivity', 'By Type', 'Efficiency', 'Who Started the Finished Tasks', 'Closed Without Finishing', 'Human Hours of Work Done'];
+  const order = ['Task Productivity', 'By Type', 'Efficiency', 'Who Started the Finished Tasks', 'Human Hours of Work Done'];
   const at = order.map((h) => draw.indexOf(`<h2>${h}</h2>`));
   assert.ok(at.every((i) => i > 0), 'every section is drawn');
   assert.deepEqual(at.slice().sort((a, b) => a - b), at, 'in this order, after Task Productivity');
-  for (const h of order.slice(1, 5)) assert.match(draw, new RegExp(`<h2>${h}</h2>\\s*<p class="quiet">[^<]+</p>`), `${h} says how it is counted`);
+  for (const h of order.slice(1, 4)) assert.match(draw, new RegExp(`<h2>${h}</h2>\\s*<p class="quiet">[^<]+</p>`), `${h} says how it is counted`);
   assert.match(draw, /<h2>By Type<\/h2>\s*<p class="quiet">Every type[^<]*No Type Yet, never guessed\.<\/p>/);
   assert.match(draw, /x\.byType\[k\.key\]\.started/);
   assert.match(draw, /x\.byType\[k\.key\]\.finished/);
@@ -986,13 +986,34 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /no feature finished in this timeframe/, 'no feature is said in words, never a division by zero');
   assert.match(draw, /Time on Operational Tasks/);
   assert.match(draw, /countRows\(r\.starters, 'startedBy'\)/);
-  assert.match(draw, /countRows\(r\.endings, 'notFinished'\)/);
   assert.match(draw, /\['Started By', 'Tasks'\]/);
-  assert.match(draw, /\['Ended As', 'Tasks'\]/);
   assert.match(draw, /\['Operational per Feature Finished', 'Time on Operational Tasks'\]/);
   assert.match(draw, /Showing \$\{escapeHtml\(typePicked\.label\)\} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type\./);
   assert.doesNotMatch(draw, /'Feature'|'Operational'|'Agent Session'|"Won't Do"/, 'the types, starters and endings come from the server, never typed out');
   assert.doesNotMatch(draw, /style="/, 'no inline style: the page\'s rules drop them');
+});
+
+test('Reporting outcomes (SP-502): per-task rows and totals for the picked timeframe, from the demo', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'outcomes-'));
+  const clock = tickingClock();
+  const store = openStore(join(dir, 'a.db'), { now: clock });
+  try {
+    seedDemo(store, { operatorName: 'Dane', clock });
+    const now = clock.time();
+    const rep = reportsOf(store, { now, custom: { from: now - 30 * DAY + 1, to: now } });
+    const o = rep.custom.outcomes;
+    assert.ok(o.total > 0 && o.tasks.length === o.listed && o.listed <= o.total);
+    const done = o.tasks.filter((x) => x.closed == null);
+    assert.equal(o.finished, done.length, 'the demo lists fewer than the cap, so every task is listed');
+    assert.equal(o.finished, rep.custom.flow.finished, 'the same finished tasks as the flow figures');
+    assert.equal(o.sentBack, done.reduce((n, x) => n + x.sentBack, 0));
+    assert.equal(o.closed, o.tasks.length - done.length);
+    assert.equal(o.closed, Object.values(rep.custom.notFinished).reduce((a, b) => a + b, 0), 'the same closed tasks as Closed Without Finishing counted');
+    assert.equal(o.toFinishMedian, rep.custom.flow.timeToFinish.median);
+    assert.equal(o.waitingMedian, rep.custom.flow.waiting.median);
+    const times = o.tasks.map((x) => Date.parse(x.at));
+    assert.deepEqual(times.slice().sort((a, b) => b - a), times, 'newest first');
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the Reporting page draws only the server\'s figures: ranges and stages from its answer, colours as properties, the selected project first', () => {
@@ -1010,8 +1031,11 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.doesNotMatch(draw, /'Queued'|'Requested'|'Building'|'Live'/, 'the stages come from the server, never typed out');
   assert.match(draw, /el\.style\.setProperty\('--stage-border', look\.border\);/);
   assert.match(draw, /escapeHtml\(s\.status\)/);
-  for (const title of ['Time to Finish', 'Sent Back', 'Waiting on You']) assert.match(draw, new RegExp(`flow\\('${title}',\\s*'[^']+'`), `${title} has its how-it-is-counted line`);
-  assert.match(draw, /x\.flow\.finished/, 'flow figures for the timeframe, from the server');
+  assert.match(draw, /\$\{outcomesHtml\(f\?\.outcomes, r\.endings\)\}/, 'the one Outcomes table, from the server\'s figures');
+  const outcomes = app.slice(app.indexOf('function outcomesHtml'), app.indexOf('/** A share as a figure'));
+  for (const col of ['Sent Back (#)', 'Waiting on You (Median)', 'Closed (Not Finished) (#)', 'Time to Finish (Median)']) assert.ok(outcomes.includes(`<th class="count">${col}</th>`), col);
+  assert.match(outcomes, /<h2>Outcomes<\/h2>/);
+  assert.match(outcomes, /class="btn btn-sm outcomes-toggle">Show Totals Only/, 'a button folds the table to its totals');
   assert.match(draw, /<h2>Human Hours of Work Done<\/h2>\s*<p class="quiet">[^<]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
   assert.match(draw, /x\.humanHours\.estimated \? escapeHtml\(hoursOf\(x\.humanHours\.hours\)\) : quiet\('no estimates yet in this timeframe'\)/, 'no estimates is said in words, never 0 hours');
   assert.match(draw, /\['Total', 'Tasks with an Estimate', 'Per Day'\]/);
