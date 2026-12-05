@@ -188,3 +188,98 @@ test('run_relay.sh sources the step and runs it after the watchdogs, before the 
   assert.match(sh, /RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900/);
   assert.match(sh, /"\$LOG_DIR\/\$SLUG-relay\.worktree-cleanup" "\$LOG_DIR\/\$SLUG-worktree-cleanup\.log" \$\{DRY_RUN:\+--dry-run\}/);
 });
+
+// The sweep (SP-500): the same clean-up for projects whose relay runs their own copy.
+function sweepScratch(t, projects) {
+  const s = scratch(t);
+  mkdirSync(join(s.repo, 'scripts', 'lib'), { recursive: true });
+  copyFileSync(join(HERE, 'wizardRelays.mjs'), join(s.repo, 'scripts', 'lib', 'wizardRelays.mjs'));
+  const agents = join(s.repo, 'agents');
+  mkdirSync(agents);
+  const plist = (program, dir) => `<key>ProgramArguments</key>\n<array>\n<string>${program}</string>\n</array>\n<key>WorkingDirectory</key>\n<string>${dir}</string>\n`;
+  writeFileSync(join(agents, 'com.own.relay.plist'), plist(join(s.repo, 'scripts', 'run_relay.sh'), s.repo));
+  writeFileSync(join(s.repo, 'scripts', 'run_relay.sh'), '');
+  for (const [slug, manifest] of Object.entries(projects)) {
+    const dir = join(s.repo, 'projects', slug);
+    mkdirSync(dir, { recursive: true });
+    if (manifest) writeFileSync(join(dir, 'spirality.project.json'), JSON.stringify({ projectSlug: slug }));
+    writeFileSync(join(agents, `com.${slug}.relay.plist`), plist(`${dir}/scripts/run_relay.sh`, dir));
+  }
+  writeFileSync(join(s.repo, 'bin', 'npm'), [
+    '#!/bin/sh',
+    `echo "$(pwd) project=$SPIRALITY_PROJECT $*" >> "${join(s.repo, 'calls')}"`,
+    'echo "removed wt-one (branch wt-one deleted)"',
+    '[ "$SPIRALITY_PROJECT" = "${NPM_FAIL_FOR:-none}" ] && exit 1',
+    'echo "${NPM_COUNT:-1 removed, 1 kept, 0 failed}"',
+    'exit 0',
+    '',
+  ].join('\n'));
+  s.agents = agents;
+  s.note = join(s.repo, 'logs', 'proj-relay.worktree-sweep-note');
+  return s;
+}
+
+function sweep(s, args = [], env = {}) {
+  return spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_worktree_sweep "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', join(s.repo, 'logs'), s.agents, s.note, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${join(s.repo, 'bin')}:${process.env.PATH}`, RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', ...env },
+  });
+}
+
+test('the sweep clears each wizard project from Spirality\'s folder with its own stamp and log, and leaves the relay on Spirality\'s script alone', (t) => {
+  const s = sweepScratch(t, { alpha: true, beta: true });
+  const r = sweep(s);
+  const calls = s.calls();
+  assert.equal(calls.length, 2, calls.join('\n'));
+  assert.match(calls[0], new RegExp(`^${s.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} project=.*projects/alpha run --silent clickup -- stale-worktrees --remove$`));
+  assert.match(calls[1], /project=.*projects\/beta /);
+  assert.match(r.stdout, /^\[relay\] worktrees \(alpha\): 1 removed, 1 kept, 0 failed \(each worktree's line is in .*logs\/alpha-worktree-cleanup\.log\)$/m);
+  assert.match(r.stdout, /^\[relay\] worktrees \(beta\): 1 removed/m);
+  assert.match(r.stdout, /returned 0/);
+  assert.ok(existsSync(join(s.repo, 'logs', 'alpha-relay.worktree-cleanup')));
+  assert.match(readFileSync(join(s.repo, 'logs', 'beta-worktree-cleanup.log'), 'utf8'), /removed wt-one/);
+  // A second wake inside the day runs nothing.
+  sweep(s);
+  assert.equal(s.calls().length, 2);
+});
+
+test('one project failing does not stop the next or the relay, and is tried again', (t) => {
+  const s = sweepScratch(t, { alpha: true, beta: true });
+  const r = sweep(s, [], { NPM_FAIL_FOR: join(s.repo, 'projects', 'alpha') });
+  assert.equal(s.calls().length, 2);
+  assert.match(r.stdout, /worktrees \(alpha\): the clean-up FAILED \(exit 1: it printed no count line/);
+  assert.match(r.stdout, /worktrees \(beta\): 1 removed/);
+  assert.match(r.stdout, /returned 0/);
+  assert.equal(existsSync(join(s.repo, 'logs', 'alpha-relay.worktree-cleanup')), false);
+  assert.ok(existsSync(join(s.repo, 'logs', 'beta-relay.worktree-cleanup')));
+});
+
+test('a project with no manifest is said once a day as skipped and the others still run', (t) => {
+  const s = sweepScratch(t, { alpha: true, bare: false });
+  const first = sweep(s);
+  assert.match(first.stdout, /^\[relay\] worktrees \(sweep\): skipped .*com\.bare\.relay\.plist: .*holds no spirality\.project\.json$/m);
+  assert.equal(s.calls().length, 1);
+  const second = sweep(s);
+  assert.doesNotMatch(second.stdout, /skipped/);
+});
+
+test('a dry run sweeps every project with --dry-run and writes no stamp or log', (t) => {
+  const s = sweepScratch(t, { alpha: true, bare: false });
+  const r = sweep(s, ['--dry-run'], { NPM_COUNT: '4 would be removed, 1 kept, 0 failed' });
+  assert.match(s.calls()[0], /stale-worktrees --remove --dry-run$/);
+  assert.match(r.stdout, /^\[relay\] worktrees \(alpha\): 4 would be removed, 1 kept, 0 failed \(a dry run/m);
+  assert.match(r.stdout, /skipped .*com\.bare\.relay\.plist/);
+  assert.equal(existsSync(join(s.repo, 'logs', 'alpha-relay.worktree-cleanup')), false);
+  assert.equal(existsSync(join(s.repo, 'logs', 'alpha-worktree-cleanup.log')), false);
+  assert.equal(existsSync(s.note), false);
+});
+
+test('run_relay.sh runs the sweep only for Spirality\'s own relay, right after its own clean-up', () => {
+  const sh = readFileSync(join(REPO, 'scripts', 'run_relay.sh'), 'utf8');
+  const own = sh.indexOf('run_relay_worktree_cleanup "$RUN_DIR"');
+  const sweepAt = sh.indexOf('run_relay_worktree_sweep "$REPO"');
+  assert.ok(sweepAt > own, 'after the relay\'s own clean-up');
+  assert.ok(sweepAt < sh.indexOf('releaseCheckout.mjs" finish'));
+  assert.match(sh.slice(sweepAt - 140, sweepAt), /\[ -n "\$OWN" \]/);
+  assert.match(sh, /\$\{DRY_RUN:\+--dry-run\}\n  fi\nfi/);
+});

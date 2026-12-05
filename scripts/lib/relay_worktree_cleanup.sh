@@ -35,6 +35,17 @@
 #
 # It NEVER fails the relay: whatever the clean-up does, this returns 0, so the
 # relay pass carries on to its END line with its own verdict unchanged.
+#
+# run_relay_worktree_sweep (SP-500) is the same clean-up for the projects whose
+# relay still runs their own wizard copy of the loop and so never reaches
+# this code: Spirality's own relay runs it for each, from Spirality's folder,
+# with the door acting for that project's checkout. The projects come from
+# scripts/lib/wizardRelays.mjs (the relay plists on the machine). Each has its
+# own stamp and log file in <log-dir>, named for its slug, and its own
+# `[relay] worktrees (<slug>):` line; one project failing or running past its
+# limit does not stop the next, and the sweep also returns 0.
+#
+#   run_relay_worktree_sweep <repo> <limit-seconds> <log-dir> <agents-dir> <note-stamp> [--dry-run]
 
 # One day, in seconds: the least time between two finished runs.
 RELAY_WORKTREE_CLEANUP_EVERY=86400
@@ -75,31 +86,58 @@ run_relay_worktree_cleanup() {
   if [ -n "$dry" ]; then
     out="$(mktemp "${TMPDIR:-/tmp}/relay-worktree-cleanup.XXXXXX")" || out="/dev/null"
   fi
-  (cd "$repo" && "$repo/scripts/run_with_time_limit.sh" "$limit" -- npm run --silent clickup -- "${args[@]}") > "$out" 2>&1
+  # For a project still on a wizard copy (the sweep below) the door acts for
+  # that project's checkout, named in RELAY_WORKTREE_CLEANUP_PROJECT.
+  (cd "$repo" && ${RELAY_WORKTREE_CLEANUP_PROJECT:+env SPIRALITY_PROJECT="$RELAY_WORKTREE_CLEANUP_PROJECT"} "$repo/scripts/run_with_time_limit.sh" "$limit" -- npm run --silent clickup -- "${args[@]}") > "$out" 2>&1
   status=$?
   # The command's own count line: "N removed, K kept, F failed" (or "would be
   # removed"), the last one it printed.
   count="$(grep -E '^[0-9]+ (removed|would be removed), [0-9]+ kept, [0-9]+ failed$' "$out" 2>/dev/null | tail -1)"
+  # The sweep names the project it is clearing: `[relay] worktrees (<slug>):`.
+  local tag="worktrees${RELAY_WORKTREE_CLEANUP_LABEL:+ ($RELAY_WORKTREE_CLEANUP_LABEL)}"
   local where="each worktree's line is in $log_file"
   [ -n "$dry" ] && where="a dry run: nothing removed, nothing written"
   if [ "$status" -ne 124 ] && [ -n "$count" ]; then
     # It finished: every worktree was looked at.
     if [ "$status" -eq 0 ]; then
-      echo "[relay] worktrees: $count ($where)"
+      echo "[relay] $tag: $count ($where)"
     else
-      echo "[relay] worktrees: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again tomorrow."
+      echo "[relay] $tag: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again tomorrow."
     fi
     [ -z "$dry" ] && relay_worktree_cleanup_stamp "$stamp_file"
   else
     local why="exit $status"
     [ "$status" -eq 124 ] && why="exit 124: it ran past its ${limit}s limit and was stopped"
     [ "$status" -ne 124 ] && why="$why: it printed no count line"
-    echo "[relay] worktrees: the clean-up FAILED ($why${count:+; $count}; $where). The relay pass carries on and its verdict is unchanged; the next wake tries again."
+    echo "[relay] $tag: the clean-up FAILED ($why${count:+; $count}; $where). The relay pass carries on and its verdict is unchanged; the next wake tries again."
   fi
   if [ -n "$dry" ] && [ "$out" != "/dev/null" ]; then
     # A dry run keeps no log file, so a failure's own words are shown here.
     [ "$status" -ne 0 ] && sed -n 's/^\(..*\)$/[relay] worktrees said: \1/p' "$out"
     rm -f "$out"
   fi
+  return 0
+}
+
+run_relay_worktree_sweep() {
+  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" note_stamp="$5" dry="${6:-}" lines kind a b said=""
+  if ! lines="$(node "$repo/scripts/lib/wizardRelays.mjs" --agents "$agents_dir" --repo "$repo" 2>&1)"; then
+    echo "[relay] worktrees (sweep): could not list the project relays in $agents_dir, so no other project's worktrees were cleared this wake: $(printf '%s' "$lines" | tail -1)"
+    return 0
+  fi
+  while IFS=$'\t' read -r kind a b; do
+    case "$kind" in
+      project)
+        RELAY_WORKTREE_CLEANUP_LABEL="$a" RELAY_WORKTREE_CLEANUP_PROJECT="$b" \
+          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/$a-relay.worktree-cleanup" "$log_dir/$a-worktree-cleanup.log" $dry </dev/null ;;
+      skipped)
+        # Said once a day (or in a dry run), not on every wake.
+        if [ -n "$dry" ] || relay_worktree_cleanup_due "$note_stamp"; then
+          echo "[relay] worktrees (sweep): skipped $a: $b"
+          said=yes
+        fi ;;
+    esac
+  done <<< "$lines"
+  if [ -z "$dry" ] && [ -n "$said" ]; then relay_worktree_cleanup_stamp "$note_stamp"; fi
   return 0
 }

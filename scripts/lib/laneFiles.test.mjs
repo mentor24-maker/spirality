@@ -44,8 +44,8 @@ test('the runners name the files Dane sees in --status: log, lock, wake, sync lo
   }
   const relay = laneFileNames(readFileSync(join(REPO, 'scripts/run_relay.sh'), 'utf8'), { lang: 'sh' }).map((f) => f.name);
   // The tick's start time, kept wake time and wake file (SP-236), beside the
-  // lock; and the daily worktree clean-up's stamp and log (SP-444).
-  assert.deepEqual(relay.sort(), ['$SLUG-relay.interval', '$SLUG-relay.last-start', '$SLUG-relay.lock', '$SLUG-relay.wake', '$SLUG-relay.worktree-cleanup', '$SLUG-sync.lock', '$SLUG-worktree-cleanup.log']);
+  // lock; and the daily worktree clean-up's stamp and log (SP-444) and the sweep's skipped-note stamp (SP-500).
+  assert.deepEqual(relay.sort(), ['$SLUG-relay.interval', '$SLUG-relay.last-start', '$SLUG-relay.lock', '$SLUG-relay.wake', '$SLUG-relay.worktree-cleanup', '$SLUG-relay.worktree-sweep-note', '$SLUG-sync.lock', '$SLUG-worktree-cleanup.log']);
 });
 
 test('a file without the project\'s name is refused', () => {

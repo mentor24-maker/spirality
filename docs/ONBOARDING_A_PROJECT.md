@@ -770,5 +770,6 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
 - **Today.** **Automated** for a new project (SP-273): nothing of the loop
   is copied in, so a fix reaches every project without a re-copy. A project
   set up before then still carries its copy until its own queue removes it
-  (gap 1). The project's `CLAUDE.md` and doctrine stay in the project: they
-  are its rules for agents.
+  (gap 1); until then Spirality's relay clears that project's finished
+  worktrees once a day (SP-500). The project's `CLAUDE.md` and doctrine stay
+  in the project: they are its rules for agents.
