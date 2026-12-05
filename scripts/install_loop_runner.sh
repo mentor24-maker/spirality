@@ -402,6 +402,29 @@ keys_line() {
   return 1
 }
 
+# backup_runs_line: which program the installed nightly backup plist runs
+# (SP-498). A change to backup_plist reaches the Mini only when the installer
+# is run there; until then the old plist keeps running the old command (the
+# 12/1 outage: the plist still ran tracker/backup.mjs, so the log trim and the
+# failure ALARM never ran). Says so, with the command that fixes it.
+backup_runs_line() {
+  local plist script
+  plist="$(daemon_plist_of "$BACKUP")"; [ -f "$plist" ] || plist="$(plist_of "$BACKUP")"
+  [ -f "$plist" ] || return 0
+  # ProgramArguments is /bin/bash, then the script: the second <string> of it.
+  script="$(awk '/<key>ProgramArguments<\/key>/ { f = 1; next } f && /<string>/ { n++; if (n == 2) { sub(/.*<string>/, ""); sub(/<\/string>.*/, ""); print; exit } } f && /<\/array>/ { exit }' "$plist" 2>/dev/null)"
+  if [ -z "$script" ]; then
+    echo "runs:     cannot read what $plist runs"
+  elif [ "$script" = "$REPO/scripts/run_backup.sh" ]; then
+    echo "runs:     $script (the log trim and the failure ALARM run with each backup)"
+  elif [ "$(basename "$script")" = "run_backup.sh" ]; then
+    echo "runs:     $script — not the one beside this installer ($REPO); the log trim and the failure ALARM run with each backup"
+  else
+    echo "runs:     OUT OF DATE — $plist runs $script, not scripts/run_backup.sh, so the log trim and the backup-failure ALARM never run."
+    echo "          Rewrite it: $(if [ -f "$(daemon_plist_of "$BACKUP")" ]; then system_command; else echo "$REPO/scripts/install_loop_runner.sh --install"; fi)"
+  fi
+}
+
 status_tracker() {
   local log code newest
   if [ -n "$PROJECT_DIR" ]; then
@@ -431,6 +454,7 @@ status_tracker() {
   else echo "log:      $log (nothing written yet)"; fi
 
   status_job_header "$BACKUP" "          (runs nightly at $(printf '%02d:%02d' "$BACKUP_HOUR" "$BACKUP_MINUTE"); '-' for PID is normal between runs.)"
+  backup_runs_line
   newest="$(ls -1 "$TRACKER_BACKUP_DIR"/tracker-*.db 2>/dev/null | tail -1 || true)"
   if [ -n "$newest" ]; then
     echo "backups:  $(ls -1 "$TRACKER_BACKUP_DIR"/tracker-*.db | wc -l | xargs) in $TRACKER_BACKUP_DIR, newest $(basename "$newest")"
