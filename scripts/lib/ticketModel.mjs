@@ -15,6 +15,8 @@
  * so this reads it first the way the pass will: `pass-reconcile`, then the first line of
  * `queue --claimable` (Rework before Queued), then `get` for its type. The
  * lane builds one ticket at a time, so the two agree except in a rare race.
+ * STEP UP (SP-494): a ticket sent back at least once, or stopped by the time
+ * limit, goes up one model (Haiku → Sonnet → Opus), once, however many times.
  * Anything that cannot be read is a failure with one line saying why, and the
  * runner then runs the pass on Claude's default.
  */
@@ -22,7 +24,10 @@ import { realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import passTimeout from '../../lib/passTimeout.js';
 import { lastSaid, READ_TIMEOUT_MS } from './wakeSetting.mjs';
+
+const TIMEOUT_MARK = passTimeout.TIMEOUT_MARK;
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -43,6 +48,26 @@ export function modelForType(type) {
   const t = String(type ?? '').trim().toLowerCase();
   if (t === '' || t === '(none)') return SONNET;
   return TYPE_MODELS[t] ?? OPUS;
+}
+
+/** One step up: Haiku → Sonnet → Opus; Opus (and anything else) stays where it is. */
+export function stepUp(model) {
+  return model === HAIKU ? SONNET : model === SONNET ? OPUS : model;
+}
+
+/** `get`'s `rounds:   <n> send-back(s) so far` line as a number, or undefined when there is none. */
+export function roundsFromGet(text) {
+  for (const line of String(text ?? '').split('\n')) {
+    if (line === '---') break;
+    const m = /^rounds:\s*(\d+)\b/.exec(line);
+    if (m) return Number(m[1]);
+  }
+  return undefined;
+}
+
+/** True when any comment text carries the note `pass-timeout` posts (lib/passTimeout.js). */
+export function hasTimeLimitStop(text) {
+  return String(text ?? '').includes(TIMEOUT_MARK);
 }
 
 /** The ticket id on the first task line of `queue --claimable`'s output, or null. */
@@ -92,7 +117,23 @@ export function chooseModel({ run = defaultRun } = {}) {
   if (g.error || g.status !== 0) return { code: 1, line: failed(`reading ${id}`, g) };
   const type = typeFromGet(g.stdout);
   if (type === undefined) return { code: 1, line: `${id} printed no type line` };
-  return { code: 0, line: `${modelForType(type)} ${id} ${type === '(none)' ? 'no type' : type}` };
+  const base = modelForType(type);
+  const label = type === '(none)' ? 'no type' : type;
+  // SP-494: one step up after a send-back or a time-limit stop, however many.
+  // History that cannot be read leaves the choice as the type table made it,
+  // and a second line says so.
+  const reasons = [];
+  let unread = null;
+  const rounds = roundsFromGet(g.stdout);
+  if (rounds === undefined) unread = `${id} printed no rounds line`;
+  else if (rounds >= 1) reasons.push('a send-back');
+  const c = run(['comments', '--task', id]);
+  if (c.error || c.status !== 0) unread = unread ?? failed(`reading ${id}'s comments`, c);
+  else if (hasTimeLimitStop(c.stdout)) reasons.push('a time-limit stop');
+  const model = reasons.length ? stepUp(base) : base;
+  const why = reasons.length && model !== base ? `, up one after ${reasons.join(' and ')}` : '';
+  const second = unread ? `\nhistory not read (${unread}), so no step up was considered` : '';
+  return { code: 0, line: `${model} ${id} ${label}${why}${second}` };
 }
 
 function runAsCommand() {
