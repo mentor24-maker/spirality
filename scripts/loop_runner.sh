@@ -659,10 +659,14 @@ read_model() {
           # the ticket id and the type go into the START line, so neither may
           # carry anything but plain characters.
           local cm cid ctype
+          local cnote
+          cnote="$(printf '%s\n' "$chosen" | sed -n 2p)"
+          chosen="$(printf '%s\n' "$chosen" | sed -n 1p)"
           read -r cm cid ctype <<< "$chosen"
+          if [ -n "$cnote" ]; then echo "[loop-runner] $(date "+%H:%M:%S") /$SKILL by ticket: $cnote" >> "$LOG"; fi
           case "$cm" in *[!a-z0-9.-]*|"") cm="" ;; esac
           case "$cid" in *[!A-Za-z0-9-]*|"") cm="" ;; esac
-          case "$ctype" in *[!a-z\ ]*|"") cm="" ;; esac
+          case "$ctype" in *[!a-z,\ -]*|"") cm="" ;; esac
           case "$cm" in
             claude-?*)
               PASS_MODEL="$cm"; MODEL_ARGS=(--model "$cm")
