@@ -22,7 +22,7 @@ import pipelinePause from '../lib/pipelinePause.js';
 import prFiles from '../lib/prFiles.js';
 import waitsOnLine from '../lib/waitsOn.js';
 import { compareWithinStatus } from '../scripts/lib/loopStatuses.mjs';
-import { GROUPS, MODELS, DEFAULT_MODEL, RELEASE_GROUP } from './pipelineControls.mjs';
+import { GROUPS, MODELS, DEFAULT_MODEL, BY_TICKET, RELEASE_GROUP } from './pipelineControls.mjs';
 import { OWN_RELEASE_LINE, rollBackTarget } from '../lib/releases.mjs';
 import { STAGES } from './pipeline.mjs';
 import { CLASS_FIELDS } from '../lib/ticketClass.js';
@@ -840,7 +840,7 @@ export function pipelineControlsOf(store, slug, { reader = null, lanes = null, o
     own: ownProject != null && project.slug === ownProject,
     release: releaseGroupOf(store, project, { canChange, ownProject, newest, nameOf }),
     groups: GROUPS.map((g) => ({ ...g })),
-    models: [{ id: DEFAULT_MODEL, label: "Claude's default" }, ...MODELS.map((m) => ({ ...m }))],
+    models: [{ id: DEFAULT_MODEL, label: "Claude's default" }, ...MODELS.map((m) => ({ ...m })), { id: BY_TICKET, label: 'By Ticket' }],
     controls: store.pipelineSettings(project.slug).map((c) => {
       if (c.group === 'model') return { ...c, lastModel: lanes?.find((l) => `model.${l.job}` === c.key)?.model ?? null };
       if (c.group !== 'wake') return { ...c };

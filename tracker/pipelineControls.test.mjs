@@ -88,3 +88,10 @@ test('Disk Space: two whole-GB limits, 20 and 5 by default, 1 to 1,000, the alar
   assert.throws(() => checkPair('disk.warn-gb', '4', {}), { code: 'bad-setting' }, 'with nothing stored, the defaults are the other side');
   assert.equal(checkPair('wip-cap', '3', values), undefined, 'other controls have no pair');
 });
+
+test('"by-ticket" is stored for loop-build and refused, in words, for the other lanes (SP-493)', () => {
+  assert.equal(checkControl('model.loop-build', 'by-ticket'), 'by-ticket');
+  for (const lane of ['loop-review', 'loop-intake']) {
+    assert.throws(() => checkControl(`model.${lane}`, 'by-ticket'), /"By Ticket" is only for loop-build/);
+  }
+});

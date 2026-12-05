@@ -132,7 +132,7 @@ test('loop_runner.sh names no project of its own', () => {
 // file, ends on time without one, and a wake sent during a pass neither stops
 // nor doubles it. Each test runs the real runner in a scratch copy, as above,
 // with the wake file looked for every second.
-async function withRunner({ interval, claude, wakeSetting = null, modelSetting = null, doppler = null, laneTokenFile = null, operatorConfig = null }, body) {
+async function withRunner({ interval, claude, wakeSetting = null, modelSetting = null, ticketModel = null, doppler = null, laneTokenFile = null, operatorConfig = null }, body) {
   const scratch = mkdtempSync(join(tmpdir(), 'runner-wake-'));
   const logDir = mkdtempSync(join(tmpdir(), 'runner-wake-logs-'));
   let runner;
@@ -146,6 +146,8 @@ async function withRunner({ interval, claude, wakeSetting = null, modelSetting =
     if (wakeSetting) writeFileSync(join(scratch, 'scripts/lib/wakeSetting.mjs'), wakeSetting({ logDir }));
     // A stand-in for the model chosen on the Settings page (SP-239), the same way.
     if (modelSetting) writeFileSync(join(scratch, 'scripts/lib/modelSetting.mjs'), modelSetting({ logDir }));
+    // A stand-in for the by-ticket look-ahead (SP-493), the same way.
+    if (ticketModel) writeFileSync(join(scratch, 'scripts/lib/ticketModel.mjs'), ticketModel({ logDir }));
     const spirality = ownManifest();
     writeFileSync(join(scratch, 'spirality.project.json'), JSON.stringify({
       ...spirality, projectSlug: 'normie', launchdPrefix: 'com.normie', logDir,
@@ -271,9 +273,9 @@ const modelAnswer = (code, line) => () => `console.log(${JSON.stringify(line)});
 const SESSION = '--session-id [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const TODAYS_ARGS = new RegExp(`^ARGS: -p /loop-build ${SESSION} --allowedTools Bash Edit Write Read Glob Grep Task TodoWrite WebFetch$`);
 
-async function onePass(modelSetting) {
+async function onePass(modelSetting, ticketModel = null) {
   let text = '';
-  await withRunner({ interval: 3600, claude: () => 'echo "ARGS: $*"', modelSetting }, async ({ read, until }) => {
+  await withRunner({ interval: 3600, claude: () => 'echo "ARGS: $*"', modelSetting, ticketModel }, async ({ read, until }) => {
     await until('the pass never finished', () => /sleeping 3600s/.test(read()), 30);
     text = read();
   });
@@ -285,6 +287,22 @@ test('a model chosen for the lane goes on the claude line as --model <id>, and t
   assert.match(text, /^===== \d{4}-\d\d-\d\d \d\d:\d\d:\d\d START \/loop-build \(model: claude-sonnet-5-5\) =====$/m);
   assert.match(text, new RegExp(`^ARGS: -p /loop-build --model claude-sonnet-5-5 ${SESSION} --allowedTools Bash Edit Write Read Glob Grep Task TodoWrite WebFetch$`, 'm'));
   assert.doesNotMatch(text, /could not read \/loop-build's model/);
+});
+
+test('"By Ticket" runs the model chosen from the next ticket and the START line names ticket and type (SP-493)', { timeout: 60_000 }, async () => {
+  const text = await onePass(modelAnswer(0, 'by-ticket'), modelAnswer(0, 'claude-haiku-5-5 SP-12 documentation'));
+  assert.match(text, /START \/loop-build \(model: claude-haiku-5-5, by ticket SP-12, documentation\) =====$/m);
+  assert.match(text, new RegExp(`^ARGS: -p /loop-build --model claude-haiku-5-5 ${SESSION} --allowedTools`, 'm'));
+  assert.doesNotMatch(text, /could not (read \/loop-build's model|choose)/);
+});
+
+test('"By Ticket" with an unreadable queue or ticket runs on Claude\'s default with one log line saying why (SP-493)', { timeout: 90_000 }, async () => {
+  for (const answer of [modelAnswer(1, 'the queue read failed (exit 1: fetch failed)'), modelAnswer(0, 'claude-x;touch SP-1 fix'), modelAnswer(0, 'claude-haiku-5-5 SP-1;x fix'), modelAnswer(0, 'claude-haiku-5-5 SP-1 fix) =====')]) {
+    const text = await onePass(modelAnswer(0, 'by-ticket'), answer);
+    assert.equal((text.match(/could not choose \/loop-build's model by ticket/g) || []).length, 1, text);
+    assert.match(text, /START \/loop-build \(model: default\) =====/);
+    assert.match(text.split('\n').filter((l) => l.startsWith('ARGS: ')).join('\n'), TODAYS_ARGS);
+  }
 });
 
 test('with Claude\'s default chosen, the claude line is today\'s, byte for byte, with no --model (SP-239)', { timeout: 60_000 }, async () => {

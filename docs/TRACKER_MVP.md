@@ -557,7 +557,15 @@ its `claude` line; Claude's default, settings that cannot be read, or a value
 not on the page's list (`scripts/lib/laneModels.mjs`) run today's command
 with no `--model`, the last two with one log line saying why. The START line
 names the model (`START /loop-build (model: <id or default>)`), and the page
-shows beside each lane the model its last pass ran on. The work-in-progress
+shows beside each lane the model its last pass ran on. loop-build alone also
+offers "By Ticket" (`model.loop-build=by-ticket`, `scripts/lib/ticketModel.mjs`):
+the runner reads the ticket the pass will claim (the first line of the
+claimable queue, then its type) and runs documentation and operational
+tickets on Haiku 5.5, fix and untyped tickets on Sonnet 5.5, and features, or a
+type the table does not know, on Opus 5.5. The START line then adds the choice
+(`START /loop-build (model: claude-haiku-5-5, by ticket <id>, documentation)`);
+a queue or ticket that cannot be read runs the pass on Claude's default with one
+log line saying why, and the other lanes refuse the choice. The work-in-progress
 cap is in effect too (SP-238): before it claims, loop-build runs `npm run
 clickup -- wip-check` (`lib/wipCheck.js`) and claims nothing while the tickets
 in flight are at the page's cap.

@@ -67,3 +67,11 @@ test('the pulse still reads the runner\'s START line now it names the model, and
   assert.ok(PASS_BANNER_RE.exec('===== 2026-08-22 01:43:14 START /loop-build ====='), 'an older START with no note still reads');
   assert.equal(PASS_BANNER_RE.exec('===== 2026-10-02 20:18:13 END /loop-build (exit 1 — not a verdict; the pass\'s report above is) =====')[4], '1');
 });
+
+test('"by-ticket" is a value for loop-build only (SP-493)', () => {
+  assert.deepEqual(modelFrom('model.loop-build=by-ticket', 'loop-build'), { model: 'by-ticket' });
+  for (const lane of ['loop-review', 'loop-intake']) {
+    assert.match(modelFrom(`model.${lane}=by-ticket`, lane).problem, /is not "default" or a model/);
+  }
+  assert.ok(!ALLOWED.includes('by-ticket'));
+});
