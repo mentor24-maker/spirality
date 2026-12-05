@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// A shell that exports it must not change what a test sees.
+const cleanEnv = () => { const e = { ...process.env }; delete e.SPIRALITY_PROJECT; return e; };
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LIB = join(HERE, 'relay_worktree_cleanup.sh');
 const REPO = join(HERE, '..', '..');
@@ -57,7 +59,7 @@ function step(s, args = [], env = {}, limit = '30') {
   return spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_worktree_cleanup "$@"; echo "returned $?"', 'x', LIB, s.repo, limit, s.stamp, s.log, ...args], {
     encoding: 'utf8',
     // A one-second poll, so a run that finished at once is not held 15 seconds.
-    env: { ...process.env, PATH: `${join(s.repo, 'bin')}:${process.env.PATH}`, RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', ...env },
+    env: { ...cleanEnv(), PATH: `${join(s.repo, 'bin')}:${process.env.PATH}`, RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', ...env },
   });
 }
 
@@ -210,11 +212,19 @@ function sweepScratch(t, projects) {
   for (const [slug, manifest] of Object.entries(projects)) {
     const dir = join(s.repo, 'projects', slug);
     mkdirSync(dir, { recursive: true });
-    if (manifest) writeFileSync(join(dir, 'spirality.project.json'), JSON.stringify({ projectSlug: slug }));
+    if (manifest) writeFileSync(join(dir, 'spirality.project.json'), JSON.stringify(manifest === true ? { projectSlug: slug } : { projectSlug: slug, ...manifest }));
     writeFileSync(join(agents, `com.${slug}.relay.plist`), plist(`${dir}/scripts/run_relay.sh`, dir));
   }
+  // Stand-in config reader: busProject from the project's own manifest.
+  writeFileSync(join(s.repo, 'scripts', 'project_config.mjs'), [
+    "import { readFileSync } from 'node:fs';",
+    "const m = JSON.parse(readFileSync(`${process.env.SPIRALITY_PROJECT}/spirality.project.json`, 'utf8'));",
+    "console.log(m.busProject ?? '');",
+    '',
+  ].join('\n'));
   writeFileSync(join(s.repo, 'bin', 'npm'), [
     '#!/bin/sh',
+    `case "$*" in *bus-post*) echo "bus-post project=$SPIRALITY_PROJECT" >> "${join(s.repo, 'bus-calls')}"; exit 0 ;; esac`,
     `echo "$(pwd) project=$SPIRALITY_PROJECT $*" >> "${join(s.repo, 'calls')}"`,
     'echo "removed wt-one (branch wt-one deleted)"',
     '[ "$SPIRALITY_PROJECT" = "${NPM_FAIL_FOR:-none}" ] && exit 1',
@@ -230,7 +240,7 @@ function sweepScratch(t, projects) {
 function sweep(s, args = [], env = {}) {
   return spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_worktree_sweep "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', join(s.repo, 'logs'), s.agents, s.note, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${join(s.repo, 'bin')}:${process.env.PATH}`, RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', ...env },
+    env: { ...cleanEnv(), PATH: `${join(s.repo, 'bin')}:${process.env.PATH}`, RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', ...env },
   });
 }
 
@@ -395,4 +405,28 @@ test('a bus post that fails says so, is tried again, and the clean-up still retu
   assert.match(r.stdout, /returned 0/);
   run(s);
   assert.equal(s.busCalls().length, 2, 'the next failed run tries again');
+});
+
+test('the sweep asks each project whether it has a bus, whatever Spirality\'s own state says', (t) => {
+  const s = sweepScratch(t, { withbus: { busProject: 'X' }, nobus: true });
+  const env = { NPM_COUNT: '1 removed, 1 kept, 1 failed' };
+  const again = () => { rmSync(join(s.repo, 'logs', 'withbus-relay.worktree-cleanup'), { force: true }); rmSync(join(s.repo, 'logs', 'nobus-relay.worktree-cleanup'), { force: true }); };
+  sweep(s, [], env); again();
+  // Spirality's own --no-bus is not handed on to a project that has one.
+  const r = sweep(s, ['--no-bus'], env);
+  const posts = readFileSync(join(s.repo, 'bus-calls'), 'utf8').split('\n').filter(Boolean);
+  assert.equal(posts.length, 1, posts.join('\n'));
+  assert.match(posts[0], /withbus$/);
+  assert.match(r.stdout, /worktrees \(withbus\): failed 2 runs in a row: posted it on the bus/);
+  assert.match(r.stdout, /worktrees \(nobus\): failed 2 runs in a row; this project has no bus, so nothing was posted/);
+  assert.doesNotMatch(r.stdout, /did NOT land/);
+});
+
+test('a post the door answers with exit 2 (nowhere to post) is not retried on every wake', (t) => {
+  const s = scratch(t);
+  run(s);
+  const r = run(s, [], { ...FAIL, NPM_BUS_EXIT: '2' });
+  assert.match(r.stdout, /nowhere to post \(bus-post exit 2\)/);
+  run(s);
+  assert.equal(s.busCalls().length, 1, 'not asked again inside six hours');
 });

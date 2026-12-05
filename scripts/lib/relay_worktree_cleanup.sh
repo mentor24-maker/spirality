@@ -138,6 +138,12 @@ relay_worktree_cleanup_note_run() {
     npm run --silent clickup -- bus-post --body-file "$body") >/dev/null 2>&1
   status=$?
   rm -f "$body"
+  if [ "$status" -eq 2 ]; then
+    # "Nowhere to post": retrying every wake cannot help; ask again in six hours.
+    { printf '%s %s\n' "$n" "$now" > "$file"; } 2>/dev/null
+    echo "[relay] $tag: failed $n runs in a row, but the door says there is nowhere to post (bus-post exit 2), so nothing was posted. Asked again in 6 hours."
+    return 0
+  fi
   if [ "$status" -ne 0 ]; then
     { printf '%s %s\n' "$n" "$last" > "$file"; } 2>/dev/null
     echo "[relay] $tag: failed $n runs in a row, and the bus message did NOT land (bus-post exit $status). The next failed run tries again."
@@ -172,7 +178,8 @@ run_relay_worktree_cleanup() {
   # acts for the project's checkout, named in RELAY_WORKTREE_CLEANUP_PROJECT.
   # The one opt-in below lets it read a manifest written before
   # `manifestVersion` existed (lib/projectConfig.mjs ACCEPT_UNVERSIONED_ENV);
-  # only this clean-up sets it, so every other command still refuses one.
+  # only this clean-up sets it (here, for the bus post, and for the sweep's
+  # bus check), so every other command still refuses one.
   (cd "$repo" && env ${RELAY_WORKTREE_CLEANUP_PROJECT:+SPIRALITY_PROJECT="$RELAY_WORKTREE_CLEANUP_PROJECT"} SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 "$repo/scripts/run_with_time_limit.sh" "$limit" -- npm run --silent clickup -- "${args[@]}") > "$out" 2>&1
   status=$?
   # The command's own count line: "N removed, K kept, F failed" (or "would be
@@ -211,9 +218,11 @@ run_relay_worktree_cleanup() {
 }
 
 run_relay_worktree_sweep() {
-  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" note_stamp="$5" dry="" flags=() flag lines kind a b said=""
+  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" note_stamp="$5" dry="" flags=() pflags=() flag lines kind a b said=""
   shift 5
   for flag in "$@"; do
+    # --no-bus is Spirality's own bus state: not handed on, each project is asked.
+    case "$flag" in --no-bus) continue ;; esac
     flags+=("$flag")
     case "$flag" in --dry-run) dry="--dry-run" ;; esac
   done
@@ -224,8 +233,16 @@ run_relay_worktree_sweep() {
   while IFS=$'\t' read -r kind a b; do
     case "$kind" in
       project)
+        # Each project has a bus or not on its own config, never Spirality's:
+        # "no" only for a config that reads and names no busProject; one that
+        # cannot be read posts as before (a wrong answer never silences a bus).
+        pflags=("${flags[@]+"${flags[@]}"}")
+        local pbus=""
+        if pbus="$(cd "$repo" && SPIRALITY_PROJECT="$b" SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 node "$repo/scripts/project_config.mjs" busProject 2>/dev/null </dev/null)" && [ -z "$pbus" ]; then
+          pflags+=(--no-bus)
+        fi
         RELAY_WORKTREE_CLEANUP_LABEL="$a" RELAY_WORKTREE_CLEANUP_PROJECT="$b" \
-          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/$a-relay.worktree-cleanup" "$log_dir/$a-worktree-cleanup.log" "${flags[@]+"${flags[@]}"}" </dev/null ;;
+          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/$a-relay.worktree-cleanup" "$log_dir/$a-worktree-cleanup.log" "${pflags[@]}" </dev/null ;;
       skipped)
         # Said once a day (or in a dry run), not on every wake.
         if [ -n "$dry" ] || relay_worktree_cleanup_due "$note_stamp"; then

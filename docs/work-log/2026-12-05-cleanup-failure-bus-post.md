@@ -1,4 +1,4 @@
-## 2026-12-05 — Post on the bus when a project's worktree cleanup keeps failing (#PR)
+## 2026-12-05 — Post on the bus when a project's worktree cleanup keeps failing (#430)
 
 The daily worktree clean-up could fail on every pass for weeks and nobody
 would know, because its failure was only a line in a log file. Now the
