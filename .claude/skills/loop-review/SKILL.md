@@ -83,11 +83,15 @@ echo "${LOOP_RUNNER_PID:-}"
    the merge goes in cleanly after all, the note is out of date; carry on.
 
 3. **Verify independently — do not trust the build loop's word.**
-   - **Read the project's context documents first:** `npm run clickup --
-     context-docs --to /tmp/<project>-context`, then read every file saved. It
-     exits non-zero naming any file that did not save (or when the tracker
-     keeps none, as ClickUp): report that, never review past it. Never copy a
-     file into the repository or a pull request.
+   - **Read the project's context documents first:** into a folder made
+     fresh for this pass, `CTX="$(mktemp -d /tmp/<project>-context.XXXXXX)" &&
+     npm run clickup -- context-docs --to "$CTX"`, then read every file on its
+     `saved <path>` lines (never whatever else a folder holds). It exits
+     non-zero naming any file that did not save: report that, never review
+     past it. A tracker that keeps no context documents (ClickUp) says so and
+     exits non-zero too: report that in one line and carry on, as `get` does
+     for `attachments: (not kept on ClickUp)`. Never copy a file into the
+     repository or a pull request.
    - Re-run the gates: `npm run verify`.
    - Run `/code-review` on the branch diff for correctness and quality.
    - **Actually exercise it.** Open the affected screen and walk the task's

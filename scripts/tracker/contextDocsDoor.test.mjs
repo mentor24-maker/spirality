@@ -79,6 +79,17 @@ test('with no documents it says (none), listing and saving', async () => {
   } finally { await f.cleanup(); }
 });
 
+test('--to with no folder after it exits 1 and lists nothing', async () => {
+  const f = await fixture();
+  try {
+    f.add('brief.txt', 'hello');
+    const r = await f.door(['context-docs', '--to']);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /--to needs a folder/);
+    assert.doesNotMatch(r.out, /context-doc:/);
+  } finally { await f.cleanup(); }
+});
+
 test('it lists each document with its size and number', async () => {
   const f = await fixture();
   try {

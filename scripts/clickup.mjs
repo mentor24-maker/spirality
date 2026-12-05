@@ -539,9 +539,9 @@ function attachmentLine(a) {
  * any name in `taken`: the name itself, then `stem-2.ext`, `stem-3.ext`, ...
  * Only the file name's last part is used, so a name can never leave the folder.
  */
-function freeFileName(folder, name, taken) {
+function freeFileName(folder, name, taken, fallback = 'attachment') {
   let base = basename(String(name).replace(/\\/g, '/'));
-  if (!base || base === '.' || base === '..') base = 'attachment';
+  if (!base || base === '.' || base === '..') base = fallback;
   const ext = extname(base);
   const stem = ext ? base.slice(0, -ext.length) : base;
   for (let n = 1; ; n += 1) {
@@ -1845,6 +1845,10 @@ if (cmd === 'whoami') {
   // The project's Context Documents (the tracker's Docs page): listed, or
   // saved into a folder for the pass to read before it starts (SP-501).
   const to = arg('to');
+  if (flag('to') && (!to || to.startsWith('--'))) {
+    console.error('context-docs: --to needs a folder after it; nothing was listed or saved.');
+    process.exit(1);
+  }
   const listed = await tracker.listProjectDocs();
   if (listed.unsupported) {
     console.error(listed.json?.err || 'this tracker keeps no context documents');
@@ -1884,7 +1888,7 @@ if (cmd === 'whoami') {
       console.error(`NOT saved ${d.name} (doc ${d.id}): ${got.bytes.length} bytes arrived, the tracker lists ${d.size}`);
       continue;
     }
-    const name = freeFileName(folder, d.name, taken);
+    const name = freeFileName(folder, d.name, taken, 'context-doc');
     const path = joinPath(folder, name);
     try {
       writeFileSync(path, got.bytes, { flag: 'wx' });

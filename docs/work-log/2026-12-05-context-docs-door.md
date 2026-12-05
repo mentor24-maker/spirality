@@ -8,3 +8,15 @@ them to a folder, checking each against its listed size. The three lanes
 to report any file that did not save rather than carry on without it. On
 ClickUp, which keeps no such files, the command says so instead of claiming
 there are none.
+
+Rework (review round 1):
+
+Review found that all three lanes saved a project's documents into the same
+fixed folder. Running twice piled up duplicate copies, a document Dane had
+removed stayed behind, and two lanes saving at once could trip over each
+other and fail their pass. Now each pass makes its own fresh folder and reads
+only the files the command says it saved. The review also asked for a clearer
+note that a tracker with no documents (ClickUp) is reported and the lane
+carries on, for `--to` with no folder to be an error instead of a quiet
+list, for the command to appear in the skills' command lists, and for an
+unnamed document to be saved as `context-doc` rather than `attachment`.

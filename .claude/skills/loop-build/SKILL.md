@@ -243,18 +243,23 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    as none.
 
    **Read the project's context documents first.** The Docs page keeps files
-   for the project as a whole. Save them outside the repository and read every
-   one before writing any code:
+   for the project as a whole. Save them outside the repository, into a
+   folder made fresh for this pass, and read every one before writing any code:
 
    ```bash
-   npm run clickup -- context-docs --to /tmp/<project>-context
+   CTX="$(mktemp -d /tmp/<project>-context.XXXXXX)" && npm run clickup -- context-docs --to "$CTX"
    ```
 
    It prints `saved <path> (<size> bytes)` per file (`context-docs: (none)`
-   when there are none) and exits non-zero naming any file that did not save,
-   or when the tracker keeps none (ClickUp); a file that did not save is a
-   failure you report, never one you build past. Never copy one into the
-   repository or a pull request.
+   when there are none). Read only the files on those `saved` lines, never
+   whatever else a folder holds: a fresh folder per pass keeps a document Dane
+   removed, or a copy from another lane running at the same time, out of what
+   you read. It exits non-zero naming any file that did not save; that is a
+   failure you report, never one you build past. A tracker that keeps no
+   context documents (ClickUp) prints so on the error stream and exits
+   non-zero: report that in one line and carry on, the same as `attachments:
+   (not kept on ClickUp)`. Never copy one into the repository or a pull
+   request.
 
    **Apply the type he chose before building (SP-346).** `get` prints the
    ticket's `type:` (called its kind until 2026-11-28, SP-426). When Dane's
@@ -441,6 +446,7 @@ npm run clickup -- claim --task <id>                                   # safe cl
 npm run clickup -- likely-files --task <id> --files <path>,<path>      # an older ticket naming no files: add its Likely files: line first
 npm run clickup -- get --task <id>                                     # header + body; also shows any recorded PR, send-back rounds and attachments
 npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments  # save the ticket's files, to read before building
+npm run clickup -- context-docs --to "$CTX"                              # the project's Context Documents, into a fresh mktemp -d folder, to read first
 npm run clickup -- comments --task <id>                                # the review notes live here on a Rework ticket
 npm run clickup -- pr-opened --task <id> --pr <pr-url> --human-hours <N> --body-file -   # record the PR — REQUIRED, and it verifies itself
 npm run clickup -- status --task <id> --status "In review"             # hand off (assignees auto-cleared)
