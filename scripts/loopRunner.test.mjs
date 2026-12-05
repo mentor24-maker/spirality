@@ -239,7 +239,10 @@ test('the runner takes over a lock an unrelated program holds, and refuses one i
     const log = join(s.logDir, 'normie-loop-build.log');
     try {
       for (let i = 0; ; i++) {
-        const held = existsSync(join(lock, 'started')) && readFileSync(join(lock, 'pid'), 'utf8').trim() === String(runner.pid);
+        // Every record the test asserts on, not just the first two written: the runner claims the lock
+        // again after the takeover claimed it, and the boot record is read below.
+        const record = (name) => (existsSync(join(lock, name)) ? readFileSync(join(lock, name), 'utf8').trim() : '');
+        const held = record('pid') === String(runner.pid) && record('started') !== '' && record('boot') !== '';
         if (held && existsSync(log) && /STALE lock/.test(readFileSync(log, 'utf8'))) break;
         assert.ok(i < 200, 'the runner never took over the lock remindd held');
         await new Promise((r) => setTimeout(r, 100));

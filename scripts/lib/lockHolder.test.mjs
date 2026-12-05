@@ -211,6 +211,35 @@ sleep 1`;
   }
 });
 
+test('claiming a lock that already holds a claim never shows a reader an empty record', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp504-'));
+  try {
+    const lock = join(dir, 'x.lock');
+    // The runner claims a lock its takeover has claimed already (SP-504). A slow boot lookup
+    // stands in for a busy machine: the old claim emptied `boot` for the whole lookup.
+    const claimer = spawn('bash', ['-c', `source "${LOCK_HOLDER}"
+mkdir "${lock}"; claim_lock "${lock}"
+current_boot() { sleep 0.4; echo slow-boot; }
+claim_lock "${lock}"`], { stdio: 'ignore' });
+    const done = new Promise((res) => claimer.on('close', res));
+    let finished = false;
+    done.then(() => { finished = true; });
+    let seen = 0;
+    while (!finished) {
+      for (const name of ['pid', 'boot', 'started']) {
+        if (!existsSync(join(lock, name))) continue;
+        seen++;
+        assert.notEqual(readFileSync(join(lock, name), 'utf8').trim(), '', `${name} was empty while a second claim was written`);
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.ok(seen > 0);
+    assert.equal(readFileSync(join(lock, 'boot'), 'utf8').trim(), 'slow-boot');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a takeover that finds the lock replaced since it was judged leaves it alone and loses', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sp456-'));
   try {
