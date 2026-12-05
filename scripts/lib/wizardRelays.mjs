@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+/**
+ * wizardRelays.mjs — which projects' relays still run their own copy of the
+ * loop (SP-500), so Spirality's relay can clear their finished worktrees.
+ *
+ *   node scripts/lib/wizardRelays.mjs --agents <LaunchAgents folder> --repo <Spirality's folder>
+ *
+ * The daily worktree clean-up (relay_worktree_cleanup.sh) runs from
+ * Spirality's own run_relay.sh, so a relay whose launch agent runs another
+ * program (a project's wizard copy, gap 1 in docs/ONBOARDING_A_PROJECT.md)
+ * never gets it. This reads every `*.relay.plist` in the folder and prints
+ * one line each for the ones that are not Spirality's `scripts/run_relay.sh`:
+ *
+ *   project<TAB><slug><TAB><checkout>      a checkout with a spirality.project.json
+ *   skipped<TAB><plist><TAB><reason>       one that cannot be swept, and why
+ *
+ * Relays that run Spirality's own script are left out: they clean their own
+ * worktrees. Nothing here names a project: everything comes from the plists
+ * and each checkout's own manifest.
+ */
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** The first <string> after <key>name</key>, as the installer writes it (one element a line). */
+export function plistString(text, name) {
+  const lines = String(text).split('\n');
+  const at = lines.findIndex((l) => l.includes(`<key>${name}</key>`));
+  if (at === -1) return '';
+  for (const l of lines.slice(at + 1)) {
+    const m = /<string>(.*?)<\/string>/.exec(l);
+    if (m) return m[1];
+  }
+  return '';
+}
+
+const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+
+/** The project's slug from its manifest: `projectSlug`, or the older `productSlug`. */
+function slugOf(checkout) {
+  try {
+    const m = JSON.parse(readFileSync(join(checkout, 'spirality.project.json'), 'utf8'));
+    const slug = m.projectSlug ?? m.productSlug;
+    return typeof slug === 'string' && /^[a-z0-9][a-z0-9-]*$/i.test(slug) ? slug : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Every relay plist in `agentsDir` that does not run `<repo>/scripts/run_relay.sh`:
+ * `{ plist, project: {slug, checkout} }` or `{ plist, skipped: reason }`.
+ */
+export function wizardRelays({ agentsDir, repo }) {
+  const own = real(join(repo, 'scripts', 'run_relay.sh'));
+  let names = [];
+  try { names = readdirSync(agentsDir).filter((n) => /\.relay\.plist$/.test(n)).sort(); } catch { return []; }
+  const out = [];
+  for (const name of names) {
+    const plist = join(agentsDir, name);
+    let text;
+    try { text = readFileSync(plist, 'utf8'); } catch (err) { out.push({ plist, skipped: `could not be read (${err.code || err.message})` }); continue; }
+    const program = plistString(text, 'ProgramArguments');
+    if (program && real(program) === own) continue;
+    const checkout = plistString(text, 'WorkingDirectory');
+    if (!checkout || !existsSync(checkout)) { out.push({ plist, skipped: `its WorkingDirectory (${checkout || 'none'}) is not a folder on this machine` }); continue; }
+    if (!existsSync(join(checkout, 'spirality.project.json'))) { out.push({ plist, skipped: `${checkout} holds no spirality.project.json` }); continue; }
+    const slug = slugOf(checkout);
+    if (!slug) { out.push({ plist, skipped: `${checkout}/spirality.project.json has no usable projectSlug` }); continue; }
+    out.push({ plist, project: { slug, checkout } });
+  }
+  return out;
+}
+
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
+  const arg = (n) => { const i = process.argv.indexOf(n); return i === -1 ? undefined : process.argv[i + 1]; };
+  const agentsDir = arg('--agents'); const repo = arg('--repo');
+  if (!agentsDir || !repo) { console.error('usage: wizardRelays.mjs --agents <LaunchAgents folder> --repo <Spirality folder>'); process.exit(2); }
+  for (const r of wizardRelays({ agentsDir, repo })) {
+    console.log(r.project ? `project\t${r.project.slug}\t${r.project.checkout}` : `skipped\t${r.plist}\t${r.skipped}`);
+  }
+}
