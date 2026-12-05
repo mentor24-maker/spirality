@@ -36,6 +36,10 @@ export function wakeInEffectText(control) {
   return `Last used: ${secondsText(control.used)}. Waiting for the lane's next pass to pick this up.`;
 }
 
+// The page runs in the browser and cannot import scripts/lib/laneModels.mjs: these
+// mirror BY_TICKET and BY_TICKET_LANES there.
+const BY_TICKET = 'by-ticket';
+
 /**
  * Under a lane's model (SP-239): the model its last pass ran on, read from
  * the START line its runner writes. The runner reads the setting before each
@@ -46,6 +50,10 @@ export function modelLastPassText(control, models = []) {
   const last = control?.lastModel;
   if (last == null) return 'Last pass ran on: not known on this machine yet.';
   const label = models.find((m) => m.id === last)?.label ?? last;
+  if (control.value === BY_TICKET) {
+    if (last === 'default') return "In effect: the last pass fell back to Claude's default, because its ticket could not be read.";
+    return `In effect: the last pass ran on ${label}, chosen from its ticket's type.`;
+  }
   if (last === control.value) return `In effect: the last pass ran on ${label}.`;
   return `Last pass ran on: ${label}. The lane's next pass picks this up.`;
 }
@@ -56,7 +64,9 @@ function controlInput(c, models, id, locked) {
   if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes') {
     return `<input id="${id}" type="number" min="${c.min}" max="${c.max}" step="1" value="${escapeHtml(c.value)}"${off}>`;
   }
-  const options = c.kind === 'switch' ? [{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }] : models;
+  // "By Ticket" (SP-493) is offered on the build lane's model only.
+  const offered = (m) => m.id !== BY_TICKET || c.key === 'model.loop-build';
+  const options = c.kind === 'switch' ? [{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }] : models.filter(offered);
   return `<select id="${id}"${off}>${options.map((o) => `<option value="${escapeHtml(o.id)}"${o.id === c.value ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select>`;
 }
 
@@ -125,7 +135,7 @@ export function renderPipelineControls(view, notes = {}, open = false) {
     return `<tr data-control="${escapeHtml(c.key)}" data-kind="${escapeHtml(c.kind)}">
       <td class="label"><label for="${id}">${escapeHtml(c.title ?? c.label)}</label>${mark}</td>
       <td class="input">${controlInput(c, models, id, locked)}</td>
-      <td class="value">${escapeHtml(controlValueText(c, models))}${c.group === 'wake' ? `<span class="in-effect${c.inEffect === false ? ' waiting' : ''}">${escapeHtml(wakeInEffectText(c))}</span>` : ''}${c.group === 'model' ? `<span class="in-effect${c.lastModel != null && c.lastModel !== c.value ? ' waiting' : ''}">${escapeHtml(modelLastPassText(c, models))}</span>` : ''}${c.key === 'wip-cap' ? capInFlightText(c, view.capInFlight) : ''}</td>
+      <td class="value">${escapeHtml(controlValueText(c, models))}${c.group === 'wake' ? `<span class="in-effect${c.inEffect === false ? ' waiting' : ''}">${escapeHtml(wakeInEffectText(c))}</span>` : ''}${c.group === 'model' ? `<span class="in-effect${c.lastModel != null && c.value !== BY_TICKET && c.lastModel !== c.value ? ' waiting' : ''}">${escapeHtml(modelLastPassText(c, models))}</span>` : ''}${c.key === 'wip-cap' ? capInFlightText(c, view.capInFlight) : ''}</td>
       <td class="save">${locked ? '' : '<button type="button" class="btn btn-save btn-sm">Save</button>'}<span class="note${note ? (note.ok ? ' quiet' : ' error') : ''}">${note ? escapeHtml(note.text) : ''}</span></td>
     </tr>`;
   };

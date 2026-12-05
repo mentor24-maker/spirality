@@ -15,6 +15,14 @@ export const MODEL_LANES = Object.freeze(['loop-intake', 'loop-build', 'loop-rev
 /** "Claude's default": the runner passes no model, as it always did. */
 export const DEFAULT_MODEL = 'default';
 
+/**
+ * "By Ticket" (SP-493): the build lane picks its model per ticket from the
+ * ticket's type (scripts/lib/ticketModel.mjs). Only these lanes offer it;
+ * review and intake stay on a fixed choice.
+ */
+export const BY_TICKET = 'by-ticket';
+export const BY_TICKET_LANES = Object.freeze(['loop-build']);
+
 /** The models a lane may be set to, the one place they are listed. */
 export const MODELS = Object.freeze([
   Object.freeze({ id: 'claude-opus-5-5', label: 'Opus 5.5' }),
