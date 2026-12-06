@@ -20,7 +20,11 @@
 # _stale_git_lock_when: the lock's change time, in Mountain time ("7:32 AM").
 _stale_git_lock_when() {
   local mtime
-  mtime="$(stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null)" || return 1
+  # GNU stat first: BSD stat refuses -c, but GNU stat reads -f as "filesystem
+  # status" and exits 0 with text, so the BSD form goes second and the result
+  # must be all digits.
+  mtime="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null)"
+  case "$mtime" in ''|*[!0-9]*) return 1 ;; esac
   TZ=America/Denver date -r "$mtime" "+%-I:%M %p" 2>/dev/null \
     || TZ=America/Denver date -d "@$mtime" "+%-I:%M %p" 2>/dev/null
 }
