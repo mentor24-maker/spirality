@@ -681,7 +681,7 @@ test('panic: only the tracker\'s home project checks; another says so, and an un
   assert.match(blind.lines[0], /^panic: not checked/);
   const bad = panicRun({ files: { [PANIC_NAME]: undefined } });
   assert.equal(bad.posts.length, 1);
-  assert.match(bad.posts[0], /7:37 AM MT: the report gives no reason/);
+  assert.match(bad.posts[0], /^ALARM: the Mini restarted after a crash at .*: the report gives no reason/);
 });
 
 test('panic: a failed post is said, exits 1 and is not marked as told, so the next wake tries again', () => {
