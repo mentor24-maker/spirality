@@ -49,7 +49,7 @@ function scratch({ sleep = true, say = limitMessage(), exit = 1, env: extraEnv =
   for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
   for (const f of ['loopRunnerGuard.js', 'loopPolicy.js', 'passClaim.js', 'pipelinePause.js', 'projectConfig.mjs', 'package.json']) copyFileSync(join(ROOT, 'lib', f), join(repo, 'lib', f));
   writeFileSync(join(repo, 'scripts', 'project_config.mjs'),
-    `const v = { projectSlug: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', usageLimitSleep: ${sleep} };\n`
+    `const v = { projectSlug: 'proj', laneName: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', usageLimitSleep: ${sleep} };\n`
     + 'console.log(v[process.argv[2]] ?? "");\n');
   executable(join(repo, 'scripts', 'pause_check.sh'), '#!/bin/bash\necho "running"\nexit 0\n');
   executable(join(dir, 'bin', 'claude'),

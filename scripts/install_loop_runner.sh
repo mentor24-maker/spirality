@@ -166,15 +166,29 @@ if [ -n "$PROJECT_DIR" ]; then
   # Spirality's own, read from its folder before SPIRALITY_PROJECT is set.
   OWN_PREFIX="$(own_config_value launchdPrefix)"
   OWN_SLUG="$(own_config_value projectSlug)"
+  OWN_LANE="$(own_config_value laneName)"
   export SPIRALITY_PROJECT="$PROJECT_DIR"
   if [ "$(config_value launchdPrefix)" = "$OWN_PREFIX" ] || [ "$(config_value projectSlug)" = "$OWN_SLUG" ]; then
     echo "Refusing: $PROJECT_DIR/spirality.project.json names Spirality's own launchdPrefix ($OWN_PREFIX) or projectSlug ($OWN_SLUG), so its jobs would replace Spirality's own or share their locks and logs." >&2
     exit 1
   fi
+  # The lane name (it is the projectSlug when the manifest writes none) is
+  # what every log, lock and wake file is named for.
+  # Either of its names (slug or lane name) matching either of Spirality's
+  # would put two projects on one lock.
+  THEIR_LANE="$(config_value laneName)"
+  THEIR_SLUG="$(config_value projectSlug)"
+  for theirs in "$THEIR_LANE" "$THEIR_SLUG"; do
+    if [ "$theirs" = "$OWN_LANE" ] || [ "$theirs" = "$OWN_SLUG" ]; then
+      echo "Refusing: $PROJECT_DIR/spirality.project.json names Spirality's own lane name or slug ($theirs) in \"laneName\" or \"projectSlug\", so its logs and locks would be shared with Spirality's own." >&2
+      exit 1
+    fi
+  done
 fi
 PREFIX="$(config_value launchdPrefix)"
 LOG_DIR="$(config_value logDir)"
 SLUG="$(config_value projectSlug)"
+LANE="$(config_value laneName)"
 # The tracker's settings. An empty port means this project runs no tracker
 # service here, and every tracker step below is skipped.
 TRACKER_PORT="$(config_value trackerPort)"
@@ -206,13 +220,13 @@ plist_of() { echo "$HOME/Library/LaunchAgents/$(label_of "$1").plist"; }
 daemon_plist_of() { echo "$DAEMONS_DIR/$(label_of "$1").plist"; }
 # The one command that makes the tracker and its backup system services.
 system_command() { echo "sudo $REPO/scripts/install_loop_runner.sh --system-tracker"; }
-log_of() { echo "$LOG_DIR/$SLUG-$1.log"; }
-lock_of() { echo "$LOG_DIR/$SLUG-$1.lock"; }
+log_of() { echo "$LOG_DIR/$LANE-$1.log"; }
+lock_of() { echo "$LOG_DIR/$LANE-$1.lock"; }
 # The reminder that the backup's failure was already posted, cleared by its
 # next good night (SP-453): lib/watchdogPosts.js failureStampFile names the
 # same file, as scripts/loop_runner.sh's FAILURE_STAMP does for a lane.
-backup_failure_stamp() { local stamps="$LOG_DIR/$SLUG-watchdogs"; echo "$stamps/failed-$BACKUP.stamp"; }
-wake_of() { echo "$LOG_DIR/$SLUG-$1.wake"; }
+backup_failure_stamp() { local stamps="$LOG_DIR/$LANE-watchdogs"; echo "$stamps/failed-$BACKUP.stamp"; }
+wake_of() { echo "$LOG_DIR/$LANE-$1.wake"; }
 
 # The program a lane's plist starts, and the folder it starts in (SP-271), so
 # --status says whether a project's lanes run Spirality's runner or the
@@ -985,7 +999,7 @@ install_system_job() {
       rm -f "$tmp"; return 1
     fi
     if [ -f "$agent" ]; then
-      aside="$LOG_DIR/$SLUG-$job.desktop-copy.plist"
+      aside="$LOG_DIR/$LANE-$job.desktop-copy.plist"
       mv "$agent" "$aside"
       echo "Stopped the desktop-session copy of $label and set its plist aside at $aside."
     fi

@@ -4,7 +4,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { laneFile, laneFileNames, standdownFile, unscopedLaneFiles } from './laneFiles.mjs';
@@ -39,13 +41,13 @@ test('every lane file a runner, the relay, the installer or a module names in th
 
 test('the runners name the files Dane sees in --status: log, lock, wake, sync lock and snapshot, and the relay\'s tick files', () => {
   const runner = laneFileNames(readFileSync(join(REPO, 'scripts/loop_runner.sh'), 'utf8'), { lang: 'sh' }).map((f) => f.name);
-  for (const want of ['$SLUG-$SKILL.log', '$SLUG-$SKILL.lock', '$SLUG-$SKILL.wake', '$SLUG-sync.lock', '$SLUG-$SKILL.timeout-snapshot']) {
+  for (const want of ['$LANE-$SKILL.log', '$LANE-$SKILL.lock', '$LANE-$SKILL.wake', '$LANE-sync.lock', '$LANE-$SKILL.timeout-snapshot']) {
     assert.ok(runner.includes(want), `loop_runner.sh no longer names ${want}`);
   }
   const relay = laneFileNames(readFileSync(join(REPO, 'scripts/run_relay.sh'), 'utf8'), { lang: 'sh' }).map((f) => f.name);
   // The tick's start time, kept wake time and wake file (SP-236), beside the
   // lock; and the daily worktree clean-up's stamp and log (SP-444) and the sweep's skipped-note stamp (SP-500), and the daily plist-drift check's stamp (SP-499).
-  assert.deepEqual(relay.sort(), ['$SLUG-relay.interval', '$SLUG-relay.last-start', '$SLUG-relay.lock', '$SLUG-relay.plist-drift', '$SLUG-relay.wake', '$SLUG-relay.worktree-cleanup', '$SLUG-relay.worktree-sweep-note', '$SLUG-sync.lock', '$SLUG-worktree-cleanup.log']);
+  assert.deepEqual(relay.sort(), ['$LANE-relay.interval', '$LANE-relay.last-start', '$LANE-relay.lock', '$LANE-relay.plist-drift', '$LANE-relay.wake', '$LANE-relay.worktree-cleanup', '$LANE-relay.worktree-sweep-note', '$LANE-sync.lock', '$LANE-worktree-cleanup.log']);
 });
 
 test('a file without the project\'s name is refused', () => {
@@ -158,4 +160,50 @@ test('the switch that was not read is never "running": a failed tickets read, a 
     assert.equal(v.certain, false);
     assert.match(v.message, /did not come back as a list/);
   }
+});
+
+test('a lane file is named for laneName when the config has one, else for projectSlug', () => {
+  const base = { logDir: '/logs', projectSlug: 'cassidy' };
+  assert.equal(laneFile(base, 'relay.log'), '/logs/cassidy-relay.log');
+  assert.equal(laneFile({ ...base, laneName: 'phoebe' }, 'relay.log'), '/logs/phoebe-relay.log');
+  assert.equal(laneFile({ ...base, laneName: null }, 'relay.log'), '/logs/cassidy-relay.log');
+});
+
+// The installer's plists, for a scratch project (SP-509, slice 1).
+function plistsFor(extra) {
+  const base = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const dir = mkdtempSync(join(tmpdir(), 'lane-name-'));
+  writeFileSync(join(dir, 'spirality.project.json'), JSON.stringify({ ...base, projectSlug: 'example', launchdPrefix: 'com.example', ...extra }));
+  try {
+    const r = spawnSync(join(REPO, 'scripts/install_loop_runner.sh'), ['--print-expected-plists', '--project', dir], { encoding: 'utf8' });
+    return { status: r.status, out: (r.stdout || '').split(dir).join('<dir>'), err: r.stderr || '' };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('the installer names the relay log for laneName, and for projectSlug when laneName is left out', () => {
+  const plain = plistsFor({});
+  assert.equal(plain.status, 0, plain.err);
+  assert.match(plain.out, /loop-logs\/example-relay\.log/);
+  assert.equal(plistsFor({ laneName: 'example' }).out, plain.out, 'writing the default changes nothing');
+  const named = plistsFor({ laneName: 'phoebe' });
+  assert.equal(named.status, 0, named.err);
+  assert.match(named.out, /loop-logs\/phoebe-relay\.log/);
+  assert.doesNotMatch(named.out, /example-relay/);
+});
+
+test('the installer refuses a project whose laneName is Spirality\'s own', () => {
+  const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8')).projectSlug;
+  const r = plistsFor({ laneName: own });
+  assert.notEqual(r.status, 0);
+  assert.match(r.err, /Spirality's own lane name or slug \(.+\) in "laneName" or "projectSlug"/);
+});
+
+test('the installer refuses a project whose projectSlug is Spirality\'s own lane name, or whose laneName is its slug', () => {
+  const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const a = plistsFor({ projectSlug: own.laneName || own.projectSlug, laneName: 'elsewhere' });
+  assert.notEqual(a.status, 0, 'a slug equal to Spirality\'s lane name is refused');
+  assert.match(a.err, /Spirality's own launchdPrefix .* or projectSlug/);
+  const b = plistsFor({ laneName: own.projectSlug });
+  assert.notEqual(b.status, 0, 'a lane name equal to Spirality\'s slug is refused');
+  assert.match(b.err, /Spirality's own lane name or slug \(.+\)/, 'the new check, not the older slug one, refuses it');
 });

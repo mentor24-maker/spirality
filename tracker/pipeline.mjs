@@ -370,15 +370,15 @@ export function pausedBy(controls, job) {
  * fails the others. `now` (milliseconds) is the clock a pass's stall limit
  * is read against (readStage), given so a test can fix it.
  */
-export function pipelineOf({ logDir, slug }, { tailBytes = TAIL_BYTES, wake = {}, controls = null, readEarlier = readEarlierTail, now = Date.now() } = {}) {
+export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYTES, wake = {}, controls = null, readEarlier = readEarlierTail, now = Date.now() } = {}) {
   const folder = logFolderOf(logDir);
   return {
     stages: STAGES.map(({ name, job }) => {
       const paused = pausedBy(controls, job);
       const set = seconds(wake?.[job]) ?? intervalOf(job);
       // The relay's next start comes from the wake time its tick goes by; the lanes write theirs as a sleeping line.
-      const relayUsed = job === 'relay' ? (relayIntervalOf(folder, slug) ?? intervalOf(job)) : null;
-      const log = join(folder, `${slug}-${job}.log`);
+      const relayUsed = job === 'relay' ? (relayIntervalOf(folder, lane) ?? intervalOf(job)) : null;
+      const log = join(folder, `${lane}-${job}.log`);
       const unreadable = { name, job, logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: relayUsed ?? set, set, used: relayUsed, nextDue: null, ...NOT_FAILING, paused, model: null, unreadable: true };
       let text;
       try {

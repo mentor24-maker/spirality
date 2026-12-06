@@ -76,7 +76,7 @@ const SOCKET = expandHome(CONFIG.tailscaleSocket || '');
 const PAUSE_MS = Number(process.env.FUNNEL_WATCHDOG_PAUSE_MS ?? 20_000);
 const WAIT_MS = Number(process.env.FUNNEL_WATCHDOG_WAIT_MS ?? 90_000);
 const POLL_MS = Math.max(50, Math.min(5000, Math.floor(WAIT_MS / 6)));
-const STAMP_DIR = posts.stampDir({ logDir: expandHome(CONFIG.logDir), slug: CONFIG.projectSlug });
+const STAMP_DIR = posts.stampDir({ logDir: expandHome(CONFIG.logDir), slug: CONFIG.laneName || CONFIG.projectSlug });
 const reconnectStamp = path.join(STAMP_DIR, 'funnel-reconnect.stamp');
 const alarmStamp = path.join(STAMP_DIR, 'funnel-alarm.stamp');
 

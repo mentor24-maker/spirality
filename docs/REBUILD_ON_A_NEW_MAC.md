@@ -10,6 +10,9 @@ It points at the pages that already say how to do a part (getting the
 database back, restoring it) rather than copying them, so they cannot drift
 apart. Nothing here has been rehearsed on a second Mac yet.
 
+If the Mini restarted itself and you want to know why, see
+[MINI_CRASHES.md](MINI_CRASHES.md).
+
 ## Who does what
 
 Each step says who runs it:

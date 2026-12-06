@@ -293,7 +293,7 @@ test('a dry run passes --dry-run, runs whatever the stamp says and writes no sta
 test('the plist-drift sweep checks each project whose relay runs Spirality\'s script, with its own project, label and stamp (SP-499)', () => {
   const s = driftScratch();
   mkdirSync(join(s.repo, 'scripts', 'lib'));
-  writeFileSync(join(s.repo, 'scripts', 'lib', 'wizardRelays.mjs'), `console.log('project\\talpha\\t/p/alpha'); console.log('project\\tbeta\\t/p/beta'); console.log('skipped\\tx\\twhy');\n`);
+  writeFileSync(join(s.repo, 'scripts', 'lib', 'wizardRelays.mjs'), `console.log('project\\talpha\\t/p/alpha\\talpha'); console.log('project\\tbeta\\t/p/beta\\tbeta-lane'); console.log('skipped\\tx\\twhy');\n`);
   const run = () => spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_plist_drift_sweep "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', join(s.repo, 'logs'), join(s.repo, 'agents')], {
     encoding: 'utf8', env: { ...process.env, RUN_WITH_TIME_LIMIT_POLL: '1' },
   });
@@ -302,7 +302,8 @@ test('the plist-drift sweep checks each project whose relay runs Spirality\'s sc
   const installer = join(s.repo, 'scripts', 'install_loop_runner.sh');
   assert.deepEqual(s.calls(), [`check --installer ${installer} --project /p/alpha --label alpha`, `check --installer ${installer} --project /p/beta --label beta`]);
   assert.match(first.stdout, /returned 0/);
-  assert.ok(existsSync(join(s.repo, 'logs', 'alpha-relay.plist-drift')) && existsSync(join(s.repo, 'logs', 'beta-relay.plist-drift')));
+  assert.ok(existsSync(join(s.repo, 'logs', 'alpha-relay.plist-drift')) && existsSync(join(s.repo, 'logs', 'beta-lane-relay.plist-drift')), 'the stamp is named for the lane name, the label stays the slug');
+  assert.equal(existsSync(join(s.repo, 'logs', 'beta-relay.plist-drift')), false);
   run();
   assert.equal(s.calls().length, 2, 'a day has not passed: nothing runs again');
   // One project failing leaves no stamp, does not stop the next, and never fails the relay.

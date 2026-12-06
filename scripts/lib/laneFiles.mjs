@@ -9,7 +9,8 @@
  * old `~/loop-logs/loops.standdown` is that kind of name; it is harmless today
  * only because StarCaster's own code is the one thing that reads it.
  *
- * So every name is `<projectSlug>-<name>`, built here or written the same way
+ * So every name is `<laneName>-<name>` (the lane name is the project's
+ * `laneName`, or its `projectSlug` when the manifest writes none), built here or written the same way
  * in the shell runners, and `unscopedLaneFiles` is the check the tests run
  * over every runner, the relay, the installer and the modules that name a
  * file in the log folder: a name that does not start with the project's slug
@@ -31,11 +32,12 @@ export function expandLogDir(logDir, home = homedir()) {
  * Refuses a config with no slug or no folder, and a name that is a path,
  * rather than writing a file every project would read.
  */
-export function laneFile({ logDir, projectSlug } = {}, name, { home = homedir() } = {}) {
-  if (!String(projectSlug || '').trim()) throw new Error('laneFile: the project config has no projectSlug, so the file would be shared by every project');
+export function laneFile({ logDir, projectSlug, laneName } = {}, name, { home = homedir() } = {}) {
+  const lane = laneName || projectSlug;
+  if (!String(lane || '').trim()) throw new Error('laneFile: the project config has no projectSlug, so the file would be shared by every project');
   if (!String(logDir || '').trim()) throw new Error('laneFile: the project config has no logDir');
   if (!String(name || '').trim() || /[/\\]/.test(name)) throw new Error(`laneFile: "${name ?? ''}" is not a file name`);
-  return join(expandLogDir(logDir, home), `${projectSlug}-${name}`);
+  return join(expandLogDir(logDir, home), `${lane}-${name}`);
 }
 
 /** Where a project's stand-down file lives, when Spirality writes one: `<logDir>/<projectSlug>-standdown`. */
@@ -49,7 +51,7 @@ export function standdownFile(config, opts) {
  * `${projectSlug}-`, `${config.projectSlug}-` or `${projectSlug()}-` in a
  * module.
  */
-const SCOPED = /^\$\{?(?:[\w]+\.)*(?:SLUG|slug|projectSlug)(?:\(\))?\}?-/;
+const SCOPED = /^\$\{?(?:[\w]+\.)*(?:SLUG|LANE|slug|lane|laneName|projectSlug)(?:\(\))?\}?-/;
 
 /** Comment lines out, so prose about a file (`<logDir>/<slug>-<lane>.wake`) is not read as code. */
 function codeLines(text, lang) {

@@ -36,7 +36,7 @@ export function expandHome(value, home = homedir()) {
  */
 export function watchdogSettings({ env = process.env } = {}) {
   const config = loadProjectConfig({ project: namedProjectFolder(env), env });
-  return { logDir: expandHome(config.logDir), slug: config.projectSlug, githubRepo: config.githubRepo, busProject: config.busProject || '' };
+  return { logDir: expandHome(config.logDir), slug: config.laneName || config.projectSlug, githubRepo: config.githubRepo, busProject: config.busProject || '' };
 }
 
 /** This machine's short name, for "noticed by ...". */

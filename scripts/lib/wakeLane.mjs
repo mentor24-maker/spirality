@@ -79,7 +79,7 @@ export function wakeLane(job, {
     return { code: 2, line: `wakeLane: "${job ?? ''}" is not a loop job — one of: ${JOBS.join(', ')}` };
   }
   const logDir = expandHome(config.logDir);
-  const slug = config.projectSlug;
+  const slug = config.laneName || config.projectSlug;
 
   if (job === RELAY) {
     const lock = join(logDir, `${slug}-${RELAY}.lock`);

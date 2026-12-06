@@ -554,3 +554,14 @@ test('GET /pipeline reads the clock it is given: a stuck lane is not running and
     assert.deepEqual([fresh.running, fresh.failing], [true, false]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('pipelineOf reads the relay tick file by the lane name, and the slug when there is none', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pipe-lane-'));
+  try {
+    writeFileSync(join(dir, 'renamed-relay.interval'), '123\n');
+    const relay = (ref) => pipelineOf(ref).stages.find((s) => s.job === 'relay').used;
+    assert.equal(relay({ logDir: dir, slug: 'tracker-slug', lane: 'renamed' }), 123);
+    assert.equal(relay({ logDir: dir, slug: 'renamed' }), 123, 'no lane: the slug names the file');
+    assert.notEqual(relay({ logDir: dir, slug: 'tracker-slug' }), 123);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

@@ -285,6 +285,32 @@ loop signs its posts with (`[CC-<slug>]`), and as the tracker project's slug.
 - **Required**: yes
 - **Example**: `"spirality"`
 
+### `laneName`
+
+The short name the project's lanes put on every file they keep in the log
+folder: each lane's log, lock and wake file, the relay's tick files, the sync
+lock, the stand-down and policy files, the watchdog stamps. Left out, it is
+`projectSlug`, so a project that writes none keeps its present file names.
+
+It exists because the two names are not equally free. `projectSlug` names the
+tracker project and builds every ticket id, so it can never be renamed; the
+lane name only names files, so a project can change it (and move its files,
+which is its own step) while its tickets stay where they are. Spirality's own
+installer refuses a project whose lane name is Spirality's own, so two
+projects can never share a log or a lock (its slug and lane name are each checked against both of Spirality's).
+
+Write it only for a project whose lanes run from Spirality. A project still
+on a wizard copy of the loop refuses keys it does not know, so a `laneName`
+there would stop its lanes. So does a project whose lanes run from a Spirality
+release checkout (`~/loop-logs/releases/last-<project>`): that release's
+`lib/projectConfig.mjs` refuses unknown keys too, so name a release that has
+this change first, then write `laneName`.
+
+- **Kind**: slug
+- **Required**: no
+- **Default**: the value of `projectSlug`
+- **Example**: `"phoebe"`
+
 ### `legacyMachinePrefixes`
 
 Comment prefixes the project's loops used before the `[machine]` stamp
