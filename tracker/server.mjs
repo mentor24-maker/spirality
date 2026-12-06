@@ -2499,14 +2499,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const mail = await loadMailSettings({ host, port, log, run: doppler.run });
     log(handOverEmailLine(mail, store.listProjects()));
     const text = textSettings({ run: promisify(execFile) });
-    // The text's link opens on his phone: always the shared address, never this machine's own 127.0.0.1.
-    const textPageUrl = sharedPageUrl({ host, port });
+    // The text's link opens on his phone, off the home network: the public page address the account emails use, never this machine's own 127.0.0.1 or its .local name.
+    const sharedUrl = sharedPageUrl({ host, port });
+    const textPageUrl = accountPageUrl({ host, port });
     log(text.sendText
       ? `hand-over text: on, through Messages on this Mac, to each project's alert phone, linking to ${textPageUrl}; an ALARM: post on a Team chat ticket is texted the same way.`
       : `hand-over text: off, and so is the bus alarm text. ${text.why}`);
     // Made when the email may yet come on (mail.retry), so the keys can reach it late.
     const notifier = mail.send || text.sendText || mail.retry
-      ? createNotifier({ store, send: mail.send, to: mail.to, pageUrl: mail.pageUrl ?? textPageUrl, sendText: text.sendText, textPageUrl, log })
+      ? createNotifier({ store, send: mail.send, to: mail.to, pageUrl: mail.pageUrl ?? sharedUrl, sendText: text.sendText, textPageUrl, log })
       : null;
     log(mail.account?.send ? `reset email: on, through Resend, linking to ${mail.account.pageUrl}.` : `reset email: off. ${MAIL_KEY} could not be read, so "Forgot password?" sends nothing.`);
     let defaultProject = null;

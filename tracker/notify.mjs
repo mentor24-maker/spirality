@@ -115,11 +115,12 @@ export const TEXT_ASK_LIMIT = 300;
  * The text for one hand-over: the ticket id and name, the phone page's link
  * to its ask (`/mlist?ticket=<id>`, encoded as the phone page's own links
  * are), its status, the card's ask cut to about TEXT_ASK_LIMIT characters,
- * and the ticket's link.
+ * and the link to the ticket's project list (`/list/<slug>`; the ticket's
+ * own page when no project is known).
  */
-export function handOverText({ ticket, ask, pageUrl }) {
+export function handOverText({ ticket, ask, pageUrl, projectSlug = ticket.project }) {
   const base = String(pageUrl).replace(/\/+$/, '');
-  const link = `${base}/t/${encodeURIComponent(ticket.id)}`;
+  const link = projectSlug ? `${base}/list/${encodeURIComponent(projectSlug)}` : `${base}/t/${encodeURIComponent(ticket.id)}`;
   const phoneLink = `${base}/mlist?${new URLSearchParams({ ticket: ticket.id })}`;
   let needed = oneLine(ask ?? '(no question card on the ticket; open it to see why it is yours)');
   if (needed.length > TEXT_ASK_LIMIT) needed = `${needed.slice(0, TEXT_ASK_LIMIT - 1).trimEnd()}…`;
@@ -285,7 +286,7 @@ function createAlarmChannel({
     toldNoPhone.delete(slug);
     wanted.attempts += 1;
     try {
-      await sendText({ to: project.alertPhone, text: alarmText({ ticketId: ticket.id, projectName: project.name, text: wanted.text, pageUrl }) });
+      await sendText({ to: project.alertPhone, text: alarmText({ ticketId: ticket.id, projectName: project.name, text: wanted.text, pageUrl, projectSlug: project.slug }) });
     } catch (err) {
       const ms = waitFor(wanted.attempts);
       wanted.notBefore = now() + ms;
@@ -432,7 +433,7 @@ export function createNotifier({
       }
       toldNoPhone.delete(slug);
       const where = "to the project's alert phone";
-      const body = handOverText({ ticket, ask: newestAsk(store.listComments(ticket.id)), pageUrl: textPageUrl });
+      const body = handOverText({ ticket, ask: newestAsk(store.listComments(ticket.id)), pageUrl: textPageUrl, projectSlug: project.slug });
       try {
         await sendText({ to: project.alertPhone, text: body });
       } catch (err) {
