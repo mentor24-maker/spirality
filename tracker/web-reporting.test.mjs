@@ -1083,7 +1083,7 @@ test('Reporting: each Key Performance Indicator\'s list adds up to its figure, f
 
 test('Reporting: a Key Performance Indicator opens a popup naming it and the timeframe, with each task linked and escaped (SP-518)', () => {
   const app = readFileSync(new URL('./web/page-reporting.mjs', import.meta.url), 'utf8');
-  assert.match(app, /<button type="button" class="kpi-open" data-kpi="\$\{kpiKeys\[i\]\}" aria-haspopup="dialog">/, 'each figure is a real button, reachable by keyboard');
+  assert.match(app, /<button type="button" class="link kpi-open" data-kpi="\$\{kpiKeys\[i\]\}" aria-haspopup="dialog">/, 'each figure is a real button, reachable by keyboard');
   assert.match(app, /<dialog class="kpi-details"[^>]*>.*Close<\/button>/s, 'a Close button is there; Escape shuts a modal dialog itself');
   assert.match(app, /dialog\.close\(\)/);
   assert.match(app, /dialog\.showModal\(\)/);
