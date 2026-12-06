@@ -105,7 +105,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ['Full-time Coders', f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.humanHours.days) / 8) * 10) / 10) : quiet('no estimates yet')],
   ] : [];
   const kpiKeys = ['tasks', 'features', 'hours', 'coders'];
-  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map(([label, figure], i) => `<div class="kpi"><dt><button type="button" class="link kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`).join('')}</dl><dialog class="kpi-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
+  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map(([label, figure], i) => `<div class="kpi"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`).join('')}</dl><dialog class="kpi-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
@@ -426,7 +426,7 @@ export function kpiPopup(key, f, range) {
   const typeName = (x) => escapeHtml(x.type === 'none' ? 'No Type Yet' : x.type.charAt(0).toUpperCase() + x.type.slice(1));
   const grid = (headers, rows, foot = '') => `<div class="table-wrap"><table class="counts report kpi-list"><thead><tr>${headers.map((h, i) => `<th${i === 1 ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
   const taskRows = (list) => list.map((x) => `<tr><td class="count">${link(x)}</td><td class="name">${escapeHtml(x.name)}</td><td class="count">${typeName(x)}</td><td class="count">${finishedOn(x)}</td></tr>`).join('');
-  const timeframe = range.preset === 'all' ? 'All Time' : `${range.from} to ${range.to}`;
+  const timeframe = range.preset === 'all' ? 'All Time' : (range.preset === 'custom' ? null : TIMEFRAMES.find((t) => t.key === range.preset)?.label) ?? `${range.from} to ${range.to}`;
   const empty = '<p class="quiet">No task finished in this timeframe.</p>';
   if (key === 'tasks' || key === 'features') {
     const list = key === 'tasks' ? lists.tasks : lists.features;
@@ -444,7 +444,7 @@ export function kpiPopup(key, f, range) {
     return {
       title: `Human Hours: ${hoursOf(hours.hours ?? 0)}, ${timeframe}`,
       body: (counted.length ? grid(['Task', 'Name', 'Estimated Hours'], rows, foot) : '<p class="quiet">No estimates yet in this timeframe.</p>')
-        + `<p class="quiet">${left} finished task${left === 1 ? '' : 's'} with no estimate, left out of the total.</p>`,
+        + (left > 0 ? `<p class="quiet">${left} finished task${left === 1 ? '' : 's'} with no estimate, left out of the total.</p>` : ''),
     };
   }
   const coders = hours.estimated ? Math.round((Number(hours.hours) / Number(hours.days) / 8) * 10) / 10 : null;

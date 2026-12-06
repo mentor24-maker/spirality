@@ -380,6 +380,7 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .kpi dt { font-size: var(--text-xl); font-weight: 700; }
 .kpi-open { font: inherit; font-weight: 700; background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--ink-primary); text-align: left; text-decoration: underline dotted; }
 .kpi-open:hover { text-decoration: underline; }
+.kpi-open:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 dialog.kpi-details { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(560px, 100%); color: var(--ink-primary); }
 dialog.kpi-details::backdrop { background: var(--backdrop); }
 dialog.kpi-details h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }
