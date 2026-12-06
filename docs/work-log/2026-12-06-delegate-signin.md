@@ -7,3 +7,5 @@ writes a thing. Whatever it files always lands in Requested, so nothing
 reaches the build lane without intake and Dane's own "go", and everything it
 does is recorded under Phoebe's own id, so Dane's decisions and Phoebe's
 actions never blur. Cancelling Phoebe's token changes nothing else.
+
+Review fix: a delegate's comments now read back as written by a "delegate", not a loop, so Phoebe's token cannot forge the "PR opened:" or "REVIEW: PASSED" lines the merge relay trusts.

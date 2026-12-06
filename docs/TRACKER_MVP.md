@@ -1319,7 +1319,10 @@ for Dane) without ever holding that person's password. It has its own actor
 id, so every filing and comment it makes is recorded under that id, never the
 person's: what Dane decided and what Phoebe did stay apart. Because its
 comments are not his, the relay's merge and "go" rules, which read the
-author's id, never treat one as his answer.
+author's id, never treat one as his answer. Nor is it a loop: a thread
+reports its comments' author kind as `delegate`, never `machine`, so a
+"PR opened:" or "REVIEW: PASSED" line it writes carries none of the loop's
+authority (the relay trusts those lines only from a machine author).
 
 It may do only the actions on its allowed list, three for now. Any other
 call gets 403 `delegate-not-allowed`, naming the action, before anything is
