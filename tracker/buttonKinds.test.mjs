@@ -34,6 +34,7 @@ export const EXCEPTIONS = Object.freeze({
   sort: 'a table heading that sorts its column',
   link: 'a button written as a link in a sentence ("Forgot Password?")',
   'feature-pick': 'a Console tile\'s feature chip, a filter that toggles',
+  'kpi-open': 'a Reporting KPI figure\'s label, a headline that opens a details dialog',
   'pipeline-pod': 'the Pipeline Status pod in the Tasks toolbar, a card that opens a dialog',
 });
 
