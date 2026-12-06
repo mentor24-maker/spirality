@@ -92,6 +92,16 @@ exit and the end of its log; the lane's next good pass clears the reminder.
 A failed post exits 1 and is logged; it never stops the runner or its next
 pass.
 
+One repair comes before that pull (SP-515, `scripts/lib/stale_git_lock.sh`,
+sourced by `run_relay.sh` and `loop_runner.sh`): a git process that crashed can
+leave `.git/index.lock` behind, and every pull after it is refused until a
+person deletes it. The runner removes that one file when it is empty, older
+than 10 minutes (`STALE_GIT_LOCK_MINUTES`), no git process has the checkout as
+its working folder and the tree is clean, and logs one `cleared a stale
+.git/index.lock` line. Any other case leaves the lock and logs which condition
+failed, so the pull is refused as before and the checkout-currency alarm still
+fires. No other git lock is ever touched.
+
 Reconcile (SP-354), the same way. It reads every open ticket's newest
 `PR opened:` pull request and asks GitHub its state; a ticket whose pull
 request is merged, or closed without merging, is named, and one GitHub could
