@@ -9,7 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
-import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
+import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, runPanicCheck, PANIC_FOLDER, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
 import { spawnSync } from 'node:child_process';
 import { LANES } from '../lib/onboardLanes.mjs';
 
@@ -614,4 +614,84 @@ test('off-Mini: only the tracker\'s home project watches the copy (one machine, 
   const unsure = offMiniRun({ text: okNight(NOW - 40 * HOUR), own: { problem: 'no config' } });
   assert.match(unsure.lines[0], /^off-Mini: not checked/);
   assert.equal(offMiniRun({ text: okNight(NOW - 40 * HOUR), busProject: null }).posts.length, 0, 'no bus: nothing posted');
+});
+
+// --- panic restarts (SP-512) ------------------------------------------------------
+
+const PANIC_NAME = 'panic-full-2026-12-06-073743.0002.panic';
+const panicText = (reason) => `${JSON.stringify({ timestamp: '2026-12-06 07:37:43.00 -0700' })}\n${JSON.stringify({ panicString: `panic(cpu 0 caller 0x1): ${reason}\nDebugger message: panic` })}\n`;
+
+/** One panic check with a stand-in folder, bus and record. */
+function panicRun({ files = {}, readable = true, own = true, check = true, busProject = 'example-bus', failPost = false, kept = { name: '' }, now = new Date(2026, 11, 6, 12, 0, 0).getTime() }) {
+  const posts = [];
+  const lines = [];
+  const errs = [];
+  const code = runPanicCheck({
+    own, homeSlug: 'home-project', check, busProject, now, host: 'example-host',
+    list: () => (readable ? { readable: true, names: Object.keys(files) } : { readable: false, why: 'reading the folder failed: EPERM' }),
+    readFile: (name) => files[name],
+    post: (t) => { posts.push(t); return failPost ? { ok: false, why: 'stub outage' } : { ok: true }; },
+    record: { read: () => kept.name, write: (n) => { kept.name = n; } },
+    out: (l) => lines.push(l), err: (l) => errs.push(l),
+  });
+  return { code, posts, lines, errs, kept };
+}
+
+test('panic: one new report --check posts exactly one ALARM with its time and reason; a second run posts nothing', () => {
+  const kept = { name: '' };
+  const files = { [PANIC_NAME]: panicText('watchdog timeout: no checkins from watchdogd in 91 seconds') };
+  const first = panicRun({ files, kept });
+  assert.equal(first.code, 0);
+  assert.equal(first.posts.length, 1);
+  assert.match(first.posts[0], /^ALARM: the Mini restarted after a crash at 12\/6\/2026, 7:37 AM MT: watchdog timeout: no checkins from watchdogd in 91 seconds \(example-host\)$/);
+  assert.equal(kept.name, PANIC_NAME);
+  assert.match(first.lines[0], /^panic: newest .* \(watchdog timeout/);
+  const second = panicRun({ files, kept });
+  assert.equal(second.code, 0);
+  assert.equal(second.posts.length, 0);
+});
+
+test('panic: a report older than 7 days with no stamp is not posted, and is remembered so it never surfaces later', () => {
+  const kept = { name: '' };
+  const r = panicRun({ files: { 'panic-full-2026-11-20-100000.0002.panic': panicText('old') }, kept });
+  assert.equal(r.posts.length, 0);
+  assert.equal(kept.name, 'panic-full-2026-11-20-100000.0002.panic');
+});
+
+test('panic: a plain run prints one panic: line and posts nothing, none included', () => {
+  const r = panicRun({ files: { [PANIC_NAME]: panicText('x') }, check: false });
+  assert.equal(r.posts.length, 0);
+  assert.equal(r.lines.length, 1);
+  assert.equal(r.kept.name, '');
+  assert.deepEqual(panicRun({ files: {}, check: false }).lines, ['panic: none']);
+});
+
+test('panic: an unreadable folder says cannot tell, posts nothing and does not fail the run', () => {
+  const r = panicRun({ readable: false });
+  assert.equal(r.code, 0);
+  assert.equal(r.posts.length, 0);
+  assert.deepEqual(r.lines, ['panic: cannot tell (reading the folder failed: EPERM)']);
+});
+
+test('panic: only the tracker\'s home project checks; another says so, and an unreadable report is still told by name', () => {
+  const other = panicRun({ own: false, files: { [PANIC_NAME]: panicText('x') } });
+  assert.equal(other.posts.length, 0);
+  assert.match(other.lines[0], /^panic: watched by home-project's relay/);
+  const blind = panicRun({ own: { problem: 'no config' } });
+  assert.match(blind.lines[0], /^panic: not checked/);
+  const bad = panicRun({ files: { [PANIC_NAME]: undefined } });
+  assert.equal(bad.posts.length, 1);
+  assert.match(bad.posts[0], /^ALARM: the Mini restarted after a crash at .*: the report gives no reason/);
+});
+
+test('panic: a failed post is said, exits 1 and is not marked as told, so the next wake tries again', () => {
+  const kept = { name: '' };
+  const r = panicRun({ files: { [PANIC_NAME]: panicText('x') }, failPost: true, kept });
+  assert.equal(r.code, 1);
+  assert.equal(kept.name, '');
+  assert.match(r.errs[0], /FAILED \(stub outage\)/);
+});
+
+test('panic: the folder is the one macOS writes', () => {
+  assert.equal(PANIC_FOLDER, '/Library/Logs/DiagnosticReports');
 });
