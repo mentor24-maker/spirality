@@ -41,6 +41,7 @@ import {
   readyToLaunchGate, nextRound, wouldEscalate, roundSummaryLines, sendBackRounds, operatorSpokeLast,
   findPullRequest, newestFirst, ESCALATE_AT_ROUND,
 } from './lib/loopTrail.mjs';
+import { mergeChoiceStandsOnPass } from '../lib/loopTrail.js';
 import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
 import { isMachineAuthored, isOperatorAuthored, stripMachineMarker } from './lib/machineComment.mjs';
 import { parseHumanHours, findHumanHours } from '../lib/humanHours.js';
@@ -2513,6 +2514,18 @@ if (cmd === 'whoami') {
   if (readMergeChoice(card.needed) && !findPullRequest(await readComments(task))) {
     console.error(`\nNOTHING WRITTEN: the card has a "Merge choice:" line, but ${task} has no "PR opened:" line, so there is nothing to merge. Drop the line and the merge option.\n`);
     process.exit(2);
+  }
+  // ...and a PASS to stand on: his letter runs the same merge step as Ready to
+  // launch, which refuses without one, so a card offering it on a ticket whose
+  // newest verdict is a send-back (or none) could never merge (SP-506 round 2).
+  if (readMergeChoice(card.needed) && !noMove) {
+    const gate = mergeChoiceStandsOnPass(await readComments(task));
+    if (!gate.ok) {
+      console.error(`\nNOTHING WRITTEN: the card has a "Merge choice:" line, but ${gate.why}, and the merge step refuses without a PASS.`);
+      console.error('Record the verdict first, then post the card:');
+      console.error(`  npm run clickup -- verdict --task ${task} --pass --commit <the commit you reviewed> --if-status "In review" --body-file -\n`);
+      process.exit(2);
+    }
   }
   // @@ASKED is exempt: it is his own words, fenced on the card.
   refuseBranchLinks([card.context, card.needed, card.evidence].join('\n'), 'Nothing was posted and the status has NOT moved.');

@@ -210,6 +210,14 @@ echo "${LOOP_RUNNER_PID:-}"
      in `Needs your input`. Without the line, "A" sends the ticket to
      `Rework`.
 
+     **A merge choice needs a PASS under it.** His letter runs the merge step,
+     which refuses without a PASS naming its reviewed commit, and `ask`
+     refuses a card with a `Merge choice:` line when the newest verdict is not
+     one. So before that card, post `verdict --pass --commit <sha>` saying
+     what the merge choice decides (the PR is reviewed and mergeable, and the
+     card asks him only whether to merge it now). A pull request review sent
+     back (FAIL) is not offered for merge: it goes to `Rework`.
+
 5. **Report** the task and your verdict, then finish.
 
 ## Guardrails
