@@ -45,10 +45,18 @@ function lockAt(checkout, { ageMinutes = 60, content = '' } = {}) {
   return lock;
 }
 
+// The machine running the tests may hold git processes of other users (a CI
+// runner does) that lsof cannot read, and the helper rightly refuses on those.
+// A stand-in ps lists only this user's processes, so a test sees only its own.
+const REAL_PS = spawnSync('bash', ['-c', 'command -v ps'], { encoding: 'utf8' }).stdout.trim();
+const OWN_PS_DIR = mkdtempSync(join(tmpdir(), 'stale-git-lock-ps-'));
+writeFileSync(join(OWN_PS_DIR, 'ps'), `#!/bin/bash\nif [ "$1" = "-axo" ]; then exec "${REAL_PS}" -u "$(id -u)" -o "$2"; fi\nexec "${REAL_PS}" "$@"\n`);
+chmodSync(join(OWN_PS_DIR, 'ps'), 0o755);
+
 function run(checkout, env = {}) {
   const r = spawnSync('bash', ['-c', 'source "$1"; clear_stale_index_lock "$2"', 'x', LIB, checkout], {
     encoding: 'utf8',
-    env: { ...scratchGitEnv(), ...env },
+    env: { ...scratchGitEnv(), PATH: `${OWN_PS_DIR}:${process.env.PATH}`, ...env },
   });
   return { status: r.status, out: r.stdout.trim() };
 }
@@ -167,7 +175,7 @@ function standIns(dir, tools) {
     writeFileSync(f, `#!/bin/bash\n${body}\n`);
     chmodSync(f, 0o755);
   }
-  return `${bin}:${process.env.PATH}`;
+  return `${bin}:${OWN_PS_DIR}:${process.env.PATH}`;
 }
 
 function liveFakeGit(dir) {
