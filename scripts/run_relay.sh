@@ -458,14 +458,14 @@ if declare -F run_relay_worktree_cleanup >/dev/null; then
   # Spirality's own folder ($REPO), never $RUN_DIR: a project's relay runs a
   # release checkout there, which can be older than `stale-worktrees` (SP-507).
   RELAY_WORKTREE_CLEANUP_PROJECT="$PROJECT" run_relay_worktree_cleanup "$REPO" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" \
-    "$LOG_DIR/$SLUG-relay.worktree-cleanup" "$LOG_DIR/$SLUG-worktree-cleanup.log" ${DRY_RUN:+--dry-run}
+    "$LOG_DIR/$SLUG-relay.worktree-cleanup" "$LOG_DIR/$SLUG-worktree-cleanup.log" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
   # Spirality's own relay also clears the worktrees of every project whose
   # relay still runs its own wizard copy and so never gets the step above
   # (SP-500, gap 1 in docs/ONBOARDING_A_PROJECT.md): once a day each, with
   # its own stamp and log in this folder. A project's own relay never does.
   if [ -n "$OWN" ] && declare -F run_relay_worktree_sweep >/dev/null; then
     run_relay_worktree_sweep "$REPO" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" "$LOG_DIR" \
-      "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$LOG_DIR/$SLUG-relay.worktree-sweep-note" ${DRY_RUN:+--dry-run}
+      "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$LOG_DIR/$SLUG-relay.worktree-sweep-note" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
   fi
 fi
 

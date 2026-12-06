@@ -465,6 +465,16 @@ worktrees filled the Mini's disk, so each project's relay pass now runs
   `[relay] worktrees: the clean-up FAILED (exit <n>: ...)`. Each worktree's
   own line is in `<logDir>/<slug>-worktree-cleanup.log`, overwritten on
   every run.
+- **A clean-up that keeps failing says so on the bus (SP-508).**
+  `<logDir>/<slug>-relay.worktree-cleanup.failures` counts failed runs in a
+  row (the `FAILED` line, or a count line with one or more failed); a
+  finished run with `0 failed` resets it. The second failed run in a row
+  posts one message on the project's bus naming the project, what failed and
+  the log file, and no more than one every 6 hours per project, however many
+  runs go on failing. A dry run or a project with no bus posts nothing and
+  says so in the relay log; a post that does not land is one line and is
+  tried again on the next failed run. The sweep counts each project on its
+  own.
 - **It never changes the relay pass's verdict** or stops it, like the
   watchdogs.
 - `./scripts/run_relay.sh --dry-run` runs `stale-worktrees --remove
