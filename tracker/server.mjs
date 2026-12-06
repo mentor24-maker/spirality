@@ -105,7 +105,7 @@ import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromD
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
+import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
@@ -1105,7 +1105,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
 
     // An actor's name, for a reader showing who wrote a comment. Never its token.
     if (parts.length === 2 && parts[0] === 'actors' && method === 'GET') {
-      const actor = /^[0-9]+$/.test(parts[1]) ? store.getActor(Number(parts[1])) : null;
+      // A delegate reads as kind `delegate`, never `machine` (commentAuthorOf).
+      const actor = /^[0-9]+$/.test(parts[1]) ? commentAuthorOf(store, Number(parts[1])) : null;
       if (!actor) throw new HttpError(404, 'unknown-actor', `no actor ${parts[1]}.`);
       return [200, actor];
     }
@@ -1893,7 +1894,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         // Only the operator and a loop choose a new ticket's status. Anyone
         // else's lands in Requested whatever it names, so no text reaches
         // the build lane without passing intake and the operator's "go".
-        if (me.kind === 'human' && !isOperator) fields.status = 'requested';
+        if ((me.kind === 'human' && !isOperator) || store.delegateOf(me.id)) fields.status = 'requested';
         const ticket = store.fileTicket({
           ...fields,
           ...filedClass({ actorKind: me.kind, isOperator, given: fields }),
@@ -2277,6 +2278,18 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       if (!viaCookie && store.siteUrlOf(me.id) != null) {
         throw new HttpError(403, 'site-only', "a site's token may only ask for a password-reset email (POST /account/forgot); nothing was read or written.");
       }
+      // A delegate's token (a machine that acts for one person) may make only
+      // the calls on its allowed list; any other is refused before anything
+      // is read or written. An allow list: a call nobody named is refused.
+      if (!viaCookie) {
+        const delegate = store.delegateOf(me.id);
+        if (delegate) {
+          const action = delegateActionOf(req.method, url.pathname);
+          if (!action || !delegate.allowed.includes(action)) {
+            throw new HttpError(403, 'delegate-not-allowed', `this sign-in acts for a person and may not ${action ? `"${action}"` : 'make this call'} (${req.method} ${pathOnly(url.pathname)}); nothing was read or written.`, { action: action ?? null });
+          }
+        }
+      }
       if (viaCookie && req.method !== 'GET' && req.method !== 'HEAD' && !saysJson(req) && !isUpload(req, url.pathname)) {
         throw new HttpError(415, 'json-only', 'a write from the page must say content-type: application/json; nothing was written.');
       }
@@ -2307,6 +2320,33 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (wrote && waker) waker.afterWrite(wrote, { actor: me });
     if (wrote && notifier) await notifier.afterWrite(wrote.ticket, wrote.changed, wrote.comment ? { comment: wrote.comment, on: wrote.on } : {});
   };
+}
+
+/**
+ * Which delegate action a call is, or null when it is none of them:
+ * `read` (the calls an outside site reads with), `file` (a request into a
+ * project) or `comment`. Anything not named here is not an action a delegate
+ * can be allowed.
+ */
+function delegateActionOf(method, pathname) {
+  let parts;
+  try {
+    parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+  if (method === 'GET') {
+    if (parts.length === 1 && (parts[0] === 'me' || parts[0] === 'projects')) return 'read';
+    if (parts.length === 3 && parts[0] === 'projects' && (parts[2] === 'tickets' || parts[2] === 'board')) return 'read';
+    if (parts.length === 2 && parts[0] === 'tickets') return 'read';
+    if (parts.length === 3 && parts[0] === 'tickets' && parts[2] === 'thread') return 'read';
+    return null;
+  }
+  if (method === 'POST') {
+    if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'tickets') return 'file';
+    if (parts.length === 3 && parts[0] === 'tickets' && parts[2] === 'comments') return 'comment';
+  }
+  return null;
 }
 
 /**

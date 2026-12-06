@@ -555,7 +555,7 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
   const featureRows = [];
   const machineActor = new Map();
   const isMachineActor = (id) => {
-    if (!machineActor.has(id)) machineActor.set(id, store.getActor(id)?.kind === 'machine');
+    if (!machineActor.has(id)) machineActor.set(id, store.getActor(id)?.kind === 'machine' && !store.delegateOf(id));
     return machineActor.get(id);
   };
   for (const p of projects) {

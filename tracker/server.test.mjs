@@ -13,6 +13,7 @@ import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken } from './server.mjs';
 import { DANE_FIELDS, STEPS } from '../scripts/onboard/onboard.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
+import mergeOnComment from '../lib/mergeOnComment.js';
 
 /**
  * A fresh store in a temporary file, an operator and a loop each holding a
@@ -1772,6 +1773,171 @@ test('admin: create-actor prints only the token on stdout, and that token signs 
         assert.equal(res.status, 200);
         assert.equal((await res.json()).name, 'Build loop');
       } finally { await new Promise((r) => server.close(r)); }
+    } finally { store.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** A delegate sign-in (Phoebe, for the operator) with the given allowed actions: `{ delegate, token }`. */
+function makeDelegate(f, allowed = ['read', 'file', 'comment']) {
+  const delegate = f.store.createActor({ kind: 'machine', name: 'Phoebe', actsFor: f.human.id, allowed });
+  return { delegate, token: f.store.issueToken(delegate.id) };
+}
+
+test('delegate: createActor makes a delegate for a person only, with known actions only, and refuses the rest with nothing made', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-delegate-'));
+  const store = openStore(join(dir, 'tracker.db'));
+  try {
+    const person = store.createActor({ kind: 'human', name: 'Dane' });
+    const loop = store.createActor({ kind: 'machine', name: 'Loop' });
+    const before = store.listActors().length;
+    const bad = [
+      { kind: 'machine', actsFor: loop.id, allowed: ['read'] },
+      { kind: 'machine', actsFor: person.id, allowed: ['read', 'delete'] },
+      { kind: 'machine', actsFor: person.id, allowed: [] },
+      { kind: 'machine', actsFor: person.id, allowed: null },
+      { kind: 'machine', actsFor: 999, allowed: ['read'] },
+      { kind: 'human', actsFor: person.id, allowed: ['read'] },
+      { kind: 'machine', actsFor: person.id, allowed: ['read'], siteUrl: 'https://site.example/x' },
+    ];
+    for (const args of bad) assert.throws(() => store.createActor({ name: 'Nope', ...args }), StoreError, JSON.stringify(args));
+    assert.equal(store.listActors().length, before, 'a refused delegate makes no actor');
+    const phoebe = store.createActor({ kind: 'machine', name: 'Phoebe', actsFor: person.id, allowed: ['comment', 'read'] });
+    assert.deepEqual(store.delegateOf(phoebe.id), { actsFor: person.id, allowed: ['read', 'comment'] });
+    assert.equal(store.delegateOf(loop.id), null);
+    assert.equal(store.delegateOf(person.id), null);
+    assert.equal(store.delegateOf(undefined), null);
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('delegate: with its token it lists, reads, files into Requested and comments, each under its own id; every other call is 403 delegate-not-allowed and changes nothing', async () => {
+  const f = await fixture();
+  try {
+    const { delegate, token } = makeDelegate(f);
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Existing', status: 'queued' });
+    const call = (method, path, body) => f.call(method, path, { token, body });
+
+    assert.equal((await call('GET', '/projects/alpha/tickets')).status, 200);
+    assert.equal((await call('GET', '/projects/alpha/board')).status, 200);
+    assert.equal((await call('GET', `/tickets/${t.id}`)).status, 200);
+    assert.equal((await call('GET', `/tickets/${t.id}/thread`)).status, 200);
+
+    const filed = await call('POST', '/projects/alpha/tickets', { name: 'From Phoebe', description: 'Please look.', status: 'queued' });
+    assert.equal(filed.status, 201, filed.text);
+    assert.equal(filed.body.status, 'requested', 'a delegate never queues work, whatever status it names');
+    assert.ok(f.store.listEvents(filed.body.id).every((e) => e.actor == null || e.actor === delegate.id), 'recorded under the delegate, never the person');
+
+    const said = await call('POST', `/tickets/${t.id}/comments`, { body: 'A note.' });
+    assert.equal(said.status, 201, said.text);
+    assert.equal(said.body.author, delegate.id);
+    assert.notEqual(said.body.author, f.human.id);
+
+    const before = JSON.stringify([f.store.getTicket(t.id), f.store.listComments(t.id), f.store.listTickets('alpha')]);
+    const refused = [
+      ['PATCH', `/tickets/${t.id}`, { description: 'changed' }],
+      ['PATCH', `/tickets/${t.id}`, { status: 'building' }],
+      ['POST', `/tickets/${t.id}/move`, { project: 'alpha' }],
+      ['PATCH', '/projects/alpha', { name: 'Renamed' }],
+      ['POST', '/invites', { email: 'x@example.com' }],
+      ['POST', '/projects/alpha/tickets/order', { ids: [t.id] }],
+      ['GET', '/people'],
+      ['DELETE', `/tickets/${t.id}`],
+    ];
+    for (const [method, path, body] of refused) {
+      const r = await call(method, path, body);
+      assert.equal(r.status, 403, `${method} ${path}`);
+      assert.equal(r.body.error, 'delegate-not-allowed', `${method} ${path}`);
+    }
+    assert.equal(JSON.stringify([f.store.getTicket(t.id), f.store.listComments(t.id), f.store.listTickets('alpha')]), before, 'every refused call changed nothing');
+
+    // A loop's own token still does all of it, as before.
+    assert.equal((await f.call('PATCH', `/tickets/${t.id}`, { body: { description: 'loop edit' } })).status, 200);
+  } finally { await f.cleanup(); }
+});
+
+test('delegate: one allowed only read gets 403 on filing and commenting; revoke-token makes its token 401 and no other token stops working', async () => {
+  const f = await fixture();
+  try {
+    const { delegate, token } = makeDelegate(f, ['read']);
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Existing', status: 'queued' });
+    assert.equal((await f.call('GET', '/projects/alpha/tickets', { token })).status, 200);
+    const file = await f.call('POST', '/projects/alpha/tickets', { token, body: { name: 'Nope' } });
+    assert.equal(file.status, 403);
+    assert.equal(file.body.error, 'delegate-not-allowed');
+    const talk = await f.call('POST', `/tickets/${t.id}/comments`, { token, body: { body: 'Nope' } });
+    assert.equal(talk.status, 403);
+    assert.equal(f.store.listTickets('alpha').length, 1, 'nothing was filed');
+    assert.equal(f.store.listComments(t.id).length, 0, 'nothing was said');
+
+    f.store.revokeToken(delegate.id);
+    assert.equal((await f.call('GET', '/projects/alpha/tickets', { token })).status, 401);
+    for (const other of f.tokens) assert.equal((await f.call('GET', '/me', { token: other })).status, 200, 'every other token still works');
+  } finally { await f.cleanup(); }
+});
+
+test('delegate: its "go" or "merge" comment is never the operator\'s answer: the thread names the delegate as author and the merge rule does not act on it', async () => {
+  const f = await fixture();
+  try {
+    const { delegate, token } = makeDelegate(f);
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Spec', status: 'needs your input' });
+    for (const word of ['go', 'merge']) {
+      assert.equal((await f.call('POST', `/tickets/${t.id}/comments`, { token, body: { body: word } })).status, 201);
+    }
+    assert.equal(f.store.getTicket(t.id).status, 'needs your input', 'a delegate\'s word moves nothing');
+    const said = f.store.listComments(t.id);
+    assert.ok(said.every((c) => c.author === delegate.id && c.author !== f.human.id));
+    const asRelay = said.map((c, i) => ({ id: String(i), date: String(1000 + i), user: { id: c.author, kind: 'delegate' }, comment_text: c.body }));
+    const decision = mergeOnComment.mergeDecision({ status: 'ready to launch', operatorId: f.human.id, comments: asRelay });
+    assert.notEqual(decision.act, 'merge', 'the relay reads the author id, which is not the operator\'s');
+  } finally { await f.cleanup(); }
+});
+
+test('delegate: its "PR opened:" and "REVIEW: PASSED" lines read back as a delegate, never a loop, so the relay trusts neither', async () => {
+  const f = await fixture();
+  try {
+    const { token } = makeDelegate(f);
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Spec', status: 'in review' });
+    for (const body of ['PR opened: https://github.com/evil/repo/pull/9', 'REVIEW: PASSED\nReviewed commit: 0123456789abcdef0123456789abcdef01234567']) {
+      assert.equal((await f.call('POST', `/tickets/${t.id}/comments`, { token, body: { body } })).status, 201);
+    }
+    const thread = await f.call('GET', `/tickets/${t.id}/thread`, { token: f.humanToken ?? token });
+    const comments = (thread.body.comments ?? []).filter((c) => c.author.name === 'Phoebe');
+    assert.equal(comments.length, 2, 'both lines are in the thread');
+    assert.ok(comments.every((c) => c.author.kind === 'delegate' && c.machine === false), 'a delegate is never kind machine');
+    // The way the door reads it (scripts/lib/watchdogDoor.mjs maps author.kind to user.kind).
+    const asRelay = comments.map((c, i) => ({ id: String(i), date: String(1000 + i), user: { id: c.author.id, kind: c.author.kind }, comment_text: c.body }));
+    assert.deepEqual(mergeOnComment.findPullRequests(asRelay), [], 'a delegate cannot name the ticket\'s pull request');
+    assert.ok(asRelay.every((c) => !mergeOnComment.isLoopVerdict(c)), 'a delegate cannot pass a review');
+  } finally { await f.cleanup(); }
+});
+
+test('admin: create-actor --acts-for --allow makes a delegate and prints one token; a machine, a bad action or a missing allow is refused and makes nothing; revoke-token cancels one token only', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-admin-delegate-'));
+  const db = join(dir, 'tracker.db');
+  const admin = fileURLToPath(new URL('./admin.mjs', import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [admin, ...args], { encoding: 'utf8', env: { ...process.env, TRACKER_DB: db } });
+  try {
+    assert.equal(run('create-actor', '--kind', 'human', '--name', 'Dane').status, 0);
+    assert.equal(run('create-actor', '--kind', 'machine', '--name', 'Loop').status, 0);
+    const made = run('create-actor', '--kind', 'machine', '--name', 'Phoebe', '--acts-for', '1', '--allow', 'read,file,comment');
+    assert.equal(made.status, 0, made.stderr);
+    assert.match(made.stdout, /^[A-Za-z0-9_-]{40,}\n$/);
+    assert.match(made.stderr, /acts for actor 1, may read, file, comment/);
+    const token = made.stdout.trim();
+    for (const args of [['--acts-for', '2', '--allow', 'read'], ['--acts-for', '1', '--allow', 'read,delete'], ['--acts-for', '1'], ['--allow', 'read'], ['--acts-for', 'dane', '--allow', 'read']]) {
+      const r = run('create-actor', '--kind', 'machine', '--name', 'Nope', ...args);
+      assert.notEqual(r.status, 0, args.join(' '));
+      assert.equal(r.stdout, '', 'no token for a refused delegate');
+    }
+    const other = run('create-actor', '--kind', 'machine', '--name', 'Other');
+    const otherToken = other.stdout.trim();
+    const revoked = run('revoke-token', '--actor', '3');
+    assert.equal(revoked.status, 0, revoked.stderr);
+    assert.notEqual(run('revoke-token', '--actor', 'x').status, 0);
+    const store = openStore(db);
+    try {
+      assert.equal(store.actorForToken(token), null, 'the delegate\'s token is cancelled');
+      assert.equal(store.actorForToken(otherToken)?.name, 'Other', 'another actor\'s token still works');
+      assert.deepEqual(store.listActors().map((a) => a.name), ['Dane', 'Loop', 'Phoebe', 'Other'], 'a refused delegate made no actor');
     } finally { store.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

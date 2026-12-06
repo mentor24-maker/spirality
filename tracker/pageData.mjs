@@ -54,11 +54,25 @@ const { isTeamChatTask } = busFallback;
  * Each actor's kind ('human' or 'machine'), read once per store: an actor is
  * created with its kind and it never changes.
  */
+/**
+ * An actor as a comment's author. A delegate sign-in (a machine that acts for
+ * a person) reads as kind `delegate`, never `machine`: the relay trusts a
+ * "PR opened:" or "REVIEW: PASSED" line only from a loop (a machine author),
+ * and a delegate's token lives outside this repository, so its words must
+ * never carry a loop's authority.
+ */
+export function commentAuthorOf(store, id) {
+  const actor = store.getActor(id);
+  if (!actor) return null;
+  const delegate = actor.kind === 'machine' ? store.delegateOf(actor.id) : null;
+  return delegate ? { ...actor, kind: 'delegate', actsFor: delegate.actsFor } : actor;
+}
+
 const actorKinds = new WeakMap();
 function kindOfActor(store, id) {
   if (!actorKinds.has(store)) actorKinds.set(store, new Map());
   const kinds = actorKinds.get(store);
-  if (!kinds.has(id)) kinds.set(id, store.getActor(id)?.kind ?? null);
+  if (!kinds.has(id)) kinds.set(id, commentAuthorOf(store, id)?.kind ?? null);
   return kinds.get(id);
 }
 
@@ -314,7 +328,7 @@ export function threadOf(store, ticketId, { pipeline = null, prStates = null } =
   const project = store.getProject(ticket.project);
   const actors = new Map();
   const actor = (id) => {
-    if (!actors.has(id)) actors.set(id, store.getActor(id) ?? { id, kind: 'unknown', name: `actor ${id}` });
+    if (!actors.has(id)) actors.set(id, commentAuthorOf(store, id) ?? { id, kind: 'unknown', name: `actor ${id}` });
     return actors.get(id);
   };
   const comments = store.listComments(ticket.id).map((c) => {

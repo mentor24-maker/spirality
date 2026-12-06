@@ -1727,7 +1727,7 @@ test('today\'s database gains emails, passwords, sessions and links, and every e
 
     const raw = new DatabaseSync(path);
     try {
-      assert.deepEqual(raw.prepare('PRAGMA table_info(actors)').all().map((c) => c.name), ['id', 'kind', 'name', 'token_hash', 'email', 'password_hash', 'site_url']);
+      assert.deepEqual(raw.prepare('PRAGMA table_info(actors)').all().map((c) => c.name), ['id', 'kind', 'name', 'token_hash', 'email', 'password_hash', 'site_url', 'acts_for', 'allowed']);
       assert.deepEqual(raw.prepare('SELECT id, kind, name, token_hash FROM actors ORDER BY id').all(), before.actors);
       assert.deepEqual(raw.prepare('SELECT slug, name, prefix, operator, next_number, url, logo, owner FROM projects ORDER BY rowid').all(), before.projects);
       // Tickets also gain place (SP-249), empty; every old column is unchanged.
