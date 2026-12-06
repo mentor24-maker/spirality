@@ -48,18 +48,81 @@ space` (Dec 2) and `49% … 100% of segments limit (BAD) with 44 swapfiles`
 (Dec 6). The compressor is the part of macOS that squeezes memory when the
 16 GB are short. "100% of segments limit (BAD)" means it had run out of its
 working slots, with 44 swap files in play. Neither report has a USB driver,
-a disk driver or a named process in its backtrace.
+a disk driver or a named user process in its panicked thread's backtrace (the
+processes the reports do name are in the next section).
+
+## What the snapshot inside each report shows
+
+Each `panic-full` file is two parts: the panic text above, and a JSON
+snapshot of the whole machine at the moment of the panic (`memoryStatus` and
+`processByPid`: every process and every thread's state). Read with
+`python3 -I` and `json.loads` on everything after the first line. Pages are
+16 KB each.
+
+| | Dec 2, 8:06 PM | Dec 6, 7:37 AM |
+|---|---|---|
+| `memoryPages.free` | 906 pages (about 14 MB of 16 GB) | 906 pages (about 14 MB) |
+| `memoryPages.wired` | 139373 (about 2.1 GB) | 126831 (about 1.9 GB) |
+| `memoryPressureDetails.pagesWanted` | 3094 | 3094 |
+| `memoryPressureDetails.pagesReclaimed` | 55 | 1596 |
+| `compressorSize` | 515191 pages | 528577 pages |
+| `"memoryPressure"` | `false` | `false` |
+| Processes / threads | 463 / about 2,750 | 405 / about 2,290 |
+| Biggest user process | `com.apple.Virtualization.VirtualMachine`, 5.98 GB (Colima's VM) | the same, 6.02 GB |
+| Next biggest | `node` 1.42 GB, `node` 1.07 GB | `VTDecoderXPCService` 2.31 GB, `node` 1.24 GB |
+| `watchdogd` (pid 129) threads | 3, all `TH_WAIT` | 3, all `TH_WAIT` |
+| `limactl` threads in `TH_UNINT` | 0 | 3 (2 + 1, across its two processes) |
+| `com.apple.fskit.exfat` present | yes | yes |
+
+What that says, in plain words:
+
+- **Memory was nearly all gone both times.** Free memory was 906 pages (about
+  14 MB) in both reports, with the system asking for 3094 more and getting back
+  55 pages (Dec 2) and 1,596 pages (Dec 6). The identical 906 and 3094 are
+  suspicious in themselves: they look like the floor the kernel holds at, so
+  they show the machine was at its limit, not how far past it. The compressor
+  held about 515,000 to 529,000 pages in both.
+- **The `"memoryPressure": false` flag does not contradict that.** It is
+  macOS's own summary flag, and it was off in both reports even with 14 MB
+  free and a compressor at its segment limit. This session cannot say from the
+  reports why it is off; the likeliest reading is that it is a coarse
+  yes/no that had not tripped yet, or that the snapshot was taken after the
+  freeze began. Treat it as unclear, not as a clean bill.
+- **Colima's virtual machine is the single biggest user process**, about 6 GB
+  each time, which is the 6 GB the Colima plist asks for. Everything else is
+  `node` (the loops, the tracker) at 0.3 to 1.4 GB each.
+- **`watchdogd` itself was not stuck in a disk wait.** Its threads were all in
+  a plain wait (`TH_WAIT`), not `TH_UNINT` (uninterruptible wait, the state a
+  hung disk read sits in). So it was not blocked on I/O of its own; it was
+  not being run, which fits a machine that was starved or stalled.
+- **About 700 threads were in `TH_UNINT` both times** (712 and 696), but 624
+  and 602 of them belong to `kernel_task`, whose threads sit in that state as
+  a matter of course (they are idle kernel workers), so the count is not by
+  itself a sign of a hung disk. The user processes in `TH_UNINT` were few:
+  Colima's VM (4 threads on Dec 2, 2 on Dec 6), `limactl` (3 threads on Dec 6),
+  `WindowServer` and Chrome (2 each, Dec 6). On Dec 2 `kernel_task`'s wait info
+  names two threads blocked on kernel mutexes (thread 83410527 on one owned by
+  thread 76235343, and thread 83410577 on one owned by 83410527); the report
+  does not say which drivers those threads belong to.
+- **The exFAT drive was mounted both times.** `com.apple.fskit.exfat` and
+  `fskitd` are present on Dec 2 and on Dec 6, so the drive was plugged in on
+  Dec 6 although no copy was running. That keeps it a suspect. None of its
+  threads were in `TH_UNINT` in the snapshot (`fskit.exfat` was in `TH_WAIT`),
+  so the reports do not show it hung at the moment of the panic.
 
 ## The verdict
 
-1. **The reports do not name the cause.** Neither backtrace reaches a USB
-   driver, a disk driver or any process. Anyone who says the reports prove
-   the USB drive caused it is guessing.
+1. **The reports do not name the cause.** Neither panicked thread's backtrace
+   reaches a USB driver, a disk driver or a user process, and no process in the
+   snapshot was caught in a disk wait that explains a 90-second freeze.
+   Anyone who says the reports prove the USB drive caused it is guessing.
 2. **The one fault that both reports show is memory pressure.** The
-   memory compressor was at its segment limit (marked BAD) both times. A Mac
+   memory compressor was at its segment limit (marked BAD) both times, free
+   memory was about 14 MB of 16 GB both times, and Colima's 6 GB virtual
+   machine was the biggest process both times (see the snapshot section). A Mac
    in that state can stop answering for a long time, long enough for
    `watchdogd` to miss its check-ins. How sure: **medium**. It is in both
-   reports and the other signs fit it (the Mini runs 21 lanes, Colima with 18
+   reports, in the panic text and in the snapshot, and the other signs fit it (the Mini runs 21 lanes, Colima with 18
    containers on a 6 GB virtual machine, and Claude sessions on 16 GB), but a
    full compressor is also what a machine looks like when something else has
    stalled it, so it is a strong lead, not proof.
@@ -70,7 +133,7 @@ a disk driver or a named process in its backtrace.
    long USB-to-USB copy running. Evidence against: the Dec 6 crash happened
    with no copy running, and the Dec 5 stall did not panic. The two drives
    plugged in now are `disk4` ("Sofia and Sasha", 500 GB, HFS+) and `disk5`
-   ("Backup", 4 TB, exFAT-style Microsoft Basic Data); `diskutil info` says
+   ("Backup", 4 TB, partition type Microsoft Basic Data, which `diskutil` shows and which `com.apple.fskit.exfat` in the reports says is exFAT); `diskutil info` says
    `SMART Status: Not Supported` for both, because USB bridges hide it, so the
    drives' health cannot be read from the Mini. How sure that the USB drives
    alone caused the crashes: **low**.

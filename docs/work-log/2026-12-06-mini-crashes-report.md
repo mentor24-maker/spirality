@@ -10,3 +10,11 @@ story, keeps the USB drives as a suspect, and says how sure it is of each.
 It lists the protection steps, marking which a session can do and which are
 Dane's call, and holds the text of the StarCaster ticket that would make
 Colima start cleanly after a crash. Nothing on the Mini was changed.
+
+**Rework (review round 1).** Review noted the page had read only the panic
+text and skipped the machine snapshot stored inside each report. The page now
+has a section for it: free memory was about 14 MB of 16 GB in both reports,
+Colima's 6 GB virtual machine was the biggest process both times, the
+watchdog program was waiting normally (not stuck on a disk), and the exFAT
+drive's software was loaded both times. The verdict is restated on the whole
+report and still comes out as memory pressure, medium confidence.
