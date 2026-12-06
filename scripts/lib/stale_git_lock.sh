@@ -34,7 +34,10 @@ _stale_git_lock_when() {
 # none; prints "?<reason>" when it could not tell (ps or lsof missing or
 # failing). "Could not check" is never "none found": the caller leaves the lock.
 _stale_git_lock_running_git() {
-  local root="$1" pids pid cwd
+  local root="$1" pids pid cwd root_lc
+  # macOS folders are not case-sensitive: a path spelled with other capitals
+  # than the disk's still names the same folder, so compare in lower case.
+  root_lc="$(printf '%s' "$root" | tr '[:upper:]' '[:lower:]')"
   command -v ps >/dev/null 2>&1 || { echo "?ps not found"; return 0; }
   command -v lsof >/dev/null 2>&1 || { echo "?lsof not found"; return 0; }
   # comm is the full program path on macOS and may hold spaces (a git bundled
@@ -45,11 +48,13 @@ _stale_git_lock_running_git() {
     cwd="$(lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
     if [ -z "$cwd" ]; then
       # No answer for this pid: gone since ps ran (fine), or lsof cannot read it (not fine).
-      if kill -0 "$pid" 2>/dev/null; then echo "?lsof could not read git pid $pid"; return 0; fi
+      # `kill -0` is no test: another user's git answers "not permitted" too.
+      if ps -p "$pid" >/dev/null 2>&1; then echo "?lsof could not read git pid $pid"; return 0; fi
       continue
     fi
+    cwd="$(printf '%s' "$cwd" | tr '[:upper:]' '[:lower:]')"
     case "$cwd" in
-      "$root"|"$root"/*) echo "$pid"; return 0 ;;
+      "$root_lc"|"$root_lc"/*) echo "$pid"; return 0 ;;
     esac
   done
   return 0
@@ -59,7 +64,7 @@ _stale_git_lock_running_git() {
 # (cleared or left, and why); prints nothing when there is no lock. Returns 0
 # when no lock is left in the way, 1 when one still is. Never exits.
 clear_stale_index_lock() {
-  local dir lock minutes when pid
+  local dir lock minutes when pid tree
   dir="$(cd "${1:-.}" 2>/dev/null && pwd -P)" || return 0
   lock="$dir/.git/index.lock"
   [ -e "$lock" ] || return 0
@@ -82,7 +87,12 @@ clear_stale_index_lock() {
     echo "left .git/index.lock in place: a git process (pid $pid) is running here"
     return 1
   fi
-  if [ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then
+  # A failed status prints nothing too: only a status that ran may say "clean".
+  tree="$(git -C "$dir" status --porcelain 2>/dev/null)" || {
+    echo "left .git/index.lock in place: could not check the working tree"
+    return 1
+  }
+  if [ -n "$tree" ]; then
     echo "left .git/index.lock in place: the working tree is not clean"
     return 1
   fi

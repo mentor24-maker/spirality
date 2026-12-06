@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, existsSync, readFileSync, symlinkSync, mkdirSync, utimesSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, existsSync, readFileSync, symlinkSync, mkdirSync, utimesSync, chmodSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -117,9 +117,10 @@ test('a lock while a git process runs in that folder is left in place', async ()
     assert.match(r.out, new RegExp(`^left \\.git/index\\.lock in place: a git process \\(pid ${child.pid}\\) is running here$`));
     assert.equal(existsSync(lock), true);
   } finally {
+    const gone = new Promise((r) => child.once('exit', r));
     child.kill();
+    await gone;
   }
-  await new Promise((r) => setTimeout(r, 300));
   assert.equal(run(checkout).status, 0, 'cleared once that process is gone');
 });
 
@@ -155,6 +156,66 @@ test('a git whose program sits under a folder with a space is still seen', async
   } finally {
     child.kill();
   }
+});
+
+// A folder of stand-in tools, put ahead of the real PATH.
+function standIns(dir, tools) {
+  const bin = join(dir, 'standins');
+  mkdirSync(bin, { recursive: true });
+  for (const [name, body] of Object.entries(tools)) {
+    const f = join(bin, name);
+    writeFileSync(f, `#!/bin/bash\n${body}\n`);
+    chmodSync(f, 0o755);
+  }
+  return `${bin}:${process.env.PATH}`;
+}
+
+function liveFakeGit(dir) {
+  const bin = join(dir, 'fakegit');
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(process.execPath, join(bin, 'git'));
+  return spawn(join(bin, 'git'), ['-e', 'setTimeout(() => {}, 30000)'], { cwd: dir, stdio: 'ignore' });
+}
+
+test('a git lsof cannot read (another user\'s) is not treated as gone', async () => {
+  const { dir, checkout } = scratch();
+  const lock = lockAt(checkout);
+  const child = liveFakeGit(dir);
+  try {
+    await new Promise((r) => setTimeout(r, 300));
+    // lsof prints nothing for a process it may not look at; the process is alive.
+    const r = run(checkout, { PATH: standIns(dir, { lsof: 'exit 1' }) });
+    assert.equal(r.status, 1);
+    assert.match(r.out, new RegExp(`could not check for a running git \\(lsof could not read git pid ${child.pid}\\)$`));
+    assert.equal(existsSync(lock), true);
+  } finally {
+    child.kill();
+  }
+});
+
+test('a git folder spelled with other capitals is still the same checkout', async () => {
+  const { dir, checkout } = scratch();
+  const lock = lockAt(checkout);
+  const child = liveFakeGit(dir);
+  try {
+    await new Promise((r) => setTimeout(r, 300));
+    const shouted = realpathSync(checkout).toUpperCase();
+    const r = run(checkout, { PATH: standIns(dir, { lsof: `echo "n${shouted}"` }) });
+    assert.equal(r.status, 1);
+    assert.match(r.out, /is running here$/);
+    assert.equal(existsSync(lock), true);
+  } finally {
+    child.kill();
+  }
+});
+
+test('a lock is left in place when the working tree cannot be checked', () => {
+  const { dir, checkout } = scratch();
+  const lock = lockAt(checkout);
+  const r = run(checkout, { PATH: standIns(dir, { git: 'exit 1' }) });
+  assert.equal(r.status, 1);
+  assert.match(r.out, /^left \.git\/index\.lock in place: could not check the working tree$/);
+  assert.equal(existsSync(lock), true);
 });
 
 test('a lock in a checkout with a changed file is left in place', () => {
