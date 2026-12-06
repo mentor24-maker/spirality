@@ -1186,7 +1186,7 @@ function readBuildLock(dir) {
 
 /** What the build lane's lock says about this process (lib/passHandback.js lockState). */
 function buildLock() {
-  const dir = buildLockPath({ logDir: project.logDir, projectSlug: project.projectSlug, home: homedir() });
+  const dir = buildLockPath({ logDir: project.logDir, projectSlug: project.projectSlug, laneName: project.laneName, home: homedir() });
   return { dir, ...lockState(readBuildLock(dir)) };
 }
 

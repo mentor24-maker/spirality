@@ -196,7 +196,7 @@ test('run_relay.sh sources the step and runs it after the watchdogs, before the 
   assert.ok(at < sh.indexOf('releaseCheckout.mjs" finish'), 'before the release checkout is finished');
   assert.ok(at < sh.lastIndexOf('END relay —'), 'before the END line');
   assert.match(sh, /RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900/);
-  assert.match(sh, /"\$LOG_DIR\/\$SLUG-relay\.worktree-cleanup" "\$LOG_DIR\/\$SLUG-worktree-cleanup\.log" \$\{DRY_RUN:\+--dry-run\}/);
+  assert.match(sh, /"\$LOG_DIR\/\$LANE-relay\.worktree-cleanup" "\$LOG_DIR\/\$LANE-worktree-cleanup\.log" \$\{DRY_RUN:\+--dry-run\}/);
 });
 
 // The sweep (SP-500): the same clean-up for projects whose relay runs their own copy.

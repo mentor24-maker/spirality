@@ -62,7 +62,7 @@ function scratch({ doorSays = 'usage-record: /loop-build on SP-1, claude-x: 10 t
   for (const f of ['loopRunnerGuard.js', 'loopPolicy.js', 'passClaim.js', 'pipelinePause.js', 'projectConfig.mjs', 'package.json']) copyFileSync(join(ROOT, 'lib', f), join(repo, 'lib', f));
   writeFileSync(join(repo, 'spirality.project.json'), JSON.stringify(manifest, null, 2));
   writeFileSync(join(repo, 'scripts', 'project_config.mjs'),
-    `const v = { projectSlug: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', usageLimitSleep: false };\n`
+    `const v = { projectSlug: 'proj', laneName: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', usageLimitSleep: false };\n`
     + 'console.log(v[process.argv[2]] ?? "");\n');
   executable(join(repo, 'scripts', 'pause_check.sh'), '#!/bin/bash\necho "running"\nexit 0\n');
   const doorCalls = join(dir, 'door-calls');

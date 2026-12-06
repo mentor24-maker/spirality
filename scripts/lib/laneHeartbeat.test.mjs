@@ -85,7 +85,7 @@ function scratch({ beat = true, beatMode = 'ok', sleep = false, pauseExit = 0, s
   if (beat) extra.laneHeartbeatCommand = ['node', beatProgram, '--beat'];
   writeFileSync(join(repo, 'spirality.project.json'), JSON.stringify(manifest(extra), null, 2));
   writeFileSync(join(repo, 'scripts', 'project_config.mjs'),
-    `const v = { projectSlug: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', usageLimitSleep: ${sleep} };\n`
+    `const v = { projectSlug: 'proj', laneName: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', usageLimitSleep: ${sleep} };\n`
     + 'console.log(v[process.argv[2]] ?? "");\n');
   executable(join(repo, 'scripts', 'pause_check.sh'),
     pauseExit === 0 ? '#!/bin/bash\necho "running"\nexit 0\n' : `#!/bin/bash\necho "paused on the Settings page"\nexit ${pauseExit}\n`);
