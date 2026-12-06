@@ -49,6 +49,7 @@ function lockAt(checkout, { ageMinutes = 60, content = '' } = {}) {
 // runner does) that lsof cannot read, and the helper rightly refuses on those.
 // A stand-in ps lists only this user's processes, so a test sees only its own.
 const REAL_PS = spawnSync('bash', ['-c', 'command -v ps'], { encoding: 'utf8' }).stdout.trim();
+const REAL_LSOF = spawnSync('bash', ['-c', 'command -v lsof'], { encoding: 'utf8' }).stdout.trim();
 const OWN_PS_DIR = mkdtempSync(join(tmpdir(), 'stale-git-lock-ps-'));
 writeFileSync(join(OWN_PS_DIR, 'ps'), `#!/bin/bash\nif [ "$1" = "-axo" ]; then exec "${REAL_PS}" -u "$(id -u)" -o "$2"; fi\nexec "${REAL_PS}" "$@"\n`);
 chmodSync(join(OWN_PS_DIR, 'ps'), 0o755);
@@ -138,7 +139,7 @@ test('a lock is left in place when git cannot be looked for (no lsof)', () => {
   // A PATH holding the tools the helper needs, and no lsof.
   const bin = join(dir, 'nolsof');
   mkdirSync(bin);
-  for (const tool of ['ps', 'awk', 'sed', 'head', 'find', 'stat', 'date', 'git', 'kill', 'rm', 'dirname', 'bash']) {
+  for (const tool of ['ps', 'awk', 'sed', 'head', 'find', 'stat', 'date', 'git', 'kill', 'rm', 'dirname', 'tr', 'bash']) {
     const found = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
     if (found.startsWith('/')) symlinkSync(found, join(bin, tool));
   }
@@ -162,7 +163,7 @@ test('a git whose program sits under a folder with a space is still seen', async
     assert.match(r.out, new RegExp(`a git process \\(pid ${child.pid}\\) is running here$`));
     assert.equal(existsSync(lock), true);
   } finally {
-    child.kill();
+    await stop(child);
   }
 });
 
@@ -176,6 +177,18 @@ function standIns(dir, tools) {
     chmodSync(f, 0o755);
   }
   return `${bin}:${OWN_PS_DIR}:${process.env.PATH}`;
+}
+
+// Stand-in lsof that behaves as given for one pid and is the real lsof for every
+// other, so a git of this user running elsewhere cannot change a test's result.
+function lsofFor(pid, body) {
+  return `case " $* " in *" ${pid} "*) ${body};; esac\nexec "${REAL_LSOF}" "$@"`;
+}
+
+async function stop(child) {
+  const gone = new Promise((r) => child.once('exit', r));
+  child.kill();
+  await gone;
 }
 
 function liveFakeGit(dir) {
@@ -192,12 +205,12 @@ test('a git lsof cannot read (another user\'s) is not treated as gone', async ()
   try {
     await new Promise((r) => setTimeout(r, 300));
     // lsof prints nothing for a process it may not look at; the process is alive.
-    const r = run(checkout, { PATH: standIns(dir, { lsof: 'exit 1' }) });
+    const r = run(checkout, { PATH: standIns(dir, { lsof: lsofFor(child.pid, 'exit 1') }) });
     assert.equal(r.status, 1);
     assert.match(r.out, new RegExp(`could not check for a running git \\(lsof could not read git pid ${child.pid}\\)$`));
     assert.equal(existsSync(lock), true);
   } finally {
-    child.kill();
+    await stop(child);
   }
 });
 
@@ -209,15 +222,15 @@ test('a zombie git (dead, not yet reaped) is not a running git', async () => {
     await new Promise((r) => setTimeout(r, 300));
     // Stand-ins: lsof cannot read the pid, and ps says it is a zombie.
     const path = standIns(dir, {
-      lsof: 'exit 1',
-      ps: `if [ "$1" = "-o" ]; then echo Z; exit 0; fi\nexec "${REAL_PS}" "$@"`,
+      lsof: lsofFor(child.pid, 'exit 1'),
+      ps: `case " $* " in *" -o stat= -p ${child.pid} "*) echo Z; exit 0;; esac\nexec "${REAL_PS}" "$@"`,
     });
     const r = run(checkout, { PATH: path });
     assert.equal(r.status, 0);
     assert.match(r.out, /^cleared a stale \.git\/index\.lock/);
     assert.equal(existsSync(lock), false);
   } finally {
-    child.kill();
+    await stop(child);
   }
 });
 
@@ -228,12 +241,12 @@ test('a git folder spelled with other capitals is still the same checkout', asyn
   try {
     await new Promise((r) => setTimeout(r, 300));
     const shouted = realpathSync(checkout).toUpperCase();
-    const r = run(checkout, { PATH: standIns(dir, { lsof: `echo "n${shouted}"` }) });
+    const r = run(checkout, { PATH: standIns(dir, { lsof: lsofFor(child.pid, `echo "n${shouted}"; exit 0`) }) });
     assert.equal(r.status, 1);
     assert.match(r.out, /is running here$/);
     assert.equal(existsSync(lock), true);
   } finally {
-    child.kill();
+    await stop(child);
   }
 });
 
