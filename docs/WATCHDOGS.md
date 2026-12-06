@@ -56,6 +56,14 @@ and posts nothing unless `--check` is given; a post goes through
 `bus-post`, read back, at most once every 6 hours per finding, and its
 reminder stamps live in `<logDir>/<projectSlug>-watchdogs/`.
 
+**Where a post goes (SP-514).** A project's own bus (`busProject`), or, for a
+project with none, the tracker home project's bus (Spirality's Team chat),
+with the project's name at the start of the post (`ALARM: <slug>: ...`, so the
+alert phone still gets the text). The rule is `alarmBusFor` in
+`lib/trackerBus.js`; the home project never falls back, and when its config
+cannot be read the watchdogs refuse with "nowhere to post", as a failure.
+`bus-read` is unchanged: a project with no bus reads nothing.
+
 ```bash
 npm run throughput                       # queue counts, what closed each day, rework PRs; posts nothing
 npm run throughput -- --check            # the same, and post to the bus if it is STALLED (an ALARM) or UNKNOWN

@@ -24,6 +24,7 @@
 
 import { homedir } from 'node:os';
 import { loadProjectConfig, namedProjectFolder, ProjectConfigError, SCHEMA, OLD_NAMES } from '../lib/projectConfig.mjs';
+import { alarmBusOf } from '../lib/alarmBus.mjs';
 
 // An old field name (`productSlug`) still answers, as its new one, so a
 // project's own copy of an older runner keeps working (SP-130).
@@ -32,7 +33,10 @@ import { loadProjectConfig, namedProjectFolder, ProjectConfigError, SCHEMA, OLD_
 // answers an empty line for every field, as the key itself does.
 const [asked, field, ...deeper] = (process.argv[2] ?? '').split('.');
 const key = Object.hasOwn(OLD_NAMES, asked) ? OLD_NAMES[asked] : asked;
-if (!key || key === '--help' || !Object.hasOwn(SCHEMA, key) || field === '' || deeper.length) {
+// `alarmBus` is no manifest key: it is where this project's alarms go (SP-514),
+// its own busProject or else the tracker home project's bus. Empty: nowhere.
+const ALARM_BUS = 'alarmBus';
+if (!key || key === '--help' || (key !== ALARM_BUS && !Object.hasOwn(SCHEMA, key)) || field === '' || deeper.length) {
   console.error(`usage: node scripts/project_config.mjs <key>\n  keys: ${Object.keys(SCHEMA).join(', ')}`);
   process.exit(2);
 }
@@ -47,7 +51,7 @@ try {
 }
 
 const expandHome = (v) => (typeof v === 'string' && /^~(\/|$)/.test(v) ? v.replace(/^~/, homedir()) : v);
-let value = config[key];
+let value = key === ALARM_BUS ? (alarmBusOf(config).bus ?? null) : config[key];
 if (field !== undefined && value != null) {
   if (typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, field)) {
     console.error(`project_config: "${key}" has no field "${field}"`);

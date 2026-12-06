@@ -90,15 +90,16 @@ const args = process.argv.slice(2);
 appendFileSync(${JSON.stringify(join(s.repo, 'calls'))}, ${JSON.stringify(name)} + ' ' + args.join(' ') + '\\n');
 if (process.env.${name.toUpperCase()}_EXIT) process.exit(Number(process.env.${name.toUpperCase()}_EXIT));
 // With no bus a post is due and cannot land; a dry run, --no-post or a report posts nothing.
-process.exit(!process.env.BUS && args.includes('--check') && !args.includes('--dry-run') && !args.includes('--no-post') ? ${code} : 0);
+process.exit(!(process.env.BUS || process.env.HOME_BUS) && args.includes('--check') && !args.includes('--dry-run') && !args.includes('--no-post') ? ${code} : 0);
 `;
   for (const [name, code] of [['heartbeat', 2], ['stale_ready', 2], ['stale_answer', 2], ['reconcile', 2], ['loop_throughput', 3], ['checkout_currency', 1]]) {
     writeFileSync(join(s.repo, 'scripts', `${name}.mjs`), nowhere(name, code));
   }
-  // The config reader: BUS is the busProject; CONFIG_EXIT a config it cannot read.
-  writeFileSync(join(s.repo, 'scripts', 'project_config.mjs'), `if (process.argv[2] !== 'busProject') process.exit(2);
+  // The config reader: BUS is the busProject; HOME_BUS the home project's bus
+  // that `alarmBus` falls back to (SP-514); CONFIG_EXIT a config it cannot read.
+  writeFileSync(join(s.repo, 'scripts', 'project_config.mjs'), `if (!['busProject', 'alarmBus'].includes(process.argv[2])) process.exit(2);
 if (process.env.CONFIG_EXIT) { console.error('project_config: the project config is not usable'); process.exit(Number(process.env.CONFIG_EXIT)); }
-console.log(process.env.BUS || '');
+console.log(process.argv[2] === 'alarmBus' ? (process.env.BUS || process.env.HOME_BUS || '') : (process.env.BUS || ''));
 `);
   return s;
 }
@@ -108,34 +109,45 @@ function pass(s, env = {}) {
   const script = `source "$1"; source "$2"; source "$3"; REPO="$4"; SLUG=example
 BUS_STATE="$(relay_bus_state "$REPO")"
 NO_BUS=""
-if [ "$BUS_STATE" = "no" ]; then NO_BUS=yes; relay_no_bus_line "$SLUG"; fi
+if [ "$BUS_STATE" = "no" ]; then NO_BUS=yes; relay_no_bus_line "$SLUG"
+elif [ "$BUS_STATE" = "yes" ]; then HOME_BUS="$(relay_home_bus "$REPO")"; [ -n "$HOME_BUS" ] && relay_home_bus_line "$SLUG" "$HOME_BUS"; fi
 run_relay_heartbeat "$REPO" 30 \${NO_BUS:+--no-bus}
 run_relay_watchdogs "$REPO" 30 \${NO_BUS:+--no-bus}
 run_relay_queue_watchdogs "$REPO" 30 abc123 "" \${NO_BUS:+--no-bus}
 echo "===== END relay"`;
   return spawnSync('bash', ['-c', script, 'x', HEARTBEAT_LIB, LIB, QUEUE_LIB, s.repo], {
     encoding: 'utf8',
-    env: { ...process.env, RUN_WITH_TIME_LIMIT_POLL: '1', BUS: '', CONFIG_EXIT: '', ...env },
+    env: { ...process.env, RUN_WITH_TIME_LIMIT_POLL: '1', BUS: '', HOME_BUS: '', CONFIG_EXIT: '', ...env },
   });
 }
 
 test('relay_bus_state: yes with a busProject, no with none, unknown when the config cannot be read', () => {
   const s = busScratch();
-  const state = (env) => spawnSync('bash', ['-c', 'source "$1"; relay_bus_state "$2"', 'x', LIB, s.repo], { encoding: 'utf8', env: { ...process.env, BUS: '', CONFIG_EXIT: '', ...env } }).stdout;
+  const state = (env) => spawnSync('bash', ['-c', 'source "$1"; relay_bus_state "$2"', 'x', LIB, s.repo], { encoding: 'utf8', env: { ...process.env, BUS: '', HOME_BUS: '', CONFIG_EXIT: '', ...env } }).stdout;
   assert.equal(state({ BUS: 'example-bus' }), 'yes\n');
+  assert.equal(state({ HOME_BUS: 'home-bus' }), 'yes\n', 'a home bus to fall back on is somewhere to post');
   assert.equal(state({}), 'no\n');
   assert.equal(state({ CONFIG_EXIT: '1' }), 'unknown\n');
 });
 
-test('no bus: one skip line, no FAILED line, and the watchdogs only report', () => {
+test('no bus and no home bus: one FAILED line, never "expected", and the watchdogs only report', () => {
   const s = busScratch();
   const r = pass(s);
-  assert.equal(r.stdout.split('\n').filter((l) => /bus watchdogs skipped/.test(l)).length, 1, r.stdout);
-  assert.match(r.stdout, /\[relay\] bus watchdogs skipped: example has no bus \(no busProject in its project config\)/);
-  assert.doesNotMatch(r.stdout, /FAILED/);
+  assert.equal(r.stdout.split('\n').filter((l) => /has no bus \(no busProject/.test(l)).length, 1, r.stdout);
+  assert.match(r.stdout, /\[relay\] FAILED: example has no bus \(no busProject in its project config\) and the tracker home project's bus could not be found/);
+  assert.doesNotMatch(r.stdout, /expected, not a failure/);
   assert.deepEqual(s.calls(), ['heartbeat ', 'loop_throughput --check --no-post', 'checkout_currency --before abc123'],
     'the heartbeat lists the lanes, throughput reads (on its hourly limit) and posts nothing, the currency check reports; the ticket watchdogs do not run');
   assert.match(r.stdout, /===== END relay/);
+});
+
+test('no bus of its own but a home bus: its alarms go there and every watchdog runs with --check (SP-514)', () => {
+  const s = busScratch();
+  const r = pass(s, { HOME_BUS: 'spirality' });
+  assert.match(r.stdout, /\[relay\] example has no bus of its own, so its alarms go to spirality's bus/);
+  assert.doesNotMatch(r.stdout, /skipped|expected, not a failure|FAILED/);
+  assert.deepEqual(s.calls(), ['heartbeat --check', 'stale_ready --check', 'stale_answer --check', 'reconcile --check', 'loop_throughput --check', 'checkout_currency --check --before abc123'],
+    'no --no-bus: the heartbeat and the ticket watchdogs run as for a project with a bus');
 });
 
 test('a bus: no skip line, every watchdog runs with --check exactly as before', () => {
@@ -164,7 +176,7 @@ test('a config that cannot be read is never taken for "no bus": every watchdog r
 test('no bus: a watchdog failing for another reason still reads FAILED', () => {
   const s = busScratch();
   const r = pass(s, { HEARTBEAT_EXIT: '1', LOOP_THROUGHPUT_EXIT: '4', CHECKOUT_CURRENCY_EXIT: '1' });
-  assert.match(r.stdout, /bus watchdogs skipped/);
+  assert.match(r.stdout, /has no bus \(no busProject/);
   assert.match(r.stdout, /\[relay\] the heartbeat check FAILED \(exit 1;/);
   assert.match(r.stdout, /\[relay\] the throughput check FAILED \(exit 4;/);
   assert.match(r.stdout, /\[relay\] the checkout-currency check FAILED \(exit 1;/);
@@ -175,7 +187,7 @@ test('no bus: a watchdog failing for another reason still reads FAILED', () => {
 test('run_relay.sh asks about the bus once and hands --no-bus to every watchdog step', () => {
   const sh = readFileSync(join(HERE, '..', 'run_relay.sh'), 'utf8');
   assert.equal(sh.split('relay_bus_state "$REPO"').length - 1, 1);
-  assert.match(sh, /if \[ "\$BUS_STATE" = "no" \]; then\n  NO_BUS=yes\n  relay_no_bus_line "\$SLUG"\nfi/);
+  assert.match(sh, /if \[ "\$BUS_STATE" = "no" \]; then\n  NO_BUS=yes\n  relay_no_bus_line "\$SLUG"\nelif \[ "\$BUS_STATE" = "yes" \]; then\n  HOME_BUS="\$\(relay_home_bus "\$REPO"\)"\n  \[ -n "\$HOME_BUS" \] && relay_home_bus_line "\$SLUG" "\$HOME_BUS"\nfi/);
   for (const step of ['run_relay_heartbeat "$RUN_DIR"', 'run_relay_watchdogs "$RUN_DIR"', 'run_relay_queue_watchdogs "$RUN_DIR"']) {
     const line = sh.split('\n').find((l) => l.includes(step));
     assert.ok(line && line.includes('${NO_BUS:+--no-bus}'), `${step} gets --no-bus`);

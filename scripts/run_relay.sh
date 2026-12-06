@@ -390,11 +390,12 @@ fi
 # posting nothing. (The relay cannot report itself quiet from here; this
 # check is for the lanes that run on their own.)
 #
-# A project with no bus (its setup answered "no": no busProject in its
-# project config) gives every watchdog below nowhere to post, so each would
-# exit with "nowhere to post" and read as a FAILED line on every pass
-# (SP-386). Asked once here: with no bus, one line says so, the heartbeat,
-# throughput and checkout-currency checks only report, and the ticket
+# A project with no bus of its own (no busProject in its project config) has
+# its alarms posted to the tracker home project's bus instead (SP-514), so
+# every watchdog below runs as it does for a project with a bus. Only a
+# project with nowhere at all to post (SP-386: each watchdog would exit with
+# "nowhere to post" on every pass) says so as a FAILED line, its heartbeat,
+# throughput and checkout-currency checks only report, and its ticket
 # watchdogs do not run. A config that cannot be read is "unknown", and every
 # watchdog runs as before, so this can never silence a project with a bus.
 BUS_STATE="$(relay_bus_state "$REPO")"
@@ -402,6 +403,9 @@ NO_BUS=""
 if [ "$BUS_STATE" = "no" ]; then
   NO_BUS=yes
   relay_no_bus_line "$SLUG"
+elif [ "$BUS_STATE" = "yes" ]; then
+  HOME_BUS="$(relay_home_bus "$REPO")"
+  [ -n "$HOME_BUS" ] && relay_home_bus_line "$SLUG" "$HOME_BUS"
 fi
 run_relay_heartbeat "$RUN_DIR" "${RELAY_HEARTBEAT_LIMIT_SECONDS:-180}" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
 

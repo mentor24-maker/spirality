@@ -516,3 +516,37 @@ test('the runners source the hooks only when present and never let them change a
   assert.ok(relay.indexOf('run_relay_queue_watchdogs "$RUN_DIR"') < relay.lastIndexOf('END relay'));
   assert.match(relay, /exit "\$\(relay_pass_exit "\$status" "\$checks_status"\)"/);
 });
+
+test('a project with no bus runs its watchdogs against the home project\'s bus, and its log no longer calls the silence "expected" (SP-514)', () => {
+  const b = bench();
+  try {
+    // A project of its own: another slug, and no busProject.
+    const file = path.join(b.dir, 'project', 'spirality.project.json');
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    config.projectSlug = 'otherproject';
+    delete config.busProject;
+    fs.writeFileSync(file, JSON.stringify(config, null, 2));
+    const env = { ...process.env, SPIRALITY_PROJECT: path.join(b.dir, 'project') };
+    const ask = (key) => spawnSync(process.execPath, [path.join(REPO, 'scripts', 'project_config.mjs'), key], { encoding: 'utf8', env }).stdout.trim();
+    const home = JSON.parse(fs.readFileSync(path.join(REPO, 'spirality.project.json'), 'utf8')).busProject;
+    assert.ok(home, 'the home project has a bus');
+    assert.equal(ask('busProject'), '', 'the project has none of its own');
+    assert.equal(ask('alarmBus'), home, 'its alarms go to the home project\'s bus');
+
+    // The relay's pass, as scripts/run_relay.sh runs it: no --no-bus, and the line says where.
+    const script = `source "$1/scripts/lib/relay_watchdogs.sh"
+BUS_STATE="$(relay_bus_state "$1")"
+NO_BUS=""
+if [ "$BUS_STATE" = "no" ]; then NO_BUS=yes; relay_no_bus_line otherproject
+elif [ "$BUS_STATE" = "yes" ]; then HOME_BUS="$(relay_home_bus "$1")"; [ -n "$HOME_BUS" ] && relay_home_bus_line otherproject "$HOME_BUS"; fi
+echo "state=$BUS_STATE no_bus=[$NO_BUS]"`;
+    const r = spawnSync('bash', ['-c', script, 'x', REPO], { encoding: 'utf8', env });
+    assert.match(r.stdout, new RegExp(`otherproject has no bus of its own, so its alarms go to ${home}'s bus`));
+    assert.match(r.stdout, /state=yes no_bus=\[\]/, 'no --no-bus: the heartbeat and ticket watchdogs run');
+    assert.doesNotMatch(r.stdout, /expected, not a failure|skipped/);
+
+    // The heartbeat check itself no longer refuses for want of a bus.
+    const hb = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'heartbeat.mjs')], { encoding: 'utf8', env: b.env({ SPIRALITY_PROJECT: path.join(b.dir, 'project') }) });
+    assert.doesNotMatch(hb.stdout, /nowhere to post an alarm/);
+  } finally { b.cleanup(); }
+});

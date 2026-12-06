@@ -36,6 +36,7 @@ import { hostname } from 'node:os';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, namedProjectFolder } from '../lib/projectConfig.mjs';
+import { withAlarmBus } from '../lib/alarmBus.mjs';
 import { laneFile } from './lib/laneFiles.mjs';
 import * as door from './lib/watchdogDoor.mjs';
 import { folderStamps, fileClock } from './stale_ready.mjs';
@@ -189,7 +190,7 @@ export function runReconcile({
 }
 
 function main(argv) {
-  const config = loadProjectConfig({ project: namedProjectFolder() });
+  const config = withAlarmBus(loadProjectConfig({ project: namedProjectFolder() }));
   const code = runReconcile({
     argv,
     config,
