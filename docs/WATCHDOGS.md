@@ -147,6 +147,24 @@ By hand: `npm run heartbeat` prints `check-in: not sent (only a --check run
 pings)` and sends nothing; `npm run heartbeat -- --check` sends the ping and
 posts any lane or disk alarm that is due, as the relay does.
 
+## A restart after a crash (SP-512)
+
+When the Mini restarts itself after a kernel panic, macOS leaves a report
+(`panic-full-<date>-<time>.panic`) in `/Library/Logs/DiagnosticReports/`. The
+heartbeat reads that folder on every relay wake (the tracker's home project
+only, since every project's relay runs on the one machine) and posts one bus
+line per new report: `ALARM: the Mini restarted after a crash at <Mountain
+time>: <the panic's one-line reason>`. A stamp,
+`heartbeat-panic` beside the lane logs, holds the newest report already told,
+so each crash is said once. With no stamp, a report older than 7 days is not
+told, so the first run does not page weeks late; one from the last 7 days is.
+
+`npm run heartbeat` alone prints one `panic:` line (the newest report and its
+age, or `none`) and posts nothing. A folder that cannot be read prints
+`panic: cannot tell (<why>)`, never `none`, posts nothing, and never fails the
+relay pass. The decisions are `lib/panicRestart.js`; the IO is
+`scripts/heartbeat.mjs`.
+
 ## The calls for Dane
 
 The sort follows [PLAN.md](PLAN.md) "What stays project-specific", which

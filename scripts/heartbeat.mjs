@@ -44,6 +44,15 @@
  * nothing. A failed night is the backup job's own ALARM (scripts/run_backup.sh);
  * this catches the night that never ran at all.
  *
+ * Panic restarts (SP-512): every run of the tracker's home project also prints
+ * one `panic:` line, the newest kernel panic report in the system's
+ * DiagnosticReports folder and its age (`none` when there is no report). With
+ * --check, each report not yet told posts one `ALARM:` line on the bus (time in
+ * Mountain, and the panic's one-line reason), once: a stamp beside the lane
+ * logs holds the newest report told. With no stamp a report older than 7 days
+ * is not told. A folder that cannot be read is `panic: cannot tell`, never
+ * `none`, posts nothing and never fails the relay pass (lib/panicRestart.js).
+ *
  * The decisions are lib/heartbeat.js (pure, moved from StarCaster's
  * lib/nodeHeartbeat.js). This file is the IO: it reads each lane's log in the
  * project's log folder, asks the Settings page (through the door's `settings`
@@ -58,7 +67,7 @@
  *   2  --check with no `busProject` in the project config: nowhere to post
  *   3  without --check: at least one lane is QUIET
  */
-import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, realpathSync, openSync, readSync, fstatSync, closeSync, statfsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, realpathSync, openSync, readSync, fstatSync, closeSync, statfsSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { homedir, hostname } from 'node:os';
@@ -75,6 +84,7 @@ const require = createRequire(import.meta.url);
 const hb = require('../lib/heartbeat.js');
 const ds = require('../lib/diskSpace.js');
 const ci = require('../lib/checkIn.js');
+const pr = require('../lib/panicRestart.js');
 const { mountainTime } = require('../lib/trackerBus.js');
 const { settingsPauseVerdict } = require('../lib/pipelinePause.js');
 
@@ -476,6 +486,66 @@ export function runOffMiniCheck({ own, homeSlug = null, check = false, busProjec
   return 0;
 }
 
+/** Where macOS keeps the panic reports. */
+export const PANIC_FOLDER = '/Library/Logs/DiagnosticReports';
+
+/**
+ * The panic part of one heartbeat run (SP-512). Every piece of IO is passed
+ * in, as for runOffMiniCheck:
+ *
+ *   own, homeSlug  as for runDiskCheck: only the tracker's home project watches
+ *   check          true for --check
+ *   busProject     where posts go (from the project config); none: nothing posted
+ *   list           () -> { readable, names, why }  the report folder's file names
+ *   readFile       (name) -> text (throws when it cannot be read)
+ *   host           the machine's name, for the post
+ *   post           (text) -> { ok, why }
+ *   record         { read() -> newest report name told or '', write(name) }
+ *
+ * Answers 0, or 1 when a post that was due, or keeping its record, failed.
+ * A folder that cannot be read prints `panic: cannot tell (<why>)` and posts
+ * nothing: it never fails the run.
+ */
+export function runPanicCheck({ own, homeSlug = null, check = false, busProject = null, list, readFile, host, post, record, now = Date.now(), out = console.log, err = console.error }) {
+  if (own && own.problem) { out(`panic: not checked (cannot tell which project is the tracker's home: ${own.problem})`); return 0; }
+  if (!own) { out(`panic: watched by ${homeSlug || 'the tracker\'s home project'}'s relay, not this project's (one machine, one warning)`); return 0; }
+  const listing = list();
+  if (!listing.readable) { out(`panic: cannot tell (${listing.why})`); return 0; }
+  const reportOf = (name) => {
+    let text = '';
+    try { text = readFile(name); } catch { /* an unreadable report is still told, by its name */ }
+    const said = pr.readReport(text);
+    return { name, at: said.at ?? pr.nameTimeMs(name), reason: said.reason };
+  };
+  let last = '';
+  try { last = String(record.read() || '').trim(); } catch { last = ''; }
+  const plan = pr.planPanicTells({ names: listing.names, last, now });
+  const when = (ms) => mountainTime(ms);
+  out(pr.panicLine({ newest: plan.newest ? reportOf(plan.newest) : null, now, when, ageText: hb.ageText }));
+  if (!check || !busProject) return 0;
+  let kept = last;
+  for (const name of plan.tell) {
+    const report = reportOf(name);
+    const said = post(pr.renderPanicPost({ at: report.at, reason: report.reason, host, when }));
+    if (!said.ok) {
+      err(`heartbeat: the Mini restarted after a crash (${name}), and the bus post FAILED (${said.why}). Not marked as said, so the next wake tries again.`);
+      return 1;
+    }
+    out(`heartbeat: told the bus the Mini restarted after a crash at ${when(report.at)}.`);
+    try { record.write(name); kept = name; } catch (e) {
+      err(`heartbeat: the panic post landed, but keeping its record FAILED (${e.code || e.message}), so the next wake may say it again.`);
+      return 1;
+    }
+  }
+  if (plan.newest && plan.newest !== kept) {
+    try { record.write(plan.newest); } catch (e) {
+      err(`heartbeat: keeping the panic record FAILED (${e.code || e.message}); the next wake looks again.`);
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /**
  * Whether `config` is the tracker's home project: the one whose project
  * config sits in this checkout, which is how the tracker decides it
@@ -638,12 +708,33 @@ function main(argv) {
   } catch (e) {
     console.log(`off-Mini: cannot tell (the off-Mini check stopped: ${e.message})`);
   }
+  const panicRecord = laneFile(config, 'heartbeat-panic', { home });
+  let panicCode = 0;
+  try {
+    panicCode = runPanicCheck({
+      ...homeProject,
+      check,
+      busProject: config.busProject ?? null,
+      list: () => {
+        try { return { readable: true, names: readdirSync(PANIC_FOLDER) }; } catch (e) { return { readable: false, why: `reading ${PANIC_FOLDER} failed: ${e.code || e.message}` }; }
+      },
+      readFile: (name) => readFileSync(join(PANIC_FOLDER, name), 'utf8'),
+      host: hostname().replace(/\.local$/, ''),
+      post: busPost,
+      record: {
+        read: () => readStamp(panicRecord) || '',
+        write: (name) => { mkdirSync(dirname(panicRecord), { recursive: true }); writeFileSync(panicRecord, `${name}\n`); },
+      },
+    });
+  } catch (e) {
+    console.log(`panic: cannot tell (the panic check stopped: ${e.message})`);
+  }
   try {
     runCheckIn({ ...homeProject, check, settings, key: config.checkInUrlKey || ci.DEFAULT_KEY, ping: pingThroughDoppler });
   } catch (e) {
     console.log(`check-in: FAILED (the check-in step stopped: ${e.code || 'an error with no code'})`);
   }
-  process.exit(lanesCode || diskCode || offMiniCode);
+  process.exit(lanesCode || diskCode || offMiniCode || panicCode);
 }
 
 function runAsCommand() {
