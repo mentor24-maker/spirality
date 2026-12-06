@@ -746,6 +746,28 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   step Dane approves. `--print-plists --project <checkout>` shows the files
   it would write, and writes nothing. The tracker and its backup are never
   installed for a project.
+- **Moving a project's lanes to new names (SP-510).** When a project's
+  manifest changes its `launchdPrefix` or `laneName` (a renamed project), its
+  jobs and its `<logDir>/<old lane name>-*` files still carry the old names.
+  One installer step carries them across, run from Spirality's folder:
+  `./scripts/install_loop_runner.sh --project <checkout> --rename-from <old
+  launchdPrefix> --rename-from-name <old lane name>`. Put the new names in
+  the project's `spirality.project.json` first: it reads them from there and
+  never from the command. Add `--dry-run` first: it lists every job it would
+  stop and every file it would move, and changes nothing.
+  - **Order, with the project's own folder move:** stop on the old names,
+    move the folder, rename, start on the new names. The rename itself waits
+    (up to `--rename-wait` seconds, 1800 unless given) until no old lane is
+    in the middle of a pass: a runner asleep between passes does not hold it
+    up, a lane working or a relay pass running does. Past the limit it
+    changes nothing, names the busy lane and exits non-zero. Then it stops
+    and removes the old jobs, moves each old file to the new name (appending
+    to a file that already has the new name, never overwriting it), and
+    installs and starts the new jobs the normal way. Every step is read back;
+    a failed one says which and exits non-zero. If the project's checkout
+    moves, run it from the new place (`--project` names where the lanes will
+    work).
+  - **Dane approves it.** A session never runs it on the Mini's real jobs.
 
 ## 6. The skills, hooks and rules in the project's repository
 
