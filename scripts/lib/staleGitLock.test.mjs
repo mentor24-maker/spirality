@@ -201,6 +201,26 @@ test('a git lsof cannot read (another user\'s) is not treated as gone', async ()
   }
 });
 
+test('a zombie git (dead, not yet reaped) is not a running git', async () => {
+  const { dir, checkout } = scratch();
+  const lock = lockAt(checkout);
+  const child = liveFakeGit(dir);
+  try {
+    await new Promise((r) => setTimeout(r, 300));
+    // Stand-ins: lsof cannot read the pid, and ps says it is a zombie.
+    const path = standIns(dir, {
+      lsof: 'exit 1',
+      ps: `if [ "$1" = "-o" ]; then echo Z; exit 0; fi\nexec "${REAL_PS}" "$@"`,
+    });
+    const r = run(checkout, { PATH: path });
+    assert.equal(r.status, 0);
+    assert.match(r.out, /^cleared a stale \.git\/index\.lock/);
+    assert.equal(existsSync(lock), false);
+  } finally {
+    child.kill();
+  }
+});
+
 test('a git folder spelled with other capitals is still the same checkout', async () => {
   const { dir, checkout } = scratch();
   const lock = lockAt(checkout);

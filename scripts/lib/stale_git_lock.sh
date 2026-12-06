@@ -34,7 +34,7 @@ _stale_git_lock_when() {
 # none; prints "?<reason>" when it could not tell (ps or lsof missing or
 # failing). "Could not check" is never "none found": the caller leaves the lock.
 _stale_git_lock_running_git() {
-  local root="$1" pids pid cwd root_lc
+  local root="$1" pids pid cwd root_lc state
   # macOS folders are not case-sensitive: a path spelled with other capitals
   # than the disk's still names the same folder, so compare in lower case.
   root_lc="$(printf '%s' "$root" | tr '[:upper:]' '[:lower:]')"
@@ -49,8 +49,11 @@ _stale_git_lock_running_git() {
     if [ -z "$cwd" ]; then
       # No answer for this pid: gone since ps ran (fine), or lsof cannot read it (not fine).
       # `kill -0` is no test: another user's git answers "not permitted" too.
-      if ps -p "$pid" >/dev/null 2>&1; then echo "?lsof could not read git pid $pid"; return 0; fi
-      continue
+      # ps -p tells: no such pid is gone, and so is a zombie (a dead git its
+      # parent has not reaped has no working folder to read and holds no lock).
+      state="$(ps -o stat= -p "$pid" 2>/dev/null)" || continue
+      case "$state" in *Z*) continue ;; esac
+      echo "?lsof could not read git pid $pid"; return 0
     fi
     cwd="$(printf '%s' "$cwd" | tr '[:upper:]' '[:lower:]')"
     case "$cwd" in
