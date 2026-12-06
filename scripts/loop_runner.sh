@@ -133,6 +133,7 @@ pass_args() {
 RUN_DIR="$REPO"
 
 SLUG="$(node "$REPO/scripts/project_config.mjs" projectSlug)" || { echo "[loop-runner] could not read projectSlug from the project config" >&2; exit 1; }
+LANE="$(node "$REPO/scripts/project_config.mjs" laneName)" || { echo "[loop-runner] could not read laneName from the project config" >&2; exit 1; }
 LOG_DIR="$(node "$REPO/scripts/project_config.mjs" logDir)" || { echo "[loop-runner] could not read logDir from the project config" >&2; exit 1; }
 PREFIX="$(node "$REPO/scripts/project_config.mjs" launchdPrefix)" || { echo "[loop-runner] could not read launchdPrefix from the project config" >&2; exit 1; }
 # Empty when the project runs no tracker: the restart step then does nothing.
@@ -146,12 +147,12 @@ SERVER_PORT="$(node "$REPO/scripts/project_config.mjs" server.port)" || { echo "
 SERVER_WATCH_LINES="$(node "$REPO/scripts/project_config.mjs" server.watch)" || { echo "[loop-runner] could not read server.watch from the project config" >&2; exit 1; }
 SERVER_WATCH=()
 while IFS= read -r line; do [ -n "$line" ] && SERVER_WATCH+=("$line"); done <<< "$SERVER_WATCH_LINES"
-LOG="$LOG_DIR/$SLUG-$SKILL.log"
-LOCK="$LOG_DIR/$SLUG-$SKILL.lock"
+LOG="$LOG_DIR/$LANE-$SKILL.log"
+LOCK="$LOG_DIR/$LANE-$SKILL.lock"
 # A file here ends the sleep between passes early (SP-219); `node
 # scripts/lib/wakeLane.mjs <lane>` writes it. Named like the lock, from the
 # project config.
-WAKE="$LOG_DIR/$SLUG-$SKILL.wake"
+WAKE="$LOG_DIR/$LANE-$SKILL.wake"
 # How often the sleep looks for the wake file, in seconds.
 WAKE_POLL="${LOOP_WAKE_POLL_SECONDS:-5}"
 case "$WAKE_POLL" in ""|*[!0-9]*|0) WAKE_POLL=5 ;; esac
@@ -200,7 +201,7 @@ read_claude_token() {
     TOKEN_LINE="no doppler on this machine to read $CLAUDE_TOKEN_KEY with; $fallback"
     return 0
   fi
-  err="$(mktemp "${TMPDIR:-/tmp}/$SLUG-token-err.XXXXXX")"
+  err="$(mktemp "${TMPDIR:-/tmp}/$LANE-token-err.XXXXXX")"
   got="$("$DOPPLER_BIN" secrets get "$CLAUDE_TOKEN_KEY" --plain --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" 2>"$err")"
   code=$?
   if [ "$code" -ne 0 ]; then
@@ -368,7 +369,7 @@ case "$HEARTBEAT_LIMIT" in ""|*[!0-9]*|0) HEARTBEAT_LIMIT=60 ;; esac
 lane_heartbeat() {
   local list code arg what cmd=() kind=()
   [ -n "$LANE_SETTINGS" ] || return 0
-  list="$(mktemp "${TMPDIR:-/tmp}/$SLUG-heartbeat-command.XXXXXX")"
+  list="$(mktemp "${TMPDIR:-/tmp}/$LANE-heartbeat-command.XXXXXX")"
   node "$LANE_SETTINGS" heartbeat-command > "$list" 2>>"$LOG"
   code=$?
   if [ "$code" -ne 0 ]; then
@@ -396,7 +397,7 @@ lane_heartbeat() {
 # The sync lock every lane takes around pull + npm ci (the only lock the lanes
 # share; each lane's own lock above is its alone). Wait up to 10 minutes
 # for another lane; a stale lock is cleared, as above.
-SYNC_LOCK="$LOG_DIR/$SLUG-sync.lock"
+SYNC_LOCK="$LOG_DIR/$LANE-sync.lock"
 take_sync_lock() {
   local waited=0 holder
   until mkdir "$SYNC_LOCK" 2>/dev/null; do
@@ -547,7 +548,7 @@ load_lane_env() {
   LANE_ENV_PAIRS=()
   local list code pair names=""
   [ -n "$LANE_SETTINGS" ] || return 0
-  list="$(mktemp "${TMPDIR:-/tmp}/$SLUG-lane-env.XXXXXX")"
+  list="$(mktemp "${TMPDIR:-/tmp}/$LANE-lane-env.XXXXXX")"
   node "$LANE_SETTINGS" env > "$list" 2>>"$LOG"
   code=$?
   if [ "$code" -ne 0 ]; then
@@ -584,7 +585,7 @@ project_pause_check() {
   PROJECT_PAUSE_WHY=""
   local list code arg out first cmd=()
   [ -n "$LANE_SETTINGS" ] || return 0
-  list="$(mktemp "${TMPDIR:-/tmp}/$SLUG-pause-command.XXXXXX")"
+  list="$(mktemp "${TMPDIR:-/tmp}/$LANE-pause-command.XXXXXX")"
   node "$LANE_SETTINGS" pause-command > "$list" 2>>"$LOG"
   code=$?
   if [ "$code" -ne 0 ]; then
@@ -684,7 +685,7 @@ read_model() {
 }
 
 # A template with X's, the one form macOS and GNU mktemp both accept.
-PASS_OUT="$(mktemp "${TMPDIR:-/tmp}/$SLUG-pass.XXXXXX")"
+PASS_OUT="$(mktemp "${TMPDIR:-/tmp}/$LANE-pass.XXXXXX")"
 trap 'rm -rf "$LOCK" "$PASS_OUT" 2>/dev/null; [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$SYNC_LOCK"' EXIT
 
 # shellcheck source=lib/back_to_main.sh
@@ -698,7 +699,7 @@ source "$REPO/scripts/lib/tracker_restart.sh"
 [ -f "$REPO/scripts/lib/lane_failure.sh" ] && source "$REPO/scripts/lib/lane_failure.sh"
 # The reminder that this lane's failure was already posted, cleared by its
 # next good pass: lib/watchdogPosts.js failureStampFile names the same file.
-WATCHDOG_DIR="$LOG_DIR/$SLUG-watchdogs"
+WATCHDOG_DIR="$LOG_DIR/$LANE-watchdogs"
 FAILURE_STAMP="$WATCHDOG_DIR/failed-$(printf '%s' "$SKILL" | tr -c 'A-Za-z0-9-' '-').stamp"
 # Claude's warning that its sign-in ends soon is said on the bus a week ahead,
 # at most once a day across this project's lanes (SP-388). A copy of this
@@ -784,7 +785,7 @@ while true; do
   #     other answer runs the pass, because the rule fails open.
   read_usage_limit_sleep
   if [ -n "$USAGE_LIMIT_SLEEP" ]; then
-    POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$SLUG/$SKILL" --dir "$LOG_DIR" --slug "$SLUG" 2>>"$LOG" < /dev/null)"
+    POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG" < /dev/null)"
     read -r POLICY_ACTION POLICY_SECONDS POLICY_LINE <<< "$POLICY_SAID"
     # Its sentence ends "— not starting a pass…"; the SKIP line says that already.
     POLICY_LINE="${POLICY_LINE%% — not starting a pass*}"
@@ -901,7 +902,7 @@ while true; do
   # The time limit writes what the pass was running into this file when it has
   # to stop it; the pass's own report never arrives in that case. Cleared
   # first, so a stop never reports the previous stop's snapshot.
-  SNAPSHOT="$LOG_DIR/$SLUG-$SKILL.timeout-snapshot"
+  SNAPSHOT="$LOG_DIR/$LANE-$SKILL.timeout-snapshot"
   rm -f "$SNAPSHOT"
   # The token is exported inside this subshell only, so the pass gets it in
   # its environment and nothing else the runner starts ever does.
@@ -967,7 +968,7 @@ while true; do
     esac
     case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
     if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
-      node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$SLUG/$SKILL" --dir "$LOG_DIR" --slug "$SLUG" \
+      node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
         --seconds "$GUARD_SECONDS" --reason "a usage limit closed a /$SKILL pass" >> "$LOG" 2>&1 < /dev/null || true
     fi
   fi

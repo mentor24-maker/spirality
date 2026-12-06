@@ -62,7 +62,7 @@ function lanePaths() {
   if (!logDir || !projectSlug) {
     const config = loadProjectConfig({ project: namedProjectFolder() });
     logDir = logDir || config.logDir;
-    projectSlug = projectSlug || config.projectSlug;
+    projectSlug = projectSlug || config.laneName || config.projectSlug;
   }
   const where = { logDir, projectSlug };
   const markerFile = laneFile(where, STANDDOWN);

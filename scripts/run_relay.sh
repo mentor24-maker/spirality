@@ -74,6 +74,7 @@ OWN=""
 cd "$PROJECT" || exit 1
 
 SLUG="$(node "$REPO/scripts/project_config.mjs" projectSlug)" || { echo "[relay] could not read projectSlug from the project config" >&2; exit 1; }
+LANE="$(node "$REPO/scripts/project_config.mjs" laneName)" || { echo "[relay] could not read laneName from the project config" >&2; exit 1; }
 LOG_DIR="$(node "$REPO/scripts/project_config.mjs" logDir)" || { echo "[relay] could not read logDir from the project config" >&2; exit 1; }
 PREFIX="$(node "$REPO/scripts/project_config.mjs" launchdPrefix)" || { echo "[relay] could not read launchdPrefix from the project config" >&2; exit 1; }
 # Empty when the project runs no tracker: the restart step then does nothing.
@@ -88,8 +89,8 @@ SERVER_WATCH_LINES="$(node "$REPO/scripts/project_config.mjs" server.watch)" || 
 SERVER_WATCH=()
 while IFS= read -r line; do [ -n "$line" ] && SERVER_WATCH+=("$line"); done <<< "$SERVER_WATCH_LINES"
 mkdir -p "$LOG_DIR"
-LOCK="$LOG_DIR/$SLUG-relay.lock"
-SYNC_LOCK="$LOG_DIR/$SLUG-sync.lock"
+LOCK="$LOG_DIR/$LANE-relay.lock"
+SYNC_LOCK="$LOG_DIR/$LANE-sync.lock"
 # Who holds a lock, and how a stale one is taken over (SP-456): the lanes' own
 # helpers, so the relay and the runner judge a lock by one rule.
 # shellcheck source=lib/lock_holder.sh
@@ -136,9 +137,9 @@ fi
 # A tick counts as due within half a tick of the wake time, so a pass due at
 # 600s is not pushed to 660s by a second's jitter in launchd's start. A
 # missing or unreadable start time, or one in the future, is due.
-LAST_START_FILE="$LOG_DIR/$SLUG-relay.last-start"
-INTERVAL_FILE="$LOG_DIR/$SLUG-relay.interval"
-WAKE_FILE="$LOG_DIR/$SLUG-relay.wake"
+LAST_START_FILE="$LOG_DIR/$LANE-relay.last-start"
+INTERVAL_FILE="$LOG_DIR/$LANE-relay.interval"
+WAKE_FILE="$LOG_DIR/$LANE-relay.wake"
 TICKED=""
 if [ "${1:-}" = "--tick" ]; then
   shift
@@ -198,7 +199,7 @@ fi
 claim_lock "$LOCK"
 # What a refused pull said, for the checkout-currency watchdog to name
 # (SP-268). A temporary file, removed when the pass ends.
-PULL_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/$SLUG-relay-pull.XXXXXX")" || PULL_OUTPUT=""
+PULL_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/$LANE-relay-pull.XXXXXX")" || PULL_OUTPUT=""
 # A real start: the next tick counts from here, and any wake sent before now
 # is answered by this pass. A dry run writes nothing, these included.
 if [ -z "$DRY_RUN" ]; then
@@ -289,7 +290,7 @@ RUN_DIR="$REPO"
 RELEASE_LIMIT="${RELAY_RELEASE_LIMIT_SECONDS:-300}"
 case "$RELEASE_LIMIT" in ""|*[!0-9]*|0) RELEASE_LIMIT=300 ;; esac
 if [ -z "$OWN" ]; then
-  RELEASE_ERR="$(mktemp "${TMPDIR:-/tmp}/$SLUG-relay-release.XXXXXX")" || RELEASE_ERR="/dev/null"
+  RELEASE_ERR="$(mktemp "${TMPDIR:-/tmp}/$LANE-relay-release.XXXXXX")" || RELEASE_ERR="/dev/null"
   RELEASE_START=$(date +%s)
   RELEASE_SAID="$(RUN_WITH_TIME_LIMIT_POLL=1 "$REPO/scripts/run_with_time_limit.sh" "$RELEASE_LIMIT" -- \
     node "$REPO/scripts/lib/releaseCheckout.mjs" prepare --root "$REPO" --project "$SLUG" --pid "$$" ${DRY_RUN:+--dry-run} 2>"$RELEASE_ERR")"
@@ -458,14 +459,14 @@ if declare -F run_relay_worktree_cleanup >/dev/null; then
   # Spirality's own folder ($REPO), never $RUN_DIR: a project's relay runs a
   # release checkout there, which can be older than `stale-worktrees` (SP-507).
   RELAY_WORKTREE_CLEANUP_PROJECT="$PROJECT" run_relay_worktree_cleanup "$REPO" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" \
-    "$LOG_DIR/$SLUG-relay.worktree-cleanup" "$LOG_DIR/$SLUG-worktree-cleanup.log" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
+    "$LOG_DIR/$LANE-relay.worktree-cleanup" "$LOG_DIR/$LANE-worktree-cleanup.log" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
   # Spirality's own relay also clears the worktrees of every project whose
   # relay still runs its own wizard copy and so never gets the step above
   # (SP-500, gap 1 in docs/ONBOARDING_A_PROJECT.md): once a day each, with
   # its own stamp and log in this folder. A project's own relay never does.
   if [ -n "$OWN" ] && declare -F run_relay_worktree_sweep >/dev/null; then
     run_relay_worktree_sweep "$REPO" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" "$LOG_DIR" \
-      "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$LOG_DIR/$SLUG-relay.worktree-sweep-note" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
+      "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$LOG_DIR/$LANE-relay.worktree-sweep-note" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
   fi
 fi
 
@@ -476,7 +477,7 @@ fi
 # out-of-date job and the command that updates it, nothing when all match.
 # Only Spirality's own relay, and with a bus to post to. Never changes this pass's verdict or stops it.
 if [ -n "$OWN" ] && [ -z "$NO_BUS" ] && declare -F run_relay_plist_drift >/dev/null; then
-  run_relay_plist_drift "$REPO" "${RELAY_PLIST_DRIFT_LIMIT_SECONDS:-120}" "$LOG_DIR/$SLUG-relay.plist-drift" ${DRY_RUN:+--dry-run}
+  run_relay_plist_drift "$REPO" "${RELAY_PLIST_DRIFT_LIMIT_SECONDS:-120}" "$LOG_DIR/$LANE-relay.plist-drift" ${DRY_RUN:+--dry-run}
   if declare -F run_relay_plist_drift_sweep >/dev/null; then
     run_relay_plist_drift_sweep "$REPO" "${RELAY_PLIST_DRIFT_LIMIT_SECONDS:-120}" "$LOG_DIR" \
       "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" ${DRY_RUN:+--dry-run}

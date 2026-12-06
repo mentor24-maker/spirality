@@ -79,7 +79,7 @@ export function spiralitySettings(spiralityDir, env = process.env) {
     slug: config.projectSlug,
     logDir,
     releasesDir: String(env[RELEASES_DIR_ENV] ?? '').trim() || join(logDir, 'releases'),
-    syncLock: join(logDir, `${config.projectSlug}-sync.lock`),
+    syncLock: join(logDir, `${config.laneName || config.projectSlug}-sync.lock`),
   };
 }
 

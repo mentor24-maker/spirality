@@ -196,7 +196,7 @@ test('run_relay.sh sources the step and runs it after the watchdogs, before the 
   assert.ok(at < sh.indexOf('releaseCheckout.mjs" finish'), 'before the release checkout is finished');
   assert.ok(at < sh.lastIndexOf('END relay —'), 'before the END line');
   assert.match(sh, /RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900/);
-  assert.match(sh, /"\$LOG_DIR\/\$SLUG-relay\.worktree-cleanup" "\$LOG_DIR\/\$SLUG-worktree-cleanup\.log" \$\{DRY_RUN:\+--dry-run\}/);
+  assert.match(sh, /"\$LOG_DIR\/\$LANE-relay\.worktree-cleanup" "\$LOG_DIR\/\$LANE-worktree-cleanup\.log" \$\{DRY_RUN:\+--dry-run\}/);
 });
 
 // The sweep (SP-500): the same clean-up for projects whose relay runs their own copy.
@@ -259,6 +259,17 @@ test('the sweep clears each wizard project from Spirality\'s folder with its own
   // A second wake inside the day runs nothing.
   sweep(s);
   assert.equal(s.calls().length, 2);
+});
+
+test('a project with a laneName keeps its stamp and log under the lane name, not the tracker slug', (t) => {
+  const s = sweepScratch(t, { cassidy: { laneName: 'phoebe' } });
+  const r = sweep(s);
+  assert.match(r.stdout, /worktrees \(cassidy\): 1 removed/);
+  assert.match(r.stdout, /logs\/phoebe-worktree-cleanup\.log/);
+  assert.ok(existsSync(join(s.repo, 'logs', 'phoebe-relay.worktree-cleanup')));
+  assert.ok(existsSync(join(s.repo, 'logs', 'phoebe-worktree-cleanup.log')));
+  assert.equal(existsSync(join(s.repo, 'logs', 'cassidy-relay.worktree-cleanup')), false);
+  assert.equal(existsSync(join(s.repo, 'logs', 'cassidy-worktree-cleanup.log')), false);
 });
 
 test('one project failing does not stop the next or the relay, and is tried again', (t) => {

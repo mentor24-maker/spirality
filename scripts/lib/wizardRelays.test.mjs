@@ -45,7 +45,7 @@ test('lists only the relay that runs another checkout, and not the ones on Spira
   s.relay('com.y.relay', own, s.project('third', { projectSlug: 'third' }));
   s.relay('com.other.relay', join(other, 'scripts', 'run_relay.sh'), other);
   assert.deepEqual(wizardRelays({ agentsDir: s.agents, repo: s.repo }), [
-    { plist: join(s.agents, 'com.other.relay.plist'), project: { slug: 'other', checkout: other } },
+    { plist: join(s.agents, 'com.other.relay.plist'), project: { slug: 'other', checkout: other, lane: 'other' } },
   ]);
 });
 
@@ -68,7 +68,7 @@ test('a missing folder, an unusable slug and the older productSlug name', (t) =>
   const got = wizardRelays({ agentsDir: s.agents, repo: s.repo });
   assert.match(got[0].skipped, /is not a folder/);
   assert.match(got[1].skipped, /no usable projectSlug/);
-  assert.deepEqual(got[2].project, { slug: 'old', checkout: old });
+  assert.deepEqual(got[2].project, { slug: 'old', checkout: old, lane: 'old' });
 });
 
 test('only *.relay.plist files are read; a bus relay and a missing folder give nothing', (t) => {
@@ -89,7 +89,7 @@ test('the command prints one tab-separated line per project and per skip', (t) =
   assert.equal(r.status, 0, r.stderr);
   const lines = r.stdout.split('\n').filter(Boolean);
   assert.equal(lines[0].split('\t')[0], 'skipped');
-  assert.equal(lines[1], `project\tother\t${other}`);
+  assert.equal(lines[1], `project\tother\t${other}\tother`);
   assert.equal(spawnSync('node', [HELPER], { encoding: 'utf8' }).status, 2);
 });
 
@@ -107,8 +107,23 @@ test('--own lists the projects whose relay runs Spirality\'s script, and not Spi
   s.relay('com.y.relay', own, third);
   s.relay('com.other.relay', join(other, 'scripts', 'run_relay.sh'), other);
   assert.deepEqual(wizardRelays({ agentsDir: s.agents, repo: s.repo, own: true }), [
-    { plist: join(s.agents, 'com.y.relay.plist'), project: { slug: 'third', checkout: third } },
+    { plist: join(s.agents, 'com.y.relay.plist'), project: { slug: 'third', checkout: third, lane: 'third' } },
   ]);
   const cli = spawnSync('node', [HELPER, '--own', '--agents', s.agents, '--repo', s.repo], { encoding: 'utf8' });
-  assert.equal(cli.stdout, `project\tthird\t${third}\n`);
+  assert.equal(cli.stdout, `project\tthird\t${third}\tthird\n`);
+});
+
+test('the lane name is read from laneName, else the slug, and a bad one falls back to the slug', (t) => {
+  const s = setup(t);
+  const a = s.project('a', { projectSlug: 'cassidy', laneName: 'phoebe' });
+  const b = s.project('b', { projectSlug: 'bee', laneName: 'Not A Slug' });
+  s.relay('com.a.relay', '/x/run_relay.sh', a);
+  s.relay('com.b.relay', '/x/run_relay.sh', b);
+  const got = wizardRelays({ agentsDir: s.agents, repo: s.repo });
+  assert.deepEqual(got.map((r) => r.project), [
+    { slug: 'cassidy', checkout: a, lane: 'phoebe' },
+    { slug: 'bee', checkout: b, lane: 'bee' },
+  ]);
+  const cli = spawnSync('node', [HELPER, '--agents', s.agents, '--repo', s.repo], { encoding: 'utf8' });
+  assert.match(cli.stdout, new RegExp(`^project\\tcassidy\\t${a}\\tphoebe$`, 'm'));
 });

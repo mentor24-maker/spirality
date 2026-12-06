@@ -36,7 +36,7 @@ function scratch({ text, exit }) {
   for (const f of ['loop_runner.sh', 'run_relay.sh', 'run_with_time_limit.sh']) copyFileSync(join(SCRIPTS, f), join(repo, 'scripts', f));
   for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'relay_app_checks.sh', 'relay_heartbeat.sh', 'relay_watchdogs.sh']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
   writeFileSync(join(repo, 'scripts', 'project_config.mjs'),
-    `const v = { projectSlug: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '' };\n`
+    `const v = { projectSlug: 'proj', laneName: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '' };\n`
     + 'console.log(v[process.argv[2]] ?? "");\n');
   executable(join(repo, 'scripts', 'pause_check.sh'),
     `#!/bin/bash\necho "$1" >> ${JSON.stringify(join(dir, 'asked'))}\n${text ? `echo ${JSON.stringify(text)}\n` : ''}exit ${exit}\n`);

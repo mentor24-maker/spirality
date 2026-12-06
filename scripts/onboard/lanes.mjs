@@ -288,7 +288,8 @@ if (missing.length) fail('lanes', `--status shows these lanes not installed or n
 say('lanes', `--status: ${LANES.join(', ')} all loaded`);
 
 const logDir = expandHome(config.logDir);
-const logOf = (lane) => join(logDir, `${config.projectSlug}-${lane}.log`);
+const laneName = config.laneName || config.projectSlug;
+const logOf = (lane) => join(logDir, `${laneName}-${lane}.log`);
 const passesOf = (lane) => readPasses(existsSync(logOf(lane)) ? readFileSync(logOf(lane), 'utf8') : '', lane);
 // Fresh install: each lane's first pass after it. Rerun with every lane
 // already loaded: each lane's newest pass, so a lane that stood down before
