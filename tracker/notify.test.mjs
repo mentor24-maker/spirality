@@ -7,7 +7,7 @@ import { openStore } from './store.mjs';
 import { startServer } from './server.mjs';
 import {
   createNotifier, DEFAULT_FROM, handOverEmail, handOverEmailLine, handOverText, imessageSender, mailEnvFromDoppler, mailSettingsFromEnv,
-  newestAsk, osascriptArgs, resendSender, SEND_SCRIPT, TEXT_ASK_LIMIT, textSettings,
+  newestAsk, osascriptArgs, resendSender, SEND_SCRIPT, textSettings,
 } from './notify.mjs';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -505,7 +505,7 @@ async function bothFixture({ phone = PHONE, sendText = null } = {}) {
   return { store, dane, loop, fake, mail, texts, lines, clock, notifier, file, move, card };
 }
 
-test('one hand-over sends one text to the project\'s alert phone: id, name, the phone link, status, the ask, the link', async () => {
+test('one hand-over sends one text to the project\'s alert phone: id, name and the phone link', async () => {
   const f = await bothFixture();
   const t = f.file();
   await f.card(t.id);
@@ -515,9 +515,6 @@ test('one hand-over sends one text to the project\'s alert phone: id, name, the 
   assert.equal(f.texts[0].text, [
     'Waiting on you: AL-1 Make the thing',
     'http://tracker.example:8787/mlist?ticket=AL-1',
-    'Status: Needs your input',
-    'Needed: pick Resend or Postmark',
-    'http://tracker.example:8787/list/alpha',
   ].join('\n'));
   assert.equal(f.mail.length, 1, 'the email still goes too');
   assert.ok(f.lines.includes("hand-over text sent: AL-1 (needs your input) to the project's alert phone."), f.lines.join('\n'));
@@ -675,7 +672,7 @@ test('the text links to its own address, the one that opens on a phone, not the 
   const t = store.fileTicket({ project: 'alpha', actor: loop.id, name: 'X', status: 'building' });
   const moved = store.changeTicket(t.id, { actor: loop.id, status: 'needs your input' });
   await notifier.afterWrite(moved.ticket, moved.changed);
-  assert.match(texts[0].text, /\nhttps:\/\/spirality\.alphire\.agency\/list\/alpha$/);
+  assert.match(texts[0].text, /\nhttps:\/\/spirality\.alphire\.agency\/mlist\?ticket=AL-1$/);
   assert.match(mail[0].text, /http:\/\/127\.0\.0\.1:4180\/t\/AL-1/, 'the email is unchanged');
   store.close();
 });
@@ -730,34 +727,24 @@ test('with texts on and the email off, the notifier still texts', async () => {
   store.close();
 });
 
-test('handOverText: the ask cut to about 300 characters, the name kept on one line, the links encoded', () => {
-  const long = 'word '.repeat(200);
-  const text = handOverText({ ticket: { id: 'AL 1', name: 'Two\nlines', status: 'ready to launch' }, ask: long, pageUrl: 'http://x:1/' });
-  const lines = text.split('\n');
-  assert.equal(lines.length, 5);
-  const [first, phone, status, needed, link] = lines;
+test('handOverText: two lines only, the name kept on one line, the link encoded', () => {
+  const text = handOverText({ ticket: { id: 'AL 1', name: 'Two\nlines', status: 'ready to launch', project: 'al pha' }, ask: 'word '.repeat(200), pageUrl: 'http://x:1/' });
+  const [first, phone, ...rest] = text.split('\n');
   assert.equal(first, 'Waiting on you: AL 1 Two lines');
   assert.equal(phone, 'http://x:1/mlist?ticket=AL+1');
   assert.equal(new URL(phone).searchParams.get('ticket'), 'AL 1', 'the phone page reads the id back as it was');
-  assert.equal(status, 'Status: Ready to launch');
-  assert.ok(needed.length <= 'Needed: '.length + TEXT_ASK_LIMIT, needed.length);
-  assert.ok(needed.endsWith('…'));
-  assert.equal(link, 'http://x:1/t/AL%201', 'with no project slug known, the ticket\'s own page');
-  assert.equal(handOverText({ ticket: { id: 'AL 1', name: 'n', status: 'needs your input', project: 'al pha' }, ask: null, pageUrl: 'http://x:1/' }).split('\n')[4], 'http://x:1/list/al%20pha');
-  assert.match(handOverText({ ticket: { id: 'A', name: 'n', status: 'needs your input' }, ask: null, pageUrl: 'http://x' }), /no question card/);
+  assert.deepEqual(rest, []);
+  assert.doesNotMatch(text, /Status:|Needed:|\/list\/|\/t\//);
 });
 
-test('handOverText: the second line is the phone page link to the ticket, the rest follow in order', () => {
+test('handOverText: exactly the two lines the ticket promises', () => {
   const text = handOverText({ ticket: { id: 'SP-437', name: 'Add a link', status: 'needs your input', project: 'spirality' }, ask: 'Pick one', pageUrl: 'https://spirality.alphire.agency' });
   assert.deepEqual(text.split('\n'), [
     'Waiting on you: SP-437 Add a link',
     'https://spirality.alphire.agency/mlist?ticket=SP-437',
-    'Status: Needs your input',
-    'Needed: Pick one',
-    'https://spirality.alphire.agency/list/spirality',
   ]);
   assert.doesNotMatch(text, /mac-mini\.local|127\.0\.0\.1/);
-  assert.equal(handOverText({ ticket: { id: 'A&B', name: 'n', status: 'needs your input' }, ask: null, pageUrl: 'http://x' }).split('\n')[1], 'http://x/mlist?ticket=A%26B');
+  assert.equal(handOverText({ ticket: { id: 'A&B', name: 'n', status: 'needs your input' }, pageUrl: 'http://x' }).split('\n')[1], 'http://x/mlist?ticket=A%26B');
 });
 
 /** A ticket name built to break out of an AppleScript string, were it ever pasted into one. */
