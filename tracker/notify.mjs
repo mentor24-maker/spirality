@@ -108,28 +108,18 @@ export function handOverEmail({ ticket, projectName, ask, pageUrl }) {
   };
 }
 
-/** The ask, cut for a text: one line, about 300 characters at most. */
-export const TEXT_ASK_LIMIT = 300;
-
 /**
- * The text for one hand-over: the ticket id and name, the phone page's link
- * to its ask (`/mlist?ticket=<id>`, encoded as the phone page's own links
- * are), its status, the card's ask cut to about TEXT_ASK_LIMIT characters,
- * and the link to the ticket's project list (`/list/<slug>`; the ticket's
- * own page when no project is known).
+ * The text for one hand-over: two lines, the ticket id and name, then the
+ * phone page's link to its ask (`/mlist?ticket=<id>`, encoded as the phone
+ * page's own links are). The question itself is read on the page the link
+ * opens, never in the text.
  */
-export function handOverText({ ticket, ask, pageUrl, projectSlug = ticket.project }) {
+export function handOverText({ ticket, pageUrl }) {
   const base = String(pageUrl).replace(/\/+$/, '');
-  const link = projectSlug ? `${base}/list/${encodeURIComponent(projectSlug)}` : `${base}/t/${encodeURIComponent(ticket.id)}`;
   const phoneLink = `${base}/mlist?${new URLSearchParams({ ticket: ticket.id })}`;
-  let needed = oneLine(ask ?? '(no question card on the ticket; open it to see why it is yours)');
-  if (needed.length > TEXT_ASK_LIMIT) needed = `${needed.slice(0, TEXT_ASK_LIMIT - 1).trimEnd()}…`;
   return [
     `Waiting on you: ${ticket.id} ${oneLine(ticket.name)}`,
     phoneLink,
-    `Status: ${statusName(ticket.status)}`,
-    `Needed: ${needed}`,
-    link,
   ].join('\n');
 }
 
@@ -433,7 +423,7 @@ export function createNotifier({
       }
       toldNoPhone.delete(slug);
       const where = "to the project's alert phone";
-      const body = handOverText({ ticket, ask: newestAsk(store.listComments(ticket.id)), pageUrl: textPageUrl, projectSlug: project.slug });
+      const body = handOverText({ ticket, pageUrl: textPageUrl });
       try {
         await sendText({ to: project.alertPhone, text: body });
       } catch (err) {
