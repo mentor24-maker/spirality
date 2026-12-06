@@ -20,6 +20,7 @@ import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, namedProjectFolder } from '../../lib/projectConfig.mjs';
+import { withAlarmBus } from '../../lib/alarmBus.mjs';
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DOOR_TIMEOUT_MS = Number(process.env.TRACKER_DOOR_TIMEOUT_MS) || 3 * 60 * 1000;
@@ -35,7 +36,7 @@ export function expandHome(value, home = homedir()) {
  * the lane logs) and which repository. Throws naming the problem.
  */
 export function watchdogSettings({ env = process.env } = {}) {
-  const config = loadProjectConfig({ project: namedProjectFolder(env), env });
+  const config = withAlarmBus(loadProjectConfig({ project: namedProjectFolder(env), env }));
   return { logDir: expandHome(config.logDir), slug: config.laneName || config.projectSlug, githubRepo: config.githubRepo, busProject: config.busProject || '' };
 }
 

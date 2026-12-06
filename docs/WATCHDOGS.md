@@ -56,6 +56,22 @@ and posts nothing unless `--check` is given; a post goes through
 `bus-post`, read back, at most once every 6 hours per finding, and its
 reminder stamps live in `<logDir>/<projectSlug>-watchdogs/`.
 
+**Where a post goes (SP-514).** A project's own bus (`busProject`), or, for a
+project with none, the tracker home project's bus (Spirality's Team chat),
+with the project's name at the start of the post (`ALARM: <slug>: ...`, so the
+alert phone still gets the text). The rule is `alarmBusFor` in
+`lib/trackerBus.js`; the home project never falls back, and when its config
+cannot be read the watchdogs refuse with "nowhere to post", as a failure.
+`bus-read` is unchanged: a project with no bus reads nothing.
+
+The relay asks this of the checkout whose watchdogs actually run (the
+project's release), not of Spirality's main. A release older than SP-514
+cannot post to the home bus, so for a project with no bus of its own on such a
+release the relay keeps `--no-bus` and says the release "predates the home-bus
+fallback", once a pass, until the project's release moves. The release step
+counts only the home project's own alarms as "its lanes were loud": an
+`ALARM: <other project's slug>: ...` post on the home bus never holds a move.
+
 ```bash
 npm run throughput                       # queue counts, what closed each day, rework PRs; posts nothing
 npm run throughput -- --check            # the same, and post to the bus if it is STALLED (an ALARM) or UNKNOWN

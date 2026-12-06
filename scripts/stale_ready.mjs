@@ -47,6 +47,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, namedProjectFolder } from '../lib/projectConfig.mjs';
+import { withAlarmBus } from '../lib/alarmBus.mjs';
 import { laneFile } from './lib/laneFiles.mjs';
 import * as door from './lib/watchdogDoor.mjs';
 
@@ -281,7 +282,7 @@ export function runStaleReady({
 }
 
 function main(argv) {
-  const config = loadProjectConfig({ project: namedProjectFolder() });
+  const config = withAlarmBus(loadProjectConfig({ project: namedProjectFolder() }));
   const code = runStaleReady({
     argv,
     config,

@@ -172,14 +172,21 @@ run Spirality's own watchdogs for it (`SPIRALITY_PROJECT` names the
 project's checkout). `scripts/onboard/manifest.test.mjs` checks that the
 setup copies none of them.
 
-They post only to a bus. The look says where: `Bus: where the pipeline
-watchdogs post: ready (<slug>'s own queue, ...)`, or, with no bus, that they have
-nowhere to post. Without one, each relay pass says so in one line of its
-log (`[relay] bus watchdogs skipped: <slug> has no bus ...`, SP-386) and
-never as a failure: the ticket watchdogs do not run, and the heartbeat,
+They post to a bus, and a project with none of its own still has its
+alarms heard (SP-514): they go to the tracker home project's bus (Spirality's
+own Team chat), each post starting with the project's name
+(`ALARM: <slug>: ...`, so the alert phone still gets the text). The look says
+where: `Bus: where the pipeline watchdogs post: ready (<slug>'s own queue,
+...)`, or, with no bus of its own, that they go to Spirality's. Each relay
+pass says so in one line of its log (`[relay] <slug> has no bus of its own, so
+its alarms go to <home>'s bus`) and runs every watchdog as it does for a
+project with a bus. Only when the home project's bus cannot be found either
+does the pass say `[relay] FAILED: <slug> has no bus ...`, a failure to fix,
+never "expected": the ticket watchdogs then do not run, and the heartbeat,
 throughput and checkout-currency checks only report in the log. A watchdog
-that fails for any other reason still reads `FAILED`. Nothing reaches
-Dane. Giving the project a bus is above.
+that fails for any other reason still reads `FAILED`. A project can still
+have a bus of its own, as above; `bus-read` (the steward's questions) never
+falls back, so a project with no bus reads nothing.
 
 **A project already set up** (WaveCenter, Normie, PressPlay) does not get
 them from `npm run onboard` again: once its setup is merged, that run skips
