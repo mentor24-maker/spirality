@@ -105,7 +105,7 @@ import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromD
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
+import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
@@ -1105,7 +1105,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
 
     // An actor's name, for a reader showing who wrote a comment. Never its token.
     if (parts.length === 2 && parts[0] === 'actors' && method === 'GET') {
-      const actor = /^[0-9]+$/.test(parts[1]) ? store.getActor(Number(parts[1])) : null;
+      // A delegate reads as kind `delegate`, never `machine` (commentAuthorOf).
+      const actor = /^[0-9]+$/.test(parts[1]) ? commentAuthorOf(store, Number(parts[1])) : null;
       if (!actor) throw new HttpError(404, 'unknown-actor', `no actor ${parts[1]}.`);
       return [200, actor];
     }

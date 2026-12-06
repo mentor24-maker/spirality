@@ -154,7 +154,7 @@ export function searchTickets(store, query, filters = null, { only = null } = {}
   const kinds = new Map();
   const isMachine = (c) => {
     if (!kinds.has(c.author)) kinds.set(c.author, store.getActor(c.author)?.kind);
-    return kinds.get(c.author) === 'machine';
+    return kinds.get(c.author) === 'machine' && !store.delegateOf(c.author);
   };
   const results = [];
   for (const project of visibleProjects(store, only)) {

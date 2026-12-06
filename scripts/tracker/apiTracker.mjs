@@ -224,7 +224,7 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       const out = await call('GET', `/actors/${encodeURIComponent(id)}`);
       names.set(id, out.res.ok && out.json?.name ? out.json.name : `actor ${id}`);
       const kind = out.res.ok ? out.json?.kind : null;
-      if (kind === 'human' || kind === 'machine') kinds.set(id, kind);
+      if (kind === 'human' || kind === 'machine' || kind === 'delegate') kinds.set(id, kind);
     }
     return names.get(id);
   }
