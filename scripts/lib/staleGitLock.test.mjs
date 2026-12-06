@@ -123,6 +123,40 @@ test('a lock while a git process runs in that folder is left in place', async ()
   assert.equal(run(checkout).status, 0, 'cleared once that process is gone');
 });
 
+test('a lock is left in place when git cannot be looked for (no lsof)', () => {
+  const { dir, checkout } = scratch();
+  const lock = lockAt(checkout);
+  // A PATH holding the tools the helper needs, and no lsof.
+  const bin = join(dir, 'nolsof');
+  mkdirSync(bin);
+  for (const tool of ['ps', 'awk', 'sed', 'head', 'find', 'stat', 'date', 'git', 'kill', 'rm', 'dirname', 'bash']) {
+    const found = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    if (found.startsWith('/')) symlinkSync(found, join(bin, tool));
+  }
+  const r = run(checkout, { PATH: bin });
+  assert.equal(r.status, 1);
+  assert.match(r.out, /^left \.git\/index\.lock in place: could not check for a running git \(lsof not found\)$/);
+  assert.equal(existsSync(lock), true);
+});
+
+test('a git whose program sits under a folder with a space is still seen', async () => {
+  const { dir, checkout } = scratch();
+  const spaced = join(dir, 'GitHub Desktop', 'bin');
+  mkdirSync(spaced, { recursive: true });
+  symlinkSync(process.execPath, join(spaced, 'git'));
+  const lock = lockAt(checkout);
+  const child = spawn(join(spaced, 'git'), ['-e', 'setTimeout(() => {}, 30000)'], { cwd: checkout, stdio: 'ignore' });
+  try {
+    await new Promise((r) => setTimeout(r, 300));
+    const r = run(checkout);
+    assert.equal(r.status, 1);
+    assert.match(r.out, new RegExp(`a git process \\(pid ${child.pid}\\) is running here$`));
+    assert.equal(existsSync(lock), true);
+  } finally {
+    child.kill();
+  }
+});
+
 test('a lock in a checkout with a changed file is left in place', () => {
   const { checkout } = scratch();
   writeFileSync(join(checkout, 'a.txt'), 'changed\n');

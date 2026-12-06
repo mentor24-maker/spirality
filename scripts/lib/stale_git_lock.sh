@@ -29,17 +29,29 @@ _stale_git_lock_when() {
     || TZ=America/Denver date -d "@$mtime" "+%-I:%M %p" 2>/dev/null
 }
 
-# _stale_git_lock_running_git: prints the pid of a running git process whose
-# working folder is the checkout (or a folder inside it); prints nothing if none.
+# _stale_git_lock_running_git: prints "<pid>" of a running git process whose
+# working folder is the checkout (or a folder inside it); prints nothing if
+# none; prints "?<reason>" when it could not tell (ps or lsof missing or
+# failing). "Could not check" is never "none found": the caller leaves the lock.
 _stale_git_lock_running_git() {
-  local root="$1" pid cwd
-  while read -r pid; do
-    [ -n "$pid" ] || continue
+  local root="$1" pids pid cwd
+  command -v ps >/dev/null 2>&1 || { echo "?ps not found"; return 0; }
+  command -v lsof >/dev/null 2>&1 || { echo "?lsof not found"; return 0; }
+  # comm is the full program path on macOS and may hold spaces (a git bundled
+  # in "GitHub Desktop.app"): take everything after the pid, then the last part.
+  pids="$(ps -axo pid=,comm= 2>/dev/null | awk '{ p = $1; $1 = ""; sub(/^ +/, ""); n = $0; sub(/.*\//, "", n); if (n == "git") print p }'; [ "${PIPESTATUS[0]}" -eq 0 ])" \
+    || { echo "?ps failed"; return 0; }
+  for pid in $pids; do
     cwd="$(lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
+    if [ -z "$cwd" ]; then
+      # No answer for this pid: gone since ps ran (fine), or lsof cannot read it (not fine).
+      if kill -0 "$pid" 2>/dev/null; then echo "?lsof could not read git pid $pid"; return 0; fi
+      continue
+    fi
     case "$cwd" in
       "$root"|"$root"/*) echo "$pid"; return 0 ;;
     esac
-  done < <(ps -axo pid=,comm= 2>/dev/null | awk '{ n = $2; sub(/.*\//, "", n); if (n == "git") print $1 }')
+  done
   return 0
 }
 
@@ -61,6 +73,11 @@ clear_stale_index_lock() {
     return 1
   fi
   pid="$(_stale_git_lock_running_git "$dir")"
+  case "$pid" in
+    "?"*)
+      echo "left .git/index.lock in place: could not check for a running git (${pid#?})"
+      return 1 ;;
+  esac
   if [ -n "$pid" ]; then
     echo "left .git/index.lock in place: a git process (pid $pid) is running here"
     return 1
