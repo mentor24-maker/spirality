@@ -36,6 +36,8 @@ export const { YOUR_MOVES, readYourMove, yourMoveProblems } = sharedCard;
 // No Doppler write command on a card (DOCTRINE 4.1): the shared module's rule,
 // read from there so `ask` refuses what the shared validateCard refuses.
 export const { dopplerWriteProblems } = sharedCard;
+// A card offering a merge as a lettered choice names the letter (SP-506).
+export const { mergeChoiceProblems, readMergeChoice } = sharedCard;
 
 export const MARKERS = ['ASKED', 'WHEN', 'CONTEXT', 'NEEDED', 'EVIDENCE'];
 export const CONTEXT_MIN_WORDS = 50;
@@ -302,6 +304,7 @@ export function validateCard(card) {
   else if (words > CONTEXT_MAX_WORDS) problems.push(`@@CONTEXT is ${words} words; the ceiling is ${CONTEXT_MAX_WORDS}. The long version belongs in the description (use describe).`);
   if (!card.needed) problems.push('@@NEEDED is empty. State the specific ask. "Nothing right now" is a fine answer, but write it down.');
   problems.push(...yourMoveProblems(card.needed));
+  problems.push(...mergeChoiceProblems(card.needed));
   problems.push(...dopplerWriteProblems(card));
   problems.push(...evidenceProblems(card));
   // @@ASKED is exempt: the card puts his words in a fence of its own, where a
