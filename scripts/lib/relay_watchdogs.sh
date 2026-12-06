@@ -86,16 +86,31 @@ run_relay_funnel_watchdog() {
 }
 
 # Has this project somewhere to post an alarm? Asked once per relay pass, of
-# the same config reader the watchdogs use (run from the project's checkout,
-# SPIRALITY_PROJECT set as for them). Its own bus, or else the tracker home
-# project's (SP-514): `alarmBus`. "no" only for a config that reads and has
-# neither; a config that cannot be read, or a reader that does not know the
-# key, is "unknown", and the watchdogs then run exactly as before, so a wrong
-# answer here can never silence a project that has a bus.
+# the checkout whose watchdogs actually run (the project's release, "$RUN_DIR",
+# never Spirality's main: a release older than SP-514 cannot post to the home
+# bus), with SPIRALITY_PROJECT set as for them. Its own bus, or else the
+# tracker home project's (SP-514): `alarmBus`. Prints
+#   yes        somewhere to post
+#   no         a config that reads and has neither
+#   predates   a release that does not know `alarmBus` and whose project has no
+#              bus of its own: its watchdogs would exit "nowhere to post", so
+#              they keep --no-bus until the project's release moves
+#   unknown    a config that cannot be read: the watchdogs run exactly as
+#              before, so a wrong answer here can never silence a project
+#              that has a bus
 relay_bus_state() {
-  local repo="$1" bus
-  bus="$(node "$repo/scripts/project_config.mjs" alarmBus 2>/dev/null)" || { echo unknown; return 0; }
-  if [ -n "$bus" ]; then echo yes; else echo no; fi
+  local repo="$1" bus own code
+  bus="$(node "$repo/scripts/project_config.mjs" alarmBus 2>/dev/null)"; code=$?
+  if [ "$code" -eq 0 ]; then
+    if [ -n "$bus" ]; then echo yes; else echo no; fi
+    return 0
+  fi
+  if [ "$code" -eq 2 ]; then
+    own="$(node "$repo/scripts/project_config.mjs" busProject 2>/dev/null)" || { echo unknown; return 0; }
+    if [ -n "$own" ]; then echo yes; else echo predates; fi
+    return 0
+  fi
+  echo unknown
   return 0
 }
 
@@ -114,6 +129,12 @@ relay_home_bus() {
 # go to the tracker home project's bus (SP-514).
 relay_home_bus_line() {
   echo "[relay] ${1:-this project} has no bus of its own, so its alarms go to ${2}'s bus; every watchdog runs as it does for a project with a bus."
+}
+
+# The one line a pass says when a project's release is older than the home-bus
+# fallback (SP-514) and the project has no bus of its own.
+relay_predates_line() {
+  echo "[relay] ${1:-this project} has no bus of its own, and the release it runs (${2:-its release}) predates the home-bus fallback, so its alarms still have nowhere to go until its release moves to one that has it; the bus checks only report here until then."
 }
 
 # The one line a pass says when a project has nowhere at all to post (no bus

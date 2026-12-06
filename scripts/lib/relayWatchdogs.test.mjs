@@ -97,7 +97,7 @@ process.exit(!(process.env.BUS || process.env.HOME_BUS) && args.includes('--chec
   }
   // The config reader: BUS is the busProject; HOME_BUS the home project's bus
   // that `alarmBus` falls back to (SP-514); CONFIG_EXIT a config it cannot read.
-  writeFileSync(join(s.repo, 'scripts', 'project_config.mjs'), `if (!['busProject', 'alarmBus'].includes(process.argv[2])) process.exit(2);
+  writeFileSync(join(s.repo, 'scripts', 'project_config.mjs'), `if (!['busProject', 'alarmBus'].includes(process.argv[2]) || (process.argv[2] === 'alarmBus' && process.env.OLD_RELEASE)) process.exit(2); // OLD_RELEASE: a release older than SP-514
 if (process.env.CONFIG_EXIT) { console.error('project_config: the project config is not usable'); process.exit(Number(process.env.CONFIG_EXIT)); }
 console.log(process.argv[2] === 'alarmBus' ? (process.env.BUS || process.env.HOME_BUS || '') : (process.env.BUS || ''));
 `);
@@ -110,6 +110,7 @@ function pass(s, env = {}) {
 BUS_STATE="$(relay_bus_state "$REPO")"
 NO_BUS=""
 if [ "$BUS_STATE" = "no" ]; then NO_BUS=yes; relay_no_bus_line "$SLUG"
+elif [ "$BUS_STATE" = "predates" ]; then NO_BUS=yes; relay_predates_line "$SLUG" release-3
 elif [ "$BUS_STATE" = "yes" ]; then HOME_BUS="$(relay_home_bus "$REPO")"; [ -n "$HOME_BUS" ] && relay_home_bus_line "$SLUG" "$HOME_BUS"; fi
 run_relay_heartbeat "$REPO" 30 \${NO_BUS:+--no-bus}
 run_relay_watchdogs "$REPO" 30 \${NO_BUS:+--no-bus}
@@ -150,6 +151,16 @@ test('no bus of its own but a home bus: its alarms go there and every watchdog r
     'no --no-bus: the heartbeat and the ticket watchdogs run as for a project with a bus');
 });
 
+test('a release older than the home-bus fallback keeps --no-bus and says so, never FAILED lines every pass (SP-514)', () => {
+  const s = busScratch();
+  const r = pass(s, { OLD_RELEASE: '1' });
+  assert.match(r.stdout, /\[relay\] example has no bus of its own, and the release it runs \(release-3\) predates the home-bus fallback/);
+  assert.doesNotMatch(r.stdout, /FAILED/);
+  assert.deepEqual(s.calls(), ['heartbeat ', 'loop_throughput --check --no-post', 'checkout_currency --before abc123']);
+  const own = pass(busScratch(), { OLD_RELEASE: '1', BUS: 'example-bus' });
+  assert.doesNotMatch(own.stdout, /predates/, 'an old release with a bus of its own runs as before');
+});
+
 test('a bus: no skip line, every watchdog runs with --check exactly as before', () => {
   const s = busScratch();
   const r = pass(s, { BUS: 'example-bus' });
@@ -186,13 +197,15 @@ test('no bus: a watchdog failing for another reason still reads FAILED', () => {
 
 test('run_relay.sh asks about the bus once and hands --no-bus to every watchdog step', () => {
   const sh = readFileSync(join(HERE, '..', 'run_relay.sh'), 'utf8');
-  assert.equal(sh.split('relay_bus_state "$REPO"').length - 1, 1);
-  assert.match(sh, /if \[ "\$BUS_STATE" = "no" \]; then\n  NO_BUS=yes\n  relay_no_bus_line "\$SLUG"\nelif \[ "\$BUS_STATE" = "yes" \]; then\n  HOME_BUS="\$\(relay_home_bus "\$REPO"\)"\n  \[ -n "\$HOME_BUS" \] && relay_home_bus_line "\$SLUG" "\$HOME_BUS"\nfi/);
+  // The checkout whose watchdogs run (a project's release), never Spirality's main (SP-514).
+  assert.equal(sh.split('relay_bus_state "$RUN_DIR"').length - 1, 1);
+  assert.doesNotMatch(sh, /relay_bus_state "\$REPO"/);
+  assert.match(sh, /elif \[ "\$BUS_STATE" = "predates" \]; then\n  NO_BUS=yes\n  relay_predates_line "\$SLUG" "\$\(basename "\$RUN_DIR"\)"\nelif \[ "\$BUS_STATE" = "yes" \]; then\n  HOME_BUS="\$\(relay_home_bus "\$RUN_DIR"\)"\n  \[ -n "\$HOME_BUS" \] && relay_home_bus_line "\$SLUG" "\$HOME_BUS"\nfi/);
   for (const step of ['run_relay_heartbeat "$RUN_DIR"', 'run_relay_watchdogs "$RUN_DIR"', 'run_relay_queue_watchdogs "$RUN_DIR"']) {
     const line = sh.split('\n').find((l) => l.includes(step));
     assert.ok(line && line.includes('${NO_BUS:+--no-bus}'), `${step} gets --no-bus`);
   }
-  assert.ok(sh.indexOf('relay_bus_state "$REPO"') < sh.indexOf('run_relay_heartbeat "$RUN_DIR"'));
+  assert.ok(sh.indexOf('relay_bus_state "$RUN_DIR"') < sh.indexOf('run_relay_heartbeat "$RUN_DIR"'));
 });
 
 // The funnel watchdog (SP-490): run for a project that sets trackerPublicUrl,

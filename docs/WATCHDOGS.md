@@ -64,6 +64,14 @@ alert phone still gets the text). The rule is `alarmBusFor` in
 cannot be read the watchdogs refuse with "nowhere to post", as a failure.
 `bus-read` is unchanged: a project with no bus reads nothing.
 
+The relay asks this of the checkout whose watchdogs actually run (the
+project's release), not of Spirality's main. A release older than SP-514
+cannot post to the home bus, so for a project with no bus of its own on such a
+release the relay keeps `--no-bus` and says the release "predates the home-bus
+fallback", once a pass, until the project's release moves. The release step
+counts only the home project's own alarms as "its lanes were loud": an
+`ALARM: <other project's slug>: ...` post on the home bus never holds a move.
+
 ```bash
 npm run throughput                       # queue counts, what closed each day, rework PRs; posts nothing
 npm run throughput -- --check            # the same, and post to the bus if it is STALLED (an ALARM) or UNKNOWN

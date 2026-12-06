@@ -547,6 +547,8 @@ echo "state=$BUS_STATE no_bus=[$NO_BUS]"`;
 
     // The heartbeat check itself no longer refuses for want of a bus.
     const hb = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'heartbeat.mjs')], { encoding: 'utf8', env: b.env({ SPIRALITY_PROJECT: path.join(b.dir, 'project') }) });
-    assert.doesNotMatch(hb.stdout, /nowhere to post an alarm/);
+    assert.doesNotMatch(hb.stdout + hb.stderr, /nowhere to post an alarm/);
+    assert.notEqual(hb.status, 2, `the heartbeat did not refuse for want of a bus: ${hb.stderr}`);
+    assert.match(hb.stdout, /^relay +/m, 'it printed its lane lines');
   } finally { b.cleanup(); }
 });

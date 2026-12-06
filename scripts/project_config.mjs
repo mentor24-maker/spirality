@@ -37,7 +37,7 @@ const key = Object.hasOwn(OLD_NAMES, asked) ? OLD_NAMES[asked] : asked;
 // its own busProject or else the tracker home project's bus. Empty: nowhere.
 const ALARM_BUS = 'alarmBus';
 if (!key || key === '--help' || (key !== ALARM_BUS && !Object.hasOwn(SCHEMA, key)) || field === '' || deeper.length) {
-  console.error(`usage: node scripts/project_config.mjs <key>\n  keys: ${Object.keys(SCHEMA).join(', ')}`);
+  console.error(`usage: node scripts/project_config.mjs <key>\n  keys: ${Object.keys(SCHEMA).join(', ')}, ${ALARM_BUS} (where this project's alarms go: its own bus or the home project's)`);
   process.exit(2);
 }
 

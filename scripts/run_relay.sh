@@ -398,13 +398,16 @@ fi
 # throughput and checkout-currency checks only report, and its ticket
 # watchdogs do not run. A config that cannot be read is "unknown", and every
 # watchdog runs as before, so this can never silence a project with a bus.
-BUS_STATE="$(relay_bus_state "$REPO")"
+BUS_STATE="$(relay_bus_state "$RUN_DIR")"
 NO_BUS=""
 if [ "$BUS_STATE" = "no" ]; then
   NO_BUS=yes
   relay_no_bus_line "$SLUG"
+elif [ "$BUS_STATE" = "predates" ]; then
+  NO_BUS=yes
+  relay_predates_line "$SLUG" "$(basename "$RUN_DIR")"
 elif [ "$BUS_STATE" = "yes" ]; then
-  HOME_BUS="$(relay_home_bus "$REPO")"
+  HOME_BUS="$(relay_home_bus "$RUN_DIR")"
   [ -n "$HOME_BUS" ] && relay_home_bus_line "$SLUG" "$HOME_BUS"
 fi
 run_relay_heartbeat "$RUN_DIR" "${RELAY_HEARTBEAT_LIMIT_SECONDS:-180}" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}

@@ -960,7 +960,13 @@ function alarmBus() {
  * `bus` is this project's own bus unless another is named (the release
  * step tells another project's bus that it moved, SP-277).
  */
-async function postBusMessage(text, bus = alarmBus().bus) {
+async function postBusMessage(text, bus) {
+  if (bus === undefined) {
+    // No bus named: the alarm bus; on the home bus the post starts with this project's name.
+    const alarm = alarmBus();
+    bus = alarm.bus;
+    if (alarm.viaHome) text = trackerBus.labelPost(alarm.label, text);
+  }
   if (project.tracker !== 'api' || !bus) return { ok: false, why: 'this project has no bus, and no home bus to use instead' };
   const listed = await tracker.listTasksPage(bus, 0, { includeClosed: true });
   if (!listed.res.ok || !Array.isArray(listed.json?.tasks)) return { ok: false, why: `the bus project ${bus} could not be listed (HTTP ${listed.res.status})` };
@@ -1024,7 +1030,7 @@ async function releaseFollowStep({ dryRun }) {
         if (!project.busProject) return { problem: `${project.projectSlug}'s project config names no bus ("busProject"), so no alarm could be seen` };
         const read = await readBusMessages();
         if (!read.ok) return { problem: `its bus could not be read (${read.why})` };
-        return { times: read.messages.filter((m) => trackerBus.isAlarmPost(m.text)).map((m) => m.at) };
+        return { times: read.messages.filter((m) => trackerBus.isAlarmPost(m.text) && !trackerBus.isOtherProjectAlarm(m.text, slugs, project.projectSlug)).map((m) => m.at) };
       },
       nameRelease: async (slug, to) => {
         const out = await tracker.nameRelease(slug, to);
