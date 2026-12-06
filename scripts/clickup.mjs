@@ -65,7 +65,7 @@ import { followReleases, QUIET_DAYS_KEY } from '../lib/releaseFollow.mjs';
 // notices pair the words he reads with the marker the next pass reads. All
 // from the package, so every project's relay decides the same way.
 import {
-  mergeDecision, githubGate, rerunDecision, rerunNote, isMergeCommand, MERGE_MARKER, parseMergeMarker,
+  mergeDecision, githubGate, rerunDecision, rerunNote, rerunStartedNote, rerunUnstartedReason, isMergeCommand, MERGE_MARKER, parseMergeMarker,
   byDateNewestFirst, isLoopVerdict, isReviewPassed, reviewedCommitOf, findPullRequest as findLoopPullRequest,
   refusalNotice, refusalBusLine, conflictHandOffNotice, mergedNotice, alreadyMergedPlan, unaskedMergePlan, mergeRecordedOnTicket, filesMadeLines, REFUSAL_CODES,
 } from '../lib/mergeOnComment.js';
@@ -3145,7 +3145,8 @@ if (cmd === 'whoami') {
     // Never a merge on red, never a code change, never a status move.
     if (gate.action === 'refuse' && gate.refusalCode === REFUSAL_CODES.checksRed) {
       const again = rerunDecision({ gate, prJson, comments });
-      if (again.act === 'refuse-twice') { await refuse(again.reason, `PR #${pr.number} is not in a state that can be merged safely.`, gate.refusalCode); return; }
+      if (again.act === 'refuse-twice' || again.act === 'refuse-unstarted') { await refuse(again.reason, `PR #${pr.number} is not in a state that can be merged safely.`, gate.refusalCode); return; }
+      if (again.act === 'wait') { say(task, 'waiting', `PR #${pr.number}: the automatic re-run is still going; nothing is merged on red`); return; }
       if (again.act === 'rerun') {
         if (dryRun) { say(task, 'would-rerun', `PR #${pr.number}: ${gate.reason} — would re-run run ${again.runIds.join(', ')} once for ${again.head.slice(0, 12)}`); return; }
         // The record first: a re-run that started and a note that did not post
@@ -3159,12 +3160,17 @@ if (cmd === 'whoami') {
           if (!r.ok) failures.push(`run ${id}: ${r.stderr.trim().slice(0, 200)}`);
         }
         if (failures.length) {
-          const why = `${gate.reason} — the automatic re-run FAILED (${failures.join('; ')})`;
-          unchecked.push(`${task.id}: PR #${pr.number}: ${why}`);
-          say(task, 'FAILED', why);
-          await refuse(why, `PR #${pr.number} is not in a state that can be merged safely.`, gate.refusalCode);
+          // The same sentence every later pass says, so it is posted once;
+          // gh's own words go on the FAILED line and in the explanation.
+          const why = rerunUnstartedReason(gate, again.head);
+          const detail = `the automatic re-run FAILED (${failures.join('; ')})`;
+          unchecked.push(`${task.id}: PR #${pr.number}: ${gate.reason} — ${detail}`);
+          say(task, 'FAILED', `${gate.reason} — ${detail}`);
+          await refuse(why, `PR #${pr.number} is not in a state that can be merged safely. ${detail}`, gate.refusalCode);
           return;
         }
+        const startedId = await postNote(task, rerunStartedNote({ head: again.head, runIds: again.runIds, pr: pr.number }), `re-run started on PR #${pr.number}`);
+        if (!startedId) say(task, 'unchecked', `PR #${pr.number}: the re-run started but its record FAILED to post; the next pass says it was never confirmed`);
         say(task, 'rerun', `PR #${pr.number}: ${gate.reason} — re-ran run ${again.runIds.join(', ')} once for ${again.head.slice(0, 12)} (comment ${noteId}); the next pass decides`);
         return;
       }
