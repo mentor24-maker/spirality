@@ -1312,6 +1312,43 @@ invite. Until Resend has a domain set up, its shared sender delivers only
 to the Resend account's own address, so an invite to anyone else is refused
 by Resend: the page says the email did not go out, and no invite is left.
 
+### Delegate sign-ins
+
+A **delegate** is a machine sign-in that acts *for* one named person (Phoebe
+for Dane) without ever holding that person's password. It has its own actor
+id, so every filing and comment it makes is recorded under that id, never the
+person's: what Dane decided and what Phoebe did stay apart. Because its
+comments are not his, the relay's merge and "go" rules, which read the
+author's id, never treat one as his answer.
+
+It may do only the actions on its allowed list, three for now. Any other
+call gets 403 `delegate-not-allowed`, naming the action, before anything is
+read or written (it is an allow list: a call nobody named is refused):
+
+- `read`: list a project's tickets or board, read a ticket and its thread
+  (`GET /me`, `/projects`, `/projects/<slug>/tickets`, `/projects/<slug>/board`,
+  `/tickets/<id>`, `/tickets/<id>/thread`);
+- `file`: file a ticket in a project (`POST /projects/<slug>/tickets`), which
+  **always lands in Requested** whatever status the body names, so nothing
+  reaches the build lane without intake and the operator's own "go";
+- `comment`: comment on a ticket (`POST /tickets/<id>/comments`).
+
+A delegate never signs in to the page, and may not say "go" on a ticket in
+`Needs your input` or change any ticket.
+
+Make one on the Mini, and cancel it, with the admin script (`TRACKER_DB` set):
+
+```
+node tracker/admin.mjs create-actor --kind machine --name Phoebe --acts-for <person's actor id> --allow read,file,comment
+node tracker/admin.mjs revoke-token --actor <actor id>
+```
+
+`--acts-for` must name a person (not a machine) and `--allow` only the
+actions above; anything else is refused and nothing is made. The token is
+printed once, alone on stdout; it goes in the delegate's own Doppler project
+(Phoebe's), never a repository or log. `revoke-token` cancels that one
+actor's token and changes nothing else.
+
 ### Checking it
 
 ```bash

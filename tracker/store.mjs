@@ -189,6 +189,13 @@ const { DISPLAY, TERMINAL_STATUSES, PRIORITY_RANK, statusOf } = loopStatuses;
 const STATUSES = Object.freeze(Object.keys(DISPLAY));
 const PRIORITIES = Object.freeze(Object.keys(PRIORITY_RANK));
 const ACTOR_KINDS = Object.freeze(['human', 'machine']);
+/**
+ * What a delegate sign-in (a machine that acts for one person) may be allowed
+ * to do: `read` (list tickets, read a ticket and its thread), `file` (file a
+ * request, which always lands in Requested) and `comment`. Nothing else, ever,
+ * without a new entry here: the server's gate is an allow list.
+ */
+const DELEGATE_ACTIONS = Object.freeze(['read', 'file', 'comment']);
 const IMPORT_KINDS = Object.freeze(['ticket', 'comment', 'actor']);
 
 /** How long a session lasts, and each kind of emailed link, in milliseconds. */
@@ -243,7 +250,9 @@ CREATE TABLE IF NOT EXISTS actors (
   token_hash  TEXT,
   email       TEXT,
   password_hash TEXT,
-  site_url    TEXT
+  site_url    TEXT,
+  acts_for    INTEGER REFERENCES actors(id),
+  allowed     TEXT
 );
 CREATE TABLE IF NOT EXISTS projects (
   slug        TEXT PRIMARY KEY,
@@ -664,7 +673,7 @@ const num = (v) => (v == null ? null : Number(v));
 const PROJECT_CHANGEABLE = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview', 'handOverEmail']);
 
 /** The columns an actor gained after the first databases were made. */
-const LATER_ACTOR_COLUMNS = Object.freeze({ token_hash: 'TEXT', email: 'TEXT', password_hash: 'TEXT', site_url: 'TEXT' });
+const LATER_ACTOR_COLUMNS = Object.freeze({ token_hash: 'TEXT', email: 'TEXT', password_hash: 'TEXT', site_url: 'TEXT', acts_for: 'INTEGER REFERENCES actors(id)', allowed: 'TEXT' });
 
 /**
  * An outside site's page address, as a site actor holds it: https, or plain
@@ -1567,7 +1576,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
      * as an outside site (docs/OUTSIDE_SITE_API.md): the page its invite and
      * reset links open. Only a machine may be a site.
      */
-    createActor({ kind, name, siteUrl = null }) {
+    createActor({ kind, name, siteUrl = null, actsFor = null, allowed = null }) {
       if (!ACTOR_KINDS.includes(kind)) {
         throw new StoreError('bad-actor', `an actor's kind is ${ACTOR_KINDS.join(' or ')}, not "${kind}".`);
       }
@@ -1576,12 +1585,45 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         throw new StoreError('bad-actor', 'only a machine may be a site; a person never holds a site address.');
       }
       const site = siteUrl == null ? null : checkSiteUrl(siteUrl);
-      const r = db.prepare('INSERT INTO actors (kind, name, site_url) VALUES (?, ?, ?)').run(kind, name, site);
+      let list = null;
+      if (actsFor != null || allowed != null) {
+        if (kind !== 'machine') throw new StoreError('bad-actor', 'only a machine may act for a person; a person never holds a delegate sign-in.');
+        if (site != null) throw new StoreError('bad-actor', 'a site is not a delegate: an actor is one or the other.');
+        if (!Number.isInteger(actsFor)) throw new StoreError('bad-actor', `a delegate acts for a person's actor id (a whole number), not "${actsFor}".`);
+        const person = db.prepare('SELECT kind FROM actors WHERE id = ?').get(actsFor);
+        if (!person) throw new StoreError('unknown-actor', `actor ${actsFor} is not a known actor, so nothing was made.`);
+        if (person.kind !== 'human') throw new StoreError('bad-actor', `a delegate acts for a person; actor ${actsFor} is a machine.`);
+        if (!Array.isArray(allowed) || allowed.length === 0) {
+          throw new StoreError('bad-actor', `a delegate needs at least one allowed action: ${DELEGATE_ACTIONS.join(', ')}.`);
+        }
+        const unknown = allowed.filter((a) => !DELEGATE_ACTIONS.includes(a));
+        if (unknown.length) {
+          throw new StoreError('bad-actor', `unknown action ${unknown.map((a) => `"${a}"`).join(', ')}; a delegate may be allowed ${DELEGATE_ACTIONS.join(', ')}. Nothing was made.`);
+        }
+        list = DELEGATE_ACTIONS.filter((a) => allowed.includes(a)).join(',');
+      }
+      const r = db.prepare('INSERT INTO actors (kind, name, site_url, acts_for, allowed) VALUES (?, ?, ?, ?, ?)').run(kind, name, site, actsFor, list);
       const id = num(r.lastInsertRowid);
-      if (db.prepare('SELECT site_url FROM actors WHERE id = ?').get(id)?.site_url !== site) {
+      const back = db.prepare('SELECT site_url, acts_for, allowed FROM actors WHERE id = ?').get(id);
+      if (back?.site_url !== site) {
         throw new StoreError('write-failed', `actor ${id}'s site address did not save.`);
       }
+      if ((back?.acts_for ?? null) !== actsFor || (back?.allowed ?? null) !== list) {
+        throw new StoreError('write-failed', `actor ${id}'s delegate sign-in did not save.`);
+      }
       return { id, kind, name };
+    },
+
+    /**
+     * The delegate sign-in of actor `actorId`: `{ actsFor, allowed }` (the
+     * person's actor id and the allowed actions), or null for any actor that
+     * is not a delegate.
+     */
+    delegateOf(actorId) {
+      if (!Number.isInteger(actorId)) return null;
+      const row = db.prepare("SELECT acts_for, allowed FROM actors WHERE id = ? AND kind = 'machine' AND acts_for IS NOT NULL").get(actorId);
+      if (!row) return null;
+      return { actsFor: num(row.acts_for), allowed: String(row.allowed ?? '').split(',').filter(Boolean) };
     },
 
     /** The page address of the site actor `actorId`, or null for any actor that is not a site. */
@@ -3491,4 +3533,4 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   };
 }
 
-export { STATUSES, DELETABLE };
+export { STATUSES, DELETABLE, DELEGATE_ACTIONS };
