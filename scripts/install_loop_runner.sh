@@ -14,6 +14,17 @@
 #   ./scripts/install_loop_runner.sh --print-plists  # print the lane plists; writes and loads nothing
 #   ./scripts/install_loop_runner.sh --print-expected-plists  # every plist it would write, system copies too (SP-499); what --status and the relay's daily check compare against
 #
+# Moving a project's lanes to new names (SP-510). When a project's manifest
+# changes its launchdPrefix or laneName, the jobs and the log, lock, wake and
+# interval files still carry the old names. One step carries them across:
+# it waits until no pass is running, stops the old jobs, moves every
+# <logDir>/<old lane name>-* file to the new name (appending to a file that
+# already has the new name, never overwriting it), and installs and starts the
+# new jobs the normal way. The new names come from the project's manifest, the
+# old ones from the flags. --dry-run lists everything and changes nothing.
+#
+#   ./scripts/install_loop_runner.sh --project <checkout> --rename-from <old launchdPrefix> --rename-from-name <old lane name> [--dry-run] [--rename-wait <seconds>]
+#
 # The tracker and its nightly backup can run as system services instead
 # (LaunchDaemons in /Library/LaunchDaemons, run as the Mac's own user), which
 # macOS starts at boot with nobody logged in, so a desktop crash or a log-out
@@ -58,10 +69,17 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-usage() { echo "usage: $0 [--install | --uninstall | --status | --print-plists | --print-expected-plists | --system-tracker | --uninstall-system-tracker | --print-system-plists] [--project <checkout>] [--take-over]" >&2; }
+usage() { echo "usage: $0 [--install | --uninstall | --status | --print-plists | --print-expected-plists | --system-tracker | --uninstall-system-tracker | --print-system-plists] [--project <checkout>] [--take-over] | --project <checkout> --rename-from <old prefix> --rename-from-name <old lane name> [--dry-run] [--rename-wait <seconds>]" >&2; }
 ACTION=install
 PROJECT_ARG=""
 TAKE_OVER=""
+# The lane rename (SP-510): the old names, whether to only list, and how long
+# to wait for a running pass to end.
+OLD_PREFIX=""
+OLD_LANE=""
+DRY_RUN=""
+RENAME_WAIT=1800
+RENAME_POLL="${RENAME_POLL_SECONDS:-2}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --project)            [ $# -ge 2 ] || { usage; exit 2; }; PROJECT_ARG="$2"; shift 2 ;;
@@ -72,6 +90,12 @@ while [ $# -gt 0 ]; do
     --print-plists)       ACTION=print; shift ;;
     --print-expected-plists) ACTION=print-expected; shift ;;
     --install)            ACTION=install; shift ;;
+    --rename-from)        [ $# -ge 2 ] || { usage; exit 2; }; OLD_PREFIX="$2"; ACTION=rename; shift 2 ;;
+    --rename-from=*)      OLD_PREFIX="${1#--rename-from=}"; ACTION=rename; shift ;;
+    --rename-from-name)   [ $# -ge 2 ] || { usage; exit 2; }; OLD_LANE="$2"; ACTION=rename; shift 2 ;;
+    --rename-from-name=*) OLD_LANE="${1#--rename-from-name=}"; ACTION=rename; shift ;;
+    --rename-wait)        [ $# -ge 2 ] || { usage; exit 2; }; RENAME_WAIT="$2"; shift 2 ;;
+    --dry-run)            DRY_RUN=yes; shift ;;
     --system-tracker)     ACTION=system; shift ;;
     --uninstall-system-tracker) ACTION=unsystem; shift ;;
     --print-system-plists) ACTION=print-system; shift ;;
@@ -836,12 +860,10 @@ refuse_unless_take_over() {
   exit 1
 }
 
-install() {
-  # First of all, so a refused switch-over touches nothing (SP-271).
-  refuse_unless_take_over install
-  # Before anything is written: a signed-out gh would install a relay that
-  # fails the first merge Dane asks for (SP-181).
-  gh_require_signed_in || exit 1
+# install_preflight: everything install checks before it writes anything,
+# so the lane rename (SP-510) can run it before it stops a single old job:
+# a refusal there must leave the old lanes running.
+install_preflight() {
   if [ -f "$REPO/.git" ] && grep -q '^gitdir:.*worktrees' "$REPO/.git" 2>/dev/null; then
     echo "Refusing to install: $REPO is a worktree, and worktrees get deleted when their work ships. Run this from the main checkout." >&2
     exit 1
@@ -856,7 +878,6 @@ install() {
       exit 1
     fi
   fi
-  mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" "$LOG_DIR"
   for bin in npm node doppler claude git gh; do
     if ! (PATH="$LAUNCHD_PATH" command -v "$bin" >/dev/null); then
       echo "Cannot find $bin on launchd's PATH ($LAUNCHD_PATH) — the jobs would install and then fail on every pass." >&2
@@ -872,6 +893,16 @@ install() {
     echo "         anything but a clean main, so they will run this branch's code until" >&2
     echo "         the checkout is put back on main." >&2
   fi
+}
+
+install() {
+  # First of all, so a refused switch-over touches nothing (SP-271).
+  refuse_unless_take_over install
+  # Before anything is written: a signed-out gh would install a relay that
+  # fails the first merge Dane asks for (SP-181).
+  gh_require_signed_in || exit 1
+  install_preflight
+  mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" "$LOG_DIR"
   chmod +x "$REPO/scripts/loop_runner.sh" "$REPO/scripts/run_with_time_limit.sh" "$REPO/scripts/run_relay.sh"
 
   # Jobs that could not be loaded. Every job is still tried; the list decides
@@ -924,6 +955,242 @@ install() {
     echo "        The lanes are installed and run, but ignore .claude/settings.json's allow list until it is." >&2
     exit 1
   fi
+}
+
+# ---------------------------------------------------------------------------
+# Moving a project's lanes to new names (SP-510).
+
+# The old job's name, plist and lock, built from the flags.
+old_label_of() { echo "$OLD_PREFIX.$1"; }
+old_plist_of() { echo "$HOME/Library/LaunchAgents/$(old_label_of "$1").plist"; }
+old_lock_of() { echo "$LOG_DIR/$OLD_LANE-$1.lock"; }
+
+# pass_running_why JOB: exit 0 and say what, when the old job is in the middle
+# of a pass. A lane's runner holds its lock for as long as it lives, asleep or
+# not, so the lock alone cannot say; a runner between passes has no child but
+# its sleep. The relay's lock exists only while a relay pass runs.
+pass_running_why() {
+  local job="$1" lock pattern kid comm
+  # A pass already running under the NEW lane name (a runner reads the manifest
+  # fresh) holds the new-named lock: look at both names.
+  for lock in "$(old_lock_of "$job")" "$(lock_of "$job")"; do
+    [ -d "$lock" ] || continue
+    if [ "$job" = "$RELAY" ]; then pattern="*run_relay.sh*"; else pattern="*loop_runner.sh $job *"; fi
+    lock_holder_live "$lock" "$pattern" || continue
+    if [ "$job" = "$RELAY" ]; then echo "a relay pass is running (pid $LOCK_HOLDER_PID)"; return 0; fi
+    for kid in $(pgrep -P "$LOCK_HOLDER_PID" 2>/dev/null || true); do
+      comm="$(ps -p "$kid" -o comm= 2>/dev/null || true)"; comm="${comm##*/}"
+      case "$comm" in ""|sleep) continue ;; esac
+      echo "a pass is running (runner pid $LOCK_HOLDER_PID, working in $comm, pid $kid)"
+      return 0
+    done
+  done
+  return 1
+}
+
+# busy_lanes: one line per old job in the middle of a pass; nothing when none.
+busy_lanes() {
+  local job why jobs=("$@")
+  [ "${#jobs[@]}" -gt 0 ] || jobs=("${SKILLS[@]}" "$RELAY")
+  for job in "${jobs[@]}"; do
+    if why="$(pass_running_why "$job")"; then echo "$(old_label_of "$job"): $why"; fi
+  done
+}
+
+# move_entry SRC DST: carry one file or folder across. A file that already
+# has the new name gets the old one appended (size checked); a folder is
+# moved entry by entry; a stopped runner's lock folder is dropped when the
+# new name already has one. 0 only when everything is where it should be.
+move_entry() {
+  local src="$1" dst="$2" child before add after
+  if [ -d "$src" ] && [ ! -L "$src" ]; then
+    case "$src" in
+      *.lock) if [ -e "$dst" ]; then rm -rf "$src" || return 1; echo "  dropped the old lock $src: $dst already exists"; return 0; fi ;;
+    esac
+    mkdir -p "$dst" || return 1
+    for child in "$src"/* "$src"/.[!.]*; do
+      { [ -e "$child" ] || [ -L "$child" ]; } || continue
+      move_entry "$child" "$dst/$(basename "$child")" || return 1
+    done
+    rmdir "$src" || return 1
+    return 0
+  fi
+  if [ -e "$dst" ]; then
+    before="$(wc -c < "$dst" | tr -d ' ')"; add="$(wc -c < "$src" | tr -d ' ')"
+    cat "$src" >> "$dst" || return 1
+    after="$(wc -c < "$dst" | tr -d ' ')"
+    if [ "$after" -ne $((before + add)) ]; then
+      echo "NOT MOVED: $src — after appending it to $dst the file is $after bytes, not $((before + add)). The old file is left where it was." >&2
+      return 1
+    fi
+    rm -f "$src" || return 1
+    echo "  appended $src to the existing $dst"
+  else
+    mv "$src" "$dst" || return 1
+    [ -e "$dst" ] || { echo "NOT MOVED: $dst is not there after moving $src." >&2; return 1; }
+    echo "  moved $src to $dst"
+  fi
+}
+
+rename() {
+  local job label plist entry rest dst busy
+  local old_jobs=() entries=()
+  # lock_holder_live: the one rule for whether a lock's holder is real. Loaded
+  # here, not at the top, so the other actions never need the file.
+  # shellcheck source=lib/lock_holder.sh
+  source "$REPO/scripts/lib/lock_holder.sh"
+  if [ -z "$PROJECT_DIR" ]; then
+    echo "Refusing: --rename-from moves a project's lanes, so it needs --project <checkout>. Spirality's own lanes and tracker are not renamed this way." >&2
+    exit 2
+  fi
+  [ -n "$OLD_PREFIX" ] || OLD_PREFIX="$PREFIX"
+  [ -n "$OLD_LANE" ] || OLD_LANE="$LANE"
+  for v in "$OLD_PREFIX" "$OLD_LANE"; do
+    if ! [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+      echo "Refusing: '$v' is not a name this installer can rename from (letters, digits, dots, dashes)." >&2
+      exit 2
+    fi
+  done
+  case "$RENAME_WAIT" in ""|*[!0-9]*) echo "Refusing: --rename-wait takes a number of seconds, not '$RENAME_WAIT'." >&2; exit 2 ;; esac
+  if [ "$OLD_PREFIX" = "$PREFIX" ] && [ "$OLD_LANE" = "$LANE" ]; then
+    echo "Nothing to rename: the old names are the manifest's names already (prefix $PREFIX, lane $LANE)." >&2
+    exit 2
+  fi
+  case "$LANE" in "$OLD_LANE"-*)
+    echo "Refusing: the new lane name ($LANE) starts with the old one ($OLD_LANE-), so its files would be matched as old files and moved again." >&2
+    exit 2 ;;
+  esac
+  if [ "$OLD_PREFIX" = "$(own_config_value launchdPrefix)" ] || [ "$OLD_LANE" = "$(own_config_value laneName)" ]; then
+    echo "Refusing: the old names include Spirality's own prefix or lane name; this moves a project's lanes, never Spirality's." >&2
+    exit 2
+  fi
+
+  # Everything install will refuse for, found out now: a refusal after the
+  # old jobs were stopped would leave the project with no lanes.
+  refuse_unless_take_over install
+  gh_require_signed_in || exit 1
+  install_preflight
+  # The old jobs are removed too, so one that runs a project's own copy of the
+  # loop is a switch-over, Dane's step, exactly as for install.
+  if [ "$OLD_PREFIX" != "$PREFIX" ] && [ -z "$TAKE_OVER" ]; then
+    local others=() prog
+    for job in "${SKILLS[@]}" "$RELAY"; do
+      [ -f "$(old_plist_of "$job")" ] || continue
+      prog="$(plist_string ProgramArguments "$(old_plist_of "$job")")"; prog="${prog:-(could not read)}"
+      [ "$prog" = "$(program_of "$job")" ] || others+=("$(old_label_of "$job") (runs $prog)")
+    done
+    if [ "${#others[@]}" -gt 0 ]; then
+      echo "Refusing to rename: these old jobs run something other than Spirality's runner (the project's own copy of the loop), and the rename would stop and remove them:" >&2
+      printf '  %s\n' "${others[@]}" >&2
+      echo "That is part of switching the project over to Spirality's lanes, a step Dane approves. With his word, run again with --take-over." >&2
+      exit 1
+    fi
+  fi
+
+  # What there is to move. Jobs: any old one with a plist or a loaded job.
+  # When only the lane name changes the old jobs ARE the current ones: they
+  # write the old-named files, so they are stopped before the files move and
+  # started again by the install below.
+  for job in "${SKILLS[@]}" "$RELAY"; do
+    if [ -f "$(old_plist_of "$job")" ] || [ -n "$(loaded_line "$(old_label_of "$job")")" ]; then old_jobs+=("$job"); fi
+  done
+  collect_entries() {
+    entries=()
+    [ "$OLD_LANE" != "$LANE" ] || return 0
+    for entry in "$LOG_DIR/$OLD_LANE-"*; do
+      { [ -e "$entry" ] || [ -L "$entry" ]; } && entries+=("$entry")
+    done
+    return 0
+  }
+  collect_entries
+
+  if [ -n "$DRY_RUN" ]; then
+    echo "Dry run: nothing is stopped, moved or started."
+    echo "Jobs to stop and remove (${#old_jobs[@]}):"
+    for job in ${old_jobs[@]+"${old_jobs[@]}"}; do echo "  $(old_label_of "$job")  ($(old_plist_of "$job"))"; done
+    echo "Files and folders to move (${#entries[@]}):"
+    for entry in ${entries[@]+"${entries[@]}"}; do
+      rest="${entry#"$LOG_DIR/$OLD_LANE-"}"; dst="$LOG_DIR/$LANE-$rest"
+      if [ -e "$dst" ]; then echo "  $entry  ->  $dst  (the new name exists: the old content is appended)"; else echo "  $entry  ->  $dst"; fi
+    done
+    echo "Jobs to install and start under the new names: ${SKILLS[*]} $RELAY (prefix $PREFIX)"
+    busy="$(busy_lanes)"
+    if [ -n "$busy" ]; then echo "Passes running now (a real run waits for them to end):"; while IFS= read -r line; do echo "  $line"; done <<< "$busy"; else echo "No old lane is in the middle of a pass right now."; fi
+    echo "Nothing was changed."
+    return 0
+  fi
+
+  # Wait until no old lane is in the middle of a pass. Past the limit, change
+  # nothing and name the busy lanes. The wait is repeated for each job right
+  # before it is stopped: a lane that wakes while an earlier one is being
+  # stopped must not be cut off.
+  wait_idle() {
+    local busy first=yes deadline=$(( SECONDS + RENAME_WAIT ))
+    while :; do
+      busy="$(busy_lanes "$@")"
+      [ -z "$busy" ] && return 0
+      if [ "$SECONDS" -ge "$deadline" ]; then
+        echo "NOT RENAMED: still in the middle of a pass after ${RENAME_WAIT}s:" >&2
+        while IFS= read -r line; do echo "  $line" >&2; done <<< "$busy"
+        return 1
+      fi
+      [ -n "$first" ] && echo "Waiting for these passes to end (up to ${RENAME_WAIT}s):" && while IFS= read -r line; do echo "  $line"; done <<< "$busy"
+      first=""
+      sleep "$RENAME_POLL"
+    done
+  }
+  if [ "${#old_jobs[@]}" -gt 0 ] && ! wait_idle ${old_jobs[@]+"${old_jobs[@]}"}; then
+    echo "Nothing was stopped or moved. Run this again once they finish." >&2
+    exit 1
+  fi
+
+  local stopped=()
+  for job in ${old_jobs[@]+"${old_jobs[@]}"}; do
+    label="$(old_label_of "$job")"
+    if ! wait_idle "$job"; then
+      [ "${#stopped[@]}" -gt 0 ] && echo "  Already stopped (plists left in place; start one again with: $(start_command "gui/$(id -u)" "<its plist>")): ${stopped[*]}" >&2
+      echo "Nothing was moved. Run this again once it finishes." >&2
+      exit 1
+    fi
+    if ! stop_job_in "gui/$(id -u)" "$label"; then
+      echo "FAILED at step 'stop the old jobs': $label is still loaded." >&2
+      [ "${#stopped[@]}" -gt 0 ] && echo "  Already stopped (plists left in place; start one again with: $(start_command "gui/$(id -u)" "<its plist>")): ${stopped[*]}" >&2
+      exit 1
+    fi
+    stopped+=("$label")
+    echo "Stopped $label."
+  done
+  if [ "$OLD_PREFIX" != "$PREFIX" ]; then
+    for job in ${old_jobs[@]+"${old_jobs[@]}"}; do
+      rm -f "$(old_plist_of "$job")"
+      if [ -n "$(loaded_line "$(old_label_of "$job")")" ] || [ -e "$(old_plist_of "$job")" ]; then
+        echo "FAILED at step 'remove the old jobs': $(old_label_of "$job") is still there." >&2
+        exit 1
+      fi
+    done
+  fi
+
+  mkdir -p "$LOG_DIR"
+  # Again, now the jobs are stopped: a wake or stamp made during the wait is
+  # moved too, and the count says what really moved.
+  collect_entries
+  for entry in ${entries[@]+"${entries[@]}"}; do
+    rest="${entry#"$LOG_DIR/$OLD_LANE-"}"; dst="$LOG_DIR/$LANE-$rest"
+    if ! move_entry "$entry" "$dst"; then
+      echo "FAILED at step 'move the logs and locks': $entry did not reach $dst. The old jobs are stopped; nothing else was moved after it." >&2
+      exit 1
+    fi
+  done
+
+  # The new jobs, the normal way (its own read-backs and exit code).
+  install
+  for job in "${SKILLS[@]}" "$RELAY"; do
+    if [ -z "$(loaded_line "$(label_of "$job")")" ]; then
+      echo "FAILED at step 'start the new jobs': $(label_of "$job") is not loaded." >&2
+      exit 1
+    fi
+  done
+  echo "Renamed: ${#old_jobs[@]} old job(s) removed, ${#entries[@]} file(s) moved, the new jobs are loaded."
 }
 
 # ---------------------------------------------------------------------------
@@ -1149,12 +1416,18 @@ system_uninstall() {
   fi
 }
 
+if [ -n "$DRY_RUN" ] && [ "$ACTION" != rename ]; then
+  echo "Refusing: --dry-run only goes with --rename-from / --rename-from-name." >&2
+  exit 2
+fi
+
 case "$ACTION" in
   uninstall) uninstall ;;
   status)    status ;;
   print)     print_plists ;;
   print-expected) print_expected_plists ;;
   install)   install ;;
+  rename)    rename ;;
   system)    system_install ;;
   unsystem)  system_uninstall ;;
   print-system) print_system_plists ;;
