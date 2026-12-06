@@ -1,4 +1,4 @@
-## 2026-12-06 — Let a project's lanes go by a name other than its tracker slug (SP-509)
+## 2026-12-06 — Let a project's lanes go by a name other than its tracker slug (#434)
 
 A project's short name did two jobs: it named the project in the tracker (so every ticket id is built from it, and it can never change) and it named every file the lanes keep in the shared log folder (logs, locks, wake files, the stand-down file). That meant Phoebe could not rename its log files without breaking its tickets.
 
