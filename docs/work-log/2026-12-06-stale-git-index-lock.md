@@ -1,4 +1,4 @@
-## 2026-12-06 — A crashed git process's leftover lock stops the relay updating a project's checkout until a person deletes it: clear a stale lock and retry (#PR)
+## 2026-12-06 — A crashed git process's leftover lock stops the relay updating a project's checkout until a person deletes it: clear a stale lock and retry (#442)
 
 When git crashes it can leave a small marker file behind (`.git/index.lock`)
 that says "someone is working here". Nothing ever removes it, and git refuses
