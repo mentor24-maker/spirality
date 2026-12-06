@@ -53,6 +53,14 @@
  * is not told. A folder that cannot be read is `panic: cannot tell`, never
  * `none`, posts nothing and never fails the relay pass (lib/panicRestart.js).
  *
+ * Jobs after a restart (SP-513): every run of the tracker's home project also
+ * prints one `after restart:` line (when the Mini booted, and which LaunchAgent
+ * jobs are not back). With --check, the first run of a boot and the first one
+ * 15 minutes after it read every job in ~/Library/LaunchAgents and post one
+ * `ALARM:` naming each RunAtLoad job that is not running and did not exit 0,
+ * and `colima status` when it fails. Only tells; restarts nothing
+ * (lib/bootRecovery.js).
+ *
  * The decisions are lib/heartbeat.js (pure, moved from StarCaster's
  * lib/nodeHeartbeat.js). This file is the IO: it reads each lane's log in the
  * project's log folder, asks the Settings page (through the door's `settings`
@@ -85,6 +93,7 @@ const hb = require('../lib/heartbeat.js');
 const ds = require('../lib/diskSpace.js');
 const ci = require('../lib/checkIn.js');
 const pr = require('../lib/panicRestart.js');
+const br = require('../lib/bootRecovery.js');
 const { mountainTime } = require('../lib/trackerBus.js');
 const { settingsPauseVerdict } = require('../lib/pipelinePause.js');
 
@@ -547,6 +556,88 @@ export function runPanicCheck({ own, homeSlug = null, check = false, busProject 
 }
 
 /**
+ * Judge every job: `results` for lib/bootRecovery.js. Pure over what it is
+ * given, so the tests drive it with stand-ins.
+ *
+ *   labels  the LaunchAgent labels (plist file names without .plist)
+ *   print   (label) -> { status, stdout }   `launchctl print gui/<uid>/<label>`
+ *   plist   (label) -> text or null         the job's plist
+ *   colima  null when Colima is not set up here, else () -> { ok, why }
+ */
+export function inspectJobs({ labels, print, plist, colima = null }) {
+  const results = [];
+  for (const label of labels) {
+    let r;
+    try { r = print(label); } catch (e) { r = { status: null, stdout: '', why: e.code || e.message }; }
+    if (r.status === 0) {
+      results.push({ label, ...br.judgeJob(r.stdout) });
+    } else if (r.status === 113) {
+      const text = plist(label);
+      if (text == null) results.push({ label, verdict: 'cannot-tell', detail: 'not loaded, and its plist could not be read' });
+      else if (br.plistRunsAtLoad(text)) results.push({ label, verdict: 'not-back', detail: 'not loaded' });
+    } else {
+      results.push({ label, verdict: 'cannot-tell', detail: `launchctl print exited ${r.status ?? 'without a code'}${r.why ? ` (${r.why})` : ''}` });
+    }
+  }
+  if (colima) {
+    const c = colima();
+    if (!c.ok) results.push({ label: 'colima', verdict: c.cannotTell ? 'cannot-tell' : 'not-back', detail: `colima status failed: ${c.why}` });
+  }
+  return results;
+}
+
+/**
+ * The boot part of one heartbeat run (SP-513). Every piece of IO is passed
+ * in, as for runPanicCheck:
+ *
+ *   own, homeSlug  as for runDiskCheck: only the tracker's home project watches
+ *   check          true for --check
+ *   busProject     where posts go; none: nothing posted
+ *   boot           () -> { ok, ms, why }   when the Mini booted
+ *   inspect        () -> { readable, results, why }   lib/bootRecovery.js results
+ *   post           (text) -> { ok, why }
+ *   record         { read() -> text, write(text) }
+ *
+ * Answers 0, or 1 when a post that was due, or keeping its record, failed.
+ * Anything unreadable prints `after restart: cannot tell (<why>)` and posts
+ * nothing: it never fails the run.
+ */
+export function runBootCheck({ own, homeSlug = null, check = false, busProject = null, boot, inspect, post, record, now = Date.now(), out = console.log, err = console.error }) {
+  if (own && own.problem) { out(`after restart: not checked (cannot tell which project is the tracker's home: ${own.problem})`); return 0; }
+  if (!own) { out(`after restart: watched by ${homeSlug || 'the tracker\'s home project'}'s relay, not this project's (one machine, one warning)`); return 0; }
+  const b = boot();
+  if (!b.ok) { out(`after restart: cannot tell (${b.why})`); return 0; }
+  const when = (ms) => mountainTime(ms);
+  let rec = null;
+  try { rec = br.parseRecord(record.read()); } catch { rec = null; }
+  const look = br.planBootLook({ bootMs: b.ms, now, record: rec });
+  if (check && busProject && look === 'none') return 0;
+  const seen = inspect();
+  if (!seen.readable) { out(`after restart: cannot tell (${seen.why})`); return 0; }
+  out(br.bootLine({ bootMs: b.ms, results: seen.results, when }));
+  if (!check || !busProject) return 0;
+  const told = rec && rec.boot === b.ms ? rec.told : [];
+  const plan = br.planBootPosts({ look, bootMs: b.ms, results: seen.results, told, when });
+  let kept = told;
+  for (const text of plan.posts) {
+    const said = post(text);
+    if (!said.ok) {
+      err(`heartbeat: jobs after the Mini's restart need a bus post, and it FAILED (${said.why}). Not marked as said, so the next wake tries again.`);
+      return 1;
+    }
+    out(`heartbeat: told the bus about the jobs after the Mini restarted at ${when(b.ms)}.`);
+    kept = plan.told;
+  }
+  try {
+    record.write(br.renderRecord({ boot: b.ms, told: plan.told, late: look === 'late' || !!(rec && rec.boot === b.ms && rec.late) }));
+  } catch (e) {
+    err(`heartbeat: keeping the boot record FAILED (${e.code || e.message}), so the next wake may say it again.`);
+    return 1;
+  }
+  return 0;
+}
+
+/**
  * Whether `config` is the tracker's home project: the one whose project
  * config sits in this checkout, which is how the tracker decides it
  * (tracker/server.mjs loads the config from the folder it runs in).
@@ -729,12 +820,59 @@ function main(argv) {
   } catch (e) {
     console.log(`panic: cannot tell (the panic check stopped: ${e.message})`);
   }
+  const bootRecord = laneFile(config, 'heartbeat-boot', { home });
+  let bootCode = 0;
+  try {
+    const agents = join(home, 'Library', 'LaunchAgents');
+    const uid = process.getuid();
+    bootCode = runBootCheck({
+      ...homeProject,
+      check,
+      busProject: config.busProject ?? null,
+      boot: () => {
+        const r = spawnSync('sysctl', ['-n', 'kern.boottime'], { encoding: 'utf8', timeout: 10_000 });
+        const ms = r.status === 0 ? br.parseBootTime(r.stdout) : null;
+        return ms ? { ok: true, ms } : { ok: false, why: `sysctl kern.boottime ${r.status === 0 ? 'gave no boot time' : `exited ${r.status ?? (r.error && r.error.code) ?? 'without a code'}`}` };
+      },
+      inspect: () => {
+        let names;
+        try { names = readdirSync(agents).filter((n) => n.endsWith('.plist')).sort(); } catch (e) { return { readable: false, why: `reading ${agents} failed: ${e.code || e.message}` }; }
+        const labels = names.map((n) => n.slice(0, -'.plist'.length));
+        const withPath = { ...process.env, PATH: `${process.env.PATH || ''}:/opt/homebrew/bin:/usr/local/bin` };
+        return {
+          readable: true,
+          results: inspectJobs({
+            labels,
+            print: (label) => {
+              const r = spawnSync('launchctl', ['print', `gui/${uid}/${label}`], { encoding: 'utf8', timeout: 20_000 });
+              return { status: r.status, stdout: r.stdout || '', why: r.error && r.error.code };
+            },
+            plist: (label) => { try { return readFileSync(join(agents, `${label}.plist`), 'utf8'); } catch { return null; } },
+            colima: labels.some((l) => /colima/i.test(l)) ? () => {
+              const r = spawnSync('colima', ['status'], { encoding: 'utf8', timeout: 30_000, env: withPath });
+              if (r.error) return { ok: false, cannotTell: true, why: `colima could not be run: ${r.error.code || r.error.message}` };
+              if (r.status === 0) return { ok: true };
+              const first = String(r.stderr || r.stdout || '').trim().split('\n').filter(Boolean)[0] || `exited ${r.status}`;
+              return { ok: false, why: first.slice(0, 200) };
+            } : null,
+          }),
+        };
+      },
+      post: busPost,
+      record: {
+        read: () => readStamp(bootRecord) || '',
+        write: (text) => { mkdirSync(dirname(bootRecord), { recursive: true }); writeFileSync(bootRecord, `${text}\n`); },
+      },
+    });
+  } catch (e) {
+    console.log(`after restart: cannot tell (the boot check stopped: ${e.message})`);
+  }
   try {
     runCheckIn({ ...homeProject, check, settings, key: config.checkInUrlKey || ci.DEFAULT_KEY, ping: pingThroughDoppler });
   } catch (e) {
     console.log(`check-in: FAILED (the check-in step stopped: ${e.code || 'an error with no code'})`);
   }
-  process.exit(lanesCode || diskCode || offMiniCode || panicCode);
+  process.exit(lanesCode || diskCode || offMiniCode || panicCode || bootCode);
 }
 
 function runAsCommand() {
