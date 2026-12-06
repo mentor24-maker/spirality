@@ -1,0 +1,153 @@
+// clear_stale_index_lock (scripts/lib/stale_git_lock.sh) against real scratch
+// repositories: a bare "origin" and a clone of it, standing in for a project's
+// main checkout on the Mini (SP-515).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, existsSync, readFileSync, symlinkSync, mkdirSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { git, scratchGitEnv } = require('../../lib/scratchGit.js');
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const LIB = join(HERE, 'stale_git_lock.sh');
+
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), 'stale-git-lock-'));
+  const origin = join(dir, 'origin.git');
+  const seed = join(dir, 'seed');
+  const checkout = join(dir, 'checkout');
+  git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(dir, 'init', '-q', '-b', 'main', seed);
+  writeFileSync(join(seed, 'a.txt'), 'one\n');
+  git(seed, 'add', 'a.txt');
+  git(seed, 'commit', '-q', '-m', 'one');
+  git(seed, 'remote', 'add', 'origin', origin);
+  git(seed, 'push', '-q', 'origin', 'main');
+  git(dir, 'clone', '-q', origin, checkout);
+  // origin moves on, so the checkout has something to pull.
+  writeFileSync(join(seed, 'b.txt'), 'two\n');
+  git(seed, 'add', 'b.txt');
+  git(seed, 'commit', '-q', '-m', 'two');
+  git(seed, 'push', '-q', 'origin', 'main');
+  return { dir, checkout };
+}
+
+function lockAt(checkout, { ageMinutes = 60, content = '' } = {}) {
+  const lock = join(checkout, '.git', 'index.lock');
+  writeFileSync(lock, content);
+  const t = new Date(Date.now() - ageMinutes * 60000);
+  utimesSync(lock, t, t);
+  return lock;
+}
+
+function run(checkout, env = {}) {
+  const r = spawnSync('bash', ['-c', 'source "$1"; clear_stale_index_lock "$2"', 'x', LIB, checkout], {
+    encoding: 'utf8',
+    env: { ...scratchGitEnv(), ...env },
+  });
+  return { status: r.status, out: r.stdout.trim() };
+}
+
+function pull(checkout) {
+  return spawnSync('git', ['pull', '-q', '--ff-only', 'origin', 'main'], { cwd: checkout, encoding: 'utf8', env: scratchGitEnv() });
+}
+
+test('an old empty lock is cleared, and the pull then succeeds', () => {
+  const { checkout } = scratch();
+  const lock = lockAt(checkout);
+  assert.notEqual(pull(checkout).status, 0, 'the lock blocks the pull');
+  const r = run(checkout);
+  assert.equal(r.status, 0);
+  assert.match(r.out, /^cleared a stale \.git\/index\.lock \(empty, from \d{1,2}:\d{2} [AP]M, no git running here\) — pulling$/);
+  assert.equal(existsSync(lock), false);
+  assert.equal(pull(checkout).status, 0);
+  assert.equal(readFileSync(join(checkout, 'b.txt'), 'utf8'), 'two\n');
+});
+
+test('no lock prints nothing and succeeds', () => {
+  const { checkout } = scratch();
+  assert.deepEqual(run(checkout), { status: 0, out: '' });
+});
+
+test('a lock newer than the threshold is left in place', () => {
+  const { checkout } = scratch();
+  const lock = lockAt(checkout, { ageMinutes: 1 });
+  const r = run(checkout);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /^left \.git\/index\.lock in place: it is newer than 10 minutes$/);
+  assert.equal(existsSync(lock), true);
+});
+
+test('STALE_GIT_LOCK_MINUTES moves the threshold', () => {
+  const { checkout } = scratch();
+  const lock = lockAt(checkout, { ageMinutes: 3 });
+  assert.equal(run(checkout).status, 1);
+  assert.equal(run(checkout, { STALE_GIT_LOCK_MINUTES: '2' }).status, 0);
+  assert.equal(existsSync(lock), false);
+});
+
+test('a lock with something in it is left in place', () => {
+  const { checkout } = scratch();
+  const lock = lockAt(checkout, { content: 'x' });
+  const r = run(checkout);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /^left \.git\/index\.lock in place: it is not empty$/);
+  assert.equal(existsSync(lock), true);
+});
+
+test('a lock while a git process runs in that folder is left in place', async () => {
+  const { dir, checkout } = scratch();
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  const fake = join(bin, 'git');
+  // A stand-in process whose program is named git: a link to node, since a
+  // copied system binary is killed by macOS.
+  symlinkSync(process.execPath, fake);
+  const lock = lockAt(checkout);
+  const child = spawn(fake, ['-e', 'setTimeout(() => {}, 30000)'], { cwd: checkout, stdio: 'ignore' });
+  try {
+    await new Promise((r) => setTimeout(r, 300));
+    const r = run(checkout);
+    assert.equal(r.status, 1);
+    assert.match(r.out, new RegExp(`^left \\.git/index\\.lock in place: a git process \\(pid ${child.pid}\\) is running here$`));
+    assert.equal(existsSync(lock), true);
+  } finally {
+    child.kill();
+  }
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(run(checkout).status, 0, 'cleared once that process is gone');
+});
+
+test('a lock in a checkout with a changed file is left in place', () => {
+  const { checkout } = scratch();
+  writeFileSync(join(checkout, 'a.txt'), 'changed\n');
+  const lock = lockAt(checkout);
+  const r = run(checkout);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /working tree is not clean/);
+  assert.equal(existsSync(lock), true);
+});
+
+test('only index.lock is touched', () => {
+  const { checkout } = scratch();
+  lockAt(checkout);
+  const other = join(checkout, '.git', 'HEAD.lock');
+  writeFileSync(other, '');
+  run(checkout);
+  assert.equal(existsSync(other), true);
+});
+
+test('both runners source the helper and call it before their pull', () => {
+  for (const f of ['run_relay.sh', 'loop_runner.sh']) {
+    const src = readFileSync(join(HERE, '..', f), 'utf8');
+    assert.match(src, /source "\$REPO\/scripts\/lib\/stale_git_lock\.sh"/, f);
+    const call = src.indexOf('clear_stale_index_lock "$PWD"');
+    const pullAt = src.indexOf('git pull -q --ff-only origin main');
+    assert.ok(call > 0 && pullAt > call, `${f} clears before it pulls`);
+  }
+});

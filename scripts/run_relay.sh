@@ -236,6 +236,9 @@ source "$REPO/scripts/lib/back_to_main.sh"
 # A pull that changes a file the tracker server loads restarts it, so it runs the new code (SP-150).
 # shellcheck source=lib/tracker_restart.sh
 source "$REPO/scripts/lib/tracker_restart.sh"
+# An empty index.lock a crashed git left behind is cleared before the pull (SP-515).
+# shellcheck source=lib/stale_git_lock.sh
+source "$REPO/scripts/lib/stale_git_lock.sh"
 # Where main was before this pass synced: noted before the back-to-main step,
 # which can fast-forward main itself (SP-150).
 BEFORE="$(git rev-parse HEAD 2>/dev/null)"
@@ -250,6 +253,8 @@ if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "main" ] && [ -z "$(git 
   if take_sync_lock; then
     # The pull's own words still go to the log; a refusal's are kept too, so
     # the checkout-currency watchdog below names git's reason (SP-268).
+    LOCK_SAID="$(clear_stale_index_lock "$PWD")"
+    [ -n "$LOCK_SAID" ] && echo "[relay] $LOCK_SAID"
     if ! PULL_SAID="$(git pull -q --ff-only origin main 2>&1)"; then
       [ -n "$PULL_SAID" ] && printf '%s\n' "$PULL_SAID"
       [ -n "$PULL_OUTPUT" ] && printf '%s\n' "${PULL_SAID:-git pull --ff-only failed and said nothing}" > "$PULL_OUTPUT"
