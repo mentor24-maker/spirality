@@ -297,7 +297,11 @@ tracker project and builds every ticket id, so it can never be renamed; the
 lane name only names files, so a project can change it (and move its files,
 which is its own step) while its tickets stay where they are. Spirality's own
 installer refuses a project whose lane name is Spirality's own, so two
-projects can never share a log or a lock.
+projects can never share a log or a lock (its slug and lane name are each checked against both of Spirality's).
+
+Write it only for a project whose lanes run from Spirality. A project still
+on a wizard copy of the loop refuses keys it does not know, so a `laneName`
+there would stop its lanes.
 
 - **Kind**: slug
 - **Required**: no

@@ -174,10 +174,16 @@ if [ -n "$PROJECT_DIR" ]; then
   fi
   # The lane name (it is the projectSlug when the manifest writes none) is
   # what every log, lock and wake file is named for.
-  if [ "$(config_value laneName)" = "$OWN_LANE" ]; then
-    echo "Refusing: $PROJECT_DIR/spirality.project.json names Spirality's own lane name in \"laneName\" ($OWN_LANE), so its logs and locks would be shared with Spirality's own." >&2
-    exit 1
-  fi
+  # Either of its names (slug or lane name) matching either of Spirality's
+  # would put two projects on one lock.
+  THEIR_LANE="$(config_value laneName)"
+  THEIR_SLUG="$(config_value projectSlug)"
+  for theirs in "$THEIR_LANE" "$THEIR_SLUG"; do
+    if [ "$theirs" = "$OWN_LANE" ] || [ "$theirs" = "$OWN_SLUG" ]; then
+      echo "Refusing: $PROJECT_DIR/spirality.project.json names Spirality's own lane name or slug ($theirs) in \"laneName\" or \"projectSlug\", so its logs and locks would be shared with Spirality's own." >&2
+      exit 1
+    fi
+  done
 fi
 PREFIX="$(config_value launchdPrefix)"
 LOG_DIR="$(config_value logDir)"

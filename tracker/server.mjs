@@ -2524,7 +2524,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       mergePhrase = config.mergePhrases[0] ?? null;
       publicUrl = config.trackerPublicUrl;
       // The Pipeline Status pod reads this project's loop logs, named as the installer names them.
-      pipeline = { logDir: config.logDir, slug: config.projectSlug };
+      // `slug` is the tracker project; `lane` names the files (laneName, else the slug).
+      pipeline = { logDir: config.logDir, slug: config.projectSlug, lane: config.laneName ?? config.projectSlug };
     } catch (err) {
       log(`the New request form starts on the first project, the ticket page has no Merge button and no release can be named: the project config is not usable (${err.message}).`);
     }
