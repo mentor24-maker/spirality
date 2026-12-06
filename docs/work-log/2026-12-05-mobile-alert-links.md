@@ -1,4 +1,4 @@
-## 2026-12-05 — Make mobile alerts link to https://spirality.alphire.agency/list/ (#PR)
+## 2026-12-05 — Make mobile alerts link to https://spirality.alphire.agency/list/ (#431)
 
 The texts the tracker sends to Dane's phone (a ticket waiting on him, and the
 `ALARM:` text from a Team chat ticket) used to link to
