@@ -50,6 +50,7 @@ import { createRequire } from 'node:module';
 import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, namedProjectFolder } from '../lib/projectConfig.mjs';
+import { withAlarmBus } from '../lib/alarmBus.mjs';
 import { laneFile } from './lib/laneFiles.mjs';
 import * as door from './lib/watchdogDoor.mjs';
 import { fileClock, folderStamps } from './stale_ready.mjs';
@@ -235,7 +236,7 @@ export function runStaleAnswer({
 }
 
 function main(argv) {
-  const config = loadProjectConfig({ project: namedProjectFolder() });
+  const config = withAlarmBus(loadProjectConfig({ project: namedProjectFolder() }));
   const code = runStaleAnswer({
     argv,
     config,

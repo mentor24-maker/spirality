@@ -57,6 +57,7 @@ import { readLeaseFile, saveLeaseIfReadable } from '../lib/mergeWindowLeaseFile.
 import { windowDecision } from '../lib/mergeWindowLease.js';
 
 import { loadProjectConfig, namedProjectFolder, ProjectConfigError } from '../lib/projectConfig.mjs';
+import { alarmBusOf } from '../lib/alarmBus.mjs';
 // Spirality's releases (SP-265): what one is, and reading the tags.
 import { isReleaseName, OWN_PROJECT_RELEASE, readReleaseTags, releaseRemote } from '../lib/releases.mjs';
 // A project moves to the newest release by itself after a quiet period (SP-277).
@@ -945,12 +946,28 @@ async function readBusMessages() {
 }
 
 /**
+ * Where this project's alarms and relay notices go (SP-514): its own bus, or
+ * the tracker home project's when it has none. Read once.
+ */
+let alarmBusCache = null;
+function alarmBus() {
+  if (!alarmBusCache) alarmBusCache = alarmBusOf(project);
+  return alarmBusCache;
+}
+
+/**
  * Post to the bus's Team chat ticket and read it back. Never creates it: `bus-post` does that.
  * `bus` is this project's own bus unless another is named (the release
  * step tells another project's bus that it moved, SP-277).
  */
-async function postBusMessage(text, bus = project.busProject) {
-  if (project.tracker !== 'api' || !bus) return { ok: false, why: 'this project has no bus' };
+async function postBusMessage(text, bus) {
+  if (bus === undefined) {
+    // No bus named: the alarm bus; on the home bus the post starts with this project's name.
+    const alarm = alarmBus();
+    bus = alarm.bus;
+    if (alarm.viaHome) text = trackerBus.labelPost(alarm.label, text);
+  }
+  if (project.tracker !== 'api' || !bus) return { ok: false, why: 'this project has no bus, and no home bus to use instead' };
   const listed = await tracker.listTasksPage(bus, 0, { includeClosed: true });
   if (!listed.res.ok || !Array.isArray(listed.json?.tasks)) return { ok: false, why: `the bus project ${bus} could not be listed (HTTP ${listed.res.status})` };
   const chat = trackerBus.pickTeamChat(trackerBus.busTickets(listed.json.tasks, { ownQueue: true }));
@@ -1013,7 +1030,7 @@ async function releaseFollowStep({ dryRun }) {
         if (!project.busProject) return { problem: `${project.projectSlug}'s project config names no bus ("busProject"), so no alarm could be seen` };
         const read = await readBusMessages();
         if (!read.ok) return { problem: `its bus could not be read (${read.why})` };
-        return { times: read.messages.filter((m) => trackerBus.isAlarmPost(m.text)).map((m) => m.at) };
+        return { times: read.messages.filter((m) => trackerBus.isAlarmPost(m.text) && !trackerBus.isOtherProjectAlarm(m.text, slugs, project.projectSlug)).map((m) => m.at) };
       },
       nameRelease: async (slug, to) => {
         const out = await tracker.nameRelease(slug, to);
@@ -2614,7 +2631,7 @@ if (cmd === 'whoami') {
   // written on the ticket (SP-207). No `busProject`, nothing new is written.
   const busTag = machineSenderTag('bus-relay');
   const ticketUrl = (task) => task.url || `${filedTrackerUrl() || project.trackerUrl}/t/${task.id}`;
-  const announce = busAnnouncer({ busProject: project.busProject, dryRun, postBus: postBusMessage, say, unchecked });
+  const announce = busAnnouncer({ busProject: project.busProject, homeBus: alarmBus().viaHome ? alarmBus().bus : null, projectSlug: project.projectSlug, dryRun, postBus: postBusMessage, say, unchecked });
   // Conflict hand-offs a day old with nothing cleared (stalledHandOffPlan),
   // listed at the end of the pass. A stuck ticket is not a failed step, so
   // they do not change the exit code.
@@ -3593,9 +3610,13 @@ if (cmd === 'whoami') {
     console.error(`${cmd}: the bus is a tracker project, and this project's tracker is "${project.tracker}". Nothing was ${cmd === 'bus-post' ? 'posted' : 'read'}.`);
     process.exit(2);
   }
-  const bus = project.busProject;
+  // A post goes to the alarm bus (SP-514): the project's own, or else the
+  // tracker home project's, its text starting with the project's name. A read
+  // is only ever of the project's own bus.
+  const alarm = cmd === 'bus-post' ? alarmBus() : { bus: project.busProject, viaHome: false };
+  const bus = alarm.bus;
   if (!bus) {
-    console.error(`${cmd}: this project has no bus. Name its tracker project as "busProject" in the project config (docs/TRACKER_MVP.md, "The bus"). Nothing was ${cmd === 'bus-post' ? 'posted' : 'read'}.`);
+    console.error(`${cmd}: this project has no bus${cmd === 'bus-post' && alarm.why ? ` (${alarm.why})` : ''}. Name its tracker project as "busProject" in the project config (docs/TRACKER_MVP.md, "The bus"). Nothing was ${cmd === 'bus-post' ? 'posted' : 'read'}.`);
     process.exit(2);
   }
   const listed = await tracker.listTasksPage(bus, 0, { includeClosed: true });
@@ -3610,7 +3631,7 @@ if (cmd === 'whoami') {
   if (cmd === 'bus-post') {
     const bodyFile = arg('body-file');
     if (!bodyFile) usage();
-    const post = trackerBus.renderBusPost({ text: readBody(bodyFile), node: arg('from') || hostname(), at: trackerBus.mountainTime(Date.now()) });
+    const post = trackerBus.renderBusPost({ text: alarm.viaHome ? trackerBus.labelPost(alarm.label, readBody(bodyFile)) : readBody(bodyFile), node: arg('from') || hostname(), at: trackerBus.mountainTime(Date.now()) });
     if (!post) { console.error('bus-post: the message is empty. Nothing was posted.'); process.exit(2); }
     let chat = trackerBus.pickTeamChat(trackerBus.busTickets(listed.json.tasks, { ownQueue: true }));
     if (!chat) {

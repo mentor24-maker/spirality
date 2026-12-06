@@ -82,6 +82,7 @@ import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, namedProjectFolder } from '../lib/projectConfig.mjs';
+import { withAlarmBus } from '../lib/alarmBus.mjs';
 import { LANES } from '../lib/onboardLanes.mjs';
 import { readEarlierCopy } from '../lib/logTrim.mjs';
 import { laneFile } from './lib/laneFiles.mjs';
@@ -730,7 +731,7 @@ async function pingCommand(key) {
 /** The real IO, for the command. */
 function main(argv) {
   const check = argv.includes('--check');
-  const config = loadProjectConfig({ project: namedProjectFolder() });
+  const config = withAlarmBus(loadProjectConfig({ project: namedProjectFolder() }));
   const home = homedir();
   const logOf = (lane) => laneFile(config, `${lane}.log`, { home });
   const stampOf = (lane) => laneFile(config, `heartbeat-quiet-${lane}`, { home });

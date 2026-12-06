@@ -15,11 +15,12 @@
 # once per ticket per reason every 6 hours. A dry run passes --dry-run too:
 # each reads and prints what it would post, and writes nothing.
 #
-# A project with no bus (no busProject in its project config, the setup's
-# "no" to having one) gives these three nowhere to post, so each would only
-# say so and exit 2, which read as three FAILED lines on every pass (SP-386).
-# With --no-bus none of them runs and nothing is printed here: the relay says
-# once per pass that the bus watchdogs were skipped (relay_no_bus_line).
+# A project with no bus of its own (no busProject in its project config) has
+# its alarms go to the tracker home project's bus (SP-514), so all three run
+# for it as for a project with a bus. Only a project with nowhere at all to
+# post would exit 2 on each, as three FAILED lines on every pass (SP-386):
+# with --no-bus none of them runs, and the relay says once per pass that they
+# were skipped, as a failure (relay_no_bus_line).
 #
 # Then, for a project whose config sets trackerPublicUrl (SP-490), and with a
 # bus or without (it posts only when it has to, and a project with no bus
@@ -84,23 +85,63 @@ run_relay_funnel_watchdog() {
   return 0
 }
 
-# Has this project a bus? Asked once per relay pass, of the same config reader
-# the watchdogs use (run from the project's checkout, SPIRALITY_PROJECT set as
-# for them). "no" only for a config that reads and names no busProject; a
-# config that cannot be read, or a reader that does not know the key, is
-# "unknown", and the watchdogs then run exactly as before, so a wrong answer
-# here can never silence a project that has a bus.
+# Has this project somewhere to post an alarm? Asked once per relay pass, of
+# the checkout whose watchdogs actually run (the project's release, "$RUN_DIR",
+# never Spirality's main: a release older than SP-514 cannot post to the home
+# bus), with SPIRALITY_PROJECT set as for them. Its own bus, or else the
+# tracker home project's (SP-514): `alarmBus`. Prints
+#   yes        somewhere to post
+#   no         a config that reads and has neither
+#   predates   a release that does not know `alarmBus` and whose project has no
+#              bus of its own: its watchdogs would exit "nowhere to post", so
+#              they keep --no-bus until the project's release moves
+#   unknown    a config that cannot be read: the watchdogs run exactly as
+#              before, so a wrong answer here can never silence a project
+#              that has a bus
 relay_bus_state() {
-  local repo="$1" bus
-  bus="$(node "$repo/scripts/project_config.mjs" busProject 2>/dev/null)" || { echo unknown; return 0; }
-  if [ -n "$bus" ]; then echo yes; else echo no; fi
+  local repo="$1" bus own code
+  bus="$(node "$repo/scripts/project_config.mjs" alarmBus 2>/dev/null)"; code=$?
+  if [ "$code" -eq 0 ]; then
+    if [ -n "$bus" ]; then echo yes; else echo no; fi
+    return 0
+  fi
+  if [ "$code" -eq 2 ]; then
+    own="$(node "$repo/scripts/project_config.mjs" busProject 2>/dev/null)" || { echo unknown; return 0; }
+    if [ -n "$own" ]; then echo yes; else echo predates; fi
+    return 0
+  fi
+  echo unknown
   return 0
 }
 
-# The one line a pass on a project with no bus says in place of the
-# watchdogs' failures (SP-386).
+# The bus a project's alarms go to when it has none of its own (SP-514):
+# prints it, or nothing when the project has a bus of its own or none can be
+# found.
+relay_home_bus() {
+  local repo="$1" own bus
+  own="$(node "$repo/scripts/project_config.mjs" busProject 2>/dev/null)" || return 0
+  [ -n "$own" ] && return 0
+  bus="$(node "$repo/scripts/project_config.mjs" alarmBus 2>/dev/null)" || return 0
+  printf '%s\n' "$bus"
+}
+
+# The one line a pass says for a project with no bus of its own whose alarms
+# go to the tracker home project's bus (SP-514).
+relay_home_bus_line() {
+  echo "[relay] ${1:-this project} has no bus of its own, so its alarms go to ${2}'s bus; every watchdog runs as it does for a project with a bus."
+}
+
+# The one line a pass says when a project's release is older than the home-bus
+# fallback (SP-514) and the project has no bus of its own.
+relay_predates_line() {
+  echo "[relay] ${1:-this project} has no bus of its own, and the release it runs (${2:-its release}) predates the home-bus fallback, so its alarms still have nowhere to go until its release moves to one that has it; the bus checks only report here until then."
+}
+
+# The one line a pass says when a project has nowhere at all to post (no bus
+# of its own, and the home project's cannot be found): a failure to fix, not
+# a state to expect, and the ticket watchdogs do not run (SP-514).
 relay_no_bus_line() {
-  echo "[relay] bus watchdogs skipped: ${1:-this project} has no bus (no busProject in its project config), so the heartbeat, stale-ready, stale-answer, reconcile, throughput and checkout-currency checks post nothing. This is expected, not a failure; the heartbeat, throughput and checkout-currency readings still print here."
+  echo "[relay] FAILED: ${1:-this project} has no bus (no busProject in its project config) and the tracker home project's bus could not be found, so the heartbeat, stale-ready, stale-answer, reconcile, throughput and checkout-currency checks have nowhere to post and no alarm from this project will reach anyone. The heartbeat, throughput and checkout-currency readings still print here."
 }
 
 # The daily plist-drift check (SP-499). A change to a plist in
