@@ -11,7 +11,8 @@
  * never gets it. This reads every `*.relay.plist` in the folder and prints
  * one line each for the ones that are not Spirality's `scripts/run_relay.sh`:
  *
- *   project<TAB><slug><TAB><checkout>      a checkout with a spirality.project.json
+ *   project<TAB><slug><TAB><checkout><TAB><lane>   a checkout with a spirality.project.json
+ *                                          (<lane> is its laneName, or the slug when it writes none)
  *   skipped<TAB><plist><TAB><reason>       one that cannot be swept, and why
  *
  * Relays that run Spirality's own script are left out: they clean their own
@@ -37,14 +38,22 @@ export function plistString(text, name) {
 
 const real = (p) => { try { return realpathSync(p); } catch { return p; } };
 
-/** The project's slug from its manifest: `projectSlug`, or the older `productSlug`. */
-function slugOf(checkout) {
+const SLUG = /^[a-z0-9][a-z0-9-]*$/i;
+
+/**
+ * The project's names from its manifest: its tracker slug (`projectSlug`, or
+ * the older `productSlug`) and its lane name (`laneName`, else the slug), the
+ * name its files in the shared log folder carry. `slug` is '' when unusable.
+ */
+function namesOf(checkout) {
   try {
     const m = JSON.parse(readFileSync(join(checkout, 'spirality.project.json'), 'utf8'));
     const slug = m.projectSlug ?? m.productSlug;
-    return typeof slug === 'string' && /^[a-z0-9][a-z0-9-]*$/i.test(slug) ? slug : '';
+    if (typeof slug !== 'string' || !SLUG.test(slug)) return { slug: '', lane: '' };
+    const lane = typeof m.laneName === 'string' && SLUG.test(m.laneName) ? m.laneName : slug;
+    return { slug, lane };
   } catch {
-    return '';
+    return { slug: '', lane: '' };
   }
 }
 
@@ -68,9 +77,9 @@ export function wizardRelays({ agentsDir, repo, own: wantOwn = false }) {
     if (wantOwn && real(checkout) === real(repo)) continue; // Spirality's own relay
     if (!checkout || !existsSync(checkout)) { out.push({ plist, skipped: `its WorkingDirectory (${checkout || 'none'}) is not a folder on this machine` }); continue; }
     if (!existsSync(join(checkout, 'spirality.project.json'))) { out.push({ plist, skipped: `${checkout} holds no spirality.project.json` }); continue; }
-    const slug = slugOf(checkout);
+    const { slug, lane } = namesOf(checkout);
     if (!slug) { out.push({ plist, skipped: `${checkout}/spirality.project.json has no usable projectSlug` }); continue; }
-    out.push({ plist, project: { slug, checkout } });
+    out.push({ plist, project: { slug, checkout, lane } });
   }
   return out;
 }
@@ -81,6 +90,6 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
   if (!agentsDir || !repo) { console.error('usage: wizardRelays.mjs --agents <LaunchAgents folder> --repo <Spirality folder>'); process.exit(2); }
   // --own lists the projects whose relay runs Spirality's script instead (the daily plist-drift check, SP-499).
   for (const r of wizardRelays({ agentsDir, repo, own: process.argv.includes('--own') })) {
-    console.log(r.project ? `project\t${r.project.slug}\t${r.project.checkout}` : `skipped\t${r.plist}\t${r.skipped}`);
+    console.log(r.project ? `project\t${r.project.slug}\t${r.project.checkout}\t${r.project.lane}` : `skipped\t${r.plist}\t${r.skipped}`);
   }
 }

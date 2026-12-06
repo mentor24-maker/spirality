@@ -261,6 +261,17 @@ test('the sweep clears each wizard project from Spirality\'s folder with its own
   assert.equal(s.calls().length, 2);
 });
 
+test('a project with a laneName keeps its stamp and log under the lane name, not the tracker slug', (t) => {
+  const s = sweepScratch(t, { cassidy: { laneName: 'phoebe' } });
+  const r = sweep(s);
+  assert.match(r.stdout, /worktrees \(cassidy\): 1 removed/);
+  assert.match(r.stdout, /logs\/phoebe-worktree-cleanup\.log/);
+  assert.ok(existsSync(join(s.repo, 'logs', 'phoebe-relay.worktree-cleanup')));
+  assert.ok(existsSync(join(s.repo, 'logs', 'phoebe-worktree-cleanup.log')));
+  assert.equal(existsSync(join(s.repo, 'logs', 'cassidy-relay.worktree-cleanup')), false);
+  assert.equal(existsSync(join(s.repo, 'logs', 'cassidy-worktree-cleanup.log')), false);
+});
+
 test('one project failing does not stop the next or the relay, and is tried again', (t) => {
   const s = sweepScratch(t, { alpha: true, beta: true });
   const r = sweep(s, [], { NPM_FAIL_FOR: join(s.repo, 'projects', 'alpha') });

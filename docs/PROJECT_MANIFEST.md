@@ -301,7 +301,10 @@ projects can never share a log or a lock (its slug and lane name are each checke
 
 Write it only for a project whose lanes run from Spirality. A project still
 on a wizard copy of the loop refuses keys it does not know, so a `laneName`
-there would stop its lanes.
+there would stop its lanes. So does a project whose lanes run from a Spirality
+release checkout (`~/loop-logs/releases/last-<project>`): that release's
+`lib/projectConfig.mjs` refuses unknown keys too, so name a release that has
+this change first, then write `laneName`.
 
 - **Kind**: slug
 - **Required**: no

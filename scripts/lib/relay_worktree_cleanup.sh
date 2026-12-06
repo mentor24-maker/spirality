@@ -218,7 +218,7 @@ run_relay_worktree_cleanup() {
 }
 
 run_relay_worktree_sweep() {
-  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" note_stamp="$5" dry="" flags=() pflags=() flag lines kind a b said=""
+  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" note_stamp="$5" dry="" flags=() pflags=() flag lines kind a b c said=""
   shift 5
   for flag in "$@"; do
     # --no-bus is Spirality's own bus state: not handed on, each project is asked.
@@ -230,7 +230,8 @@ run_relay_worktree_sweep() {
     echo "[relay] worktrees (sweep): could not list the project relays in $agents_dir, so no other project's worktrees were cleared this wake: $(printf '%s' "$lines" | tail -1)"
     return 0
   fi
-  while IFS=$'\t' read -r kind a b; do
+  # project lines: a = tracker slug (the label), b = checkout, c = lane name (the file names).
+  while IFS=$'\t' read -r kind a b c; do
     case "$kind" in
       project)
         # Each project has a bus or not on its own config, never Spirality's:
@@ -242,7 +243,7 @@ run_relay_worktree_sweep() {
           pflags+=(--no-bus)
         fi
         RELAY_WORKTREE_CLEANUP_LABEL="$a" RELAY_WORKTREE_CLEANUP_PROJECT="$b" \
-          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/$a-relay.worktree-cleanup" "$log_dir/$a-worktree-cleanup.log" "${pflags[@]}" </dev/null ;;
+          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/${c:-$a}-relay.worktree-cleanup" "$log_dir/${c:-$a}-worktree-cleanup.log" "${pflags[@]}" </dev/null ;;
       skipped)
         # Said once a day (or in a dry run), not on every wake.
         if [ -n "$dry" ] || relay_worktree_cleanup_due "$note_stamp"; then

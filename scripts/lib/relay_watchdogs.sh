@@ -168,20 +168,21 @@ run_relay_plist_drift() {
 #   run_relay_plist_drift_sweep <repo> <limit-seconds> <log-dir> <agents-dir> [--dry-run]
 # The same check for each project whose relay runs Spirality's script (found
 # with scripts/lib/wizardRelays.mjs --own, the relay plists on the machine),
-# each with its own stamp in <log-dir>, named for its slug, so one project's
+# each with its own stamp in <log-dir>, named for its lane name (its laneName, else its slug), so one project's
 # warning is said once a day and one failing does not stop the next. It also
 # returns 0.
 run_relay_plist_drift_sweep() {
-  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" dry="${5:-}" lines kind a b
+  local repo="$1" limit="$2" log_dir="$3" agents_dir="$4" dry="${5:-}" lines kind a b c
   [ -f "$repo/scripts/lib/wizardRelays.mjs" ] || return 0
   if ! lines="$(node "$repo/scripts/lib/wizardRelays.mjs" --own --agents "$agents_dir" --repo "$repo" 2>&1)"; then
     echo "[relay] plist drift (projects): could not list the project relays in $agents_dir, so no project's jobs were checked this wake: $(printf '%s' "$lines" | tail -1)"
     return 0
   fi
-  while IFS=$'\t' read -r kind a b; do
+  # a = tracker slug (the label), b = checkout, c = lane name (the file names).
+  while IFS=$'\t' read -r kind a b c; do
     [ "$kind" = project ] || continue
     RELAY_PLIST_DRIFT_LABEL="$a" RELAY_PLIST_DRIFT_PROJECT="$b" \
-      run_relay_plist_drift "$repo" "$limit" "$log_dir/$a-relay.plist-drift" $dry </dev/null
+      run_relay_plist_drift "$repo" "$limit" "$log_dir/${c:-$a}-relay.plist-drift" $dry </dev/null
   done <<< "$lines"
   return 0
 }

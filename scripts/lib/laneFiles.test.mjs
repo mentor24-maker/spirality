@@ -195,13 +195,15 @@ test('the installer refuses a project whose laneName is Spirality\'s own', () =>
   const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8')).projectSlug;
   const r = plistsFor({ laneName: own });
   assert.notEqual(r.status, 0);
-  assert.match(r.err, /"laneName"/);
+  assert.match(r.err, /Spirality's own lane name or slug \(.+\) in "laneName" or "projectSlug"/);
 });
 
 test('the installer refuses a project whose projectSlug is Spirality\'s own lane name, or whose laneName is its slug', () => {
   const own = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
   const a = plistsFor({ projectSlug: own.laneName || own.projectSlug, laneName: 'elsewhere' });
   assert.notEqual(a.status, 0, 'a slug equal to Spirality\'s lane name is refused');
+  assert.match(a.err, /Spirality's own launchdPrefix .* or projectSlug/);
   const b = plistsFor({ laneName: own.projectSlug });
   assert.notEqual(b.status, 0, 'a lane name equal to Spirality\'s slug is refused');
+  assert.match(b.err, /Spirality's own lane name or slug \(.+\)/, 'the new check, not the older slug one, refuses it');
 });
