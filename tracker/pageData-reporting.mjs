@@ -451,6 +451,11 @@ function conflictsOf(store, projects) {
  * count per row), so the page can show one timeframe at a time. And
  * `custom.growth`, `{ started, finished }`, each a growthFigure comparing the
  * range with the stretch of the same length just before it.
+ * `custom.lists` (SP-518) is the tasks behind the Key Performance
+ * Indicators, newest first, each `{ id, name, type, at, hours }` (`hours`
+ * null with no estimate): `tasks` is the tasks counted as `finished` (and
+ * the ones with hours are the human hours added up), `features` the Feature
+ * ones counted in `byType.feature.finished`, so each list adds up to its figure.
  * `custom` may instead be `{ all: true }`: the same figures over all time,
  * equal to the fixed `all` range's, with `from` the Mountain-time midnight
  * of the day the first ticket in scope was filed (today, when there is none)
@@ -545,6 +550,9 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
   // The picked timeframe's one row per task that finished or was closed without finishing in it (SP-502).
   const customWindow = custom ? windows[windows.length - 1] : null;
   const outcomeRows = [];
+  // The popups behind the Key Performance Indicators (SP-518): the tasks each figure counts, one list per figure, from the same tickets.
+  const doneRows = [];
+  const featureRows = [];
   const machineActor = new Map();
   const isMachineActor = (id) => {
     if (!machineActor.has(id)) machineActor.set(id, store.getActor(id)?.kind === 'machine');
@@ -577,6 +585,9 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       const done = finishedAt(store, ticket);
       inRanges(byType[ofType].started, ticket.createdAt);
       if (done) inRanges(byType[ofType].finished, done);
+      if (done && customWindow && ofType === 'feature' && within(customWindow, Date.parse(done))) {
+        featureRows.push({ id: ticket.id, name: ticket.name, type: ofType, at: Date.parse(done), hours: null });
+      }
       if (!picked) continue;
       if (!done && ticket.status === LIVE) {
         const closed = closedLiveAt(store, ticket);
@@ -603,6 +614,7 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
             estimates[w.key].push(hours);
           }
           if (customWindow && within(customWindow, doneAt)) {
+            doneRows.push({ id: ticket.id, name: ticket.name, type: ofType, at: doneAt, hours });
             outcomeRows.push({ id: ticket.id, name: ticket.name, project: p.slug, at: doneAt, sentBack: flow.rounds, waited: flow.waited, closed: null, toFinish: flow.toFinish });
           }
         }
@@ -666,6 +678,9 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       listed: Math.min(newest.length, OUTCOME_TASKS),
       tasks: newest.slice(0, OUTCOME_TASKS).map((x) => ({ ...x, at: new Date(x.at).toISOString() })),
     };
+    const listOf = (rows) => rows.slice()
+      .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, undefined, { numeric: true }))
+      .map((x) => ({ ...x, at: new Date(x.at).toISOString() }));
     const growthOfCustom = (kind) => (allTime
       ? growthFigure(kind === 'started' ? started.custom : finished.custom, 0, { firstFiled: null, start: null })
       : growthFigure(customGrowth[kind].current, customGrowth[kind].previous, { firstFiled, start: custom.from - 1 - customLength }));
@@ -684,6 +699,7 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       notFinished: columnOf(notFinished, 'custom'),
       growth: { started: growthOfCustom('started'), finished: growthOfCustom('finished') },
       outcomes,
+      lists: { tasks: listOf(doneRows), features: listOf(featureRows) },
     };
   };
   return {

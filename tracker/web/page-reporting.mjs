@@ -104,7 +104,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ['Human Hours', f.humanHours.estimated ? escapeHtml(hoursOf(f.humanHours.hours)) : quiet('no estimates yet')],
     ['Full-time Coders', f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.humanHours.days) / 8) * 10) / 10) : quiet('no estimates yet')],
   ] : [];
-  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map(([label, figure]) => `<div class="kpi"><dt>${label}</dt><dd>${figure}</dd></div>`).join('')}</dl></section>`;
+  const kpiKeys = ['tasks', 'features', 'hours', 'coders'];
+  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map(([label, figure], i) => `<div class="kpi"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`).join('')}</dl><dialog class="kpi-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
@@ -178,6 +179,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     picker.addEventListener('change', () => redraw(r.project ?? '', { ...picked(), preset: 'custom' }, r.type ?? ''));
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
+  wireKpiPopups(main.querySelector('.kpi-pod'), f, range);
   const outcomes = main.querySelector('.outcomes-toggle');
   outcomes?.addEventListener('click', () => {
     const shut = main.querySelector('table.outcomes').classList.toggle('collapsed');
@@ -407,4 +409,63 @@ function reportsPath(slug, range, type = '') {
   }
   const text = query.toString();
   return `/reports${text ? `?${text}` : ''}`;
+}
+
+/**
+ * The popups behind the Key Performance Indicators (SP-518): each figure's
+ * button opens the tasks it counts, from the answer's `lists` (so a list
+ * adds up to its figure), under a title naming the figure and the timeframe.
+ * Human Hours lists the finished tasks with an estimate and counts the rest;
+ * Full-time Coders shows its sum as plain arithmetic.
+ */
+export function kpiPopup(key, f, range) {
+  const lists = f.lists;
+  const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
+  const link = (x) => `<a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a>`;
+  const finishedOn = (x) => escapeHtml(new Date(x.at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' }));
+  const typeName = (x) => escapeHtml(x.type === 'none' ? 'No Type Yet' : x.type.charAt(0).toUpperCase() + x.type.slice(1));
+  const grid = (headers, rows, foot = '') => `<div class="table-wrap"><table class="counts report kpi-list"><thead><tr>${headers.map((h, i) => `<th${i === 1 ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
+  const taskRows = (list) => list.map((x) => `<tr><td class="count">${link(x)}</td><td class="name">${escapeHtml(x.name)}</td><td class="count">${typeName(x)}</td><td class="count">${finishedOn(x)}</td></tr>`).join('');
+  const timeframe = range.preset === 'all' ? 'All Time' : `${range.from} to ${range.to}`;
+  const empty = '<p class="quiet">No task finished in this timeframe.</p>';
+  if (key === 'tasks' || key === 'features') {
+    const list = key === 'tasks' ? lists.tasks : lists.features;
+    return {
+      title: `${key === 'tasks' ? 'Tasks Completed' : 'Features Completed'}: ${list.length}, ${timeframe}`,
+      body: list.length ? grid(['Task', 'Name', 'Type', 'Finished On'], taskRows(list)) : empty,
+    };
+  }
+  const hours = f.humanHours;
+  if (key === 'hours') {
+    const counted = lists.tasks.filter((x) => x.hours != null);
+    const rows = counted.map((x) => `<tr><td class="count">${link(x)}</td><td class="name">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(hoursOf(x.hours))}</td></tr>`).join('');
+    const foot = `<tfoot><tr><th scope="row" colspan="2">Total</th><td class="count">${escapeHtml(hoursOf(hours.hours ?? 0))}</td></tr></tfoot>`;
+    const left = lists.tasks.length - counted.length;
+    return {
+      title: `Human Hours: ${hoursOf(hours.hours ?? 0)}, ${timeframe}`,
+      body: (counted.length ? grid(['Task', 'Name', 'Estimated Hours'], rows, foot) : '<p class="quiet">No estimates yet in this timeframe.</p>')
+        + `<p class="quiet">${left} finished task${left === 1 ? '' : 's'} with no estimate, left out of the total.</p>`,
+    };
+  }
+  const coders = hours.estimated ? Math.round((Number(hours.hours) / Number(hours.days) / 8) * 10) / 10 : null;
+  return {
+    title: `Full-time Coders: ${coders ?? 'no estimates yet'}, ${timeframe}`,
+    body: coders == null ? '<p class="quiet">No estimates yet in this timeframe.</p>'
+      : `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ ${Number(hours.days)} day${Number(hours.days) === 1 ? '' : 's'} ÷ 8 hours a day = <strong>${coders}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
+  };
+}
+
+/** Open a figure's popup on a click or Enter, and fill it from the timeframe's answer each time. */
+function wireKpiPopups(pod, f, range) {
+  if (!pod || !f) return;
+  const dialog = pod.querySelector('dialog.kpi-details');
+  for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
+  for (const b of pod.querySelectorAll('button.kpi-open')) {
+    b.addEventListener('click', () => {
+      const shown = kpiPopup(b.dataset.kpi, f, range);
+      dialog.querySelector('#kpi-details-title').textContent = shown.title;
+      dialog.querySelector('.kpi-details-body').innerHTML = shown.body;
+      dialog.showModal();
+    });
+  }
 }

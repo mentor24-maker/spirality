@@ -1051,3 +1051,67 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.match(app, /markNav\(reporting \? 'reporting' :/);
   assert.match(app, /if \(reporting\) \{\s*await drawReporting\(\);/);
 });
+
+test('Reporting: each Key Performance Indicator\'s list adds up to its figure, for every type picked and timeframe (SP-518)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracker-demo-kpi-lists-'));
+  const clock = tickingClock();
+  const store = openStore(join(dir, 'tracker.db'), { now: clock });
+  try {
+    seedDemo(store, { operatorName: 'Dane', clock });
+    const now = clock.time();
+    for (const custom of [{ all: true }, { from: now - 7 * DAY + 1, to: now }]) {
+      for (const type of [null, 'feature', 'fix', 'operational']) {
+        const c = reportsOf(store, { now, custom, type }).custom;
+        const label = `${JSON.stringify(custom)} type ${type}`;
+        assert.equal(c.lists.tasks.length, c.finished, `${label}: Tasks Completed`);
+        assert.equal(c.lists.features.length, c.byType.feature.finished, `${label}: Features Completed`);
+        assert.ok(c.lists.features.every((x) => x.type === 'feature'));
+        const counted = c.lists.tasks.filter((x) => x.hours != null);
+        assert.equal(counted.length, c.humanHours.estimated, `${label}: tasks with an estimate`);
+        assert.equal(c.lists.tasks.length - counted.length, c.humanHours.notEstimated);
+        const total = counted.reduce((n, x) => n + x.hours, 0);
+        assert.equal(counted.length ? total : null, c.humanHours.hours, `${label}: Human Hours`);
+        const times = c.lists.tasks.map((x) => Date.parse(x.at));
+        assert.deepEqual(times, times.slice().sort((a, b) => b - a), 'newest first');
+        for (const x of c.lists.tasks) assert.ok(x.id && x.name && x.type, 'id, name and type on every row');
+      }
+    }
+    const all = reportsOf(store, { now, custom: { all: true } }).custom;
+    assert.ok(all.lists.tasks.length > 0 && all.lists.features.length > 0, 'the demo gives the lists something to list');
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Reporting: a Key Performance Indicator opens a popup naming it and the timeframe, with each task linked and escaped (SP-518)', () => {
+  const app = readFileSync(new URL('./web/page-reporting.mjs', import.meta.url), 'utf8');
+  assert.match(app, /<button type="button" class="kpi-open" data-kpi="\$\{kpiKeys\[i\]\}" aria-haspopup="dialog">/, 'each figure is a real button, reachable by keyboard');
+  assert.match(app, /<dialog class="kpi-details"[^>]*>.*Close<\/button>/s, 'a Close button is there; Escape shuts a modal dialog itself');
+  assert.match(app, /dialog\.close\(\)/);
+  assert.match(app, /dialog\.showModal\(\)/);
+  const start = app.indexOf('export function kpiPopup');
+  const src = app.slice(start, app.indexOf('/** Open a figure', start)).replace('export function', 'function');
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const popup = new Function('escapeHtml', `${src}\nreturn kpiPopup;`)(esc);
+  const row = (id, name, type, hours) => ({ id, name, type, at: '2026-11-03T18:00:00.000Z', hours });
+  const f = {
+    lists: { tasks: [row('SP-1', '<b>Bold</b>', 'feature', 3), row('SP-2', 'Fix it', 'fix', null), row('SP-3', 'Third', 'feature', 1.5)], features: [row('SP-1', '<b>Bold</b>', 'feature', 3), row('SP-3', 'Third', 'feature', 1.5)] },
+    humanHours: { hours: 4.5, estimated: 2, days: 3 },
+  };
+  const range = { preset: 'custom', from: '2026-11-01', to: '2026-11-03' };
+  const tasks = popup('tasks', f, range);
+  assert.match(tasks.title, /^Tasks Completed: 3, 2026-11-01 to 2026-11-03$/);
+  assert.equal((tasks.body.match(/<tr>/g) ?? []).length - 1, 3, 'a row per task');
+  assert.match(tasks.body, /<a href="\/t\/SP-1">SP-1<\/a>/);
+  assert.match(tasks.body, /&lt;b&gt;Bold&lt;\/b&gt;/);
+  assert.doesNotMatch(tasks.body, /<b>Bold/);
+  assert.match(tasks.body, /Nov 3, 2026/);
+  assert.equal((popup('features', f, range).body.match(/<tr>/g) ?? []).length - 1, 2);
+  const hours = popup('hours', f, range);
+  assert.match(hours.title, /^Human Hours: 4.5 hours/);
+  assert.match(hours.body, /<th scope="row" colspan="2">Total<\/th><td class="count">4.5 hours<\/td>/);
+  assert.match(hours.body, /1 finished task with no estimate/);
+  assert.doesNotMatch(hours.body, /Fix it/, 'a task with no estimate is counted, not listed');
+  const coders = popup('coders', f, range);
+  assert.match(coders.body, /4\.5 hours ÷ 3 days ÷ 8 hours a day = <strong>0\.2<\/strong>/);
+  assert.match(popup('tasks', { ...f, lists: { tasks: [], features: [] } }, { preset: 'all' }).body, /No task finished/);
+  assert.match(popup('tasks', f, { preset: 'all' }).title, /All Time$/);
+});
