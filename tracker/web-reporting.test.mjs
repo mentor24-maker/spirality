@@ -315,16 +315,36 @@ test('Reporting is in the header after Tasks and Topics, served at /reporting, a
   } finally { await f.cleanup(); }
 });
 
-test('Reporting: the first table is Task Productivity: one row, Started, Finished and Growth Rate for the timeframe picked (SP-230, SP-496)', () => {
+test('Reporting: Task Productivity opens with the Key Performance Indicators pod: four figures in a 2x2 grid, the old Started / Finished / Growth Rate table gone (SP-517)', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('));
   const page = fn.slice(fn.indexOf('<h1>Reporting</h1>'));
   const firstHeading = page.match(/<h2>([^<]*)<\/h2>/);
   assert.equal(firstHeading[1], 'Task Productivity');
   assert.doesNotMatch(app, /Tasks Finished and Started/);
-  assert.match(page, /<p class="quiet">Started: filed in the timeframe picked\. Finished: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test\./);
-  assert.match(page, /table\('productivity', \['Started', 'Finished', 'Growth Rate'\], `<tr>\$\{cell\(\(x\) => Number\(x\.started\)\)\}\$\{cell\(\(x\) => Number\(x\.finished\)\)\}\$\{cell\(\(x\) => growthCell\(x\.growth\?\.finished\)\)\}<\/tr>`\)/);
-  assert.doesNotMatch(fn, /r\.ranges|r\.growthPeriods|report-growth|time-split-range/, 'no table draws the fixed ranges, no growth or range picker of its own');
+  assert.doesNotMatch(app, /Growth Rate|growthCell|table\('productivity'/, 'Growth Rate left the page with the table');
+  assert.match(page, /<p class="quiet">Tasks Completed: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test\./);
+  assert.match(page, /divided by the days in the timeframe and by an 8-hour day/);
+  assert.match(fn, /<h3>Key Performance Indicators<\/h3>/);
+  // The figures, in order, run here against a timeframe's answer.
+  const start = fn.indexOf('const kpiFigures');
+  const src = fn.slice(start, fn.indexOf('const kpiPod'));
+  const drawFigures = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', `${src}\nreturn kpiFigures;`);
+  const quiet = (t) => `<span class="quiet">${t}</span>`;
+  const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
+  const esc = (t) => String(t);
+  const answer = (hours, estimated) => ({ finished: 7, byType: { feature: { finished: 3 } }, humanHours: { hours, estimated, days: 30 } });
+  assert.deepEqual(drawFigures(answer(120, 4), esc, quiet, hoursOf), [
+    ['Tasks Completed', '7'], ['Features Completed', '3'], ['Human Hours', '120 hours'], ['Full-time Coders', '0.5'],
+  ]);
+  const none = drawFigures(answer(null, 0), esc, quiet, hoursOf);
+  assert.equal(none[2][1], '<span class="quiet">no estimates yet</span>');
+  assert.equal(none[3][1], '<span class="quiet">no estimates yet</span>');
+  assert.deepEqual(drawFigures(null, esc, quiet, hoursOf) ?? [], [], 'a range the server could not be asked for draws no figures');
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(2,/);
+  assert.match(css, /\.kpi dt \{[^}]*font-weight: 700/);
+  assert.match(css, /\.kpi dd \{[^}]*font-size: var\(--text-3xl\); font-weight: 700/);
 });
 
 test('Reporting: a custom range counts tasks started and finished on its start and end dates, not the day before or after (SP-240)', () => {
@@ -403,11 +423,11 @@ test('Reporting: the custom range splits started and finished by day, one entry 
   } finally { r.done(); }
 });
 
-test('Reporting: a bar chart sits right of the Task Productivity table, drawn from the timeframe\'s days and gone on a bad range (SP-368, SP-496)', () => {
+test('Reporting: a bar chart sits right of the Key Performance Indicators pod, drawn from the timeframe\'s days and gone on a bad range (SP-368, SP-496)', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
   // Its place: one row, the table first, the chart after it.
-  assert.match(fn, /<div class="productivity-row">\s*\$\{table\('productivity'[\s\S]*?\)\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom\) : ''\}<\/figure>\s*<\/div>/);
+  assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.productivity-row \{ display: flex; flex-wrap: wrap;/);
@@ -525,21 +545,6 @@ test('Reporting growth: 4 started this week against 2 the week before is +100%, 
     assert.deepEqual(reportsOf(r.store, { now: r.now }).growthPeriods, GROWTH_PERIODS.map(({ key, label }) => ({ key, label })));
     assert.deepEqual(GROWTH_PERIODS.map((g) => g.label), ['Weekly', 'Monthly', 'Annual']);
   } finally { r.done(); }
-});
-
-test('Reporting: Growth Rate is the timeframe\'s own figure, read from the answer; the cell says its quiet phrases (SP-241, SP-496)', () => {
-  const app = pageScript();
-  const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function pickerDay('));
-  assert.match(fn, /growthCell\(x\.growth\?\.finished\)/);
-  // The cell itself, run here.
-  const src = app.slice(app.indexOf('function growthCell('));
-  const growthCell = new Function(`${src.slice(0, src.indexOf('\n}\n') + 3)}\nreturn growthCell;`)();
-  assert.equal(growthCell({ change: 100, reason: null }), '+100%');
-  assert.equal(growthCell({ change: -50, reason: null }), '-50%');
-  assert.equal(growthCell({ change: 0, reason: null }), '0%');
-  assert.equal(growthCell({ change: null, reason: 'none-before' }), '<span class="quiet">none in the period before</span>');
-  assert.equal(growthCell({ change: null, reason: 'too-young' }), '<span class="quiet">not enough history yet</span>');
-  assert.equal(growthCell(undefined), '');
 });
 
 /** True when `ms` is within ten minutes of `days` days: the test clock ticks a minute per reading. */

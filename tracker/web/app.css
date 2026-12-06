@@ -372,10 +372,13 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 /* A short table's wrap is as narrow as the table was before it had one. */
 .table-wrap:has(> table.counts) { max-width: 24rem; }
 .table-wrap:has(> table.counts.report) { max-width: 40rem; }
-.table-wrap:has(> table.counts.report.productivity) { max-width: 56rem; }
 /* Task Productivity (SP-368): the table on the left, its by-day chart right-aligned across from it; on a narrow window the chart drops below. */
 .productivity-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5); }
-.productivity-row > .table-wrap { flex: 0 1 auto; min-width: 0; }
+.kpi-pod { flex: 0 1 auto; min-width: 0; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--bg-surface); }
+.kpi-pod h3 { margin: 0 0 var(--space-3); }
+.kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(9rem, 1fr)); gap: var(--space-4); margin: 0; }
+.kpi dt { font-size: var(--text-xl); font-weight: 700; }
+.kpi dd { margin: var(--space-1) 0 0; font-size: var(--text-3xl); font-weight: 700; }
 table.outcomes.collapsed .task-row { display: none; }
 table.outcomes tr.total td { font-weight: 600; }
 .productivity-chart { flex: 1 1 20rem; max-width: 36rem; margin: 0 0 0 auto; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--bg-surface); }

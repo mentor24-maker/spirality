@@ -29,9 +29,8 @@ export function spanOf(ms) {
  * them); changing a date switches the dropdown to Custom Range, and the dates
  * picked are the ones asked for. Every table draws one column per figure
  * from the `custom` part of the server's answer (the picked dates, or `all`
- * for All Time): Task Productivity (Started, Finished, Growth Rate against the
- * stretch of the same length just before, with the Tasks by Day chart
- * beside it), By Type, Efficiency, Who Started the Finished Tasks, Closed
+ * for All Time): Task Productivity (the Key Performance Indicators pod, with the
+ * Tasks by Day chart beside it), By Type, Efficiency, Who Started the Finished Tasks, Closed
  * Without Finishing, Human Hours of Work Done, Time to Finish, Sent Back,
  * Waiting on You and Where the Time Goes with the tasks that took the most
  * time. Any change to the timeframe, the project or Type asks the server
@@ -98,6 +97,14 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const hoursCells = cell((x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : quiet('no estimates yet in this timeframe')))
     + cell((x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)} estimated` : noneFinished))
     + cell((x) => (x.humanHours.estimated ? `about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day` : quiet('no estimates yet in this timeframe')));
+  // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, in a 2x2 grid.
+  const kpiFigures = f ? [
+    ['Tasks Completed', String(Number(f.finished))],
+    ['Features Completed', String(Number(f.byType.feature.finished))],
+    ['Human Hours', f.humanHours.estimated ? escapeHtml(hoursOf(f.humanHours.hours)) : quiet('no estimates yet')],
+    ['Full-time Coders', f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.humanHours.days) / 8) * 10) / 10) : quiet('no estimates yet')],
+  ] : [];
+  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map(([label, figure]) => `<div class="kpi"><dt>${label}</dt><dd>${figure}</dd></div>`).join('')}</dl></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
@@ -119,9 +126,9 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ${scopeNote}
     <p class="quiet custom-range-note"${problem ? '' : ' hidden'}>${escapeHtml(problem ?? '')}</p>
     <h2>Task Productivity</h2>
-    <p class="quiet">Started: filed in the timeframe picked. Finished: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test. Growth Rate: finished tasks compared with the same length of time just before it.</p>
+    <p class="quiet">Tasks Completed: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test. Features Completed: those of the Feature type. Human Hours: the build loop's estimate for them, as under Human Hours of Work Done. Full-time Coders: the human hours divided by the days in the timeframe and by an 8-hour day.</p>
     <div class="productivity-row">
-      ${table('productivity', ['Started', 'Finished', 'Growth Rate'], `<tr>${cell((x) => Number(x.started))}${cell((x) => Number(x.finished))}${cell((x) => growthCell(x.growth?.finished))}</tr>`)}
+      ${kpiPod}
       <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom) : ''}</figure>
     </div>
     <h2>By Type</h2>
@@ -321,20 +328,6 @@ function conflictSection(c) {
     ${files}
     <h3>Every Conflict</h3>
     ${list}`;
-}
-
-/**
- * One Growth Rate cell (SP-241) from the server's growth figure: the change
- * with its sign ("+25%", "-10%", "0%"), or a quiet phrase when there is no
- * fair number: not enough history yet, or none in the period before.
- */
-function growthCell(figure) {
-  if (!figure) return '';
-  if (figure.change == null) {
-    return `<span class="quiet">${figure.reason === 'too-young' ? 'not enough history yet' : 'none in the period before'}</span>`;
-  }
-  const n = Number(figure.change);
-  return `${n > 0 ? '+' : ''}${n}%`;
 }
 
 /** A date picker's value (YYYY-MM-DD) for a local calendar day. */
