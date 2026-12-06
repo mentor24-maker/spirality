@@ -165,6 +165,34 @@ age, or `none`) and posts nothing. A folder that cannot be read prints
 relay pass. The decisions are `lib/panicRestart.js`; the IO is
 `scripts/heartbeat.mjs`.
 
+## Jobs that did not come back after a restart (SP-513)
+
+After a restart the Mini's background jobs should all be running again, and one
+that is not is easy to miss: on 2026-12-06 Colima stayed down for over an hour
+while the tracker and every lane had come back. On the first `--check` run of
+a boot (the boot time is `sysctl -n kern.boottime`; the stamp `heartbeat-boot`
+beside the lane logs remembers the boot already looked at) and again on the
+first run 15 minutes after it, the heartbeat reads every job in
+`~/Library/LaunchAgents` with `launchctl print gui/<uid>/<label>` and judges
+each `RunAtLoad` job: running, or finished with last exit 0, is back; stopped
+with another exit, never started, or not loaded at all is not. One bus line per
+boot: `ALARM: after the Mini restarted at <Mountain time>, these jobs did not
+come back: <label> (last exit <n>), ...`. The 15-minute look names only a job
+not named before, and posts one closing line when everything named has come
+back. Nothing is posted when all are back.
+
+Colima is also asked directly (`colima status`), whenever a Colima job is
+installed, because its job can exit 0 while the machine under it is down. A
+failing status names `colima` with the first line of its error.
+
+A job whose `launchctl print` text does not have the lines the parser needs is
+named as `cannot tell`, never counted as fine, since the output differs between
+macOS versions. The tracker's home project only checks. `npm run heartbeat`
+alone prints one `after restart:` line (when the Mini booted, and which jobs are
+not back, or `all jobs back`) and posts nothing. This only tells: it restarts
+nothing, and fixing Colima's own start is StarCaster's. The decisions are
+`lib/bootRecovery.js`; the IO is `scripts/heartbeat.mjs`.
+
 ## The calls for Dane
 
 The sort follows [PLAN.md](PLAN.md) "What stays project-specific", which

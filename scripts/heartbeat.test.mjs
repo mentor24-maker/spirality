@@ -9,7 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
-import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, runPanicCheck, PANIC_FOLDER, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
+import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, runPanicCheck, PANIC_FOLDER, runBootCheck, inspectJobs, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
 import { spawnSync } from 'node:child_process';
 import { LANES } from '../lib/onboardLanes.mjs';
 
@@ -694,4 +694,122 @@ test('panic: a failed post is said, exits 1 and is not marked as told, so the ne
 
 test('panic: the folder is the one macOS writes', () => {
   assert.equal(PANIC_FOLDER, '/Library/Logs/DiagnosticReports');
+});
+
+// --- jobs after a restart (SP-513) ------------------------------------------------
+
+const BOOT_MS = 1796572640 * 1000;
+const bootPrint = ({ state = 'running', exit = '(never exited)', props = 'keepalive | runatload' } = {}) =>
+  `gui/501/x = {\n\tstate = ${state}\n\tproperties = ${props}\n\tlast exit code = ${exit}\n}\n`;
+
+/** A stand-in launchctl: one print per label, 113 for a label not in `prints`. */
+function standIn({ prints = {}, plists = {}, colima = null }) {
+  return inspectJobs({
+    labels: Object.keys({ ...prints, ...plists }),
+    print: (label) => {
+      if (!(label in prints)) return { status: 113, stdout: '' };
+      if (prints[label] instanceof Error) throw prints[label];
+      return prints[label];
+    },
+    plist: (label) => (label in plists ? plists[label] : null),
+    colima,
+  });
+}
+const up = { status: 0, stdout: bootPrint() };
+const downJob = { status: 0, stdout: bootPrint({ state: 'not running', exit: '1' }) };
+
+function bootRun({ results, boot = { ok: true, ms: BOOT_MS }, own = true, check = true, busProject = 'example-bus', failPost = false, kept = { text: '' }, now = BOOT_MS + 120_000, readable = true }) {
+  const posts = [];
+  const lines = [];
+  const errs = [];
+  const code = runBootCheck({
+    own, homeSlug: 'home-project', check, busProject, now,
+    boot: () => boot,
+    inspect: () => (readable ? { readable: true, results } : { readable: false, why: 'reading the folder failed: EPERM' }),
+    post: (t) => { posts.push(t); return failPost ? { ok: false, why: 'stub outage' } : { ok: true }; },
+    record: { read: () => kept.text, write: (t) => { kept.text = t; } },
+    out: (l) => lines.push(l), err: (l) => errs.push(l),
+  });
+  return { code, posts, lines, errs, kept };
+}
+
+test('boot: a stopped RunAtLoad job with last exit 1 after a new boot posts one ALARM naming it; the same boot posts nothing more', () => {
+  const results = standIn({ prints: { 'com.example.up': up, 'com.example.down': downJob } });
+  const kept = { text: '' };
+  const first = bootRun({ results, kept });
+  assert.equal(first.code, 0);
+  assert.equal(first.posts.length, 1);
+  assert.match(first.posts[0], /^ALARM: after the Mini restarted at .* MT, these jobs did not come back: com\.example\.down \(last exit 1\)$/);
+  assert.match(first.lines[0], /^after restart: the Mini booted .*; not back: com\.example\.down \(last exit 1\)$/);
+  const second = bootRun({ results, kept });
+  assert.equal(second.posts.length, 0);
+  assert.deepEqual(second.lines, []);
+});
+
+test('boot: 15 minutes in, a job still down is not said twice, and one that came back gets one closing line', () => {
+  const down = standIn({ prints: { 'com.example.down': downJob } });
+  const kept = { text: '' };
+  bootRun({ results: down, kept });
+  assert.equal(bootRun({ results: down, kept, now: BOOT_MS + 16 * 60_000 }).posts.length, 0);
+  const kept2 = { text: '' };
+  bootRun({ results: down, kept: kept2 });
+  const healed = standIn({ prints: { 'com.example.down': up } });
+  const back = bootRun({ results: healed, kept: kept2, now: BOOT_MS + 16 * 60_000 });
+  assert.equal(back.posts.length, 1);
+  assert.match(back.posts[0], /every job named earlier is back: com\.example\.down$/);
+  assert.equal(bootRun({ results: healed, kept: kept2, now: BOOT_MS + 17 * 60_000 }).posts.length, 0);
+});
+
+test('boot: a failing colima status is named in the alarm with its first line', () => {
+  const results = standIn({ prints: { 'com.example.colima': { status: 0, stdout: bootPrint({ state: 'not running', exit: '0' }) } }, colima: () => ({ ok: false, why: 'FATA[0000] connection refused' }) });
+  const r = bootRun({ results });
+  assert.equal(r.posts.length, 1);
+  assert.match(r.posts[0], /did not come back: colima \(colima status failed: FATA\[0000\] connection refused\)$/);
+});
+
+test('boot: a job that cannot be read is cannot tell, never fine', () => {
+  const results = standIn({ prints: { 'com.example.odd': { status: 0, stdout: 'something else entirely' }, 'com.example.broke': { status: 5, stdout: '' } } });
+  const r = bootRun({ results });
+  assert.equal(r.posts.length, 1);
+  assert.match(r.posts[0], /com\.example\.odd \(cannot tell: no "state" line in launchctl print\), com\.example\.broke \(cannot tell: launchctl print exited 5\)$/);
+  const broke = standIn({ prints: { 'com.example.x': Object.assign(new Error('spawn'), { code: 'ETIMEDOUT' }) } });
+  assert.match(broke[0].detail, /ETIMEDOUT/);
+});
+
+test('boot: a job not loaded is not back only when its plist runs at load', () => {
+  const results = standIn({ plists: { 'com.example.boot': '<key>RunAtLoad</key><true/>', 'com.example.timer': '<key>StartInterval</key>', 'com.example.lost': null } });
+  assert.deepEqual(results.map((x) => [x.label, x.verdict]), [['com.example.boot', 'not-back'], ['com.example.lost', 'cannot-tell']]);
+});
+
+test('boot: all back posts nothing; a plain run prints one line and writes nothing', () => {
+  const r = bootRun({ results: standIn({ prints: { 'com.example.up': up } }) });
+  assert.equal(r.posts.length, 0);
+  assert.match(r.lines[0], /; all jobs back$/);
+  const plain = bootRun({ results: standIn({ prints: { 'com.example.d': downJob } }), check: false });
+  assert.equal(plain.posts.length, 0);
+  assert.equal(plain.lines.length, 1);
+  assert.equal(plain.kept.text, '');
+});
+
+test('boot: only the tracker\'s home project checks; an unreadable boot time or folder says cannot tell and posts nothing', () => {
+  const results = standIn({ prints: { 'com.example.d': downJob } });
+  const other = bootRun({ results, own: false });
+  assert.deepEqual(other.lines, ['after restart: watched by home-project\'s relay, not this project\'s (one machine, one warning)']);
+  assert.equal(other.posts.length, 0);
+  assert.match(bootRun({ results, own: { problem: 'no config' } }).lines[0], /^after restart: not checked/);
+  const noBoot = bootRun({ results, boot: { ok: false, why: 'sysctl kern.boottime exited 1' } });
+  assert.deepEqual(noBoot.lines, ['after restart: cannot tell (sysctl kern.boottime exited 1)']);
+  assert.equal(noBoot.posts.length, 0);
+  const noList = bootRun({ results, readable: false });
+  assert.match(noList.lines[0], /^after restart: cannot tell \(reading the folder failed/);
+  assert.equal(noList.code, 0);
+  assert.equal(bootRun({ results, busProject: null }).posts.length, 0, 'no bus: nothing posted');
+});
+
+test('boot: a failed post is reported, fails the run and is not marked as said', () => {
+  const kept = { text: '' };
+  const r = bootRun({ results: standIn({ prints: { 'com.example.d': downJob } }), failPost: true, kept });
+  assert.equal(r.code, 1);
+  assert.match(r.errs[0], /FAILED \(stub outage\)/);
+  assert.equal(kept.text, '');
 });
