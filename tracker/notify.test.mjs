@@ -517,7 +517,7 @@ test('one hand-over sends one text to the project\'s alert phone: id, name, the 
     'http://tracker.example:8787/mlist?ticket=AL-1',
     'Status: Needs your input',
     'Needed: pick Resend or Postmark',
-    'http://tracker.example:8787/t/AL-1',
+    'http://tracker.example:8787/list/alpha',
   ].join('\n'));
   assert.equal(f.mail.length, 1, 'the email still goes too');
   assert.ok(f.lines.includes("hand-over text sent: AL-1 (needs your input) to the project's alert phone."), f.lines.join('\n'));
@@ -669,13 +669,13 @@ test('the text links to its own address, the one that opens on a phone, not the 
   const mail = [];
   const texts = [];
   const notifier = createNotifier({
-    store, to: 'x@example.com', pageUrl: 'http://127.0.0.1:4180', textPageUrl: 'http://mac-mini.local:4180',
+    store, to: 'x@example.com', pageUrl: 'http://127.0.0.1:4180', textPageUrl: 'https://spirality.alphire.agency',
     send: async (m) => { mail.push(m); }, sendText: async (t) => { texts.push(t); },
   });
   const t = store.fileTicket({ project: 'alpha', actor: loop.id, name: 'X', status: 'building' });
   const moved = store.changeTicket(t.id, { actor: loop.id, status: 'needs your input' });
   await notifier.afterWrite(moved.ticket, moved.changed);
-  assert.match(texts[0].text, /\nhttp:\/\/mac-mini\.local:4180\/t\/AL-1$/);
+  assert.match(texts[0].text, /\nhttps:\/\/spirality\.alphire\.agency\/list\/alpha$/);
   assert.match(mail[0].text, /http:\/\/127\.0\.0\.1:4180\/t\/AL-1/, 'the email is unchanged');
   store.close();
 });
@@ -742,19 +742,21 @@ test('handOverText: the ask cut to about 300 characters, the name kept on one li
   assert.equal(status, 'Status: Ready to launch');
   assert.ok(needed.length <= 'Needed: '.length + TEXT_ASK_LIMIT, needed.length);
   assert.ok(needed.endsWith('…'));
-  assert.equal(link, 'http://x:1/t/AL%201');
+  assert.equal(link, 'http://x:1/t/AL%201', 'with no project slug known, the ticket\'s own page');
+  assert.equal(handOverText({ ticket: { id: 'AL 1', name: 'n', status: 'needs your input', project: 'al pha' }, ask: null, pageUrl: 'http://x:1/' }).split('\n')[4], 'http://x:1/list/al%20pha');
   assert.match(handOverText({ ticket: { id: 'A', name: 'n', status: 'needs your input' }, ask: null, pageUrl: 'http://x' }), /no question card/);
 });
 
 test('handOverText: the second line is the phone page link to the ticket, the rest follow in order', () => {
-  const text = handOverText({ ticket: { id: 'SP-437', name: 'Add a link', status: 'needs your input' }, ask: 'Pick one', pageUrl: 'http://mac-mini.local:4180' });
+  const text = handOverText({ ticket: { id: 'SP-437', name: 'Add a link', status: 'needs your input', project: 'spirality' }, ask: 'Pick one', pageUrl: 'https://spirality.alphire.agency' });
   assert.deepEqual(text.split('\n'), [
     'Waiting on you: SP-437 Add a link',
-    'http://mac-mini.local:4180/mlist?ticket=SP-437',
+    'https://spirality.alphire.agency/mlist?ticket=SP-437',
     'Status: Needs your input',
     'Needed: Pick one',
-    'http://mac-mini.local:4180/t/SP-437',
+    'https://spirality.alphire.agency/list/spirality',
   ]);
+  assert.doesNotMatch(text, /mac-mini\.local|127\.0\.0\.1/);
   assert.equal(handOverText({ ticket: { id: 'A&B', name: 'n', status: 'needs your input' }, ask: null, pageUrl: 'http://x' }).split('\n')[1], 'http://x/mlist?ticket=A%26B');
 });
 
@@ -876,7 +878,7 @@ test('an ALARM: post on Team chat sends one text to the bus project\'s alert pho
   assert.equal(f.texts[0].text, [
     'Alarm on StarCaster Bus from mini',
     'ALARM: the heartbeat stopped at 09:10',
-    'http://tracker.example:8787/t/SB-1',
+    'http://tracker.example:8787/list/sc-bus',
   ].join('\n'));
   assert.ok(f.lines.includes(`bus alarm text sent: comment ${r.body.id} on SB-1 to the project's alert phone.`), f.lines.join('\n'));
   await f.cleanup();
@@ -947,7 +949,7 @@ test('a stamped alarm post (as bus-post really sends it) is texted without the "
   assert.match(f.store.listComments(f.chat.id).at(-1).body, /\[machine\]/, 'the stored post carries the stamp');
   assert.equal(r.status, 201);
   assert.equal(f.texts.length, 1);
-  assert.equal(f.texts[0].text, 'Alarm on StarCaster Bus from mac-mini\nALARM: heartbeat stopped\nhttp://tracker.example:8787/t/SB-1');
+  assert.equal(f.texts[0].text, 'Alarm on StarCaster Bus from mac-mini\nALARM: heartbeat stopped\nhttp://tracker.example:8787/list/sc-bus');
   assert.doesNotMatch(f.texts[0].text, /\[machine\]/);
   await f.cleanup();
 });

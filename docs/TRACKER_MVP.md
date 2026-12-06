@@ -1076,13 +1076,18 @@ on. No service, no key: Messages sends it as the Apple ID it is signed into.
   half an hour, or at once when its own ticket next changes. (A stuck
   Messages costs up to 30 seconds a try, so it is not tried on every write.)
 - **Its link opens on a phone.** The text links to the settings file's
-  `trackerUrl` (`http://mac-mini.local:4180`), never the Mini's own
-  `127.0.0.1` address that Doppler gives the loops, which would not open
-  anywhere but the Mini.
+  `trackerPageUrl` (`https://spirality.alphire.agency`), the same public
+  address the invite and reset emails use, so it opens off the home network;
+  a settings file with no `trackerPageUrl` falls back to `trackerUrl`. It
+  never links to the Mini's own `127.0.0.1` address that Doppler gives the
+  loops, nor to the `.local` name, which a phone off Wi-Fi cannot reach. The
+  hand-over email's link is unchanged.
 - **What it says:** `Waiting on you: <id> <name>`, then the phone page's
   link to that ticket's ask (`/mlist?ticket=<id>`, so one tap opens it with
   its answer buttons), the status, the card's ask cut to about 300
-  characters, and the ticket's link.
+  characters, and the link to the ticket's project list
+  (`/list/<project slug>`). The `ALARM:` text from a Team chat ticket links
+  to its project's list the same way.
 - **How it is sent.** `osascript` runs a fixed AppleScript that takes the
   number and the text as arguments (`on run argv`); neither is ever pasted
   into the script, so nothing in a ticket name can become AppleScript. A send
