@@ -1,3 +1,3 @@
-## 2026-12-06 — Tell Dane which background jobs did not come back after the Mini restarts (#PR)
+## 2026-12-06 — Tell Dane which background jobs did not come back after the Mini restarts (#438)
 
 When the Mini restarted after its crash this morning, Colima (which runs the databases for StarCaster and WaveCenter) stayed down for over an hour and nobody was told. The heartbeat now checks, once right after each restart and again 15 minutes later, every background job on the Mini. If a job that should start at boot is not running, or if Colima does not answer, Dane gets one message on the bus naming it. If it comes back, one closing line says so. A job the check cannot read is named as "cannot tell" rather than assumed fine. It only tells; it restarts nothing.
