@@ -987,8 +987,9 @@ pass_running_why() {
 
 # busy_lanes: one line per old job in the middle of a pass; nothing when none.
 busy_lanes() {
-  local job why
-  for job in "${SKILLS[@]}" "$RELAY"; do
+  local job why jobs=("$@")
+  [ "${#jobs[@]}" -gt 0 ] || jobs=("${SKILLS[@]}" "$RELAY")
+  for job in "${jobs[@]}"; do
     if why="$(pass_running_why "$job")"; then echo "$(old_label_of "$job"): $why"; fi
   done
 }
@@ -1029,7 +1030,7 @@ move_entry() {
 }
 
 rename() {
-  local job label plist entry rest dst busy deadline first=yes
+  local job label plist entry rest dst busy deadline
   local old_jobs=() entries=()
   # lock_holder_live: the one rule for whether a lock's holder is real. Loaded
   # here, not at the top, so the other actions never need the file.
@@ -1059,15 +1060,17 @@ rename() {
 
   # Everything install will refuse for, found out now: a refusal after the
   # old jobs were stopped would leave the project with no lanes.
+  refuse_unless_take_over install
   gh_require_signed_in || exit 1
   install_preflight
 
   # What there is to move. Jobs: any old one with a plist or a loaded job.
-  if [ "$OLD_PREFIX" != "$PREFIX" ]; then
-    for job in "${SKILLS[@]}" "$RELAY"; do
-      if [ -f "$(old_plist_of "$job")" ] || [ -n "$(loaded_line "$(old_label_of "$job")")" ]; then old_jobs+=("$job"); fi
-    done
-  fi
+  # When only the lane name changes the old jobs ARE the current ones: they
+  # write the old-named files, so they are stopped before the files move and
+  # started again by the install below.
+  for job in "${SKILLS[@]}" "$RELAY"; do
+    if [ -f "$(old_plist_of "$job")" ] || [ -n "$(loaded_line "$(old_label_of "$job")")" ]; then old_jobs+=("$job"); fi
+  done
   if [ "$OLD_LANE" != "$LANE" ]; then
     for entry in "$LOG_DIR/$OLD_LANE-"*; do
       { [ -e "$entry" ] || [ -L "$entry" ]; } && entries+=("$entry")
@@ -1090,26 +1093,39 @@ rename() {
     return 0
   fi
 
-  # Wait until no old lane is in the middle of a pass, then stop them all at
-  # once. Past the limit, change nothing and name the busy lanes.
+  # Wait until no old lane is in the middle of a pass. Past the limit, change
+  # nothing and name the busy lanes. The wait is repeated for each job right
+  # before it is stopped: a lane that wakes while an earlier one is being
+  # stopped must not be cut off.
   deadline=$(( SECONDS + RENAME_WAIT ))
-  while :; do
-    busy="$(busy_lanes)"
-    [ -z "$busy" ] && break
-    if [ "$SECONDS" -ge "$deadline" ]; then
-      echo "NOT RENAMED: still in the middle of a pass after ${RENAME_WAIT}s, so nothing was stopped or moved:" >&2
-      while IFS= read -r line; do echo "  $line" >&2; done <<< "$busy"
-      echo "Run this again once they finish." >&2
-      exit 1
-    fi
-    [ -n "$first" ] && echo "Waiting for these passes to end (up to ${RENAME_WAIT}s):" && while IFS= read -r line; do echo "  $line"; done <<< "$busy"
-    first=""
-    sleep "$RENAME_POLL"
-  done
+  wait_idle() {
+    local busy first=yes
+    while :; do
+      busy="$(busy_lanes "$@")"
+      [ -z "$busy" ] && return 0
+      if [ "$SECONDS" -ge "$deadline" ]; then
+        echo "NOT RENAMED: still in the middle of a pass after ${RENAME_WAIT}s:" >&2
+        while IFS= read -r line; do echo "  $line" >&2; done <<< "$busy"
+        return 1
+      fi
+      [ -n "$first" ] && echo "Waiting for these passes to end (up to ${RENAME_WAIT}s):" && while IFS= read -r line; do echo "  $line"; done <<< "$busy"
+      first=""
+      sleep "$RENAME_POLL"
+    done
+  }
+  if [ "${#old_jobs[@]}" -gt 0 ] && ! wait_idle ${old_jobs[@]+"${old_jobs[@]}"}; then
+    echo "Nothing was stopped or moved. Run this again once they finish." >&2
+    exit 1
+  fi
 
   local stopped=()
   for job in ${old_jobs[@]+"${old_jobs[@]}"}; do
-    label="$(old_label_of "$job")"; plist="$(old_plist_of "$job")"
+    label="$(old_label_of "$job")"
+    if ! wait_idle "$job"; then
+      [ "${#stopped[@]}" -gt 0 ] && echo "  Already stopped (plists left in place; start one again with: $(start_command "gui/$(id -u)" "<its plist>")): ${stopped[*]}" >&2
+      echo "Nothing was moved. Run this again once it finishes." >&2
+      exit 1
+    fi
     if ! stop_job_in "gui/$(id -u)" "$label"; then
       echo "FAILED at step 'stop the old jobs': $label is still loaded." >&2
       [ "${#stopped[@]}" -gt 0 ] && echo "  Already stopped (plists left in place; start one again with: $(start_command "gui/$(id -u)" "<its plist>")): ${stopped[*]}" >&2
@@ -1118,13 +1134,15 @@ rename() {
     stopped+=("$label")
     echo "Stopped $label."
   done
-  for job in ${old_jobs[@]+"${old_jobs[@]}"}; do
-    rm -f "$(old_plist_of "$job")"
-    if [ -n "$(loaded_line "$(old_label_of "$job")")" ] || [ -e "$(old_plist_of "$job")" ]; then
-      echo "FAILED at step 'remove the old jobs': $(old_label_of "$job") is still there." >&2
-      exit 1
-    fi
-  done
+  if [ "$OLD_PREFIX" != "$PREFIX" ]; then
+    for job in ${old_jobs[@]+"${old_jobs[@]}"}; do
+      rm -f "$(old_plist_of "$job")"
+      if [ -n "$(loaded_line "$(old_label_of "$job")")" ] || [ -e "$(old_plist_of "$job")" ]; then
+        echo "FAILED at step 'remove the old jobs': $(old_label_of "$job") is still there." >&2
+        exit 1
+      fi
+    done
+  fi
 
   mkdir -p "$LOG_DIR"
   for entry in ${entries[@]+"${entries[@]}"}; do

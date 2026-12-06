@@ -619,6 +619,80 @@ test('an old job that will not stop fails the rename at that step and moves no f
   } finally { s.done(); }
 });
 
+// The jobs already run under the manifest's prefix (the Mini's case: only the
+// files still carry the old lane name). They write the old-named files, so they
+// are stopped before anything moves.
+function loadUnderNewPrefix(s) {
+  const uid = spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim();
+  for (const job of s.JOBS) writeFileSync(join(s.state, 'jobs', `gui-${uid}__com.newer.${job}`), '');
+}
+const RENAME_NAME_ONLY = ['--rename-from', 'com.newer', '--rename-from-name', 'older'];
+
+test('when only the lane name changes, the jobs under the current prefix are listed, stopped before any file moves, and started again', () => {
+  const s = renameScratch();
+  try {
+    for (const job of s.JOBS) rmSync(s.oldPlist(job));
+    for (const job of s.JOBS) rmSync(join(s.state, 'jobs', `gui-${spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim()}__com.older.${job}`));
+    loadUnderNewPrefix(s);
+    oldLogs(s);
+    const dry = s.run([...RENAME_NAME_ONLY, '--dry-run']);
+    assert.equal(dry.status, 0, `${dry.stdout}\n${dry.stderr}`);
+    assert.match(dry.stdout, /Jobs to stop and remove \(4\)/);
+    for (const job of s.JOBS) assert.match(dry.stdout, new RegExp(`com\\.newer\\.${job}\\b`));
+    assert.ok(!readFileSync(join(s.state, 'calls'), 'utf8').includes('bootout'));
+    const r = s.run(RENAME_NAME_ONLY);
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    const calls = readFileSync(join(s.state, 'calls'), 'utf8');
+    assert.ok(calls.indexOf('bootout') !== -1, 'the running jobs were stopped');
+    assert.match(r.stdout, /^Stopped com\.newer\.loop-build\./m);
+    for (const job of s.JOBS) assert.ok(s.loaded(`com.newer.${job}`), `${job}: running again`);
+    assert.equal(readFileSync(join(s.logs, 'newer-loop-build.log'), 'utf8'), 'build line one\n');
+    assert.ok(!existsSync(join(s.logs, 'older-loop-build.log')));
+  } finally { s.done(); }
+});
+
+test('with the prefix unchanged, a lane mid-pass makes the rename give up and move nothing', async () => {
+  const s = renameScratch();
+  const runnerDir = join(s.root, 'old-runner');
+  mkdirSync(runnerDir);
+  const file = join(runnerDir, 'loop_runner.sh');
+  writeFileSync(file, '#!/bin/bash\ntail -f /dev/null\n:\n', { mode: 0o755 });
+  const runner = spawn('bash', [file, 'loop-build', '900'], { stdio: 'ignore', detached: true });
+  try {
+    await untilCommand(runner.pid, 'loop_runner.sh');
+    for (const job of s.JOBS) rmSync(s.oldPlist(job));
+    loadUnderNewPrefix(s);
+    oldLogs(s);
+    mkdirSync(join(s.logs, 'older-loop-build.lock'));
+    writeFileSync(join(s.logs, 'older-loop-build.lock', 'pid'), `${runner.pid}\n`);
+    await new Promise((res) => setTimeout(res, 300));
+    const r = await s.runAsync([...RENAME_NAME_ONLY, '--rename-wait', '2']);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /NOT RENAMED: still in the middle of a pass after 2s/);
+    assert.match(r.out, /com\.newer\.loop-build: a pass is running/);
+    assert.ok(existsSync(join(s.logs, 'older-loop-build.log')) && !existsSync(join(s.logs, 'newer-loop-build.log')));
+    assert.ok(!readFileSync(join(s.state, 'calls'), 'utf8').includes('bootout'));
+  } finally {
+    try { process.kill(-runner.pid, 'SIGKILL'); } catch { runner.kill('SIGKILL'); }
+    s.done();
+  }
+});
+
+test('a project lane running its own copy of the loop is refused before any job is stopped or file moved', () => {
+  const s = renameScratch();
+  try {
+    oldLogs(s);
+    writeFileSync(join(s.home, 'Library/LaunchAgents/com.newer.loop-build.plist'),
+      '<plist><dict>\n<key>Label</key>\n<string>com.newer.loop-build</string>\n<key>ProgramArguments</key>\n<array>\n<string>/somewhere/own/loop_runner.sh</string>\n</array></dict></plist>\n');
+    const r = s.run(RENAME);
+    assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stderr, /Refusing to install/);
+    for (const job of s.JOBS) assert.ok(s.loaded(`com.older.${job}`) && existsSync(s.oldPlist(job)), `${job} untouched`);
+    assert.ok(existsSync(join(s.logs, 'older-loop-build.log')) && !existsSync(join(s.logs, 'newer-loop-build.log')));
+    assert.ok(!readFileSync(join(s.state, 'calls'), 'utf8').includes('bootout'));
+  } finally { s.done(); }
+});
+
 test('the rename needs --project, refuses names it was not given, and carries no project name of its own', () => {
   const s = renameScratch();
   try {
