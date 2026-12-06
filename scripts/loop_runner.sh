@@ -693,6 +693,9 @@ source "$REPO/scripts/lib/back_to_main.sh"
 # A pull that changes a file the tracker server loads restarts it, so it runs the new code (SP-150).
 # shellcheck source=lib/tracker_restart.sh
 source "$REPO/scripts/lib/tracker_restart.sh"
+# An empty index.lock a crashed git left behind is cleared before the pull (SP-515).
+# shellcheck source=lib/stale_git_lock.sh
+source "$REPO/scripts/lib/stale_git_lock.sh"
 # A pass that exits non-zero is said on the bus (SP-268). A copy of this
 # runner without the file runs on without it.
 # shellcheck source=lib/lane_failure.sh
@@ -733,6 +736,8 @@ while true; do
   #    on .git/index.lock and rebuild node_modules under each other.
   if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "main" ] && [ -z "$(git status --porcelain)" ]; then
     if take_sync_lock; then
+      LOCK_SAID="$(clear_stale_index_lock "$PWD")"
+      [ -n "$LOCK_SAID" ] && echo "[loop-runner] $(date "+%H:%M:%S") $LOCK_SAID" >> "$LOG"
       git pull -q --ff-only origin main >> "$LOG" 2>&1 || echo "[loop-runner] $(date "+%H:%M:%S") pull of main refused (see above) — running on the checkout as it is" >> "$LOG"
       # Packages are reinstalled only when the pull changed package.json or
       # package-lock.json, or node_modules is missing (the function above).
