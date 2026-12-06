@@ -864,9 +864,6 @@ refuse_unless_take_over() {
 # so the lane rename (SP-510) can run it before it stops a single old job:
 # a refusal there must leave the old lanes running.
 install_preflight() {
-  # A signed-out gh would install a relay that
-  # fails the first merge Dane asks for (SP-181).
-  gh_require_signed_in || exit 1
   if [ -f "$REPO/.git" ] && grep -q '^gitdir:.*worktrees' "$REPO/.git" 2>/dev/null; then
     echo "Refusing to install: $REPO is a worktree, and worktrees get deleted when their work ships. Run this from the main checkout." >&2
     exit 1
@@ -901,6 +898,9 @@ install_preflight() {
 install() {
   # First of all, so a refused switch-over touches nothing (SP-271).
   refuse_unless_take_over install
+  # Before anything is written: a signed-out gh would install a relay that
+  # fails the first merge Dane asks for (SP-181).
+  gh_require_signed_in || exit 1
   install_preflight
   mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" "$LOG_DIR"
   chmod +x "$REPO/scripts/loop_runner.sh" "$REPO/scripts/run_with_time_limit.sh" "$REPO/scripts/run_relay.sh"
@@ -960,15 +960,10 @@ install() {
 # ---------------------------------------------------------------------------
 # Moving a project's lanes to new names (SP-510).
 
-# lib/lock_holder.sh: lock_holder_live, the one rule for whether a lock's
-# holder is real.
-# shellcheck source=lib/lock_holder.sh
-source "$REPO/scripts/lib/lock_holder.sh"
-
 # The old job's name, plist and lock, built from the flags.
-old_label_of() { echo "${OLD_PREFIX:-$PREFIX}.$1"; }
+old_label_of() { echo "$OLD_PREFIX.$1"; }
 old_plist_of() { echo "$HOME/Library/LaunchAgents/$(old_label_of "$1").plist"; }
-old_lock_of() { echo "$LOG_DIR/${OLD_LANE:-$LANE}-$1.lock"; }
+old_lock_of() { echo "$LOG_DIR/$OLD_LANE-$1.lock"; }
 
 # pass_running_why JOB: exit 0 and say what, when the old job is in the middle
 # of a pass. A lane's runner holds its lock for as long as it lives, asleep or
@@ -1036,6 +1031,10 @@ move_entry() {
 rename() {
   local job label plist entry rest dst busy deadline first=yes
   local old_jobs=() entries=()
+  # lock_holder_live: the one rule for whether a lock's holder is real. Loaded
+  # here, not at the top, so the other actions never need the file.
+  # shellcheck source=lib/lock_holder.sh
+  source "$REPO/scripts/lib/lock_holder.sh"
   if [ -z "$PROJECT_DIR" ]; then
     echo "Refusing: --rename-from moves a project's lanes, so it needs --project <checkout>. Spirality's own lanes and tracker are not renamed this way." >&2
     exit 2
@@ -1060,6 +1059,7 @@ rename() {
 
   # Everything install will refuse for, found out now: a refusal after the
   # old jobs were stopped would leave the project with no lanes.
+  gh_require_signed_in || exit 1
   install_preflight
 
   # What there is to move. Jobs: any old one with a plist or a loaded job.
@@ -1112,7 +1112,7 @@ rename() {
     label="$(old_label_of "$job")"; plist="$(old_plist_of "$job")"
     if ! stop_job_in "gui/$(id -u)" "$label"; then
       echo "FAILED at step 'stop the old jobs': $label is still loaded." >&2
-      [ "${#stopped[@]}" -gt 0 ] && echo "  Already stopped (plists left in place, start one again with: launchctl bootstrap gui/$(id -u) <plist>): ${stopped[*]}" >&2
+      [ "${#stopped[@]}" -gt 0 ] && echo "  Already stopped (plists left in place; start one again with: $(start_command "gui/$(id -u)" "<its plist>")): ${stopped[*]}" >&2
       exit 1
     fi
     stopped+=("$label")

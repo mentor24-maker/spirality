@@ -49,9 +49,10 @@ export function standdownFile(config, opts) {
  * A name counts as the project's when it starts with the slug, however the
  * code spells it: `$SLUG-`, `${SLUG}-` in the shell runners; `${slug}-`,
  * `${projectSlug}-`, `${config.projectSlug}-` or `${projectSlug()}-` in a
- * module.
+ * module. `$OLD_LANE-` counts too: the lane rename (SP-510) names the files of
+ * the project's own previous lane name.
  */
-const SCOPED = /^\$\{?(?:[\w]+\.)*(?:SLUG|LANE|slug|lane|laneName|projectSlug)(?:\(\))?\}?-/;
+const SCOPED = /^\$\{?(?:[\w]+\.)*(?:OLD_)?(?:SLUG|LANE|slug|lane|laneName|projectSlug)(?:\(\))?\}?-/;
 
 /** Comment lines out, so prose about a file (`<logDir>/<slug>-<lane>.wake`) is not read as code. */
 function codeLines(text, lang) {
