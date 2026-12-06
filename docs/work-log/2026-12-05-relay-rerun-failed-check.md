@@ -1,0 +1,3 @@
+## 2026-12-05 — Let the relay re-run a failed verify check once before refusing an approved merge
+
+When Dane says "merge" and the only thing in the way is a red `verify` check, the relay now asks GitHub to re-run the failed run, once per commit, and writes one note on the ticket saying so. A flaky test then costs one CI run (about six minutes) instead of a whole night of the queue waiting. If the check is red again on the same commit, the relay refuses as before and says it failed after one re-run. A new commit gets its own one re-run. It never merges on red, never changes code, and never moves the ticket. The decision lives in a tested function in `lib/mergeOnComment.js`; `scripts/clickup.mjs` only carries it out.
