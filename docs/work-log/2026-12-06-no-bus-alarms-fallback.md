@@ -1,4 +1,4 @@
-## 2026-12-06 — A project with no bus still has its alarms heard (#PR)
+## 2026-12-06 — A project with no bus still has its alarms heard (#439)
 
 Phoebe's relay failed every ten minutes for twelve hours and nobody was told,
 because Phoebe was set up without a bus and every alarm had nowhere to go. Now
