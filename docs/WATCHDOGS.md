@@ -163,6 +163,20 @@ By hand: `npm run heartbeat` prints `check-in: not sent (only a --check run
 pings)` and sends nothing; `npm run heartbeat -- --check` sends the ping and
 posts any lane or disk alarm that is due, as the relay does.
 
+## A leftover git lock (SP-515)
+
+A git process that crashes leaves `.git/index.lock` behind, and git then
+refuses every pull in that checkout. Before their pull, both the relay
+(`scripts/run_relay.sh`) and the lane runners (`scripts/loop_runner.sh`) call
+`clear_stale_index_lock` (`scripts/lib/stale_git_lock.sh`), under the sync
+lock. It removes the lock only when the file is empty, older than 10 minutes
+(`STALE_GIT_LOCK_MINUTES` changes that), and no `git` process has the checkout
+as its working folder; the tree has already been checked clean. It logs one
+line either way (`cleared a stale .git/index.lock (empty, from 7:32 AM, no git
+running here) — pulling`, or `left .git/index.lock in place: <which condition
+failed>`). Any other lock is never touched, and when the lock stays the pull is
+refused as before and the checkout-currency check still raises its alarm.
+
 ## A restart after a crash (SP-512)
 
 When the Mini restarts itself after a kernel panic, macOS leaves a report

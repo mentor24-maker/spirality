@@ -236,6 +236,9 @@ source "$REPO/scripts/lib/back_to_main.sh"
 # A pull that changes a file the tracker server loads restarts it, so it runs the new code (SP-150).
 # shellcheck source=lib/tracker_restart.sh
 source "$REPO/scripts/lib/tracker_restart.sh"
+# A crashed git's leftover .git/index.lock is cleared before the pull when it is plainly abandoned (SP-515).
+# shellcheck source=lib/stale_git_lock.sh
+source "$REPO/scripts/lib/stale_git_lock.sh"
 # Where main was before this pass synced: noted before the back-to-main step,
 # which can fast-forward main itself (SP-150).
 BEFORE="$(git rev-parse HEAD 2>/dev/null)"
@@ -248,6 +251,8 @@ if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" != "main" ]; then
 fi
 if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "main" ] && [ -z "$(git status --porcelain)" ]; then
   if take_sync_lock; then
+    LOCK_SAID="$(clear_stale_index_lock "$PROJECT")"
+    [ -n "$LOCK_SAID" ] && echo "[relay] $LOCK_SAID"
     # The pull's own words still go to the log; a refusal's are kept too, so
     # the checkout-currency watchdog below names git's reason (SP-268).
     if ! PULL_SAID="$(git pull -q --ff-only origin main 2>&1)"; then
