@@ -198,6 +198,26 @@ echo "${LOOP_RUNNER_PID:-}"
      acceptance criteria, a project decision) → `ask --status "Needs your
      input"` with named options to choose between.
 
+     **A pick-one card that offers "merge as is" (SP-506).** A bare letter is
+     not a merge phrase, so the card must name which letter merges: add one
+     line of its own in `@@NEEDED`, `Merge choice: A` (the letter of the
+     option that merges the open pull request), and make the `Your move:`
+     line name that letter ("Your move: Reply A to merge"). `ask` refuses a
+     lettered option that starts with "Merge" on a card without that line, a
+     letter the card does not have, and a ticket with no `PR opened:` line. The
+     relay then treats his own whole-comment answer, that letter or a merge
+     phrase, as a merge, through every merge gate; a refusal leaves the ticket
+     in `Needs your input`. Without the line, "A" sends the ticket to
+     `Rework`.
+
+     **A merge choice needs a PASS under it.** His letter runs the merge step,
+     which refuses without a PASS naming its reviewed commit, and `ask`
+     refuses a card with a `Merge choice:` line when the newest verdict is not
+     one. So before that card, post `verdict --pass --commit <sha>` saying
+     what the merge choice decides (the PR is reviewed and mergeable, and the
+     card asks him only whether to merge it now). A pull request review sent
+     back (FAIL) is not offered for merge: it goes to `Rework`.
+
 5. **Report** the task and your verdict, then finish.
 
 ## Guardrails

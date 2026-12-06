@@ -199,3 +199,10 @@ test('the refusal names each file and prints its block ready to paste (SP-381)',
   const filled = handoff(sqlBlockFor('docs/SQL/x.sql', 'owner/repo').replace('<commit>', C));
   assert.deepEqual(sqlFilesWithoutBlock(filled), []);
 });
+
+test('MERGE CHOICE: buildCard refuses a "Merge choice:" line outside @@NEEDED', () => {
+  const inContext = `@@ASKED\nfix it\n@@CONTEXT\n${sixty}\nMerge choice: B\n@@NEEDED\nA. Merge as is.\nB. Keep looking.\nMerge choice: A\nYour move: Reply — A or B.`;
+  assert.throws(() => buildCard(inContext), /Merge choice:" line is in @@CONTEXT/);
+  const noOption = `@@ASKED\nfix it\n@@CONTEXT\n${sixty}\nMerge choice: A\n@@NEEDED\nA. Rename it.\nB. Keep it.\nYour move: Reply — A or B.`;
+  assert.throws(() => buildCard(noOption), /Merge choice:" line is in @@CONTEXT/);
+});

@@ -41,7 +41,8 @@ import {
   readyToLaunchGate, nextRound, wouldEscalate, roundSummaryLines, sendBackRounds, operatorSpokeLast,
   findPullRequest, newestFirst, ESCALATE_AT_ROUND,
 } from './lib/loopTrail.mjs';
-import { buildCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
+import { mergeChoiceStandsOnPass } from '../lib/loopTrail.js';
+import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
 import { isMachineAuthored, isOperatorAuthored, stripMachineMarker } from './lib/machineComment.mjs';
 import { parseHumanHours, findHumanHours } from '../lib/humanHours.js';
 import { createClickupTracker } from './tracker/clickupTracker.mjs';
@@ -65,7 +66,7 @@ import { followReleases, QUIET_DAYS_KEY } from '../lib/releaseFollow.mjs';
 // notices pair the words he reads with the marker the next pass reads. All
 // from the package, so every project's relay decides the same way.
 import {
-  mergeDecision, githubGate, rerunDecision, rerunNote, rerunStartedNote, rerunUnstartedReason, isMergeCommand, MERGE_MARKER, parseMergeMarker,
+  mergeDecision, githubGate, isMergeChoiceAnswer, rerunDecision, rerunNote, rerunStartedNote, rerunUnstartedReason, isMergeCommand, MERGE_MARKER, parseMergeMarker,
   byDateNewestFirst, isLoopVerdict, isReviewPassed, reviewedCommitOf, findPullRequest as findLoopPullRequest,
   refusalNotice, refusalBusLine, conflictHandOffNotice, mergedNotice, alreadyMergedPlan, unaskedMergePlan, mergeRecordedOnTicket, filesMadeLines, REFUSAL_CODES,
 } from '../lib/mergeOnComment.js';
@@ -80,6 +81,7 @@ import {
 } from '../lib/conflictWork.js';
 import {
   handbackDoneText, handbackFailureText, repliesShowHandbackDone, repliesShowHandbackFailure, HANDBACK_FAILURE_MARKER,
+  noMergeOfferedText, repliesShowNoMergeOffered,
   isCloseCommand, closeRefusedText, latestCloseRefusal,
 } from '../lib/busRelayPlan.js';
 // The bus, in the tracker (SP-24): StarCaster's alarm channel.
@@ -2508,6 +2510,23 @@ if (cmd === 'whoami') {
   if (!noMove && await readyToLaunchRefused(task, status)) process.exit(2);
   let card, commentBody;
   try { ({ card, comment: commentBody } = buildCard(readBody(bodyFile))); } catch (err) { console.error(`\n${err.message}\n`); process.exit(2); }
+  // A card naming a merge choice needs a pull request to merge (SP-506).
+  if (readMergeChoice(card.needed) && !findPullRequest(await readComments(task))) {
+    console.error(`\nNOTHING WRITTEN: the card has a "Merge choice:" line, but ${task} has no "PR opened:" line, so there is nothing to merge. Drop the line and the merge option.\n`);
+    process.exit(2);
+  }
+  // ...and a PASS to stand on: his letter runs the same merge step as Ready to
+  // launch, which refuses without one, so a card offering it on a ticket whose
+  // newest verdict is a send-back (or none) could never merge (SP-506 round 2).
+  if (readMergeChoice(card.needed) && !noMove) {
+    const gate = mergeChoiceStandsOnPass(await readComments(task));
+    if (!gate.ok) {
+      console.error(`\nNOTHING WRITTEN: the card has a "Merge choice:" line, but ${gate.why}, and the merge step refuses without a PASS.`);
+      console.error('Record the verdict first, then post the card:');
+      console.error(`  npm run clickup -- verdict --task ${task} --pass --commit <the commit you reviewed> --if-status "In review" --body-file -\n`);
+      process.exit(2);
+    }
+  }
   // @@ASKED is exempt: it is his own words, fenced on the card.
   refuseBranchLinks([card.context, card.needed, card.evidence].join('\n'), 'Nothing was posted and the status has NOT moved.');
   refuseSqlWithoutBlock([card.context, card.needed, card.evidence].join('\n'), 'Nothing was posted and the status has NOT moved.');
@@ -2936,14 +2955,18 @@ if (cmd === 'whoami') {
     return true;
   };
 
-  const relayReadyToLaunch = async (task) => {
+  // `choice` ({ letter, cardAt }) is set when a `Needs your input` card named
+  // its merge choice and his answer is that letter or a merge phrase (SP-506):
+  // the very same merge step then runs, gates and all, on that ticket.
+  const relayReadyToLaunch = async (task, { choice = null } = {}) => {
     const comments = await readComments(task.id);
     seen.set(task.id, { task, comments });
-    if (await relayCloseReadyToLaunch(task, comments)) { settled.add(task.id); return; }
+    if (!choice && await relayCloseReadyToLaunch(task, comments)) { settled.add(task.id); return; }
     // Only his merge phrases need their reply threads read — that is where an
     // earlier pass left its marker. Everything else costs a request and says nothing.
     const books = emptyBooks();
-    const hisPhrases = comments.filter((c) => isOperatorAuthored(c, OPERATOR_ID) && isMergeCommand(c.comment_text));
+    const hisPhrases = comments.filter((c) => isOperatorAuthored(c, OPERATOR_ID)
+      && (choice ? isMergeChoiceAnswer(c.comment_text, choice.letter) : isMergeCommand(c.comment_text)));
     for (const c of hisPhrases) {
       const out = await tracker.listReplies(c.id);
       if (!out.res.ok) {
@@ -2953,11 +2976,11 @@ if (cmd === 'whoami') {
       }
       recordBookkeeping(books, c.id, markerBookkeeping(out.json?.comments || out.json?.replies || []));
     }
-    const decision = mergeDecision({ status: task.status?.status, comments, operatorId: OPERATOR_ID, ...books });
+    const decision = mergeDecision({ status: task.status?.status, comments, operatorId: OPERATOR_ID, mergeChoice: choice, ...books });
     if (decision.act === 'ignore') {
       // No word of his to act on, but its own PR may be merged already, under
       // another ticket's merge or by hand (SP-406): then it is finished here.
-      if (await finishUnaskedMerge(task, comments)) return;
+      if (!choice && await finishUnaskedMerge(task, comments)) return;
       say(task, 'nothing', decision.reason);
       return;
     }
@@ -3318,12 +3341,32 @@ if (cmd === 'whoami') {
       description = out.json.markdown_description || out.json.description || '';
     }
     const plan = handbackPlan({
-      status: task.status?.status, verdict, answerReplies: replies, pr, description, noticeboard: isNoticeboard(task),
+      status: task.status?.status, verdict, answerReplies: replies, pr, description, noticeboard: isNoticeboard(task), operatorId: OPERATOR_ID,
     });
     if (plan.act === 'waiting') { say(task, 'waiting', `waiting on ${who}: ${plan.why}`); return; }
     if (plan.act === 'cannot-tell') {
       unchecked.push(`${task.id}: ${who} answered, but ${plan.why}`);
       say(task, 'unchecked', plan.why);
+      return;
+    }
+    if (plan.act === 'merge') {
+      // His answer is the card's merge choice (SP-506): the merge step decides.
+      // A refusal there leaves the ticket in his status; it is never moved to
+      // Rework on a merge answer.
+      await relayReadyToLaunch(task, { choice: { letter: plan.letter, cardAt: plan.cardAt } });
+      return;
+    }
+    if (plan.act === 'no-merge-offered') {
+      const answerId = verdict.answer.id;
+      if (dryRun) { say(task, 'would-say-no-merge-offered', `under ${who}'s comment ${answerId}: ${plan.why}`); return; }
+      const note = await tracker.replyToComment(answerId, { comment_text: noMergeOfferedText({ at: new Date().toISOString() }) });
+      const back = note.res.ok ? await readReplies(answerId) : null;
+      if (!(back && repliesShowNoMergeOffered(back))) {
+        unchecked.push(`${task.id}: ${who} said to merge on a card that offered no merge, and the reply saying so ${note.res.ok ? 'did not read back' : `FAILED (HTTP ${note.res.status})`} under comment ${answerId}`);
+        say(task, 'unchecked', 'the no-merge reply did not stick');
+        return;
+      }
+      say(task, 'no-merge-offered', `${plan.why} — said under ${who}'s comment ${answerId}`);
       return;
     }
     if (plan.act !== 'move') { say(task, plan.act, plan.why); return; }
