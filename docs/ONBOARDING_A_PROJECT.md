@@ -773,7 +773,13 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
     install would refuse for (a lane running the project's own copy of the
     loop without `--take-over`, a worktree checkout, a missing tool) is
     checked first, so a refusal leaves the old lanes running. It checks
-    again that a lane is between passes right before it stops each job.
+    again that a lane is between passes right before it stops each job. A
+    pass counts as running whether it holds the old-named or the new-named
+    lock (a runner reads the manifest fresh), and old jobs that run the
+    project's own copy of the loop are refused without `--take-over`. The
+    old files are listed again after the jobs stop, so ones made during the
+    wait move too. A new lane name that starts with `<old lane name>-` is
+    refused.
     Then it stops and removes the old jobs, moves each old file to the new name (appending
     to a file that already has the new name, never overwriting it), and
     installs and starts the new jobs the normal way. Every step is read back;

@@ -490,7 +490,7 @@ function renameScratch() {
   const uid = spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim();
   // The old jobs: plist written and loaded, as the old installer left them.
   for (const job of JOBS) {
-    writeFileSync(join(home, 'Library/LaunchAgents', `com.older.${job}.plist`), `<plist><dict><key>Label</key>\n<string>com.older.${job}</string></dict></plist>\n`);
+    writeFileSync(join(home, 'Library/LaunchAgents', `com.older.${job}.plist`), `<plist><dict><key>Label</key>\n<string>com.older.${job}</string>\n<key>ProgramArguments</key>\n<array>\n<string>${join(sp, 'scripts', job === 'relay' ? 'run_relay.sh' : 'loop_runner.sh')}</string>\n</array></dict></plist>\n`);
     writeFileSync(join(state, 'jobs', `gui-${uid}__com.older.${job}`), '');
   }
   const env = (extra = {}) => ({
@@ -690,6 +690,56 @@ test('a project lane running its own copy of the loop is refused before any job 
     for (const job of s.JOBS) assert.ok(s.loaded(`com.older.${job}`) && existsSync(s.oldPlist(job)), `${job} untouched`);
     assert.ok(existsSync(join(s.logs, 'older-loop-build.log')) && !existsSync(join(s.logs, 'newer-loop-build.log')));
     assert.ok(!readFileSync(join(s.state, 'calls'), 'utf8').includes('bootout'));
+  } finally { s.done(); }
+});
+
+test('a pass holding the NEW-named lock is seen as running, so the rename waits and changes nothing', async () => {
+  const s = renameScratch();
+  const runnerDir = join(s.root, 'old-runner');
+  mkdirSync(runnerDir);
+  const file = join(runnerDir, 'run_relay.sh');
+  writeFileSync(file, '#!/bin/bash\ntail -f /dev/null\n:\n', { mode: 0o755 });
+  const runner = spawn('bash', [file], { stdio: 'ignore', detached: true });
+  try {
+    await untilCommand(runner.pid, 'run_relay.sh');
+    oldLogs(s);
+    mkdirSync(join(s.logs, 'newer-relay.lock'));
+    writeFileSync(join(s.logs, 'newer-relay.lock', 'pid'), `${runner.pid}\n`);
+    const r = await s.runAsync([...RENAME, '--rename-wait', '2']);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /NOT RENAMED: still in the middle of a pass/);
+    assert.match(r.out, /com\.older\.relay: a relay pass is running/);
+    assert.ok(!readFileSync(join(s.state, 'calls'), 'utf8').includes('bootout'));
+    assert.ok(existsSync(join(s.logs, 'older-loop-build.log')));
+  } finally {
+    try { process.kill(-runner.pid, 'SIGKILL'); } catch { runner.kill('SIGKILL'); }
+    s.done();
+  }
+});
+
+test('an old job running the project\'s own copy of the loop is refused without --take-over, before anything is stopped', () => {
+  const s = renameScratch();
+  try {
+    oldLogs(s);
+    writeFileSync(s.oldPlist('loop-build'),
+      '<plist><dict>\n<key>Label</key>\n<string>com.older.loop-build</string>\n<key>ProgramArguments</key>\n<array>\n<string>/somewhere/own/loop_runner.sh</string>\n</array></dict></plist>\n');
+    const r = s.run(RENAME);
+    assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stderr, /Refusing to rename/);
+    for (const job of s.JOBS) assert.ok(s.loaded(`com.older.${job}`), `${job} untouched`);
+    assert.ok(!readFileSync(join(s.state, 'calls'), 'utf8').includes('bootout'));
+    assert.ok(existsSync(join(s.logs, 'older-loop-build.log')));
+  } finally { s.done(); }
+});
+
+test('a new lane name that starts with the old one plus a dash is refused', () => {
+  const s = renameScratch();
+  try {
+    const cfg = join(s.proj, 'spirality.project.json');
+    writeFileSync(cfg, JSON.stringify({ ...JSON.parse(readFileSync(cfg, 'utf8')), laneName: 'older-b' }));
+    const r = s.run([...RENAME, '--dry-run']);
+    assert.equal(r.status, 2, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stderr, /starts with the old one/);
   } finally { s.done(); }
 });
 
