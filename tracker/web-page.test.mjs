@@ -147,6 +147,7 @@ test('Waiting on you is a bell on the right, just before "Signed in as", coloure
   for (const colour of ['grey', 'red']) assert.match(css, new RegExp(`header #bell\\[data-colour="${colour}"\\] \\{ color: #`));
   assert.doesNotMatch(css, /#bell\[data-colour="yellow"\]/);
   assert.match(css, /header #bell\[hidden\] \{ display: none; \}/, 'display: flex must not undo hidden');
+  assert.match(css, /header #bell \{[^}]*text-decoration: none;/, 'the count inside the bell link must not inherit the link underline');
 });
 
 test('the main menu shows only to someone signed in: hidden in the page, shown with "Signed in as", hidden on every signed-out view (SP-211)', () => {
