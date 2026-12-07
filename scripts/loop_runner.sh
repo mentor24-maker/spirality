@@ -186,12 +186,21 @@ CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
 DOPPLER_BIN="${DOPPLER_BIN:-$(command -v doppler || true)}"
 TOKEN_PROJECT="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerProject 2>/dev/null)"
 TOKEN_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerConfig 2>/dev/null)"
+# Why Doppler failed, from its stderr in file $1, as one short line: its
+# "Doppler Error:" line, else the first line that says anything. Doppler's
+# errors carry no secret values; anything shaped like a token is hidden anyway.
+doppler_reason() {
+  { grep -m1 '^Doppler Error:' "$1" || grep -m1 '[^[:space:]]' "$1"; } 2>/dev/null \
+    | LC_ALL=C tr -d '\000-\037\177' \
+    | LC_ALL=C sed -E 's/(dp\.[a-z_]+\.|sk-ant-)[A-Za-z0-9._-]+/[hidden]/g' \
+    | cut -c1-200
+}
 # Sets CLAUDE_TOKEN (empty when there is none to use) and TOKEN_LINE, the one
 # log line saying where this pass's sign-in comes from. Run in this shell,
 # never in $( ), so CLAUDE_TOKEN sticks without passing through stdout.
 read_claude_token() {
   CLAUDE_TOKEN=""
-  local where="$TOKEN_PROJECT/$TOKEN_CONFIG" got code err
+  local where="$TOKEN_PROJECT/$TOKEN_CONFIG" got code err reason
   local fallback="this pass uses this machine's own Claude sign-in"
   if [ -z "$TOKEN_PROJECT" ] || [ -z "$TOKEN_CONFIG" ]; then
     TOKEN_LINE="the project config in $REPO names no Doppler project and config to read $CLAUDE_TOKEN_KEY from; $fallback"
@@ -208,7 +217,8 @@ read_claude_token() {
     if grep -qi "could not find requested secret" "$err" 2>/dev/null; then
       TOKEN_LINE="no $CLAUDE_TOKEN_KEY in Doppler $where; $fallback"
     else
-      TOKEN_LINE="Doppler $where could not be read for $CLAUDE_TOKEN_KEY (doppler exited $code); $fallback"
+      reason="$(doppler_reason "$err")"
+      TOKEN_LINE="Doppler $where could not be read for $CLAUDE_TOKEN_KEY (doppler exited $code${reason:+: $reason}); $fallback"
     fi
   elif [ -z "$got" ]; then
     TOKEN_LINE="$CLAUDE_TOKEN_KEY in Doppler $where is empty; $fallback"
@@ -710,6 +720,12 @@ FAILURE_STAMP="$WATCHDOG_DIR/failed-$(printf '%s' "$SKILL" | tr -c 'A-Za-z0-9-' 
 # shellcheck source=lib/signin_warning.sh
 [ -f "$REPO/scripts/lib/signin_warning.sh" ] && source "$REPO/scripts/lib/signin_warning.sh"
 SIGNIN_WARNING_STAMP="$WATCHDOG_DIR/claude-signin-warning.stamp"
+# A pass that ran without the long-lived Claude sign-in is said on the bus, at
+# most once a day across this project's lanes (token_fallback.sh). A copy of
+# this runner without the file runs on without it.
+# shellcheck source=lib/token_fallback.sh
+[ -f "$REPO/scripts/lib/token_fallback.sh" ] && source "$REPO/scripts/lib/token_fallback.sh"
+TOKEN_FALLBACK_STAMP="$WATCHDOG_DIR/claude-token-fallback.stamp"
 
 while true; do
   # Where main was before this pass synced: noted BEFORE step 0, because that
@@ -988,6 +1004,11 @@ while true; do
   # Never allowed to change CODE, the runner's exit or the next pass.
   if declare -F report_signin_warning >/dev/null; then
     report_signin_warning "$RUN_DIR" "$SIGNIN_WARNING_STAMP" "$PASS_OUT" >> "$LOG" 2>&1 || true
+  fi
+  # The pass ran on this machine's own sign-in: one ALARM a day, with why.
+  # Never allowed to change CODE, the runner's exit or the next pass.
+  if declare -F report_token_fallback >/dev/null; then
+    report_token_fallback "$RUN_DIR" "$TOKEN_FALLBACK_STAMP" "$SKILL" "$USED_TOKEN" "$TOKEN_LINE" >> "$LOG" 2>&1 || true
   fi
   # Only Claude's own sign-in errors, and only in this pass's last lines: a
   # pass that merely mentions "not logged in" (gh, supabase) is not one.

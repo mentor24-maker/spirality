@@ -374,7 +374,7 @@ test('with CLAUDE_CODE_OAUTH_TOKEN in Doppler, the pass\'s claude gets it in its
 test('with the token missing, doppler failing, or no doppler at all, the pass still runs on the machine\'s own sign-in, said in one line (SP-385)', { timeout: 120_000 }, async () => {
   const cases = [
     [standInDoppler('echo "Doppler Error: Could not find requested secret: CLAUDE_CODE_OAUTH_TOKEN" >&2; exit 1'), /\] \d\d:\d\d:\d\d no CLAUDE_CODE_OAUTH_TOKEN in Doppler [^/ ]+\/[^ ]+; this pass uses/],
-    [standInDoppler('echo "Doppler Error: unable to reach the API" >&2; exit 1'), /Doppler [^/ ]+\/[^ ]+ could not be read for CLAUDE_CODE_OAUTH_TOKEN \(doppler exited 1\); this pass uses/],
+    [standInDoppler('echo "Doppler Error: unable to reach the API" >&2; exit 1'), /Doppler [^/ ]+\/[^ ]+ could not be read for CLAUDE_CODE_OAUTH_TOKEN \(doppler exited 1: Doppler Error: unable to reach the API\); this pass uses/],
     [standInDoppler('echo ""'), /CLAUDE_CODE_OAUTH_TOKEN in Doppler [^ ]+ is empty; this pass uses/],
     [standInDoppler("printf 'two words\\n'"), /CLAUDE_CODE_OAUTH_TOKEN in Doppler [^ ]+ is not a single word \(a paste gone wrong\?\), so it is not used; this pass uses/],
     [null, /no doppler on this machine to read CLAUDE_CODE_OAUTH_TOKEN with; this pass uses/],
