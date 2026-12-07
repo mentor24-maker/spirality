@@ -107,7 +107,7 @@ import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
-import { alertsOf } from './diagnostics.mjs';
+import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
@@ -774,7 +774,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -1446,7 +1446,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const prStates = await (async () => prStatesOf(prsToCheck(store, { only: scope })))()
         .catch((err) => { log(`diagnostics: pull request states could not be read (${err.message}).`); return null; });
       const diagnostics = alertsOf(store, { viewerId: me.id, only: scope, pipeline: lanesNow('reports'), prStates, now: now(), log });
-      return [200, { ...reports, diagnostics }];
+      // Overall Health, from this machine's own records; with no list of lane projects, the one whose logs are read.
+      const sources = healthSources ? healthSources() : pipeline && { projects: [pipeline], unread: [] };
+      const health = healthOf(store, { sources, only: scope, now: now(), log });
+      return [200, { ...reports, diagnostics: { ...diagnostics, health } }];
     }
 
     // Dane's page: the search results page's tickets, across every project,
@@ -2569,6 +2572,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     let publicUrl = null;
     let pipeline = null;
     let ownProject = null;
+    let healthSources = null;
     try {
       const config = loadProjectConfig();
       defaultProject = config.projectSlug;
@@ -2580,6 +2584,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       // The Pipeline Status pod reads this project's loop logs, named as the installer names them.
       // `slug` is the tracker project; `lane` names the files (laneName, else the slug).
       pipeline = { logDir: config.logDir, slug: config.projectSlug, lane: config.laneName ?? config.projectSlug };
+      // Overall Health shows every project whose lanes run on this machine.
+      const home = { ...pipeline, launchdPrefix: config.launchdPrefix, projectLanes: config.projectLanes ?? [] };
+      healthSources = () => laneProjectsOf(home);
     } catch (err) {
       log(`the New request form starts on the first project, the ticket page has no Merge button and no release can be named: the project config is not usable (${err.message}).`);
     }
@@ -2623,6 +2630,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     }
     const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: () => claudeToken, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
+      healthSources,
       newestRelease: newestReleaseReader({ run: promisify(execFile), cwd: REPO_ROOT, remote: releaseRemote() }),
       waker,
       // Next-task suggestions run the same `claude` (TRACKER_CLAUDE, else the one on the PATH).

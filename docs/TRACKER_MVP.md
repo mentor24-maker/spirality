@@ -596,6 +596,24 @@ the last 24 hours, cleared since or not (`tracker/diagnostics.mjs`). It reads
 only what the tracker already keeps, and adds no alarm, text or post. A
 source it cannot read is named, never shown as all clear.
 
+Under it, **Overall Health** is one Green, Amber, Red or Cannot Tell line for
+each check, with its last good reading in Mountain time. The Mini's rows come
+first (only for a reader who can see the tracker's home project), then each
+lane of each project the reader can see: the home project and every checkout a
+lane's launch agent names (`SPIRALITY_PROJECT`, else its working directory). All of it is read from this
+machine's own files, with the heartbeat's readers and limits; no command or
+outside service is run.
+
+| Check | Read From | Amber | Red |
+|---|---|---|---|
+| Each lane | `<logDir>/<lane>-<job>.log`, judged as `lib/heartbeat.js` judges it | Paused (this lane or the whole pipeline) | Quiet: the rule that posts the heartbeat's `ALARM:` |
+| Free Disk Space | the volume holding the log folder (`lib/diskSpace.js`) | below `disk.warn-gb` | below `disk.alarm-gb` |
+| Available Memory | the newest block of `<logDir>/<lane>-memory-readings.txt` (`lib/memoryPressure.js`) | below `memory.warn-pct` | below `memory.alarm-pct` |
+| Off-Mini Copy | the nightly backup's log (`offMiniCopyState`) | the newest try failed, or switched off | older than the heartbeat's 36 hours, or no good copy |
+
+Cannot Tell: a missing or unreadable file, a lane with no launch agent, a date
+in the future, or a memory reading more than 5 minutes old.
+
 ### The Add Task Box's Suggested Titles
 
 The Add Task box opens with a toggle (SP-248): **Suggest a Title** shows only

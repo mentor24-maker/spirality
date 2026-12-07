@@ -375,6 +375,12 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 /* A short table's wrap is as narrow as the table was before it had one. */
 .table-wrap:has(> table.counts) { max-width: 24rem; }
 .table-wrap:has(> table.counts.report) { max-width: 40rem; }
+/* Diagnostics' Overall Health: each state's colour as a bar beside its word. */
+.table-wrap:has(> table.counts.report.diagnostics-health) { max-width: 64rem; }
+table.diagnostics-health td.health-state { white-space: nowrap; font-weight: 600; box-shadow: inset 4px 0 0 var(--border-black); }
+table.diagnostics-health td.health-state.green { box-shadow: inset 4px 0 0 var(--message-success); }
+table.diagnostics-health td.health-state.amber { box-shadow: inset 4px 0 0 var(--map-needs-input); }
+table.diagnostics-health td.health-state.red { box-shadow: inset 4px 0 0 var(--message-error); }
 /* Task Productivity (SP-368): the table on the left, its by-day chart right-aligned across from it; on a narrow window the chart drops below. */
 .productivity-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5); }
 .kpi-pod { flex: 1 1 45%; min-width: min(20rem, 100%); padding: var(--space-3); border: 1px solid var(--navy); border-radius: var(--radius-container); background: linear-gradient(to bottom, var(--kpi-gradient-from), var(--bg-surface)); }
