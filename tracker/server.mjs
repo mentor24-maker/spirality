@@ -107,6 +107,7 @@ import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
+import { alertsOf } from './diagnostics.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
@@ -1440,7 +1441,12 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const type = readReportType(url.searchParams.get('type'));
       const reports = reportsOf(store, { project: slug == null || slug === '' ? null : slug, only: scope, custom, type });
       if (!reports) throw notFound('unknown-project', `project "${slug}"`, scope);
-      return [200, reports];
+      // The Diagnostics section's alerts: every project the reader can see,
+      // whichever one the page's pickers name, judged as the bell judges.
+      const prStates = await (async () => prStatesOf(prsToCheck(store, { only: scope })))()
+        .catch((err) => { log(`diagnostics: pull request states could not be read (${err.message}).`); return null; });
+      const diagnostics = alertsOf(store, { viewerId: me.id, only: scope, pipeline: lanesNow('reports'), prStates, now: now(), log });
+      return [200, { ...reports, diagnostics }];
     }
 
     // Dane's page: the search results page's tickets, across every project,
