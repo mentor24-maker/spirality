@@ -35,6 +35,12 @@
  *                  One machine, one warning: only the tracker's home
  *                  project's relay watches the disk, so only the home
  *                  project has them to set (`onlyOnOwnProject`).
+ *   memory.warn-pct, memory.alarm-pct
+ *                  available memory, in whole percent (1 to 99), below which
+ *                  the heartbeat warns on the bus, and below which it posts
+ *                  an ALARM; defaults 20 and 10 (lib/memoryPressure.js,
+ *                  SP-525). The alarm limit must sit below the warning limit
+ *                  (checkPair). Home project only, as for the disk.
  *
  * The lanes on the Mini read the wake times (SP-236: a lane before every
  * sleep, the relay after every ticked pass), the pause switches (SP-237:
@@ -50,6 +56,7 @@ import { BY_TICKET, BY_TICKET_LANES, DEFAULT_MODEL, MODEL_LANES, MODELS } from '
 import wipCap from '../lib/wipCap.js';
 import { RELEASE_GROUP_TITLE } from '../lib/releases.mjs';
 import diskSpace from '../lib/diskSpace.js';
+import memoryPressure from '../lib/memoryPressure.js';
 
 /** The lanes that wake on a timer and can be paused. */
 export const LANES = Object.freeze(['loop-intake', 'loop-build', 'loop-review', 'relay']);
@@ -66,6 +73,7 @@ export { WAKE_RANGE };
 export const CAP_RANGE = Object.freeze({ min: 1, max: 50 });
 export const QUIET_DAYS_RANGE = Object.freeze({ min: 0, max: 30 });
 export const DISK_GB_RANGE = diskSpace.GB_RANGE;
+export const MEMORY_PCT_RANGE = memoryPressure.PCT_RANGE;
 
 /** The groups the page shows, in order, each with the ticket that makes the lanes use it (null once they do). */
 export const GROUPS = Object.freeze([
@@ -74,6 +82,7 @@ export const GROUPS = Object.freeze([
   Object.freeze({ key: 'cap', title: 'Work-in-Progress Cap', wiredBy: null }),
   Object.freeze({ key: 'model', title: 'Model per Lane', wiredBy: null }),
   Object.freeze({ key: 'disk', title: 'Disk Space', wiredBy: null, onlyOnOwnProject: true }),
+  Object.freeze({ key: 'memory', title: 'Memory', wiredBy: null, onlyOnOwnProject: true }),
   Object.freeze({ key: 'release-move', title: 'Quiet Days Before Moving', wiredBy: null, notOnOwnProject: true }),
 ]);
 
@@ -111,6 +120,14 @@ export const CONTROLS = Object.freeze([
   control({
     key: diskSpace.ALARM_KEY, group: 'disk', kind: 'gigabytes', label: 'disk alarm limit', title: 'Alarm Below (GB)',
     default: String(diskSpace.DEFAULT_ALARM_GB), ...DISK_GB_RANGE,
+  }),
+  control({
+    key: memoryPressure.WARN_KEY, group: 'memory', kind: 'percent', label: 'memory warning limit', title: 'Warning Below (%)',
+    default: String(memoryPressure.DEFAULT_WARN_PCT), ...MEMORY_PCT_RANGE,
+  }),
+  control({
+    key: memoryPressure.ALARM_KEY, group: 'memory', kind: 'percent', label: 'memory alarm limit', title: 'Alarm Below (%)',
+    default: String(memoryPressure.DEFAULT_ALARM_PCT), ...MEMORY_PCT_RANGE,
   }),
   control({
     key: 'release.quiet-days', group: 'release-move', kind: 'days',
@@ -171,9 +188,9 @@ function wholeNumber(value) {
 export function checkControl(key, value, projectLanes = []) {
   const c = controlOf(key, projectLanes);
   if (!c) throw new ControlError('unknown-setting', `there is no pipeline setting "${key}"; the settings are ${controlsFor(projectLanes).map((x) => x.key).join(', ')}.`);
-  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes') {
+  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes' || c.kind === 'percent') {
     const n = wholeNumber(value);
-    const unit = { seconds: ' seconds', days: ' days', gigabytes: ' GB' }[c.kind] ?? '';
+    const unit = { seconds: ' seconds', days: ' days', gigabytes: ' GB', percent: '%' }[c.kind] ?? '';
     if (n == null || n < c.min || n > c.max) {
       throw new ControlError('bad-setting', `the ${c.label} must be a whole number from ${c.min.toLocaleString('en-US')} to ${c.max.toLocaleString('en-US')}${unit}; "${value}" is not.`);
     }
@@ -201,15 +218,18 @@ export function checkControl(key, value, projectLanes = []) {
  * ControlError saying what is wrong; answers nothing when all is well.
  */
 export function checkPair(key, value, values = {}) {
-  const warnKey = diskSpace.WARN_KEY;
-  const alarmKey = diskSpace.ALARM_KEY;
-  if (key !== warnKey && key !== alarmKey) return;
-  const warn = Number(key === warnKey ? value : values[warnKey] ?? diskSpace.DEFAULT_WARN_GB);
-  const alarm = Number(key === alarmKey ? value : values[alarmKey] ?? diskSpace.DEFAULT_ALARM_GB);
+  const pairs = [
+    { warnKey: diskSpace.WARN_KEY, alarmKey: diskSpace.ALARM_KEY, warnDefault: diskSpace.DEFAULT_WARN_GB, alarmDefault: diskSpace.DEFAULT_ALARM_GB, noun: 'disk', unit: ' GB' },
+    { warnKey: memoryPressure.WARN_KEY, alarmKey: memoryPressure.ALARM_KEY, warnDefault: memoryPressure.DEFAULT_WARN_PCT, alarmDefault: memoryPressure.DEFAULT_ALARM_PCT, noun: 'memory', unit: '%' },
+  ];
+  const p = pairs.find((x) => key === x.warnKey || key === x.alarmKey);
+  if (!p) return;
+  const warn = Number(key === p.warnKey ? value : values[p.warnKey] ?? p.warnDefault);
+  const alarm = Number(key === p.alarmKey ? value : values[p.alarmKey] ?? p.alarmDefault);
   if (alarm < warn) return;
-  throw new ControlError('bad-setting', key === alarmKey
-    ? `the disk alarm limit must be below the disk warning limit (${warn} GB); "${value}" is not.`
-    : `the disk warning limit must be above the disk alarm limit (${alarm} GB); "${value}" is not.`);
+  throw new ControlError('bad-setting', key === p.alarmKey
+    ? `the ${p.noun} alarm limit must be below the ${p.noun} warning limit (${warn}${p.unit}); "${value}" is not.`
+    : `the ${p.noun} warning limit must be above the ${p.noun} alarm limit (${alarm}${p.unit}); "${value}" is not.`);
 }
 
 /**
