@@ -23,3 +23,7 @@
 6. > /doc-it
 
    Led to: this file, under [SP-529](http://mac-mini.local:4180/t/SP-529), "Log the prompts of the thread that reviewed the bug hunts and filed SP-523 and SP-524". Nothing else needed writing: step 5 of [docs/MINI_CRASHES.md](../MINI_CRASHES.md) had already been rewritten by SP-523's own pull request. [SP-528](http://mac-mini.local:4180/t/SP-528), "The Mini crash page says the memory recorder still needs a ticket: point step 5 at SP-523 and log the thread that filed it", was filed first and is superseded (the door has no rename and no cancel); it carries a comment saying so.
+
+7. > yes, make the quota cap a rule
+
+   Led to: [SP-530](http://mac-mini.local:4180/t/SP-530), "Spirality's own work has no quota limit: add a rule capping it at about 10 to 15 percent of the weekly quota, for fixes to real incidents only": engineering rule 9 in `CLAUDE.md`, reactive fixes only, no further review-style bug hunts. It answers the question left open after prompt 1.
