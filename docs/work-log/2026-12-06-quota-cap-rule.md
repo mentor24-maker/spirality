@@ -1,4 +1,4 @@
-## 2026-12-06 — Spirality's own work has no quota limit: add a rule capping it at about 10 to 15 percent of the weekly quota, for fixes to real incidents only (#PR)
+## 2026-12-06 — Spirality's own work has no quota limit: add a rule capping it at about 10 to 15 percent of the weekly quota, for fixes to real incidents only (#453)
 
 Dane decided that Spirality's own work should use no more than about 10 to 15
 percent of the weekly Claude quota, and only to fix real incidents, so the
