@@ -625,6 +625,17 @@ one included, is kept for a minute.
 Where Stuck Pull Requests has more than one of these, Red wins, then Cannot
 Tell, then Amber.
 
+Last in each project's group come the **checks it reports for itself**, for
+what only that project or its machine can know. A watchdog sends one with
+`npm run clickup -- health-report --check "<Name>" --state ok|warn|alarm
+--every <minutes> [--note "<one line>"]` (`PUT /health-reports/<project>`; a
+loop sign-in only, a person is refused). The tracker keeps the newest report
+per project and name: `ok` is Green, `warn` Amber, `alarm` Red, the Reading is
+the note, and Last Good Reading is the newest `ok`. A report older than twice
+its own `--every` is **Cannot Tell**, "No report since <time>", whatever it
+last said. The same name sent again replaces it; there is no command to remove
+one yet. A report changes no ticket and sends no text or bus post.
+
 ### The Add Task Box's Suggested Titles
 
 The Add Task box opens with a toggle (SP-248): **Suggest a Title** shows only

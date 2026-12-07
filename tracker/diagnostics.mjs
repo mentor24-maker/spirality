@@ -25,6 +25,7 @@ import hb from '../lib/heartbeat.js';
 import ds from '../lib/diskSpace.js';
 import mem from '../lib/memoryPressure.js';
 import staleReady from '../lib/staleReady.js';
+import { reportIsStale } from '../lib/healthReport.mjs';
 import { LANES } from '../lib/onboardLanes.mjs';
 import { loadProjectConfig, PROJECT_ENV } from '../lib/projectConfig.mjs';
 import { laneFile } from '../scripts/lib/laneFiles.mjs';
@@ -351,23 +352,34 @@ function stuckRow(store, project, { prStates, now }) {
   };
 }
 
+/** One reported check's row: its own word, or Cannot Tell once it stops arriving. */
+function reportRow(name, report, now) {
+  const stale = reportIsStale(report, now);
+  const state = stale ? 'cannot-tell' : { ok: 'green', warn: 'amber', alarm: 'red' }[report.state] ?? 'cannot-tell';
+  const at = Date.parse(report.at);
+  const reading = stale
+    ? `No report since ${Number.isFinite(at) ? mountainTime(at) : 'a time not recorded'}`
+    : report.note || 'No note';
+  return { project: name, what: report.check, state, reading, lastGood: report.okAt ?? null };
+}
+
 /**
  * Overall Health for one reader: `{ rows, unread }`. Each row is `{ project,
  * what, state, reading, lastGood }`, `state` one of green, amber, red or
  * cannot-tell, `lastGood` ISO or null, and `links` (`{ label, href }`) where
  * a row names a run or tickets. The machine's rows come first and only for a
  * reader who can see the home project; then, for each project they can see,
- * its lanes and, when its record names a repository, its two GitHub rows.
+ * its lanes, when its record names a repository its two GitHub rows, and the
+ * checks it reports for itself.
  * `sources` is laneProjectsOf's answer, the home project first; null when
  * this tracker reads no lane logs. `mainRuns` maps a project's slug to its
  * runs on main, and `prStates` is prStatesOf's map; either one missing
  * reads as Cannot Tell.
  */
 export function healthOf(store, { sources, only = null, now = Date.now(), env = process.env, readDisk = readDiskSpace, mainRuns = null, prStates = null, log = () => {} }) {
-  if (!sources?.projects.length) return { rows: [], unread: ["this machine's health"] };
   const rows = [];
   const visible = new Map(visibleProjects(store, only).map((p) => [p.slug, p.name]));
-  const unread = only == null ? [...sources.unread] : [];
+  const unread = only == null ? [...(sources?.unread ?? [])] : [];
   const attempt = (what, read) => {
     try {
       rows.push(read());
@@ -376,6 +388,19 @@ export function healthOf(store, { sources, only = null, now = Date.now(), env = 
       unread.push(what);
     }
   };
+  const reported = (slug, name) => {
+    try {
+      rows.push(...store.healthReports(slug).map((r) => reportRow(name, r, now)));
+    } catch (err) {
+      log(`diagnostics: ${name}'s reported checks could not be read (${err.message}).`);
+      unread.push(`${name}'s reported checks`);
+    }
+  };
+  if (!sources?.projects.length) {
+    // No lane logs to read; what the projects report is in the tracker itself.
+    for (const [slug, name] of visible) reported(slug, name);
+    return { rows, unread: ["this machine's health", ...unread] };
+  }
   const [home] = sources.projects;
   if (visible.has(home.slug)) {
     const settings = settingsOf(store, home.slug);
@@ -393,9 +418,11 @@ export function healthOf(store, { sources, only = null, now = Date.now(), env = 
     const { name } = record;
     const project = lanes.get(slug);
     if (project) for (const job of LANES) attempt(`${name}'s ${laneName(job)} lane`, () => laneRow(store, project, name, job, { now, env }));
-    if (!record.repo) continue;
-    attempt(`${name}'s build on main`, () => buildRow(name, mainRuns?.get(slug) ?? null));
-    attempt(`${name}'s stuck pull requests`, () => stuckRow(store, record, { prStates, now }));
+    if (record.repo) {
+      attempt(`${name}'s build on main`, () => buildRow(name, mainRuns?.get(slug) ?? null));
+      attempt(`${name}'s stuck pull requests`, () => stuckRow(store, record, { prStates, now }));
+    }
+    reported(slug, name);
   }
   return { rows, unread };
 }

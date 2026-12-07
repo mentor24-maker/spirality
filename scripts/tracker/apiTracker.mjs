@@ -333,6 +333,8 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
     /** The configured project's own lanes as the tracker keeps them, `{ project, lanes }`. Read-only. */
     projectLanes: () => call('GET', `/pipeline-controls/${encodeURIComponent(project)}/lanes`),
     /** Send the project config's own lanes (its `projectLanes`); the answer is the list as stored. */
+    healthReports: () => call('GET', `/health-reports/${encodeURIComponent(project)}`),
+    reportHealth: (report) => call('PUT', `/health-reports/${encodeURIComponent(project)}`, report),
     setProjectLanes: (lanes) => call('PUT', `/pipeline-controls/${encodeURIComponent(project)}/lanes`, { lanes }),
 
     /**

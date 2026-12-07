@@ -210,6 +210,11 @@ replaces it with the loop's, listed in the pull request. The pull request
 is reviewed and merged in that project, on Dane's word, like the first
 setup. Running it is that project's step, not this repository's.
 
+**A project's own watchdogs** (a sign-in it depends on, a queue of work
+waiting on a person) can show on the tracker's Reporting page: add one
+`npm run clickup -- health-report` call to the watchdog, on every pass
+([LOOP_CONTRACT.md](LOOP_CONTRACT.md), "A check's health report").
+
 ### A project already on ClickUp (WaveCenter, StarCaster)
 
 A project that already runs its own copy of the loop, with its tickets in a

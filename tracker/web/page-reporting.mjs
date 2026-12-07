@@ -232,7 +232,7 @@ function healthSection(h, at) {
   }).join('');
   const list = body ? `<div class="table-wrap"><table class="counts report diagnostics-health"><thead><tr><th>Check</th><th>State</th><th>Reading</th><th>Last Good Reading</th></tr></thead><tbody>${body}</tbody></table></div>` : '';
   return `<h3>Overall Health</h3>
-    <p class="quiet">Each lane, the Mini itself, and each project's build and pull requests, judged by the same limits as the alarms.</p>
+    <p class="quiet">Each lane, the Mini itself, and each project's build and pull requests, judged by the same limits as the alarms, then the checks each project reports for itself.</p>
     ${problems}
     ${list}`;
 }

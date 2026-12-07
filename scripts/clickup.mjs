@@ -116,6 +116,7 @@ import { catchUpReadyTickets } from '../lib/readyCatchUp.js';
 // A ticket left in Building by a build pass that died (SP-101).
 import passClaim from '../lib/passClaim.js';
 import passTimeout from '../lib/passTimeout.js';
+import { readHealthReport } from '../lib/healthReport.mjs';
 import { settingsPauseVerdict } from '../lib/pipelinePause.js';
 import { capInForce, wipCheckVerdict, unknownVerdict } from '../lib/wipCheck.js';
 import {
@@ -326,6 +327,10 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   pause switch on the Settings page; read back, one paused.<lane>=<value> line each
   settings                                        read-only: this project's pipeline controls (the Settings page), one
                                                   name=value line each, defaults included. Exit 1 saying why when they cannot be read
+  health-report --check <name> --state ok|warn|alarm --every <minutes> [--note <line>]
+                                                  one of this project's own checks says how it is, shown on the Reporting
+                                                  page's Overall Health; read back. Unrenewed for twice --every it shows
+                                                  Cannot Tell. Exit 0 saved / 2 refused / 1 not saved
   pause-check --lane <lane>                       read-only: may this lane start a pass? One line; exit 0 run, 3 paused (the Settings
                                                   page's switches, SP-237). Settings that cannot be read count as paused (exit 3)
   stale-worktrees                                 read-only: every worktree under .claude/worktrees/, one tab-separated line each
@@ -3862,6 +3867,31 @@ if (cmd === 'whoami') {
   for (const l of lines) console.log(l);
   const changed = out.json.controls.filter((c) => !c.isDefault).length;
   console.error(`settings: ${lines.length} pipeline control(s) for ${project.projectSlug}, ${changed} changed from the default.`);
+  reportLimits();
+
+} else if (cmd === 'health-report') {
+  // A project's own watchdog says how one check is (lib/healthReport.mjs),
+  // for the Reporting page's Overall Health. The success line is printed only
+  // once the tracker reads the same report back.
+  const refuse = (why) => { console.error(`health-report: refused — ${why} Nothing was saved.`); reportLimits(); process.exit(2); };
+  const every = arg('every');
+  if (flag('note') && arg('note') == null) refuse('--note needs its line after it.');
+  const read = readHealthReport({ check: arg('check'), state: arg('state'), note: arg('note', ''), every: /^[0-9]+$/.test(every ?? '') ? Number(every) : null });
+  if (read.problem) refuse(read.problem);
+  const sent = await tracker.reportHealth(read.report);
+  if (sent.unsupported) refuse(sent.json.err);
+  if (!sent.res.ok) die('save the health report', sent);
+  const back = await tracker.healthReports();
+  if (!back.res.ok) die('read the health report back', back);
+  const kept = back.json?.reports?.find((r) => r.check === read.report.check);
+  const wrong = !kept || kept.at !== sent.json?.at || ['state', 'note', 'every'].some((k) => kept[k] !== read.report[k]);
+  if (wrong) {
+    console.error(`health-report FAILED — "${read.report.check}" did not read back as sent; treat it as not saved.`);
+    reportLimits();
+    process.exit(1);
+  }
+  console.log(`${kept.check}\t${kept.state}\t${kept.at}`);
+  console.error(`health-report: ${project.projectSlug} "${kept.check}" is ${kept.state}, read back.`);
   reportLimits();
 
 } else if (cmd === 'project-lanes') {
