@@ -10,8 +10,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore, StoreError } from './store.mjs';
+import watchdogPosts from '../lib/watchdogPosts.js';
+import passTimeout from '../lib/passTimeout.js';
+import trackerBus from '../lib/trackerBus.js';
 import { dueWeek } from './progressReport.mjs';
 import { buildDigest, postDueDigests, lengthOf } from './weeklyDigest.mjs';
+
+const { renderFailurePost } = watchdogPosts;
+const { timeoutNote } = passTimeout;
+const { labelPost } = trackerBus;
 
 const WEEK = { week: '2026-11-30', from: '2026-11-23', to: '2026-11-29' };
 const AT = '2026-11-30T16:00:00Z';
@@ -176,4 +183,99 @@ test('a digest written after its Monday says it is late', () => withStore((store
   const chat = store.fileTicket({ project: 'a', actor: me.id, name: 'Team chat', status: 'live' });
   postDueDigests(store, { now: new Date('2026-12-02T17:00:00Z'), reportingUrlOf: () => 'http://t/reporting' });
   assert.match(store.listComments(chat.id)[0].body, /Posted late: due Monday Nov 30, 2026\./);
+}));
+
+/** The digest of a quiet board plus the given pass records and usage rows. */
+function withRecords(extra, rows = [reviewed(1, 0, 10, 'First'), reviewed(2, 1, 10, 'Second'), reviewed(3, 2, 10, 'Third'), reviewed(4, 3, 10, 'Fourth')]) {
+  const tickets = rows.map(([t]) => t);
+  const histories = new Map(rows.map(([t, h]) => [t.id, h]));
+  return buildDigest({ project: { name: 'Proj' }, ...WEEK, tickets, histories, at: AT, reportingUrl: URL, ...extra });
+}
+const note = (body, h = 5) => ({ body, at: iso(h) });
+const spent = (id, total, model = 'claude-a', h = 5) => ({ ticket: id, total, model, at: iso(h) });
+const failedAlarm = (job, status) => `**From mini** · now\n\n${renderFailurePost({ job, node: 'mini', status })}`;
+
+test('failed passes are counted per lane from the week\'s ticket notes', () => {
+  const d = withRecords({ notes: [
+    note('loop-build FAILED: no'), note('**loop-build FAILED:** again'), note('loop-review GAVE UP: stuck'),
+    note('loop-intake FAILED: the week before', -200), note('it said loop-intake FAILED: mid-sentence'),
+  ] });
+  assert.equal(d.quiet, false);
+  assert.match(d.body, /^- loop-build: 2 failure notes on tickets$/m);
+  assert.match(d.body, /^- loop-review: 1 failure note on tickets$/m);
+  assert.doesNotMatch(d.body, /loop-intake/);
+  assert.match(d.body, /These are minimums, not totals/);
+  assert.doesNotMatch(d.body, /\b0 (failure|failed|time)/);
+  assert.match(d.body, /No Claude usage was recorded for this week, so quota could not be counted\./);
+});
+
+test('time-limit stops and failed-pass alarms are read from the notes and the bus; another project\'s alarm is not', () => {
+  const stop = timeoutNote({ skill: 'loop-build', limitSeconds: 7200, at: 'now', rows: [], stuck: null, decision: { stop: 1, escalate: false } });
+  const d = withRecords({
+    notes: [note(stop)],
+    alarms: [note(failedAlarm('loop-review', 1)), note(failedAlarm('loop-review', 124)),
+      note(labelPost('other:', renderFailurePost({ job: 'loop-intake', node: 'mini', status: 1 })))],
+  });
+  assert.match(d.body, /^- loop-build: 1 time-limit stop noted on tickets$/m);
+  assert.match(d.body, /^- loop-review: 1 failed-pass alarm on the bus, 1 time-limit alarm on the bus$/m);
+  assert.doesNotMatch(d.body, /loop-intake/);
+});
+
+test('the quota section names the most expensive tickets in order, with tokens and models, and sums the rows with no ticket', () => {
+  const d = withRecords({
+    usage: [
+      spent('P-1', 100), spent('P-2', 5000, 'claude-b'), spent('P-2', 1000, 'claude-a'), spent('P-3', 200),
+      spent('P-4', 150), spent('Q-9', 300), spent('P-77', 50), spent(null, 40), spent(null, 2), spent('P-1', 999999, 'claude-a', -200),
+    ],
+    names: new Map([['Q-9', 'Moved away']]),
+  });
+  assert.equal(d.quiet, false);
+  const section = d.body.split('## Claude Quota by Ticket\n\n')[1].split('\n\n')[0];
+  assert.equal(section, [
+    '- P-2 Second: 6,000 tokens (claude-b, claude-a)',
+    '- Q-9 Moved away: 300 tokens (claude-a)',
+    '- P-3 Third: 200 tokens (claude-a)',
+    '- P-4 Fourth: 150 tokens (claude-a)',
+    '- P-1 First: 100 tokens (claude-a)',
+    '- No ticket named: 42 tokens',
+  ].join('\n'));
+  assert.doesNotMatch(d.body, /\$/);
+});
+
+test('even usage with no failed pass is still one all-clear line', () => {
+  const d = withRecords({ usage: [spent('P-1', 100), spent('P-2', 110), spent('P-3', 120)] });
+  assert.equal(d.quiet, true);
+  assert.equal(d.body.trim().split('\n').filter((l) => l.trim()).length, 2);
+  assert.match(d.body, /no failed or stopped pass was recorded\. No ticket used over 3 times/);
+  assert.match(withRecords({}).body, /quota could not be checked/);
+  assert.match(withRecords({ usage: [spent('P-1', 100)] }).body, /none could be compared/);
+});
+
+test('the poster reads the loops\' notes and the usage record, and ignores a person\'s note', () => withStore((store) => {
+  const me = store.createActor({ kind: 'human', name: 'Dane' });
+  const relay = store.createActor({ kind: 'machine', name: 'a relay' });
+  store.createProject({ slug: 'a', name: 'A', prefix: 'A', operator: me.id, actor: me.id });
+  const chat = store.fileTicket({ project: 'a', actor: me.id, name: 'Team chat', status: 'live' });
+  const work = store.fileTicket({ project: 'a', actor: me.id, name: 'Some work', status: 'queued' });
+  store.postComment({ ticket: work.id, author: relay.id, body: 'loop-build FAILED: broke' });
+  store.postComment({ ticket: work.id, author: me.id, body: 'loop-review FAILED: said by a person' });
+  store.postComment({ ticket: chat.id, author: relay.id, body: failedAlarm('loop-intake', 1) });
+  store.addUsage({ project: 'a', actor: relay.id, at: new Date().toISOString(), action: '/loop-build', model: 'claude-a', ticket: work.id, input: 7, output: 0, cacheWrite: 0, cacheRead: 0 });
+  // Spent on a ticket that is then moved away, one row saved in lower case.
+  store.createProject({ slug: 'q', name: 'Q', prefix: 'Q', operator: me.id, actor: me.id });
+  const gone = store.fileTicket({ project: 'a', actor: me.id, name: 'Moved work', status: 'queued' });
+  for (const ticket of [gone.id, gone.id.toLowerCase()]) {
+    store.addUsage({ project: 'a', actor: relay.id, at: new Date().toISOString(), action: '/loop-build', model: 'claude-a', ticket, input: 25, output: 0, cacheWrite: 0, cacheRead: 0 });
+  }
+  store.moveTicket(gone.id, { project: 'q', actor: me.id });
+  // Posted a week from now, so what was just written is in the week just ended.
+  const { failed } = postDueDigests(store, { now: new Date(Date.now() + 7 * 24 * HOUR), reportingUrlOf: () => 'http://t/reporting' });
+  assert.deepEqual(failed, []);
+  const body = store.listComments(chat.id).at(-1).body;
+  assert.match(body, /^- loop-build: 1 failure note on tickets$/m);
+  assert.match(body, /^- loop-intake: 1 failed-pass alarm on the bus$/m);
+  assert.doesNotMatch(body, /loop-review/);
+  assert.match(body, new RegExp(`- ${work.id} Some work: 7 tokens \\(claude-a\\)`));
+  assert.match(body, new RegExp(`- ${gone.id} Moved work: 50 tokens \\(claude-a\\)`));
+  assert.doesNotMatch(body, /title not found/);
 }));

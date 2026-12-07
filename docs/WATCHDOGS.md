@@ -280,13 +280,19 @@ It names, by id and exact title:
   whole). A stage's median needs 3 finished stretches, and a stretch under an
   hour is never named, so a tiny median cannot make noise;
 - the send-back rate (reviews that ended in Rework, out of reviews that ended)
-  and every ticket sent back more than once.
+  and every ticket sent back more than once;
+- per lane, the failed passes and time-limit stops on record (SP-526): lane
+  failure notes and "Time limit" notes on tickets, and failed-pass ALARMs on
+  the bus. They are minimums and can overlap, and the post says so;
+- the five tickets that used the most Claude tokens, with their models, and
+  one line summing the usage that named no ticket. Tokens only, no dollars.
+  High usage alone makes a week unusual only when a ticket used over 3 times
+  the median ticket (3 tickets or more).
 
 A week with none of that is one line saying so, plus the link to the Reporting
 page, so silence always means the digest itself broke. Dane's two stages are
 left out; `stale-answer` and `stale-ready` watch them. It reads what the
-tracker already holds and uses no Claude quota. Failed passes and Claude
-quota per ticket are the next slice (SP-526).
+tracker already holds and uses no Claude quota.
 
 ## The calls for Dane
 
