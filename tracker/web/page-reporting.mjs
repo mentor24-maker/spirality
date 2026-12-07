@@ -228,11 +228,11 @@ function healthSection(h, at) {
     const head = x.project === group ? '' : `<tr class="health-group"><th colspan="4">${escapeHtml(x.project)}</th></tr>`;
     group = x.project;
     const state = words[x.state] ? x.state : 'cannot-tell';
-    return `${head}<tr><td>${escapeHtml(x.what)}</td><td class="health-state ${state}">${words[state]}</td><td class="name">${escapeHtml(x.reading)}</td><td class="when">${x.lastGood ? at(x.lastGood) : 'None yet'}</td></tr>`;
+    return `${head}<tr><td>${escapeHtml(x.what)}</td><td class="health-state ${state}">${words[state]}</td><td class="name">${escapeHtml(x.reading)}${(x.links ?? []).map((l) => ` <a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a>`).join('')}</td><td class="when">${x.lastGood ? at(x.lastGood) : 'None yet'}</td></tr>`;
   }).join('');
   const list = body ? `<div class="table-wrap"><table class="counts report diagnostics-health"><thead><tr><th>Check</th><th>State</th><th>Reading</th><th>Last Good Reading</th></tr></thead><tbody>${body}</tbody></table></div>` : '';
   return `<h3>Overall Health</h3>
-    <p class="quiet">Each lane and the Mini itself, judged by the same limits as the alarms.</p>
+    <p class="quiet">Each lane, the Mini itself, and each project's build and pull requests, judged by the same limits as the alarms.</p>
     ${problems}
     ${list}`;
 }

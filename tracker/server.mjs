@@ -107,6 +107,7 @@ import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
+import { ghMainRuns, mainRunsCache } from './ciState.mjs';
 import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
@@ -774,7 +775,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -855,6 +856,14 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   // Each pull request's live state on GitHub, kept a minute. With no
   // reader (tests, the switch check) the page goes by status alone, as before.
   const prCache = readPrState ? prStateCache({ read: readPrState, now }) : null;
+  // The runs on each repository's main, kept a minute; with no reader, Cannot Tell.
+  const runsCache = readMainRuns ? mainRunsCache({ read: readMainRuns, now }) : null;
+  /** Each visible project's runs on main: slug to runs, or null where they could not be read. */
+  async function mainRunsOf(only) {
+    if (!runsCache) return null;
+    const projects = store.listProjects().filter((p) => p.repo && (only == null || only.has(p.slug)));
+    return new Map(await Promise.all(projects.map(async (p) => [p.slug, await runsCache.runsOf(p.repo)])));
+  }
   // Each repository's size on GitHub (tracker/codeSize.mjs), kept an hour.
   // With no reader (tests, the switch check) a project with a repository
   // reads as not read, never as a zero.
@@ -1446,9 +1455,11 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const prStates = await (async () => prStatesOf(prsToCheck(store, { only: scope })))()
         .catch((err) => { log(`diagnostics: pull request states could not be read (${err.message}).`); return null; });
       const diagnostics = alertsOf(store, { viewerId: me.id, only: scope, pipeline: lanesNow('reports'), prStates, now: now(), log });
-      // Overall Health, from this machine's own records; with no list of lane projects, the one whose logs are read.
+      // Overall Health, from this machine's own records and GitHub; with no list of lane projects, the one whose logs are read.
       const sources = healthSources ? healthSources() : pipeline && { projects: [pipeline], unread: [] };
-      const health = healthOf(store, { sources, only: scope, now: now(), log });
+      const mainRuns = await (async () => mainRunsOf(scope))()
+        .catch((err) => { log(`diagnostics: the runs on main could not be read (${err.message}).`); return null; });
+      const health = healthOf(store, { sources, only: scope, now: now(), mainRuns, prStates, log });
       return [200, { ...reports, diagnostics: { ...diagnostics, health } }];
     }
 
@@ -2406,8 +2417,8 @@ export function keepServing(handle, log = () => {}) {
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap }) {
-  const handle = createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap });
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap }) {
+  const handle = createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap });
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -2631,6 +2642,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: () => claudeToken, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
+      readMainRuns: ghMainRuns(),
       newestRelease: newestReleaseReader({ run: promisify(execFile), cwd: REPO_ROOT, remote: releaseRemote() }),
       waker,
       // Next-task suggestions run the same `claude` (TRACKER_CLAUDE, else the one on the PATH).
