@@ -261,6 +261,13 @@ test('the poster reads the loops\' notes and the usage record, and ignores a per
   store.postComment({ ticket: work.id, author: me.id, body: 'loop-review FAILED: said by a person' });
   store.postComment({ ticket: chat.id, author: relay.id, body: failedAlarm('loop-intake', 1) });
   store.addUsage({ project: 'a', actor: relay.id, at: new Date().toISOString(), action: '/loop-build', model: 'claude-a', ticket: work.id, input: 7, output: 0, cacheWrite: 0, cacheRead: 0 });
+  // Spent on a ticket that is then moved away, one row saved in lower case.
+  store.createProject({ slug: 'q', name: 'Q', prefix: 'Q', operator: me.id, actor: me.id });
+  const gone = store.fileTicket({ project: 'a', actor: me.id, name: 'Moved work', status: 'queued' });
+  for (const ticket of [gone.id, gone.id.toLowerCase()]) {
+    store.addUsage({ project: 'a', actor: relay.id, at: new Date().toISOString(), action: '/loop-build', model: 'claude-a', ticket, input: 25, output: 0, cacheWrite: 0, cacheRead: 0 });
+  }
+  store.moveTicket(gone.id, { project: 'q', actor: me.id });
   // Posted a week from now, so what was just written is in the week just ended.
   const { failed } = postDueDigests(store, { now: new Date(Date.now() + 7 * 24 * HOUR), reportingUrlOf: () => 'http://t/reporting' });
   assert.deepEqual(failed, []);
@@ -269,4 +276,6 @@ test('the poster reads the loops\' notes and the usage record, and ignores a per
   assert.match(body, /^- loop-intake: 1 failed-pass alarm on the bus$/m);
   assert.doesNotMatch(body, /loop-review/);
   assert.match(body, new RegExp(`- ${work.id} Some work: 7 tokens \\(claude-a\\)`));
+  assert.match(body, new RegExp(`- ${gone.id} Moved work: 50 tokens \\(claude-a\\)`));
+  assert.doesNotMatch(body, /title not found/);
 }));

@@ -138,10 +138,11 @@ function quotaOf(usage, inWeek) {
     if (!inWeek(u.at)) continue;
     rows += 1;
     if (!u.ticket) { noTicket += u.total; continue; }
-    const t = byTicket.get(u.ticket) ?? { id: u.ticket, total: 0, models: new Map() };
+    const id = u.ticket.toUpperCase();
+    const t = byTicket.get(id) ?? { id, total: 0, models: new Map() };
     t.total += u.total;
     t.models.set(u.model, (t.models.get(u.model) ?? 0) + u.total);
-    byTicket.set(u.ticket, t);
+    byTicket.set(id, t);
   }
   const tickets = [...byTicket.values()]
     .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id))
@@ -318,9 +319,9 @@ export function postDueDigests(store, { now = new Date(), projects = store.listP
       const usage = store.listUsage(slug);
       const here = new Set(tickets.map((t) => t.id));
       const names = new Map();
-      for (const id of new Set(usage.map((u) => u.ticket).filter((x) => x && !here.has(x)))) {
-        // A ticket moved or deleted since keeps its spend; one that cannot be read is named as not found.
-        try { const t = store.getTicket(id); if (t) names.set(id, t.name); } catch { /* said as "(title not found)" */ }
+      for (const id of new Set(usage.map((u) => u.ticket?.toUpperCase()).filter((x) => x && !here.has(x)))) {
+        // A ticket moved since keeps its spend under its old id, so follow the move; one that cannot be read is named as not found.
+        try { const t = store.getTicket(store.movedId(id) ?? id); if (t) names.set(id, t.name); } catch { /* said as "(title not found)" */ }
       }
       const digest = buildDigest({ project, ...due, tickets, histories, at, reportingUrl: reportingUrlOf(slug), notes, alarms, usage, names });
       const today = mountainDate(now);
