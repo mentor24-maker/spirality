@@ -42,7 +42,7 @@ import {
   findPullRequest, newestFirst, ESCALATE_AT_ROUND,
 } from './lib/loopTrail.mjs';
 import { mergeChoiceStandsOnPass } from '../lib/loopTrail.js';
-import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
+import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, urlPath, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
 import { isMachineAuthored, isOperatorAuthored, stripMachineMarker } from './lib/machineComment.mjs';
 import { parseHumanHours, findHumanHours } from '../lib/humanHours.js';
 import { createClickupTracker } from './tracker/clickupTracker.mjs';
@@ -652,6 +652,36 @@ function readPrFiles(repo, number) {
     if (got.length < 100) return all;
   }
   return all;
+}
+
+/**
+ * A Ready to launch card must hand over the pull request's database files
+ * (SP-534): null to carry on, else the exit code, with the reason printed.
+ * Files that cannot be read refuse; they are never taken as "none".
+ */
+async function launchSqlRefused(task, needed) {
+  const nothing = 'Nothing was posted and the status has NOT moved.';
+  const read = await readTask(task);
+  const target = findLoopPullRequest(await readComments(task))
+    || unstuckPullRequest(read.markdown_description || read.description || '');
+  if (!target) return null;
+  const repo = `${target.owner}/${target.repo}`;
+  const files = readPrFiles(repo, target.number);
+  if (!files) {
+    console.error(`\nCould not read PR #${target.number}'s files from GitHub, so a database file in it could be missed. ${nothing} Try again.\n`);
+    return 1;
+  }
+  const found = databaseFiles(files, project.sqlPaths);
+  const paths = sqlFilesMissingFromNeeded(found.map((f) => f.filename), needed);
+  if (!paths.length) return null;
+  const missing = paths.map((path) => {
+    const url = found.find((f) => f.filename === path).contents_url || '';
+    const commit = /[?&]ref=([0-9a-f]{7,40})\b/i.exec(url)?.[1];
+    const body = commit ? gh(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${repo}/contents/${urlPath(path)}?ref=${commit}`]) : null;
+    return { path, commit, sentence: body?.ok ? sqlHeaderSentence(body.stdout) : 'The file could not be read; say what it does from the pull request.' };
+  });
+  console.error(`\n${launchSqlRefusal(missing, nothing, repo)}\n`);
+  return 2;
 }
 
 // ── Guards shared by `status` and `ask` ──────────────────────────────────────
@@ -2550,6 +2580,7 @@ if (cmd === 'whoami') {
   if (!noMove) { const stop = await alreadyAnsweredRefused(task, status); if (stop !== null) process.exit(stop); }
   if (!noMove) { const stop = await catchUpMergedRefused(task); if (stop !== null) process.exit(stop); }
   if (!noMove) { const stop = await alreadyAskedRefused(task, status); if (stop !== null) process.exit(stop); }
+  if (!noMove && statusOf(status) === 'ready to launch') { const stop = await launchSqlRefused(task, card.needed); if (stop !== null) process.exit(stop); }
   const { id: cardId, stored } = await postComment(task, { comment: commentBody });
   const lost = cardSurvived(card, stored.comment_text);
   if (lost) { console.error(`\n${lost}\nComment ${cardId} is on the task. The status has NOT been moved.`); process.exit(1); }

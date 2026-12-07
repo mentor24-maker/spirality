@@ -177,10 +177,77 @@ export function sqlFilesWithoutBlock(text) {
   return findSqlFiles(text).filter((file) => !covered.some((c) => c === file || c.endsWith(`/${file}`)));
 }
 
+/** A repository path as it goes in an address: a space or bracket would end the link. */
+export function urlPath(file) {
+  return String(file).split('/')
+    .map((part) => encodeURIComponent(part).replace(/[()'*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`))
+    .join('/');
+}
+
 /** The run block for one file, ready to paste, with `<commit>` for what cannot be known. */
-export function sqlBlockFor(file, repo) {
+export function sqlBlockFor(file, repo, commit = '<commit>') {
   const slug = repo && /^[^\s/]+\/[^\s/]+$/.test(repo) ? repo : '<owner>/<repo>';
-  return [SQL_BLOCK_HEAD, '', `https://github.com/${slug}/blob/<commit>/${file}`, '', SQL_BLOCK_FOOT].join('\n');
+  return [SQL_BLOCK_HEAD, '', `https://github.com/${slug}/blob/${commit}/${urlPath(file)}`, '', SQL_BLOCK_FOOT].join('\n');
+}
+
+/**
+ * The database files among a pull request's files, as GitHub lists them
+ * (`{ filename, status, changes }`): every `.sql` file added or changed. With
+ * `sqlPaths` (the project's folders for SQL run by hand) only those inside one
+ * count. A removed file, or one only renamed, has nothing new to run.
+ */
+export function databaseFiles(files, sqlPaths = []) {
+  const folders = (sqlPaths || []).map((p) => `${p.replace(/^(\.?\/)+/, '').replace(/\/+$/, '')}/`);
+  return (files || []).filter((f) => /\.sql$/i.test(f?.filename || '')
+    && f.status !== 'removed' && !(f.status === 'renamed' && !f.changes)
+    && (!folders.length || folders.some((dir) => f.filename.startsWith(dir))));
+}
+
+export const NO_SQL_DESCRIPTION = 'No description in the file';
+
+/**
+ * A database file's `-- FEATURE:` and `-- RUN AFTER` header lines as one plain
+ * sentence. Another file is named without its folder or `.sql`, so the
+ * sentence is never read as a second file handed over to run.
+ */
+export function sqlHeaderSentence(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const plain = (s) => s.replace(/(?:[\w.-]+\/)*([\w.-]+)\.sql\b/gi, '$1').trim().replace(/[\s.;,]+$/, '');
+  const header = (re) => lines.map((l) => re.exec(l)?.[1]).filter(Boolean);
+  const feature = plain(header(/^\s*--\s*FEATURE\s*:\s*(.+)$/i)[0] || '');
+  const after = header(/^\s*--\s*RUN AFTER\b\s*:?\s*(.+)$/i)
+    .map((l) => plain(l.split(/\s+(?:—|–|--)\s+|\s+\(/)[0])).filter(Boolean);
+  const what = feature ? feature[0].toUpperCase() + feature.slice(1) : NO_SQL_DESCRIPTION;
+  return `${what}${after.length ? `; run after ${after.join(' and ')}` : ''}.`;
+}
+
+/**
+ * Which of `paths` have no run block in a card's `@@NEEDED`. Read as the card
+ * will show it: the banner's label joins the first line, so a block that opens
+ * `@@NEEDED` is broken on the page and does not count.
+ */
+export function sqlFilesMissingFromNeeded(paths, needed) {
+  const covered = sqlBlockFiles(`${BANNER_LABEL}${needed || ''}`).map((p) => {
+    try { return decodeURIComponent(p); } catch { return p; }
+  });
+  return paths.filter((p) => !covered.includes(p));
+}
+
+/**
+ * The refusal for a Ready to launch card whose pull request has database files
+ * and no run block for them. `missing` is `[{ path, commit, sentence }]`.
+ */
+export function launchSqlRefusal(missing, nothing, repo) {
+  const blocks = missing.map((m) => `${m.path.split('/').pop().replace(/\.sql$/i, '')}: ${m.sentence}\n\n\n${sqlBlockFor(m.path, repo, m.commit)}\n\n`).join('\n');
+  return [
+    `This pull request adds or changes a database file, and the card does not hand it to Dane to run (DOCTRINE 6.5). ${nothing}`,
+    ...missing.map((m) => `  no block for: ${m.path}`),
+    'Put this at the TOP of @@NEEDED, above the merge instructions, one block per file in the order they run:',
+    '',
+    'Run this before you test.',
+    '',
+    blocks,
+  ].join('\n');
 }
 
 /** The refusal for a body handing over SQL files without their run blocks. */

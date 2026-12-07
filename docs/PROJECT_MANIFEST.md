@@ -64,6 +64,8 @@ What each version added:
   - Added to version 2 later, both optional (SP-465, 2026-11-30):
     `dopplerOperatorConfig` and `dopplerLaneTokenFile`. A version 2 manifest
     needs no change.
+  - Added to version 2 later, optional (SP-534, 2026-12-07): `sqlPaths`. A
+    version 2 manifest needs no change.
 
 ## What each entry below says
 
@@ -258,6 +260,18 @@ test, in any folder; any other path is one file.
 - **Kind**: list of text (may be empty)
 - **Required**: yes
 - **Example**: `["CLAUDE.md", "docs/LOOP_ENGINEERING.md", "docs/DOCTRINE.md", ".claude/skills/", ".claude/settings.json", ".github/workflows/"]`
+
+### `sqlPaths`
+
+The folders holding database files the operator runs by hand. A pull request
+that adds or changes a `.sql` file in one cannot reach `Ready to launch` on a
+card without that file's run block (`DOCTRINE 6.5`). Left out or empty, every
+`.sql` file in a pull request counts.
+
+- **Kind**: list of text (may be empty)
+- **Required**: no
+- **Default**: `[]`
+- **Example** (not Spirality's): `["docs/SQL"]`
 
 ### `autoMergeLanes`
 

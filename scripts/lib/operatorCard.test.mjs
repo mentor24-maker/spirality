@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCard, validateCard, buildCard, renderCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, findSqlFiles, sqlBlockFiles, sqlFilesWithoutBlock, sqlBlockFor, sqlHandoffRefusal, SQL_BLOCK_HEAD, countWords, fenceFor, fenceLines, splitFences, renderCardComment } from './operatorCard.mjs';
+import { parseCard, validateCard, buildCard, renderCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, findSqlFiles, sqlBlockFiles, sqlFilesWithoutBlock, sqlBlockFor, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, SQL_BLOCK_HEAD, countWords, fenceFor, fenceLines, splitFences, renderCardComment } from './operatorCard.mjs';
 
 const sixty = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
 
@@ -205,4 +205,33 @@ test('MERGE CHOICE: buildCard refuses a "Merge choice:" line outside @@NEEDED', 
   assert.throws(() => buildCard(inContext), /Merge choice:" line is in @@CONTEXT/);
   const noOption = `@@ASKED\nfix it\n@@CONTEXT\n${sixty}\nMerge choice: A\n@@NEEDED\nA. Rename it.\nB. Keep it.\nYour move: Reply — A or B.`;
   assert.throws(() => buildCard(noOption), /Merge choice:" line is in @@CONTEXT/);
+});
+
+test('databaseFiles: added or changed .sql only, inside sqlPaths when set (SP-534)', () => {
+  const files = [
+    { filename: 'db/a.sql', status: 'added', changes: 3 },
+    { filename: 'other/b.sql', status: 'modified', changes: 1 },
+    { filename: 'db/gone.sql', status: 'removed', changes: 4 },
+    { filename: 'db/moved.sql', status: 'renamed', changes: 0 },
+    { filename: 'db-old/c.sql', status: 'added', changes: 1 },
+    { filename: 'db/readme.md', status: 'added', changes: 1 },
+  ];
+  const names = (paths) => databaseFiles(files, paths).map((f) => f.filename);
+  assert.deepEqual(names([]), ['db/a.sql', 'other/b.sql', 'db-old/c.sql']);
+  assert.deepEqual(names(['./db/']), ['db/a.sql']);
+});
+
+test('sqlHeaderSentence reads FEATURE and RUN AFTER, and never names a second .sql file (SP-534)', () => {
+  const sentence = sqlHeaderSentence('-- RUN AFTER db/first.sql — columns on it\n-- FEATURE: reminders never send until this runs.\ncreate table x();');
+  assert.equal(sentence, 'Reminders never send until this runs; run after first.');
+  assert.equal(sqlHeaderSentence('create table x();'), 'No description in the file.');
+});
+
+test('sqlFilesMissingFromNeeded: a block counts unless it opens @@NEEDED; a spaced name matches its link (SP-534)', () => {
+  const block = sqlBlockFor('db/my file.sql', 'o/r', 'abcdef1');
+  assert.deepEqual(sqlFilesMissingFromNeeded(['db/my file.sql'], `Run this before you test.\n\n\n${block}`), []);
+  assert.deepEqual(sqlFilesMissingFromNeeded(['db/my file.sql'], block), ['db/my file.sql']);
+  const text = launchSqlRefusal([{ path: 'db/a.sql', commit: 'abcdef1', sentence: 'Adds a.' }], 'Nothing was posted.', 'o/r');
+  assert.match(text, /Run this before you test\./);
+  assert.deepEqual(sqlBlockFiles(text), ['db/a.sql']);
 });

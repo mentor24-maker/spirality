@@ -137,7 +137,21 @@ echo "${LOOP_RUNNER_PID:-}"
    `--body-file -` takes your one-line reason on stdin — what you ran, what
    you walked through, what convinced you. Then:
 
-   - **Pass** → `ask --status "Ready to launch"`. `@@ASKED` carries the
+   - **Pass** → `ask --status "Ready to launch"`. **First list the pull
+     request's database files** (`gh pr diff <n> --name-only`, the `.sql`
+     files added or changed, inside `sqlPaths` when
+     `spirality.project.json` sets it). When there are any, `@@NEEDED` OPENS
+     with the line `Run this before you test.`, then for each file, in run
+     order: one sentence from its `-- FEATURE:` and `-- RUN AFTER` lines
+     saying what it does or what breaks without it, and its
+     [SQL handoff block](../loop-build/SKILL.md#ticket-access-the-direct-script-not-the-connector)
+     (`DOCTRINE 6.5`: plain text, linked by the reviewed commit, two blank
+     lines above and below). All of it sits above the merge instructions.
+     `ask` refuses (exit 2) a card missing a block and prints what to paste;
+     exit 1 means GitHub could not be read: leave the ticket and say so. Name
+     other `.sql` files without the extension, and reword words like "delete"
+     or "drop", which would make `ask` demand `@@EVIDENCE`. A pull request
+     with no database file adds nothing. `@@ASKED` carries the
      instruction the ticket came from; `@@CONTEXT` says in 50-100 words what
      changed and what he will see; `@@NEEDED` is the merge approval, with the
      PR link, the preview link, the exact address and clicks to check it, and
