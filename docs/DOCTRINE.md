@@ -1154,6 +1154,17 @@ branch link and one block for two files are all refused
 Nothing checks a chat reply in a session started by hand, so there this rule
 is still the control.
 
+**A pull request's database files are on its `Ready to launch` card**
+(SP-534, 2026-12-07). Dane ran seven StarCaster database files only after the
+weekly report (SC-959) listed them: nothing shown to him while the features
+were built said a file was waiting, only a standing noticeboard ticket he never
+opened. Now `ask --status "Ready to launch"` reads the pull request's files
+from GitHub and refuses (exit 2) a card whose `@@NEEDED` has no block for each
+`.sql` file added or changed (inside the manifest's `sqlPaths`, when set). Files
+that cannot be read refuse too (exit 1). `@@NEEDED` opens with "Run this before
+you test.", never with the block itself: the card's banner joins the first line
+and would break it.
+
 **Also:**
 
 - Still write the file to `docs/SQL/` (StarCaster: that is the schema's source

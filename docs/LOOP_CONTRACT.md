@@ -153,6 +153,11 @@ Four rules sit over that table:
    answer twice (2026-08-23). If the comments cannot be read they refuse with
    exit 1 rather than guess. Written override: `--after-his-answer`, for a
    genuinely new question.
+   A `Ready to launch` card also hands over the pull request's database files:
+   "Run this before you test.", then one SQL handoff block per file, above the
+   merge instructions. `ask` refuses (exit 2) a card missing one, and exit 1
+   when the files cannot be read (`DOCTRINE 6.5`, `sqlPaths` in
+   `docs/PROJECT_MANIFEST.md`).
 2. **No loop takes a ticket out of Dane's two statuses.** Once it is handed
    to him it stays handed to him until he acts. A loop that could quietly
    reclaim its own escalation would defeat the checkpoint. His reply is him
