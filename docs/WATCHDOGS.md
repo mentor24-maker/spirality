@@ -236,7 +236,28 @@ survives the restart. A second run over a stuck first does nothing. Read it
 with `tail -n 400 ~/loop-logs/spirality-memory-readings.txt`. The installer's
 `--status` lists the job and its newest reading; boot recovery judges it like
 any `RunAtLoad` job (finished, last exit 0, between minutes is back). The alarm
-on low memory is SP-525.
+on low memory is the next section.
+
+## The low-memory alarm (SP-525)
+
+The heartbeat (`scripts/heartbeat.mjs`, run by every relay pass) watches memory
+the way it watches the disk. Every run prints one line, e.g. `memory: 34%
+available (warning below 20%, alarm below 10%), swap 1.2 GB used: ok`. The
+number is the share of memory the system counts as available
+(`sysctl -n kern.memorystatus_level`, the "System-wide memory free percentage"
+that `memory_pressure` prints); raw free pages are not used, because macOS keeps
+them near zero on purpose. With `--check` it posts one warning below the
+Settings page's Memory "Warning Below (%)" (default 20), one post starting
+`ALARM:` below "Alarm Below (%)" (default 10, which the tracker texts), each
+level at most once every 6 hours, and one closing line when memory is back
+above the warning limit. A post that fails is not marked as said, so the next
+wake tries again. A failed read prints `memory: cannot tell (...)`, posts
+nothing and changes no record. Only the tracker's home project's relay watches
+it (the disk check's own rule); the others print one line saying who does. It
+only tells: no job is stopped or restarted. The recorder's log above holds the
+picture of what was using the memory. The defaults are 20 and 10 because the
+recorder's log had under a day of readings when this was built; once it has
+a few days, set the limits from it on the Settings page, no code change needed.
 
 ## The calls for Dane
 

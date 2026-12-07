@@ -9,7 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
-import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, runPanicCheck, PANIC_FOLDER, runBootCheck, inspectJobs, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
+import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, runMemoryCheck, readMemory, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, runPanicCheck, PANIC_FOLDER, runBootCheck, inspectJobs, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
 import { spawnSync } from 'node:child_process';
 import { LANES } from '../lib/onboardLanes.mjs';
 
@@ -812,4 +812,102 @@ test('boot: a failed post is reported, fails the run and is not marked as said',
   assert.equal(r.code, 1);
   assert.match(r.errs[0], /FAILED \(stub outage\)/);
   assert.equal(kept.text, '');
+});
+
+// ---- Memory (SP-525) ----
+
+const memReading = (availablePct, swap = '1.2 GB') => ({ ok: true, availablePct, swap });
+const MEMORY_SETTINGS = { ok: true, text: `${SETTINGS}\nmemory.warn-pct=20\nmemory.alarm-pct=10` };
+
+/** One memory check with a stand-in bus and record. */
+function memoryRun({ reading, own = true, check = true, busProject = 'example-bus', settings = MEMORY_SETTINGS, failPost = false, kept = { text: '' }, now = NOW, failWrite = false }) {
+  const posts = [];
+  const lines = [];
+  const problems = [];
+  const code = runMemoryCheck({
+    own, homeSlug: 'home-slug', check, busProject, reading, settings, host: 'example-host', now,
+    post: (text) => { posts.push(text); return failPost ? { ok: false, why: 'tracker down' } : { ok: true }; },
+    record: { read: () => kept.text, write: (text) => { if (failWrite) { const e = new Error('disk full'); e.code = 'ENOSPC'; throw e; } kept.text = text; } },
+    out: (l) => lines.push(l),
+    err: (l) => problems.push(l),
+  });
+  return { code, posts, lines, problems, kept };
+}
+
+test('memory: every run prints one memory: line with the percent, both limits and swap; read-only posts nothing', () => {
+  const r = memoryRun({ reading: memReading(34), check: false });
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.lines, ['memory: 34% available (warning below 20%, alarm below 10%), swap 1.2 GB used: ok']);
+  assert.equal(r.posts.length, 0);
+});
+
+test('memory: below the warning limit --check posts one warning, and nothing again within 6 hours', () => {
+  const kept = { text: '' };
+  const first = memoryRun({ reading: memReading(15), kept });
+  assert.equal(first.code, 0);
+  assert.equal(first.posts.length, 1);
+  assert.match(first.posts[0], /^\*\*Memory is low on example-host: 15% available\*\*/);
+  assert.match(first.lines.at(-1), /low: posted the warning on the bus/);
+  const again = memoryRun({ reading: memReading(14), kept, now: NOW + 2 * HOUR });
+  assert.equal(again.posts.length, 0);
+  assert.match(again.lines.at(-1), /memory is low; already said/);
+});
+
+test('memory: below the alarm limit the post starts ALARM:, and recovery gets one closing line', () => {
+  const kept = { text: '' };
+  const alarm = memoryRun({ reading: memReading(4), kept });
+  assert.match(alarm.posts[0], /^ALARM: the memory on example-host is nearly used up/);
+  const back = memoryRun({ reading: memReading(40), kept, now: NOW + HOUR });
+  assert.equal(back.posts.length, 1);
+  assert.match(back.posts[0], /back above the warning limit/);
+  assert.equal(memoryRun({ reading: memReading(40), kept, now: NOW + 2 * HOUR }).posts.length, 0, 'said once');
+});
+
+test('memory: a failed post is not marked as said, exits 1, and the next wake tries again', () => {
+  const kept = { text: '' };
+  const failed = memoryRun({ reading: memReading(15), kept, failPost: true });
+  assert.equal(failed.code, 1);
+  assert.match(failed.problems[0], /bus post FAILED \(tracker down\)/);
+  assert.equal(kept.text, '', 'nothing recorded');
+  assert.equal(memoryRun({ reading: memReading(15), kept, now: NOW + 600000 }).posts.length, 1);
+});
+
+test('memory: a record that cannot be kept says so and exits 1', () => {
+  const r = memoryRun({ reading: memReading(15), failWrite: true });
+  assert.equal(r.code, 1);
+  assert.match(r.problems[0], /keeping its record FAILED \(ENOSPC\)/);
+});
+
+test('memory: a failed read prints "cannot tell", posts nothing and leaves the record as it was', () => {
+  const kept = { text: JSON.stringify({ low: new Date(NOW).toISOString(), critical: null, open: true }) };
+  const before = kept.text;
+  const r = memoryRun({ reading: { ok: false, why: 'sysctl exited 1' }, kept, now: NOW + 7 * HOUR });
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.lines, ['memory: cannot tell (sysctl exited 1)']);
+  assert.equal(r.posts.length, 0);
+  assert.equal(kept.text, before);
+});
+
+test('memory: another project prints one line naming the home project and posts nothing', () => {
+  const r = memoryRun({ reading: memReading(4), own: false });
+  assert.deepEqual(r.lines, ["memory: watched by home-slug's relay, not this project's (one machine, one warning)"]);
+  assert.equal(r.posts.length, 0);
+  const unsure = memoryRun({ reading: memReading(4), own: { problem: 'no config' } });
+  assert.match(unsure.lines[0], /^memory: not checked/);
+  assert.equal(unsure.posts.length, 0);
+});
+
+test('memory: with no bus project nothing is posted', () => {
+  const r = memoryRun({ reading: memReading(4), busProject: null });
+  assert.equal(r.posts.length, 0);
+});
+
+test('readMemory: reads the percent and swap with sysctl, and a failed sysctl is a failed read', () => {
+  const ok = readMemory({ sysctl: (n) => (n === 'kern.memorystatus_level' ? '34\n' : 'total = 3072.00M  used = 1748.38M  free = 1323.62M  (encrypted)') });
+  assert.deepEqual(ok, { ok: true, availablePct: 34, swap: '1748.38 MB' });
+  const noSwap = readMemory({ sysctl: (n) => { if (n === 'vm.swapusage') throw new Error('x'); return '34'; } });
+  assert.deepEqual(noSwap, { ok: true, availablePct: 34, swap: null });
+  const bad = readMemory({ sysctl: () => { const e = new Error('nope'); e.code = 'ENOENT'; throw e; } });
+  assert.equal(bad.ok, false);
+  assert.match(bad.why, /ENOENT/);
 });

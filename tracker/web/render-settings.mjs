@@ -16,6 +16,7 @@ export function controlValueText(control, models = []) {
   if (control?.kind === 'switch') return v === 'on' ? 'On' : 'Off';
   if (control?.kind === 'model') return models.find((m) => m.id === v)?.label ?? v;
   if (control?.kind === 'gigabytes') return `${v} GB`;
+  if (control?.kind === 'percent') return `${v}%`;
   if (control?.kind === 'days') return v === '0' ? '0 (moves only when named by hand)' : `${v} day${v === '1' ? '' : 's'}`;
   return v;
 }
@@ -61,7 +62,7 @@ export function modelLastPassText(control, models = []) {
 /** One control's input, named by its key: a number box, an On/Off choice or a model choice. */
 function controlInput(c, models, id, locked) {
   const off = locked ? ' disabled' : '';
-  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes') {
+  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes' || c.kind === 'percent') {
     return `<input id="${id}" type="number" min="${c.min}" max="${c.max}" step="1" value="${escapeHtml(c.value)}"${off}>`;
   }
   // "By Ticket" (SP-493) is offered on the build lane's model only.

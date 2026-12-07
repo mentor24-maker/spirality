@@ -166,7 +166,7 @@ test('Quiet Days Before Moving: a number box from 0 to 30 with no not-yet line, 
     assert.match(own, /<h4>Wake Times<\/h4>/, 'the home project keeps its other controls');
   } finally { await f.cleanup(); }
   const app = pageScript();
-  assert.match(app, /const numeric = \['seconds', 'count', 'days', 'gigabytes'\]\.includes\(tr\.dataset\.kind\);/);
+  assert.match(app, /const numeric = \['seconds', 'count', 'days', 'gigabytes', 'percent'\]\.includes\(tr\.dataset\.kind\);/);
 });
 
 test('Disk Space: two GB boxes on the tracker\'s home project only, with no not-yet line (SP-447)', async () => {
@@ -259,6 +259,18 @@ test('controlValueText and mountainTime say a control and a time in words', () =
   assert.equal(mountainTime('nope'), '–');
 });
 
+test('Memory: two percent boxes on the tracker\'s home project only (SP-525)', async () => {
+  const f = await fixture();
+  try {
+    const { body } = await f.call('GET', '/pipeline-controls');
+    const alpha = body.projects.find((p) => p.project.slug === 'alpha');
+    const own = renderPipelineControls({ ...alpha, own: true });
+    assert.match(own, /<h4>Memory<\/h4>\s*<table class="controls"><tbody><tr data-control="memory\.warn-pct" data-kind="percent">[\s\S]*?Warning Below \(%\)[\s\S]*?type="number" min="1" max="99" step="1" value="20"[\s\S]*?20%[\s\S]*?data-control="memory\.alarm-pct"[\s\S]*?Alarm Below \(%\)[\s\S]*?value="10"[\s\S]*?10%/);
+    const other = renderPipelineControls({ ...alpha, own: false });
+    assert.doesNotMatch(other, /<h4>Memory<\/h4>|memory\.warn-pct/, 'one machine, one watch: only the home project shows it');
+  } finally { await f.cleanup(); }
+});
+
 test('npm run clickup -- settings prints every control as name=value, defaults included, and exits non-zero saying why when it cannot read them (SP-224)', async () => {
   const f = await fixture();
   try {
@@ -268,8 +280,8 @@ test('npm run clickup -- settings prints every control as name=value, defaults i
     const lines = r.out.trim().split('\n');
     assert.equal(lines.length, f.store.pipelineSettings('alpha').length);
     assert.ok(lines.every((l) => /^[a-z.-]+=[^\s]+$/.test(l)), r.out);
-    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5']) assert.ok(lines.includes(l), l);
-    assert.match(r.err, /16 pipeline control\(s\) for alpha, 1 changed from the default/);
+    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'memory.warn-pct=20', 'memory.alarm-pct=10']) assert.ok(lines.includes(l), l);
+    assert.match(r.err, /18 pipeline control\(s\) for alpha, 1 changed from the default/);
     const missing = await f.door('nope', 'settings');
     assert.equal(missing.code, 1);
     assert.equal(missing.out, '');
