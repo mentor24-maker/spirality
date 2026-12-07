@@ -588,6 +588,14 @@ sends a 1-hour reset link to it if it has an account, saying the same
 either way. The page shows a count of tickets waiting on him in the
 browser tab's title, so a pinned tab tells him at a glance.
 
+The Reporting page opens with **Diagnostics**, whose **Alerts Needing You**
+lists, for every project the reader can see, the tickets that are their move
+(the bell's own verdict, with each card's `Your move:` line; "Cannot tell"
+where the verdict cannot decide) and every `ALARM:` post on a Team chat in
+the last 24 hours, cleared since or not (`tracker/diagnostics.mjs`). It reads
+only what the tracker already keeps, and adds no alarm, text or post. A
+source it cannot read is named, never shown as all clear.
+
 ### The Add Task Box's Suggested Titles
 
 The Add Task box opens with a toggle (SP-248): **Suggest a Title** shows only
