@@ -49,8 +49,8 @@ test('a ticket still sitting in a stage past the line counts, and says so', () =
   const rows = [reviewed(1, 0, 10), reviewed(2, 1, 10), reviewed(3, 2, 10),
     [ticket(7, 'Stuck in review'), history([[3, 'queued'], [4, 'in review']])]];
   const d = digestOf(rows);
-  // Monday 9:00 + 4h to Monday Nov 30 9:00 is ~164 hours open in review.
-  assert.match(d.body, /- P-7 Stuck in review: In review for 6\.8 days, still there \(median 10 hours\)/);
+  // Measured to the end of the week (Nov 30, midnight Mountain), not to AT: ~155 hours, 6.5 days.
+  assert.match(d.body, /- P-7 Stuck in review: In review for 6\.5 days, still there \(median 10 hours\)/);
 });
 
 test('a ticket sent back twice is named with its count, and the send-back rate is shown', () => {
@@ -89,9 +89,32 @@ test('a noticeboard is never counted as work', () => {
 });
 
 test('lengths read in hours, then days', () => {
-  assert.equal(lengthOf(HOUR), '1 hour');
+  assert.equal(lengthOf(20 * 60 * 1000), '20 minutes');
+  assert.equal(lengthOf(70 * 60 * 1000), '70 minutes');
+  assert.equal(lengthOf(3 * HOUR), '3 hours');
   assert.equal(lengthOf(5 * HOUR), '5 hours');
   assert.equal(lengthOf(84 * HOUR), '3.5 days');
+});
+
+test('a sub-hour median reads in minutes, so a 70-minute stretch is not "1 hour (median 1 hour)"', () => {
+  const m = (n, mins) => [ticket(n), history([[0, 'queued'], [1, 'in review'], [1 + mins / 60, 'live']])];
+  const d = digestOf([m(1, 20), m(2, 20), m(3, 20), m(4, 70, ), m(5, 5 * 60)]);
+  assert.match(d.body, /- P-4 Task 4: In review for 70 minutes \(median 20 minutes\)/);
+});
+
+test('a digest posted on Wednesday measures only to the end of its week', () => {
+  const rows = [reviewed(1, 0, 10), reviewed(2, 1, 10), reviewed(3, 2, 10),
+    [ticket(7, 'Stuck since last week'), history([[3, 'queued'], [4, 'in review']])],
+    // Starts Tuesday Dec 1 (after the week): never counted, though Wednesday's post is later.
+    [ticket(8, 'Started after the week'), history([[0, 'queued'], [24 * 8, 'in review']])],
+    // Sent back once in the week and once the Tuesday after: only the week's count.
+    [ticket(9, 'Back again later'), history([[0, 'queued'], [1, 'in review'], [3, 'rework'], [4, 'in review'], [24 * 8, 'rework']])]];
+  const tickets = rows.map(([t]) => t);
+  const histories = new Map(rows.map(([t, h]) => [t.id, h]));
+  const d = buildDigest({ project: { name: 'Proj' }, ...WEEK, tickets, histories, at: '2026-12-02T17:00:00Z', reportingUrl: URL });
+  assert.match(d.body, /P-7 Stuck since last week: In review for 6\.5 days/);
+  assert.doesNotMatch(d.body, /P-8/);
+  assert.doesNotMatch(d.body, /P-9/, 'one send-back inside the week, the second one is next week');
 });
 
 function withStore(fn) {
@@ -102,7 +125,8 @@ function withStore(fn) {
 
 test('the poster posts one digest per project with a bus per week, never twice, and none without a bus', () => withStore((store) => {
   const me = store.createActor({ kind: 'human', name: 'Dane' });
-  store.createActor({ kind: 'machine', name: 'loop' });
+  store.createActor({ kind: 'machine', name: 'b relay' });
+  store.createActor({ kind: 'machine', name: 'a relay' });
   for (const slug of ['a', 'b']) store.createProject({ slug, name: slug.toUpperCase(), prefix: slug.toUpperCase(), operator: me.id, actor: me.id });
   const chat = store.fileTicket({ project: 'a', actor: me.id, name: 'Team chat', status: 'live' });
   const now = new Date();
@@ -112,13 +136,14 @@ test('the poster posts one digest per project with a bus per week, never twice, 
   const comments = store.listComments(chat.id);
   assert.equal(comments.length, 1);
   assert.match(comments[0].body, /Weekly Digest/);
+  assert.equal(comments[0].authorName ?? store.listActors().find((x) => x.id === comments[0].author)?.name, 'a relay', "posted as the project's own relay, not the first machine sign-in (b relay, made first)");
   assert.doesNotMatch(comments[0].body, /^ALARM:/);
   assert.throws(() => store.recordDigestSent({ project: 'a', week: dueWeek(now).week }), (e) => e instanceof StoreError && e.code === 'digest-exists');
 }));
 
 test('a post that did not land is not recorded, and the next try posts it', () => withStore((store) => {
   const me = store.createActor({ kind: 'human', name: 'Dane' });
-  store.createActor({ kind: 'machine', name: 'loop' });
+  store.createActor({ kind: 'machine', name: 'a relay' });
   store.createProject({ slug: 'a', name: 'A', prefix: 'A', operator: me.id, actor: me.id });
   const chat = store.fileTicket({ project: 'a', actor: me.id, name: 'Team chat', status: 'live' });
   const now = new Date();
@@ -132,7 +157,7 @@ test('a post that did not land is not recorded, and the next try posts it', () =
 
 test('a digest written after its Monday says it is late', () => withStore((store) => {
   const me = store.createActor({ kind: 'human', name: 'Dane' });
-  store.createActor({ kind: 'machine', name: 'loop' });
+  store.createActor({ kind: 'machine', name: 'a relay' });
   store.createProject({ slug: 'a', name: 'A', prefix: 'A', operator: me.id, actor: me.id });
   const chat = store.fileTicket({ project: 'a', actor: me.id, name: 'Team chat', status: 'live' });
   postDueDigests(store, { now: new Date('2026-12-02T17:00:00Z'), reportingUrlOf: () => 'http://t/reporting' });

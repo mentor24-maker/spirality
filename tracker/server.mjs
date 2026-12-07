@@ -2633,7 +2633,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     // The weekly digest of outliers (tracker/weeklyDigest.mjs): posted on each
     // project's bus the same Mondays, retried every hour until it lands.
     const postDigests = () => {
-      const { posted, failed } = postDueDigests(store, { reportingUrlOf: () => `${sharedUrl.replace(/\/$/, '')}/reporting` });
+      const { posted, failed } = postDueDigests(store, { ownProject, reportingUrlOf: () => `${sharedUrl.replace(/\/$/, '')}/reporting` });
       for (const p of posted) log(`posted the weekly digest for ${p.project}, week of ${p.week}`);
       for (const f of failed) log(`weekly digest for ${f.project} not posted: ${f.message}`);
     };

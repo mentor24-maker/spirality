@@ -27,13 +27,12 @@
  */
 import loopStatuses from '../lib/loopStatuses.js';
 import loopNoticeboards from '../lib/loopNoticeboards.js';
-import busFallback from '../lib/busFallback.js';
+import trackerBus from '../lib/trackerBus.js';
 import { dueWeek, mountainDate, reportTitle, dayLabel, addDays } from './progressReport.mjs';
 import { stepsOfEvents, stageStretches, stageMedians, mountainMidnight } from './pageData-reporting.mjs';
 
 const { REQUESTED, REWORK, QUEUED, BUILDING, IN_REVIEW, DISPLAY } = loopStatuses;
 const { workTickets } = loopNoticeboards;
-const { isTeamChatTask } = busFallback;
 
 /** A stretch counts when it ran past this many times its stage's median. */
 export const OVER_MEDIAN = 3;
@@ -52,6 +51,10 @@ const HOUR_MS = 60 * 60 * 1000;
 /** A length of time as people say it: "5 hours", "3.5 days". */
 export function lengthOf(ms) {
   const hours = ms / HOUR_MS;
+  if (hours < 2) {
+    const n = Math.max(1, Math.round(ms / 60000));
+    return `${n} minute${n === 1 ? '' : 's'}`;
+  }
   if (hours < 48) {
     const n = Math.max(1, Math.round(hours));
     return `${n} hour${n === 1 ? '' : 's'}`;
@@ -72,7 +75,9 @@ const nameOf = (t) => `${t.id} ${String(t.name).replace(/\s+/g, ' ').trim()}`;
 export function buildDigest({ project, week, from, to, tickets, histories, at, reportingUrl }) {
   const startMs = mountainMidnight(from);
   const endMs = mountainMidnight(addDays(to, 1));
-  const nowMs = Date.parse(at);
+  // An open stretch is measured only to the end of the week, so a digest that
+  // posts late still describes its own week.
+  const measureTo = Math.min(Date.parse(at), endMs);
   const work = workTickets(tickets);
 
   const steps = new Map(work.map((t) => [t.id, stepsOfEvents(histories.get(t.id) ?? [])]));
@@ -86,8 +91,9 @@ export function buildDigest({ project, week, from, to, tickets, histories, at, r
       if (!WATCHED_STAGES.includes(s.stage)) continue;
       const m = medians.get(s.stage);
       if (!m || m.count < MIN_SAMPLE || !m.median) continue;
+      if (s.start >= endMs) continue;
       if (s.end != null && (s.end < startMs || s.end >= endMs)) continue;
-      const length = (s.end ?? nowMs) - s.start;
+      const length = (s.end ?? measureTo) - s.start;
       if (length < MIN_STRETCH_MS || length <= OVER_MEDIAN * m.median) continue;
       slow.push({ ticket: t, stage: s.stage, length, median: m.median, open: s.end == null });
     }
@@ -103,7 +109,7 @@ export function buildDigest({ project, week, from, to, tickets, histories, at, r
     let total = 0;
     let inWeek = 0;
     list.forEach(([when, status], i) => {
-      if (i === 0 || loopStatuses.statusOf(list[i - 1][1]) !== IN_REVIEW) return;
+      if (i === 0 || when >= endMs || loopStatuses.statusOf(list[i - 1][1]) !== IN_REVIEW) return;
       const back = loopStatuses.statusOf(status) === REWORK;
       if (back) total += 1;
       if (when >= startMs && when < endMs) {
@@ -141,10 +147,25 @@ export function buildDigest({ project, week, from, to, tickets, histories, at, r
   return { week, title, quiet: false, body: `${parts.join('\n\n')}\n` };
 }
 
-/** The bus a project's digest goes to: its own "Team chat" ticket, the oldest one winning; null when it has none. */
+/**
+ * The bus a project's digest goes to: its own "Team chat" ticket, picked by
+ * the rule the loops use (lib/trackerBus.js pickTeamChat: the oldest by
+ * creation date); null when it has none.
+ */
 export function teamChatOf(store, slug) {
-  const found = store.listTickets(slug).filter((t) => isTeamChatTask(t));
-  return found.length ? found.reduce((a, b) => (a.number <= b.number ? a : b)) : null;
+  const tasks = store.listTickets(slug).map((t) => ({ ...t, date_created: String(Date.parse(t.createdAt)) }));
+  return trackerBus.pickTeamChat(tasks);
+}
+
+/**
+ * The sign-in a project's digest is posted as: that project's own relay seat
+ * (tracker/signins.mjs seatsForConfig): `relay` for the tracker's home
+ * project, `<slug> relay` for any other. Never a delegate (an outside site's
+ * sign-in) and never another project's seat. Null when it has none.
+ */
+export function authorFor(store, slug, ownProject) {
+  const name = slug === ownProject ? 'relay' : `${slug} relay`;
+  return store.listActors().find((a) => a.kind === 'machine' && a.name === name && !store.delegateOf(a.id)) ?? null;
 }
 
 /**
@@ -155,7 +176,7 @@ export function teamChatOf(store, slug) {
  * Answers `{ posted: [{ project, week }], failed: [{ project, message }] }`;
  * one project failing never stops the others.
  */
-export function postDueDigests(store, { now = new Date(), projects = store.listProjects().map((p) => p.slug), reportingUrlOf } = {}) {
+export function postDueDigests(store, { now = new Date(), projects = store.listProjects().map((p) => p.slug), reportingUrlOf, ownProject = null } = {}) {
   const due = dueWeek(now);
   const at = new Date(now).toISOString();
   const posted = [];
@@ -164,8 +185,8 @@ export function postDueDigests(store, { now = new Date(), projects = store.listP
     try {
       const bus = teamChatOf(store, slug);
       if (!bus || store.digestSentFor(slug, due.week)) continue;
-      const author = store.listActors().find((a) => a.kind === 'machine');
-      if (!author) throw new Error('there is no loop sign-in to post as.');
+      const author = authorFor(store, slug, ownProject);
+      if (!author) throw new Error(`${slug === ownProject ? 'relay' : `${slug} relay`} has no sign-in on this tracker to post as.`);
       const project = store.getProject(slug);
       if (!project) throw new Error(`no project "${slug}".`);
       const tickets = store.listTickets(slug);
@@ -173,9 +194,10 @@ export function postDueDigests(store, { now = new Date(), projects = store.listP
       const digest = buildDigest({ project, ...due, tickets, histories, at, reportingUrl: reportingUrlOf(slug) });
       const today = mountainDate(now);
       const late = today > due.week ? `\nPosted late: due Monday ${dayLabel(due.week)}.\n` : '';
-      const comment = store.postComment({ ticket: bus.id, author: author.id, body: `${digest.body}${late}` });
+      const written = `${digest.body}${late}`;
+      const comment = store.postComment({ ticket: bus.id, author: author.id, body: written });
       const back = store.listComments(bus.id).find((c) => c.id === comment.id);
-      if (!back || back.body !== comment.body) throw new Error(`the digest on ${bus.id} did not read back.`);
+      if (!back || back.body !== written) throw new Error(`the digest on ${bus.id} did not read back.`);
       store.recordDigestSent({ project: slug, week: due.week, at });
       posted.push({ project: slug, week: due.week });
     } catch (err) {
