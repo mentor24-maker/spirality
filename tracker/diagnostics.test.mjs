@@ -4,8 +4,12 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { alertsOf } from './diagnostics.mjs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openStore } from './store.mjs';
+import { seedDemo, tickingClock } from './demoData.mjs';
+import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
 import { waitingFor, prsToCheck } from './pageData.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { fixture } from './webTestKit.mjs';
@@ -113,4 +117,146 @@ test('Diagnostics: GET /reports carries the alerts, and the page draws them firs
 test('Diagnostics: no project is named in its code', () => {
   const source = readFileSync(new URL('./diagnostics.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /spirality|starcaster|wavecenter|\b(SP|SC|WC)-/i);
+});
+
+// ── Overall Health ──────────────────────────────────────────────────────────
+
+const NOW = Date.parse('2026-12-07T12:00:00-07:00');
+const MIN = 60_000;
+const GB = 1024 ** 3;
+const stamp = (ms) => {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+/** A memory recorder block, written `ago` before NOW, in Mountain standard time. */
+const block = (pct, ago = MIN) => {
+  const head = new Date(NOW - ago - 7 * 60 * MIN).toISOString().slice(0, 19).replace('T', ' ');
+  return `=== ${head} MST | up 1 day\n--- sysctl vm.swapusage\ntotal = 2048.00M  used = 100.00M  free = 1948.00M\n--- sysctl kern.memorystatus_level\n${pct}\n--- the 10 biggest processes\n`;
+};
+
+/** A store with one project, its log folder, and healthOf over them. */
+function machine() {
+  const dir = mkdtempSync(join(tmpdir(), 'health-'));
+  const store = openStore(join(dir, 'tracker.db'));
+  const { operator } = seedDemo(store, { clock: tickingClock() });
+  const write = (name, text) => writeFileSync(join(dir, `alpha-${name}`), text);
+  const sources = { projects: [{ slug: 'alpha', logDir: dir, lane: 'alpha' }], unread: [] };
+  const read = ({ freeGb = 100, ...extra } = {}) => healthOf(store, {
+    sources, now: NOW, env: {}, readDisk: () => ({ ok: true, freeBytes: freeGb * GB, totalBytes: 228 * GB }), ...extra,
+  });
+  const row = (what, opts) => read(opts).rows.find((r) => r.what === what);
+  const set = (setting, value) => store.setPipelineSetting({ project: 'alpha', setting, value, actor: operator.id });
+  const cleanup = () => { store.close(); rmSync(dir, { recursive: true, force: true }); };
+  return { dir, store, write, sources, read, row, set, cleanup };
+}
+
+test('Health: a lane is Green when fresh, Red when quiet, Amber when paused, never Green unread', () => {
+  const m = machine();
+  try {
+    assert.equal(m.row('Build').state, 'cannot-tell', 'no log');
+    assert.equal(m.row('Build').lastGood, null);
+    const pass = (ago) => `===== ${stamp(NOW - ago)} END /loop-build (exit 0) =====\n`;
+    m.write('loop-build.log', pass(5 * MIN));
+    assert.equal(m.row('Build').state, 'green');
+    assert.equal(m.row('Build').lastGood, new Date(NOW - 5 * MIN).toISOString());
+    m.write('loop-build.log', pass(24 * 60 * MIN));
+    assert.equal(m.row('Build').state, 'red');
+    m.write('loop-build.log', pass(-60 * MIN));
+    assert.equal(m.row('Build').state, 'cannot-tell', 'a date in the future');
+    mkdirSync(join(m.dir, 'alpha-loop-review.log'));
+    assert.equal(m.row('Review').state, 'cannot-tell', 'unreadable');
+    m.set('paused.loop-build', 'on');
+    assert.equal(m.row('Build').state, 'amber');
+    assert.match(m.row('Build').reading, /^Paused since /);
+    assert.doesNotMatch(m.row('Build').reading, /not recorded/);
+    m.sources.projects[0].installed = () => false;
+    assert.equal(m.row('Build').state, 'cannot-tell', 'no launch agent');
+  } finally { m.cleanup(); }
+});
+
+test('Health: disk and memory follow the Settings page limits', () => {
+  const m = machine();
+  try {
+    const disk = (freeGb) => m.row('Free Disk Space', { freeGb }).state;
+    assert.deepEqual([disk(100), disk(10), disk(3), disk(0.5)], ['green', 'amber', 'red', 'red']);
+    assert.equal(m.row('Free Disk Space', { readDisk: () => ({ ok: false, why: 'no' }) }).state, 'cannot-tell');
+    const memory = (pct) => { m.write('memory-readings.txt', block(pct)); return m.row('Available Memory').state; };
+    assert.deepEqual([memory(50), memory(15), memory(5)], ['green', 'amber', 'red']);
+    m.set('disk.warn-gb', '200');
+    m.set('memory.warn-pct', '60');
+    assert.equal(disk(100), 'amber');
+    assert.equal(memory(50), 'amber');
+  } finally { m.cleanup(); }
+});
+
+test('Health: a memory reading that is old, missing or unreadable is Cannot Tell', () => {
+  const m = machine();
+  try {
+    assert.equal(m.row('Available Memory').state, 'cannot-tell');
+    m.write('memory-readings.txt', block(50, 6 * MIN));
+    const old = m.row('Available Memory');
+    assert.equal(old.state, 'cannot-tell');
+    assert.match(old.reading, /has not written since /);
+    assert.equal(old.lastGood, new Date(NOW - 6 * MIN).toISOString());
+    for (const text of ['nonsense\n', block('lots')]) {
+      m.write('memory-readings.txt', text);
+      assert.equal(m.row('Available Memory').state, 'cannot-tell');
+    }
+  } finally { m.cleanup(); }
+});
+
+test('Health: the off-Mini copy row follows the backup log', () => {
+  const m = machine();
+  try {
+    const line = (hoursAgo, what) => `${new Date(NOW - hoursAgo * 60 * MIN)} ${what}\n`;
+    const state = (text) => { m.write('tracker-backup.log', text); return m.row('Off-Mini Copy').state; };
+    assert.equal(m.row('Off-Mini Copy').state, 'cannot-tell');
+    assert.equal(state(line(9, 'off-Mini copy OK')), 'green');
+    assert.equal(state(line(30, 'off-Mini copy OK') + line(6, 'off-Mini copy FAILED')), 'amber');
+    assert.equal(state(line(40, 'off-Mini copy OK')), 'red');
+    assert.equal(state(line(9, 'off-Mini copy FAILED')), 'red');
+    assert.equal(state(line(9, 'off-Mini copy skipped (not set up)')), 'amber');
+    assert.equal(m.row('Off-Mini Copy').reading, 'Switched off');
+  } finally { m.cleanup(); }
+});
+
+test('Health: the machine comes first, and a reader sees only their projects', () => {
+  const m = machine();
+  try {
+    assert.equal(m.read().rows[0].project, 'The Mini');
+    assert.equal(m.read().rows.length, 7);
+    assert.deepEqual(m.read({ only: new Set() }), { rows: [], unread: [] });
+    assert.deepEqual(healthOf(m.store, { sources: null }).rows, []);
+    assert.equal(healthOf(m.store, { sources: null }).unread.length, 1);
+  } finally { m.cleanup(); }
+});
+
+test('Health: the lane projects come from the launch agents, and a bad one is named', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agents-'));
+  try {
+    const agent = (name, folder) => writeFileSync(join(dir, name), `<key>SPIRALITY_PROJECT</key>\n<string>${folder}</string>`);
+    agent('x.beta.relay.plist', '/beta');
+    agent('x.beta.loop-build.plist', '/beta');
+    agent('x.broken.relay.plist', '/broken');
+    writeFileSync(join(dir, 'x.gamma.relay.plist'), '<key>WorkingDirectory</key>\n<string>/gamma</string>');
+    const load = (folder) => {
+      if (folder === '/broken') throw new Error('no manifest');
+      const slug = folder.slice(1);
+      return { projectSlug: slug, logDir: dir, launchdPrefix: `x.${slug}` };
+    };
+    const found = laneProjectsOf({ slug: 'alpha', logDir: dir, lane: 'alpha' }, { agentsDir: dir, load });
+    assert.deepEqual(found.projects.map((p) => p.slug), ['alpha', 'beta', 'gamma']);
+    assert.equal(found.projects[1].installed('relay'), true);
+    assert.equal(found.projects[1].installed('loop-review'), false);
+    assert.deepEqual(found.unread, ['the lanes behind the launch agent x.broken.relay']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Health: the page words every state and says None Yet', () => {
+  const rows = ['green', 'amber', 'red', 'cannot-tell'].map((state) => ({ project: 'The Mini', what: state, state, reading: '<x>', lastGood: null }));
+  const html = drawSection({ rows: [], unread: [], health: { rows, unread: [] } });
+  assert.match(html, /<h3>Overall Health<\/h3>/);
+  for (const word of ['>Green<', '>Amber<', '>Red<', '>Cannot Tell<', '>None yet<', '&lt;x&gt;']) assert.ok(html.includes(word), word);
+  assert.doesNotMatch(html, /style=/);
 });

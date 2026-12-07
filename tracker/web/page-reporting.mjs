@@ -195,6 +195,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
  * (tracker/diagnostics.mjs): Alerts Needing You, over every project the
  * reader can see, whatever the pickers below say. Times are Mountain time.
  * The all-clear is said only when every source was read and found nothing.
+ * Overall Health follows it (healthSection).
  */
 export function diagnosticsSection(d) {
   const at = (iso) => escapeHtml(new Date(iso).toLocaleString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
@@ -208,6 +209,30 @@ export function diagnosticsSection(d) {
   return `<h2>Diagnostics</h2>
     <h3>Alerts Needing You</h3>
     <p class="quiet">Every project you can see, whatever is picked below: the tasks that are your move, and the alarms posted on Team chat in the last 24 hours.</p>
+    ${problems}
+    ${list}
+    ${healthSection(d?.health, at)}`;
+}
+
+/**
+ * Overall Health, from the server's `diagnostics.health`: one row a check,
+ * grouped by project in the order given (the Mini first). A state is always
+ * a word as well as a colour. `at` formats a time, escaped.
+ */
+function healthSection(h, at) {
+  const words = { green: 'Green', amber: 'Amber', red: 'Red', 'cannot-tell': 'Cannot Tell' };
+  const unread = h ? h.unread : ['overall health'];
+  const problems = unread.map((source) => `<p class="diagnostics-unread">Cannot tell: ${escapeHtml(source)} could not be read.</p>`).join('');
+  let group = null;
+  const body = (h?.rows ?? []).map((x) => {
+    const head = x.project === group ? '' : `<tr class="health-group"><th colspan="4">${escapeHtml(x.project)}</th></tr>`;
+    group = x.project;
+    const state = words[x.state] ? x.state : 'cannot-tell';
+    return `${head}<tr><td>${escapeHtml(x.what)}</td><td class="health-state ${state}">${words[state]}</td><td class="name">${escapeHtml(x.reading)}</td><td class="when">${x.lastGood ? at(x.lastGood) : 'None yet'}</td></tr>`;
+  }).join('');
+  const list = body ? `<div class="table-wrap"><table class="counts report diagnostics-health"><thead><tr><th>Check</th><th>State</th><th>Reading</th><th>Last Good Reading</th></tr></thead><tbody>${body}</tbody></table></div>` : '';
+  return `<h3>Overall Health</h3>
+    <p class="quiet">Each lane and the Mini itself, judged by the same limits as the alarms.</p>
     ${problems}
     ${list}`;
 }

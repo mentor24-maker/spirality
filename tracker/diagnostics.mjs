@@ -1,21 +1,38 @@
 /**
- * The Reporting page's Diagnostics section: Alerts Needing You. Everything is
- * read from records the tracker already keeps, across every project the
- * reader can see; nothing is checked live and nothing is written or sent.
+ * The Reporting page's Diagnostics section: Alerts Needing You and Overall
+ * Health. Everything is read from records the tracker and this machine
+ * already keep, across every project the reader can see; no command or
+ * outside service is run, and nothing is written or sent.
  *
  * Which tickets are the reader's move is not decided here: it is
  * pageData.waitingFor, the same answer the bell and Waiting on You show, so
  * the list cannot drift from them. A source that cannot be read is named in
  * `unread`, never counted as having nothing in it.
+ *
+ * Overall Health is judged by the heartbeat's own readers and rules
+ * (scripts/heartbeat.mjs and the modules it uses), so the page and the
+ * alarms cannot disagree and no limit is invented here. A reading that
+ * cannot be taken is `cannot-tell`, never green.
  */
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import busFallback from '../lib/busFallback.js';
 import trackerBus from '../lib/trackerBus.js';
+import hb from '../lib/heartbeat.js';
+import ds from '../lib/diskSpace.js';
+import mem from '../lib/memoryPressure.js';
+import { LANES } from '../lib/onboardLanes.mjs';
+import { loadProjectConfig, PROJECT_ENV } from '../lib/projectConfig.mjs';
+import { laneFile } from '../scripts/lib/laneFiles.mjs';
+import { BACKUP_JOB, OFF_MINI_STALE_MS, laneSettings, offMiniCopyState, passLimitMs, readDiskSpace, readLaneLog } from '../scripts/heartbeat.mjs';
+import { pausedBy, readEarlierTail, readTail, STAGES } from './pipeline.mjs';
 import { waitingFor } from './pageData.mjs';
 import { visibleProjects } from './pageData-common.mjs';
 import { cardAsk } from './web/render.mjs';
 
 const { isTeamChatTask } = busFallback;
-const { isAlarmPost, postMessage } = trackerBus;
+const { isAlarmPost, postMessage, mountainTime } = trackerBus;
 
 /** How far back an alarm on a Team chat is still listed. */
 const ALARM_WINDOW_MS = 24 * 60 * 60_000;
@@ -99,6 +116,204 @@ export function alertsOf(store, { viewerId, only = null, pipeline = null, prStat
       log(`diagnostics: ${source} could not be read (${err.message}).`);
       unread.push(source);
     }
+  }
+  return { rows, unread };
+}
+
+/** The group the machine's own rows are shown under, first. */
+const MACHINE = 'The Mini';
+
+/** The memory recorder writes every 60 seconds: an older newest block is no reading. */
+const MEMORY_STALE_MS = 5 * 60_000;
+
+const laneName = (job) => STAGES.find((s) => s.job === job)?.name ?? job;
+
+/**
+ * The projects whose lanes run on this machine: `home` (the tracker's own),
+ * then each checkout a lane's launch agent names (in the PROJECT_ENV
+ * variable, else as its working directory), read from that checkout's own
+ * project config.
+ * Answers `{ projects, unread }`; a config that cannot be read is named in
+ * `unread` by its launch agent, never dropped.
+ */
+export function laneProjectsOf(home, { agentsDir = join(homedir(), 'Library', 'LaunchAgents'), load = (folder) => loadProjectConfig({ project: folder }) } = {}) {
+  const installed = (prefix) => (job) => existsSync(join(agentsDir, `${prefix}.${job}.plist`));
+  const entry = (c) => ({
+    slug: c.projectSlug, logDir: c.logDir, lane: c.laneName ?? c.projectSlug,
+    projectLanes: c.projectLanes ?? [], installed: installed(c.launchdPrefix),
+  });
+  const projects = [home.launchdPrefix ? { ...home, installed: installed(home.launchdPrefix) } : home];
+  const unread = [];
+  let names;
+  try {
+    names = readdirSync(agentsDir).filter((n) => n.endsWith('.plist')).sort();
+  } catch (err) {
+    return { projects, unread: [`the other projects' lanes (the launch agents folder: ${err.code || err.message})`] };
+  }
+  const folders = new Set();
+  for (const name of names) {
+    if (!LANES.some((job) => name.endsWith(`.${job}.plist`))) continue;
+    try {
+      const plist = readFileSync(join(agentsDir, name), 'utf8');
+      const valueOf = (key) => new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`).exec(plist)?.[1];
+      // A project still running its own copy of the loop names its folder only as the working directory.
+      const folder = valueOf(PROJECT_ENV) ?? valueOf('WorkingDirectory');
+      if (!folder || folders.has(folder)) continue;
+      folders.add(folder);
+      const found = entry(load(folder));
+      if (!projects.some((p) => p.slug === found.slug)) projects.push(found);
+    } catch {
+      unread.push(`the lanes behind the launch agent ${name.replace(/\.plist$/, '')}`);
+    }
+  }
+  return { projects, unread };
+}
+
+/** A project's Settings page as the heartbeat takes it: `{ ok, text }`, `name=value` lines. */
+function settingsOf(store, slug) {
+  try {
+    return { ok: true, text: store.pipelineSettings(slug).map((c) => `${c.key}=${c.value}`).join('\n') };
+  } catch (err) {
+    return { ok: false, why: err.message };
+  }
+}
+
+/** When the pause that holds `job` was switched on, from the change log, or null. */
+function pausedAt(store, slug, job, scope) {
+  const setting = scope === 'pipeline' ? 'paused' : `paused.${job}`;
+  return store.pipelineSettingChanges(slug).find((c) => c.setting === setting && c.to === 'on')?.at ?? null;
+}
+
+/** One lane's row, judged as runHeartbeat judges it. */
+function laneRow(store, project, name, job, { now, env }) {
+  const row = (state, reading, lastGood = null) => ({ project: name, what: laneName(job), state, reading, lastGood });
+  if (project.installed && !project.installed(job)) return row('cannot-tell', 'No launch agent is installed for this lane');
+  const settings = settingsOf(store, project.slug);
+  if (!settings.ok) return row('cannot-tell', 'The Settings page could not be read');
+  const set = laneSettings(settings, job, { projectLanes: project.projectLanes ?? [] });
+  const log = readLaneLog(laneFile({ logDir: project.logDir, projectSlug: project.slug, laneName: project.lane }, `${job}.log`), job);
+  const beat = log.readable ? hb.lastBeatFromLog(log.text, job, { now, passLimitMs: passLimitMs(job, env) }) : { found: false };
+  const last = beat.found && Date.parse(beat.lastLineAt) <= now ? beat.lastLineAt : null;
+  if (set.paused) {
+    const scope = pausedBy(store.pipelineSettings(project.slug), job);
+    if (!scope) return row('cannot-tell', 'The Settings page has no pause switch for this lane', last);
+    const at = pausedAt(store, project.slug, job, scope);
+    return row('amber', at ? `Paused since ${mountainTime(Date.parse(at))}` : 'Paused since a time not recorded', last);
+  }
+  const report = hb.recencyReport({
+    now,
+    emitters: { [job]: { intervalMs: set.intervalMs, beatMeans: 'liveness' } },
+    entries: [{ role: job, beat: log.readable ? { readable: true, found: beat.found, beat } : { readable: false, why: log.why } }],
+  });
+  if (report.quiet.length) return row('red', `Quiet: ${report.quiet[0].reason}`, last);
+  if (report.fresh.length) return row('green', beat.running ? 'A pass is under way' : `Last ran ${hb.ageText(report.fresh[0].ageMs)}`, last);
+  const why = report.unknown[0]?.why ?? 'no verdict';
+  return row('cannot-tell', `${why[0].toUpperCase()}${why.slice(1)}`, last);
+}
+
+/** The machine's free disk space, by lib/diskSpace.js and the home project's limits. */
+function diskRow(settings, reading, now) {
+  const limits = ds.limitsFrom(settings);
+  const level = ds.diskLevel(reading, limits);
+  const state = { ok: 'green', low: 'amber', critical: 'red', stopping: 'red' }[level] ?? 'cannot-tell';
+  const line = ds.diskLine(reading, limits).replace(/^disk: /, '').replace(/: (ok|LOW|ALARM|ALARM, about to stop)(?= \(|$)/, '');
+  return { project: MACHINE, what: 'Free Disk Space', state, reading: line, lastGood: state === 'cannot-tell' ? null : new Date(now).toISOString() };
+}
+
+/**
+ * The newest block of the memory recorder's readings (scripts/memory_recorder.sh):
+ * `{ at, reading }`, or null when there is no block with a readable time.
+ */
+export function newestMemoryBlock(text) {
+  const block = String(text ?? '').split(/^(?==== )/m).filter((b) => b.startsWith('=== ')).at(-1);
+  const head = /^=== (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (MST|MDT) /.exec(block ?? '');
+  if (!head) return null;
+  const at = Date.parse(`${head[1]}T${head[2]}${head[3] === 'MDT' ? '-06:00' : '-07:00'}`);
+  if (!Number.isFinite(at)) return null;
+  const under = (title) => new RegExp(`^--- ${title}\\n(.*)$`, 'm').exec(block)?.[1] ?? '';
+  return { at, reading: mem.parseReading({ levelText: under('sysctl kern\\.memorystatus_level'), swapText: under('sysctl vm\\.swapusage') }) };
+}
+
+/** The machine's available memory, from the recorder's newest block. */
+function memoryRow(settings, file, now) {
+  const row = (state, reading, at = null) => ({ project: MACHINE, what: 'Available Memory', state, reading, lastGood: at == null ? null : new Date(at).toISOString() });
+  let block;
+  try {
+    const text = readTail(file);
+    if (text == null) return row('cannot-tell', 'The memory recorder has written no readings');
+    block = newestMemoryBlock(text);
+  } catch (err) {
+    return row('cannot-tell', `The memory recorder's readings could not be read (${err.code || err.message})`);
+  }
+  if (!block) return row('cannot-tell', "The memory recorder's newest reading could not be understood");
+  const good = block.reading.ok && block.at <= now ? block.at : null;
+  if (block.at > now) return row('cannot-tell', `The memory recorder's newest reading is dated ${mountainTime(block.at)}, in the future`);
+  if (now - block.at > MEMORY_STALE_MS) return row('cannot-tell', `The memory recorder has not written since ${mountainTime(block.at)}`, good);
+  const limits = mem.limitsFrom(settings);
+  const state = { ok: 'green', low: 'amber', critical: 'red' }[mem.memoryLevel(block.reading, limits)] ?? 'cannot-tell';
+  const line = mem.memoryLine(block.reading, limits).replace(/^memory: /, '').replace(/: (ok|LOW|ALARM)(?= \(|$)/, '');
+  return row(state, line, good);
+}
+
+/** The tracker's copy off the machine, by the heartbeat's own reading of the backup log. */
+function offMiniRow(file, now) {
+  const row = (state, reading, at = null) => ({ project: MACHINE, what: 'Off-Mini Copy', state, reading, lastGood: at == null ? null : new Date(at).toISOString() });
+  let copy;
+  try {
+    let text = readTail(file);
+    if (text == null) return row('cannot-tell', 'There is no backup log');
+    copy = offMiniCopyState(text);
+    if (copy.state === 'none') {
+      // The nightly trim may just have moved the last good line to the earlier copy.
+      const earlier = readEarlierTail(file);
+      if (!earlier.readable) return row('cannot-tell', "The backup log's earlier copy could not be read");
+      if (earlier.text) copy = offMiniCopyState(`${earlier.text.replace(/\n?$/, '\n')}${text}`);
+    }
+  } catch (err) {
+    return row('cannot-tell', `The backup log could not be read (${err.code || err.message})`);
+  }
+  if (copy.state === 'off') return row('amber', 'Switched off');
+  if (copy.state === 'none') return row('red', 'No good copy in the backup log');
+  if (copy.at > now) return row('cannot-tell', `The newest good copy is dated ${mountainTime(copy.at)}, in the future`);
+  const age = `Last good copy ${hb.ageText(now - copy.at)}`;
+  if (now - copy.at > OFF_MINI_STALE_MS) return row('red', `${age}, more than ${hb.durationText(OFF_MINI_STALE_MS)} old`, copy.at);
+  if (copy.newestFailed) return row('amber', `${age}; the newest try failed`, copy.at);
+  return row('green', age, copy.at);
+}
+
+/**
+ * Overall Health for one reader: `{ rows, unread }`. Each row is `{ project,
+ * what, state, reading, lastGood }`, `state` one of green, amber, red or
+ * cannot-tell, `lastGood` ISO or null. The machine's rows come first and
+ * only for a reader who can see the home project; then each lane of each
+ * project they can see. `sources` is laneProjectsOf's answer, the home
+ * project first; null when this tracker reads no lane logs.
+ */
+export function healthOf(store, { sources, only = null, now = Date.now(), env = process.env, readDisk = readDiskSpace, log = () => {} }) {
+  if (!sources?.projects.length) return { rows: [], unread: ["this machine's health"] };
+  const rows = [];
+  const visible = new Map(visibleProjects(store, only).map((p) => [p.slug, p.name]));
+  const unread = only == null ? [...sources.unread] : [];
+  const attempt = (what, read) => {
+    try {
+      rows.push(read());
+    } catch (err) {
+      log(`diagnostics: ${what} could not be read (${err.message}).`);
+      unread.push(what);
+    }
+  };
+  const [home] = sources.projects;
+  if (visible.has(home.slug)) {
+    const settings = settingsOf(store, home.slug);
+    const file = (n) => laneFile({ logDir: home.logDir, projectSlug: home.slug, laneName: home.lane }, n);
+    attempt('free disk space', () => diskRow(settings, readDisk(file('heartbeat-disk')), now));
+    attempt('available memory', () => memoryRow(settings, file('memory-readings.txt'), now));
+    attempt('the off-Mini copy', () => offMiniRow(file(`${BACKUP_JOB}.log`), now));
+  }
+  for (const project of sources.projects) {
+    const name = visible.get(project.slug);
+    if (name == null) continue;
+    for (const job of LANES) attempt(`${name}'s ${laneName(job)} lane`, () => laneRow(store, project, name, job, { now, env }));
   }
   return { rows, unread };
 }
