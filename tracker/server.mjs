@@ -886,6 +886,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     const seen = (list) => (scope == null ? list : list.filter((x) => scope.has(x.slug)));
     return {
       people: store.listPeople().map((p) => ({ ...p, email: store.emailOf(p.id), role: store.roleOf(p.id), seesEveryProject: store.seesEveryProject(p.id), projects: seen(store.projectsOf(p.id)) })),
+      // Delegate sign-ins, each with the person it acts for; no token.
+      delegates: store.listDelegates().map((d) => ({ id: d.id, name: d.name, actsFor: { id: d.actsFor, name: store.getActor(d.actsFor)?.name ?? `actor ${d.actsFor}` } })),
       invites: store.listInvites(),
       sites: store.listSites().map(({ id, name }) => ({ id, name })),
       roles: store.listRoles(),
@@ -2099,7 +2101,12 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
 
     if (parts.length === 3 && parts[0] === 'tickets' && parts[2] === 'events' && method === 'GET') {
       const ticket = requireTicket(parts[1], me);
-      return [200, { ticket: ticket.id, events: store.listEvents(ticket.id) }];
+      // A delegate's event also names the person it acts for; every other event is as it was.
+      const events = store.listEvents(ticket.id).map((e) => {
+        const d = store.delegateOf(e.actor);
+        return d ? { ...e, actsFor: { id: d.actsFor, name: store.getActor(d.actsFor)?.name ?? `actor ${d.actsFor}` } } : e;
+      });
+      return [200, { ticket: ticket.id, events }];
     }
 
     throw new HttpError(404, 'no-such-call', `no call ${method} ${url.pathname}.`);

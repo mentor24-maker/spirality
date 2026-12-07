@@ -31,7 +31,7 @@ import { changeMember } from './page-projects.mjs';
  * Under it, which role has which permission.
  */
 export async function drawUsers(done = '', problem = '') {
-  const { people, invites = [], sites = [], roles = [], permissions = [], canEditRoles = false } = await api('GET', '/people');
+  const { people, delegates = [], invites = [], sites = [], roles = [], permissions = [], canEditRoles = false } = await api('GET', '/people');
   setTitle('Users · Tracker');
   const person = me?.kind === 'human';
   const picker = person && canEditRoles;
@@ -64,6 +64,8 @@ export async function drawUsers(done = '', problem = '') {
   const personRow = (p) => `
     <tr><td class="name">${escapeHtml(p.name)}</td><td class="email">${p.email ? escapeHtml(p.email) : '<span class="quiet">no email yet</span>'}</td><td class="role">${roleCell(p)}</td>
       <td class="projects">${projectsCell(p)}</td></tr>`;
+  const delegateRow = (d) => `
+    <tr><td class="name">${escapeHtml(d.name)} <span class="quiet">acts for ${escapeHtml(d.actsFor.name)}</span></td><td class="email"><span class="quiet">no email</span></td><td class="role"><span class="quiet">none</span></td><td class="projects"><span class="quiet">none</span></td></tr>`;
   const roleRow = (r) => `
     <tr><td class="name"><b>${escapeHtml(r.name)}</b><span class="hint quiet">${escapeHtml(r.description)}</span></td>${permissions.map((x) => `<td class="has">${r.permissions.includes(x.name) ? '✓' : '<span class="hidden">no</span>'}</td>`).join('')}</tr>`;
   const inviteRow = (i) => `
@@ -81,7 +83,7 @@ export async function drawUsers(done = '', problem = '') {
       <div class="row"><button type="submit" class="btn btn-primary">Send Invite</button></div>
     </form>` : ''}
     <h2>Users with an Account</h2>
-    <div class="table-wrap"><table class="projects people"><thead><tr><th class="name">Name</th><th class="email">Email</th><th class="role">Role</th><th class="projects">Projects</th></tr></thead><tbody>${people.map(personRow).join('')}</tbody></table></div>
+    <div class="table-wrap"><table class="projects people"><thead><tr><th class="name">Name</th><th class="email">Email</th><th class="role">Role</th><th class="projects">Projects</th></tr></thead><tbody>${people.map(personRow).join('')}${delegates.map(delegateRow).join('')}</tbody></table></div>
     <h2>Open Invites</h2>
     ${invites.length
     ? `<div class="table-wrap"><table class="projects invites"><thead><tr><th class="email">Email</th><th class="by">Invited By</th><th class="expires">Expires</th><th class="actions"><span class="hidden">Actions</span></th></tr></thead><tbody>${invites.map(inviteRow).join('')}</tbody></table></div>`

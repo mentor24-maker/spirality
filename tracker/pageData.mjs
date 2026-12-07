@@ -331,8 +331,10 @@ export function threadOf(store, ticketId, { pipeline = null, prStates = null } =
     if (!actors.has(id)) actors.set(id, commentAuthorOf(store, id) ?? { id, kind: 'unknown', name: `actor ${id}` });
     return actors.get(id);
   };
+  // A delegate's author also names the person it acts for (SP-522); any other author is left exactly as it was.
+  const delegateNamed = (a) => (a.kind === 'delegate' ? { ...a, actsFor: { id: a.actsFor, name: store.getActor(a.actsFor)?.name ?? `actor ${a.actsFor}` } } : a);
   const comments = store.listComments(ticket.id).map((c) => {
-    const author = actor(c.author);
+    const author = delegateNamed(actor(c.author));
     // Machine or not is the author's kind (SP-26). A stamp line on a comment
     // imported from ClickUp is history, and is only taken off for display.
     return {

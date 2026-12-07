@@ -1879,3 +1879,8 @@ test('Send posts the picked letter through the comments route and reports in the
   assert.doesNotMatch(posting, /kind: 'success'/, 'nothing is called posted before the post answers');
   assert.match(after, /kind: 'success'/);
 });
+
+test('the ticket page draws a delegate comment author as "<delegate>, for <person>" and any other author by name alone (SP-522)', () => {
+  const src = readFileSync(WEB('page-ticket.mjs'), 'utf8');
+  assert.match(src, /c\.author\.actsFor \? `\$\{c\.author\.name\}, for \$\{c\.author\.actsFor\.name\}` : c\.author\.name/);
+});

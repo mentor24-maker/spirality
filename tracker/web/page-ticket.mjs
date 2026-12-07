@@ -32,7 +32,7 @@ export async function drawTicket(id, said = null, kept = null) {
   const comments = t.comments.map((c) => `
     <article class="comment${c.machine ? ' machine' : ''}">
       <div class="by">
-        <span class="author">${escapeHtml(c.author.name)}</span>${c.machine ? '<span class="tag">loop</span>' : ''}
+        <span class="author">${escapeHtml(c.author.actsFor ? `${c.author.name}, for ${c.author.actsFor.name}` : c.author.name)}</span>${c.machine ? '<span class="tag">loop</span>' : ''}
         · ${escapeHtml(when(c.createdAt))}${c.parent != null ? ` · a reply to comment ${escapeHtml(c.parent)}` : ''}
       </div>
       ${renderComment(c.body, { operatorName: me?.name })}
