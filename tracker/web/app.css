@@ -14,6 +14,7 @@
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
   --text-3xl: 2rem;
+  --text-4xl: 2.875rem;
   --page-title-size: var(--text-2xl);
   --page-desc-size: var(--text-sm);
   --leading-tight: 1.25;
@@ -103,6 +104,7 @@
   --brand-blue-tint: #eaf5fe;
   --navy: #000077;
   --navy-soft: #003377;
+  --kpi-gradient-from: #6699ff;
   --pod-running: #00AA00;
   --pod-soon: #B8860B;
   --pod-bg: #cceeff;
@@ -375,11 +377,12 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .table-wrap:has(> table.counts.report) { max-width: 40rem; }
 /* Task Productivity (SP-368): the table on the left, its by-day chart right-aligned across from it; on a narrow window the chart drops below. */
 .productivity-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5); }
-.kpi-pod { flex: 0 1 auto; min-width: 0; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--bg-surface); }
+.kpi-pod { flex: 1 1 45%; min-width: min(20rem, 100%); padding: var(--space-3); border: 1px solid var(--navy); border-radius: var(--radius-container); background: linear-gradient(to bottom, var(--kpi-gradient-from), var(--bg-surface)); }
 .kpi-pod h3 { margin: 0 0 var(--space-3); }
 .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(9rem, 1fr)); gap: var(--space-4); margin: 0; }
-.kpi dt { font-size: var(--text-xl); font-weight: 700; }
-.kpi-open { font: inherit; font-weight: 700; background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--ink-primary); text-align: left; text-decoration: underline dotted; }
+.kpi { text-align: center; }
+.kpi dt { font-size: var(--text-lg); font-weight: 700; }
+.kpi-open { font: inherit; font-weight: 700; background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--ink-primary); text-align: center; text-decoration: underline dotted; }
 .kpi-open:hover { text-decoration: underline; }
 .kpi-open:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 dialog.kpi-details { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(560px, 100%); color: var(--ink-primary); }
@@ -388,7 +391,7 @@ dialog.kpi-details h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }
 dialog.kpi-details button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
 dialog.kpi-details .kpi-details-body { max-height: 60vh; overflow: auto; margin-bottom: 1rem; }
 dialog.kpi-details .row { display: flex; justify-content: flex-end; }
-.kpi dd { margin: var(--space-1) 0 0; font-size: var(--text-3xl); font-weight: 700; }
+.kpi dd { margin: var(--space-1) 0 0; font-size: var(--text-4xl); font-weight: 700; }
 table.outcomes.collapsed .task-row { display: none; }
 table.outcomes tr.total td { font-weight: 600; }
 .productivity-chart { flex: 1 1 20rem; max-width: 36rem; margin: 0 0 0 auto; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--bg-surface); }

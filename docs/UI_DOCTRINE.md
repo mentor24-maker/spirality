@@ -128,7 +128,8 @@ white page, and `body` sets its background explicitly.
 | `--text-lg` | 1.1rem (~18px) | a section heading |
 | `--text-xl` | 1.25rem (20px) | a column or card title |
 | `--text-2xl` | 1.5rem (24px) | the page title (`--page-title-size`) |
-| `--text-3xl` | 2rem (32px) | the largest display text, a big number |
+| `--text-3xl` | 2rem (32px) | large display text |
+| `--text-4xl` | 2.875rem (46px) | the largest display text, a pod's big number |
 
 Line height: `--leading-tight` 1.25 for headings and one-line controls,
 `--leading-normal` 1.5 for text.

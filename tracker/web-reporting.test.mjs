@@ -343,8 +343,12 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.deepEqual(drawFigures(null, esc, quiet, hoursOf) ?? [], [], 'a range the server could not be asked for draws no figures');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(2,/);
-  assert.match(css, /\.kpi dt \{[^}]*font-weight: 700/);
-  assert.match(css, /\.kpi dd \{[^}]*font-size: var\(--text-3xl\); font-weight: 700/);
+  assert.match(css, /\.kpi dt \{[^}]*font-size: var\(--text-lg\); font-weight: 700/);
+  assert.match(css, /\.kpi dd \{[^}]*font-size: var\(--text-4xl\); font-weight: 700/);
+  assert.match(css, /\.kpi \{ text-align: center; \}/, 'each figure is centred');
+  assert.match(css, /\.kpi-open \{[^}]*text-align: center/, 'the label button is centred too');
+  assert.match(css, /--kpi-gradient-from: #6699ff;/);
+  assert.match(css, /\.kpi-pod \{[^}]*flex: 1 1 45%[^}]*border: 1px solid var\(--navy\); border-radius: var\(--radius-container\); background: linear-gradient\(to bottom, var\(--kpi-gradient-from\), var\(--bg-surface\)\)/);
 });
 
 test('Reporting: a custom range counts tasks started and finished on its start and end dates, not the day before or after (SP-240)', () => {
