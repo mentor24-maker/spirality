@@ -324,7 +324,7 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.doesNotMatch(app, /Tasks Finished and Started/);
   assert.doesNotMatch(app, /Growth Rate|growthCell|table\('productivity'/, 'Growth Rate left the page with the table');
   assert.match(page, /<p class="quiet">Tasks Completed: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test\./);
-  assert.match(page, /divided by the days in the timeframe and by an 8-hour day/);
+  assert.match(page, /divided by the working days in the timeframe \(5 in every 7 days, a 5-day, 40-hour week\) and by an 8-hour day/);
   assert.match(fn, /<h3>Key Performance Indicators<\/h3>/);
   // The figures, in order, run here against a timeframe's answer.
   const start = fn.indexOf('const kpiFigures');
@@ -335,7 +335,7 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   const esc = (t) => String(t);
   const answer = (hours, estimated) => ({ finished: 7, byType: { feature: { finished: 3 } }, humanHours: { hours, estimated, days: 30 } });
   assert.deepEqual(drawFigures(answer(120, 4), esc, quiet, hoursOf), [
-    ['Tasks Completed', '7'], ['Features Completed', '3'], ['Human Hours', '120 hours'], ['Full-time Coders', '0.5'],
+    ['Tasks Completed', '7'], ['Features Completed', '3'], ['Human Hours', '120 hours'], ['Full-time Coders', '0.7'],
   ]);
   const none = drawFigures(answer(null, 0), esc, quiet, hoursOf);
   assert.equal(none[2][1], '<span class="quiet">no estimates yet</span>');
@@ -1111,7 +1111,7 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   assert.match(hours.body, /1 finished task with no estimate/);
   assert.doesNotMatch(hours.body, /Fix it/, 'a task with no estimate is counted, not listed');
   const coders = popup('coders', f, range);
-  assert.match(coders.body, /4\.5 hours ÷ 3 days ÷ 8 hours a day = <strong>0\.2<\/strong>/);
+  assert.match(coders.body, /4\.5 hours ÷ \(3 days × 5\/7\) ÷ 8 hours a day = <strong>0\.3<\/strong>/);
   assert.match(popup('tasks', { ...f, lists: { tasks: [], features: [] } }, { preset: 'all' }).body, /No task finished/);
   assert.match(popup('tasks', f, { preset: 'all' }).title, /All Time$/);
 });
