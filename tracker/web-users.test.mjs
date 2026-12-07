@@ -85,3 +85,9 @@ test('the Users page shows each role, gives an admin a picker that reads back, s
   assert.match(draw, /<h2>Roles and Permissions<\/h2>/);
   assert.match(draw, /recorded, not yet enforced/);
 });
+
+test('the Users page lists each delegate with "acts for <person>" beside its name (SP-522)', () => {
+  const src = readFileSync(WEB('page-users.mjs'), 'utf8');
+  assert.match(src, /\$\{escapeHtml\(d\.name\)\} <span class="quiet">acts for \$\{escapeHtml\(d\.actsFor\.name\)\}<\/span>/);
+  assert.match(src, /delegates\.map\(delegateRow\)/);
+});

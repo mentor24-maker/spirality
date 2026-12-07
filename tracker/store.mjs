@@ -1626,6 +1626,12 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       return { actsFor: num(row.acts_for), allowed: String(row.allowed ?? '').split(',').filter(Boolean) };
     },
 
+    /** Every delegate sign-in, oldest first: `{ id, name, actsFor }`, actsFor the person's actor id. Never a token. */
+    listDelegates() {
+      return db.prepare("SELECT id, name, acts_for FROM actors WHERE kind = 'machine' AND acts_for IS NOT NULL ORDER BY id").all()
+        .map((row) => ({ id: num(row.id), name: row.name, actsFor: num(row.acts_for) }));
+    },
+
     /** The page address of the site actor `actorId`, or null for any actor that is not a site. */
     siteUrlOf(actorId) {
       if (!Number.isInteger(actorId)) return null;

@@ -5406,3 +5406,34 @@ test('GET /all-projects/board: every project an admin or a loop may see, only th
     assert.equal((await f.call('GET', '/all-projects/board', { token: null })).status, 401);
   } finally { await f.cleanup(); }
 });
+
+test('delegate: the thread, the events and the people list name the person a delegate acts for, and leave every other actor exactly as it was (SP-522)', async () => {
+  const f = await fixture();
+  try {
+    const { delegate, token } = makeDelegate(f);
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Existing', status: 'queued' });
+    const filed = await f.call('POST', '/projects/alpha/tickets', { token, body: { name: 'From Phoebe', description: 'Please look.' } });
+    assert.equal(filed.status, 201, filed.text);
+    assert.equal((await f.call('POST', `/tickets/${t.id}/comments`, { token, body: { body: 'From the delegate.' } })).status, 201);
+    f.store.postComment({ ticket: t.id, author: f.human.id, body: 'From the person.' });
+    f.store.postComment({ ticket: t.id, author: f.machine.id, body: 'From a loop.' });
+
+    const { comments } = (await f.call('GET', `/tickets/${t.id}/thread`, { token: f.humanToken })).body;
+    const by = (body) => comments.find((c) => c.body === body);
+    assert.deepEqual(by('From the delegate.').author.actsFor, { id: f.human.id, name: f.human.name });
+    assert.equal(by('From the delegate.').author.name, delegate.name);
+    assert.equal(by('From the delegate.').machine, false);
+    assert.equal('actsFor' in by('From the person.').author, false, 'a person shows as before');
+    assert.equal('actsFor' in by('From a loop.').author, false, 'a machine that is not a delegate shows as before');
+    assert.equal(by('From a loop.').machine, true);
+
+    const events = (await f.call('GET', `/tickets/${filed.body.id}/events`, { token: f.humanToken })).body.events;
+    assert.ok(events.some((e) => e.actsFor?.id === f.human.id), 'the filing names the person');
+    const loopEvents = (await f.call('GET', `/tickets/${t.id}/events`, { token: f.humanToken })).body.events;
+    assert.ok(loopEvents.every((e) => !('actsFor' in e)), "a loop's events are as before");
+
+    const people = (await f.call('GET', '/people', { token: f.humanToken })).body;
+    assert.deepEqual(people.delegates, [{ id: delegate.id, name: delegate.name, actsFor: { id: f.human.id, name: f.human.name } }]);
+    assert.ok(people.people.every((p) => p.id !== delegate.id), 'a delegate is not listed as a person');
+  } finally { await f.cleanup(); }
+});
