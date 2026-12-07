@@ -103,11 +103,12 @@ in that project's queue, substrate work goes here, never mixed.
 7. **One topic, one folder.** A separate git worktree per thread.
 8. **Standard tooling only.** Plain Node, bash and launchd; no host-specific
    features, so the loop runs on any Mac and could run elsewhere.
-9. **Spirality's own work stays near 10 to 15 percent of the weekly quota.**
+9. **Spirality's own work stays near 25 percent of the weekly quota.**
    Substrate work is reactive: a fix for something that actually broke, with
    the alarm that would have caught it. No further review-style bug hunts or
    speculative hardening; the rest of the quota goes to the projects, which
    also surface the next real platform bugs. Dane set this on SP-530,
    "Spirality's own work has no quota limit: add a rule capping it at about 10
    to 15 percent of the weekly quota, for fixes to real incidents only"
-   (2026-12-06). The percentage is an estimate, not a measurement.
+   (2026-12-06). Dane raised the cap to about 25 percent on SP-543
+   (2026-12-07). The percentage is an estimate, not a measurement.
