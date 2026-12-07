@@ -122,6 +122,7 @@ import { createLaneWaker } from './wakeLanes.mjs';
 import { listCommands, REPO_ROOT } from './commands.mjs';
 import { listDocs, readDoc } from './docsFolder.mjs';
 import { writeDueReports } from './progressReport.mjs';
+import { postDueDigests } from './weeklyDigest.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import { CLASS_FIELDS, filedClass } from '../lib/ticketClass.js';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
@@ -2629,6 +2630,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     };
     writeReports();
     setInterval(writeReports, 60 * 60 * 1000).unref();
+    // The weekly digest of outliers (tracker/weeklyDigest.mjs): posted on each
+    // project's bus the same Mondays, retried every hour until it lands.
+    const postDigests = () => {
+      const { posted, failed } = postDueDigests(store, { ownProject, reportingUrlOf: () => `${sharedUrl.replace(/\/$/, '')}/reporting` });
+      for (const p of posted) log(`posted the weekly digest for ${p.project}, week of ${p.week}`);
+      for (const f of failed) log(`weekly digest for ${f.project} not posted: ${f.message}`);
+    };
+    postDigests();
+    setInterval(postDigests, 60 * 60 * 1000).unref();
     console.log(`tracker listening on http://${host}:${server.address().port}/`);
   } catch (err) {
     console.error(`tracker server did not start: ${err.message}`);

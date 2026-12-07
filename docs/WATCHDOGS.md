@@ -259,6 +259,35 @@ picture of what was using the memory. The defaults are 20 and 10 because the
 recorder's log had under a day of readings when this was built; once it has
 a few days, set the limits from it on the Settings page, no code change needed.
 
+## The weekly digest of outliers (SP-524)
+
+Not an alarm: a plain post, never starting `ALARM:`, so it is never texted. The
+tracker server (`tracker/weeklyDigest.mjs`) posts it once a week, on Monday by
+Mountain time, as a comment on each project's "Team chat" ticket (a project
+with none has no bus and gets none), covering the Monday to Sunday before. It
+runs when the server starts and every hour after, in the Dev Progress
+Reports' pattern, and records the week (`weekly_digests`) only after the
+comment is read back: a restart never posts it twice, and a post that did not
+land is tried again the next hour and says it was posted late.
+
+It names, by id and exact title:
+
+- every ticket that spent more than 3 times its stage's median in Requested,
+  Queued, Building, In review or Rework, with the stage and how long. A ticket
+  still sitting in the stage at the week's end counts ("still there at the week's end"), even if it moved minutes later, so one stuck in Building
+  or In review shows up weekly; nothing pages him within hours for it, and no
+  per-ticket alarm does either today (`throughput` watches the queue as a
+  whole). A stage's median needs 3 finished stretches, and a stretch under an
+  hour is never named, so a tiny median cannot make noise;
+- the send-back rate (reviews that ended in Rework, out of reviews that ended)
+  and every ticket sent back more than once.
+
+A week with none of that is one line saying so, plus the link to the Reporting
+page, so silence always means the digest itself broke. Dane's two stages are
+left out; `stale-answer` and `stale-ready` watch them. It reads what the
+tracker already holds and uses no Claude quota. Failed passes and Claude
+quota per ticket are the next slice (SP-526).
+
 ## The calls for Dane
 
 The sort follows [PLAN.md](PLAN.md) "What stays project-specific", which
