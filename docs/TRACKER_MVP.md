@@ -600,9 +600,8 @@ Under it, **Overall Health** is one Green, Amber, Red or Cannot Tell line for
 each check, with its last good reading in Mountain time. The Mini's rows come
 first (only for a reader who can see the tracker's home project), then each
 lane of each project the reader can see: the home project and every checkout a
-lane's launch agent names (`SPIRALITY_PROJECT`, else its working directory). All of it is read from this
-machine's own files, with the heartbeat's readers and limits; no command or
-outside service is run.
+lane's launch agent names (`SPIRALITY_PROJECT`, else its working directory). These
+are read from this machine's own files, with the heartbeat's readers and limits.
 
 | Check | Read From | Amber | Red |
 |---|---|---|---|
@@ -613,6 +612,18 @@ outside service is run.
 
 Cannot Tell: a missing or unreadable file, a lane with no launch agent, a date
 in the future, or a memory reading more than 5 minutes old.
+
+Two more rows, for each project whose record names a GitHub repository, are
+checked live through `gh`: each call has 5 seconds, and each answer, a failed
+one included, is kept for a minute.
+
+| Check | Read From | Amber | Red | Cannot Tell |
+|---|---|---|---|---|
+| Main's Build | the newest finished run among the last 5 on `main` (`tracker/ciState.mjs`); cancelled and skipped runs are passed over | never | it failed, with when the unbroken line of failures began | GitHub could not be read, or no finished run |
+| Stuck Pull Requests | the `Ready to launch` tickets, on the limits in `lib/staleReady.js` | one or more past its limit | a pull request closed without merging | a pull request's state could not be read |
+
+Where Stuck Pull Requests has more than one of these, Red wins, then Cannot
+Tell, then Amber.
 
 ### The Add Task Box's Suggested Titles
 

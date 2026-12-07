@@ -1,8 +1,10 @@
 /**
  * The Reporting page's Diagnostics section: Alerts Needing You and Overall
  * Health. Everything is read from records the tracker and this machine
- * already keep, across every project the reader can see; no command or
- * outside service is run, and nothing is written or sent.
+ * already keep, across every project the reader can see, except the two
+ * GitHub rows (Main's Build and Stuck Pull Requests), whose answers the
+ * server reads and hands in (tracker/ciState.mjs, tracker/prState.mjs).
+ * Nothing is written or sent.
  *
  * Which tickets are the reader's move is not decided here: it is
  * pageData.waitingFor, the same answer the bell and Waiting on You show, so
@@ -22,13 +24,14 @@ import trackerBus from '../lib/trackerBus.js';
 import hb from '../lib/heartbeat.js';
 import ds from '../lib/diskSpace.js';
 import mem from '../lib/memoryPressure.js';
+import staleReady from '../lib/staleReady.js';
 import { LANES } from '../lib/onboardLanes.mjs';
 import { loadProjectConfig, PROJECT_ENV } from '../lib/projectConfig.mjs';
 import { laneFile } from '../scripts/lib/laneFiles.mjs';
 import { BACKUP_JOB, OFF_MINI_STALE_MS, laneSettings, offMiniCopyState, passLimitMs, readDiskSpace, readLaneLog } from '../scripts/heartbeat.mjs';
 import { pausedBy, readEarlierTail, readTail, STAGES } from './pipeline.mjs';
-import { waitingFor } from './pageData.mjs';
-import { visibleProjects } from './pageData-common.mjs';
+import { prToCheck, waitingFor } from './pageData.mjs';
+import { trailComments, visibleProjects } from './pageData-common.mjs';
 import { cardAsk } from './web/render.mjs';
 
 const { isTeamChatTask } = busFallback;
@@ -281,15 +284,86 @@ function offMiniRow(file, now) {
   return row('green', age, copy.at);
 }
 
+/** Run results that say nothing about the build, so the run before one is judged. */
+const NO_VERDICT = ['cancelled', 'skipped', 'neutral'];
+
+/**
+ * Did the newest finished check run on `main` pass? `runs` is
+ * tracker/ciState.mjs's answer, or null when GitHub could not be read.
+ */
+function buildRow(name, runs) {
+  const row = (state, reading, lastGood = null, url = null) => ({
+    project: name, what: "Main's Build", state, reading, lastGood,
+    ...(url ? { links: [{ label: 'Run', href: url }] } : {}),
+  });
+  if (!runs) return row('cannot-tell', 'GitHub could not be read');
+  if (!runs.length) return row('cannot-tell', 'GitHub lists no runs on main');
+  const newest = [...runs].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const finished = newest.filter((r) => r.status === 'completed' && !NO_VERDICT.includes(r.conclusion));
+  const [judged] = finished;
+  if (!judged) return row('cannot-tell', 'No finished run among the newest on main');
+  if (judged.conclusion === 'success') {
+    const running = newest.slice(0, newest.indexOf(judged)).some((r) => r.status !== 'completed');
+    return row('green', running ? 'Running' : 'Passed', judged.createdAt, judged.url);
+  }
+  const passedAt = finished.findIndex((r) => r.conclusion === 'success');
+  const first = finished[passedAt === -1 ? finished.length - 1 : passedAt - 1];
+  const since = `${passedAt === -1 ? 'at least ' : ''}${mountainTime(Date.parse(first.createdAt))}`;
+  return row('red', `Failed; red since ${since}`, finished[passedAt]?.createdAt ?? null, judged.url);
+}
+
+/**
+ * The project's approved work that has not merged: its Ready to launch
+ * tickets, each on the stale-ready alarm's own clock (lib/staleReady.js).
+ * `prStates` is the server's read of each one's pull request.
+ */
+function stuckRow(store, project, { prStates, now }) {
+  const closed = [];
+  const unreadable = [];
+  const late = [];
+  for (const ticket of store.listTickets(project.slug, { status: staleReady.READY_STAGE })) {
+    if (prToCheck(store, ticket)) {
+      const state = prStates?.get(ticket.id)?.state ?? null;
+      if (state === 'CLOSED') { closed.push(ticket.id); continue; }
+      if (!state) unreadable.push(ticket.id);
+    }
+    const approvedAt = staleReady.liveApprovalAt(trailComments(store, ticket.id), { operatorId: project.operator });
+    const clock = staleReady.stalenessClock({
+      hours: (now - Date.parse(ticket.updatedAt)) / staleReady.MS_PER_HOUR,
+      ...(approvedAt > 0 ? { approvedHours: (now - approvedAt) / staleReady.MS_PER_HOUR } : {}),
+    });
+    if (clock.hours > clock.thresholdHours) late.push(ticket.id);
+  }
+  const parts = [
+    closed.length && `${closed.length} with a pull request closed without merging`,
+    unreadable.length && `${unreadable.length} whose pull request could not be read`,
+    late.length && `${late.length} past the stale-ready limit`,
+  ].filter(Boolean);
+  const state = (closed.length && 'red') || (unreadable.length && 'cannot-tell') || (late.length && 'amber') || 'green';
+  const ids = [...new Set([...closed, ...unreadable, ...late])];
+  return {
+    project: project.name,
+    what: 'Stuck Pull Requests',
+    state,
+    reading: parts.join('; ') || 'None past the stale-ready limit',
+    lastGood: state === 'green' ? new Date(now).toISOString() : null,
+    ...(ids.length ? { links: ids.map((id) => ({ label: id, href: `/t/${encodeURIComponent(id)}` })) } : {}),
+  };
+}
+
 /**
  * Overall Health for one reader: `{ rows, unread }`. Each row is `{ project,
  * what, state, reading, lastGood }`, `state` one of green, amber, red or
- * cannot-tell, `lastGood` ISO or null. The machine's rows come first and
- * only for a reader who can see the home project; then each lane of each
- * project they can see. `sources` is laneProjectsOf's answer, the home
- * project first; null when this tracker reads no lane logs.
+ * cannot-tell, `lastGood` ISO or null, and `links` (`{ label, href }`) where
+ * a row names a run or tickets. The machine's rows come first and only for a
+ * reader who can see the home project; then, for each project they can see,
+ * its lanes and, when its record names a repository, its two GitHub rows.
+ * `sources` is laneProjectsOf's answer, the home project first; null when
+ * this tracker reads no lane logs. `mainRuns` maps a project's slug to its
+ * runs on main, and `prStates` is prStatesOf's map; either one missing
+ * reads as Cannot Tell.
  */
-export function healthOf(store, { sources, only = null, now = Date.now(), env = process.env, readDisk = readDiskSpace, log = () => {} }) {
+export function healthOf(store, { sources, only = null, now = Date.now(), env = process.env, readDisk = readDiskSpace, mainRuns = null, prStates = null, log = () => {} }) {
   if (!sources?.projects.length) return { rows: [], unread: ["this machine's health"] };
   const rows = [];
   const visible = new Map(visibleProjects(store, only).map((p) => [p.slug, p.name]));
@@ -310,10 +384,18 @@ export function healthOf(store, { sources, only = null, now = Date.now(), env = 
     attempt('available memory', () => memoryRow(settings, file('memory-readings.txt'), now));
     attempt('the off-Mini copy', () => offMiniRow(file(`${BACKUP_JOB}.log`), now));
   }
-  for (const project of sources.projects) {
-    const name = visible.get(project.slug);
-    if (name == null) continue;
-    for (const job of LANES) attempt(`${name}'s ${laneName(job)} lane`, () => laneRow(store, project, name, job, { now, env }));
+  // Lane projects first, in their order; then any other that has a repository.
+  const lanes = new Map(sources.projects.map((p) => [p.slug, p]));
+  const records = new Map(visibleProjects(store, only).map((p) => [p.slug, p]));
+  for (const slug of new Set([...lanes.keys(), ...records.keys()])) {
+    const record = records.get(slug);
+    if (!record) continue;
+    const { name } = record;
+    const project = lanes.get(slug);
+    if (project) for (const job of LANES) attempt(`${name}'s ${laneName(job)} lane`, () => laneRow(store, project, name, job, { now, env }));
+    if (!record.repo) continue;
+    attempt(`${name}'s build on main`, () => buildRow(name, mainRuns?.get(slug) ?? null));
+    attempt(`${name}'s stuck pull requests`, () => stuckRow(store, record, { prStates, now }));
   }
   return { rows, unread };
 }

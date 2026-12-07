@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import staleReady from '../lib/staleReady.js';
 import { openStore } from './store.mjs';
+import { startServer } from './server.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
 import { waitingFor, prsToCheck } from './pageData.mjs';
@@ -148,7 +150,7 @@ function machine() {
   const row = (what, opts) => read(opts).rows.find((r) => r.what === what);
   const set = (setting, value) => store.setPipelineSetting({ project: 'alpha', setting, value, actor: operator.id });
   const cleanup = () => { store.close(); rmSync(dir, { recursive: true, force: true }); };
-  return { dir, store, write, sources, read, row, set, cleanup };
+  return { dir, store, operator, write, sources, read, row, set, cleanup };
 }
 
 test('Health: a lane is Green when fresh, Red when quiet, Amber when paused, never Green unread', () => {
@@ -259,4 +261,98 @@ test('Health: the page words every state and says None Yet', () => {
   assert.match(html, /<h3>Overall Health<\/h3>/);
   for (const word of ['>Green<', '>Amber<', '>Red<', '>Cannot Tell<', '>None yet<', '&lt;x&gt;']) assert.ok(html.includes(word), word);
   assert.doesNotMatch(html, /style=/);
+});
+
+// ── The two GitHub rows ─────────────────────────────────────────────────────
+
+const run = (conclusion, hoursAgo, status = 'completed') => ({
+  status, conclusion, createdAt: new Date(NOW - hoursAgo * HOUR).toISOString(), url: `https://github.com/example/repo/actions/runs/${hoursAgo}`,
+});
+
+/** machine() whose project names a repository, holding one Ready to launch ticket of its own. */
+function github() {
+  const m = machine();
+  m.store.updateProject('alpha', { repo: 'example/repo' });
+  const others = m.store.listTickets('alpha', { status: 'ready to launch' }).map((t) => t.id);
+  const ticket = m.store.fileTicket({ project: 'alpha', actor: m.operator.id, name: 'Approved work', status: 'ready to launch' });
+  const loop = m.store.createActor({ kind: 'machine', name: 'health-loop' });
+  const say = (author, body) => m.store.postComment({ ticket: ticket.id, author, body });
+  const build = (runs) => m.row("Main's Build", { mainRuns: new Map([['alpha', runs]]) });
+  // The demo's own Ready to launch tickets are answered OPEN, so only ours moves the row.
+  const stuck = ({ state = 'OPEN', now = NOW } = {}) => m.row('Stuck Pull Requests', {
+    now, prStates: new Map([...others.map((id) => [id, { state: 'OPEN' }]), [ticket.id, { state }]]),
+  });
+  const names = (row) => (row.links ?? []).some((l) => l.href === `/t/${ticket.id}`);
+  return { ...m, ticket, loop, say, build, stuck, names };
+}
+
+test("Health: Main's Build follows the newest finished run, never Green unread", () => {
+  const g = github();
+  try {
+    assert.equal(g.row("Main's Build").state, 'cannot-tell', 'no reader');
+    for (const runs of [null, [], [run('', 1, 'in_progress')]]) assert.equal(g.build(runs).state, 'cannot-tell');
+    const passed = g.build([run('success', 2), run('failure', 3)]);
+    assert.deepEqual([passed.state, passed.reading, passed.links[0].href], ['green', 'Passed', run('success', 2).url]);
+    assert.equal(g.build([run('', 1, 'in_progress'), run('success', 2)]).reading, 'Running');
+    const red = g.build([run('', 1, 'queued'), run('failure', 2), run('cancelled', 3), run('failure', 4), run('success', 5), run('failure', 6)]);
+    assert.equal(red.state, 'red');
+    assert.match(red.reading, /^Failed; red since .*8:00/, 'the oldest of the unbroken failures, 4 hours before noon');
+    assert.doesNotMatch(red.reading, /at least/);
+    assert.equal(red.links[0].href, run('failure', 2).url);
+    assert.equal(red.lastGood, run('success', 5).createdAt);
+    assert.match(g.build([run('failure', 2)]).reading, /red since at least /);
+  } finally { g.cleanup(); }
+});
+
+test('Health: Stuck Pull Requests turns Amber past the stale-ready limit, not before', () => {
+  const g = github();
+  try {
+    const at = Date.parse(g.store.getTicket(g.ticket.id).updatedAt);
+    const limit = staleReady.STALE_AFTER_HOURS * HOUR;
+    assert.equal(g.names(g.stuck({ now: at + limit - MIN })), false);
+    const late = g.stuck({ now: at + limit + MIN });
+    assert.deepEqual([late.state, g.names(late)], ['amber', true]);
+  } finally { g.cleanup(); }
+});
+
+test('Health: a closed pull request is Red, an unread one is Cannot Tell', () => {
+  const g = github();
+  try {
+    g.say(g.loop.id, 'PR opened: https://github.com/example/repo/pull/41');
+    const now = Date.parse(g.store.getTicket(g.ticket.id).updatedAt) + MIN;
+    const closed = g.stuck({ now, state: 'CLOSED' });
+    assert.deepEqual([closed.state, g.names(closed)], ['red', true]);
+    assert.equal(g.stuck({ now, state: null }).state, 'cannot-tell');
+    assert.equal(g.row('Stuck Pull Requests', { now }).state, 'cannot-tell', 'no reader');
+  } finally { g.cleanup(); }
+});
+
+test('Health: two loads of GET /reports within a minute ask GitHub once per project', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-'));
+  const store = openStore(join(dir, 'tracker.db'));
+  const { token } = seedDemo(store, { clock: tickingClock() });
+  store.updateProject('alpha', { repo: 'example/repo' });
+  const asked = [];
+  const server = await startServer({
+    store, port: 0, now: () => NOW,
+    healthSources: () => ({ projects: [{ slug: 'alpha', logDir: dir, lane: 'alpha' }], unread: [] }),
+    readMainRuns: async ({ repo }) => { asked.push(repo); return [run('success', 1)]; },
+  });
+  try {
+    const load = async () => (await fetch(`http://127.0.0.1:${server.address().port}/reports`, { headers: { authorization: `Bearer ${token}` } })).json();
+    await load();
+    const { diagnostics } = await load();
+    assert.deepEqual(asked, ['example/repo']);
+    assert.equal(diagnostics.health.rows.find((r) => r.what === "Main's Build").state, 'green');
+  } finally {
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Health: the page links a row to its run and tickets', () => {
+  const rows = [{ project: 'P', what: 'x', state: 'red', reading: 'Failed', lastGood: null, links: [{ label: 'Run', href: 'https://github.com/example/repo/actions/runs/1' }] }];
+  assert.match(drawSection({ rows: [], unread: [], health: { rows, unread: [] } }), /Failed <a href="https:\/\/github\.com\/example\/repo\/actions\/runs\/1">Run<\/a>/);
 });
