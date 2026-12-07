@@ -24,6 +24,14 @@
  * saying so. A failed read is "cannot tell", never fine, and never fails the
  * relay pass.
  *
+ * Memory (SP-525): the same again for the share of memory the system counts as
+ * available (`sysctl -n kern.memorystatus_level`), against the Settings page's
+ * two Memory limits (lib/memoryPressure.js decides): one `memory:` line every
+ * run; with --check a warning below the warning limit, an `ALARM:` below the
+ * alarm limit, each at most once every 6 hours, and one closing line once
+ * memory recovers. Only the tracker's home project watches it. It only tells:
+ * no job is stopped.
+ *
  * Outside check-in (SP-450): every `--check` run of the tracker's home project
  * also pings an outside check-in service (a "dead-man's switch") that texts or
  * emails Dane when the pings stop, so a machine that lost power, network or
@@ -92,6 +100,7 @@ import { defaultRead as readSettingsFromDoor, wakeFrom } from './lib/wakeSetting
 const require = createRequire(import.meta.url);
 const hb = require('../lib/heartbeat.js');
 const ds = require('../lib/diskSpace.js');
+const mem = require('../lib/memoryPressure.js');
 const ci = require('../lib/checkIn.js');
 const pr = require('../lib/panicRestart.js');
 const br = require('../lib/bootRecovery.js');
@@ -370,6 +379,67 @@ export function runDiskCheck({ own, homeSlug = null, check = false, busProject =
     record.write(JSON.stringify(plan.next));
   } catch (e) {
     err(`heartbeat: the disk post landed, but keeping its record FAILED (${e.code || e.message}), so the next wake may say it again.`);
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Available memory, in percent, and swap in use: `{ ok, availablePct, swap }`
+ * or `{ ok: false, why }`. `sysctl` is passed in for the tests: (name) ->
+ * the text it printed, or a throw.
+ */
+export function readMemory({ sysctl = (name) => {
+  const r = spawnSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: 10_000 });
+  if (r.status !== 0) { const e = new Error(String(r.stderr || '').trim() || `sysctl exited ${r.status}`); e.code = r.error && r.error.code; throw e; }
+  return r.stdout;
+} } = {}) {
+  let levelText;
+  try {
+    levelText = sysctl('kern.memorystatus_level');
+  } catch (e) {
+    return { ok: false, why: `reading kern.memorystatus_level failed: ${e.code || e.message}` };
+  }
+  let swapText = '';
+  try { swapText = sysctl('vm.swapusage'); } catch { /* swap is context only */ }
+  return mem.parseReading({ levelText, swapText });
+}
+
+/**
+ * The memory part of one heartbeat run (SP-525), built like runDiskCheck and
+ * taking the same pieces (`reading` is readMemory's answer). Answers 0, or 1
+ * when a post that was due, or keeping its record, failed. A failed read is
+ * printed and posts nothing: it never fails the run.
+ */
+export function runMemoryCheck({ own, homeSlug = null, check = false, busProject = null, reading, settings, host, post, record, now = Date.now(), out = console.log, err = console.error }) {
+  if (own && own.problem) { out(`memory: not checked (cannot tell which project is the tracker's home: ${own.problem})`); return 0; }
+  if (!own) { out(`memory: watched by ${homeSlug || 'the tracker\'s home project'}'s relay, not this project's (one machine, one warning)`); return 0; }
+  const limits = mem.limitsFrom(settings);
+  out(mem.memoryLine(reading, limits));
+  if (!check || !busProject) return 0;
+  const level = mem.memoryLevel(reading, limits);
+  let kept;
+  try { kept = mem.readRecord(record.read()); } catch { kept = mem.readRecord(''); }
+  const plan = mem.planMemoryPost({ level, record: kept, now });
+  const where = { low: 'low', critical: 'below the alarm limit' };
+  if (!plan.post) {
+    if (where[level]) out(`heartbeat: memory is ${where[level]}; ${plan.why}.`);
+    return 0;
+  }
+  const text = plan.post === 'recovered'
+    ? mem.renderRecoveredPost({ reading, limits, host })
+    : mem.renderLevelPost({ level: plan.post, reading, limits, host });
+  const said = post(text);
+  if (!said.ok) {
+    err(`heartbeat: memory is ${plan.post === 'recovered' ? 'back above the warning limit' : level}, and the bus post FAILED (${said.why}). Not marked as said, so the next wake tries again.`);
+    return 1;
+  }
+  const posted = { low: 'low: posted the warning', critical: 'below the alarm limit: posted the ALARM' };
+  out(`heartbeat: memory ${plan.post === 'recovered' ? 'is back above the warning limit: said so' : `is ${posted[plan.post]}`} on the bus.`);
+  try {
+    record.write(JSON.stringify(plan.next));
+  } catch (e) {
+    err(`heartbeat: the memory post landed, but keeping its record FAILED (${e.code || e.message}), so the next wake may say it again.`);
     return 1;
   }
   return 0;
@@ -777,6 +847,25 @@ function main(argv) {
   } catch (e) {
     console.log(`disk: cannot tell (the disk check stopped: ${e.message})`);
   }
+  const memoryRecord = laneFile(config, 'heartbeat-memory', { home });
+  let memoryCode = 0;
+  try {
+    memoryCode = runMemoryCheck({
+      ...homeProject,
+      check,
+      busProject: config.busProject ?? null,
+      reading: homeProject.own === true ? readMemory() : { ok: false, why: 'not read: another project watches it' },
+      settings,
+      host: hostname().replace(/\.local$/, ''),
+      post: busPost,
+      record: {
+        read: () => (existsSync(memoryRecord) ? readFileSync(memoryRecord, 'utf8') : ''),
+        write: (text) => { mkdirSync(dirname(memoryRecord), { recursive: true }); writeFileSync(memoryRecord, `${text}\n`); },
+      },
+    });
+  } catch (e) {
+    console.log(`memory: cannot tell (the memory check stopped: ${e.message})`);
+  }
   const backupLog = laneFile(config, `${BACKUP_JOB}.log`, { home });
   const offMiniRecord = laneFile(config, 'heartbeat-off-mini', { home });
   let offMiniCode = 0;
@@ -873,7 +962,7 @@ function main(argv) {
   } catch (e) {
     console.log(`check-in: FAILED (the check-in step stopped: ${e.code || 'an error with no code'})`);
   }
-  process.exit(lanesCode || diskCode || offMiniCode || panicCode || bootCode);
+  process.exit(lanesCode || diskCode || memoryCode || offMiniCode || panicCode || bootCode);
 }
 
 function runAsCommand() {

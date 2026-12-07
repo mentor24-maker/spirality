@@ -15,8 +15,8 @@ test('the defaults are today\'s behaviour, read from where it lives now (SP-224)
 });
 
 test('every group the lanes do not use yet names the ticket that wires it in (the wake times, SP-236, the pause switches, SP-237, the cap, SP-238, the models, SP-239, and Quiet Days Before Moving, SP-277, are all wired), and every control is in a group', () => {
-  assert.deepEqual(GROUPS.map((g) => [g.key, g.wiredBy]), [['wake', null], ['pause', null], ['cap', null], ['model', null], ['disk', null], ['release-move', null]]);
-  assert.deepEqual(GROUPS.filter((g) => g.onlyOnOwnProject).map((g) => g.key), ['disk'], 'one machine, one disk watch: only the home project sets it (SP-447)');
+  assert.deepEqual(GROUPS.map((g) => [g.key, g.wiredBy]), [['wake', null], ['pause', null], ['cap', null], ['model', null], ['disk', null], ['memory', null], ['release-move', null]]);
+  assert.deepEqual(GROUPS.filter((g) => g.onlyOnOwnProject).map((g) => g.key), ['disk', 'memory'], 'one machine, one disk and memory watch: only the home project sets them (SP-447, SP-525)');
   assert.deepEqual(GROUPS.filter((g) => g.notOnOwnProject).map((g) => g.key), ['release-move'], 'only the release group is left out for the home project (SP-277)');
   assert.ok(CONTROLS.every((c) => GROUPS.some((g) => g.key === c.group)));
   assert.deepEqual(RELEASE_GROUP, { key: 'release', title: 'Spirality Release', wiredBy: 'SP-276' }, 'the release group is not a control, and SP-276 wires it in (SP-275)');
@@ -70,6 +70,23 @@ test('a project\'s own lanes each add one pause switch after the built-in ones, 
 test('no project id, slug or name is written into the controls (engineering rule 2)', () => {
   const text = readFileSync(new URL('./pipelineControls.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(text, /spirality|starcaster|wavecenter|9014\d{8}/i);
+});
+
+test('Memory: two whole-percent limits, 20 and 10 by default, 1 to 99, the alarm below the warning (SP-525)', () => {
+  assert.deepEqual(CONTROLS.filter((c) => c.group === 'memory').map((c) => [c.key, c.kind, c.default, c.title]),
+    [['memory.warn-pct', 'percent', '20', 'Warning Below (%)'], ['memory.alarm-pct', 'percent', '10', 'Alarm Below (%)']]);
+  assert.equal(checkControl('memory.warn-pct', ' 30 '), '30');
+  assert.equal(checkControl('memory.alarm-pct', 1), '1');
+  for (const value of ['0', '100', '-5', '2.5', 'lots', '', null]) {
+    assert.throws(() => checkControl('memory.warn-pct', value), { code: 'bad-setting', message: /memory warning limit must be a whole number from 1 to 99%/ }, String(value));
+  }
+  const values = { 'memory.warn-pct': '20', 'memory.alarm-pct': '10' };
+  assert.equal(checkPair('memory.alarm-pct', '19', values), undefined);
+  assert.equal(checkPair('memory.warn-pct', '11', values), undefined);
+  assert.throws(() => checkPair('memory.alarm-pct', '20', values), { code: 'bad-setting', message: /memory alarm limit must be below the memory warning limit \(20%\); "20" is not/ });
+  assert.throws(() => checkPair('memory.warn-pct', '10', values), { code: 'bad-setting', message: /memory warning limit must be above the memory alarm limit \(10%\); "10" is not/ });
+  assert.throws(() => checkPair('memory.warn-pct', '9', {}), { code: 'bad-setting' }, 'with nothing stored, the defaults are the other side');
+  assert.equal(checkPair('disk.warn-gb', '6', { 'disk.alarm-gb': '5' }), undefined, 'the disk pair is judged on its own');
 });
 
 test('Disk Space: two whole-GB limits, 20 and 5 by default, 1 to 1,000, the alarm below the warning (SP-447)', () => {
