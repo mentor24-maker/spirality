@@ -115,6 +115,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   main.innerHTML = `
     <h1>Reporting</h1>
     <p class="page-desc">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
+    ${diagnosticsSection(r.diagnostics)}
     <form class="report-scope">${renderFilterBar({
     project: renderProjectPicker(projects, r.project, { all: true }),
     pickers: [
@@ -187,6 +188,28 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   });
   main.querySelector('#report-type').addEventListener('change', (e) => redraw(r.project ?? '', picked(), e.target.value));
   putTrail([{ label: 'Reporting' }]);
+}
+
+/**
+ * The Diagnostics section, from the server's `diagnostics`
+ * (tracker/diagnostics.mjs): Alerts Needing You, over every project the
+ * reader can see, whatever the pickers below say. Times are Mountain time.
+ * The all-clear is said only when every source was read and found nothing.
+ */
+export function diagnosticsSection(d) {
+  const at = (iso) => escapeHtml(new Date(iso).toLocaleString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+  const rows = d?.rows ?? [];
+  const unread = d ? d.unread : ['alerts'];
+  const problems = unread.map((source) => `<p class="diagnostics-unread">Cannot tell: ${escapeHtml(source)} could not be read.</p>`).join('');
+  const body = rows.map((x) => `<tr><td>${escapeHtml(x.project)}</td><td class="name"><a href="${escapeHtml(x.link)}">${escapeHtml(x.what)}</a></td><td class="when">${at(x.since)}</td><td>${escapeHtml(x.action)}</td></tr>`).join('');
+  const list = rows.length
+    ? `<div class="table-wrap"><table class="counts report diagnostics-alerts"><thead><tr><th>Project</th><th>Alert</th><th>Since</th><th>Your Move</th></tr></thead><tbody>${body}</tbody></table></div>`
+    : (unread.length ? '' : '<p class="quiet">Nothing needs you right now.</p>');
+  return `<h2>Diagnostics</h2>
+    <h3>Alerts Needing You</h3>
+    <p class="quiet">Every project you can see, whatever is picked below: the tasks that are your move, and the alarms posted on Team chat in the last 24 hours.</p>
+    ${problems}
+    ${list}`;
 }
 
 /**
