@@ -103,3 +103,9 @@ in that project's queue, substrate work goes here, never mixed.
 7. **One topic, one folder.** A separate git worktree per thread.
 8. **Standard tooling only.** Plain Node, bash and launchd; no host-specific
    features, so the loop runs on any Mac and could run elsewhere.
+9. **Spirality's own work is capped at about 10 to 15 percent of the weekly
+   quota.** That share is for fixes to real incidents (something that broke
+   or misbehaved while running), never review-style bug hunts or new features
+   a session made up. The rest of the quota goes to the projects (StarCaster,
+   WaveCenter). The figure is an estimate Dane accepted on 2026-12-06, not a
+   measurement.
