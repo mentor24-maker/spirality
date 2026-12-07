@@ -231,3 +231,10 @@ test('the answer controls are a thumb tall and one column', () => {
   assert.equal(rule('.mlist-answers')['flex-direction'], 'column');
   assert.equal(rule('.mlist-answer select, .mlist-answer input')['min-height'], 'var(--tap-target)');
 });
+
+test('numbered options are read only when the Your move line names their numbers (SP-527)', () => {
+  const ask = (move) => `Which?\n1. Park it\n2. Split it\nYour move: ${move}`;
+  assert.deepEqual(askOptions(ask('Reply with 1 or 2.')).map((o) => [o.letter, o.words]), [['1', 'Park it'], ['2', 'Split it']]);
+  assert.deepEqual(askOptions(ask('Reply when done.')), []);
+  assert.deepEqual(askOptions(ask('Reply with 2.')), []);
+});
