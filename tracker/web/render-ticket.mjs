@@ -648,7 +648,29 @@ export function askOptions(ask) {
     if (m[1] === want) run.push({ letter: m[1], words: m[2].trim() });
     else if (m[1] === 'A') run = [{ letter: 'A', words: m[2].trim() }];
   }
-  return run.length > 1 ? run : inlineOptions(ask);
+  return run.length > 1 ? run : numberedOptions(ask) ?? inlineOptions(ask);
+}
+
+/**
+ * Numbered choices (`1. …`, `2) …`) as askOptions returns them, each posting
+ * its number, or null. Only a run numbered 1, 2, 3… in order counts, and only
+ * when the card's `Your move:` line names at least two of its numbers
+ * ("Reply with 1 or 2"), so a numbered checking list is never taken for a
+ * choice.
+ */
+function numberedOptions(ask) {
+  let run = [];
+  let move = '';
+  for (const raw of askParagraphs(ask).flat()) {
+    const line = raw.trim();
+    if (/^Your move:/i.test(line)) { move = line; continue; }
+    const m = /^(\d+)[.)]\s+(.*)$/s.exec(line);
+    if (!m) continue;
+    if (Number(m[1]) === run.length + 1) run.push({ letter: m[1], words: m[2].trim() });
+    else if (m[1] === '1') run = [{ letter: '1', words: m[2].trim() }];
+  }
+  const named = new Set(move.match(/\d+/g) ?? []);
+  return run.length > 1 && run.filter((o) => named.has(o.letter)).length > 1 ? run : null;
 }
 
 /**
@@ -933,8 +955,9 @@ export function closeQuestion({ name }) {
  * his word as a reply; any reply to an intake card queues it. Never once
  * his answer is in (renderAnswerIn).
  */
-export function renderGoAction({ status, goPhrase, comments = [], answerIn = false }) {
-  if (!offersGo({ status, goPhrase, comments, answerIn })) return '';
+export function renderGoAction(t = {}) {
+  if (answerControl(t)?.kind !== 'go-button') return '';
+  const { goPhrase } = t;
   return `<form class="go-action">
         <button type="submit" class="btn btn-save">Go</button><span class="note"></span>
         <p class="quiet">Posts &ldquo;${escapeHtml(goPhrase)}&rdquo; as your reply; the relay queues it on its next pass.</p>
