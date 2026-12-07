@@ -1889,8 +1889,8 @@ one before it.
 ### The tab icon badge
 
 While tickets wait on the person signed in, the page draws the count (`9+` from
-ten) in a round badge over the tab's icon, in the bell's colour (yellow for one
-to three, red for more); with nothing waiting, or signed out, the plain
+ten) in a round badge over the tab's icon, in the bell's colour (red, whatever
+the count); with nothing waiting, or signed out, the plain
 `/web/icon.png` shows. It updates with the tab title, on the same 60-second
 beat. The badge is a canvas turned into a `data:` image, so the page's lock
 allows `data:` for images (`img-src`) and nothing else.

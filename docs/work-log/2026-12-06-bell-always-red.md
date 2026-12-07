@@ -1,0 +1,3 @@
+## 2026-12-06 — Make the Alert bell and favicon task count always red (#454)
+
+The bell in the page header and the badge on the browser tab used to turn yellow when one to three tickets were waiting on you, and red only for four or more. Now they are red whenever anything waits, whatever the number. The bell also shows the number beside it (`9+` from ten), so you can read the count without looking at the tab. The hover text and screen-reader label carry the count too. The health line in the header keeps its own warning yellow. This matters because a single waiting ticket is still something you need to act on, and the yellow made it look less urgent.
