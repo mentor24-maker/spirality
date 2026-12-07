@@ -102,7 +102,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ['Tasks Completed', String(Number(f.finished))],
     ['Features Completed', String(Number(f.byType.feature.finished))],
     ['Human Hours', f.humanHours.estimated ? escapeHtml(hoursOf(f.humanHours.hours)) : quiet('no estimates yet')],
-    ['Full-time Coders', f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.humanHours.days) / 8) * 10) / 10) : quiet('no estimates yet')],
+    ['Full-time Coders', f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / (Number(f.humanHours.days) * 5 / 7) / 8) * 10) / 10) : quiet('no estimates yet')],
   ] : [];
   const kpiKeys = ['tasks', 'features', 'hours', 'coders'];
   const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map(([label, figure], i) => `<div class="kpi"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`).join('')}</dl><dialog class="kpi-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
@@ -127,7 +127,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ${scopeNote}
     <p class="quiet custom-range-note"${problem ? '' : ' hidden'}>${escapeHtml(problem ?? '')}</p>
     <h2>Task Productivity</h2>
-    <p class="quiet">Tasks Completed: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test. Features Completed: those of the Feature type. Human Hours: the build loop's estimate for them, as under Human Hours of Work Done. Full-time Coders: the human hours divided by the days in the timeframe and by an 8-hour day.</p>
+    <p class="quiet">Tasks Completed: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test. Features Completed: those of the Feature type. Human Hours: the build loop's estimate for them, as under Human Hours of Work Done. Full-time Coders: the human hours divided by the working days in the timeframe (5 in every 7 days, a 5-day, 40-hour week) and by an 8-hour day.</p>
     <div class="productivity-row">
       ${kpiPod}
       <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom) : ''}</figure>
@@ -447,11 +447,11 @@ export function kpiPopup(key, f, range) {
         + (left > 0 ? `<p class="quiet">${left} finished task${left === 1 ? '' : 's'} with no estimate, left out of the total.</p>` : ''),
     };
   }
-  const coders = hours.estimated ? Math.round((Number(hours.hours) / Number(hours.days) / 8) * 10) / 10 : null;
+  const coders = hours.estimated ? Math.round((Number(hours.hours) / (Number(hours.days) * 5 / 7) / 8) * 10) / 10 : null;
   return {
     title: `Full-time Coders: ${coders ?? 'no estimates yet'}, ${timeframe}`,
     body: coders == null ? '<p class="quiet">No estimates yet in this timeframe.</p>'
-      : `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ ${Number(hours.days)} day${Number(hours.days) === 1 ? '' : 's'} ÷ 8 hours a day = <strong>${coders}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
+      : `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ (${Number(hours.days)} day${Number(hours.days) === 1 ? '' : 's'} × 5/7) ÷ 8 hours a day = <strong>${coders}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
   };
 }
 
