@@ -35,7 +35,7 @@
  * an emailed link's own page. The link's token is sent only in a JSON body,
  * never in an address.
  */
-import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
+import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -76,6 +76,7 @@ const who = document.getElementById('who');
 const headerProject = document.getElementById('project');
 const signOut = document.getElementById('sign-out');
 const bell = document.getElementById('bell');
+const bellNumber = document.getElementById('bell-count');
 const busCount = document.getElementById('bus');
 const health = document.getElementById('health');
 const siteNav = document.querySelector('header nav.site');
@@ -113,9 +114,14 @@ export function setTitle(title) {
   document.title = tabTitle(waitingCount, pageTitle);
 }
 
-/** Colour the header bell from the last count read; before any read it stays grey. */
+/** Colour the header bell and show the count beside it, from the last count read; before any read it stays grey with no number. */
 function showBell() {
   bell.dataset.colour = bellColour(waitingCount);
+  bellNumber.textContent = bellCount(waitingCount);
+  bellNumber.hidden = !bellNumber.textContent;
+  const label = waitingCount > 0 ? `${waitingCount} Waiting on You` : 'Waiting on You';
+  bell.title = label;
+  bell.setAttribute('aria-label', label);
 }
 
 /** The plain icon's address, and the page's icon link. */

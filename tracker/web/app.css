@@ -168,8 +168,9 @@ header #bell { display: flex; align-self: stretch; align-items: center; border-b
 header #bell[hidden] { display: none; }
 header #bell.current { border-bottom-color: var(--brand-blue); }
 header #bell[data-colour="grey"] { color: var(--ink-muted); }
-header #bell[data-colour="yellow"] { color: var(--header-warn); }
 header #bell[data-colour="red"] { color: var(--header-alert); }
+header #bell .bell-count { margin-left: var(--space-1); font-size: var(--text-sm); font-weight: 600; line-height: 1; }
+header #bell .bell-count[hidden] { display: none; }
 /* One body width on every page (SP-184): 1440px to the column's outer edge, padding included, centred. */
 main { box-sizing: border-box; max-width: 1440px; margin: 0 auto; padding: 1.5rem 2rem 4rem; }
 /* One message strip between the header and the page, in normal flow (UI_DOCTRINE 7, SP-323). */
