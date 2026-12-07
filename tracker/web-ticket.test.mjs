@@ -1884,3 +1884,20 @@ test('the ticket page draws a delegate comment author as "<delegate>, for <perso
   const src = readFileSync(WEB('page-ticket.mjs'), 'utf8');
   assert.match(src, /c\.author\.actsFor \? `\$\{c\.author\.name\}, for \$\{c\.author\.actsFor\.name\}` : c\.author\.name/);
 });
+
+test('a card with numbered options is a dropdown, never Go, on the ticket page and the phone page (SP-527)', () => {
+  const needed = 'Which did you mean?\n1. Park it: leave it, and write "go" on the day each step is ready.\n2. Split it: file four tickets.';
+  const t = { status: 'needs your input', goPhrase: 'go', comments: [{ body: intakeCard({ needed, move: 'Reply with 1 or 2' }) }] };
+  assert.equal(answerControl(t).kind, 'pick');
+  assert.equal(mlistAnswer(t).kind, 'pick');
+  assert.equal(renderGoAction(t), '', 'no Go on a card with options');
+  const html = renderPickAction(t);
+  assert.match(html, /<option value="1">1\) Park it/);
+  assert.match(html, /<option value="2">2\) Split it/);
+  // An intake card with no options still offers Go.
+  assert.match(renderGoAction({ status: 'needs your input', goPhrase: 'go', comments: [{ body: intakeCard() }] }), /go-action/);
+  // Numbered steps whose Your move line names no numbers are not a choice.
+  const steps = { ...t, comments: [{ body: intakeCard({ needed: 'Check these.\n1. Open the page.\n2. Click Save.', move: 'Reply when done' }) }] };
+  assert.equal(renderPickAction(steps), '');
+  assert.equal(answerControl(steps).kind, 'other');
+});
