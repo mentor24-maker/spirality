@@ -274,7 +274,7 @@ It names, by id and exact title:
 
 - every ticket that spent more than 3 times its stage's median in Requested,
   Queued, Building, In review or Rework, with the stage and how long. A ticket
-  still sitting in the stage counts ("still there"), so one stuck in Building
+  still sitting in the stage at the week's end counts ("still there at the week's end"), even if it moved minutes later, so one stuck in Building
   or In review shows up weekly; nothing pages him within hours for it, and no
   per-ticket alarm does either today (`throughput` watches the queue as a
   whole). A stage's median needs 3 finished stretches, and a stretch under an

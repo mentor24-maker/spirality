@@ -92,10 +92,12 @@ export function buildDigest({ project, week, from, to, tickets, histories, at, r
       const m = medians.get(s.stage);
       if (!m || m.count < MIN_SAMPLE || !m.median) continue;
       if (s.start >= endMs) continue;
-      if (s.end != null && (s.end < startMs || s.end >= endMs)) continue;
-      const length = (s.end ?? measureTo) - s.start;
+      if (s.end != null && s.end < startMs) continue;
+      // A stretch that closed after the week ended was still open at its end.
+      const open = s.end == null || s.end >= endMs;
+      const length = (open ? Math.min(s.end ?? measureTo, endMs) : s.end) - s.start;
       if (length < MIN_STRETCH_MS || length <= OVER_MEDIAN * m.median) continue;
-      slow.push({ ticket: t, stage: s.stage, length, median: m.median, open: s.end == null });
+      slow.push({ ticket: t, stage: s.stage, length, median: m.median, open });
     }
   }
   slow.sort((a, b) => b.length / b.median - a.length / a.median);
@@ -135,7 +137,7 @@ export function buildDigest({ project, week, from, to, tickets, histories, at, r
   parts.push(`## Slow Stages (${slow.length})`);
   parts.push(slow.length
     ? [
-      ...slow.slice(0, MAX_LISTED).map((x) => `- ${nameOf(x.ticket)}: ${DISPLAY[x.stage]} for ${lengthOf(x.length)}${x.open ? ', still there' : ''} (median ${lengthOf(x.median)})`),
+      ...slow.slice(0, MAX_LISTED).map((x) => `- ${nameOf(x.ticket)}: ${DISPLAY[x.stage]} for ${lengthOf(x.length)}${x.open ? ', still there at the week\'s end' : ''} (median ${lengthOf(x.median)})`),
       ...(slow.length > MAX_LISTED ? [`- and ${slow.length - MAX_LISTED} more`] : []),
     ].join('\n')
     : `No stage ran over ${OVER_MEDIAN} times its median.`);

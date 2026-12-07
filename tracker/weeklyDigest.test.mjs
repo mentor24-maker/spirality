@@ -50,7 +50,7 @@ test('a ticket still sitting in a stage past the line counts, and says so', () =
     [ticket(7, 'Stuck in review'), history([[3, 'queued'], [4, 'in review']])]];
   const d = digestOf(rows);
   // Measured to the end of the week (Nov 30, midnight Mountain), not to AT: ~155 hours, 6.5 days.
-  assert.match(d.body, /- P-7 Stuck in review: In review for 6\.5 days, still there \(median 10 hours\)/);
+  assert.match(d.body, /- P-7 Stuck in review: In review for 6\.5 days, still there at the week's end \(median 10 hours\)/);
 });
 
 test('a ticket sent back twice is named with its count, and the send-back rate is shown', () => {
@@ -106,7 +106,7 @@ test('a digest posted on Wednesday measures only to the end of its week', () => 
   const rows = [reviewed(1, 0, 10), reviewed(2, 1, 10), reviewed(3, 2, 10),
     [ticket(7, 'Stuck since last week'), history([[3, 'queued'], [4, 'in review']])],
     // Starts Tuesday Dec 1 (after the week): never counted, though Wednesday's post is later.
-    [ticket(8, 'Started after the week'), history([[0, 'queued'], [24 * 8, 'in review']])],
+    [ticket(8, 'Started after the week'), history([[24 * 8, 'queued'], [24 * 9, 'in review']])],
     // Sent back once in the week and once the Tuesday after: only the week's count.
     [ticket(9, 'Back again later'), history([[0, 'queued'], [1, 'in review'], [3, 'rework'], [4, 'in review'], [24 * 8, 'rework']])]];
   const tickets = rows.map(([t]) => t);
@@ -114,7 +114,21 @@ test('a digest posted on Wednesday measures only to the end of its week', () => 
   const d = buildDigest({ project: { name: 'Proj' }, ...WEEK, tickets, histories, at: '2026-12-02T17:00:00Z', reportingUrl: URL });
   assert.match(d.body, /P-7 Stuck since last week: In review for 6\.5 days/);
   assert.doesNotMatch(d.body, /P-8/);
-  assert.doesNotMatch(d.body, /P-9/, 'one send-back inside the week, the second one is next week');
+  assert.doesNotMatch(d.body, /P-9 Back again later: sent back/, 'one send-back inside the week, the second one is next week');
+});
+
+test('a stretch that closed after the week ended still counts, measured to the end of the week', () => {
+  // In review from hour 4 to hour 159.5 (12:30 AM Monday Nov 30 Mountain): the week ended at hour 159.
+  const rows = [reviewed(1, 0, 10), reviewed(2, 1, 10), reviewed(3, 2, 10),
+    [ticket(7, 'Moved just after the week'), history([[3, 'queued'], [4, 'in review'], [159.5, 'ready to launch']])]];
+  const tickets = rows.map(([t]) => t);
+  const histories = new Map(rows.map(([t, h]) => [t.id, h]));
+  // An on-time post an hour after midnight, and a late one on Wednesday.
+  for (const at of ['2026-11-30T08:00:00Z', '2026-12-02T17:00:00Z']) {
+    const d = buildDigest({ project: { name: 'Proj' }, ...WEEK, tickets, histories, at, reportingUrl: URL });
+    assert.equal(d.quiet, false, at);
+    assert.match(d.body, /- P-7 Moved just after the week: In review for 6\.5 days, still there at the week's end \(median 10 hours\)/, at);
+  }
 });
 
 function withStore(fn) {
