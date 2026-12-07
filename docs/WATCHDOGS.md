@@ -219,6 +219,25 @@ not back, or `all jobs back`) and posts nothing. This only tells: it restarts
 nothing, and fixing Colima's own start is StarCaster's. The decisions are
 `lib/bootRecovery.js`; the IO is `scripts/heartbeat.mjs`.
 
+## The memory recorder (SP-523)
+
+Not a watchdog (it posts nothing): a flight recorder for the Mini's freezes
+(`docs/MINI_CRASHES.md`, step 5). `com.spirality.memory-recorder`, a launchd job
+installed once per machine with the tracker and its backup, runs
+`scripts/memory_recorder.sh` at load and every 60 seconds. Each run appends one
+block to `<logDir>/<lane>-memory-readings.txt` (on the Mini
+`~/loop-logs/spirality-memory-readings.txt`): the time in Mountain time and the
+uptime, then `memory_pressure`, `vm_stat`, `sysctl vm.swapusage`,
+`kern.memorystatus_level`, the 10 biggest processes by memory and every process
+in disk wait (state `U`). The file is not a `*.log`, so the nightly log trim
+leaves it; the script keeps the newest 1,440 blocks (about a day) and never
+more than 20 MB. `sync` runs before it exits, so a block written before a freeze
+survives the restart. A second run over a stuck first does nothing. Read it
+with `tail -n 400 ~/loop-logs/spirality-memory-readings.txt`. The installer's
+`--status` lists the job and its newest reading; boot recovery judges it like
+any `RunAtLoad` job (finished, last exit 0, between minutes is back). The alarm
+on low memory is SP-525.
+
 ## The calls for Dane
 
 The sort follows [PLAN.md](PLAN.md) "What stays project-specific", which

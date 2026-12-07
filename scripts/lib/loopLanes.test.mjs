@@ -479,7 +479,7 @@ test('Spirality\'s own plists are what they always were: its own folder, no SPIR
   try {
     const own = ownManifest();
     const plists = printedPlists([], home);
-    assert.deepEqual(Object.keys(plists).sort(), [...lanes(), 'relay', 'tracker-backup'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
+    assert.deepEqual(Object.keys(plists).sort(), [...lanes(), 'relay', 'tracker-backup', 'memory-recorder'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
     for (const text of Object.values(plists)) {
       assert.equal(stringAfter(text, 'WorkingDirectory'), REPO.replace(/\/$/, ''));
       assert.doesNotMatch(text, /SPIRALITY_PROJECT/);
@@ -579,7 +579,7 @@ test('with no --project, the installer shows Spirality\'s own lanes wherever it 
     // Started in another project's folder (prefix com.normie), no --project.
     const fromThere = printedPlists([], home, project);
     // Spirality's own runs the tracker, so its nightly backup is shown too (SP-453).
-    assert.deepEqual(Object.keys(fromThere).sort(), [...lanes(), 'relay', 'tracker-backup'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
+    assert.deepEqual(Object.keys(fromThere).sort(), [...lanes(), 'relay', 'tracker-backup', 'memory-recorder'].map((j) => `${own.launchdPrefix}.${j}.plist`).sort());
     assert.ok(!Object.keys(fromThere).some((f) => f.startsWith('com.normie.')));
     for (const text of Object.values(fromThere)) {
       assert.equal(stringAfter(text, 'WorkingDirectory'), REPO.replace(/\/$/, ''));
@@ -627,6 +627,34 @@ test('the nightly backup\'s plist runs it through run_backup.sh, naming its node
     assert.match(text, /<key>Hour<\/key>\s*<integer>3<\/integer>\s*<key>Minute<\/key>\s*<integer>15<\/integer>/, 'the schedule is unchanged');
     assert.match(text, /<key>TRACKER_BACKUP_DIR<\/key>/);
     assert.ok(existsSync(join(REPO, 'scripts/run_backup.sh')));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('the memory recorder\'s plist runs memory_recorder.sh every 60 seconds and at load, once per machine (SP-523)', () => {
+  const home = scratchHome();
+  const own = ownManifest();
+  try {
+    const text = printedPlists([], home)[`${own.launchdPrefix}.memory-recorder.plist`];
+    assert.ok(text, 'the memory recorder plist is printed for Spirality\'s own lanes');
+    const args = [...text.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/)[1].matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]);
+    const logDir = own.logDir.replace(/^~(?=\/|$)/, home);
+    assert.deepEqual(args, ['/bin/bash', join(REPO, 'scripts/memory_recorder.sh'), join(logDir, `${own.projectSlug}-memory-readings.txt`)]);
+    assert.match(text, /<key>StartInterval<\/key>\s*<integer>60<\/integer>/);
+    assert.match(text, /<key>RunAtLoad<\/key>\s*<true\/>/);
+    assert.doesNotMatch(text, /<key>KeepAlive<\/key>/);
+    // Not a *.log, so the nightly trim leaves its trimming to the script.
+    assert.doesNotMatch(args[2], /\.log$/);
+    assert.ok(existsSync(join(REPO, 'scripts/memory_recorder.sh')));
+    // A project's own install never gets one: it is the machine's, not a project's.
+    const project = scratchProject();
+    try {
+      const theirs = printedPlists(['--project', project], home);
+      assert.ok(!Object.keys(theirs).some((f) => f.includes('memory-recorder')));
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
