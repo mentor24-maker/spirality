@@ -86,7 +86,7 @@ export function customDaysOf({ from, to }) {
  * Midnight UTC of that date, moved by the zone's offset there; the offset
  * is read again at the moved instant, so a clock change that day is met.
  */
-function mountainMidnight(date) {
+export function mountainMidnight(date) {
   const [y, m, d] = String(date).split('-').map(Number);
   const utc = Date.UTC(y, m - 1, d);
   const offsetAt = (at) => {
@@ -176,13 +176,50 @@ function finishedAt(store, ticket) {
  * left out.
  */
 function statusSteps(store, ticket) {
+  return stepsOfEvents(store.listEvents(ticket.id));
+}
+
+/** statusSteps from a ticket's events already read (the pure half, so a caller with no store can use it). */
+export function stepsOfEvents(events) {
   const steps = [];
-  for (const e of store.listEvents(ticket.id)) {
+  for (const e of events) {
     if (e.field !== 'status' && e.field !== 'created') continue;
     const at = Date.parse(e.at);
     if (!Number.isNaN(at)) steps.push([at, e.to]);
   }
   return steps;
+}
+
+/**
+ * Every stretch a ticket spent in one stage, from its status steps:
+ * `[{ stage, start, end }]` in ms, `end` null for the stage it is in now
+ * (measured to `now` by the caller). Live ends the last stretch and has
+ * none of its own.
+ */
+export function stageStretches(steps) {
+  const out = [];
+  steps.forEach(([start, status], i) => {
+    if (statusOf(status) === LIVE) return;
+    out.push({ stage: statusOf(status), start, end: i + 1 < steps.length ? steps[i + 1][0] : null });
+  });
+  return out;
+}
+
+/**
+ * The median time, in ms, of the finished stretches in each stage:
+ * `Map(stage -> { median, count })`. `stretchLists` is one stageStretches
+ * answer per ticket. A stretch still open is not finished and is left out.
+ */
+export function stageMedians(stretchLists) {
+  const byStage = new Map();
+  for (const list of stretchLists) {
+    for (const s of list) {
+      if (s.end == null) continue;
+      if (!byStage.has(s.stage)) byStage.set(s.stage, []);
+      byStage.get(s.stage).push(Math.max(0, s.end - s.start));
+    }
+  }
+  return new Map([...byStage].map(([stage, ms]) => [stage, { median: median(ms), count: ms.length }]));
 }
 
 /**
@@ -328,7 +365,7 @@ export const TIME_SPLIT_TICKETS = 10;
 export const OUTCOME_TASKS = 200;
 
 /** The middle of a list of numbers (the mean of the middle two when even); null when empty. */
-function median(values) {
+export function median(values) {
   if (!values.length) return null;
   const sorted = values.slice().sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);

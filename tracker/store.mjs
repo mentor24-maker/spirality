@@ -492,6 +492,12 @@ CREATE TABLE IF NOT EXISTS progress_reports (
   created_at  TEXT NOT NULL,
   UNIQUE (project, week)
 );
+CREATE TABLE IF NOT EXISTS weekly_digests (
+  project     TEXT NOT NULL REFERENCES projects(slug),
+  week        TEXT NOT NULL,
+  sent_at     TEXT NOT NULL,
+  PRIMARY KEY (project, week)
+);
 CREATE INDEX IF NOT EXISTS project_members_by_actor ON project_members (actor, project);
 CREATE INDEX IF NOT EXISTS attachments_by_ticket ON attachments (ticket, id);
 CREATE INDEX IF NOT EXISTS project_docs_by_project ON project_docs (project, id);
@@ -2134,6 +2140,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM next_suggestions WHERE project = ?').run(slug);
         // Its weekly progress reports (tracker/progressReport.mjs) are about this project only.
         db.prepare('DELETE FROM progress_reports WHERE project = ?').run(slug);
+        db.prepare('DELETE FROM weekly_digests WHERE project = ?').run(slug);
         // Its topics go too: there is no other way to remove them yet.
         db.prepare('DELETE FROM topics WHERE project = ?').run(slug);
         // And its saved tags, for the same reason.
@@ -3513,6 +3520,29 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         }
         return back;
       });
+    },
+
+    /**
+     * Record that a project's weekly digest for `week` (its Monday,
+     * 'YYYY-MM-DD') went out on the bus (tracker/weeklyDigest.mjs). Once per
+     * week: a second is refused with `digest-exists`. Read back.
+     */
+    recordDigestSent({ project, week, at = now() }) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(week))) throw new StoreError('bad-field', `a digest's week is its Monday, YYYY-MM-DD, not "${week}".`);
+      return transaction(() => {
+        if (!this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
+        if (this.digestSentFor(project, week)) throw new StoreError('digest-exists', `${project}'s digest for the week of ${week} is already recorded.`);
+        db.prepare('INSERT INTO weekly_digests (project, week, sent_at) VALUES (?, ?, ?)').run(String(project), String(week), String(at));
+        const back = this.digestSentFor(project, week);
+        if (!back) throw new StoreError('write-failed', `the digest record for ${project}, week of ${week}, did not read back.`);
+        return back;
+      });
+    },
+
+    /** When a project's digest for `week` went out, `{ project, week, sentAt }`, or null. */
+    digestSentFor(project, week) {
+      const r = db.prepare('SELECT * FROM weekly_digests WHERE project = ? AND week = ?').get(String(project), String(week));
+      return r ? { project: r.project, week: r.week, sentAt: r.sent_at } : null;
     },
 
     /** A project's progress report for one week, with its text, or null. */
