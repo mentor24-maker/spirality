@@ -174,6 +174,7 @@
  *    Tickets still carry their tags as words, and a deleted project's saved
  *    tags go with it.
  */
+import { readHealthReport } from '../lib/healthReport.mjs';
 import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import loopStatuses from '../lib/loopStatuses.js';
@@ -476,6 +477,17 @@ CREATE TABLE IF NOT EXISTS pr_files (
   PRIMARY KEY (project, number)
 );
 CREATE INDEX IF NOT EXISTS pr_files_by_ticket ON pr_files (ticket);
+CREATE TABLE IF NOT EXISTS health_reports (
+  project     TEXT NOT NULL REFERENCES projects(slug),
+  check_name  TEXT NOT NULL,
+  state       TEXT NOT NULL,
+  note        TEXT NOT NULL,
+  every       INTEGER NOT NULL,
+  actor       INTEGER NOT NULL REFERENCES actors(id),
+  at          TEXT NOT NULL,
+  ok_at       TEXT,
+  PRIMARY KEY (project, check_name)
+);
 CREATE TABLE IF NOT EXISTS next_suggestions (
   project     TEXT PRIMARY KEY REFERENCES projects(slug),
   state       TEXT NOT NULL,
@@ -2138,6 +2150,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM project_releases WHERE project = ?').run(slug);
         db.prepare('DELETE FROM pr_files WHERE project = ?').run(slug);
         db.prepare('DELETE FROM next_suggestions WHERE project = ?').run(slug);
+        db.prepare('DELETE FROM health_reports WHERE project = ?').run(slug);
         // Its weekly progress reports (tracker/progressReport.mjs) are about this project only.
         db.prepare('DELETE FROM progress_reports WHERE project = ?').run(slug);
         db.prepare('DELETE FROM weekly_digests WHERE project = ?').run(slug);
@@ -2838,6 +2851,37 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       const lanes = this.projectLanes(project);
       return db.prepare('SELECT * FROM pipeline_setting_changes WHERE project = ? ORDER BY id DESC LIMIT ?').all(String(project), n)
         .map((r) => ({ id: num(r.id), setting: r.setting, label: controlOf(r.setting, lanes)?.label ?? r.setting, from: r.from_value, to: r.to_value, actor: num(r.actor), at: r.at }));
+    },
+
+    /**
+     * Keep a check's newest health report (lib/healthReport.mjs), in place of
+     * the one before under that project and name. Only a loop sign-in may
+     * (`not-allowed`). `at` is now; `okAt` is the newest `ok` report's time,
+     * kept through later ones. Read back; answers the row healthReports reads.
+     */
+    recordHealthReport({ project, check, state, note, every, actor }) {
+      const read = readHealthReport({ check, state, note, every });
+      if (read.problem) throw new StoreError('bad-field', `${read.problem} Nothing was saved.`);
+      const r = read.report;
+      return transaction(() => {
+        if (!this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
+        requireActor(actor, 'the reporter');
+        if (this.getActor(actor).kind !== 'machine') throw new StoreError('not-allowed', 'only a loop sign-in reports a check; a person may not.');
+        const at = now();
+        db.prepare('INSERT INTO health_reports (project, check_name, state, note, every, actor, at, ok_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project, check_name) DO UPDATE SET state = excluded.state, note = excluded.note, every = excluded.every, actor = excluded.actor, at = excluded.at, ok_at = COALESCE(excluded.ok_at, health_reports.ok_at)')
+          .run(String(project), r.check, r.state, r.note, r.every, actor, at, r.state === 'ok' ? at : null);
+        const back = this.healthReports(project).find((x) => x.check === r.check);
+        if (!back || back.state !== r.state || back.note !== r.note || back.every !== r.every || back.at !== at) {
+          throw new StoreError('write-failed', `the "${r.check}" report for ${project} did not read back.`);
+        }
+        return back;
+      });
+    },
+
+    /** A project's checks, each one's newest report, by name: `{ check, state, note, every, by, at, okAt }`. */
+    healthReports(project) {
+      return db.prepare('SELECT * FROM health_reports WHERE project = ? ORDER BY check_name').all(String(project))
+        .map((r) => ({ check: r.check_name, state: r.state, note: r.note, every: num(r.every), by: num(r.actor), at: r.at, okAt: r.ok_at }));
     },
 
     /**

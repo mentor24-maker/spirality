@@ -356,3 +356,36 @@ test('Health: the page links a row to its run and tickets', () => {
   const rows = [{ project: 'P', what: 'x', state: 'red', reading: 'Failed', lastGood: null, links: [{ label: 'Run', href: 'https://github.com/example/repo/actions/runs/1' }] }];
   assert.match(drawSection({ rows: [], unread: [], health: { rows, unread: [] } }), /Failed <a href="https:\/\/github\.com\/example\/repo\/actions\/runs\/1">Run<\/a>/);
 });
+
+test('Overall Health: a reported check shows its own word, and Cannot Tell once it stops arriving', async () => {
+  let clock = Date.parse('2026-01-05T16:00:00Z');
+  const store = openStore(':memory:', { now: () => new Date(clock).toISOString() });
+  const loop = store.createActor({ kind: 'machine', name: 'report-loop' });
+  const person = store.createActor({ kind: 'human', name: 'Pat' });
+  store.createProject({ name: 'Alpha', slug: 'alpha', prefix: 'AL', operator: person.id });
+  const report = (state, extra = {}) => store.recordHealthReport({ project: 'alpha', check: 'Drive Sign-In', state, note: 'refused', every: 60, actor: loop.id, ...extra });
+  const row = () => healthOf(store, { sources: null, now: clock }).rows[0];
+
+  assert.throws(() => report('ok', { actor: person.id }), /loop sign-in/);
+  assert.throws(() => report('broken'), /state must be one of/);
+  assert.throws(() => report('ok', { every: undefined }), /how often/);
+  assert.deepEqual(store.healthReports('alpha'), []);
+
+  report('ok', { note: '' });
+  const goodAt = new Date(clock).toISOString();
+  assert.deepEqual(row(), { project: 'Alpha', what: 'Drive Sign-In', state: 'green', reading: 'No note', lastGood: goodAt });
+  for (const [state, colour] of [['warn', 'amber'], ['alarm', 'red']]) {
+    clock += HOUR;
+    report(state);
+    assert.deepEqual([row().state, row().reading, row().lastGood], [colour, 'refused', goodAt]);
+  }
+  assert.equal(store.healthReports('alpha').length, 1);
+
+  report('ok');
+  clock += 2 * HOUR;
+  assert.equal(row().state, 'green');
+  clock += 1000;
+  assert.equal(row().state, 'cannot-tell');
+  assert.match(row().reading, /^No report since /);
+  store.close();
+});

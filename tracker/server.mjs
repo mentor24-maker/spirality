@@ -1436,6 +1436,29 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
     }
 
+    // A project's own checks report their health here (`npm run clickup --
+    // health-report`), shown under it on the Reporting page. Anyone signed in
+    // reads a project's reports; only a loop sign-in writes one. A report
+    // only ever changes its own check's row.
+    if (parts[0] === 'health-reports' && parts.length === 2 && method === 'GET') {
+      const project = requireProject(parts[1], me);
+      return [200, { project: project.slug, reports: store.healthReports(project.slug) }];
+    }
+    if (parts[0] === 'health-reports' && parts.length === 2 && method === 'PUT') {
+      const body = await readJson(req);
+      checkBody(body, me, ['check', 'state', 'note', 'every']);
+      const project = requireProject(parts[1], me);
+      if (me.kind !== 'machine') throw new HttpError(403, 'machines-only', 'only a loop sign-in reports a check; a person may not.');
+      try {
+        const saved = store.recordHealthReport({ project: project.slug, check: body.check, state: body.state, note: body.note, every: body.every, actor: me.id });
+        log(`health report ${project.slug} "${saved.check}": ${saved.state} actor=${me.id}`);
+        return [200, saved];
+      } catch (err) {
+        if (err instanceof StoreError && err.code === 'write-failed') throw new HttpError(500, err.code, err.message);
+        throw err;
+      }
+    }
+
     // Dane's page: the Reporting page's figures, for one project
     // (`?project=<slug>`) or, with none named, every project. Read-only.
     // `from` and `to` (ISO date-times, both or neither) add the Task

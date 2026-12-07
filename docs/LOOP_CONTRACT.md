@@ -1100,6 +1100,21 @@ stale memory of the list, and he acted on it both times. His words: "The
 issue is making assumptions and stating them with confidence. It has come up
 many times."
 
+## A check's health report
+
+A project's own watchdog may say how one check is, for the tracker's
+Reporting page (Overall Health):
+
+```bash
+npm run clickup -- health-report --check "<Name>" --state ok|warn|alarm --every <minutes> [--note "<one line>"]
+```
+
+`ok` is Green, `warn` Amber, `alarm` Red. `--every` is how often the check
+reports: unrenewed for more than twice that, it shows Cannot Tell, never its
+last colour. So report every pass, the good ones too. Exit 0 saved and read
+back, 2 refused (nothing saved), 1 not saved. Only a loop sign-in may report.
+It is not an alarm: the watchdog keeps its own `ALARM:` posts.
+
 ## How a project adopts this contract
 
 1. In the project's own `docs/LOOP_ENGINEERING.md`, replace the sections that
