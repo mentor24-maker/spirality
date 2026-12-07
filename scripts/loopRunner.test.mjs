@@ -758,3 +758,86 @@ test('the rename needs --project, refuses names it was not given, and carries no
     assert.doesNotMatch(readFileSync(join(REPO, 'scripts/install_loop_runner.sh'), 'utf8'), /cassidy|phoebe/i, 'engineering rule 2');
   } finally { s.done(); }
 });
+
+// The Claude sign-in a pass falls back to is said on the bus, with why.
+
+/** The runner's own token reader, cut from the shipped script, run against a stand-in doppler. */
+function tokenLine(dopplerBody) {
+  const dir = mkdtempSync(join(tmpdir(), 'token-line-'));
+  try {
+    const doppler = join(dir, 'doppler');
+    writeFileSync(doppler, `#!/bin/bash\n${dopplerBody}\n`, { mode: 0o755 });
+    const cut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf("# The pass's own Doppler access"));
+    const script = `CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; REPO=/nowhere; DOPPLER_BIN="${doppler}"\n${cut}\nread_claude_token\nprintf '%s\\n' "$TOKEN_LINE"`;
+    return spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, TMPDIR: dir } }).stdout;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("a failed Doppler read keeps Doppler's own reason on the line, cut to one line, with nothing token-shaped", () => {
+  assert.equal(
+    tokenLine('printf "Unable to fetch secrets\\nDoppler Error: Invalid Auth token dp.st.dev.abc123\\nmore\\n" >&2; exit 1'),
+    "Doppler proj/cfg could not be read for CLAUDE_CODE_OAUTH_TOKEN (doppler exited 1: Doppler Error: Invalid Auth token [hidden]); this pass uses this machine's own Claude sign-in\n",
+  );
+  assert.match(tokenLine('echo "dial tcp: no such host" >&2; exit 2'), /\(doppler exited 2: dial tcp: no such host\); /);
+  assert.match(tokenLine('exit 1'), /\(doppler exited 1\); /);
+  const long = tokenLine(`echo "Doppler Error: ${'x'.repeat(500)}" >&2; exit 1`);
+  assert.ok(long.length < 350, long);
+});
+
+/** The alarm hook, run against a scratch repo whose `npm` records each bus post. */
+function fallbackBench() {
+  const dir = mkdtempSync(join(tmpdir(), 'token-fallback-'));
+  mkdirSync(join(dir, 'scripts'));
+  mkdirSync(join(dir, 'bin'));
+  symlinkSync(join(REPO, 'scripts/run_with_time_limit.sh'), join(dir, 'scripts/run_with_time_limit.sh'));
+  const posts = join(dir, 'posts');
+  writeFileSync(join(dir, 'bin/npm'), `#!/bin/bash\nfor a; do last="$a"; done\ncat "$last" >> "${posts}"\nexit "\${POST_EXIT:-0}"\n`, { mode: 0o755 });
+  const stamp = join(dir, 'watchdogs/claude-token-fallback.stamp');
+  const run = ({ used = '', today = '2026-12-07', postExit = 0 } = {}) => spawnSync('bash', ['-c',
+    `source "${join(REPO, 'scripts/lib/token_fallback.sh')}"; report_token_fallback "${dir}" "${stamp}" loop-build "${used}" "Doppler p/c could not be read (doppler exited 1: nope)"; echo "returned $?"`],
+  { encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, TOKEN_FALLBACK_TODAY: today, POST_EXIT: String(postExit), RUN_WITH_TIME_LIMIT_POLL: '1' } });
+  const sent = () => (existsSync(posts) ? readFileSync(posts, 'utf8').split('\n').filter(Boolean) : []);
+  return { run, sent, stamp, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('a pass that fell back posts one ALARM a day naming the lane, the reason and the fix', () => {
+  const b = fallbackBench();
+  try {
+    assert.match(b.run().stdout, /returned 0/);
+    assert.equal(b.sent().length, 1);
+    assert.match(b.sent()[0], /^ALARM: the \/loop-build lane on .*Why: Doppler p\/c could not be read \(doppler exited 1: nope\)\. Fix: .*claude setup-token, then bash scripts\/claude_token_to_doppler\.sh/);
+    b.run();
+    assert.equal(b.sent().length, 1, 'a second fallback pass the same day posts nothing');
+    b.run({ today: '2026-12-08' });
+    assert.equal(b.sent().length, 2);
+  } finally { b.done(); }
+});
+
+test('a pass that used the token posts nothing and clears the stamp', () => {
+  const b = fallbackBench();
+  try {
+    b.run();
+    assert.ok(existsSync(b.stamp));
+    assert.match(b.run({ used: 'yes' }).stdout, /returned 0/);
+    assert.equal(b.sent().length, 1);
+    assert.ok(!existsSync(b.stamp));
+  } finally { b.done(); }
+});
+
+test('a bus post that fails leaves no stamp, says so, and never fails the runner', () => {
+  const b = fallbackBench();
+  try {
+    const r = b.run({ postExit: 1 });
+    assert.match(r.stdout, /did NOT reach the bus \(exit 1;[^]*returned 0/);
+    assert.ok(!existsSync(b.stamp));
+    b.run();
+    assert.equal(b.sent().length, 2, 'the next pass tries again');
+  } finally { b.done(); }
+});
+
+test('the runner sources the fallback alarm only when present and never lets it change an exit', () => {
+  assert.match(RUNNER, /\[ -f "\$REPO\/scripts\/lib\/token_fallback\.sh" \] && source "\$REPO\/scripts\/lib\/token_fallback\.sh"/);
+  assert.match(RUNNER, /report_token_fallback "\$RUN_DIR" "\$TOKEN_FALLBACK_STAMP" "\$SKILL" "\$USED_TOKEN" "\$TOKEN_LINE" >> "\$LOG" 2>&1 \|\| true/);
+});
