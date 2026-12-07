@@ -141,6 +141,11 @@ SKILLS=(loop-build loop-review loop-intake)
 RELAY=relay
 TRACKER=tracker
 BACKUP=tracker-backup
+# The Mini's memory recorder (SP-523, docs/MINI_CRASHES.md step 5): one
+# reading a minute, so a freeze leaves a picture of the minute before it.
+# A machine-level job like the tracker and its backup, installed once.
+MEMREC=memory-recorder
+MEMREC_INTERVAL=60
 # When the nightly backup runs, in the machine's own time zone.
 BACKUP_HOUR=3
 BACKUP_MINUTE=15
@@ -548,6 +553,20 @@ status_tracker() {
   # The copy off the Mini (tracker/offMiniCopy.mjs, docs/OFF_MINI_BACKUP.md).
   if [ -f "$log" ]; then echo "off-Mini: $(grep -E 'off-Mini copy (OK|FAILED|skipped)' "$log" | tail -1 || echo '(none yet)')"
   else echo "off-Mini: (none yet)"; fi
+  status_memrec
+}
+
+# The memory recorder (SP-523): loaded or not, and its newest reading.
+status_memrec() {
+  local readings newest
+  status_job_header "$MEMREC" "          (runs every ${MEMREC_INTERVAL}s; '-' for PID is normal between runs.)"
+  readings="$(memrec_readings)"
+  if [ -f "$readings" ]; then
+    newest="$(grep '^=== ' "$readings" | tail -1 || true)"
+    echo "readings: $(grep -c '^=== ' "$readings" || true) in $readings ($(du -h "$readings" | cut -f1 | xargs)), newest ${newest:-(none)}"
+  else
+    echo "readings: none yet in $readings"
+  fi
 }
 
 # The Spirality release this project's lanes run on (SP-276), and the release
@@ -609,6 +628,45 @@ $(user_keys "$user")
         <integer>$BACKUP_MINUTE</integer>
     </dict>
 $(plist_env TRACKER_DB "$TRACKER_DB" TRACKER_BACKUP_DIR "$TRACKER_BACKUP_DIR")
+    <key>StandardOutPath</key>
+    <string>$log</string>
+    <key>StandardErrorPath</key>
+    <string>$log</string>
+</dict>
+</plist>
+PLIST_BODY
+}
+
+# The memory recorder's readings file: a plain-text name that is not *.log,
+# so the nightly log trim (lib/logTrim.mjs) leaves it to the script's own
+# trim. (Its launchd log, log_of, only holds the script's own error lines.)
+memrec_readings() { echo "$LOG_DIR/$LANE-memory-readings.txt"; }
+
+# The memory recorder's plist: scripts/memory_recorder.sh every
+# $MEMREC_INTERVAL seconds and once at load. Desktop-session job only.
+memrec_plist() {
+  local label log
+  label="$(label_of "$MEMREC")"; log="$(log_of "$MEMREC")"
+  cat <<PLIST_BODY
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$label</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>$REPO/scripts/memory_recorder.sh</string>
+        <string>$(memrec_readings)</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>$REPO</string>
+    <key>StartInterval</key>
+    <integer>$MEMREC_INTERVAL</integer>
+    <key>RunAtLoad</key>
+    <true/>
+$(plist_env)
     <key>StandardOutPath</key>
     <string>$log</string>
     <key>StandardErrorPath</key>
@@ -687,6 +745,14 @@ install_tracker() {
     not_loaded+=("$label")
   fi
   fi
+
+  label="$(label_of "$MEMREC")"; plist="$(plist_of "$MEMREC")"; log="$(log_of "$MEMREC")"
+  memrec_plist > "$plist"
+  if reload_job "$label" "$plist"; then
+    echo "Installed $label — a memory reading every ${MEMREC_INTERVAL}s into $(memrec_readings) (about the last day kept), log $log."
+  else
+    not_loaded+=("$label")
+  fi
 }
 
 uninstall() {
@@ -698,7 +764,7 @@ uninstall() {
   refuse_unless_take_over uninstall
   local jobs=("${SKILLS[@]}" "$RELAY")
   # A project's uninstall touches only its lanes: the tracker is Spirality's.
-  [ -n "$PROJECT_DIR" ] || jobs+=("$TRACKER" "$BACKUP")
+  [ -n "$PROJECT_DIR" ] || jobs+=("$TRACKER" "$BACKUP" "$MEMREC")
   for s in "${jobs[@]}"; do
     launchctl bootout "gui/$(id -u)/$(label_of "$s")" 2>/dev/null || true
     # A tracker job that is a system service is left (the line below says
@@ -817,7 +883,7 @@ PLIST_BODY
 print_plists() {
   for s in "${SKILLS[@]}"; do echo "=== $(plist_of "$s")"; lane_plist "$s"; done
   echo "=== $(plist_of "$RELAY")"; relay_plist
-  if tracker_configured; then echo "=== $(plist_of "$BACKUP")"; backup_plist "$(PATH="$LAUNCHD_PATH" command -v node)"; fi
+  if tracker_configured; then echo "=== $(plist_of "$BACKUP")"; backup_plist "$(PATH="$LAUNCHD_PATH" command -v node)"; echo "=== $(plist_of "$MEMREC")"; memrec_plist; fi
 }
 
 # Every plist the installer would write for this project, desktop-session and
