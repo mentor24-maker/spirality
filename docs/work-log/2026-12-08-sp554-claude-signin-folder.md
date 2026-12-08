@@ -1,4 +1,4 @@
-## 2026-12-08 — Read the lanes' Claude sign-in from Spirality's folder so StarCaster's lanes can use it
+## 2026-12-08 — Read the lanes' Claude sign-in from Spirality's folder so StarCaster's lanes can use it (#475)
 
 The lanes sign in to Claude with a long-lived token kept in Spirality's secret
 store (Doppler). The runner asked for it while standing in the project's
