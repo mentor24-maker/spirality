@@ -433,7 +433,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   // Its place: one row, the figures first, the chart after it; the title and pickers above, Diagnostics below.
   assert.match(fn, /<div class="report-head"><h1>Reporting<\/h1>\s*<form class="report-scope">/);
   assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
-  assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<h2>By Type<\/h2>/);
+  assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card">\s*<h2>By Type<\/h2>/);
   assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
@@ -967,11 +967,11 @@ test('the Reporting page draws Where the Time Goes from the server: four buckets
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('/**\n * The Settings page'));
   assert.match(draw, /<h2>Where the Time Goes<\/h2>\s*<p class="quiet">[^<]*Working: in Building\.[^<]*Waiting on You:[^<]*Broken:[^<]*Waiting for a Lane:[^<]*In review[^<]*waiting, not broken\.<\/p>/);
   for (const label of ['Working', 'Waiting for a Lane', 'Waiting on You', 'Broken']) assert.match(draw, new RegExp(`'${label}'\\]`), label);
-  assert.match(draw, /table\('time-split', BUCKET_LABELS\.map\(\(\[, label\]\) => label\), `<tr>\$\{splitCells\}<\/tr>`\)/, 'one row, one column per bucket');
+  assert.match(draw, /figures\('time-split', splitFigures\)/, 'a label and value per bucket');
   assert.match(draw, /x\.timeSplit/, 'figures for the timeframe, from the server');
   assert.match(draw, /<span class="quiet">\$\{text\}<\/span>/);
   assert.match(draw, /quiet\('none in this timeframe'\)/, 'nothing open is said in words, never 0 hours');
-  assert.match(draw, /<h3>Tasks with the Most Time<\/h3>/);
+  assert.match(draw, /<h2>Tasks with the Most Time<\/h2>/);
   assert.doesNotMatch(draw, /time-split-range|Tasks with the Most Time In/, 'the list follows the timeframe: no range picker of its own');
   assert.match(draw, /<a href="\/t\/\$\{encodeURIComponent\(x\.id\)\}">/, 'each task id links to its page');
   assert.match(draw, /escapeHtml\(x\.name\)/);
@@ -979,15 +979,33 @@ test('the Reporting page draws Where the Time Goes from the server: four buckets
   for (const heading of ['Task', 'Name', 'Total']) assert.match(draw, new RegExp(`<th(?: class="count")?>${heading}</th>`), heading);
 });
 
-test('Reporting: Diagnostics sits in a side panel beside the report tables, after Open Now on a narrow window (SP-547)', () => {
+test('Reporting: Diagnostics sits in a side panel beside the report tables, after the report tables on a narrow window (SP-547)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('export function diagnosticsSection'));
   assert.equal(draw.split('diagnosticsSection(r.diagnostics)').length, 2, 'drawn once');
-  assert.match(draw, /<h2>Open Now<\/h2>[\s\S]*<\/div>\s*<aside class="reporting-aside">\$\{diagnosticsSection\(r\.diagnostics\)\}<\/aside>\s*<\/div>`;/);
+  assert.match(draw, /<h2>Open Now<\/h2>[\s\S]*API Usage<\/a>[^\n]*\s*<\/div>\s*<aside class="reporting-aside">\$\{diagnosticsSection\(r\.diagnostics\)\}<\/aside>\s*<\/div>`;/);
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.reporting-columns \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 22rem;/);
   assert.match(css, /\.reporting-aside \{[^}]*position: sticky; top: calc\(3\.5rem[^}]*max-height: calc\(100vh - 7\.5rem[^}]*overflow: auto;/);
   assert.match(css, /@media \(max-width: 800px\) \{ \.reporting-columns \{ grid-template-columns: minmax\(0, 1fr\); \} \.reporting-aside \{ position: static;/);
+});
+
+test('Reporting: six small report cards in order, three of them label/value lists, the waiting line inside Open Now (SP-549)', () => {
+  const app = pageScript();
+  const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('export function diagnosticsSection'));
+  const grid = draw.slice(draw.indexOf('<div class="report-cards">'), draw.indexOf('${outcomesHtml('));
+  const cards = grid.match(/<section class="report-card">[\s\S]*?<\/section>/g) ?? [];
+  assert.deepEqual(cards.map((c) => c.match(/<h2>([^<]*)<\/h2>/)[1]), ['By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now']);
+  for (const [i, list] of [[1, 'efficiency'], [3, 'human-hours'], [4, 'time-split']]) {
+    assert.ok(cards[i].includes(`figures('${list}', `), list);
+    assert.doesNotMatch(cards[i], /table/, `${list} is a list, not a one-row table`);
+  }
+  assert.match(cards[5], /<\/table><\/div>\s*<p class="waiting-now">Waiting on you right now:/);
+  assert.equal(draw.split('Waiting on you right now').length, 2, 'said once on the page');
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.report-cards \{ display: grid; grid-template-columns: repeat\(auto-fill, minmax\(/);
+  assert.match(css, /\.report-card \.table-wrap:has\(> table\.counts\) \{ max-width: none; max-height: none; \}/);
+  assert.match(css, /@media \(max-width: 800px\) \{ \.report-cards \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
 });
 
 test('the Reporting page draws the by-type sections from the server: a Type picker, By Type, Efficiency, Who Started (SP-347)', () => {
@@ -996,7 +1014,7 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /<label class="type-picker">Type: <select id="report-type"><option value="">Any<\/option>\$\{r\.types\.map/, 'Type reads as on the Tasks bar: "Type: ", "Any" for no filter (SP-403)');
   assert.match(draw, /#report-type'\)\.addEventListener\('change', \(e\) => redraw\(r\.project \?\? '', picked\(\), e\.target\.value\)\)/);
   assert.match(draw, /redraw\(e\.target\.value, picked\(\), r\.type \?\? ''\)/, 'a project change keeps the type');
-  const order = ['Task Productivity', 'By Type', 'Efficiency', 'Who Started the Finished Tasks', 'Human Hours of Work Done'];
+  const order = ['Task Productivity', 'By Type', 'Efficiency', 'Who Started', 'Human Hours'];
   const at = order.map((h) => draw.indexOf(`<h2>${h}</h2>`));
   assert.ok(at.every((i) => i > 0), 'every section is drawn');
   assert.deepEqual(at.slice().sort((a, b) => a - b), at, 'in this order, after Task Productivity');
@@ -1010,7 +1028,7 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /Time on Operational Tasks/);
   assert.match(draw, /countRows\(r\.starters, 'startedBy'\)/);
   assert.match(draw, /\['Started By', 'Tasks'\]/);
-  assert.match(draw, /\['Operational per Feature Finished', 'Time on Operational Tasks'\]/);
+  assert.match(draw, /figures\('efficiency', \[\['Operational per Feature Finished', perFeature\], \['Time on Operational Tasks', opTime\]\]\)/);
   assert.match(draw, /Showing \$\{escapeHtml\(typePicked\.label\)\} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type\./);
   assert.doesNotMatch(draw, /'Feature'|'Operational'|'Agent Session'|"Won't Do"/, 'the types, starters and endings come from the server, never typed out');
   assert.doesNotMatch(draw, /style="/, 'no inline style: the page\'s rules drop them');
@@ -1059,9 +1077,9 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   for (const col of ['Sent Back (#)', 'Waiting on You (Median)', 'Closed (Not Finished) (#)', 'Time to Finish (Median)']) assert.ok(outcomes.includes(`<th class="count">${col}</th>`), col);
   assert.match(outcomes, /<h2>Outcomes<\/h2>/);
   assert.match(outcomes, /class="btn btn-sm outcomes-toggle">Show Totals Only/, 'a button folds the table to its totals');
-  assert.match(draw, /<h2>Human Hours of Work Done<\/h2>\s*<p class="quiet">[^<]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
+  assert.match(draw, /<h2>Human Hours<\/h2>\s*<p class="quiet">[^<]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
   assert.match(draw, /x\.humanHours\.estimated \? escapeHtml\(hoursOf\(x\.humanHours\.hours\)\) : quiet\('no estimates yet in this timeframe'\)/, 'no estimates is said in words, never 0 hours');
-  assert.match(draw, /\['Total', 'Tasks with an Estimate', 'Per Day'\]/);
+  for (const label of ['Total', 'Tasks with an Estimate', 'Per Day']) assert.match(draw, new RegExp(`\\['${label}', \\(x\\) =>`), label);
   assert.match(draw, /of \$\{Number\(x\.humanHours\.finished\)\} estimated/);
   assert.match(draw, /about \$\{Number\(x\.humanHours\.perDay\)\} human hour/);
   assert.match(draw, /const noneFinished = quiet\('none finished in this timeframe'\);/);

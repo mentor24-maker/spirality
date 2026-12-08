@@ -27,8 +27,7 @@ export function spanOf(ms) {
  * Quarter, All Time, Custom Range) beside the Start Date and End Date
  * pickers, Last 30 Days on arrival. A preset fills the dates (All Time empties
  * them); changing a date switches the dropdown to Custom Range, and the dates
- * picked are the ones asked for. Every table draws one column per figure
- * from the `custom` part of the server's answer (the picked dates, or `all`
+ * picked are the ones asked for. The figures come from the `custom` part of the server's answer (the picked dates, or `all`
  * for All Time): Task Productivity (the Key Performance Indicators pod, with the
  * Tasks by Day chart beside it), By Type, Efficiency, Who Started the Finished Tasks, Closed
  * Without Finishing, Human Hours of Work Done, Time to Finish, Sent Back,
@@ -41,6 +40,10 @@ export function spanOf(ms) {
  * Settings colour as properties, never as markup. Merge Conflicts (SP-295,
  * conflictSection) is all time, by the pipeline settings in force, and Open
  * Now is right now; neither follows the timeframe.
+ *
+ * The six small reports (By Type, Efficiency, Who Started, Human Hours,
+ * Where the Time Goes and Open Now) are cards in a grid at the top of the
+ * left column; a report with only one row of figures is a label/value list.
  *
  * By type (SP-347): a Type picker beside the project (`type`, '' for every
  * type) asks the server again for that type's figures; By Type,
@@ -65,17 +68,19 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const cell = (draw) => `<td class="count">${f ? draw(f) : ''}</td>`;
   const quiet = (text) => `<span class="quiet">${text}</span>`;
   const table = (cls, headers, rows) => `<div class="table-wrap"><table class="counts report ${cls}"><thead><tr>${headers.map((h, i) => `<th${i === 0 && cls.includes('named') ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  // A one-row report in a card is a label/value list: [label, what to draw from the timeframe's figures].
+  const figures = (cls, pairs) => `<dl class="report-figures ${cls}">${pairs.map(([label, draw]) => `<div><dt>${label}</dt><dd>${f ? draw(f) : ''}</dd></div>`).join('')}</dl>`;
   const noneFinished = quiet('none finished in this timeframe');
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   // Where the Time Goes (SP-220): the four buckets for the timeframe, then the tasks with the most time in it.
   const BUCKET_LABELS = [['working', 'Working'], ['lane', 'Waiting for a Lane'], ['operator', 'Waiting on You'], ['broken', 'Broken']];
   const bucketSpan = (ms) => (Number(ms) > 0 ? spanOf(Number(ms)) : 'none');
-  const splitCells = BUCKET_LABELS.map(([key]) => cell((x) => {
+  const splitFigures = BUCKET_LABELS.map(([key, label]) => [label, (x) => {
     const t = x.timeSplit;
     if (!t.total) return quiet('none in this timeframe');
     const b = t.buckets[key];
     return `${escapeHtml(bucketSpan(b.ms))} (${Math.round(Number(b.share) * 100)}%)`;
-  })).join('');
+  }]);
   const splitTickets = () => {
     const t = f?.timeSplit;
     if (!t || !t.tickets.length) return '<p class="quiet">No task was open in this timeframe.</p>';
@@ -85,18 +90,20 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const conflictsHtml = conflictSection(r.conflicts);
   // By type (SP-347): one row per type, started and finished in the timeframe, over every type.
   const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x.byType[k.key].started))}${cell((x) => Number(x.byType[k.key].finished))}</tr>`).join('');
-  const perFeatureCell = cell((x) => {
+  const perFeature = (x) => {
     const e = x.efficiency;
     return e.operationalPerFeature == null ? quiet('no feature finished in this timeframe') : `${escapeHtml(Number(e.operationalPerFeature).toFixed(2))} (${Number(e.operational)} to ${Number(e.features)})`;
-  });
-  const opTimeCell = cell((x) => {
+  };
+  const opTime = (x) => {
     const t = x.efficiency.operationalTime;
     return t.share == null ? quiet('none in this timeframe') : `${escapeHtml(bucketSpan(t.ms))} (${Math.round(Number(t.share) * 100)}%)`;
-  });
+  };
   const countRows = (rows, key) => rows.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x[key][k.key]))}</tr>`).join('');
-  const hoursCells = cell((x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : quiet('no estimates yet in this timeframe')))
-    + cell((x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)} estimated` : noneFinished))
-    + cell((x) => (x.humanHours.estimated ? `about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day` : quiet('no estimates yet in this timeframe')));
+  const hoursFigures = [
+    ['Total', (x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : quiet('no estimates yet in this timeframe'))],
+    ['Tasks with an Estimate', (x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)} estimated` : noneFinished)],
+    ['Per Day', (x) => (x.humanHours.estimated ? `about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day` : quiet('no estimates yet in this timeframe'))],
+  ];
   // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, as four tiles in one row.
   const kpiFigures = f ? [
     ['Tasks Completed', String(Number(f.finished))],
@@ -132,29 +139,43 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     </div>
     <div class="reporting-columns">
     <div class="reporting-main">
+    <div class="report-cards">
+    <section class="report-card">
     <h2>By Type</h2>
     <p class="quiet">Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.</p>
     ${table('by-type named', ['Type', 'Started', 'Finished'], typeRows)}
+    </section>
+    <section class="report-card">
     <h2>Efficiency</h2>
     <p class="quiet">Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished: operational tasks finished for each feature finished in the timeframe picked. Time on Operational Tasks: their share of all task time in it, counted as in Where the Time Goes.</p>
-    ${table('efficiency', ['Operational per Feature Finished', 'Time on Operational Tasks'], `<tr>${perFeatureCell}${opTimeCell}</tr>`)}
-    <h2>Who Started the Finished Tasks</h2>
+    ${figures('efficiency', [['Operational per Feature Finished', perFeature], ['Time on Operational Tasks', opTime]])}
+    </section>
+    <section class="report-card">
+    <h2>Who Started</h2>
     <p class="quiet">Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.</p>
     ${table('started-by named', ['Started By', 'Tasks'], countRows(r.starters, 'startedBy'))}
-    <h2>Human Hours of Work Done</h2>
+    </section>
+    <section class="report-card">
+    <h2>Human Hours</h2>
     <p class="quiet">For tasks finished in the timeframe picked: the build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work. An estimate, not a measurement; tasks with none are left out of the total, and counted here.</p>
-    ${table('human-hours', ['Total', 'Tasks with an Estimate', 'Per Day'], `<tr>${hoursCells}</tr>`)}
-    ${outcomesHtml(f?.outcomes, r.endings)}
-    <p class="waiting-now">Waiting on you right now: <strong>${Number(r.waitingNow)}</strong> task${Number(r.waitingNow) === 1 ? '' : 's'} in Needs your input or Ready to launch.</p>
+    ${figures('human-hours', hoursFigures)}
+    </section>
+    <section class="report-card">
     <h2>Where the Time Goes</h2>
     <p class="quiet">Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building. Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing. Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts. A loop that failed without writing on the task shows as waiting, not broken.</p>
-    ${table('time-split', BUCKET_LABELS.map(([, label]) => label), `<tr>${splitCells}</tr>`)}
-    <h3>Tasks with the Most Time</h3>
-    <div class="time-split-list">${splitTickets()}</div>
-    ${conflictsHtml}
+    ${figures('time-split', splitFigures)}
+    </section>
+    <section class="report-card">
     <h2>Open Now</h2>
     <p class="quiet">Tasks in each stage that is not Live.</p>
     <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>
+    <p class="waiting-now">Waiting on you right now: <strong>${Number(r.waitingNow)}</strong> task${Number(r.waitingNow) === 1 ? '' : 's'} in Needs your input or Ready to launch.</p>
+    </section>
+    </div>
+    ${outcomesHtml(f?.outcomes, r.endings)}
+    <h2>Tasks with the Most Time</h2>
+    <div class="time-split-list">${splitTickets()}</div>
+    ${conflictsHtml}
     <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
     </div>
     <aside class="reporting-aside">${diagnosticsSection(r.diagnostics)}</aside>
