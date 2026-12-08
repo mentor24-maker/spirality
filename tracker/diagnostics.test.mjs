@@ -100,7 +100,7 @@ test('Diagnostics: a source that cannot be read is named, and the page never say
   } finally { await f.cleanup(); }
 });
 
-test('Diagnostics: GET /reports carries the alerts, and the page draws them first, in Mountain time', async () => {
+test('Diagnostics: GET /reports carries the alerts, and the page draws them under the headline figures, in Mountain time', async () => {
   const f = await demo();
   try {
     const { body } = await f.call('GET', '/reports');
@@ -112,7 +112,7 @@ test('Diagnostics: GET /reports carries the alerts, and the page draws them firs
     assert.match(html, /<th>Project<\/th><th>Alert<\/th><th>Since<\/th><th>Your Move<\/th>/);
     const page = pageScript();
     const fn = page.slice(page.indexOf('async function drawReporting('));
-    assert.ok(fn.indexOf('${diagnosticsSection(r.diagnostics)}') < fn.indexOf('<form class="report-scope">'));
+    assert.ok(fn.indexOf('${diagnosticsSection(r.diagnostics)}') > fn.indexOf('<div class="productivity-row">'));
   } finally { await f.cleanup(); }
 });
 

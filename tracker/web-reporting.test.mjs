@@ -323,8 +323,7 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.equal(firstHeading[1], 'Task Productivity');
   assert.doesNotMatch(app, /Tasks Finished and Started/);
   assert.doesNotMatch(app, /Growth Rate|growthCell|table\('productivity'/, 'Growth Rate left the page with the table');
-  assert.match(page, /<p class="quiet">Tasks Completed: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test\./);
-  assert.match(page, /divided by the working days in the timeframe \(5 in every 7 days, a 5-day, 40-hour week\) and by an 8-hour day/);
+  assert.doesNotMatch(app, /<p class="quiet">Tasks Completed:/, 'the long paragraph is gone: the popups explain each figure');
   assert.match(fn, /<h3>Key Performance Indicators<\/h3>/);
   // The figures, in order, run here against a timeframe's answer.
   const start = fn.indexOf('const kpiFigures');
@@ -342,13 +341,14 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.equal(none[3][1], '<span class="quiet">no estimates yet</span>');
   assert.deepEqual(drawFigures(null, esc, quiet, hoursOf) ?? [], [], 'a range the server could not be asked for draws no figures');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
-  assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(2,/);
+  assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(4,/);
+  assert.match(css, /@media \(max-width: 700px\) \{[^\n]*\.kpi-grid \{ grid-template-columns: repeat\(2,/, 'two columns on a narrow window');
   assert.match(css, /\.kpi dt \{[^}]*font-size: var\(--text-lg\); font-weight: 700/);
   assert.match(css, /\.kpi dd \{[^}]*font-size: var\(--text-4xl\); font-weight: 700/);
   assert.match(css, /\.kpi \{ text-align: center; \}/, 'each figure is centred');
   assert.match(css, /\.kpi-open \{[^}]*text-align: center/, 'the label button is centred too');
   assert.match(css, /--kpi-gradient-from: #6699ff;/);
-  assert.match(css, /\.kpi-pod \{[^}]*flex: 1 1 45%[^}]*border: 1px solid var\(--navy\); border-radius: var\(--radius-container\); background: linear-gradient\(to bottom, var\(--kpi-gradient-from\), var\(--bg-surface\)\)/);
+  assert.match(css, /\.kpi-pod \{[^}]*flex: 0 0 auto;[^}]*border: 1px solid var\(--navy\); border-radius: var\(--radius-container\); background: linear-gradient\(to bottom, var\(--kpi-gradient-from\), var\(--bg-surface\)\)/);
 });
 
 test('Reporting: a custom range counts tasks started and finished on its start and end dates, not the day before or after (SP-240)', () => {
@@ -430,13 +430,16 @@ test('Reporting: the custom range splits started and finished by day, one entry 
 test('Reporting: a bar chart sits right of the Key Performance Indicators pod, drawn from the timeframe\'s days and gone on a bad range (SP-368, SP-496)', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
-  // Its place: one row, the table first, the chart after it.
+  // Its place: one row, the figures first, the chart after it; the title and pickers above, Diagnostics below.
+  assert.match(fn, /<div class="report-head"><h1>Reporting<\/h1>\s*<form class="report-scope">/);
+  assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
+  assert.match(fn, /<\/figure>\s*<\/div>\s*\$\{diagnosticsSection\(r\.diagnostics\)\}\s*<h2>By Type<\/h2>/);
   assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
-  assert.match(css, /\.productivity-row \{ display: flex; flex-wrap: wrap;/);
-  assert.match(css, /\.productivity-chart \{[^}]*margin: 0 0 0 auto;/, 'right-aligned');
-  assert.match(css, /@media \(max-width: 800px\) \{ \.productivity-chart \{ flex-basis: 100%;/, 'drops below on a narrow window');
+  assert.match(css, /\.productivity-row \{ display: flex; align-items: stretch;/);
+  assert.match(css, /\.productivity-chart \{[^}]*flex: 1 1 0; min-width: 0;/, 'fills the rest of the row');
+  assert.match(css, /@media \(max-width: 1150px\) \{[^\n]*\.productivity-chart \{ flex-basis: 100%;/, 'drops below on a narrow window');
 
   // The chart itself, run here.
   const chartSrc = app.slice(app.indexOf('function productivityChart('), app.indexOf('/** A share as a figure'));
@@ -451,7 +454,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   const svg = productivityChart(days, '2026-11-14');
   assert.match(svg, /<span class="key started">Tasks Started<\/span><span class="key finished">Tasks Finished<\/span>/);
   assert.match(svg, /<span class="chart-title">Tasks by Day<\/span>/);
-  assert.match(svg, /<svg class="chart" viewBox="0 0 600 220"/);
+  assert.match(svg, /<svg class="chart" viewBox="0 0 600 140"/);
   assert.equal((svg.match(/<rect class="bar started"/g) ?? []).length, 2, 'a day with none draws no bar');
   assert.equal((svg.match(/<rect class="bar finished"/g) ?? []).length, 2);
   const nov14 = new Date(2026, 10, 14, 12).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
