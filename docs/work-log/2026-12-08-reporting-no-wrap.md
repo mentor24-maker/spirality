@@ -1,0 +1,3 @@
+## 2026-12-08 — Stop word wrap in Reporting tables with short cell phrases and nowrap (#477)
+
+On the Reporting page, long phrases and headings broke onto two or three lines in a narrow window, which made the tables hard to scan. Now every table row is one line high. A cell with nothing to show is a grey dash that explains itself when you hover over it, a few wide headings are shorter (the old wording shows on hover), the daily hours figure reads "N h/day", and long task names are cut off with "…". A table too wide for its space scrolls sideways inside its own box. No number is counted any differently.

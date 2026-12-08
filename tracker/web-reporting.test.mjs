@@ -972,7 +972,7 @@ test('the Reporting page draws Where the Time Goes from the server: four buckets
   assert.match(draw, /figures\('time-split', splitFigures\)/, 'a label and value per bucket');
   assert.match(draw, /x\.timeSplit/, 'figures for the timeframe, from the server');
   assert.match(draw, /<span class="quiet">\$\{text\}<\/span>/);
-  assert.match(draw, /quiet\('none in this timeframe'\)/, 'nothing open is said in words, never 0 hours');
+  assert.match(draw, /none\('none in this timeframe'\)/, 'nothing open is a dash, never 0 hours');
   assert.match(draw, /<h2>Tasks with the Most Time<\/h2>/);
   assert.doesNotMatch(draw, /time-split-range|Tasks with the Most Time In/, 'the list follows the timeframe: no range picker of its own');
   assert.match(draw, /<a href="\/t\/\$\{encodeURIComponent\(x\.id\)\}">/, 'each task id links to its page');
@@ -1026,7 +1026,7 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /x\.byType\[k\.key\]\.finished/);
   assert.match(draw, /table\('by-type named', \['Type', 'Started', 'Finished'\]/, 'a row per type, one column per figure');
   assert.match(draw, /Operational per Feature Finished/);
-  assert.match(draw, /no feature finished in this timeframe/, 'no feature is said in words, never a division by zero');
+  assert.match(draw, /no feature finished in this timeframe/, 'no feature is a dash, never a division by zero');
   assert.match(draw, /Time on Operational Tasks/);
   assert.match(draw, /countRows\(r\.starters, 'startedBy'\)/);
   assert.match(draw, /\['Started By', 'Tasks'\]/);
@@ -1076,15 +1076,15 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.match(draw, /escapeHtml\(s\.status\)/);
   assert.match(draw, /\$\{outcomesHtml\(f\?\.outcomes, r\.endings\)\}/, 'the one Outcomes table, from the server\'s figures');
   const outcomes = app.slice(app.indexOf('function outcomesHtml'), app.indexOf('/** A share as a figure'));
-  for (const col of ['Sent Back (#)', 'Waiting on You (Median)', 'Closed (Not Finished) (#)', 'Time to Finish (Median)']) assert.ok(outcomes.includes(`<th class="count">${col}</th>`), col);
+  assert.ok(outcomes.includes('<th class="count">Sent Back (#)</th>'));
   assert.match(outcomes, /<h2>Outcomes<\/h2>/);
   assert.match(outcomes, /class="btn btn-sm outcomes-toggle">Show Totals Only/, 'a button folds the table to its totals');
   assert.match(draw, /\['Human Hours', "[^"]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
-  assert.match(draw, /x\.humanHours\.estimated \? escapeHtml\(hoursOf\(x\.humanHours\.hours\)\) : quiet\('no estimates yet in this timeframe'\)/, 'no estimates is said in words, never 0 hours');
+  assert.match(draw, /x\.humanHours\.estimated \? escapeHtml\(hoursOf\(x\.humanHours\.hours\)\) : none\('no estimates yet in this timeframe'\)/, 'no estimates is a dash, never 0 hours');
   for (const label of ['Total', 'Tasks with an Estimate', 'Per Day']) assert.match(draw, new RegExp(`\\['${label}', \\(x\\) =>`), label);
   assert.match(draw, /of \$\{Number\(x\.humanHours\.finished\)\} estimated/);
   assert.match(draw, /about \$\{Number\(x\.humanHours\.perDay\)\} human hour/);
-  assert.match(draw, /const noneFinished = quiet\('none finished in this timeframe'\);/);
+  assert.match(draw, /const noneFinished = none\('none finished in this timeframe'\);/);
   assert.match(draw, /r\.waitingNow/);
   assert.match(app, /markNav\(reporting \? 'reporting' :/);
   assert.match(app, /if \(reporting\) \{\s*await drawReporting\(\);/);
@@ -1163,4 +1163,18 @@ test('Reporting: no explanation paragraphs on the page; one How It\'s Counted po
   assert.match(src, /<dialog class="kpi-details how-counted"[^\n]*>How It's Counted<\/h2>[^\n]*Close<\/button><\/div><\/dialog>/);
   assert.match(src, /button\.addEventListener\('click', \(\) => dialog\.showModal\(\)\);/);
   for (const kept of ['tasks are listed', 'conflicts whose note names its files', 'No merges or conflicts recorded yet', 'Waiting on you right now', 'API Usage</a>']) assert.ok(src.includes(kept), kept);
+});
+
+test('Reporting: no table cell wraps: a dash with a title for nothing, short headings, one-line cells, long task names cut off', () => {
+  const src = readFileSync(WEB('page-reporting.mjs'), 'utf8');
+  assert.match(src, /function none\(text\) \{\s*return `<span class="quiet" title="\$\{text\}">–<\/span>`;/);
+  assert.match(src, /<span title="about \$\{Number\(x\.humanHours\.perDay\)\} human hour[^\n]*h\/day<\/span>/);
+  for (const [full, short] of [['Waiting on You (Median)', 'Waiting (Median)'], ['Closed (Not Finished) (#)', 'Not Finished (#)'], ['Time to Finish (Median)', 'To Finish (Median)'], ['Per Merged Pull Request', 'Per Merge']]) {
+    assert.ok(src.includes(`<th class="count" title="${full}">${short}</th>`), short);
+  }
+  assert.equal(src.split('<td class="name task" title="${escapeHtml(x.name)}">').length - 1, 5, 'every list of tasks: most time, outcomes, conflicts, the two indicator lists');
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /table\.report th, table\.report td \{ white-space: nowrap; \}/);
+  assert.match(css, /td\.name\.task \{ max-width: 20rem; overflow: hidden; text-overflow: ellipsis; \}/);
+  assert.match(css, /\.report-card table\.counts :is\(th, td\) \{[^}]*white-space: nowrap;/);
 });
