@@ -41,6 +41,10 @@ export function spanOf(ms) {
  * conflictSection) is all time, by the pipeline settings in force, and Open
  * Now is right now; neither follows the timeframe.
  *
+ * How each section is counted is said in one popup (HOW_COUNTED), opened
+ * from the How It's Counted button beside the title; on the page a section
+ * carries at most a one-line scope note.
+ *
  * The six small reports (By Type, Efficiency, Who Started, Human Hours,
  * Where the Time Goes and Open Now) are cards in a grid at the top of the
  * left column; a report with only one row of figures is a label/value list.
@@ -49,7 +53,7 @@ export function spanOf(ms) {
  * type) asks the server again for that type's figures; By Type,
  * Efficiency (operational tasks per feature finished, and the share of task
  * time on operational ones) and the merge conflicts are always over every
- * type, and say so. Who Started counts the finished tasks by who started
+ * type; the type-scope line says so when one is picked. Who Started counts the finished tasks by who started
  * them, and Closed Without Finishing the ones that ended Won't Do,
  * Duplicate or Test, which no other figure counts as finished. The types,
  * starters and endings, with their labels, come from the server's answer.
@@ -120,7 +124,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const chartFrom = f && range.preset === 'all' ? new Date(f.from).toLocaleDateString('en-CA', { timeZone: 'America/Denver' }) : range.from;
   const frames = TIMEFRAMES.map((t) => `<option value="${t.key}"${t.key === range.preset ? ' selected' : ''}>${t.label}</option>`).join('');
   main.innerHTML = `
-    <div class="report-head"><h1>Reporting</h1>
+    <div class="report-head"><div class="report-title"><h1>Reporting</h1><button type="button" class="btn btn-sm how-open" aria-haspopup="dialog">How It's Counted</button></div>
     <form class="report-scope">${renderFilterBar({
     project: renderProjectPicker(projects, r.project, { all: true }),
     pickers: [
@@ -142,32 +146,26 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <div class="report-cards">
     <section class="report-card">
     <h2>By Type</h2>
-    <p class="quiet">Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.</p>
     ${table('by-type named', ['Type', 'Started', 'Finished'], typeRows)}
     </section>
     <section class="report-card">
     <h2>Efficiency</h2>
-    <p class="quiet">Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished: operational tasks finished for each feature finished in the timeframe picked. Time on Operational Tasks: their share of all task time in it, counted as in Where the Time Goes.</p>
     ${figures('efficiency', [['Operational per Feature Finished', perFeature], ['Time on Operational Tasks', opTime]])}
     </section>
     <section class="report-card">
     <h2>Who Started</h2>
-    <p class="quiet">Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.</p>
     ${table('started-by named', ['Started By', 'Tasks'], countRows(r.starters, 'startedBy'))}
     </section>
     <section class="report-card">
     <h2>Human Hours</h2>
-    <p class="quiet">For tasks finished in the timeframe picked: the build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work. An estimate, not a measurement; tasks with none are left out of the total, and counted here.</p>
     ${figures('human-hours', hoursFigures)}
     </section>
     <section class="report-card">
     <h2>Where the Time Goes</h2>
-    <p class="quiet">Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building. Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing. Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts. A loop that failed without writing on the task shows as waiting, not broken.</p>
     ${figures('time-split', splitFigures)}
     </section>
     <section class="report-card">
     <h2>Open Now</h2>
-    <p class="quiet">Tasks in each stage that is not Live.</p>
     <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>
     <p class="waiting-now">Waiting on you right now: <strong>${Number(r.waitingNow)}</strong> task${Number(r.waitingNow) === 1 ? '' : 's'} in Needs your input or Ready to launch.</p>
     </section>
@@ -179,7 +177,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
     </div>
     <aside class="reporting-aside">${diagnosticsSection(r.diagnostics)}</aside>
-    </div>`;
+    </div>
+    ${howCountedDialog()}`;
   const looks = stageLooks({ stages: r.open });
   for (const el of main.querySelectorAll('[data-stage]')) {
     const look = looks[el.dataset.stage];
@@ -205,6 +204,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
   wireKpiPopups(main.querySelector('.kpi-pod'), f, range);
+  wireHowCounted(main.querySelector('.how-open'), main.querySelector('dialog.how-counted'));
   const outcomes = main.querySelector('.outcomes-toggle');
   outcomes?.addEventListener('click', () => {
     const shut = main.querySelector('table.outcomes').classList.toggle('collapsed');
@@ -219,6 +219,29 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   });
   main.querySelector('#report-type').addEventListener('change', (e) => redraw(r.project ?? '', picked(), e.target.value));
   putTrail([{ label: 'Reporting' }]);
+}
+
+/** What each section counts, one entry per section: the How It's Counted popup. */
+const HOW_COUNTED = [
+  ['By Type', 'Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.'],
+  ['Efficiency', 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.'],
+  ['Who Started', 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.'],
+  ['Human Hours', "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here."],
+  ['Where the Time Goes', "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken."],
+  ['Open Now', 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.'],
+  ['Outcomes', 'Every task finished in the timeframe picked, and every task closed without finishing in it (Won\'t Do, Duplicate or Test), one row each, newest first; Closed (Not Finished) is how the task ended, counted in the totals. Sent Back is the times review sent the task to Rework, added up in the totals; Waiting on You is time in Needs your input or Ready to launch before going Live. Time to Finish runs from first entering Queued to entering Live, leaving out tasks never Queued; the totals show the middle (median) task for both times.'],
+  ['Merge Conflicts', "A conflict is a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed), counted once until it merges cleanly again; all time, per pull request, so the Type picker does not apply. Conflicts and merges are both counted under the wake times and work-in-progress cap in force at the time, so Per Merged Pull Request compares settings fairly. Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says \"probably\" where no note named the merge and it is the newest one before; Siblings is whether the two tickets were split from one request."],
+];
+
+/** The How It's Counted popup, built like the Key Performance Indicators' own. */
+function howCountedDialog() {
+  const entries = HOW_COUNTED.map(([name, text]) => `<h3>${escapeHtml(name)}</h3><p>${escapeHtml(text)}</p>`).join('');
+  return `<dialog class="kpi-details how-counted" aria-labelledby="how-counted-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="how-counted-title">How It's Counted</h2><div class="kpi-details-body">${entries}</div><div class="row"><button type="button" class="btn">Close</button></div></dialog>`;
+}
+
+function wireHowCounted(button, dialog) {
+  for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
+  button.addEventListener('click', () => dialog.showModal());
 }
 
 /**
@@ -338,15 +361,13 @@ function productivityChart(days, from) {
  * (the total adds them up), Waiting on You and Time to Finish are medians.
  */
 function outcomesHtml(o, endings) {
-  const how = `<p class="quiet">Every task finished in the timeframe picked, and every task closed without finishing in it (Won't Do, Duplicate or Test), one row each, newest first. Sent Back: times review sent the task to Rework, added up in the totals. Waiting on You: time in Needs your input or Ready to launch before going Live; the totals show the middle (median) task. Closed (Not Finished): how the task ended, counted in the totals. Time to Finish: first entering Queued to entering Live, the middle (median) in the totals; tasks never Queued are left out of it.</p>`;
-  if (!o) return `<h2>Outcomes</h2>${how}`;
+  if (!o) return '<h2>Outcomes</h2>';
   const span = (ms) => (ms == null ? '<span class="quiet">none counted</span>' : escapeHtml(spanOf(ms)));
   const ended = (key) => escapeHtml(endings.find((k) => k.key === key)?.label ?? key);
   const totals = `<tr class="total"><td class="name">Totals</td><td class="count">${Number(o.sentBack)}</td><td class="count">${o.finished ? span(o.waitingMedian) : '<span class="quiet">none finished</span>'}</td><td class="count">${Number(o.closed)}</td><td class="count">${o.finished ? span(o.toFinishMedian) : '<span class="quiet">none finished</span>'}</td></tr>`;
   const rows = o.tasks.map((x) => `<tr class="task-row"><td class="name"><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a> ${escapeHtml(x.name)}</td><td class="count">${x.sentBack == null ? '' : Number(x.sentBack)}</td><td class="count">${x.waited == null ? '' : span(x.waited)}</td><td class="count">${x.closed ? ended(x.closed) : ''}</td><td class="count">${x.closed ? '' : span(x.toFinish)}</td></tr>`).join('');
   const more = o.total > o.listed ? `<p class="quiet">The newest ${Number(o.listed)} of ${Number(o.total)} tasks are listed; the totals count every one.</p>` : '';
   return `<h2>Outcomes</h2>
-    ${how}
     <p><button type="button" class="btn btn-sm outcomes-toggle">Show Totals Only</button></p>
     <div class="table-wrap"><table class="counts report outcomes"><thead><tr><th>Task</th><th class="count">Sent Back (#)</th><th class="count">Waiting on You (Median)</th><th class="count">Closed (Not Finished) (#)</th><th class="count">Time to Finish (Median)</th></tr></thead><tbody>${totals}${rows}</tbody></table></div>
     ${more}`;
@@ -368,7 +389,7 @@ const CONFLICT_KINDS = { 'main-moved': 'after a merge', 'merge-refused': 'merge 
 function conflictSection(c) {
   if (!c) return '';
   const intro = `<h2>Merge Conflicts</h2>
-    <p class="quiet">A conflict: a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed). Notes on one pull request count once until it merges cleanly again. Each is counted under the wake times and work-in-progress cap in force when it happened; merges are counted the same way, so the last column compares settings fairly. All time. Counted per pull request, so the Type picker above does not apply here: every type is counted.</p>`;
+    <p class="quiet">All time.</p>`;
   if (!c.merged && !c.total) return `${intro}<p class="quiet">No merges or conflicts recorded yet.</p>`;
   const range = (g) => (g.since ? `${escapeHtml(when(g.since))} to ${escapeHtml(when(g.until))}` : '');
   const settingRows = c.bySetting.map((g) => `<tr><td class="name">${escapeHtml(g.setting)}</td><td>${range(g)}</td><td class="count">${Number(g.merged)}</td><td class="count">${Number(g.conflicts)}</td><td class="count">${perMerge(g.rate)}</td></tr>`).join('');
@@ -404,7 +425,6 @@ function conflictSection(c) {
     : '<p class="quiet">No conflict recorded yet.</p>';
   return `${intro}
     <div class="table-wrap"><table class="counts report conflict-settings"><thead><tr><th>Settings in Force</th><th>Dates</th><th class="count">Merged</th><th class="count">Conflicts</th><th class="count">Per Merged Pull Request</th></tr></thead><tbody>${settingRows}${total}</tbody></table></div>
-    <p class="quiet">Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says "probably" where no note named the merge and it is the newest one before. Siblings: whether the two tickets were split from one request.</p>
     ${siblings}
     <h3>Files That Conflict Most</h3>
     ${files}
