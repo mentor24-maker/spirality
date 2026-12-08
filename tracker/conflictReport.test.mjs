@@ -264,6 +264,6 @@ test('the Reporting page draws Merge Conflicts from the server\'s answer, below 
   assert.match(fn, /const conflictsHtml = conflictSection\(r\.conflicts\);/);
   const section = app.slice(app.indexOf('function conflictSection('));
   assert.match(section, /<h2>Merge Conflicts<\/h2>/);
-  assert.match(section, /<th class="count">Per Merged Pull Request<\/th>/);
+  assert.match(section, /<th class="count" title="Per Merged Pull Request">Per Merge<\/th>/);
   assert.match(section, /<a href="\/t\/\$\{encodeURIComponent\(x\.ticket\)\}">/);
 });
