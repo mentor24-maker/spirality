@@ -49,6 +49,10 @@ export function spanOf(ms) {
  * Where the Time Goes and Open Now) are cards in a grid at the top of the
  * left column; a report with only one row of figures is a label/value list.
  *
+ * The three long lists under the grid (Outcomes, Tasks with the Most Time and
+ * Merge Conflicts) are drawn shut to a summary, each with its own Show All
+ * button (foldButton); every redraw starts them shut.
+ *
  * By type (SP-347): a Type picker beside the project (`type`, '' for every
  * type) asks the server again for that type's figures; By Type,
  * Efficiency (operational tasks per feature finished, and the share of task
@@ -88,8 +92,9 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const splitTickets = () => {
     const t = f?.timeSplit;
     if (!t || !t.tickets.length) return '<p class="quiet">No task was open in this timeframe.</p>';
-    const rows = t.tickets.map((x) => `<tr><td><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a></td><td class="name task" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(bucketSpan(x.total))}</td>${BUCKET_LABELS.map(([key]) => `<td class="count">${escapeHtml(bucketSpan(x[key]))}</td>`).join('')}</tr>`).join('');
-    return `<div class="table-wrap"><table class="counts report time-split-tickets"><thead><tr><th>Task</th><th>Name</th><th class="count">Total</th>${BUCKET_LABELS.map(([, label]) => `<th class="count">${label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    const rows = t.tickets.map((x) => `<tr class="fold-more"><td><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a></td><td class="name task" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(bucketSpan(x.total))}</td>${BUCKET_LABELS.map(([key]) => `<td class="count">${escapeHtml(bucketSpan(x[key]))}</td>`).join('')}</tr>`).join('');
+    const totals = `<tr class="total"><td>Totals</td><td class="name">${t.tickets.length} task${t.tickets.length === 1 ? '' : 's'}</td>${['total', ...BUCKET_LABELS.map(([key]) => key)].map((key) => `<td class="count">${escapeHtml(bucketSpan(t.tickets.reduce((n, x) => n + Number(x[key]), 0)))}</td>`).join('')}</tr>`;
+    return `${foldButton()}<div class="table-wrap"><table class="counts report time-split-tickets"><thead><tr><th>Task</th><th>Name</th><th class="count">Total</th>${BUCKET_LABELS.map(([, label]) => `<th class="count">${label}</th>`).join('')}</tr></thead><tbody>${totals}${rows}</tbody></table></div>`;
   };
   const conflictsHtml = conflictSection(r.conflicts);
   // By type (SP-347): one row per type, started and finished in the timeframe, over every type.
@@ -172,7 +177,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     </div>
     ${outcomesHtml(f?.outcomes, r.endings)}
     <h2>Tasks with the Most Time</h2>
-    <div class="time-split-list">${splitTickets()}</div>
+    <div class="time-split-list report-fold collapsed">${splitTickets()}</div>
     ${conflictsHtml}
     <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
     </div>
@@ -205,11 +210,13 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
   wireKpiPopups(main.querySelector('.kpi-pod'), f, range);
   wireHowCounted(main.querySelector('.how-open'), main.querySelector('dialog.how-counted'));
-  const outcomes = main.querySelector('.outcomes-toggle');
-  outcomes?.addEventListener('click', () => {
-    const shut = main.querySelector('table.outcomes').classList.toggle('collapsed');
-    outcomes.textContent = shut ? 'Show All Tasks' : 'Show Totals Only';
-  });
+  for (const button of main.querySelectorAll('.fold-toggle')) {
+    button.addEventListener('click', () => {
+      const shut = button.closest('.report-fold').classList.toggle('collapsed');
+      button.setAttribute('aria-expanded', String(!shut));
+      button.textContent = shut ? 'Show All' : button.dataset.open;
+    });
+  }
   const checks = main.querySelector('.health-toggle');
   checks?.addEventListener('click', () => {
     const list = main.querySelector('.health-all');
@@ -219,6 +226,11 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   });
   main.querySelector('#report-type').addEventListener('change', (e) => redraw(r.project ?? '', picked(), e.target.value));
   putTrail([{ label: 'Reporting' }]);
+}
+
+/** The button that opens and shuts the `.report-fold` it sits in; `open` is its label while open. */
+function foldButton(open = 'Show Less', extra = '') {
+  return `<p><button type="button" class="btn btn-sm fold-toggle${extra}" data-open="${open}" aria-expanded="false">Show All</button></p>`;
 }
 
 /** What each section counts, one entry per section: the How It's Counted popup. */
@@ -356,8 +368,8 @@ function productivityChart(days, from) {
  * The Outcomes table (SP-502): Sent Back, Waiting on You, Closed (Not
  * Finished) and Time to Finish for the timeframe in one table, from the
  * server's `custom.outcomes`. A Totals row first, then one row per task that
- * finished or was closed without finishing in it; a button folds the table
- * down to the Totals row. Sent Back is the times review sent a task to Rework
+ * finished or was closed without finishing in it, shown only once its Show
+ * All button is pressed. Sent Back is the times review sent a task to Rework
  * (the total adds them up), Waiting on You and Time to Finish are medians.
  */
 function outcomesHtml(o, endings) {
@@ -365,12 +377,14 @@ function outcomesHtml(o, endings) {
   const span = (ms) => (ms == null ? none('none counted') : escapeHtml(spanOf(ms)));
   const ended = (key) => escapeHtml(endings.find((k) => k.key === key)?.label ?? key);
   const totals = `<tr class="total"><td class="name">Totals</td><td class="count">${Number(o.sentBack)}</td><td class="count">${o.finished ? span(o.waitingMedian) : none('none finished')}</td><td class="count">${Number(o.closed)}</td><td class="count">${o.finished ? span(o.toFinishMedian) : none('none finished')}</td></tr>`;
-  const rows = o.tasks.map((x) => `<tr class="task-row"><td class="name task" title="${escapeHtml(x.name)}"><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a> ${escapeHtml(x.name)}</td><td class="count">${x.sentBack == null ? '' : Number(x.sentBack)}</td><td class="count">${x.waited == null ? '' : span(x.waited)}</td><td class="count">${x.closed ? ended(x.closed) : ''}</td><td class="count">${x.closed ? '' : span(x.toFinish)}</td></tr>`).join('');
-  const more = o.total > o.listed ? `<p class="quiet">The newest ${Number(o.listed)} of ${Number(o.total)} tasks are listed; the totals count every one.</p>` : '';
+  const rows = o.tasks.map((x) => `<tr class="fold-more"><td class="name task" title="${escapeHtml(x.name)}"><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a> ${escapeHtml(x.name)}</td><td class="count">${x.sentBack == null ? '' : Number(x.sentBack)}</td><td class="count">${x.waited == null ? '' : span(x.waited)}</td><td class="count">${x.closed ? ended(x.closed) : ''}</td><td class="count">${x.closed ? '' : span(x.toFinish)}</td></tr>`).join('');
+  const more = o.total > o.listed ? `<p class="quiet fold-more">The newest ${Number(o.listed)} of ${Number(o.total)} tasks are listed; the totals count every one.</p>` : '';
   return `<h2>Outcomes</h2>
-    <p><button type="button" class="btn btn-sm outcomes-toggle">Show Totals Only</button></p>
+    <div class="report-fold collapsed">
+    ${foldButton('Show Totals Only', ' outcomes-toggle')}
     <div class="table-wrap"><table class="counts report outcomes"><thead><tr><th>Task</th><th class="count">Sent Back (#)</th><th class="count" title="Waiting on You (Median)">Waiting (Median)</th><th class="count" title="Closed (Not Finished) (#)">Not Finished (#)</th><th class="count" title="Time to Finish (Median)">To Finish (Median)</th></tr></thead><tbody>${totals}${rows}</tbody></table></div>
-    ${more}`;
+    ${more}
+    </div>`;
 }
 
 /** A cell with nothing to show: a grey dash whose hover text says why. */
@@ -390,6 +404,7 @@ const CONFLICT_KINDS = { 'main-moved': 'after a merge', 'merge-refused': 'merge 
  * conflicts per merged pull request by the settings in force, the files
  * that conflict most, how many were between tickets split from one
  * request, and every conflict, newest first, each linking to its ticket.
+ * Shut, it is the All Settings figure and the top three files.
  */
 function conflictSection(c) {
   if (!c) return '';
@@ -400,8 +415,8 @@ function conflictSection(c) {
   const settingRows = c.bySetting.map((g) => `<tr><td class="name">${escapeHtml(g.setting)}</td><td>${range(g)}</td><td class="count">${Number(g.merged)}</td><td class="count">${Number(g.conflicts)}</td><td class="count">${perMerge(g.rate)}</td></tr>`).join('');
   const total = `<tr class="total"><td class="name">All settings</td><td></td><td class="count">${Number(c.merged)}</td><td class="count">${Number(c.total)}</td><td class="count">${perMerge(c.rate)}</td></tr>`;
   const files = c.topFiles.length
-    ? `<div class="table-wrap"><table class="counts report conflict-files"><thead><tr><th>File</th><th class="count">Conflicts</th></tr></thead><tbody>${c.topFiles.map((f) => `<tr><td class="name"><code>${escapeHtml(f.file)}</code></td><td class="count">${Number(f.count)}</td></tr>`).join('')}</tbody></table></div>
-      <p class="quiet">From the ${Number(c.withFiles)} of ${Number(c.total)} conflicts whose note names its files.</p>`
+    ? `<div class="table-wrap"><table class="counts report conflict-files"><thead><tr><th>File</th><th class="count">Conflicts</th></tr></thead><tbody>${c.topFiles.map((f, i) => `<tr${i < 3 ? '' : ' class="fold-more"'}><td class="name"><code>${escapeHtml(f.file)}</code></td><td class="count">${Number(f.count)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="quiet fold-more">From the ${Number(c.withFiles)} of ${Number(c.total)} conflicts whose note names its files.</p>`
     : '<p class="quiet">No conflict note names its files yet.</p>';
   const siblings = `<p class="conflict-siblings">Between tickets split from one request: <strong>${Number(c.siblings.count)}</strong> of the ${Number(c.siblings.known)} conflicts whose cause is known.</p>`;
   const cause = (x) => {
@@ -428,13 +443,22 @@ function conflictSection(c) {
     ? `<div class="table-wrap"><table class="counts report conflict-list"><thead><tr><th>When</th><th>Task</th><th>Name</th><th class="count">Pull Request</th><th>Seen As</th><th>Caused By</th><th>Stage Then</th><th class="count">Open For</th><th class="count">Open Pull Requests</th><th>Siblings</th><th>Settings Then</th><th>Files</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${c.total > c.listed ? `<p class="quiet">The newest ${Number(c.listed)} of ${Number(c.total)} are listed; the counts above cover every one.</p>` : ''}`
     : '<p class="quiet">No conflict recorded yet.</p>';
+  const summary = `<p class="conflict-summary">Conflicts per merge: <strong>${perMerge(c.rate)}</strong> (${Number(c.total)} conflict${Number(c.total) === 1 ? '' : 's'}, ${Number(c.merged)} merged)</p>`;
   return `${intro}
+    <div class="report-fold collapsed">
+    ${summary}
+    ${foldButton()}
+    <div class="fold-more">
     <div class="table-wrap"><table class="counts report conflict-settings"><thead><tr><th>Settings in Force</th><th>Dates</th><th class="count">Merged</th><th class="count">Conflicts</th><th class="count" title="Per Merged Pull Request">Per Merge</th></tr></thead><tbody>${settingRows}${total}</tbody></table></div>
     ${siblings}
+    </div>
     <h3>Files That Conflict Most</h3>
     ${files}
+    <div class="fold-more">
     <h3>Every Conflict</h3>
-    ${list}`;
+    ${list}
+    </div>
+    </div>`;
 }
 
 /** A date picker's value (YYYY-MM-DD) for a local calendar day. */
