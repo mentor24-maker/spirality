@@ -381,11 +381,17 @@ table.diagnostics-health td.health-state { white-space: nowrap; font-weight: 600
 table.diagnostics-health td.health-state.green { box-shadow: inset 4px 0 0 var(--message-success); }
 table.diagnostics-health td.health-state.amber { box-shadow: inset 4px 0 0 var(--map-needs-input); }
 table.diagnostics-health td.health-state.red { box-shadow: inset 4px 0 0 var(--message-error); }
-/* Task Productivity (SP-368): the table on the left, its by-day chart right-aligned across from it; on a narrow window the chart drops below. */
-.productivity-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5); }
-.kpi-pod { flex: 1 1 45%; min-width: min(20rem, 100%); padding: var(--space-3); border: 1px solid var(--navy); border-radius: var(--radius-container); background: linear-gradient(to bottom, var(--kpi-gradient-from), var(--bg-surface)); }
+/* Reporting's top: the title on the left and its pickers on the right of one row; on a narrow window the pickers wrap below the title. */
+.report-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-7); margin-bottom: var(--space-4); }
+.report-head h1, .report-head form.report-scope { margin: 0; }
+/* Tighter than other filter bars, so the title and all five pickers fit on one line of a 1280 pixel window. */
+.report-head form.report-scope { gap: var(--space-4); }
+.report-head :is(select, input) { font-size: var(--text-sm); }
+/* Task Productivity (SP-368): the four figures and the by-day chart filling the rest of one row; on a narrow window the chart drops below. */
+.productivity-row { display: flex; align-items: stretch; gap: var(--space-5); }
+.kpi-pod { flex: 0 0 auto; box-sizing: border-box; padding: var(--space-3); border: 1px solid var(--navy); border-radius: var(--radius-container); background: linear-gradient(to bottom, var(--kpi-gradient-from), var(--bg-surface)); }
 .kpi-pod h3 { margin: 0 0 var(--space-3); }
-.kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(9rem, 1fr)); gap: var(--space-4); margin: 0; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(6rem, auto)); gap: var(--space-4); margin: 0; }
 .kpi { text-align: center; }
 .kpi dt { font-size: var(--text-lg); font-weight: 700; }
 .kpi-open { font: inherit; font-weight: 700; background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--ink-primary); text-align: center; text-decoration: underline dotted; }
@@ -398,9 +404,11 @@ dialog.kpi-details button.close { float: right; border: 0; background: transpare
 dialog.kpi-details .kpi-details-body { max-height: 60vh; overflow: auto; margin-bottom: 1rem; }
 dialog.kpi-details .row { display: flex; justify-content: flex-end; }
 .kpi dd { margin: var(--space-1) 0 0; font-size: var(--text-4xl); font-weight: 700; }
+.kpi dd { white-space: nowrap; }
+.kpi dd .quiet { font-size: var(--text-sm); }
 table.outcomes.collapsed .task-row { display: none; }
 table.outcomes tr.total td { font-weight: 600; }
-.productivity-chart { flex: 1 1 20rem; max-width: 36rem; margin: 0 0 0 auto; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--bg-surface); }
+.productivity-chart { flex: 1 1 0; min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--bg-surface); }
 .productivity-chart[hidden] { display: none; }
 .productivity-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); font-size: var(--text-sm); }
 .productivity-chart .chart-title { font-weight: 700; }
@@ -415,7 +423,8 @@ table.outcomes tr.total td { font-weight: 600; }
 .productivity-chart .chart-axis { stroke: var(--ink-secondary); stroke-width: 1; }
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; }
 .productivity-chart .chart-empty { margin: var(--space-5) 0; text-align: center; }
-@media (max-width: 800px) { .productivity-chart { flex-basis: 100%; max-width: none; margin-left: 0; } }
+@media (max-width: 1150px) { .productivity-row { flex-wrap: wrap; } .productivity-chart { flex-basis: 100%; } }
+@media (max-width: 700px) { .kpi-pod { flex-basis: 100%; } .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Reporting's timeframe (SP-496): the date boxes in the filter bar take the browser's own date width. */
 .timeframe-picker, .date-picker { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 form.report-scope input[type="date"] { width: auto; }

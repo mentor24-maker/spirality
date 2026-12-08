@@ -97,7 +97,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const hoursCells = cell((x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : quiet('no estimates yet in this timeframe')))
     + cell((x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)} estimated` : noneFinished))
     + cell((x) => (x.humanHours.estimated ? `about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day` : quiet('no estimates yet in this timeframe')));
-  // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, in a 2x2 grid.
+  // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, as four tiles in one row.
   const kpiFigures = f ? [
     ['Tasks Completed', String(Number(f.finished))],
     ['Features Completed', String(Number(f.byType.feature.finished))],
@@ -113,9 +113,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const chartFrom = f && range.preset === 'all' ? new Date(f.from).toLocaleDateString('en-CA', { timeZone: 'America/Denver' }) : range.from;
   const frames = TIMEFRAMES.map((t) => `<option value="${t.key}"${t.key === range.preset ? ' selected' : ''}>${t.label}</option>`).join('');
   main.innerHTML = `
-    <h1>Reporting</h1>
-    <p class="page-desc">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
-    ${diagnosticsSection(r.diagnostics)}
+    <div class="report-head"><h1>Reporting</h1>
     <form class="report-scope">${renderFilterBar({
     project: renderProjectPicker(projects, r.project, { all: true }),
     pickers: [
@@ -124,15 +122,15 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
       `<label class="date-picker">Start Date: <input type="date" id="report-from" value="${escapeHtml(range.from)}"></label>`,
       `<label class="date-picker">End Date: <input type="date" id="report-to" value="${escapeHtml(range.to)}"></label>`,
     ],
-  })}</form>
+  })}</form></div>
     ${scopeNote}
     <p class="quiet custom-range-note"${problem ? '' : ' hidden'}>${escapeHtml(problem ?? '')}</p>
     <h2>Task Productivity</h2>
-    <p class="quiet">Tasks Completed: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test. Features Completed: those of the Feature type. Human Hours: the build loop's estimate for them, as under Human Hours of Work Done. Full-time Coders: the human hours divided by the working days in the timeframe (5 in every 7 days, a 5-day, 40-hour week) and by an 8-hour day.</p>
     <div class="productivity-row">
       ${kpiPod}
       <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom) : ''}</figure>
     </div>
+    ${diagnosticsSection(r.diagnostics)}
     <h2>By Type</h2>
     <p class="quiet">Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.</p>
     ${table('by-type named', ['Type', 'Started', 'Finished'], typeRows)}
@@ -155,7 +153,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ${conflictsHtml}
     <h2>Open Now</h2>
     <p class="quiet">Tasks in each stage that is not Live.</p>
-    <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>`;
+    <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>
+    <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>`;
   const looks = stageLooks({ stages: r.open });
   for (const el of main.querySelectorAll('[data-stage]')) {
     const look = looks[el.dataset.stage];
@@ -193,7 +192,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
 /**
  * The Diagnostics section, from the server's `diagnostics`
  * (tracker/diagnostics.mjs): Alerts Needing You, over every project the
- * reader can see, whatever the pickers below say. Times are Mountain time.
+ * reader can see, whatever the pickers say. Times are Mountain time.
  * The all-clear is said only when every source was read and found nothing.
  * Overall Health follows it (healthSection).
  */
@@ -208,7 +207,7 @@ export function diagnosticsSection(d) {
     : (unread.length ? '' : '<p class="quiet">Nothing needs you right now.</p>');
   return `<h2>Diagnostics</h2>
     <h3>Alerts Needing You</h3>
-    <p class="quiet">Every project you can see, whatever is picked below: the tasks that are your move, and the alarms posted on Team chat in the last 24 hours.</p>
+    <p class="quiet">Every project you can see, whatever is picked above: the tasks that are your move, and the alarms posted on Team chat in the last 24 hours.</p>
     ${problems}
     ${list}
     ${healthSection(d?.health, at)}`;
@@ -255,7 +254,7 @@ function productivityChart(days, from) {
   const top = list.reduce((m, d) => Math.max(m, Number(d.started) || 0, Number(d.finished) || 0), 0);
   if (!list.length || top === 0) return `${head}<p class="quiet chart-empty">No tasks started or finished in this range.</p>`;
   const W = 600;
-  const H = 220;
+  const H = 140;
   const left = 32;
   const right = 8;
   const topPad = 10;
