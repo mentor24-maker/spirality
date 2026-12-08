@@ -336,6 +336,17 @@ test('readSuggestions with a type keeps only that type, each carrying it, even f
   assert.ok(readSuggestions(answer).every((s) => !('type' in s)), 'with no type asked for, nothing changes');
 });
 
+test('a typed run whose answer carries no types says so, not that there were none (SP-544)', () => {
+  const answer = JSON.stringify([{ title: 'Mend a' }, { title: 'Mend b' }, { title: 'Mend c' }]);
+  assert.throws(() => readSuggestions(answer, null, 'Fix'), { code: 'bad-answer', message: /did not say what type/ });
+});
+
+test('the skill shows the type field where it lists what to print (SP-544)', () => {
+  const prompt = skillPrompt();
+  assert.match(prompt, /- `type`: only when your input has a `wantedType`/);
+  assert.match(prompt.slice(prompt.indexOf('## What to print')), /"type": "Fix"/);
+});
+
 test('ticketsInput names the type asked for, and only then (SP-544)', () => {
   assert.equal(JSON.parse(ticketsInput([], () => [], { type: 'Fix' })).wantedType, 'Fix');
   assert.ok(!('wantedType' in JSON.parse(ticketsInput([]))));

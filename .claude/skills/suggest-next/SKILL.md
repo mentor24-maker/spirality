@@ -67,6 +67,8 @@ Each task has:
   ticket id, at most about twelve words.
 - `description`: two to five plain sentences: what changes and where (name
   the files or pages), and how someone would see it done.
+- `type`: only when your input has a `wantedType`, and then on every task:
+  that name. Leave it out otherwise.
 - `why`: one or two sentences naming where it comes from: the document,
   file or ticket that points to it.
 - `about`: a clear plain description of 80 to 120 words, for someone new
@@ -101,3 +103,7 @@ Print **only** the JSON array, nothing before or after it, no code fence:
    "related": ["SP-12"], "topics": ["..."], "tags": ["..."],
    "links": [{ "label": "...", "path": "docs/PLAN.md" }, { "label": "...", "ticket": "SP-12" }] }]
 ```
+
+When your input has a `wantedType`, every item also carries it, first:
+`[{ "type": "Fix", "title": "...", ... }]` for a `wantedType` of Fix. An
+answer with no `type` fields is thrown away.

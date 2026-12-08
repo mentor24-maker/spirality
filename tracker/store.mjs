@@ -1145,13 +1145,13 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   db.exec(SCHEMA);
   // A database made before projects had a web address, a logo, an owner, a
   // repository and an overview gains the columns, empty; every existing row is otherwise untouched.
-  // A next-tasks run may be for one type of task; a database from before has no column for it.
-  if (!db.prepare('PRAGMA table_info(next_suggestions)').all().some((c) => c.name === 'type')) {
-    db.exec('ALTER TABLE next_suggestions ADD COLUMN type TEXT');
-  }
   const projectColumns = new Set(db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name));
   for (const [column, type] of Object.entries(LATER_PROJECT_COLUMNS)) {
     if (!projectColumns.has(column)) db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`);
+  }
+  // A next-tasks run may be for one type of task; a database from before has no column for it.
+  if (!db.prepare('PRAGMA table_info(next_suggestions)').all().some((c) => c.name === 'type')) {
+    db.exec('ALTER TABLE next_suggestions ADD COLUMN type TEXT');
   }
   // A ticket's Kind was renamed Type. A database made before then
   // has a `kind` column: it is renamed in place, every value kept, and the

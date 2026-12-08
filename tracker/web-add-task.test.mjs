@@ -783,3 +783,10 @@ test('the Type picker offers Any Type and the tracker\'s own four types, with th
   assert.match(renderSuggestTypeOptions(''), /^<option value="" selected>Any Type<\/option>/);
   assert.match(renderSuggestTypeOptions('Fix'), /<option value="Fix" selected>Fix<\/option>/);
 });
+
+test('the demo suggester answers only the type asked for, and no type when none is (SP-544)', async () => {
+  const run = demoSuggest({ ms: 0 });
+  const fixes = await run({ type: 'Fix' });
+  assert.ok(fixes.length && fixes.every((s) => s.type === 'Fix'));
+  assert.ok((await run({})).every((s) => !('type' in s)));
+});

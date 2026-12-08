@@ -118,7 +118,8 @@ export function stripNumbering(title) {
  *
  * With a `type` (SP-544: 'Feature', 'Fix', ...), only suggestions of that
  * type are kept, each carrying it, and one to seven of them is a good
- * answer. Without one, nothing changes.
+ * answer. One with no `type` is dropped too; when that leaves none, the
+ * message says the types were missing if no item carried one. Without one, nothing changes.
  */
 export function readSuggestions(text, known = null, type = null) {
   const raw = String(text ?? '');
@@ -134,6 +135,7 @@ export function readSuggestions(text, known = null, type = null) {
   if (!Array.isArray(parsed)) throw new SuggestError('bad-answer', 'Claude\'s answer was not a list of suggestions.');
   const out = [];
   const seen = new Set();
+  let untyped = 0;
   for (const [i, item] of parsed.entries()) {
     if (item == null || typeof item !== 'object' || Array.isArray(item)) {
       throw new SuggestError('bad-answer', `suggestion ${i + 1} in Claude's answer is not a { title, description, why } item.`);
@@ -141,7 +143,11 @@ export function readSuggestions(text, known = null, type = null) {
     const title = cap(stripNumbering(typeof item.title === 'string' ? item.title : ''), FIELD_LIMITS.title);
     if (!title) throw new SuggestError('bad-answer', `suggestion ${i + 1} in Claude's answer has no title.`);
     // Dropped before the repeat check, so a stray one never hides a wanted one with its title.
-    if (type && String(item.type ?? '').trim().toLowerCase() !== type.toLowerCase()) continue;
+    const given = String(item.type ?? '').trim().toLowerCase();
+    if (type && given !== type.toLowerCase()) {
+      if (!given) untyped += 1;
+      continue;
+    }
     const key = title.toLowerCase().replace(/\s+/g, ' ');
     if (seen.has(key)) continue;
     seen.add(key);
@@ -154,6 +160,7 @@ export function readSuggestions(text, known = null, type = null) {
     });
   }
   if (type) {
+    if (!out.length && untyped && untyped === parsed.length) throw new SuggestError('bad-answer', `Claude's answer did not say what type its suggestions were, so none could be shown as ${type}; run it again.`);
     if (!out.length) throw new SuggestError('bad-answer', `Claude suggested no ${type} tasks this time.`);
     if (out.length > MAX_SUGGESTIONS) throw new SuggestError('bad-answer', `Claude gave ${out.length} suggestions; a good answer has at most ${MAX_SUGGESTIONS}.`);
     return out;
