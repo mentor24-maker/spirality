@@ -762,14 +762,16 @@ test('the rename needs --project, refuses names it was not given, and carries no
 // The Claude sign-in a pass falls back to is said on the bus, with why.
 
 /** The runner's own token reader, cut from the shipped script, run against a stand-in doppler. */
-function tokenLine(dopplerBody) {
+function tokenLine(dopplerBody, after = '') {
   const dir = mkdtempSync(join(tmpdir(), 'token-line-'));
   try {
     const doppler = join(dir, 'doppler');
+    mkdirSync(join(dir, 'home'));
+    mkdirSync(join(dir, 'project'));
     writeFileSync(doppler, `#!/bin/bash\n${dopplerBody}\n`, { mode: 0o755 });
     const cut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf("# The pass's own Doppler access"));
-    const script = `CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; REPO=/nowhere; DOPPLER_BIN="${doppler}"\n${cut}\nread_claude_token\nprintf '%s\\n' "$TOKEN_LINE"`;
-    return spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, TMPDIR: dir } }).stdout;
+    const script = `CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; REPO="${dir}/home"; DOPPLER_BIN="${doppler}"\n${cut}\nread_claude_token\nprintf '%s\\n' "$TOKEN_LINE"\n${after}`;
+    return spawnSync('bash', ['-c', script], { cwd: join(dir, 'project'), encoding: 'utf8', env: { ...process.env, TMPDIR: dir } }).stdout;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -784,6 +786,14 @@ test("a failed Doppler read keeps Doppler's own reason on the line, cut to one l
   assert.match(tokenLine('exit 1'), /\(doppler exited 1\); /);
   const long = tokenLine(`echo "Doppler Error: ${'x'.repeat(500)}" >&2; exit 1`);
   assert.ok(long.length < 350, long);
+});
+
+test("the sign-in is read from Spirality's folder, and the runner stays in the project's", () => {
+  const out = tokenLine(
+    'case "$(pwd -P)" in */home) echo stand-in-value ;; *) echo "Doppler Error: This token does not have access" >&2; exit 1 ;; esac',
+    'basename "$PWD"',
+  );
+  assert.equal(out, 'this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/cfg\nproject\n');
 });
 
 /** The alarm hook, run against a scratch repo whose `npm` records each bus post. */

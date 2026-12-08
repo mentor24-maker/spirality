@@ -589,12 +589,18 @@ either way. The page shows a count of tickets waiting on him in the
 browser tab's title, so a pinned tab tells him at a glance.
 
 The Reporting page opens with **Diagnostics**, whose **Alerts Needing You**
-lists, for every project the reader can see, the tickets that are their move
-(the bell's own verdict, with each card's `Your move:` line; "Cannot tell"
-where the verdict cannot decide) and every `ALARM:` post on a Team chat in
-the last 24 hours, cleared since or not (`tracker/diagnostics.mjs`). It reads
-only what the tracker already keeps, and adds no alarm, text or post. A
-source it cannot read is named, never shown as all clear.
+lists, for every project the reader can see, only what is their own move: the
+tickets in their statuses (the bell's own verdict, with each card's
+`Your move:` line; "Cannot tell" where the verdict cannot decide) and every
+ticket tagged `noticeboard` that is assigned to them, whatever its status,
+Team chat excepted (`tracker/diagnostics.mjs`). A row goes the moment the
+thing is no longer theirs. `ALARM:` posts are not listed: an alarm is an
+event, texted and kept on Team chat, and does not say whether it is still true
+or whose move it is. A standing problem is a health check; something only the
+operator can do reaches them as a ticket in their status or a noticeboard
+assigned to them. It reads only what the tracker already keeps, and adds no
+alarm, text or post. A source it cannot read is named, never shown as all
+clear.
 
 Under it, **Overall Health** is one Green, Amber, Red or Cannot Tell line for
 each check, with its last good reading in Mountain time. The Mini's rows come
