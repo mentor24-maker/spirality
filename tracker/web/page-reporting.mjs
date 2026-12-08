@@ -130,7 +130,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
       ${kpiPod}
       <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom) : ''}</figure>
     </div>
-    ${diagnosticsSection(r.diagnostics)}
+    <div class="reporting-columns">
+    <div class="reporting-main">
     <h2>By Type</h2>
     <p class="quiet">Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.</p>
     ${table('by-type named', ['Type', 'Started', 'Finished'], typeRows)}
@@ -154,7 +155,10 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <h2>Open Now</h2>
     <p class="quiet">Tasks in each stage that is not Live.</p>
     <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>
-    <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>`;
+    <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
+    </div>
+    <aside class="reporting-aside">${diagnosticsSection(r.diagnostics)}</aside>
+    </div>`;
   const looks = stageLooks({ stages: r.open });
   for (const el of main.querySelectorAll('[data-stage]')) {
     const look = looks[el.dataset.stage];
