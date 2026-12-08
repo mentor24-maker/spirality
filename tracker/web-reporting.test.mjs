@@ -433,7 +433,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   // Its place: one row, the figures first, the chart after it; the title and pickers above, Diagnostics below.
   assert.match(fn, /<div class="report-head"><h1>Reporting<\/h1>\s*<form class="report-scope">/);
   assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
-  assert.match(fn, /<\/figure>\s*<\/div>\s*\$\{diagnosticsSection\(r\.diagnostics\)\}\s*<h2>By Type<\/h2>/);
+  assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<h2>By Type<\/h2>/);
   assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
@@ -977,6 +977,17 @@ test('the Reporting page draws Where the Time Goes from the server: four buckets
   assert.match(draw, /escapeHtml\(x\.name\)/);
   assert.match(draw, /spanOf\(Number\(ms\)\)/, 'durations in the page\'s own wording');
   for (const heading of ['Task', 'Name', 'Total']) assert.match(draw, new RegExp(`<th(?: class="count")?>${heading}</th>`), heading);
+});
+
+test('Reporting: Diagnostics sits in a side panel beside the report tables, after Open Now on a narrow window (SP-547)', () => {
+  const app = pageScript();
+  const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('export function diagnosticsSection'));
+  assert.equal(draw.split('diagnosticsSection(r.diagnostics)').length, 2, 'drawn once');
+  assert.match(draw, /<h2>Open Now<\/h2>[\s\S]*<\/div>\s*<aside class="reporting-aside">\$\{diagnosticsSection\(r\.diagnostics\)\}<\/aside>\s*<\/div>`;/);
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.reporting-columns \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 22rem;/);
+  assert.match(css, /\.reporting-aside \{[^}]*position: sticky; top: calc\(3\.5rem[^}]*max-height: calc\(100vh - 7\.5rem[^}]*overflow: auto;/);
+  assert.match(css, /@media \(max-width: 800px\) \{ \.reporting-columns \{ grid-template-columns: minmax\(0, 1fr\); \} \.reporting-aside \{ position: static;/);
 });
 
 test('the Reporting page draws the by-type sections from the server: a Type picker, By Type, Efficiency, Who Started (SP-347)', () => {
