@@ -30,6 +30,9 @@
  * - A run may be asked for one type of task (SP-544): the type goes in with
  *   the tickets, each suggestion carries it, and one of any other type is
  *   dropped. Fewer than three left is still shown; none left fails the run.
+ * - A run may carry the asker's guidance (SP-545), a few lines of their own
+ *   saying what to look for. It goes in with the tickets, on standard input,
+ *   and the kept run remembers it.
  * - A run writes no ticket. The latest finished run per project is kept in
  *   the store (`saveNextSuggestions`), so a reload or a restart still shows it.
  *
@@ -48,6 +51,8 @@ export const SUGGEST_TIME_LIMIT_MS = 10 * 60 * 1000;
 /** How many suggestions a good answer holds. */
 export const MIN_SUGGESTIONS = 3;
 export const MAX_SUGGESTIONS = 7;
+/** The longest guidance a run takes, in characters, once trimmed. */
+export const GUIDANCE_LIMIT = 1000;
 /** The longest each field may be; longer is cut, with an ellipsis. */
 export const FIELD_LIMITS = Object.freeze({ title: 160, description: 2000, why: 600, about: 1200, label: 120, related: 8, topics: 8, tags: 8, links: 8 });
 /** The read-only tools Claude may use in the copy; nothing that writes or runs a command. */
@@ -272,9 +277,10 @@ function quote(text) {
  * ticket's topic names), description and newest comments (`commentsOf(id)`
  * answers a ticket's comments, oldest first), long text cut; then the
  * project's own topic and tag names (SP-305), the only ones a suggestion
- * may name. A `type` asked for goes first, as `wantedType`.
+ * may name. A `type` asked for goes first, as `wantedType`; the asker's
+ * `guidance`, when given, sits just before `openTickets`.
  */
-export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null } = {}) {
+export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '' } = {}) {
   const open = tickets.map((t) => ({
     id: t.id,
     name: t.name,
@@ -285,7 +291,7 @@ export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => 
     description: cap(t.description, TICKET_DESCRIPTION_LIMIT),
     recentComments: commentsOf(t.id).slice(-TICKET_COMMENTS).map((c) => ({ at: c.createdAt, body: cap(c.body, COMMENT_LIMIT) })),
   }));
-  return `${JSON.stringify({ ...(type ? { wantedType: type } : {}), openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
+  return `${JSON.stringify({ ...(type ? { wantedType: type } : {}), ...(guidance ? { guidance } : {}), openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
 }
 
 /** The skill's steps (the text under its front matter), read from `file`. */
@@ -422,7 +428,8 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
  * `{ id, state: 'running', at }`. `latest(slug)` answers the run going, or
  * the latest finished one from the store, `{ state, suggestions?, message?,
  * at }`, or null when none was ever asked for. `start(project, type)` asks for
- * one type of task, and both answers then carry that `type`.
+ * one type of task, and both answers then carry that `type`; a third
+ * argument is the asker's guidance, carried the same way.
  *
  * `run(options)` is runSuggest (tests swap it); `inputOf(project)` builds
  * the tickets' input: the text, or `{ input, known }` (SP-305) with what the
@@ -433,17 +440,17 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
   const going = new Map();
   let counter = 0;
 
-  function start(project, type = null) {
+  function start(project, type = null, guidance = '') {
     const already = going.get(project.slug);
     if (already) return { ...already.run, already: true };
     counter += 1;
-    const entry = { run: { id: `${project.slug}-${Date.now()}-${counter}`, state: 'running', at: now(), ...(type ? { type } : {}) } };
+    const entry = { run: { id: `${project.slug}-${Date.now()}-${counter}`, state: 'running', at: now(), ...(type ? { type } : {}), ...(guidance ? { guidance } : {}) } };
     going.set(project.slug, entry);
     log(`suggest-next: started run ${entry.run.id} for ${project.slug}`);
     entry.done = (async () => {
       let outcome;
       try {
-        const given = inputOf(project, type);
+        const given = inputOf(project, type, guidance);
         const { input, known = null } = typeof given === 'string' ? { input: given } : given;
         const suggestions = await run({ ...options, repo: project.repo, input, known, ...(type ? { type } : {}) });
         outcome = { state: 'done', suggestions, message: null };
@@ -451,7 +458,7 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
         outcome = { state: 'failed', suggestions: null, message: err instanceof SuggestError ? err.message : `the run failed (${err?.message ?? err}).` };
       }
       try {
-        store.saveNextSuggestions({ project: project.slug, ...outcome, type, at: now() });
+        store.saveNextSuggestions({ project: project.slug, ...outcome, type, guidance: guidance || null, at: now() });
       } catch (err) {
         log(`suggest-next: run ${entry.run.id} for ${project.slug} finished ${outcome.state} but could not be kept (${err.message}).`);
       }
@@ -471,6 +478,7 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
     if (kept.suggestions) out.suggestions = kept.suggestions;
     if (kept.message) out.message = kept.message;
     if (kept.type) out.type = kept.type;
+    if (kept.guidance) out.guidance = kept.guidance;
     return out;
   }
 

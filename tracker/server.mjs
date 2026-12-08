@@ -113,7 +113,7 @@ import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
-import { createSuggester, suggestKnown, ticketsInput } from './nextSuggest.mjs';
+import { createSuggester, suggestKnown, ticketsInput, GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
 import { dopplerAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
@@ -835,13 +835,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     ...(suggestRun ? { run: suggestRun } : {}),
     // The open tickets with their tags and topics, and the project's own
     // topic and tag names: the only ones an answer may name.
-    inputOf: (project, type) => {
+    inputOf: (project, type, guidance) => {
       const open = store.listTickets(project.slug, { open: true });
       const topicsByTicket = store.ticketTopicsOf(project.slug);
       const topics = [...new Set(store.listTopics(project.slug).map((t) => t.name))].sort((a, b) => a.localeCompare(b));
       const tags = [...new Set(store.listTickets(project.slug).flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
       return {
-        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type }),
+        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance }),
         known: suggestKnown(open, { topics, tags }),
       };
     },
@@ -1872,12 +1872,17 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const project = requireProject(parts[1], me);
       if (method === 'POST') {
         const body = await readJson(req);
-        checkBody(body, me, ['type']);
+        checkBody(body, me, ['type', 'guidance']);
         // One of the four type names, or none (any type).
         const type = body.type ?? null;
         const names = Object.values(TYPE_LABELS);
         if (type !== null && !names.includes(type)) throw new HttpError(400, 'bad-field', `type must be one of ${names.join(', ')}, or left out.`);
-        return [202, { run: suggester.start(project, type) }];
+        // The asker's own few lines: trimmed, and empty is the same as none.
+        const given = body.guidance ?? '';
+        if (typeof given !== 'string') throw new HttpError(400, 'bad-field', 'guidance must be text, or left out.');
+        const guidance = given.trim();
+        if (guidance.length > GUIDANCE_LIMIT) throw new HttpError(400, 'bad-field', `guidance must be at most ${GUIDANCE_LIMIT} characters; this is ${guidance.length}.`);
+        return [202, { run: suggester.start(project, type, guidance) }];
       }
       const latest = suggester.latest(project.slug);
       if (!latest) throw new HttpError(404, 'no-run', `nobody has asked for ${project.name}'s next tasks yet.`);

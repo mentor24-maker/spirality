@@ -7,8 +7,8 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo } from './render.mjs';
-import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, refreshing } from './app.mjs';
+import { escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo } from './render.mjs';
+import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, refreshing } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 
 /**
@@ -362,6 +362,20 @@ function keepSuggestType(slug, type) {
   } catch { /* the picker still works; a reload shows Any Type */ }
 }
 
+/** The guidance typed for `slug`'s next-tasks runs, or ''. */
+export function savedSuggestGuidance(slug) {
+  try { return JSON.parse(localStorage.getItem(SUGGEST_GUIDANCE_KEY) ?? '{}')[slug] ?? ''; } catch { return ''; }
+}
+
+/** Keep `text` as `slug`'s typed guidance in this browser. */
+function keepSuggestGuidance(slug, text) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SUGGEST_GUIDANCE_KEY) ?? '{}');
+    all[slug] = text;
+    localStorage.setItem(SUGGEST_GUIDANCE_KEY, JSON.stringify(all));
+  } catch { /* the field still works; a reload shows it empty */ }
+}
+
 /** What the box says when a suggestion run could not be started or read (no word from the tracker). */
 const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
 
@@ -389,6 +403,9 @@ const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
  *
  * The Type picker beside the button (SP-544) asks for one type of task; the
  * choice is kept per project, and a run's line names the type it was for.
+ *
+ * The Guidance field above it (SP-545) is sent with the run when filled in,
+ * kept per project as typed, and a run shows the guidance it was asked with.
  */
 export function wireSuggestNext(slug, view) {
   // The Suggest Next Tasks part of the Add Task box (SP-303), and the box it folds in.
@@ -399,6 +416,10 @@ export function wireSuggestNext(slug, view) {
   const runRow = box.querySelector('.run-row');
   const typeLabel = box.querySelector('label.suggest-type');
   const typePick = typeLabel.querySelector('select');
+  const guidanceLabel = box.querySelector('label.suggest-guidance');
+  const guidance = guidanceLabel.querySelector('textarea');
+  const guidanceOver = guidanceLabel.querySelector('.guidance-over');
+  const guidedBy = box.querySelector('.guided-by');
   const list = box.querySelector('ol.suggestions');
   const fileRow = box.querySelector('.file-row');
   const fileButton = box.querySelector('button.file-order');
@@ -437,6 +458,10 @@ export function wireSuggestNext(slug, view) {
     else if (run.parentNode !== runRow) runRow.prepend(run);
     // The Type picker stays just before the button, wherever the button is.
     run.before(typeLabel);
+    // Guidance sits just above the row that holds them; moved only when it
+    // is elsewhere, so a redraw of the rows never takes focus from it.
+    const row = state ? fileRow : runRow;
+    if (guidanceLabel.nextElementSibling !== (state ? fileRow : runRow)) row.before(guidanceLabel);
     if (focusIndex != null) list.querySelector(`li[data-index="${focusIndex}"] .drag-handle`)?.focus();
   };
   const move = (from, to, focus = false) => {
@@ -454,9 +479,12 @@ export function wireSuggestNext(slug, view) {
     if (!box.isConnected) return;
     if (filing) { held = latest; return; }
     say(runNote, suggestRunLine(latest), latest?.state === 'failed' ? 'error' : 'quiet');
+    guidedBy.textContent = suggestGuidedLine(latest);
+    guidedBy.hidden = !guidedBy.textContent;
     running = latest?.state === 'running';
     run.disabled = running;
     typePick.disabled = running;
+    guidance.disabled = running;
     // While a run is going its rows are about to be replaced: nothing is filed from them.
     fileButton.disabled = running;
     run.textContent = latest?.state === 'failed' ? 'Try Again' : latest?.state === 'done' ? 'Suggest Again' : 'Suggest Next Tasks';
@@ -500,11 +528,13 @@ export function wireSuggestNext(slug, view) {
   };
 
   run.addEventListener('click', async () => {
+    const over = suggestGuidanceOver(guidance.value);
+    if (over) { say(guidanceOver, over, 'error'); guidance.focus(); return; }
     run.disabled = true;
     say(runNote, 'Starting…');
     let started;
     try {
-      ({ run: started } = await api('POST', path, typePick.value ? { type: typePick.value } : {}));
+      ({ run: started } = await api('POST', path, { ...(typePick.value ? { type: typePick.value } : {}), ...(guidance.value.trim() ? { guidance: guidance.value.trim() } : {}) }));
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; no suggestions were asked for.');
       say(runNote, `No suggestions this time: ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED}`, 'error');
@@ -520,6 +550,14 @@ export function wireSuggestNext(slug, view) {
     // The picked option is now the drawn one, so the page's own redraw is not held back by it.
     for (const o of typePick.options) o.defaultSelected = o.selected;
   });
+
+  guidance.addEventListener('input', () => {
+    keepSuggestGuidance(slug, guidance.value);
+    // What is typed is now what is drawn, as with the picker above.
+    guidance.defaultValue = guidance.value;
+    say(guidanceOver, suggestGuidanceOver(guidance.value), 'error');
+  });
+  say(guidanceOver, suggestGuidanceOver(guidance.value), 'error');
 
   // The i on a row (SP-304): its suggestion's About box, found by the
   // suggestion's own index, so a moved row's i opens its own. Close, Escape
