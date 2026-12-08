@@ -105,7 +105,7 @@ const NOTE_SITES = {
   'page-console.mjs': 0,
   'page-ticket.mjs': 18,
   'page-add-task.mjs': 2,
-  'page-reporting.mjs': 4,
+  'page-reporting.mjs': 2,
   'page-settings.mjs': 2,
   'page-users.mjs': 4,
   'page-docs.mjs': 5,
