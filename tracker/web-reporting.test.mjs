@@ -1078,7 +1078,7 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   const outcomes = app.slice(app.indexOf('function outcomesHtml'), app.indexOf('/** A share as a figure'));
   assert.ok(outcomes.includes('<th class="count">Sent Back (#)</th>'));
   assert.match(outcomes, /<h2>Outcomes<\/h2>/);
-  assert.match(outcomes, /class="btn btn-sm outcomes-toggle">Show Totals Only/, 'a button folds the table to its totals');
+  assert.match(outcomes, /foldButton\('Show Totals Only', ' outcomes-toggle'\)/, 'a button opens the table past its totals');
   assert.match(draw, /\['Human Hours', "[^"]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
   assert.match(draw, /x\.humanHours\.estimated \? escapeHtml\(hoursOf\(x\.humanHours\.hours\)\) : none\('no estimates yet in this timeframe'\)/, 'no estimates is a dash, never 0 hours');
   for (const label of ['Total', 'Tasks with an Estimate', 'Per Day']) assert.match(draw, new RegExp(`\\['${label}', \\(x\\) =>`), label);
@@ -1177,4 +1177,24 @@ test('Reporting: no table cell wraps: a dash with a title for nothing, short hea
   assert.match(css, /table\.report th, table\.report td \{ white-space: nowrap; \}/);
   assert.match(css, /td\.name\.task \{ max-width: 20rem; overflow: hidden; text-overflow: ellipsis; \}/);
   assert.match(css, /\.report-card table\.counts :is\(th, td\) \{[^}]*white-space: nowrap;/);
+});
+
+test('Reporting: the three long lists are drawn shut, each with a Show All button (SP-552)', () => {
+  const src = readFileSync(WEB('page-reporting.mjs'), 'utf8');
+  const cut = (from, to) => src.slice(src.indexOf(from), src.indexOf(to));
+  assert.match(src, /<button type="button" class="btn btn-sm fold-toggle\$\{extra\}" data-open="\$\{open\}" aria-expanded="false">Show All<\/button>/);
+  const outcomes = cut('function outcomesHtml', '/** A cell with nothing to show');
+  assert.match(outcomes, /<div class="report-fold collapsed">\s*\$\{foldButton\(/);
+  assert.match(outcomes, /<tr class="fold-more">/, 'the task rows are hidden, the totals are not');
+  const most = cut('const splitTickets', 'const conflictsHtml');
+  assert.match(most, /<tr class="total"><td>Totals<\/td>/);
+  assert.match(most, /\$\{foldButton\(\)\}[^\n]*<tbody>\$\{totals\}\$\{rows\}<\/tbody>/);
+  assert.match(most, /<tr class="fold-more">/);
+  assert.match(src, /<div class="time-split-list report-fold collapsed">/);
+  const conflicts = cut('function conflictSection', '/** A date picker');
+  assert.match(conflicts, /<div class="report-fold collapsed">\s*\$\{summary\}\s*\$\{foldButton\(\)\}/);
+  assert.match(conflicts, /<div class="fold-more">\s*<h3>Every Conflict<\/h3>\s*\$\{list\}\s*<\/div>/, 'Every Conflict only when opened');
+  assert.match(conflicts, /i < 3 \? '' : ' class="fold-more"'/, 'three files while shut');
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.report-fold\.collapsed \.fold-more \{ display: none; \}/);
 });
