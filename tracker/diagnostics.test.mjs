@@ -30,12 +30,14 @@ const idOf = (row) => decodeURIComponent(row.link.slice('/t/'.length));
 const ticketRows = (rows) => rows.filter((r) => r.action !== 'Read it on Team chat');
 
 /** The page's own drawing of the section, run without a browser. */
-function drawSection(d) {
+function drawSection(d, now) {
   const app = pageScript();
   const start = app.indexOf('function diagnosticsSection');
   const src = app.slice(start, app.indexOf('* The Task Productivity chart', start)).replace(/\/\*\*\s*$/, '');
+  const span = app.slice(app.indexOf('function spanOf('));
+  const spanSrc = span.slice(0, span.indexOf('\n}\n') + 3);
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  return new Function('escapeHtml', `${src}\nreturn diagnosticsSection;`)(esc)(d);
+  return new Function('escapeHtml', `${spanSrc}\n${src}\nreturn diagnosticsSection;`)(esc)(d, now);
 }
 
 test('Diagnostics: the ticket rows are exactly the tickets the bell counts', async () => {
@@ -94,9 +96,11 @@ test('Diagnostics: a source that cannot be read is named, and the page never say
     assert.deepEqual(d, { rows: [], unread: ['tickets waiting on you', 'Team chat alarms'] });
     const html = drawSection(d);
     assert.match(html, /Cannot tell: Team chat alarms could not be read/);
-    assert.doesNotMatch(html, /Nothing needs you/);
-    assert.doesNotMatch(drawSection(undefined), /Nothing needs you/);
-    assert.match(drawSection({ rows: [], unread: [] }), /Nothing needs you right now\./);
+    assert.doesNotMatch(html, /checks green/);
+    assert.doesNotMatch(drawSection(undefined), /checks green/);
+    assert.doesNotMatch(drawSection({ rows: [], unread: [] }), /checks green/);
+    assert.doesNotMatch(drawSection({ rows: [], unread: ['x'], health: { rows: [], unread: [] } }), /checks green|Alerts Needing You/);
+    assert.doesNotMatch(drawSection({ rows: [], unread: [], health: { rows: [], unread: ['y'] } }), /checks green/);
   } finally { await f.cleanup(); }
 });
 
@@ -106,10 +110,12 @@ test('Diagnostics: GET /reports carries the alerts, and the page draws them unde
     const { body } = await f.call('GET', '/reports');
     assert.ok(body.diagnostics.rows.length > 0);
     assert.deepEqual(body.diagnostics.unread, []);
-    const html = drawSection({ rows: [{ project: 'P', what: '<b>x</b>', since: '2026-12-07T21:14:00.000Z', action: 'Reply', link: '/t/A-1' }], unread: [] });
-    assert.match(html, /Dec 7, 2:14\sPM/);
+    const html = drawSection({ rows: [{ project: 'P', what: '<b>x</b>', since: '2026-12-07T21:14:00.000Z', action: 'Reply', link: '/t/A-1' }], unread: [] }, Date.parse('2026-12-08T00:14:00.000Z'));
+    assert.match(html, /Alerts Needing You: <strong>1</);
+    assert.match(html, />3 hours ago</);
+    assert.match(html, /<a href="\/t\/A-1">/);
     assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
-    assert.match(html, /<th>Project<\/th><th>Alert<\/th><th>Since<\/th><th>Your Move<\/th>/);
+    assert.doesNotMatch(html, /<table|Reply/);
     const page = pageScript();
     const fn = page.slice(page.indexOf('async function drawReporting('));
     assert.ok(fn.indexOf('${diagnosticsSection(r.diagnostics)}') > fn.indexOf('<div class="productivity-row">'));
@@ -255,12 +261,23 @@ test('Health: the lane projects come from the launch agents, and a bad one is na
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Health: the page words every state and says None Yet', () => {
-  const rows = ['green', 'amber', 'red', 'cannot-tell'].map((state) => ({ project: 'The Mini', what: state, state, reading: '<x>', lastGood: null }));
+test('Health: the page lists only the checks that are not Green, and all of them behind Show All Checks', () => {
+  const rows = ['green', 'amber', 'red', 'cannot-tell'].map((state) => ({ project: 'The Mini', what: `check-${state}`, state, reading: '<x>', lastGood: null }));
   const html = drawSection({ rows: [], unread: [], health: { rows, unread: [] } });
-  assert.match(html, /<h3>Overall Health<\/h3>/);
-  for (const word of ['>Green<', '>Amber<', '>Red<', '>Cannot Tell<', '>None yet<', '&lt;x&gt;']) assert.ok(html.includes(word), word);
-  assert.doesNotMatch(html, /style=/);
+  const [shown, all] = html.split('<button');
+  for (const word of ['>Amber<', '>Red<', '>Cannot Tell<']) assert.ok(shown.includes(word), word);
+  assert.doesNotMatch(shown, /check-green|>Green<|checks green/);
+  assert.match(all, />Show All Checks<\/button><div class="health-all" hidden>/);
+  for (const word of ['check-green', '>Green<', '&lt;x&gt;']) assert.ok(all.includes(word), word);
+  assert.doesNotMatch(html, /style=|<table/);
+});
+
+test('Health: all green is one line with the count, and the button', () => {
+  const rows = ['a', 'b'].map((what) => ({ project: 'P', what, state: 'green', reading: 'ok', lastGood: null }));
+  const shown = drawSection({ rows: [], unread: [], health: { rows, unread: [] } }).split('<button')[0];
+  assert.match(shown, /All 2 checks green\./);
+  assert.doesNotMatch(shown, /Alerts Needing You|<li|Cannot tell/);
+  assert.match(pageScript(), /list\.hidden = !list\.hidden;/);
 });
 
 // ── The two GitHub rows ─────────────────────────────────────────────────────

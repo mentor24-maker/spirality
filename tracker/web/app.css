@@ -375,12 +375,6 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 /* A short table's wrap is as narrow as the table was before it had one. */
 .table-wrap:has(> table.counts) { max-width: 24rem; }
 .table-wrap:has(> table.counts.report) { max-width: 40rem; }
-/* Diagnostics' Overall Health: each state's colour as a bar beside its word. */
-.table-wrap:has(> table.counts.report.diagnostics-health) { max-width: 64rem; }
-table.diagnostics-health td.health-state { white-space: nowrap; font-weight: 600; box-shadow: inset 4px 0 0 var(--border-black); }
-table.diagnostics-health td.health-state.green { box-shadow: inset 4px 0 0 var(--message-success); }
-table.diagnostics-health td.health-state.amber { box-shadow: inset 4px 0 0 var(--map-needs-input); }
-table.diagnostics-health td.health-state.red { box-shadow: inset 4px 0 0 var(--message-error); }
 /* Reporting's top: the title on the left and its pickers on the right of one row; on a narrow window the pickers wrap below the title. */
 .report-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-7); margin-bottom: var(--space-4); }
 .report-head h1, .report-head form.report-scope { margin: 0; }
@@ -430,9 +424,13 @@ table.outcomes tr.total td { font-weight: 600; }
 .reporting-main { min-width: 0; }
 .reporting-main > h2:first-child, .reporting-aside > h2:first-child { margin-top: 0; }
 .reporting-aside { min-width: 0; position: sticky; top: calc(3.5rem + var(--space-3)); max-height: calc(100vh - 7.5rem - var(--space-3)); overflow: auto; }
-.reporting-aside .table-wrap { max-height: none; }
-.reporting-aside table.report { font-size: var(--text-sm); }
-.reporting-aside table.report :is(td.when, td.health-state) { white-space: normal; }
+/* Diagnostics' lines; each check's state colour is a bar beside its word. */
+.diagnostics-list { list-style: none; margin: 0 0 var(--space-4); padding: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.diagnostics-list li { padding: var(--space-1) 0; }
+.diagnostics-list .health-state { font-weight: 600; padding-left: var(--space-3); box-shadow: inset 4px 0 0 var(--border-black); }
+.diagnostics-list .health-state.green { box-shadow: inset 4px 0 0 var(--message-success); }
+.diagnostics-list .health-state.amber { box-shadow: inset 4px 0 0 var(--map-needs-input); }
+.diagnostics-list .health-state.red { box-shadow: inset 4px 0 0 var(--message-error); }
 @media (max-width: 800px) { .reporting-columns { grid-template-columns: minmax(0, 1fr); } .reporting-aside { position: static; max-height: none; overflow: visible; } }
 /* Reporting's timeframe (SP-496): the date boxes in the filter bar take the browser's own date width. */
 .timeframe-picker, .date-picker { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }

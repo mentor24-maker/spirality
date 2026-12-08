@@ -189,55 +189,63 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     const shut = main.querySelector('table.outcomes').classList.toggle('collapsed');
     outcomes.textContent = shut ? 'Show All Tasks' : 'Show Totals Only';
   });
+  const checks = main.querySelector('.health-toggle');
+  checks?.addEventListener('click', () => {
+    const list = main.querySelector('.health-all');
+    list.hidden = !list.hidden;
+    checks.setAttribute('aria-expanded', String(!list.hidden));
+    checks.textContent = list.hidden ? 'Show All Checks' : 'Hide All Checks';
+  });
   main.querySelector('#report-type').addEventListener('change', (e) => redraw(r.project ?? '', picked(), e.target.value));
   putTrail([{ label: 'Reporting' }]);
 }
 
 /**
- * The Diagnostics section, from the server's `diagnostics`
- * (tracker/diagnostics.mjs): Alerts Needing You, over every project the
- * reader can see, whatever the pickers say. Times are Mountain time.
- * The all-clear is said only when every source was read and found nothing.
- * Overall Health follows it (healthSection).
+ * The Diagnostics panel, from the server's `diagnostics`
+ * (tracker/diagnostics.mjs): only what needs attention, over every project
+ * the reader can see, whatever the pickers say. A count and one line per
+ * alert, then one line per check that is not Green (healthSection). The
+ * all-green line is said only when every source was read and found nothing.
  */
-export function diagnosticsSection(d) {
-  const at = (iso) => escapeHtml(new Date(iso).toLocaleString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+export function diagnosticsSection(d, now = Date.now()) {
   const rows = d?.rows ?? [];
   const unread = d ? d.unread : ['alerts'];
-  const problems = unread.map((source) => `<p class="diagnostics-unread">Cannot tell: ${escapeHtml(source)} could not be read.</p>`).join('');
-  const body = rows.map((x) => `<tr><td>${escapeHtml(x.project)}</td><td class="name"><a href="${escapeHtml(x.link)}">${escapeHtml(x.what)}</a></td><td class="when">${at(x.since)}</td><td>${escapeHtml(x.action)}</td></tr>`).join('');
-  const list = rows.length
-    ? `<div class="table-wrap"><table class="counts report diagnostics-alerts"><thead><tr><th>Project</th><th>Alert</th><th>Since</th><th>Your Move</th></tr></thead><tbody>${body}</tbody></table></div>`
-    : (unread.length ? '' : '<p class="quiet">Nothing needs you right now.</p>');
+  const health = healthSection(d?.health);
+  const clear = !rows.length && !unread.length && health.clear;
+  const cannot = (source) => `<p class="diagnostics-unread">Cannot tell: ${escapeHtml(source)} could not be read.</p>`;
+  const lines = rows.map((x) => `<li>${escapeHtml(x.project)}: <a href="${escapeHtml(x.link)}">${escapeHtml(x.what)}</a> <span class="quiet">${escapeHtml(spanOf(now - Date.parse(x.since)))} ago</span></li>`).join('');
+  // No "0" over a source that was not read: it would pass for all clear.
+  const alerts = rows.length || (!unread.length && !clear)
+    ? `<p class="diagnostics-count">Alerts Needing You: <strong>${rows.length}</strong></p>${lines ? `<ul class="diagnostics-list">${lines}</ul>` : ''}`
+    : '';
   return `<h2>Diagnostics</h2>
-    <h3>Alerts Needing You</h3>
-    <p class="quiet">Every project you can see, whatever is picked above: the tasks that are your move, and the alarms posted on Team chat in the last 24 hours.</p>
-    ${problems}
-    ${list}
-    ${healthSection(d?.health, at)}`;
+    ${unread.map(cannot).join('')}${health.unread.map(cannot).join('')}
+    ${clear ? `<p class="diagnostics-clear">All ${health.count} checks green.</p>` : `${alerts}${health.attention}`}
+    ${health.all}`;
 }
 
 /**
- * Overall Health, from the server's `diagnostics.health`: one row a check,
- * grouped by project in the order given (the Mini first). A state is always
- * a word as well as a colour. `at` formats a time, escaped.
+ * The checks in `diagnostics.health`: `attention` lists those that are not
+ * Green, `all` is every check behind the Show All Checks button, grouped by
+ * project in the order given (the Mini first). A state is always a word as
+ * well as a colour.
  */
-function healthSection(h, at) {
+function healthSection(h) {
   const words = { green: 'Green', amber: 'Amber', red: 'Red', 'cannot-tell': 'Cannot Tell' };
+  const checks = (h?.rows ?? []).map((x) => ({ ...x, state: words[x.state] ? x.state : 'cannot-tell' }));
   const unread = h ? h.unread : ['overall health'];
-  const problems = unread.map((source) => `<p class="diagnostics-unread">Cannot tell: ${escapeHtml(source)} could not be read.</p>`).join('');
-  let group = null;
-  const body = (h?.rows ?? []).map((x) => {
-    const head = x.project === group ? '' : `<tr class="health-group"><th colspan="4">${escapeHtml(x.project)}</th></tr>`;
-    group = x.project;
-    const state = words[x.state] ? x.state : 'cannot-tell';
-    return `${head}<tr><td>${escapeHtml(x.what)}</td><td class="health-state ${state}">${words[state]}</td><td class="name">${escapeHtml(x.reading)}${(x.links ?? []).map((l) => ` <a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a>`).join('')}</td><td class="when">${x.lastGood ? at(x.lastGood) : 'None yet'}</td></tr>`;
-  }).join('');
-  const list = body ? `<div class="table-wrap"><table class="counts report diagnostics-health"><thead><tr><th>Check</th><th>State</th><th>Reading</th><th>Last Good Reading</th></tr></thead><tbody>${body}</tbody></table></div>` : '';
-  return `<h3>Overall Health</h3>
-    <p class="quiet">Each lane, the Mini itself, and each project's build and pull requests, judged by the same limits as the alarms, then the checks each project reports for itself.</p>
-    ${problems}
-    ${list}`;
+  const mark = (x) => `<span class="health-state ${x.state}">${words[x.state]}</span>`;
+  const bad = checks.filter((x) => x.state !== 'green');
+  const attention = bad.length
+    ? `<ul class="diagnostics-list diagnostics-attention">${bad.map((x) => `<li>${mark(x)} ${escapeHtml(x.project)}: ${escapeHtml(x.what)}</li>`).join('')}</ul>`
+    : '';
+  const groups = new Map();
+  for (const x of checks) groups.set(x.project, [...(groups.get(x.project) ?? []), x]);
+  const full = [...groups].map(([project, list]) => `<h3>${escapeHtml(project)}</h3><ul class="diagnostics-list">${list.map((x) => `<li>${mark(x)} ${escapeHtml(x.what)}: ${escapeHtml(x.reading)}${(x.links ?? []).map((l) => ` <a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a>`).join('')}</li>`).join('')}</ul>`).join('');
+  const all = checks.length
+    ? `<button type="button" class="btn health-toggle" aria-expanded="false">Show All Checks</button><div class="health-all" hidden>${full}</div>`
+    : '';
+  return { unread, attention, all, count: checks.length, clear: !unread.length && !bad.length };
 }
 
 /**
