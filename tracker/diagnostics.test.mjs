@@ -27,7 +27,6 @@ async function demo() {
 }
 
 const idOf = (row) => decodeURIComponent(row.link.slice('/t/'.length));
-const ticketRows = (rows) => rows.filter((r) => r.action !== 'Read it on Team chat');
 
 /** The page's own drawing of the section, run without a browser. */
 function drawSection(d, now) {
@@ -45,13 +44,13 @@ test('Diagnostics: the ticket rows are exactly the tickets the bell counts', asy
   try {
     const bell = waitingFor(f.store, f.viewerId);
     assert.ok(bell.waiting.length > 0, 'the demo has tickets waiting');
-    const rows = ticketRows(f.read().rows);
+    const rows = f.read().rows;
     assert.deepEqual(rows.filter((r) => r.action !== 'Cannot tell').map(idOf).sort(), bell.waiting.map((t) => t.id).sort());
     assert.deepEqual(rows.filter((r) => r.action === 'Cannot tell').map(idOf).sort(), bell.unsure.map((t) => t.id).sort());
     // A pull request already merged takes its ticket off both.
     const prStates = new Map(prsToCheck(f.store).map((p) => [p.ticket, { number: p.number, state: 'MERGED' }]));
     assert.deepEqual(
-      ticketRows(f.read({ prStates }).rows).filter((r) => r.action !== 'Cannot tell').map(idOf).sort(),
+      f.read({ prStates }).rows.filter((r) => r.action !== 'Cannot tell').map(idOf).sort(),
       waitingFor(f.store, f.viewerId, { prStates }).waiting.map((t) => t.id).sort(),
     );
   } finally { await f.cleanup(); }
@@ -60,7 +59,7 @@ test('Diagnostics: the ticket rows are exactly the tickets the bell counts', asy
 test('Diagnostics: a row carries its project, the time it entered the status, and its card\'s move', async () => {
   const f = await demo();
   try {
-    const rows = ticketRows(f.read().rows);
+    const rows = f.read().rows;
     for (const row of rows) {
       const ticket = f.store.getTicket(idOf(row));
       assert.equal(row.project, f.store.getProject(ticket.project).name);
@@ -72,19 +71,56 @@ test('Diagnostics: a row carries its project, the time it entered the status, an
   } finally { await f.cleanup(); }
 });
 
-test('Diagnostics: an alarm from the last 24 hours is listed, one 25 hours old is not', async () => {
+test('Diagnostics: an alarm posted on a Team chat is no row, whatever its age', async () => {
   const f = await demo();
   try {
+    const before = f.read().rows;
     const slug = f.store.listProjects()[0].slug;
     const chat = f.store.fileTicket({ project: slug, actor: f.loop.id, name: 'Team chat', status: 'queued' });
-    const post = f.store.postComment({ ticket: chat.id, author: f.loop.id, body: '**From mini** · today\nALARM: the disk is full\nmore detail' });
-    f.store.postComment({ ticket: chat.id, author: f.loop.id, body: 'All is well.' });
-    const at = Date.parse(f.store.listComments(chat.id)[0].createdAt);
-    const alarms = (now) => f.read({ now }).rows.filter((r) => r.action === 'Read it on Team chat');
-    assert.ok(post);
-    assert.deepEqual(alarms(at + HOUR).map((r) => [r.what, r.link]), [['ALARM: the disk is full', `/t/${chat.id}`]]);
-    assert.deepEqual(alarms(at + 25 * HOUR), []);
-    assert.deepEqual(f.read({ only: new Set(), now: at }).rows, [], 'a project the reader cannot see is left out');
+    f.store.postComment({ ticket: chat.id, author: f.loop.id, body: '**From mini** · today\nALARM: the disk is full' });
+    assert.deepEqual(f.read().rows, before);
+  } finally { await f.cleanup(); }
+});
+
+test('Diagnostics: a noticeboard is a row only while it is assigned to the reader', async () => {
+  const f = await demo();
+  try {
+    const project = f.store.listProjects()[0];
+    const file = (name, extra = {}) => f.store.fileTicket({ project: project.slug, actor: f.loop.id, name, status: 'live', tags: ['noticeboard'], ...extra });
+    const board = file('Files waiting', { description: '# 1 file waiting\n\nmore' });
+    const plain = file('Links', { description: 'No heading\n# later', assignee: f.viewerId });
+    file('Team chat', { assignee: f.viewerId });
+    file('Not a board', { tags: [], assignee: f.viewerId });
+    const mine = (extra) => f.read(extra).rows.filter((r) => ['Files waiting', 'Links', 'Team chat', 'Not a board'].some((n) => r.what.includes(n)));
+    const assign = (assignee) => f.store.changeTicket(board.id, { actor: f.loop.id, assignee });
+    assert.deepEqual(mine().map(idOf), [plain.id], 'nobody assigned');
+    assert.equal(mine()[0].what, `${plain.id} Links`);
+    assert.equal(mine()[0].since, f.store.getTicket(plain.id).updatedAt);
+    assign(f.loop.id);
+    assert.deepEqual(mine().map(idOf), [plain.id], 'assigned to someone else');
+    assign(f.viewerId);
+    const at = f.store.listEvents(board.id).filter((e) => e.field === 'assignee').at(-1).at;
+    f.store.changeTicket(board.id, { actor: f.loop.id, loopNote: 'checked' });
+    assert.deepEqual(mine()[0], {
+      project: project.name, what: `${board.id} Files waiting: 1 file waiting`, since: at, action: 'Open the ticket', link: `/t/${board.id}`,
+    });
+    assert.deepEqual(mine({ only: new Set() }), [], 'a project the reader cannot see is left out');
+    assign(null);
+    assert.deepEqual(mine().map(idOf), [plain.id]);
+  } finally { await f.cleanup(); }
+});
+
+test('Diagnostics: when the noticeboards cannot be read, the ticket rows are still returned', async () => {
+  const f = await demo();
+  try {
+    const store = Object.create(f.store);
+    store.listTickets = (slug, opts) => {
+      if (!opts && new Error().stack.includes('noticeboardAlerts')) throw new Error('disk gone');
+      return f.store.listTickets(slug, opts);
+    };
+    const d = alertsOf(store, { viewerId: f.viewerId });
+    assert.deepEqual(d.unread, ['noticeboards assigned to you']);
+    assert.ok(d.rows.length > 0);
   } finally { await f.cleanup(); }
 });
 
@@ -93,9 +129,9 @@ test('Diagnostics: a source that cannot be read is named, and the page never say
   try {
     const broken = { listProjects: () => { throw new Error('disk gone'); } };
     const d = alertsOf(broken, { viewerId: f.viewerId });
-    assert.deepEqual(d, { rows: [], unread: ['tickets waiting on you', 'Team chat alarms'] });
+    assert.deepEqual(d, { rows: [], unread: ['tickets waiting on you', 'noticeboards assigned to you'] });
     const html = drawSection(d);
-    assert.match(html, /Cannot tell: Team chat alarms could not be read/);
+    assert.match(html, /Cannot tell: noticeboards assigned to you could not be read/);
     assert.doesNotMatch(html, /checks green/);
     assert.doesNotMatch(drawSection(undefined), /checks green/);
     assert.doesNotMatch(drawSection({ rows: [], unread: [] }), /checks green/);

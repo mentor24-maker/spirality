@@ -25,6 +25,7 @@ import hb from '../lib/heartbeat.js';
 import ds from '../lib/diskSpace.js';
 import mem from '../lib/memoryPressure.js';
 import staleReady from '../lib/staleReady.js';
+import noticeboards from '../lib/loopNoticeboards.js';
 import { reportIsStale } from '../lib/healthReport.mjs';
 import { LANES } from '../lib/onboardLanes.mjs';
 import { loadProjectConfig, PROJECT_ENV } from '../lib/projectConfig.mjs';
@@ -36,10 +37,8 @@ import { trailComments, visibleProjects } from './pageData-common.mjs';
 import { cardAsk } from './web/render.mjs';
 
 const { isTeamChatTask } = busFallback;
-const { isAlarmPost, postMessage, mountainTime } = trackerBus;
-
-/** How far back an alarm on a Team chat is still listed. */
-const ALARM_WINDOW_MS = 24 * 60 * 60_000;
+const { hasNoticeboardTag } = noticeboards;
+const { mountainTime } = trackerBus;
 
 /** When `ticket` entered the status it is in now: its newest move there, or its filing. */
 function enteredAt(store, ticket) {
@@ -80,24 +79,28 @@ function ticketAlerts(store, { viewerId, only, pipeline, prStates }) {
   ];
 }
 
-/** Every alarm posted on a Team chat in the last 24 hours, newest first. */
-function alarmAlerts(store, { only, now }) {
+/**
+ * The noticeboard tickets assigned to the reader: a standing board is theirs
+ * exactly while whoever keeps it has them assigned, in whatever status. A
+ * Team chat is never one, because its posts are events, not a standing ask.
+ */
+function noticeboardAlerts(store, { viewerId, only }) {
   const rows = [];
   for (const project of visibleProjects(store, only)) {
-    for (const ticket of store.listTickets(project.slug).filter(isTeamChatTask)) {
-      for (const comment of store.listComments(ticket.id)) {
-        if (now - Date.parse(comment.createdAt) > ALARM_WINDOW_MS || !isAlarmPost(comment.body)) continue;
-        rows.push({
-          project: project.name,
-          what: postMessage(comment.body).split('\n')[0].trim(),
-          since: comment.createdAt,
-          action: 'Read it on Team chat',
-          link: `/t/${encodeURIComponent(ticket.id)}`,
-        });
-      }
+    for (const ticket of store.listTickets(project.slug)) {
+      if (ticket.assignee !== viewerId || !hasNoticeboardTag(ticket) || isTeamChatTask(ticket)) continue;
+      const heading = /^# +(.+)/.exec(ticket.description.split('\n')[0])?.[1].trim();
+      const assigned = store.listEvents(ticket.id).filter((e) => e.field === 'assignee' && e.to === String(viewerId)).at(-1);
+      rows.push({
+        project: project.name,
+        what: `${ticket.id} ${ticket.name}${heading ? `: ${heading}` : ''}`,
+        since: assigned?.at ?? ticket.updatedAt,
+        action: 'Open the ticket',
+        link: `/t/${encodeURIComponent(ticket.id)}`,
+      });
     }
   }
-  return rows.sort((a, b) => Date.parse(b.since) - Date.parse(a.since));
+  return rows;
 }
 
 /**
@@ -106,12 +109,12 @@ function alarmAlerts(store, { only, now }) {
  * that could not be read. `only`, `pipeline` and `prStates` are what
  * waitingFor takes for the bell; `log` gets why a source failed.
  */
-export function alertsOf(store, { viewerId, only = null, pipeline = null, prStates = null, now = Date.now(), log = () => {} }) {
+export function alertsOf(store, { viewerId, only = null, pipeline = null, prStates = null, log = () => {} }) {
   const rows = [];
   const unread = [];
   const sources = [
     ['tickets waiting on you', () => ticketAlerts(store, { viewerId, only, pipeline, prStates })],
-    ['Team chat alarms', () => alarmAlerts(store, { only, now })],
+    ['noticeboards assigned to you', () => noticeboardAlerts(store, { viewerId, only })],
   ];
   for (const [source, read] of sources) {
     try {
