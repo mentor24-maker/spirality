@@ -71,6 +71,8 @@ export const TITLE_MODE_KEY = 'tracker-request-title-mode';
 export const SUGGEST_STATE_KEY = 'tracker-suggest-next';
 /** The Suggest Next Tasks box's picked type, per project. */
 export const SUGGEST_TYPE_KEY = 'tracker-suggest-next-type';
+/** The Suggest Next Tasks box's typed guidance, per project. */
+export const SUGGEST_GUIDANCE_KEY = 'tracker-suggest-next-guidance';
 /** The Add Task bar's Suggest checkbox (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
 export const SUGGEST_SWITCH_KEY = 'tracker-add-task-suggest';
 export const main = document.getElementById('main');

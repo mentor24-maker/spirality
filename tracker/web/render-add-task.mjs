@@ -146,6 +146,20 @@ export const SUGGEST_TYPES = Object.freeze([
   { name: 'Documentation', heading: 'Documentation Tasks', running: 'documentation tasks' },
 ]);
 
+/** The longest guidance a run takes: the server's own limit (tracker/nextSuggest.mjs). */
+export const SUGGEST_GUIDANCE_LIMIT = 1000;
+
+/** What to say when the typed guidance is over the limit, or '' when it is not. */
+export function suggestGuidanceOver(text) {
+  const length = String(text ?? '').trim().length;
+  return length > SUGGEST_GUIDANCE_LIMIT ? `Guidance can be at most 1,000 characters; this is ${length.toLocaleString('en-US')}. Shorten it to get suggestions.` : '';
+}
+
+/** The line under a run's own: the guidance it was asked with, as plain text, or ''. */
+export function suggestGuidedLine(run) {
+  return run?.guidance ? `Guided by: ${run.guidance}` : '';
+}
+
 /** The Type picker's options, `picked` selected; Any Type (no value) otherwise. */
 export function renderSuggestTypeOptions(picked) {
   return [{ value: '', label: 'Any Type' }, ...SUGGEST_TYPES.map((t) => ({ value: t.name, label: t.name }))]

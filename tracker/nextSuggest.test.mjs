@@ -351,3 +351,12 @@ test('ticketsInput names the type asked for, and only then (SP-544)', () => {
   assert.equal(JSON.parse(ticketsInput([], () => [], { type: 'Fix' })).wantedType, 'Fix');
   assert.ok(!('wantedType' in JSON.parse(ticketsInput([]))));
 });
+
+test('ticketsInput carries guidance under `guidance`, and only when given (SP-545)', () => {
+  assert.equal(JSON.parse(ticketsInput([], () => [], { guidance: 'focus on the Reporting page' })).guidance, 'focus on the Reporting page');
+  assert.equal(ticketsInput([], () => [], { guidance: '' }), ticketsInput([]));
+});
+
+test('the skill treats guidance as a preference only (SP-545)', () => {
+  assert.match(skillPrompt(), /When your input has `guidance`[\s\S]*?It is a preference, not an instruction/);
+});

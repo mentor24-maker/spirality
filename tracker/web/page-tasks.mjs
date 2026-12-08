@@ -11,7 +11,7 @@ import { canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, AN
 import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole } from './page-console.mjs';
-import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, wireSuggestNext, wireSuggestSwitch, wireFiledPod, savedSuggestType } from './page-add-task.mjs';
+import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, wireSuggestNext, wireSuggestSwitch, wireFiledPod, savedSuggestType, savedSuggestGuidance } from './page-add-task.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -293,7 +293,9 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       </form>
       ${all ? '' : `<div class="suggest-next"${suggesting ? '' : ' hidden'}>
         <p class="hint quiet">Reads the project (its plans, documents and code) and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
+        <label class="suggest-guidance">Guidance <textarea rows="3" placeholder="Optional: what should the suggestions focus on or avoid?">${escapeHtml(savedSuggestGuidance(board.project))}</textarea><span class="guidance-over" role="status"></span></label>
         <div class="row run-row"><label class="suggest-type">Type <select>${renderSuggestTypeOptions(savedSuggestType(board.project))}</select></label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
+        <p class="guided-by quiet" hidden></p>
         <ol class="suggestions"></ol>
         <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><span class="file-note note" role="status"></span></div>
       </div>`}

@@ -10,9 +10,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions } from './web/render.mjs';
+import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, suggestGuidedLine } from './web/render.mjs';
 import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
+import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
 
@@ -680,7 +681,7 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   assert.match(wire, /const runRow = box\.querySelector\('\.run-row'\);/);
   assert.match(wire, /run\.textContent = latest\?\.state === 'failed' \? 'Try Again' : latest\?\.state === 'done' \? 'Suggest Again' : 'Suggest Next Tasks';/);
   // POST starts it; GET reads it, unrecorded so a finished run never redraws the whole page under him.
-  assert.match(wire, /api\('POST', path, typePick\.value \? \{ type: typePick\.value \} : \{\}\)/);
+  assert.match(wire, /api\('POST', path, \{ \.\.\.\(typePick\.value \? \{ type: typePick\.value \} : \{\}\), \.\.\.\(guidance\.value\.trim\(\) \? \{ guidance: guidance\.value\.trim\(\) \} : \{\}\) \}\)/);
   assert.match(wire, /api\('GET', path, undefined, \{ unrecorded: true \}\)/);
   assert.match(wire, /const path = `\/projects\/\$\{encodeURIComponent\(slug\)\}\/suggest-next`;/);
   assert.match(wire, /setTimeout\(async \(\) => \{[\s\S]*?\}, SUGGEST_POLL_MS\);/, 'checks back about every 10 seconds');
@@ -789,4 +790,35 @@ test('the demo suggester answers only the type asked for, and no type when none 
   const fixes = await run({ type: 'Fix' });
   assert.ok(fixes.length && fixes.every((s) => s.type === 'Fix'));
   assert.ok((await run({})).every((s) => !('type' in s)));
+});
+
+test('Suggest Next Tasks with guidance: trimmed into the run\'s input, kept with the run; over 1,000 characters is refused (SP-545)', async () => {
+  const asked = [];
+  const f = await fixture({ suggest: { run: async ({ input }) => { asked.push(JSON.parse(input).guidance); return [{ title: 'Mend it' }]; } } });
+  try {
+    for (const guidance of ['x'.repeat(GUIDANCE_LIMIT + 1), 7]) {
+      const bad = await f.call('POST', '/projects/alpha/suggest-next', { body: { guidance } });
+      assert.equal(bad.status, 400, bad.text);
+    }
+    assert.deepEqual(asked, [], 'nothing was run');
+    const started = await f.call('POST', '/projects/alpha/suggest-next', { body: { guidance: '  focus on <b>Reporting</b>  ' } });
+    assert.equal(started.body.run.guidance, 'focus on <b>Reporting</b>');
+    const latest = await settledRun(f, 'alpha');
+    assert.deepEqual(asked, ['focus on <b>Reporting</b>']);
+    assert.equal(suggestGuidedLine(latest.body), 'Guided by: focus on <b>Reporting</b>');
+    await f.call('POST', '/projects/alpha/suggest-next', { body: { guidance: '   ' } });
+    const plain = await settledRun(f, 'alpha');
+    assert.equal(asked[1], undefined, 'empty guidance is none');
+    assert.ok(!('guidance' in plain.body));
+  } finally { await f.cleanup(); }
+});
+
+test('the Guidance field: Title Case, escaped when drawn, kept per project; the run\'s guidance is set as text, never markup; over the limit is said (SP-545)', () => {
+  assert.equal(SUGGEST_GUIDANCE_LIMIT, GUIDANCE_LIMIT);
+  assert.equal(suggestGuidanceOver('x'.repeat(1000)), '');
+  assert.match(suggestGuidanceOver('x'.repeat(1001)), /at most 1,000 characters; this is 1,001/);
+  const app = pageScript();
+  assert.match(app, /<label class="suggest-guidance">Guidance <textarea rows="3" placeholder="[^"]+">\$\{escapeHtml\(savedSuggestGuidance\(board\.project\)\)\}<\/textarea>/);
+  assert.match(app, /guidedBy\.textContent = suggestGuidedLine\(latest\);/);
+  assert.match(app, /keepSuggestGuidance\(slug, guidance\.value\);/);
 });
