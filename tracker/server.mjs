@@ -126,7 +126,7 @@ import { listDocs, readDoc } from './docsFolder.mjs';
 import { writeDueReports } from './progressReport.mjs';
 import { postDueDigests } from './weeklyDigest.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
-import { CLASS_FIELDS, filedClass } from '../lib/ticketClass.js';
+import { CLASS_FIELDS, TYPE_LABELS, filedClass } from '../lib/ticketClass.js';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
 
 /**
@@ -835,13 +835,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     ...(suggestRun ? { run: suggestRun } : {}),
     // The open tickets with their tags and topics, and the project's own
     // topic and tag names: the only ones an answer may name.
-    inputOf: (project) => {
+    inputOf: (project, type) => {
       const open = store.listTickets(project.slug, { open: true });
       const topicsByTicket = store.ticketTopicsOf(project.slug);
       const topics = [...new Set(store.listTopics(project.slug).map((t) => t.name))].sort((a, b) => a.localeCompare(b));
       const tags = [...new Set(store.listTickets(project.slug).flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
       return {
-        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags }),
+        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type }),
         known: suggestKnown(open, { topics, tags }),
       };
     },
@@ -1871,8 +1871,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'suggest-next' && (method === 'POST' || method === 'GET')) {
       const project = requireProject(parts[1], me);
       if (method === 'POST') {
-        checkBody(await readJson(req), me, []);
-        return [202, { run: suggester.start(project) }];
+        const body = await readJson(req);
+        checkBody(body, me, ['type']);
+        // One of the four type names, or none (any type).
+        const type = body.type ?? null;
+        const names = Object.values(TYPE_LABELS);
+        if (type !== null && !names.includes(type)) throw new HttpError(400, 'bad-field', `type must be one of ${names.join(', ')}, or left out.`);
+        return [202, { run: suggester.start(project, type) }];
       }
       const latest = suggester.latest(project.slug);
       if (!latest) throw new HttpError(404, 'no-run', `nobody has asked for ${project.name}'s next tasks yet.`);

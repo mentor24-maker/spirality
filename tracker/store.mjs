@@ -493,7 +493,8 @@ CREATE TABLE IF NOT EXISTS next_suggestions (
   state       TEXT NOT NULL,
   suggestions TEXT,
   message     TEXT,
-  at          TEXT NOT NULL
+  at          TEXT NOT NULL,
+  type        TEXT
 );
 CREATE TABLE IF NOT EXISTS progress_reports (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1144,6 +1145,10 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   db.exec(SCHEMA);
   // A database made before projects had a web address, a logo, an owner, a
   // repository and an overview gains the columns, empty; every existing row is otherwise untouched.
+  // A next-tasks run may be for one type of task; a database from before has no column for it.
+  if (!db.prepare('PRAGMA table_info(next_suggestions)').all().some((c) => c.name === 'type')) {
+    db.exec('ALTER TABLE next_suggestions ADD COLUMN type TEXT');
+  }
   const projectColumns = new Set(db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name));
   for (const [column, type] of Object.entries(LATER_PROJECT_COLUMNS)) {
     if (!projectColumns.has(column)) db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`);
@@ -2887,20 +2892,21 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     /**
      * Keep a project's latest finished next-tasks run (tracker/nextSuggest.mjs),
      * in place of the one before: `state` is `done` with its `suggestions`
-     * (`[{ title, description, why }]`) or `failed` with a `message`. Read
+     * (`[{ title, description, why }]`) or `failed` with a `message`, and
+     * the `type` of task asked for when one was. Read
      * back; answers what nextSuggestions reads. Writes no ticket.
      */
-    saveNextSuggestions({ project, state, suggestions = null, message = null, at = now() }) {
+    saveNextSuggestions({ project, state, suggestions = null, message = null, type = null, at = now() }) {
       if (state !== 'done' && state !== 'failed') throw new StoreError('bad-field', `a finished run is done or failed, not "${state}".`);
       if (state === 'done' && !Array.isArray(suggestions)) throw new StoreError('bad-field', 'a done run keeps its list of suggestions.');
       if (state === 'failed') requireText(message, 'a failed run\'s message');
       return transaction(() => {
         if (!this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
         const list = state === 'done' ? JSON.stringify(suggestions) : null;
-        db.prepare('INSERT INTO next_suggestions (project, state, suggestions, message, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (project) DO UPDATE SET state = excluded.state, suggestions = excluded.suggestions, message = excluded.message, at = excluded.at')
-          .run(String(project), state, list, state === 'failed' ? message : null, at);
+        db.prepare('INSERT INTO next_suggestions (project, state, suggestions, message, at, type) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project) DO UPDATE SET state = excluded.state, suggestions = excluded.suggestions, message = excluded.message, at = excluded.at, type = excluded.type')
+          .run(String(project), state, list, state === 'failed' ? message : null, at, type);
         const back = this.nextSuggestions(project);
-        if (!back || back.state !== state || back.at !== at || JSON.stringify(back.suggestions) !== (list ?? 'null')) {
+        if (!back || back.state !== state || back.at !== at || (back.type ?? null) !== type || JSON.stringify(back.suggestions) !== (list ?? 'null')) {
           throw new StoreError('write-failed', `the next-tasks run for ${project} did not read back.`);
         }
         return back;
@@ -2915,7 +2921,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     nextSuggestions(project) {
       const r = db.prepare('SELECT * FROM next_suggestions WHERE project = ?').get(String(project));
       if (!r) return null;
-      return { state: r.state, suggestions: r.suggestions == null ? null : JSON.parse(r.suggestions), message: r.message, at: r.at };
+      return { state: r.state, suggestions: r.suggestions == null ? null : JSON.parse(r.suggestions), message: r.message, at: r.at, ...(r.type ? { type: r.type } : {}) };
     },
 
     /**

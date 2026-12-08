@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref } from './web/render.mjs';
+import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions } from './web/render.mjs';
+import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
@@ -669,7 +670,7 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   assert.ok(draw.indexOf('</form>', draw.indexOf('<details class="add-task">')) < draw.indexOf('<div class="suggest-next"'), 'inside the Add Task box, after the form');
   assert.ok(draw.indexOf('<div class="suggest-next"') < draw.indexOf('</details>', draw.indexOf('<details class="add-task">')), 'inside the Add Task box');
   assert.doesNotMatch(draw, /<details class="suggest-next">|<summary>Suggest Next Tasks<\/summary>/, 'no separate Suggest Next Tasks bar');
-  assert.match(draw, /<div class="row run-row"><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
+  assert.match(draw, /<div class="row run-row"><label class="suggest-type">Type <select>\$\{renderSuggestTypeOptions\(savedSuggestType\(board\.project\)\)\}<\/select><\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
   assert.match(draw, /<div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order<\/button>/);
   assert.match(draw, /wireSuggestNext\(board\.project, view\);/);
   // SP-319: with suggestions showing, the one run button moves to the right of
@@ -679,7 +680,7 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   assert.match(wire, /const runRow = box\.querySelector\('\.run-row'\);/);
   assert.match(wire, /run\.textContent = latest\?\.state === 'failed' \? 'Try Again' : latest\?\.state === 'done' \? 'Suggest Again' : 'Suggest Next Tasks';/);
   // POST starts it; GET reads it, unrecorded so a finished run never redraws the whole page under him.
-  assert.match(wire, /api\('POST', path, \{\}\)/);
+  assert.match(wire, /api\('POST', path, typePick\.value \? \{ type: typePick\.value \} : \{\}\)/);
   assert.match(wire, /api\('GET', path, undefined, \{ unrecorded: true \}\)/);
   assert.match(wire, /const path = `\/projects\/\$\{encodeURIComponent\(slug\)\}\/suggest-next`;/);
   assert.match(wire, /setTimeout\(async \(\) => \{[\s\S]*?\}, SUGGEST_POLL_MS\);/, 'checks back about every 10 seconds');
@@ -759,4 +760,26 @@ test('File in This Order files only the kept rows not yet filed, in Requested, a
   assert.match(file, /Not filed: "\$\{s\.title\}"/);
   assert.match(file, /Their order was not set \(/);
   assert.match(file, /Press File in This Order again: nothing is filed twice\./);
+});
+
+test('Suggest Next Tasks by type: the route takes only the four type names, the run is given it, and the kept run remembers it (SP-544)', async () => {
+  const asked = [];
+  const f = await fixture({ suggest: { run: async ({ input, type }) => { asked.push([JSON.parse(input).wantedType, type]); return [{ title: 'Mend it', type }]; } } });
+  try {
+    const bad = await f.call('POST', '/projects/alpha/suggest-next', { body: { type: 'Banana' } });
+    assert.equal(bad.status, 400, bad.text);
+    assert.deepEqual(asked, [], 'nothing was run');
+    const started = await f.call('POST', '/projects/alpha/suggest-next', { body: { type: 'Fix' } });
+    assert.equal(started.body.run.type, 'Fix');
+    const latest = await settledRun(f, 'alpha');
+    assert.deepEqual(asked, [['Fix', 'Fix']]);
+    assert.equal(latest.body.type, 'Fix');
+    assert.equal(suggestRunLine(latest.body), 'Suggested Fixes');
+  } finally { await f.cleanup(); }
+});
+
+test('the Type picker offers Any Type and the tracker\'s own four types, with the picked one selected (SP-544)', () => {
+  assert.deepEqual(SUGGEST_TYPES.map((t) => t.name), Object.values(TYPE_LABELS));
+  assert.match(renderSuggestTypeOptions(''), /^<option value="" selected>Any Type<\/option>/);
+  assert.match(renderSuggestTypeOptions('Fix'), /<option value="Fix" selected>Fix<\/option>/);
 });

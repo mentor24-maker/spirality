@@ -328,3 +328,15 @@ test('the suggester keeps one run per project, answers it while it runs, and kee
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('readSuggestions with a type keeps only that type, each carrying it, even fewer than three; none left fails (SP-544)', () => {
+  const answer = JSON.stringify([{ title: 'Mend a', type: 'Fix' }, { title: 'Add b', type: 'Feature' }, { title: 'Mend c', type: 'fix' }, { title: 'Add d' }]);
+  assert.deepEqual(readSuggestions(answer, null, 'Fix').map((s) => [s.title, s.type]), [['Mend a', 'Fix'], ['Mend c', 'Fix']]);
+  assert.throws(() => readSuggestions(answer, null, 'Documentation'), { code: 'bad-answer', message: 'Claude suggested no Documentation tasks this time.' });
+  assert.ok(readSuggestions(answer).every((s) => !('type' in s)), 'with no type asked for, nothing changes');
+});
+
+test('ticketsInput names the type asked for, and only then (SP-544)', () => {
+  assert.equal(JSON.parse(ticketsInput([], () => [], { type: 'Fix' })).wantedType, 'Fix');
+  assert.ok(!('wantedType' in JSON.parse(ticketsInput([]))));
+});
