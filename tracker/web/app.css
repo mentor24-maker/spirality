@@ -375,6 +375,20 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 /* A short table's wrap is as narrow as the table was before it had one. */
 .table-wrap:has(> table.counts) { max-width: 24rem; }
 .table-wrap:has(> table.counts.report) { max-width: 40rem; }
+/* Reporting's small reports as cards, two or three across, never four (one at 800px or less). A card's table fills its card, so the width and height limits above are lifted inside one. */
+.report-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(15rem, (100% - 2 * var(--space-5)) / 3), 1fr)); gap: var(--space-5); margin-bottom: var(--space-7); }
+.report-card { min-width: 0; box-sizing: border-box; padding: var(--space-3); border: 1px solid var(--border-black); border-radius: var(--radius-input); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.report-card h2 { margin: 0 0 var(--space-2); font-size: var(--text-base); }
+.report-card p { margin: 0 0 var(--space-3); }
+.report-card p.waiting-now { margin: var(--space-3) 0 0; }
+.report-card .table-wrap:has(> table.counts) { max-width: none; max-height: none; }
+.report-card table.counts { width: 100%; font-size: var(--text-sm); }
+.report-card table.counts :is(th, td) { padding: var(--space-1); white-space: normal; overflow-wrap: normal; }
+.report-figures { margin: 0; }
+.report-figures > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); padding: var(--space-1) 0; border-top: 1px solid var(--pod-divider); }
+.report-figures dt { color: var(--ink-secondary); }
+.report-figures dd { margin: 0; text-align: right; }
+@media (max-width: 800px) { .report-cards { grid-template-columns: minmax(0, 1fr); } }
 /* Reporting's top: the title on the left and its pickers on the right of one row; on a narrow window the pickers wrap below the title. */
 .report-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-7); margin-bottom: var(--space-4); }
 .report-head h1, .report-head form.report-scope { margin: 0; }

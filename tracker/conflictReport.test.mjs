@@ -256,10 +256,10 @@ test('reportsOf carries the conflicts, read from the store: notes, status histor
   }
 });
 
-test('the Reporting page draws Merge Conflicts from the server\'s answer, before Open Now, each conflict linking to its ticket', () => {
+test('the Reporting page draws Merge Conflicts from the server\'s answer, below the report cards, each conflict linking to its ticket', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('));
-  const page = fn.slice(fn.indexOf('<h1>Reporting</h1>'), fn.indexOf('<h2>Open Now</h2>'));
+  const page = fn.slice(fn.indexOf('<h2>Open Now</h2>'), fn.indexOf('<aside'));
   assert.match(page, /\$\{conflictsHtml\}/);
   assert.match(fn, /const conflictsHtml = conflictSection\(r\.conflicts\);/);
   const section = app.slice(app.indexOf('function conflictSection('));
