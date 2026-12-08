@@ -27,6 +27,9 @@
  *   (TRACKER_CLAUDE, the same one the title suggester runs; default `claude`
  *   on the PATH), so tests swap in a
  *   stub. It uses the Claude sign-in the Mini's loops already use: no new key.
+ * - A run may be asked for one type of task (SP-544): the type goes in with
+ *   the tickets, each suggestion carries it, and one of any other type is
+ *   dropped. Fewer than three left is still shown; none left fails the run.
  * - A run writes no ticket. The latest finished run per project is kept in
  *   the store (`saveNextSuggestions`), so a reload or a restart still shows it.
  *
@@ -112,8 +115,13 @@ export function stripNumbering(title) {
  * (suggestKnown: the open tickets, topics and tags that went in). A field
  * that is wrong is dropped, never the whole answer; an answer without them
  * reads as before.
+ *
+ * With a `type` (SP-544: 'Feature', 'Fix', ...), only suggestions of that
+ * type are kept, each carrying it, and one to seven of them is a good
+ * answer. One with no `type` is dropped too; when that leaves none, the
+ * message says the types were missing if no item carried one. Without one, nothing changes.
  */
-export function readSuggestions(text, known = null) {
+export function readSuggestions(text, known = null, type = null) {
   const raw = String(text ?? '');
   const start = raw.indexOf('[');
   const end = raw.lastIndexOf(']');
@@ -127,12 +135,19 @@ export function readSuggestions(text, known = null) {
   if (!Array.isArray(parsed)) throw new SuggestError('bad-answer', 'Claude\'s answer was not a list of suggestions.');
   const out = [];
   const seen = new Set();
+  let untyped = 0;
   for (const [i, item] of parsed.entries()) {
     if (item == null || typeof item !== 'object' || Array.isArray(item)) {
       throw new SuggestError('bad-answer', `suggestion ${i + 1} in Claude's answer is not a { title, description, why } item.`);
     }
     const title = cap(stripNumbering(typeof item.title === 'string' ? item.title : ''), FIELD_LIMITS.title);
     if (!title) throw new SuggestError('bad-answer', `suggestion ${i + 1} in Claude's answer has no title.`);
+    // Dropped before the repeat check, so a stray one never hides a wanted one with its title.
+    const given = String(item.type ?? '').trim().toLowerCase();
+    if (type && given !== type.toLowerCase()) {
+      if (!given) untyped += 1;
+      continue;
+    }
     const key = title.toLowerCase().replace(/\s+/g, ' ');
     if (seen.has(key)) continue;
     seen.add(key);
@@ -140,8 +155,15 @@ export function readSuggestions(text, known = null) {
       title,
       description: cap(typeof item.description === 'string' ? item.description : '', FIELD_LIMITS.description),
       why: cap(typeof item.why === 'string' ? item.why : '', FIELD_LIMITS.why),
+      ...(type ? { type } : {}),
       ...extras(item, known),
     });
+  }
+  if (type) {
+    if (!out.length && untyped && untyped === parsed.length) throw new SuggestError('bad-answer', `Claude's answer did not say what type its suggestions were, so none could be shown as ${type}; run it again.`);
+    if (!out.length) throw new SuggestError('bad-answer', `Claude suggested no ${type} tasks this time.`);
+    if (out.length > MAX_SUGGESTIONS) throw new SuggestError('bad-answer', `Claude gave ${out.length} suggestions; a good answer has at most ${MAX_SUGGESTIONS}.`);
+    return out;
   }
   if (out.length < MIN_SUGGESTIONS || out.length > MAX_SUGGESTIONS) {
     throw new SuggestError('bad-answer', `Claude gave ${out.length} suggestion${out.length === 1 ? '' : 's'}${out.length === parsed.length ? '' : ` once repeats were dropped (${parsed.length} in all)`}; a good answer has ${MIN_SUGGESTIONS} to ${MAX_SUGGESTIONS}.`);
@@ -250,9 +272,9 @@ function quote(text) {
  * ticket's topic names), description and newest comments (`commentsOf(id)`
  * answers a ticket's comments, oldest first), long text cut; then the
  * project's own topic and tag names (SP-305), the only ones a suggestion
- * may name.
+ * may name. A `type` asked for goes first, as `wantedType`.
  */
-export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [] } = {}) {
+export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null } = {}) {
   const open = tickets.map((t) => ({
     id: t.id,
     name: t.name,
@@ -263,7 +285,7 @@ export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => 
     description: cap(t.description, TICKET_DESCRIPTION_LIMIT),
     recentComments: commentsOf(t.id).slice(-TICKET_COMMENTS).map((c) => ({ at: c.createdAt, body: cap(c.body, COMMENT_LIMIT) })),
   }));
-  return `${JSON.stringify({ openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
+  return `${JSON.stringify({ ...(type ? { wantedType: type } : {}), openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
 }
 
 /** The skill's steps (the text under its front matter), read from `file`. */
@@ -370,7 +392,7 @@ export function sweepOldFolders({ tmpRoot = tmpdir(), olderThanMs = SUGGEST_TIME
  * (titleSuggest.mjs's CLAUDE_TOKEN_VAR) for Claude's environment only,
  * never the copy's; null runs Claude on the machine's own sign-in as before.
  */
-export async function runSuggest({ repo, input, known = null, claudeBin = 'claude', source = githubSource, timeLimitMs = SUGGEST_TIME_LIMIT_MS, skillFile = SKILL_FILE, tmpRoot = tmpdir(), env = process.env, claudeToken = null, now = Date.now, onFolder = () => {} }) {
+export async function runSuggest({ repo, input, known = null, claudeBin = 'claude', source = githubSource, timeLimitMs = SUGGEST_TIME_LIMIT_MS, skillFile = SKILL_FILE, tmpRoot = tmpdir(), env = process.env, claudeToken = null, type = null, now = Date.now, onFolder = () => {} }) {
   if (!repo) throw new SuggestError('no-repo', 'this project has no GitHub repository set, so there is nothing to read; set one on its Edit Project page.');
   const deadline = now() + timeLimitMs;
   const prompt = skillPrompt(skillFile);
@@ -388,7 +410,7 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
       throw err;
     });
     if (claude.code !== 0) throw new SuggestError('claude-failed', `Claude stopped with exit ${claude.code}${quote(hideToken(claude.stderr || claude.stdout, claudeToken))}.`);
-    return readSuggestions(hideToken(claude.stdout, claudeToken), known);
+    return readSuggestions(hideToken(claude.stdout, claudeToken), known, type);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -399,7 +421,8 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
  * (or answers the run already going) and returns it at once:
  * `{ id, state: 'running', at }`. `latest(slug)` answers the run going, or
  * the latest finished one from the store, `{ state, suggestions?, message?,
- * at }`, or null when none was ever asked for.
+ * at }`, or null when none was ever asked for. `start(project, type)` asks for
+ * one type of task, and both answers then carry that `type`.
  *
  * `run(options)` is runSuggest (tests swap it); `inputOf(project)` builds
  * the tickets' input: the text, or `{ input, known }` (SP-305) with what the
@@ -410,25 +433,25 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
   const going = new Map();
   let counter = 0;
 
-  function start(project) {
+  function start(project, type = null) {
     const already = going.get(project.slug);
     if (already) return { ...already.run, already: true };
     counter += 1;
-    const entry = { run: { id: `${project.slug}-${Date.now()}-${counter}`, state: 'running', at: now() } };
+    const entry = { run: { id: `${project.slug}-${Date.now()}-${counter}`, state: 'running', at: now(), ...(type ? { type } : {}) } };
     going.set(project.slug, entry);
     log(`suggest-next: started run ${entry.run.id} for ${project.slug}`);
     entry.done = (async () => {
       let outcome;
       try {
-        const given = inputOf(project);
+        const given = inputOf(project, type);
         const { input, known = null } = typeof given === 'string' ? { input: given } : given;
-        const suggestions = await run({ ...options, repo: project.repo, input, known });
+        const suggestions = await run({ ...options, repo: project.repo, input, known, ...(type ? { type } : {}) });
         outcome = { state: 'done', suggestions, message: null };
       } catch (err) {
         outcome = { state: 'failed', suggestions: null, message: err instanceof SuggestError ? err.message : `the run failed (${err?.message ?? err}).` };
       }
       try {
-        store.saveNextSuggestions({ project: project.slug, ...outcome, at: now() });
+        store.saveNextSuggestions({ project: project.slug, ...outcome, type, at: now() });
       } catch (err) {
         log(`suggest-next: run ${entry.run.id} for ${project.slug} finished ${outcome.state} but could not be kept (${err.message}).`);
       }
@@ -447,6 +470,7 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
     const out = { state: kept.state, at: kept.at };
     if (kept.suggestions) out.suggestions = kept.suggestions;
     if (kept.message) out.message = kept.message;
+    if (kept.type) out.type = kept.type;
     return out;
   }
 

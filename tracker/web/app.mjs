@@ -69,6 +69,8 @@ export const DRAFT_KEY = 'tracker-request-draft';
 export const TITLE_MODE_KEY = 'tracker-request-title-mode';
 /** The Suggest Next Tasks box's order, ticks and filed tickets, per project (SP-251), so a redraw or a retry keeps them. */
 export const SUGGEST_STATE_KEY = 'tracker-suggest-next';
+/** The Suggest Next Tasks box's picked type, per project. */
+export const SUGGEST_TYPE_KEY = 'tracker-suggest-next-type';
 /** The Add Task bar's Suggest checkbox (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
 export const SUGGEST_SWITCH_KEY = 'tracker-add-task-suggest';
 export const main = document.getElementById('main');

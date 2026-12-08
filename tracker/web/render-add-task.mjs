@@ -129,9 +129,27 @@ export function andList(items) {
 /** The box's line for a run: what is going on, or why it failed. Empty for a finished one. */
 export function suggestRunLine(run) {
   if (!run) return '';
-  if (run.state === 'running') return 'Reading the project for its next tasks… This takes a few minutes; the list shows here when it is done.';
+  const type = SUGGEST_TYPES.find((t) => t.name === run.type);
+  if (run.state === 'running') return `Reading the project for its next ${type ? type.running : 'tasks'}… This takes a few minutes; the list shows here when it is done.`;
   if (run.state === 'failed') return `No suggestions this time: ${run.message ?? 'the run failed.'}`;
-  return '';
+  return type ? `Suggested ${type.heading}` : '';
+}
+
+/**
+ * The types a next-tasks run may be asked for: the tracker's own four
+ * (lib/ticketClass.js TYPE_LABELS), each with how a run's line names it.
+ */
+export const SUGGEST_TYPES = Object.freeze([
+  { name: 'Feature', heading: 'Features', running: 'features' },
+  { name: 'Fix', heading: 'Fixes', running: 'fixes' },
+  { name: 'Operational', heading: 'Operational Tasks', running: 'operational tasks' },
+  { name: 'Documentation', heading: 'Documentation Tasks', running: 'documentation tasks' },
+]);
+
+/** The Type picker's options, `picked` selected; Any Type (no value) otherwise. */
+export function renderSuggestTypeOptions(picked) {
+  return [{ value: '', label: 'Any Type' }, ...SUGGEST_TYPES.map((t) => ({ value: t.name, label: t.name }))]
+    .map((o) => `<option value="${o.value}"${o.value === (picked ?? '') ? ' selected' : ''}>${o.label}</option>`).join('');
 }
 
 /**

@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo } from './render.mjs';
-import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, refreshing } from './app.mjs';
+import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, refreshing } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 
 /**
@@ -348,6 +348,20 @@ function keepSuggestState(slug, state) {
   } catch { /* the box still works; a redraw starts the list over */ }
 }
 
+/** The type picked for `slug`'s next-tasks runs, or '' for any. */
+export function savedSuggestType(slug) {
+  try { return JSON.parse(localStorage.getItem(SUGGEST_TYPE_KEY) ?? '{}')[slug] ?? ''; } catch { return ''; }
+}
+
+/** Keep `type` as `slug`'s picked type in this browser. */
+function keepSuggestType(slug, type) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SUGGEST_TYPE_KEY) ?? '{}');
+    all[slug] = type;
+    localStorage.setItem(SUGGEST_TYPE_KEY, JSON.stringify(all));
+  } catch { /* the picker still works; a reload shows Any Type */ }
+}
+
 /** What the box says when a suggestion run could not be started or read (no word from the tracker). */
 const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
 
@@ -372,6 +386,9 @@ const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
  * project they went into). A step that fails says which and stops; each
  * filed ticket is kept at once, so pressing it again files nothing twice.
  * A failed run says why and offers Try Again.
+ *
+ * The Type picker beside the button (SP-544) asks for one type of task; the
+ * choice is kept per project, and a run's line names the type it was for.
  */
 export function wireSuggestNext(slug, view) {
   // The Suggest Next Tasks part of the Add Task box (SP-303), and the box it folds in.
@@ -380,6 +397,8 @@ export function wireSuggestNext(slug, view) {
   const run = box.querySelector('button.suggest-run');
   const runNote = box.querySelector('.run-note');
   const runRow = box.querySelector('.run-row');
+  const typeLabel = box.querySelector('label.suggest-type');
+  const typePick = typeLabel.querySelector('select');
   const list = box.querySelector('ol.suggestions');
   const fileRow = box.querySelector('.file-row');
   const fileButton = box.querySelector('button.file-order');
@@ -416,6 +435,8 @@ export function wireSuggestNext(slug, view) {
     // with none, it is back at the top. Its status line stays at the top.
     if (state) { if (run.parentNode !== fileRow) fileRow.append(run); }
     else if (run.parentNode !== runRow) runRow.prepend(run);
+    // The Type picker stays just before the button, wherever the button is.
+    run.before(typeLabel);
     if (focusIndex != null) list.querySelector(`li[data-index="${focusIndex}"] .drag-handle`)?.focus();
   };
   const move = (from, to, focus = false) => {
@@ -435,6 +456,7 @@ export function wireSuggestNext(slug, view) {
     say(runNote, suggestRunLine(latest), latest?.state === 'failed' ? 'error' : 'quiet');
     running = latest?.state === 'running';
     run.disabled = running;
+    typePick.disabled = running;
     // While a run is going its rows are about to be replaced: nothing is filed from them.
     fileButton.disabled = running;
     run.textContent = latest?.state === 'failed' ? 'Try Again' : latest?.state === 'done' ? 'Suggest Again' : 'Suggest Next Tasks';
@@ -482,7 +504,7 @@ export function wireSuggestNext(slug, view) {
     say(runNote, 'Starting…');
     let started;
     try {
-      ({ run: started } = await api('POST', path, {}));
+      ({ run: started } = await api('POST', path, typePick.value ? { type: typePick.value } : {}));
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; no suggestions were asked for.');
       say(runNote, `No suggestions this time: ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED}`, 'error');
@@ -491,6 +513,12 @@ export function wireSuggestNext(slug, view) {
       return;
     }
     show(started);
+  });
+
+  typePick.addEventListener('change', () => {
+    keepSuggestType(slug, typePick.value);
+    // The picked option is now the drawn one, so the page's own redraw is not held back by it.
+    for (const o of typePick.options) o.defaultSelected = o.selected;
   });
 
   // The i on a row (SP-304): its suggestion's About box, found by the

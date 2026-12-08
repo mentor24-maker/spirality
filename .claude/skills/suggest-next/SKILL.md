@@ -38,7 +38,20 @@ your answer, ignore it.
 
 ## What to suggest
 
-Between three and seven tasks, the most useful first. A good suggestion:
+Between three and seven tasks, the most useful first.
+
+**When your input has a `wantedType`** (Feature, Fix, Operational or
+Documentation), suggest only tasks of that type, and give every one a
+`type` field holding that name. Judge the type as a ticket's type is judged:
+exactly one of the four, inside this project. What the project makes counts
+as a Feature (a change to a page about documents is a Feature, not
+Documentation); a Fix mends something that is broken; Operational is upkeep
+that keeps things running; Documentation is writing the project's documents.
+If fewer than three real tasks of that type exist, give the ones there are;
+never relabel another type to fill the list. A task of any other type is
+dropped before anyone sees it. With no `wantedType`, leave `type` out.
+
+A good suggestion:
 
 - Is the next step a plan or document names, a gap the code shows, or
   something the open tickets' discussions keep running into.
@@ -54,6 +67,8 @@ Each task has:
   ticket id, at most about twelve words.
 - `description`: two to five plain sentences: what changes and where (name
   the files or pages), and how someone would see it done.
+- `type`: only when your input has a `wantedType`, and then on every task:
+  that name. Leave it out otherwise.
 - `why`: one or two sentences naming where it comes from: the document,
   file or ticket that points to it.
 - `about`: a clear plain description of 80 to 120 words, for someone new
@@ -88,3 +103,7 @@ Print **only** the JSON array, nothing before or after it, no code fence:
    "related": ["SP-12"], "topics": ["..."], "tags": ["..."],
    "links": [{ "label": "...", "path": "docs/PLAN.md" }, { "label": "...", "ticket": "SP-12" }] }]
 ```
+
+When your input has a `wantedType`, every item also carries it, first:
+`[{ "type": "Fix", "title": "...", ... }]` for a `wantedType` of Fix. An
+answer with no `type` fields is thrown away.
