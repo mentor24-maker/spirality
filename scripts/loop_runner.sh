@@ -178,6 +178,9 @@ CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")
 # scripts/claude_token_to_doppler.sh. It is read from the Doppler project and
 # config of THIS folder's own manifest, never the project's a runner works
 # for: every project's lanes run from here, so one token serves them all.
+# The read is made from this folder too: Doppler picks its sign-in by the
+# folder it runs in, and a project's folder may carry one that reads only
+# that project (SP-554).
 # The value lives in a shell variable that is never exported, printed or put
 # on a command line (ps shows command lines, not environments); only the
 # claude process, and what it starts, gets it. A token that cannot be read
@@ -211,7 +214,7 @@ read_claude_token() {
     return 0
   fi
   err="$(mktemp "${TMPDIR:-/tmp}/$LANE-token-err.XXXXXX")"
-  got="$("$DOPPLER_BIN" secrets get "$CLAUDE_TOKEN_KEY" --plain --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" 2>"$err")"
+  got="$(cd "$REPO" && "$DOPPLER_BIN" secrets get "$CLAUDE_TOKEN_KEY" --plain --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" 2>"$err")"
   code=$?
   if [ "$code" -ne 0 ]; then
     if grep -qi "could not find requested secret" "$err" 2>/dev/null; then
