@@ -140,7 +140,7 @@ test('Diagnostics: a source that cannot be read is named, and the page never say
   } finally { await f.cleanup(); }
 });
 
-test('Diagnostics: GET /reports carries the alerts, and the page draws them under the headline figures, in Mountain time', async () => {
+test('Diagnostics: GET /reports carries the alerts, and the hidden section still draws them', async () => {
   const f = await demo();
   try {
     const { body } = await f.call('GET', '/reports');
@@ -152,9 +152,6 @@ test('Diagnostics: GET /reports carries the alerts, and the page draws them unde
     assert.match(html, /<a href="\/t\/A-1">/);
     assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
     assert.doesNotMatch(html, /<table|Reply/);
-    const page = pageScript();
-    const fn = page.slice(page.indexOf('async function drawReporting('));
-    assert.ok(fn.indexOf('${diagnosticsSection(r.diagnostics)}') > fn.indexOf('<div class="productivity-row">'));
   } finally { await f.cleanup(); }
 });
 
@@ -441,4 +438,20 @@ test('Overall Health: a reported check shows its own word, and Cannot Tell once 
   assert.equal(row().state, 'cannot-tell');
   assert.match(row().reading, /^No report since /);
   store.close();
+});
+
+test('Recent Tasks: the newest finished tasks of the projects the reader sees, narrowed and refused as asked', async () => {
+  const f = await demo();
+  try {
+    const get = (query) => f.call('GET', `/reports/recent?${query}`);
+    const all = (await get('range=all&limit=50')).body.tasks;
+    assert.ok(all.length > 0);
+    assert.deepEqual(all.map((x) => x.at), all.map((x) => x.at).sort().reverse(), 'newest first');
+    const finished = (await f.call('GET', '/reports?range=all')).body.custom.lists.tasks.map((x) => x.id);
+    assert.deepEqual(all.map((x) => x.id).sort(), finished.sort(), 'finished means what the rest of the page means');
+    const alpha = (await get('project=alpha&range=all&limit=10')).body.tasks;
+    assert.ok(alpha.length <= 10 && alpha.every((x) => x.projectName === 'Alpha'));
+    for (const query of ['range=all', 'limit=10', 'range=year&limit=10', 'range=all&limit=11']) assert.equal((await get(query)).status, 400, query);
+    assert.equal((await get('project=nope&range=all&limit=10')).status, 404);
+  } finally { await f.cleanup(); }
 });

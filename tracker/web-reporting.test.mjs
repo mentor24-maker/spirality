@@ -463,7 +463,7 @@ test('Reporting: the custom range splits started and finished by day, one entry 
 test('Reporting: a bar chart sits right of the Key Performance Indicators pod, drawn from the timeframe\'s days and gone on a bad range (SP-368, SP-496)', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
-  // Its place: one row, the figures first, the chart after it; the title and pickers above, Diagnostics below.
+  // Its place: one row, the figures first, the chart after it; the title and pickers above, the report tables below.
   assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><\/div>\s*<form class="report-scope">/);
   assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
   assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
@@ -1014,11 +1014,13 @@ test('the Reporting page draws Where the Time Goes from the server: four buckets
   for (const heading of ['Task', 'Name', 'Total']) assert.match(draw, new RegExp(`<th(?: class="count")?>${heading}</th>`), heading);
 });
 
-test('Reporting: Diagnostics sits in a side panel beside the report tables, after the report tables on a narrow window (SP-547)', () => {
+test('Reporting: Recent Tasks sits in a side panel beside the report tables, after the report tables on a narrow window (SP-547, SP-559)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('export function diagnosticsSection'));
-  assert.equal(draw.split('diagnosticsSection(r.diagnostics)').length, 2, 'drawn once');
-  assert.match(draw, /sectionHead\(2, 'Open Now'\)[\s\S]*API Usage<\/a>[^\n]*\s*<\/div>\s*<aside class="reporting-aside">\$\{diagnosticsSection\(r\.diagnostics\)\}<\/aside>\s*<\/div>\s*`;/);
+  assert.doesNotMatch(draw, /diagnosticsSection\(r\.diagnostics\)/, 'Diagnostics is hidden');
+  assert.match(draw, /sectionHead\(2, 'Open Now'\)[\s\S]*API Usage<\/a>[^\n]*\s*<\/div>\s*<aside class="reporting-aside">\$\{recentSection\([^\n]*\)\}<\/aside>\s*<\/div>\s*`;/);
+  assert.match(draw, /sectionHead\(2, 'Recent Tasks'\)/);
+  for (const label of ['Project', 'Timeframe', 'Number of Results']) assert.ok(draw.includes(`'${label}'`), label);
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.reporting-columns \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 22rem;/);
   assert.match(css, /\.reporting-aside \{[^}]*position: sticky; top: calc\(3\.5rem[^}]*max-height: calc\(100vh - 7\.5rem[^}]*overflow: auto;/);
@@ -1200,9 +1202,9 @@ test('Reporting: no explanation paragraphs on the page; each section has an "i" 
   assert.doesNotMatch(src, /how-open|how-counted|howCountedDialog|HOW_COUNTED/, 'the single How It\'s Counted popup is gone');
   assert.doesNotMatch(src, /<p class="quiet">All time\.<\/p>/);
   const list = src.slice(src.indexOf('const SECTION_INFO'), src.indexOf('SECTION_INFO[\'Tasks with the Most Time\']'));
-  assert.deepEqual([...list.matchAll(/^  '([^']+)': /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Outcomes', 'Merge Conflicts', 'Tasks with the Most Time']);
+  assert.deepEqual([...list.matchAll(/^  '([^']+)': /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Recent Tasks', 'Open Now', 'Outcomes', 'Merge Conflicts', 'Tasks with the Most Time']);
   // Every section with a heading draws it through sectionHead, so none lacks its button.
-  for (const name of ['Key Performance Indicators', 'By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Tasks with the Most Time', 'Outcomes', 'Merge Conflicts']) {
+  for (const name of ['Key Performance Indicators', 'By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Tasks with the Most Time', 'Outcomes', 'Merge Conflicts', 'Recent Tasks']) {
     assert.ok(src.includes(`sectionHead(${name === 'Key Performance Indicators' ? 3 : 2}, '${name}')`), name);
   }
   assert.match(src, /<button type="button" class="section-info" aria-haspopup="dialog" aria-label="About \$\{escapeHtml\(name\)\}"[^\n]*\$\{INFO_ICON\}<\/button>/);
