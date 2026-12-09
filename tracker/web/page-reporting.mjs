@@ -120,8 +120,15 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ['Human Hours', f.humanHours.estimated ? escapeHtml(hoursOf(f.humanHours.hours)) : quiet('no estimates yet')],
     ['Full-time Coders', f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / (Number(f.humanHours.days) * 5 / 7) / 8) * 10) / 10) : quiet('no estimates yet')],
   ] : [];
-  const kpiKeys = ['tasks', 'features', 'hours', 'coders'];
-  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map(([label, figure], i) => `<div class="kpi"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`).join('')}</dl><dialog class="kpi-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
+  // The second row (SP-556): three figures worked out from the four above, each sitting in the gap between the two it comes from. A divide by zero is a quiet note, never NaN or Infinity.
+  const kpiDerived = f ? [
+    ['% Features', r.type ? quiet('every type only') : f.finished > 0 ? `${Math.round((Number(f.byType.feature.finished) / Number(f.finished)) * 100)}%` : quiet('no task finished')],
+    ['Human Hours / Feature', r.type ? quiet('every type only') : !f.byType.feature.finished ? quiet('no feature finished') : (f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.byType.feature.finished)) * 10) / 10) : quiet('no estimates yet'))],
+    ['Weekly Hours / FT Coder', String(WEEKLY_CODER_HOURS)],
+  ] : [];
+  const kpiKeys = ['tasks', 'features', 'hours', 'coders', 'featurePct', 'hoursPerFeature', 'weekHours'];
+  const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`;
+  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}</dl><dialog class="kpi-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
@@ -208,7 +215,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     picker.addEventListener('change', () => redraw(r.project ?? '', { ...picked(), preset: 'custom' }, r.type ?? ''));
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
-  wireKpiPopups(main.querySelector('.kpi-pod'), f, range);
+  wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type);
   wireHowCounted(main.querySelector('.how-open'), main.querySelector('dialog.how-counted'));
   for (const button of main.querySelectorAll('.fold-toggle')) {
     button.addEventListener('click', () => {
@@ -233,11 +240,15 @@ function foldButton(open = 'Show Less', extra = '') {
   return `<p><button type="button" class="btn btn-sm fold-toggle${extra}" data-open="${open}" aria-expanded="false">Show All</button></p>`;
 }
 
+/** The work week Full-time Coders assumes: 8 hours a day, 5 days. */
+const WEEKLY_CODER_HOURS = 40;
+
 /** What each section counts, one entry per section: the How It's Counted popup. */
 const HOW_COUNTED = [
   ['By Type', 'Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.'],
   ['Efficiency', 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.'],
   ['Who Started', 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.'],
+  ['Key Performance Indicators', 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that Full-time Coders assumes, and is not worked out from the tasks.'],
   ['Human Hours', "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here."],
   ['Where the Time Goes', "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken."],
   ['Open Now', 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.'],
@@ -547,7 +558,7 @@ function reportsPath(slug, range, type = '') {
  * Human Hours lists the finished tasks with an estimate and counts the rest;
  * Full-time Coders shows its sum as plain arithmetic.
  */
-export function kpiPopup(key, f, range) {
+export function kpiPopup(key, f, range, type = '') {
   const lists = f.lists;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   const link = (x) => `<a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a>`;
@@ -565,6 +576,36 @@ export function kpiPopup(key, f, range) {
     };
   }
   const hours = f.humanHours;
+  // Features Completed counts every type while Tasks Completed and Human Hours count the picked one, so a ratio of them means nothing (SP-556).
+  if (type && (key === 'featurePct' || key === 'hoursPerFeature')) {
+    return {
+      title: `${key === 'featurePct' ? '% Features' : 'Human Hours / Feature'}: every type only, ${timeframe}`,
+      body: '<p class="quiet">Features Completed counts every type, but the other figures count only the Type picked, so this figure is shown only when Type is Any.</p>',
+    };
+  }
+  if (key === 'featurePct') {
+    const n = Number(f.byType.feature.finished);
+    const total = Number(f.finished);
+    return {
+      title: `% Features: ${total > 0 ? `${Math.round((n / total) * 100)}%` : 'no task finished'}, ${timeframe}`,
+      body: total > 0 ? `<p class="kpi-sum">${n} feature${n === 1 ? '' : 's'} ÷ ${total} task${total === 1 ? '' : 's'} = <strong>${Math.round((n / total) * 100)}%</strong></p>` : empty,
+    };
+  }
+  if (key === 'hoursPerFeature') {
+    const n = Number(f.byType.feature.finished);
+    const per = n > 0 && hours.estimated ? Math.round((Number(hours.hours) / n) * 10) / 10 : null;
+    return {
+      title: `Human Hours / Feature: ${per ?? (n > 0 ? 'no estimates yet' : 'no feature finished')}, ${timeframe}`,
+      body: per != null ? `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ ${n} feature${n === 1 ? '' : 's'} = <strong>${per}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`
+        : (n > 0 ? '<p class="quiet">No estimates yet in this timeframe.</p>' : '<p class="quiet">No feature finished in this timeframe.</p>'),
+    };
+  }
+  if (key === 'weekHours') {
+    return {
+      title: `Weekly Hours / FT Coder: ${WEEKLY_CODER_HOURS}, ${timeframe}`,
+      body: `<p class="kpi-sum">8 hours a day × 5 days = <strong>${WEEKLY_CODER_HOURS}</strong></p><p class="quiet">Not worked out from the tasks: it is the work week that Full-time Coders assumes.</p>`,
+    };
+  }
   if (key === 'hours') {
     const counted = lists.tasks.filter((x) => x.hours != null);
     const rows = counted.map((x) => `<tr><td class="count">${link(x)}</td><td class="name task" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(hoursOf(x.hours))}</td></tr>`).join('');
@@ -585,13 +626,13 @@ export function kpiPopup(key, f, range) {
 }
 
 /** Open a figure's popup on a click or Enter, and fill it from the timeframe's answer each time. */
-function wireKpiPopups(pod, f, range) {
+function wireKpiPopups(pod, f, range, type = '') {
   if (!pod || !f) return;
   const dialog = pod.querySelector('dialog.kpi-details');
   for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
   for (const b of pod.querySelectorAll('button.kpi-open')) {
     b.addEventListener('click', () => {
-      const shown = kpiPopup(b.dataset.kpi, f, range);
+      const shown = kpiPopup(b.dataset.kpi, f, range, type);
       dialog.querySelector('#kpi-details-title').textContent = shown.title;
       dialog.querySelector('.kpi-details-body').innerHTML = shown.body;
       dialog.showModal();

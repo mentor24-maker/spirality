@@ -1,0 +1,3 @@
+## 2026-12-08 — Additional metrics for KPIs pod on Reporting
+
+The Key Performance Indicators box on the Reporting page now has a second row of three figures, each sitting in the gap between the two figures above it that it is worked out from: % Features (Features Completed ÷ Tasks Completed), Human Hours / Feature (Human Hours ÷ Features Completed) and Weekly Hours / FT Coder (always 40, the work week that Full-time Coders already assumes). When there is nothing to divide by, the figure shows a quiet note ("no task finished", "no feature finished", "no estimates yet") rather than a bad number. Each label opens a popup showing its sum, and How It's Counted explains all three. On a narrow window the three stack under the top four.

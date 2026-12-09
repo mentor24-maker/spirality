@@ -327,21 +327,46 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.match(fn, /<h3>Key Performance Indicators<\/h3>/);
   // The figures, in order, run here against a timeframe's answer.
   const start = fn.indexOf('const kpiFigures');
-  const src = fn.slice(start, fn.indexOf('const kpiPod'));
-  const drawFigures = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', `${src}\nreturn kpiFigures;`);
+  const src = fn.slice(start, fn.indexOf('const kpiKeys'));
+  const drawFigures = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', 'r = {}', `${src}\nreturn kpiFigures;`);
+  const drawDerived = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', 'r = {}', `${src}\nreturn kpiDerived;`);
   const quiet = (t) => `<span class="quiet">${t}</span>`;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   const esc = (t) => String(t);
   const answer = (hours, estimated) => ({ finished: 7, byType: { feature: { finished: 3 } }, humanHours: { hours, estimated, days: 30 } });
-  assert.deepEqual(drawFigures(answer(120, 4), esc, quiet, hoursOf), [
+  assert.deepEqual(drawFigures(answer(120, 4), esc, quiet, hoursOf, 40), [
     ['Tasks Completed', '7'], ['Features Completed', '3'], ['Human Hours', '120 hours'], ['Full-time Coders', '0.7'],
   ]);
-  const none = drawFigures(answer(null, 0), esc, quiet, hoursOf);
+  const none = drawFigures(answer(null, 0), esc, quiet, hoursOf, 40);
   assert.equal(none[2][1], '<span class="quiet">no estimates yet</span>');
   assert.equal(none[3][1], '<span class="quiet">no estimates yet</span>');
-  assert.deepEqual(drawFigures(null, esc, quiet, hoursOf) ?? [], [], 'a range the server could not be asked for draws no figures');
+  assert.deepEqual(drawFigures(null, esc, quiet, hoursOf, 40) ?? [], [], 'a range the server could not be asked for draws no figures');
+  // The second row (SP-556), and its divide-by-zero cases.
+  assert.deepEqual(drawDerived(answer(120, 4), esc, quiet, hoursOf, 40), [['% Features', '43%'], ['Human Hours / Feature', '40'], ['Weekly Hours / FT Coder', '40']]);
+  const q = (t) => `<span class="quiet">${t}</span>`;
+  const noTask = drawDerived({ finished: 0, byType: { feature: { finished: 0 } }, humanHours: { hours: null, estimated: 0, days: 30 } }, esc, quiet, hoursOf, 40);
+  assert.equal(noTask[0][1], q('no task finished'));
+  assert.equal(noTask[1][1], q('no feature finished'));
+  assert.equal(noTask[2][1], '40', 'always 40');
+  const noHours = drawDerived(answer(null, 0), esc, quiet, hoursOf, 40);
+  assert.equal(noHours[1][1], q('no estimates yet'));
+  assert.deepEqual(drawDerived(null, esc, quiet, hoursOf, 40), []);
+  // Different numbers for the two ratios, so a mix-up with the fixed 40 would fail: 90 hours / 3 features = 30, 3 of 7 = 43%.
+  const ninety = { finished: 7, byType: { feature: { finished: 3 } }, humanHours: { hours: 90, estimated: 4, days: 30 } };
+  assert.deepEqual(drawDerived(ninety, esc, quiet, hoursOf, 40, { type: '' }), [['% Features', '43%'], ['Human Hours / Feature', '30'], ['Weekly Hours / FT Coder', '40']]);
+  // With a Type picked the two ratios mix sets of tasks, so they show a quiet note; the fixed 40 stays.
+  assert.deepEqual(drawDerived(ninety, esc, quiet, hoursOf, 40, { type: 'fix' }), [['% Features', q('every type only')], ['Human Hours / Feature', q('every type only')], ['Weekly Hours / FT Coder', '40']]);
+  for (const row of [noTask, noHours]) for (const [, v] of row) assert.doesNotMatch(v, /NaN|Infinity/);
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
-  assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(4,/);
+  assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(8,/, 'eight half-columns: each top figure spans two');
+  assert.match(css, /\.kpi \{ grid-column: span 2; \}/);
+  assert.match(css, /\.kpi\.kpi-derived dt \{ font-size: var\(--text-base\); \}/, 'doubled class so it outweighs .kpi dt');
+  assert.match(css, /\.kpi-derived:nth-child\(5\) \{ grid-column: 1 \/ span 2; \}/);
+  assert.match(css, /\.kpi-derived:nth-child\(6\) \{ grid-column: 3 \/ span 2; \}/);
+  assert.match(css, /\.kpi-derived:nth-child\(7\) \{ grid-column: 5 \/ span 2; \}/);
+  assert.match(css, /\.kpi-derived \{ justify-self: end; translate: calc\(50% \+ var\(--space-4\) \/ 2\); \}/, 'centred on the gap: right edge plus half the gap');
+  assert.match(css, /\.kpi-derived \{ justify-self: stretch; translate: none; \}/, 'no offset when stacked');
+  assert.match(css, /@media \(max-width: 700px\) \{[^\n]*\.kpi, \.kpi-derived:nth-child\(n\) \{ grid-column: auto; \}/, 'the three stack on a narrow window');
   assert.match(css, /@media \(max-width: 700px\) \{[^\n]*\.kpi-grid \{ grid-template-columns: repeat\(2,/, 'two columns on a narrow window');
   assert.match(css, /\.kpi dt \{[^}]*font-size: var\(--text-lg\); font-weight: 700/);
   assert.match(css, /\.kpi dd \{[^}]*font-size: var\(--text-4xl\); font-weight: 700/);
@@ -1128,7 +1153,7 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   const start = app.indexOf('export function kpiPopup');
   const src = app.slice(start, app.indexOf('/** Open a figure', start)).replace('export function', 'function');
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const popup = new Function('escapeHtml', `${src}\nreturn kpiPopup;`)(esc);
+  const popup = new Function('escapeHtml', 'WEEKLY_CODER_HOURS', `${src}\nreturn kpiPopup;`)(esc, 40);
   const row = (id, name, type, hours) => ({ id, name, type, at: '2026-11-03T18:00:00.000Z', hours });
   const f = {
     lists: { tasks: [row('SP-1', '<b>Bold</b>', 'feature', 3), row('SP-2', 'Fix it', 'fix', null), row('SP-3', 'Third', 'feature', 1.5)], features: [row('SP-1', '<b>Bold</b>', 'feature', 3), row('SP-3', 'Third', 'feature', 1.5)] },
@@ -1150,6 +1175,12 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   assert.doesNotMatch(hours.body, /Fix it/, 'a task with no estimate is counted, not listed');
   const coders = popup('coders', f, range);
   assert.match(coders.body, /4\.5 hours ÷ \(3 days × 5\/7\) ÷ 8 hours a day = <strong>0\.3<\/strong>/);
+  const g = { ...f, finished: 12, byType: { feature: { finished: 3 } } };
+  assert.match(popup('featurePct', g, range).body, /3 features ÷ 12 tasks = <strong>25%<\/strong>/);
+  assert.match(popup('hoursPerFeature', g, range).body, /4\.5 hours ÷ 3 features = <strong>1\.5<\/strong>/);
+  assert.match(popup('weekHours', g, range).body, /<strong>40<\/strong>/);
+  assert.match(popup('featurePct', { ...g, finished: 0, byType: { feature: { finished: 0 } } }, range).body, /No task finished/);
+  assert.match(popup('hoursPerFeature', { ...g, byType: { feature: { finished: 0 } } }, range).body, /No feature finished/);
   assert.match(popup('tasks', { ...f, lists: { tasks: [], features: [] } }, { preset: 'all' }).body, /No task finished/);
   assert.match(popup('tasks', f, { preset: 'all' }).title, /All Time$/);
 });
@@ -1159,7 +1190,7 @@ test('Reporting: no explanation paragraphs on the page; one How It\'s Counted po
   const draw = src.slice(src.indexOf('main.innerHTML = `'), src.indexOf('const looks = stageLooks'));
   assert.doesNotMatch(draw, /<h2>[^<]*<\/h2>\s*<p class="quiet">/, 'headings go straight to their figures');
   const list = src.slice(src.indexOf('const HOW_COUNTED'), src.indexOf('function howCountedDialog'));
-  assert.deepEqual([...list.matchAll(/^  \['([^']+)', /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Outcomes', 'Merge Conflicts']);
+  assert.deepEqual([...list.matchAll(/^  \['([^']+)', /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Outcomes', 'Merge Conflicts']);
   assert.match(src, /<dialog class="kpi-details how-counted"[^\n]*>How It's Counted<\/h2>[^\n]*Close<\/button><\/div><\/dialog>/);
   assert.match(src, /button\.addEventListener\('click', \(\) => dialog\.showModal\(\)\);/);
   for (const kept of ['tasks are listed', 'conflicts whose note names its files', 'No merges or conflicts recorded yet', 'Waiting on you right now', 'API Usage</a>']) assert.ok(src.includes(kept), kept);

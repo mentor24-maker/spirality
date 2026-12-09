@@ -400,8 +400,16 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .productivity-row { display: flex; align-items: stretch; gap: var(--space-5); }
 .kpi-pod { flex: 0 0 auto; box-sizing: border-box; padding: var(--space-3); border: 1px solid var(--navy); border-radius: var(--radius-container); background: linear-gradient(to bottom, var(--kpi-gradient-from), var(--bg-surface)); }
 .kpi-pod h3 { margin: 0 0 var(--space-3); }
-.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(6rem, auto)); gap: var(--space-4); margin: 0; }
+.kpi-grid { display: grid; grid-template-columns: repeat(8, minmax(3rem, auto)); gap: var(--space-4); margin: 0; }
 .kpi { text-align: center; }
+.kpi { grid-column: span 2; }
+/* The second row (SP-556): each figure is centred on the gap to the right of the figure above it (its right edge plus half the gap). */
+.kpi-derived:nth-child(5) { grid-column: 1 / span 2; }
+.kpi-derived:nth-child(6) { grid-column: 3 / span 2; }
+.kpi-derived:nth-child(7) { grid-column: 5 / span 2; }
+.kpi-derived { justify-self: end; translate: calc(50% + var(--space-4) / 2); }
+.kpi.kpi-derived dt { font-size: var(--text-base); }
+.kpi.kpi-derived dd { font-size: var(--text-2xl); }
 .kpi dt { font-size: var(--text-lg); font-weight: 700; }
 .kpi-open { font: inherit; font-weight: 700; background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--ink-primary); text-align: center; text-decoration: underline dotted; }
 .kpi-open:hover { text-decoration: underline; }
@@ -436,7 +444,7 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; }
 .productivity-chart .chart-empty { margin: var(--space-5) 0; text-align: center; }
 @media (max-width: 1150px) { .productivity-row { flex-wrap: wrap; } .productivity-chart { flex-basis: 100%; } }
-@media (max-width: 700px) { .kpi-pod { flex-basis: 100%; } .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .kpi-pod { flex-basis: 100%; } .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi, .kpi-derived:nth-child(n) { grid-column: auto; } .kpi-derived { justify-self: stretch; translate: none; } }
 /* Under Reporting's top row: the report tables, and Diagnostics in a narrow panel that stays in view below the sticky header, scrolling on its own when taller than the window; one column, the panel last, on a narrow one. */
 .reporting-columns { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: var(--space-7); align-items: start; margin-top: 1rem; }
 .reporting-main { min-width: 0; }
