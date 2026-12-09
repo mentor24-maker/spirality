@@ -355,9 +355,11 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(8,/, 'eight half-columns: each top figure spans two');
   assert.match(css, /\.kpi \{ grid-column: span 2; \}/);
-  assert.match(css, /\.kpi-derived:nth-child\(5\) \{ grid-column: 2 \/ span 2; \}/);
-  assert.match(css, /\.kpi-derived:nth-child\(6\) \{ grid-column: 4 \/ span 2; \}/);
-  assert.match(css, /\.kpi-derived:nth-child\(7\) \{ grid-column: 6 \/ span 2; \}/);
+  assert.match(css, /\.kpi-derived:nth-child\(5\) \{ grid-column: 1 \/ span 2; \}/);
+  assert.match(css, /\.kpi-derived:nth-child\(6\) \{ grid-column: 3 \/ span 2; \}/);
+  assert.match(css, /\.kpi-derived:nth-child\(7\) \{ grid-column: 5 \/ span 2; \}/);
+  assert.match(css, /\.kpi-derived \{ justify-self: end; translate: calc\(50% \+ var\(--space-4\) \/ 2\); \}/, 'centred on the gap: right edge plus half the gap');
+  assert.match(css, /\.kpi-derived \{ justify-self: stretch; translate: none; \}/, 'no offset when stacked');
   assert.match(css, /@media \(max-width: 700px\) \{[^\n]*\.kpi, \.kpi-derived:nth-child\(n\) \{ grid-column: auto; \}/, 'the three stack on a narrow window');
   assert.match(css, /@media \(max-width: 700px\) \{[^\n]*\.kpi-grid \{ grid-template-columns: repeat\(2,/, 'two columns on a narrow window');
   assert.match(css, /\.kpi dt \{[^}]*font-size: var\(--text-lg\); font-weight: 700/);

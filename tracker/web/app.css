@@ -403,10 +403,11 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .kpi-grid { display: grid; grid-template-columns: repeat(8, minmax(3rem, auto)); gap: var(--space-4); margin: 0; }
 .kpi { text-align: center; }
 .kpi { grid-column: span 2; }
-/* The second row (SP-556): each figure sits on the line between two figures above. */
-.kpi-derived:nth-child(5) { grid-column: 2 / span 2; }
-.kpi-derived:nth-child(6) { grid-column: 4 / span 2; }
-.kpi-derived:nth-child(7) { grid-column: 6 / span 2; }
+/* The second row (SP-556): each figure is centred on the gap to the right of the figure above it (its right edge plus half the gap). */
+.kpi-derived:nth-child(5) { grid-column: 1 / span 2; }
+.kpi-derived:nth-child(6) { grid-column: 3 / span 2; }
+.kpi-derived:nth-child(7) { grid-column: 5 / span 2; }
+.kpi-derived { justify-self: end; translate: calc(50% + var(--space-4) / 2); }
 .kpi-derived dt { font-size: var(--text-base); }
 .kpi.kpi-derived dd { font-size: var(--text-2xl); }
 .kpi dt { font-size: var(--text-lg); font-weight: 700; }
@@ -443,7 +444,7 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; }
 .productivity-chart .chart-empty { margin: var(--space-5) 0; text-align: center; }
 @media (max-width: 1150px) { .productivity-row { flex-wrap: wrap; } .productivity-chart { flex-basis: 100%; } }
-@media (max-width: 700px) { .kpi-pod { flex-basis: 100%; } .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi, .kpi-derived:nth-child(n) { grid-column: auto; } }
+@media (max-width: 700px) { .kpi-pod { flex-basis: 100%; } .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi, .kpi-derived:nth-child(n) { grid-column: auto; } .kpi-derived { justify-self: stretch; translate: none; } }
 /* Under Reporting's top row: the report tables, and Diagnostics in a narrow panel that stays in view below the sticky header, scrolling on its own when taller than the window; one column, the panel last, on a narrow one. */
 .reporting-columns { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: var(--space-7); align-items: start; margin-top: 1rem; }
 .reporting-main { min-width: 0; }
