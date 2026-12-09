@@ -408,7 +408,7 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .kpi-derived:nth-child(6) { grid-column: 3 / span 2; }
 .kpi-derived:nth-child(7) { grid-column: 5 / span 2; }
 .kpi-derived { justify-self: end; translate: calc(50% + var(--space-4) / 2); }
-.kpi-derived dt { font-size: var(--text-base); }
+.kpi.kpi-derived dt { font-size: var(--text-base); }
 .kpi.kpi-derived dd { font-size: var(--text-2xl); }
 .kpi dt { font-size: var(--text-lg); font-weight: 700; }
 .kpi-open { font: inherit; font-weight: 700; background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--ink-primary); text-align: center; text-decoration: underline dotted; }

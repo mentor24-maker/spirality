@@ -122,8 +122,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   ] : [];
   // The second row (SP-556): three figures worked out from the four above, each sitting in the gap between the two it comes from. A divide by zero is a quiet note, never NaN or Infinity.
   const kpiDerived = f ? [
-    ['% Features', f.finished > 0 ? `${Math.round((Number(f.byType.feature.finished) / Number(f.finished)) * 100)}%` : quiet('no task finished')],
-    ['Human Hours / Feature', !f.byType.feature.finished ? quiet('no feature finished') : (f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.byType.feature.finished)) * 10) / 10) : quiet('no estimates yet'))],
+    ['% Features', r.type ? quiet('every type only') : f.finished > 0 ? `${Math.round((Number(f.byType.feature.finished) / Number(f.finished)) * 100)}%` : quiet('no task finished')],
+    ['Human Hours / Feature', r.type ? quiet('every type only') : !f.byType.feature.finished ? quiet('no feature finished') : (f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.byType.feature.finished)) * 10) / 10) : quiet('no estimates yet'))],
     ['Weekly Hours / FT Coder', String(WEEKLY_CODER_HOURS)],
   ] : [];
   const kpiKeys = ['tasks', 'features', 'hours', 'coders', 'featurePct', 'hoursPerFeature', 'weekHours'];
@@ -215,7 +215,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     picker.addEventListener('change', () => redraw(r.project ?? '', { ...picked(), preset: 'custom' }, r.type ?? ''));
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
-  wireKpiPopups(main.querySelector('.kpi-pod'), f, range);
+  wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type);
   wireHowCounted(main.querySelector('.how-open'), main.querySelector('dialog.how-counted'));
   for (const button of main.querySelectorAll('.fold-toggle')) {
     button.addEventListener('click', () => {
@@ -558,7 +558,7 @@ function reportsPath(slug, range, type = '') {
  * Human Hours lists the finished tasks with an estimate and counts the rest;
  * Full-time Coders shows its sum as plain arithmetic.
  */
-export function kpiPopup(key, f, range) {
+export function kpiPopup(key, f, range, type = '') {
   const lists = f.lists;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   const link = (x) => `<a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a>`;
@@ -576,6 +576,13 @@ export function kpiPopup(key, f, range) {
     };
   }
   const hours = f.humanHours;
+  // Features Completed counts every type while Tasks Completed and Human Hours count the picked one, so a ratio of them means nothing (SP-556).
+  if (type && (key === 'featurePct' || key === 'hoursPerFeature')) {
+    return {
+      title: `${key === 'featurePct' ? '% Features' : 'Human Hours / Feature'}: every type only, ${timeframe}`,
+      body: '<p class="quiet">Features Completed counts every type, but the other figures count only the Type picked, so this figure is shown only when Type is Any.</p>',
+    };
+  }
   if (key === 'featurePct') {
     const n = Number(f.byType.feature.finished);
     const total = Number(f.finished);
@@ -619,13 +626,13 @@ export function kpiPopup(key, f, range) {
 }
 
 /** Open a figure's popup on a click or Enter, and fill it from the timeframe's answer each time. */
-function wireKpiPopups(pod, f, range) {
+function wireKpiPopups(pod, f, range, type = '') {
   if (!pod || !f) return;
   const dialog = pod.querySelector('dialog.kpi-details');
   for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
   for (const b of pod.querySelectorAll('button.kpi-open')) {
     b.addEventListener('click', () => {
-      const shown = kpiPopup(b.dataset.kpi, f, range);
+      const shown = kpiPopup(b.dataset.kpi, f, range, type);
       dialog.querySelector('#kpi-details-title').textContent = shown.title;
       dialog.querySelector('.kpi-details-body').innerHTML = shown.body;
       dialog.showModal();

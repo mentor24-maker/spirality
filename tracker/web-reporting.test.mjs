@@ -328,8 +328,8 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   // The figures, in order, run here against a timeframe's answer.
   const start = fn.indexOf('const kpiFigures');
   const src = fn.slice(start, fn.indexOf('const kpiKeys'));
-  const drawFigures = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', `${src}\nreturn kpiFigures;`);
-  const drawDerived = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', `${src}\nreturn kpiDerived;`);
+  const drawFigures = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', 'r = {}', `${src}\nreturn kpiFigures;`);
+  const drawDerived = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', 'r = {}', `${src}\nreturn kpiDerived;`);
   const quiet = (t) => `<span class="quiet">${t}</span>`;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   const esc = (t) => String(t);
@@ -351,10 +351,16 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   const noHours = drawDerived(answer(null, 0), esc, quiet, hoursOf, 40);
   assert.equal(noHours[1][1], q('no estimates yet'));
   assert.deepEqual(drawDerived(null, esc, quiet, hoursOf, 40), []);
+  // Different numbers for the two ratios, so a mix-up with the fixed 40 would fail: 90 hours / 3 features = 30, 3 of 7 = 43%.
+  const ninety = { finished: 7, byType: { feature: { finished: 3 } }, humanHours: { hours: 90, estimated: 4, days: 30 } };
+  assert.deepEqual(drawDerived(ninety, esc, quiet, hoursOf, 40, { type: '' }), [['% Features', '43%'], ['Human Hours / Feature', '30'], ['Weekly Hours / FT Coder', '40']]);
+  // With a Type picked the two ratios mix sets of tasks, so they show a quiet note; the fixed 40 stays.
+  assert.deepEqual(drawDerived(ninety, esc, quiet, hoursOf, 40, { type: 'fix' }), [['% Features', q('every type only')], ['Human Hours / Feature', q('every type only')], ['Weekly Hours / FT Coder', '40']]);
   for (const row of [noTask, noHours]) for (const [, v] of row) assert.doesNotMatch(v, /NaN|Infinity/);
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(8,/, 'eight half-columns: each top figure spans two');
   assert.match(css, /\.kpi \{ grid-column: span 2; \}/);
+  assert.match(css, /\.kpi\.kpi-derived dt \{ font-size: var\(--text-base\); \}/, 'doubled class so it outweighs .kpi dt');
   assert.match(css, /\.kpi-derived:nth-child\(5\) \{ grid-column: 1 \/ span 2; \}/);
   assert.match(css, /\.kpi-derived:nth-child\(6\) \{ grid-column: 3 \/ span 2; \}/);
   assert.match(css, /\.kpi-derived:nth-child\(7\) \{ grid-column: 5 \/ span 2; \}/);
