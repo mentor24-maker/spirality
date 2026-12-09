@@ -105,6 +105,7 @@
   --navy: #000077;
   --navy-soft: #003377;
   --kpi-gradient-from: #6699ff;
+  --kpi-pod-padding: 20px;
   --pod-running: #00AA00;
   --pod-soon: #B8860B;
   --pod-bg: #cceeff;
@@ -398,8 +399,8 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .report-head :is(select, input) { font-size: var(--text-sm); }
 /* Task Productivity (SP-368): the four figures and the by-day chart filling the rest of one row; on a narrow window the chart drops below. */
 .productivity-row { display: flex; align-items: stretch; gap: var(--space-5); }
-.kpi-pod { flex: 0 0 auto; box-sizing: border-box; padding: var(--space-3); border: 1px solid var(--navy); border-radius: var(--radius-container); background: linear-gradient(to bottom, var(--kpi-gradient-from), var(--bg-surface)); }
-.kpi-pod h3 { margin: 0 0 var(--space-3); }
+.kpi-pod { flex: 0 0 auto; box-sizing: border-box; padding: var(--kpi-pod-padding); border: 1px solid var(--navy); border-radius: var(--radius-container); background: linear-gradient(to bottom, var(--kpi-gradient-from), var(--bg-surface)); }
+.kpi-pod h3 { margin: 0 0 var(--space-5); }
 .kpi-grid { display: grid; grid-template-columns: repeat(8, minmax(3rem, auto)); gap: var(--space-4); margin: 0; }
 .kpi { text-align: center; }
 .kpi { grid-column: span 2; }
@@ -425,7 +426,7 @@ dialog.section-info-dialog p { margin: 0; font-size: var(--text-sm); }
 .section-head { display: flex; align-items: center; gap: var(--space-2); margin-block: calc(var(--text-lg) * 0.83); }
 .section-head > :is(h2, h3) { margin: 0; }
 .report-card .section-head { margin: 0 0 var(--space-2); }
-.kpi-pod .section-head { margin: 0 0 var(--space-3); }
+.kpi-pod .section-head { margin: 0 0 var(--space-5); }
 button.section-info { flex: none; display: inline-flex; padding: 0.1rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-primary); cursor: pointer; }
 button.section-info:hover, button.section-info:focus-visible { background: var(--bg-hover); }
 .kpi dd { margin: var(--space-1) 0 0; font-size: var(--text-4xl); font-weight: 700; }
