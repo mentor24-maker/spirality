@@ -82,6 +82,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const figures = (cls, pairs) => `<dl class="report-figures ${cls}">${pairs.map(([label, draw]) => `<div><dt>${label}</dt><dd>${f ? draw(f) : ''}</dd></div>`).join('')}</dl>`;
   const noneFinished = none('none finished in this timeframe');
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
+  // A figure with commas for the thousands; decimals stay as they are (SP-558).
+  const commas = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 20 });
   // Where the Time Goes (SP-220): the four buckets for the timeframe, then the tasks with the most time in it.
   const BUCKET_LABELS = [['working', 'Working'], ['lane', 'Waiting for a Lane'], ['operator', 'Waiting on You'], ['broken', 'Broken']];
   const bucketSpan = (ms) => (Number(ms) > 0 ? spanOf(Number(ms)) : 'none');
@@ -117,16 +119,16 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   ];
   // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, as four tiles in one row.
   const kpiFigures = f ? [
-    ['Tasks Completed', String(Number(f.finished))],
-    ['Features Completed', String(Number(f.byType.feature.finished))],
-    ['Human Hours', f.humanHours.estimated ? escapeHtml(hoursOf(f.humanHours.hours)) : quiet('no estimates yet')],
-    ['Full-time Coders', f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / (Number(f.humanHours.days) * 5 / 7) / 8) * 10) / 10) : quiet('no estimates yet')],
+    ['Tasks<br>Completed', commas(f.finished)],
+    ['Features<br>Completed', commas(f.byType.feature.finished)],
+    ['Human Hours', f.humanHours.estimated ? commas(f.humanHours.hours) : quiet('no estimates yet')],
+    ['FT Coders', f.humanHours.estimated ? commas(Math.round((Number(f.humanHours.hours) / (Number(f.humanHours.days) * 5 / 7) / 8) * 10) / 10) : quiet('no estimates yet')],
   ] : [];
   // The second row (SP-556): three figures worked out from the four above, each sitting in the gap between the two it comes from. A divide by zero is a quiet note, never NaN or Infinity.
   const kpiDerived = f ? [
     ['% Features', r.type ? quiet('every type only') : f.finished > 0 ? `${Math.round((Number(f.byType.feature.finished) / Number(f.finished)) * 100)}%` : quiet('no task finished')],
-    ['Human Hours / Feature', r.type ? quiet('every type only') : !f.byType.feature.finished ? quiet('no feature finished') : (f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.byType.feature.finished)) * 10) / 10) : quiet('no estimates yet'))],
-    ['Weekly Hours / FT Coder', String(WEEKLY_CODER_HOURS)],
+    ['Human Hours / Feature', r.type ? quiet('every type only') : !f.byType.feature.finished ? quiet('no feature finished') : (f.humanHours.estimated ? commas(Math.round((Number(f.humanHours.hours) / Number(f.byType.feature.finished)) * 10) / 10) : quiet('no estimates yet'))],
+    ['Weekly Hours / FT Coder', commas(WEEKLY_CODER_HOURS)],
   ] : [];
   const kpiKeys = ['tasks', 'features', 'hours', 'coders', 'featurePct', 'hoursPerFeature', 'weekHours'];
   const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`;
@@ -242,7 +244,7 @@ function foldButton(open = 'Show Less', extra = '') {
   return `<p><button type="button" class="btn btn-sm fold-toggle${extra}" data-open="${open}" aria-expanded="false">Show All</button></p>`;
 }
 
-/** The work week Full-time Coders assumes: 8 hours a day, 5 days. */
+/** The work week FT Coders assumes: 8 hours a day, 5 days. */
 const WEEKLY_CODER_HOURS = 40;
 
 /** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
@@ -250,7 +252,7 @@ const SECTION_INFO = {
   'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.',
   'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
   'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
-  'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that Full-time Coders assumes, and is not worked out from the tasks.',
+  'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks.',
   'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
   'Where the Time Goes': "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken.",
   'Open Now': 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.',
@@ -571,7 +573,7 @@ function reportsPath(slug, range, type = '') {
  * button opens the tasks it counts, from the answer's `lists` (so a list
  * adds up to its figure), under a title naming the figure and the timeframe.
  * Human Hours lists the finished tasks with an estimate and counts the rest;
- * Full-time Coders shows its sum as plain arithmetic.
+ * FT Coders shows its sum as plain arithmetic.
  */
 export function kpiPopup(key, f, range, type = '') {
   const lists = f.lists;
@@ -618,7 +620,7 @@ export function kpiPopup(key, f, range, type = '') {
   if (key === 'weekHours') {
     return {
       title: `Weekly Hours / FT Coder: ${WEEKLY_CODER_HOURS}, ${timeframe}`,
-      body: `<p class="kpi-sum">8 hours a day × 5 days = <strong>${WEEKLY_CODER_HOURS}</strong></p><p class="quiet">Not worked out from the tasks: it is the work week that Full-time Coders assumes.</p>`,
+      body: `<p class="kpi-sum">8 hours a day × 5 days = <strong>${WEEKLY_CODER_HOURS}</strong></p><p class="quiet">Not worked out from the tasks: it is the work week that FT Coders assumes.</p>`,
     };
   }
   if (key === 'hours') {
@@ -634,7 +636,7 @@ export function kpiPopup(key, f, range, type = '') {
   }
   const coders = hours.estimated ? Math.round((Number(hours.hours) / (Number(hours.days) * 5 / 7) / 8) * 10) / 10 : null;
   return {
-    title: `Full-time Coders: ${coders ?? 'no estimates yet'}, ${timeframe}`,
+    title: `FT Coders: ${coders ?? 'no estimates yet'}, ${timeframe}`,
     body: coders == null ? '<p class="quiet">No estimates yet in this timeframe.</p>'
       : `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ (${Number(hours.days)} day${Number(hours.days) === 1 ? '' : 's'} × 5/7) ÷ 8 hours a day = <strong>${coders}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
   };

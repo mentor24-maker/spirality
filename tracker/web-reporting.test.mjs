@@ -328,34 +328,39 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   // The figures, in order, run here against a timeframe's answer.
   const start = fn.indexOf('const kpiFigures');
   const src = fn.slice(start, fn.indexOf('const kpiKeys'));
-  const drawFigures = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', 'r = {}', `${src}\nreturn kpiFigures;`);
-  const drawDerived = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', 'r = {}', `${src}\nreturn kpiDerived;`);
+  const drawFigures = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', 'commas', 'r = {}', `${src}\nreturn kpiFigures;`);
+  const drawDerived = new Function('f', 'escapeHtml', 'quiet', 'hoursOf', 'WEEKLY_CODER_HOURS', 'commas', 'r = {}', `${src}\nreturn kpiDerived;`);
   const quiet = (t) => `<span class="quiet">${t}</span>`;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   const esc = (t) => String(t);
+  const commas = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 20 });
   const answer = (hours, estimated) => ({ finished: 7, byType: { feature: { finished: 3 } }, humanHours: { hours, estimated, days: 30 } });
-  assert.deepEqual(drawFigures(answer(120, 4), esc, quiet, hoursOf, 40), [
-    ['Tasks Completed', '7'], ['Features Completed', '3'], ['Human Hours', '120 hours'], ['Full-time Coders', '0.7'],
+  assert.deepEqual(drawFigures(answer(120, 4), esc, quiet, hoursOf, 40, commas), [
+    ['Tasks<br>Completed', '7'], ['Features<br>Completed', '3'], ['Human Hours', '120'], ['FT Coders', '0.7'],
   ]);
-  const none = drawFigures(answer(null, 0), esc, quiet, hoursOf, 40);
+  const none = drawFigures(answer(null, 0), esc, quiet, hoursOf, 40, commas);
   assert.equal(none[2][1], '<span class="quiet">no estimates yet</span>');
   assert.equal(none[3][1], '<span class="quiet">no estimates yet</span>');
-  assert.deepEqual(drawFigures(null, esc, quiet, hoursOf, 40) ?? [], [], 'a range the server could not be asked for draws no figures');
+  // Thousands get commas, decimals stay as they are (SP-558).
+  const big = drawFigures({ finished: 1234, byType: { feature: { finished: 56789 } }, humanHours: { hours: 12345, estimated: 4, days: 30 } }, esc, quiet, hoursOf, 40, commas);
+  assert.deepEqual(big.slice(0, 3).map((x) => x[1]), ['1,234', '56,789', '12,345']);
+  assert.doesNotMatch(big[3][1], /hour/);
+  assert.deepEqual(drawFigures(null, esc, quiet, hoursOf, 40, commas) ?? [], [], 'a range the server could not be asked for draws no figures');
   // The second row (SP-556), and its divide-by-zero cases.
-  assert.deepEqual(drawDerived(answer(120, 4), esc, quiet, hoursOf, 40), [['% Features', '43%'], ['Human Hours / Feature', '40'], ['Weekly Hours / FT Coder', '40']]);
+  assert.deepEqual(drawDerived(answer(120, 4), esc, quiet, hoursOf, 40, commas), [['% Features', '43%'], ['Human Hours / Feature', '40'], ['Weekly Hours / FT Coder', '40']]);
   const q = (t) => `<span class="quiet">${t}</span>`;
-  const noTask = drawDerived({ finished: 0, byType: { feature: { finished: 0 } }, humanHours: { hours: null, estimated: 0, days: 30 } }, esc, quiet, hoursOf, 40);
+  const noTask = drawDerived({ finished: 0, byType: { feature: { finished: 0 } }, humanHours: { hours: null, estimated: 0, days: 30 } }, esc, quiet, hoursOf, 40, commas);
   assert.equal(noTask[0][1], q('no task finished'));
   assert.equal(noTask[1][1], q('no feature finished'));
   assert.equal(noTask[2][1], '40', 'always 40');
-  const noHours = drawDerived(answer(null, 0), esc, quiet, hoursOf, 40);
+  const noHours = drawDerived(answer(null, 0), esc, quiet, hoursOf, 40, commas);
   assert.equal(noHours[1][1], q('no estimates yet'));
-  assert.deepEqual(drawDerived(null, esc, quiet, hoursOf, 40), []);
+  assert.deepEqual(drawDerived(null, esc, quiet, hoursOf, 40, commas), []);
   // Different numbers for the two ratios, so a mix-up with the fixed 40 would fail: 90 hours / 3 features = 30, 3 of 7 = 43%.
   const ninety = { finished: 7, byType: { feature: { finished: 3 } }, humanHours: { hours: 90, estimated: 4, days: 30 } };
-  assert.deepEqual(drawDerived(ninety, esc, quiet, hoursOf, 40, { type: '' }), [['% Features', '43%'], ['Human Hours / Feature', '30'], ['Weekly Hours / FT Coder', '40']]);
+  assert.deepEqual(drawDerived(ninety, esc, quiet, hoursOf, 40, commas, { type: '' }), [['% Features', '43%'], ['Human Hours / Feature', '30'], ['Weekly Hours / FT Coder', '40']]);
   // With a Type picked the two ratios mix sets of tasks, so they show a quiet note; the fixed 40 stays.
-  assert.deepEqual(drawDerived(ninety, esc, quiet, hoursOf, 40, { type: 'fix' }), [['% Features', q('every type only')], ['Human Hours / Feature', q('every type only')], ['Weekly Hours / FT Coder', '40']]);
+  assert.deepEqual(drawDerived(ninety, esc, quiet, hoursOf, 40, commas, { type: 'fix' }), [['% Features', q('every type only')], ['Human Hours / Feature', q('every type only')], ['Weekly Hours / FT Coder', '40']]);
   for (const row of [noTask, noHours]) for (const [, v] of row) assert.doesNotMatch(v, /NaN|Infinity/);
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(8,/, 'eight half-columns: each top figure spans two');
@@ -373,6 +378,9 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.match(css, /\.kpi \{ text-align: center; \}/, 'each figure is centred');
   assert.match(css, /\.kpi-open \{[^}]*text-align: center/, 'the label button is centred too');
   assert.match(css, /--kpi-gradient-from: #6699ff;/);
+  assert.match(css, /--kpi-pod-padding: 20px;/);
+  assert.match(css, /\.kpi-pod \{[^}]*padding: var\(--kpi-pod-padding\)/, 'the box padding is the named 20px');
+  assert.match(css, /\.kpi-pod \.section-head \{ margin: 0 0 var\(--space-5\); \}/, 'more room under the heading');
   assert.match(css, /\.kpi-pod \{[^}]*flex: 0 0 auto;[^}]*border: 1px solid var\(--navy\); border-radius: var\(--radius-container\); background: linear-gradient\(to bottom, var\(--kpi-gradient-from\), var\(--bg-surface\)\)/);
 });
 
