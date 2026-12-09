@@ -324,7 +324,7 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.doesNotMatch(app, /Tasks Finished and Started/);
   assert.doesNotMatch(app, /Growth Rate|growthCell|table\('productivity'/, 'Growth Rate left the page with the table');
   assert.doesNotMatch(app, /<p class="quiet">Tasks Completed:/, 'the long paragraph is gone: the popups explain each figure');
-  assert.match(fn, /<h3>Key Performance Indicators<\/h3>/);
+  assert.match(fn, /\$\{sectionHead\(3, 'Key Performance Indicators'\)\}/);
   // The figures, in order, run here against a timeframe's answer.
   const start = fn.indexOf('const kpiFigures');
   const src = fn.slice(start, fn.indexOf('const kpiKeys'));
@@ -456,9 +456,9 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
   // Its place: one row, the figures first, the chart after it; the title and pickers above, Diagnostics below.
-  assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><button type="button" class="btn btn-sm how-open" aria-haspopup="dialog">How It's Counted<\/button><\/div>\s*<form class="report-scope">/);
+  assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><\/div>\s*<form class="report-scope">/);
   assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
-  assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card">\s*<h2>By Type<\/h2>/);
+  assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
   assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
@@ -874,8 +874,8 @@ test('the demo gives open tasks a type too, so picking Feature changes Open Now 
 test('the Merge Conflicts explanation says the Type picker does not apply to it (SP-367)', () => {
   const app = pageScript();
   const section = app.slice(app.indexOf('function conflictSection'), app.indexOf('function conflictSection') + 1500);
-  assert.match(section, /<h2>Merge Conflicts<\/h2>\s*<p class="quiet">All time\.<\/p>/);
-  assert.match(app, /\['Merge Conflicts', "[^\n]*all time, per pull request, so the Type picker does not apply\./);
+  assert.match(section, /sectionHead\(2, 'Merge Conflicts'\)/);
+  assert.match(app, /'Merge Conflicts': "All time\.[^\n]*all time, per pull request, so the Type picker does not apply\./);
 });
 
 // ── Where the Time Goes (SP-220) ────────────────────────────────────────────
@@ -991,14 +991,14 @@ test('Reporting time split: a range with nothing open has a zero total and no sh
 test('the Reporting page draws Where the Time Goes from the server: four buckets for the timeframe, its note, the tasks with the most time, task links', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('/**\n * The Settings page'));
-  assert.match(draw, /<h2>Where the Time Goes<\/h2>\s*\$\{figures\('time-split'/);
-  assert.match(draw, /\['Where the Time Goes', "[^\n]*Working: in Building[^\n]*Waiting on You:[^\n]*Broken:[^\n]*Waiting for a Lane:[^\n]*In review[^\n]*waiting, not broken\."\]/);
+  assert.match(draw, /sectionHead\(2, 'Where the Time Goes'\)\}\s*\$\{figures\('time-split'/);
+  assert.match(app, /'Where the Time Goes': "[^\n]*Working: in Building[^\n]*Waiting on You:[^\n]*Broken:[^\n]*Waiting for a Lane:[^\n]*In review[^\n]*waiting, not broken\."/);
   for (const label of ['Working', 'Waiting for a Lane', 'Waiting on You', 'Broken']) assert.match(draw, new RegExp(`'${label}'\\]`), label);
   assert.match(draw, /figures\('time-split', splitFigures\)/, 'a label and value per bucket');
   assert.match(draw, /x\.timeSplit/, 'figures for the timeframe, from the server');
   assert.match(draw, /<span class="quiet">\$\{text\}<\/span>/);
   assert.match(draw, /none\('none in this timeframe'\)/, 'nothing open is a dash, never 0 hours');
-  assert.match(draw, /<h2>Tasks with the Most Time<\/h2>/);
+  assert.match(draw, /sectionHead\(2, 'Tasks with the Most Time'\)/);
   assert.doesNotMatch(draw, /time-split-range|Tasks with the Most Time In/, 'the list follows the timeframe: no range picker of its own');
   assert.match(draw, /<a href="\/t\/\$\{encodeURIComponent\(x\.id\)\}">/, 'each task id links to its page');
   assert.match(draw, /escapeHtml\(x\.name\)/);
@@ -1010,7 +1010,7 @@ test('Reporting: Diagnostics sits in a side panel beside the report tables, afte
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('export function diagnosticsSection'));
   assert.equal(draw.split('diagnosticsSection(r.diagnostics)').length, 2, 'drawn once');
-  assert.match(draw, /<h2>Open Now<\/h2>[\s\S]*API Usage<\/a>[^\n]*\s*<\/div>\s*<aside class="reporting-aside">\$\{diagnosticsSection\(r\.diagnostics\)\}<\/aside>\s*<\/div>\s*\$\{howCountedDialog\(\)\}`;/);
+  assert.match(draw, /sectionHead\(2, 'Open Now'\)[\s\S]*API Usage<\/a>[^\n]*\s*<\/div>\s*<aside class="reporting-aside">\$\{diagnosticsSection\(r\.diagnostics\)\}<\/aside>\s*<\/div>\s*`;/);
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.reporting-columns \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 22rem;/);
   assert.match(css, /\.reporting-aside \{[^}]*position: sticky; top: calc\(3\.5rem[^}]*max-height: calc\(100vh - 7\.5rem[^}]*overflow: auto;/);
@@ -1022,7 +1022,7 @@ test('Reporting: six small report cards in order, three of them label/value list
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('export function diagnosticsSection'));
   const grid = draw.slice(draw.indexOf('<div class="report-cards">'), draw.indexOf('${outcomesHtml('));
   const cards = grid.match(/<section class="report-card">[\s\S]*?<\/section>/g) ?? [];
-  assert.deepEqual(cards.map((c) => c.match(/<h2>([^<]*)<\/h2>/)[1]), ['By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now']);
+  assert.deepEqual(cards.map((c) => c.match(/sectionHead\(2, '([^']*)'\)/)[1]), ['By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now']);
   for (const [i, list] of [[1, 'efficiency'], [3, 'human-hours'], [4, 'time-split']]) {
     assert.ok(cards[i].includes(`figures('${list}', `), list);
     assert.doesNotMatch(cards[i], /table/, `${list} is a list, not a one-row table`);
@@ -1042,11 +1042,11 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /#report-type'\)\.addEventListener\('change', \(e\) => redraw\(r\.project \?\? '', picked\(\), e\.target\.value\)\)/);
   assert.match(draw, /redraw\(e\.target\.value, picked\(\), r\.type \?\? ''\)/, 'a project change keeps the type');
   const order = ['Task Productivity', 'By Type', 'Efficiency', 'Who Started', 'Human Hours'];
-  const at = order.map((h) => draw.indexOf(`<h2>${h}</h2>`));
+  const at = order.map((h) => draw.indexOf(h === 'Task Productivity' ? `<h2>${h}</h2>` : `sectionHead(2, '${h}')`));
   assert.ok(at.every((i) => i > 0), 'every section is drawn');
   assert.deepEqual(at.slice().sort((a, b) => a - b), at, 'in this order, after Task Productivity');
-  for (const h of order.slice(1, 4)) assert.match(draw, new RegExp(`\\['${h}', ['"]`), `${h} says how it is counted`);
-  assert.match(draw, /\['By Type', 'Every type[^']*No Type Yet, never guessed\.'\]/);
+  for (const h of order.slice(1, 4)) assert.match(app, new RegExp(`'${h}': ['"]`), `${h} says how it is counted`);
+  assert.match(app, /'By Type': 'Every type[^']*No Type Yet, never guessed\.'/);
   assert.match(draw, /x\.byType\[k\.key\]\.started/);
   assert.match(draw, /x\.byType\[k\.key\]\.finished/);
   assert.match(draw, /table\('by-type named', \['Type', 'Started', 'Finished'\]/, 'a row per type, one column per figure');
@@ -1102,9 +1102,9 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.match(draw, /\$\{outcomesHtml\(f\?\.outcomes, r\.endings\)\}/, 'the one Outcomes table, from the server\'s figures');
   const outcomes = app.slice(app.indexOf('function outcomesHtml'), app.indexOf('/** A share as a figure'));
   assert.ok(outcomes.includes('<th class="count">Sent Back (#)</th>'));
-  assert.match(outcomes, /<h2>Outcomes<\/h2>/);
+  assert.match(outcomes, /sectionHead\(2, 'Outcomes'\)/);
   assert.match(outcomes, /foldButton\('Show Totals Only', ' outcomes-toggle'\)/, 'a button opens the table past its totals');
-  assert.match(draw, /\['Human Hours', "[^"]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
+  assert.match(app, /'Human Hours': "[^"]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
   assert.match(draw, /x\.humanHours\.estimated \? escapeHtml\(hoursOf\(x\.humanHours\.hours\)\) : none\('no estimates yet in this timeframe'\)/, 'no estimates is a dash, never 0 hours');
   for (const label of ['Total', 'Tasks with an Estimate', 'Per Day']) assert.match(draw, new RegExp(`\\['${label}', \\(x\\) =>`), label);
   assert.match(draw, /of \$\{Number\(x\.humanHours\.finished\)\} estimated/);
@@ -1147,7 +1147,7 @@ test('Reporting: each Key Performance Indicator\'s list adds up to its figure, f
 test('Reporting: a Key Performance Indicator opens a popup naming it and the timeframe, with each task linked and escaped (SP-518)', () => {
   const app = readFileSync(new URL('./web/page-reporting.mjs', import.meta.url), 'utf8');
   assert.match(app, /<button type="button" class="kpi-open" data-kpi="\$\{kpiKeys\[i\]\}" aria-haspopup="dialog">/, 'each figure is a real button, reachable by keyboard');
-  assert.match(app, /<dialog class="kpi-details"[^>]*>.*Close<\/button>/s, 'a Close button is there; Escape shuts a modal dialog itself');
+  assert.match(app, /<dialog class="kpi-details kpi-figure-details"[^>]*>.*Close<\/button>/s, 'a Close button is there; Escape shuts a modal dialog itself');
   assert.match(app, /dialog\.close\(\)/);
   assert.match(app, /dialog\.showModal\(\)/);
   const start = app.indexOf('export function kpiPopup');
@@ -1185,14 +1185,22 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   assert.match(popup('tasks', f, { preset: 'all' }).title, /All Time$/);
 });
 
-test('Reporting: no explanation paragraphs on the page; one How It\'s Counted popup with an entry per section (SP-550)', () => {
+test('Reporting: no explanation paragraphs on the page; each section has an "i" button opening its own popup (SP-557)', () => {
   const src = readFileSync(WEB('page-reporting.mjs'), 'utf8');
   const draw = src.slice(src.indexOf('main.innerHTML = `'), src.indexOf('const looks = stageLooks'));
   assert.doesNotMatch(draw, /<h2>[^<]*<\/h2>\s*<p class="quiet">/, 'headings go straight to their figures');
-  const list = src.slice(src.indexOf('const HOW_COUNTED'), src.indexOf('function howCountedDialog'));
-  assert.deepEqual([...list.matchAll(/^  \['([^']+)', /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Outcomes', 'Merge Conflicts']);
-  assert.match(src, /<dialog class="kpi-details how-counted"[^\n]*>How It's Counted<\/h2>[^\n]*Close<\/button><\/div><\/dialog>/);
-  assert.match(src, /button\.addEventListener\('click', \(\) => dialog\.showModal\(\)\);/);
+  assert.doesNotMatch(src, /how-open|how-counted|howCountedDialog|HOW_COUNTED/, 'the single How It\'s Counted popup is gone');
+  assert.doesNotMatch(src, /<p class="quiet">All time\.<\/p>/);
+  const list = src.slice(src.indexOf('const SECTION_INFO'), src.indexOf('SECTION_INFO[\'Tasks with the Most Time\']'));
+  assert.deepEqual([...list.matchAll(/^  '([^']+)': /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Outcomes', 'Merge Conflicts', 'Tasks with the Most Time']);
+  // Every section with a heading draws it through sectionHead, so none lacks its button.
+  for (const name of ['Key Performance Indicators', 'By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Tasks with the Most Time', 'Outcomes', 'Merge Conflicts']) {
+    assert.ok(src.includes(`sectionHead(${name === 'Key Performance Indicators' ? 3 : 2}, '${name}')`), name);
+  }
+  assert.match(src, /<button type="button" class="section-info" aria-haspopup="dialog" aria-label="About \$\{escapeHtml\(name\)\}"[^\n]*\$\{INFO_ICON\}<\/button>/);
+  assert.match(src, /<dialog class="kpi-details section-info-dialog"[^\n]*<h2 id="\$\{id\}">\$\{escapeHtml\(name\)\}<\/h2>[^\n]*Close<\/button><\/div><\/dialog>/);
+  assert.match(src, /head\.querySelector\('button\.section-info'\)\.addEventListener\('click', \(\) => dialog\.showModal\(\)\);/);
+  assert.match(src, /All time\. A conflict is a pull request that stopped merging into main/);
   for (const kept of ['tasks are listed', 'conflicts whose note names its files', 'No merges or conflicts recorded yet', 'Waiting on you right now', 'API Usage</a>']) assert.ok(src.includes(kept), kept);
 });
 

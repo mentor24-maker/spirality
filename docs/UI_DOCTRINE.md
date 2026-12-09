@@ -226,7 +226,7 @@ never sets its own height, padding or colour; it takes a kind.
 **Not a kind.** These buttons draw themselves in rules of their own, and are
 the only ones the check lets through without `btn` (`EXCEPTIONS` in
 `tracker/buttonKinds.test.mjs`, which names each one's class): the icon buttons
-(`action`, `status-info`, `suggestion-info-open`, `drag-handle`, the
+(`action`, `status-info`, `suggestion-info-open`, `section-info`, `drag-handle`, the
 chips' `remove-tag` ×), a dialog's corner × (`close`), the message strip's ×
 (`message-close`, section 7), a table heading's
 `sort`, "Forgot Password?" written as a link (`link`), a Console tile's

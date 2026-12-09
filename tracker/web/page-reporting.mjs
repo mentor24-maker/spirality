@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar } from './render.mjs';
+import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { api, savedProject, setTitle, main, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
 
 /**
@@ -41,9 +41,11 @@ export function spanOf(ms) {
  * conflictSection) is all time, by the pipeline settings in force, and Open
  * Now is right now; neither follows the timeframe.
  *
- * How each section is counted is said in one popup (HOW_COUNTED), opened
- * from the How It's Counted button beside the title; on the page a section
- * carries at most a one-line scope note.
+ * How each section is counted is said in its own popup (SECTION_INFO,
+ * SP-557), opened by the "i" button beside the section's heading
+ * (sectionHead); on the page a section keeps only its heading, that button
+ * and its figures, with the lines that change with the data (counts, Show All
+ * buttons, empty-table lines).
  *
  * The six small reports (By Type, Efficiency, Who Started, Human Hours,
  * Where the Time Goes and Open Now) are cards in a grid at the top of the
@@ -128,7 +130,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   ] : [];
   const kpiKeys = ['tasks', 'features', 'hours', 'coders', 'featurePct', 'hoursPerFeature', 'weekHours'];
   const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`;
-  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}</dl><dialog class="kpi-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
+  const kpiPod = `<section class="kpi-pod">${sectionHead(3, 'Key Performance Indicators')}<dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}</dl><dialog class="kpi-details kpi-figure-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
@@ -136,7 +138,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const chartFrom = f && range.preset === 'all' ? new Date(f.from).toLocaleDateString('en-CA', { timeZone: 'America/Denver' }) : range.from;
   const frames = TIMEFRAMES.map((t) => `<option value="${t.key}"${t.key === range.preset ? ' selected' : ''}>${t.label}</option>`).join('');
   main.innerHTML = `
-    <div class="report-head"><div class="report-title"><h1>Reporting</h1><button type="button" class="btn btn-sm how-open" aria-haspopup="dialog">How It's Counted</button></div>
+    <div class="report-head"><div class="report-title"><h1>Reporting</h1></div>
     <form class="report-scope">${renderFilterBar({
     project: renderProjectPicker(projects, r.project, { all: true }),
     pickers: [
@@ -157,40 +159,40 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <div class="reporting-main">
     <div class="report-cards">
     <section class="report-card">
-    <h2>By Type</h2>
+    ${sectionHead(2, 'By Type')}
     ${table('by-type named', ['Type', 'Started', 'Finished'], typeRows)}
     </section>
     <section class="report-card">
-    <h2>Efficiency</h2>
+    ${sectionHead(2, 'Efficiency')}
     ${figures('efficiency', [['Operational per Feature Finished', perFeature], ['Time on Operational Tasks', opTime]])}
     </section>
     <section class="report-card">
-    <h2>Who Started</h2>
+    ${sectionHead(2, 'Who Started')}
     ${table('started-by named', ['Started By', 'Tasks'], countRows(r.starters, 'startedBy'))}
     </section>
     <section class="report-card">
-    <h2>Human Hours</h2>
+    ${sectionHead(2, 'Human Hours')}
     ${figures('human-hours', hoursFigures)}
     </section>
     <section class="report-card">
-    <h2>Where the Time Goes</h2>
+    ${sectionHead(2, 'Where the Time Goes')}
     ${figures('time-split', splitFigures)}
     </section>
     <section class="report-card">
-    <h2>Open Now</h2>
+    ${sectionHead(2, 'Open Now')}
     <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>
     <p class="waiting-now">Waiting on you right now: <strong>${Number(r.waitingNow)}</strong> task${Number(r.waitingNow) === 1 ? '' : 's'} in Needs your input or Ready to launch.</p>
     </section>
     </div>
     ${outcomesHtml(f?.outcomes, r.endings)}
-    <h2>Tasks with the Most Time</h2>
+    ${sectionHead(2, 'Tasks with the Most Time')}
     <div class="time-split-list report-fold collapsed">${splitTickets()}</div>
     ${conflictsHtml}
     <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
     </div>
     <aside class="reporting-aside">${diagnosticsSection(r.diagnostics)}</aside>
     </div>
-    ${howCountedDialog()}`;
+    `;
   const looks = stageLooks({ stages: r.open });
   for (const el of main.querySelectorAll('[data-stage]')) {
     const look = looks[el.dataset.stage];
@@ -216,7 +218,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
   wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type);
-  wireHowCounted(main.querySelector('.how-open'), main.querySelector('dialog.how-counted'));
+  wireSectionInfo(main);
   for (const button of main.querySelectorAll('.fold-toggle')) {
     button.addEventListener('click', () => {
       const shut = button.closest('.report-fold').classList.toggle('collapsed');
@@ -243,28 +245,42 @@ function foldButton(open = 'Show Less', extra = '') {
 /** The work week Full-time Coders assumes: 8 hours a day, 5 days. */
 const WEEKLY_CODER_HOURS = 40;
 
-/** What each section counts, one entry per section: the How It's Counted popup. */
-const HOW_COUNTED = [
-  ['By Type', 'Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.'],
-  ['Efficiency', 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.'],
-  ['Who Started', 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.'],
-  ['Key Performance Indicators', 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that Full-time Coders assumes, and is not worked out from the tasks.'],
-  ['Human Hours', "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here."],
-  ['Where the Time Goes', "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken."],
-  ['Open Now', 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.'],
-  ['Outcomes', 'Every task finished in the timeframe picked, and every task closed without finishing in it (Won\'t Do, Duplicate or Test), one row each, newest first; Not Finished is how the task ended, counted in the totals. Sent Back is the times review sent the task to Rework, added up in the totals; Waiting is time in Needs your input or Ready to launch before going Live. To Finish runs from first entering Queued to entering Live, leaving out tasks never Queued; the totals show the middle (median) task for both times.'],
-  ['Merge Conflicts', "A conflict is a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed), counted once until it merges cleanly again; all time, per pull request, so the Type picker does not apply. Conflicts and merges are both counted under the wake times and work-in-progress cap in force at the time, so Per Merge compares settings fairly. Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says \"probably\" where no note named the merge and it is the newest one before; Siblings is whether the two tickets were split from one request."],
-];
+/** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
+const SECTION_INFO = {
+  'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.',
+  'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
+  'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
+  'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that Full-time Coders assumes, and is not worked out from the tasks.',
+  'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
+  'Where the Time Goes': "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken.",
+  'Open Now': 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.',
+  'Outcomes': 'Every task finished in the timeframe picked, and every task closed without finishing in it (Won\'t Do, Duplicate or Test), one row each, newest first; Not Finished is how the task ended, counted in the totals. Sent Back is the times review sent the task to Rework, added up in the totals; Waiting is time in Needs your input or Ready to launch before going Live. To Finish runs from first entering Queued to entering Live, leaving out tasks never Queued; the totals show the middle (median) task for both times.',
+  'Merge Conflicts': "All time. A conflict is a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed), counted once until it merges cleanly again; all time, per pull request, so the Type picker does not apply. Conflicts and merges are both counted under the wake times and work-in-progress cap in force at the time, so Per Merge compares settings fairly. Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says \"probably\" where no note named the merge and it is the newest one before; Siblings is whether the two tickets were split from one request.",
+  // The longest list under Where the Time Goes: the same counting.
+  'Tasks with the Most Time': null,
+};
+SECTION_INFO['Tasks with the Most Time'] = SECTION_INFO['Where the Time Goes'];
 
-/** The How It's Counted popup, built like the Key Performance Indicators' own. */
-function howCountedDialog() {
-  const entries = HOW_COUNTED.map(([name, text]) => `<h3>${escapeHtml(name)}</h3><p>${escapeHtml(text)}</p>`).join('');
-  return `<dialog class="kpi-details how-counted" aria-labelledby="how-counted-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="how-counted-title">How It's Counted</h2><div class="kpi-details-body">${entries}</div><div class="row"><button type="button" class="btn">Close</button></div></dialog>`;
+const infoId = (name) => `info-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
+/**
+ * A section's heading with its "i" button and the popup the button opens
+ * (SP-557), built like the Key Performance Indicators' own dialog and titled
+ * with the section's name. The button is icon-only, so it carries a label.
+ */
+function sectionHead(level, name) {
+  const id = infoId(name);
+  return `<div class="section-head"><h${level}>${escapeHtml(name)}</h${level}><button type="button" class="section-info" aria-haspopup="dialog" aria-label="About ${escapeHtml(name)}" title="About ${escapeHtml(name)}">${INFO_ICON}</button>`
+    + `<dialog class="kpi-details section-info-dialog" aria-labelledby="${id}"><button type="button" class="close" aria-label="Close">×</button><h2 id="${id}">${escapeHtml(name)}</h2><div class="kpi-details-body"><p>${escapeHtml(SECTION_INFO[name])}</p></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></div>`;
 }
 
-function wireHowCounted(button, dialog) {
-  for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
-  button.addEventListener('click', () => dialog.showModal());
+/** Open each section's popup from its "i" button; × and Close shut it. */
+function wireSectionInfo(root) {
+  for (const head of root.querySelectorAll('.section-head')) {
+    const dialog = head.querySelector('dialog.section-info-dialog');
+    for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
+    head.querySelector('button.section-info').addEventListener('click', () => dialog.showModal());
+  }
 }
 
 /**
@@ -384,13 +400,13 @@ function productivityChart(days, from) {
  * (the total adds them up), Waiting on You and Time to Finish are medians.
  */
 function outcomesHtml(o, endings) {
-  if (!o) return '<h2>Outcomes</h2>';
+  if (!o) return sectionHead(2, 'Outcomes');
   const span = (ms) => (ms == null ? none('none counted') : escapeHtml(spanOf(ms)));
   const ended = (key) => escapeHtml(endings.find((k) => k.key === key)?.label ?? key);
   const totals = `<tr class="total"><td class="name">Totals</td><td class="count">${Number(o.sentBack)}</td><td class="count">${o.finished ? span(o.waitingMedian) : none('none finished')}</td><td class="count">${Number(o.closed)}</td><td class="count">${o.finished ? span(o.toFinishMedian) : none('none finished')}</td></tr>`;
   const rows = o.tasks.map((x) => `<tr class="fold-more"><td class="name task" title="${escapeHtml(x.name)}"><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a> ${escapeHtml(x.name)}</td><td class="count">${x.sentBack == null ? '' : Number(x.sentBack)}</td><td class="count">${x.waited == null ? '' : span(x.waited)}</td><td class="count">${x.closed ? ended(x.closed) : ''}</td><td class="count">${x.closed ? '' : span(x.toFinish)}</td></tr>`).join('');
   const more = o.total > o.listed ? `<p class="quiet fold-more">The newest ${Number(o.listed)} of ${Number(o.total)} tasks are listed; the totals count every one.</p>` : '';
-  return `<h2>Outcomes</h2>
+  return `${sectionHead(2, 'Outcomes')}
     <div class="report-fold collapsed">
     ${foldButton('Show Totals Only', ' outcomes-toggle')}
     <div class="table-wrap"><table class="counts report outcomes"><thead><tr><th>Task</th><th class="count">Sent Back (#)</th><th class="count" title="Waiting on You (Median)">Waiting (Median)</th><th class="count" title="Closed (Not Finished) (#)">Not Finished (#)</th><th class="count" title="Time to Finish (Median)">To Finish (Median)</th></tr></thead><tbody>${totals}${rows}</tbody></table></div>
@@ -419,8 +435,7 @@ const CONFLICT_KINDS = { 'main-moved': 'after a merge', 'merge-refused': 'merge 
  */
 function conflictSection(c) {
   if (!c) return '';
-  const intro = `<h2>Merge Conflicts</h2>
-    <p class="quiet">All time.</p>`;
+  const intro = sectionHead(2, 'Merge Conflicts');
   if (!c.merged && !c.total) return `${intro}<p class="quiet">No merges or conflicts recorded yet.</p>`;
   const range = (g) => (g.since ? `${escapeHtml(when(g.since))} to ${escapeHtml(when(g.until))}` : '');
   const settingRows = c.bySetting.map((g) => `<tr><td class="name">${escapeHtml(g.setting)}</td><td>${range(g)}</td><td class="count">${Number(g.merged)}</td><td class="count">${Number(g.conflicts)}</td><td class="count">${perMerge(g.rate)}</td></tr>`).join('');
@@ -628,7 +643,7 @@ export function kpiPopup(key, f, range, type = '') {
 /** Open a figure's popup on a click or Enter, and fill it from the timeframe's answer each time. */
 function wireKpiPopups(pod, f, range, type = '') {
   if (!pod || !f) return;
-  const dialog = pod.querySelector('dialog.kpi-details');
+  const dialog = pod.querySelector('dialog.kpi-figure-details');
   for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
   for (const b of pod.querySelectorAll('button.kpi-open')) {
     b.addEventListener('click', () => {

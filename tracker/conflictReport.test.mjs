@@ -259,11 +259,11 @@ test('reportsOf carries the conflicts, read from the store: notes, status histor
 test('the Reporting page draws Merge Conflicts from the server\'s answer, below the report cards, each conflict linking to its ticket', () => {
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('));
-  const page = fn.slice(fn.indexOf('<h2>Open Now</h2>'), fn.indexOf('<aside'));
+  const page = fn.slice(fn.indexOf("sectionHead(2, 'Open Now')"), fn.indexOf('<aside'));
   assert.match(page, /\$\{conflictsHtml\}/);
   assert.match(fn, /const conflictsHtml = conflictSection\(r\.conflicts\);/);
   const section = app.slice(app.indexOf('function conflictSection('));
-  assert.match(section, /<h2>Merge Conflicts<\/h2>/);
+  assert.match(section, /sectionHead\(2, 'Merge Conflicts'\)/);
   assert.match(section, /<th class="count" title="Per Merged Pull Request">Per Merge<\/th>/);
   assert.match(section, /<a href="\/t\/\$\{encodeURIComponent\(x\.ticket\)\}">/);
 });
