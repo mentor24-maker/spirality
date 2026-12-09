@@ -420,8 +420,14 @@ dialog.kpi-details h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }
 dialog.kpi-details button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
 dialog.kpi-details .kpi-details-body { max-height: 60vh; overflow: auto; margin-bottom: 1rem; }
 dialog.kpi-details .row { display: flex; justify-content: flex-end; }
-dialog.how-counted h3 { margin: 0 0 var(--space-1); font-size: var(--text-base); }
-dialog.how-counted p { margin: 0 0 var(--space-4); font-size: var(--text-sm); }
+dialog.section-info-dialog p { margin: 0; font-size: var(--text-sm); }
+/* A section's heading with its "i" button beside it (SP-557): the heading keeps the margin it had, the row carries it. */
+.section-head { display: flex; align-items: center; gap: var(--space-2); margin-block: calc(var(--text-lg) * 0.83); }
+.section-head > :is(h2, h3) { margin: 0; }
+.report-card .section-head { margin: 0 0 var(--space-2); }
+.kpi-pod .section-head { margin: 0 0 var(--space-3); }
+button.section-info { flex: none; display: inline-flex; padding: 0.1rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-primary); cursor: pointer; }
+button.section-info:hover, button.section-info:focus-visible { background: var(--bg-hover); }
 .kpi dd { margin: var(--space-1) 0 0; font-size: var(--text-4xl); font-weight: 700; }
 .kpi dd { white-space: nowrap; }
 .kpi dd .quiet { font-size: var(--text-sm); }
