@@ -91,7 +91,7 @@ export function renderMlist({ view, waiting = [], unsure = [], tasks = [] }) {
 
 /**
  * One ticket on the phone page: Back to the list it came from and Open Full
- * Page, then the same title, status, "what's going on" and red ask as the
+ * Page, the ask's main control (renderMlistTopAnswer), then the same title, status, "what's going on" and red ask as the
  * ticket page's Quick Action (renderQuickAction), so the two never differ,
  * and under the ask the controls that answer it (renderMlistAnswer).
  */
@@ -100,6 +100,7 @@ export function renderMlistTicket(t, view) {
     + `<nav class="mlist-toggle" aria-label="Ticket">`
     + `<a class="btn" href="${escapeHtml(mlistHref({ view }))}">Back</a>`
     + `<a class="btn" href="/t/${encodeURIComponent(t.id)}">Open Full Page</a></nav>`
+    + renderMlistTopAnswer(t)
     + `<section class="quick mlist-ticket"><div class="ask"><p class="mlist-id">${escapeHtml(t.id)}</p>${renderQuickAction(t)}${renderMlistAnswer(t)}</div></section>`
     + `</div>`;
 }
@@ -112,6 +113,48 @@ export function renderMlistTicket(t, view) {
 export { answerControl as mlistAnswer } from './render-ticket.mjs';
 
 /**
+ * The one control for the card's move, or '' when it has none: a Merge, Close
+ * or Go button, or a dropdown of its lettered options and Send. It is drawn
+ * twice on a ticket (top and bottom), so the dropdown's id is the caller's.
+ */
+function mainControl(answer, pickId) {
+  // The labels sit inside the HTML, never quoted on their own: the page's code spells no merge or go word.
+  const button = (kind, html) => `<form class="mlist-answer mlist-${kind}">${html}</form>`;
+  return answer.kind === 'merge-button' ? button(answer.kind, '<button type="submit" class="btn btn-save">Merge</button>')
+    : answer.kind === 'close-button' ? button(answer.kind, '<button type="submit" class="btn btn-save">Close</button>')
+      : answer.kind === 'go-button' ? button(answer.kind, '<button type="submit" class="btn btn-save">Go</button>')
+        : answer.kind === 'pick' ? `<form class="mlist-answer mlist-pick">`
+          + `<label for="${pickId}">Your Answer</label>`
+          + `<select id="${pickId}" required>${renderAnswerOptions(answer.options)}</select>`
+          + `<button type="submit" class="btn btn-save">Send</button></form>`
+          : '';
+}
+
+/**
+ * Keep the top and bottom dropdowns on the same choice: each Send reads its
+ * own, so a pick made in one must show in the other, or the other Send posts
+ * a letter he did not choose. A choice posts with no confirm question.
+ */
+export function linkPicks(selects) {
+  const all = [...selects];
+  for (const changed of all) {
+    changed.addEventListener('change', () => {
+      for (const s of all) s.value = changed.value;
+    });
+  }
+}
+
+/**
+ * The same control again above the ticket's text, so he can answer without
+ * scrolling; '' when there is none. Something Else stays at the bottom only.
+ */
+export function renderMlistTopAnswer(t = {}) {
+  const answer = answerControl(t);
+  const main = answer ? mainControl(answer, 'mlist-pick-top') : '';
+  return main ? `<div class="mlist-answers mlist-answers-top">${main}</div>` : '';
+}
+
+/**
  * The phone page's answer to a ticket's ask, as HTML, or '' when there is
  * nothing to answer: one control for the card's move (a Merge, Close or Go
  * button, or a dropdown of its lettered options and Send), then a folded
@@ -122,16 +165,7 @@ export { answerControl as mlistAnswer } from './render-ticket.mjs';
 export function renderMlistAnswer(t = {}) {
   const answer = answerControl(t);
   if (!answer) return '';
-  // The labels sit inside the HTML, never quoted on their own: the page's code spells no merge or go word.
-  const button = (kind, html) => `<form class="mlist-answer mlist-${kind}">${html}</form>`;
-  const main = answer.kind === 'merge-button' ? button(answer.kind, '<button type="submit" class="btn btn-save">Merge</button>')
-    : answer.kind === 'close-button' ? button(answer.kind, '<button type="submit" class="btn btn-save">Close</button>')
-      : answer.kind === 'go-button' ? button(answer.kind, '<button type="submit" class="btn btn-save">Go</button>')
-        : answer.kind === 'pick' ? `<form class="mlist-answer mlist-pick">`
-          + '<label for="mlist-pick">Your Answer</label>'
-          + `<select id="mlist-pick" required>${renderAnswerOptions(answer.options)}</select>`
-          + `<button type="submit" class="btn btn-save">Send</button></form>`
-          : '';
+  const main = mainControl(answer, 'mlist-pick');
   const other = '<details class="mlist-other"><summary class="btn">Something Else</summary>'
     + '<form class="mlist-answer mlist-text"><label for="mlist-text">Your Reply</label>'
     + `<input id="mlist-text" type="text" required autocomplete="off"><button type="submit" class="btn">Send</button></form></details>`;

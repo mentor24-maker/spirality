@@ -8,7 +8,7 @@
  * same file as one that changes another page. The drawing is
  * render-mlist.mjs.
  */
-import { closeQuestion, goQuestion, mergeQuestion, mlistAnswer, mlistHref, mlistPlace, openTasks, renderMlist, renderMlistTicket } from './render.mjs';
+import { closeQuestion, goQuestion, linkPicks, mergeQuestion, mlistAnswer, mlistHref, mlistPlace, openTasks, renderMlist, renderMlistTicket } from './render.mjs';
 import { api, setTitle, main, route, SignedOut, drawSignIn, showMessage } from './app.mjs';
 
 /** The class the stylesheet keys the phone layout on, set on <body> only while /mlist is open. */
@@ -68,6 +68,7 @@ function wireAnswers(ticket, view) {
   const answer = mlistAnswer(ticket);
   if (!answer) return;
   const questions = { 'merge-button': mergeQuestion(ticket), 'close-button': closeQuestion(ticket), 'go-button': goQuestion(ticket) };
+  linkPicks(main.querySelectorAll('form.mlist-pick select'));
   for (const form of main.querySelectorAll('form.mlist-answer')) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
