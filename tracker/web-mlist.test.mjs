@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fixture, WEB } from './webTestKit.mjs';
-import { mlistPlace, mlistHref, openTasks, renderMlist, renderMlistRow, renderMlistTicket, renderQuickAction, mlistAnswer, renderMlistAnswer, askOptions, shownAsk, offersGo, renderGoAction } from './web/render.mjs';
+import { mlistPlace, mlistHref, openTasks, renderMlist, renderMlistRow, renderMlistTicket, renderQuickAction, mlistAnswer, renderMlistAnswer, renderMlistTopAnswer, askOptions, shownAsk, offersGo, renderGoAction } from './web/render.mjs';
 import operatorCard from '../lib/operatorCard.js';
 import { pageScript } from './pageScripts.mjs';
 import { declarationsOf, rootTokens } from './cssTokens.mjs';
@@ -237,4 +237,32 @@ test('numbered options are read only when the Your move line names their numbers
   assert.deepEqual(askOptions(ask('Reply with 1 or 2.')).map((o) => [o.letter, o.words]), [['1', 'Park it'], ['2', 'Split it']]);
   assert.deepEqual(askOptions(ask('Reply when done.')), []);
   assert.deepEqual(askOptions(ask('Reply with 2.')), []);
+});
+
+test('the ask\'s main control is also above the ticket\'s text, the same as the bottom one, with no id used twice', () => {
+  const ready = { status: 'Ready to launch' };
+  const tickets = {
+    'go-button': asking(['Reply "go" to queue it as written.', 'Your move: Reply: "go", or what to change.']),
+    'merge-button': asking(['Review passed.', 'Your move: Merge, once you have looked.'], { ...ready, pullRequest: 'https://github.com/o/r/pull/3' }),
+    'close-button': asking(['Nothing to merge.', 'Your move: Close: its work is live.'], ready),
+    pick: asking(['Options: A) keep it. B) the smaller one.', 'Your move: Reply A or B.']),
+  };
+  for (const [kind, t] of Object.entries(tickets)) {
+    const top = renderMlistTopAnswer(t);
+    const page = renderMlistTicket(t, 'waiting');
+    assert.ok(top.includes(`mlist-answer mlist-${kind}`), kind);
+    assert.ok(page.includes(`Open Full Page</a></nav>${top}<section`), `${kind}: right under Back and Open Full Page`);
+    const control = top.replace('<div class="mlist-answers mlist-answers-top">', '').replace(/<\/div>$/, '').replaceAll('mlist-pick-top', 'mlist-pick');
+    assert.ok(renderMlistAnswer(t).includes(control), `${kind}: matches the bottom one`);
+    const ids = [...page.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]);
+    assert.equal(new Set(ids).size, ids.length, `${kind}: no duplicate ids`);
+    for (const [, target] of page.matchAll(/ for="([^"]*)"/g)) assert.ok(ids.includes(target), `${kind}: label for ${target}`);
+    assert.doesNotMatch(top, /mlist-other|<input/, 'no Something Else at the top');
+  }
+  // Nothing to answer, or only a typed reply: nothing extra at the top.
+  const open = asking(['Tell me which folder.', 'Your move: Reply with the folder.']);
+  for (const t of [open, { ...tickets.pick, status: 'Queued' }]) {
+    assert.equal(renderMlistTopAnswer(t), '');
+    assert.doesNotMatch(renderMlistTicket(t, 'waiting'), /mlist-answers-top/);
+  }
 });
