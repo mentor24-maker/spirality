@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fixture, WEB } from './webTestKit.mjs';
-import { mlistPlace, mlistHref, openTasks, renderMlist, renderMlistRow, renderMlistTicket, renderQuickAction, mlistAnswer, renderMlistAnswer, renderMlistTopAnswer, askOptions, shownAsk, offersGo, renderGoAction } from './web/render.mjs';
+import { mlistPlace, mlistHref, openTasks, renderMlist, renderMlistRow, renderMlistTicket, renderQuickAction, mlistAnswer, renderMlistAnswer, renderMlistTopAnswer, linkPicks, askOptions, shownAsk, offersGo, renderGoAction } from './web/render.mjs';
 import operatorCard from '../lib/operatorCard.js';
 import { pageScript } from './pageScripts.mjs';
 import { declarationsOf, rootTokens } from './cssTokens.mjs';
@@ -252,8 +252,8 @@ test('the ask\'s main control is also above the ticket\'s text, the same as the 
     const page = renderMlistTicket(t, 'waiting');
     assert.ok(top.includes(`mlist-answer mlist-${kind}`), kind);
     assert.ok(page.includes(`Open Full Page</a></nav>${top}<section`), `${kind}: right under Back and Open Full Page`);
-    const control = top.replace('<div class="mlist-answers mlist-answers-top">', '').replace(/<\/div>$/, '').replaceAll('mlist-pick-top', 'mlist-pick');
-    assert.ok(renderMlistAnswer(t).includes(control), `${kind}: matches the bottom one`);
+    const formIn = (html) => /<form[\s\S]*?<\/form>/.exec(html)[0].replaceAll('mlist-pick-top', 'mlist-pick');
+    assert.equal(formIn(top), formIn(renderMlistAnswer(t)), `${kind}: matches the bottom one`);
     const ids = [...page.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]);
     assert.equal(new Set(ids).size, ids.length, `${kind}: no duplicate ids`);
     for (const [, target] of page.matchAll(/ for="([^"]*)"/g)) assert.ok(ids.includes(target), `${kind}: label for ${target}`);
@@ -265,4 +265,20 @@ test('the ask\'s main control is also above the ticket\'s text, the same as the 
     assert.equal(renderMlistTopAnswer(t), '');
     assert.doesNotMatch(renderMlistTicket(t, 'waiting'), /mlist-answers-top/);
   }
+});
+
+test('a choice made in either dropdown shows in the other, so neither Send posts a stale letter', () => {
+  const select = () => {
+    const el = { value: 'A', addEventListener: (type, fn) => { el[type] = fn; } };
+    return el;
+  };
+  const [top, bottom] = [select(), select()];
+  linkPicks([top, bottom]);
+  top.value = 'B';
+  top.change();
+  assert.equal(bottom.value, 'B');
+  bottom.value = 'A';
+  bottom.change();
+  assert.equal(top.value, 'A');
+  assert.match(readFileSync(WEB('page-mlist.mjs'), 'utf8'), /linkPicks\(main\.querySelectorAll\('form\.mlist-pick select'\)\);/);
 });

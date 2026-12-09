@@ -131,6 +131,20 @@ function mainControl(answer, pickId) {
 }
 
 /**
+ * Keep the top and bottom dropdowns on the same choice: each Send reads its
+ * own, so a pick made in one must show in the other, or the other Send posts
+ * a letter he did not choose. A choice posts with no confirm question.
+ */
+export function linkPicks(selects) {
+  const all = [...selects];
+  for (const changed of all) {
+    changed.addEventListener('change', () => {
+      for (const s of all) s.value = changed.value;
+    });
+  }
+}
+
+/**
  * The same control again above the ticket's text, so he can answer without
  * scrolling; '' when there is none. Something Else stays at the bottom only.
  */
