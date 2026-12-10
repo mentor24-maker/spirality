@@ -567,6 +567,29 @@ test('suggest-next with shape map sends wantedShape map, answers the map after a
   } finally { await f.cleanup(); }
 });
 
+test('suggest-next gives claude the recently closed tickets, and an answer naming one in related or a link loses it', async () => {
+  const f = await fixture();
+  try {
+    const three = [1, 2, 3].map((n) => ({ title: `Add thing ${n}`, description: '', why: '' }));
+    const old = new Date(Date.now() - 31 * 86400000).toISOString();
+    const stale = f.store.importTicket({ source: 'test', sourceId: '1', createdAt: old, updatedAt: old, project: 'alpha', name: 'Closed long ago', status: 'live', actor: f.machine.id });
+    const done = f.store.fileTicket({ project: 'alpha', name: 'Just finished', status: 'queued', actor: f.machine.id });
+    f.store.changeTicket(done.id, { actor: f.human.id, status: 'live', outcome: 'duplicate' });
+    f.store.fileTicket({ project: 'alpha', name: 'Still open', status: 'queued', actor: f.machine.id });
+    three[0] = { ...three[0], related: [done.id], links: [{ label: 'x', ticket: done.id }] };
+    const x = suggestScratch(f.dir, JSON.stringify(three));
+    f.store.updateProject('alpha', { repo: 'me/app' });
+    const at = await f.serve(f.store, { suggest: { claudeBin: x.stub, source: () => x.repo, tmpRoot: x.tmpRoot } });
+    await f.call('POST', '/projects/alpha/suggest-next', { at });
+    const result = await settledSuggest(f, at, 'alpha');
+    assert.equal(result.body.state, 'done', result.text);
+    assert.ok(!('related' in result.body.suggestions[0]) && !('links' in result.body.suggestions[0]), result.text);
+    const input = JSON.parse(x.recorded().input);
+    assert.deepEqual(input.recentlyClosed, [{ id: done.id, name: 'Just finished', endedAs: 'duplicate' }]);
+    assert.ok(!input.openTickets.some((t) => t.id === done.id || t.id === stale.id));
+  } finally { await f.cleanup(); }
+});
+
 test('suggest-next gives claude the project\'s context documents, and an empty list when it has none', async () => {
   const f = await fixture();
   try {

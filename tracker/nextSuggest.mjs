@@ -37,6 +37,8 @@
  *   the tickets too (SP-565), on standard input and never as files in the
  *   copy: text files with their text, cut to a limit each and in all, and
  *   any other file by name only.
+ * - The tickets closed lately go in too (SP-562), by id, name and ending
+ *   only, so work just finished or turned down is not suggested again.
  * - A run may be asked for a map instead of tasks (`shape: 'map'`): one
  *   inventory of a subject, what exists, what is missing and a suggested
  *   order, read by `readMap`.
@@ -50,6 +52,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import loopStatuses from '../lib/loopStatuses.js';
 import { parseSkill, REPO_ROOT } from './commands.mjs';
 import { CLAUDE_COMMAND_VAR, claudeEnv, hideToken } from './titleSuggest.mjs';
 
@@ -77,6 +80,9 @@ const COMMENT_LIMIT = 1500;
 /** How much text of one context document goes to Claude, and of all of them together. */
 export const DOCUMENT_LIMIT = 20000;
 export const DOCUMENTS_TOTAL_LIMIT = 60000;
+/** Which closed tickets go to Claude: those closed within these days, at most this many. */
+export const RECENTLY_CLOSED_DAYS = 30;
+export const RECENTLY_CLOSED_LIMIT = 40;
 /** How much of a failed step's own output a failure message quotes. */
 const QUOTE_LIMIT = 300;
 /** How much of a step's output is kept; past it the rest is dropped. */
@@ -373,6 +379,19 @@ function documentsInput(docs) {
 }
 
 /**
+ * The tickets in `tickets` that are closed and were last changed within
+ * RECENTLY_CLOSED_DAYS of `at` (a time in ms), newest first, at most
+ * RECENTLY_CLOSED_LIMIT.
+ */
+export function recentlyClosedOf(tickets, at = Date.now()) {
+  const since = at - RECENTLY_CLOSED_DAYS * 24 * 60 * 60 * 1000;
+  return tickets
+    .filter((t) => loopStatuses.TERMINAL_STATUSES.includes(t.status) && Date.parse(t.updatedAt) >= since)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .slice(0, RECENTLY_CLOSED_LIMIT);
+}
+
+/**
  * What goes to Claude on standard input: the open tickets as JSON, each with
  * its id, name, status, priority, tags, topics (`topicsOf(id)` answers a
  * ticket's topic names), description and newest comments (`commentsOf(id)`
@@ -381,9 +400,11 @@ function documentsInput(docs) {
  * may name. A `type` asked for goes first, as `wantedType`; the asker's
  * `guidance`, when given, comes next; then the project's `docs`
  * (documentsInput) as `contextDocuments`, before `openTickets`. A map run's
- * input starts with `wantedShape: 'map'`.
+ * input starts with `wantedShape: 'map'`. After `openTickets` comes
+ * `recentlyClosed` (recentlyClosedOf): each one's id, name and `endedAs` (its
+ * ending, or null) and nothing else, so the input stays small.
  */
-export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '', docs = [], shape = null } = {}) {
+export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '', docs = [], shape = null, recentlyClosed = [] } = {}) {
   const open = tickets.map((t) => ({
     id: t.id,
     name: t.name,
@@ -394,7 +415,8 @@ export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => 
     description: cap(t.description, TICKET_DESCRIPTION_LIMIT),
     recentComments: commentsOf(t.id).slice(-TICKET_COMMENTS).map((c) => ({ at: c.createdAt, body: cap(c.body, COMMENT_LIMIT) })),
   }));
-  return `${JSON.stringify({ ...(shape === 'map' ? { wantedShape: 'map' } : {}), ...(type ? { wantedType: type } : {}), ...(guidance ? { guidance } : {}), contextDocuments: documentsInput(docs), openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
+  const closed = recentlyClosed.map((t) => ({ id: t.id, name: t.name, endedAs: t.outcome ?? null }));
+  return `${JSON.stringify({ ...(shape === 'map' ? { wantedShape: 'map' } : {}), ...(type ? { wantedType: type } : {}), ...(guidance ? { guidance } : {}), contextDocuments: documentsInput(docs), openTickets: open, recentlyClosed: closed, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
 }
 
 /** The skill's steps (the text under its front matter), read from `file`. */
