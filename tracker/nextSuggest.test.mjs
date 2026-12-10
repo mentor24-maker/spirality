@@ -70,6 +70,14 @@ test('readSuggestions reads a clean list, taking off fences, numbering and repea
   assert.ok(got[3].title.endsWith('…'));
 });
 
+test('readSuggestions keeps whose only as loop or operator, lower-cased; any other, or none, is left off and the suggestion stays', () => {
+  const given = ['operator', 'Loop', 'someone', undefined, 7];
+  const got = readSuggestions(JSON.stringify(five().map((s, i) => ({ ...s, whose: given[i] }))));
+  assert.equal(got.length, 5);
+  assert.deepEqual(got.map((s) => s.whose), ['operator', 'loop', undefined, undefined, undefined]);
+  assert.deepEqual(got.map((s) => 'whose' in s), [true, true, false, false, false]);
+});
+
 test('stripNumbering takes off list numbering but keeps a number that is part of the title', () => {
   assert.equal(stripNumbering('1. Add a column'), 'Add a column');
   assert.equal(stripNumbering('2) Add a column'), 'Add a column');

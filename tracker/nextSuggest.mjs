@@ -139,6 +139,10 @@ export function stripNumbering(title) {
  * that is wrong is dropped, never the whole answer; an answer without them
  * reads as before.
  *
+ * `whose` (SP-567), the run's guess at who does it, is kept only when it is
+ * `loop` or `operator` in any case, stored lower case; anything else is left
+ * off and the suggestion stays.
+ *
  * With a `type` (SP-544: 'Feature', 'Fix', ...), only suggestions of that
  * type are kept, each carrying it, and one to seven of them is a good
  * answer. One with no `type` is dropped too; when that leaves none, the
@@ -179,6 +183,7 @@ export function readSuggestions(text, known = null, type = null) {
       description: cap(typeof item.description === 'string' ? item.description : '', FIELD_LIMITS.description),
       why: cap(typeof item.why === 'string' ? item.why : '', FIELD_LIMITS.why),
       ...(type ? { type } : {}),
+      ...whoseOf(item),
       ...extras(item, known),
     });
   }
@@ -192,6 +197,12 @@ export function readSuggestions(text, known = null, type = null) {
     throw new SuggestError('bad-answer', `Claude gave ${out.length} suggestion${out.length === 1 ? '' : 's'}${out.length === parsed.length ? '' : ` once repeats were dropped (${parsed.length} in all)`}; a good answer has ${MIN_SUGGESTIONS} to ${MAX_SUGGESTIONS}.`);
   }
   return out;
+}
+
+/** `{ whose }` when the item says `loop` or `operator` (any case), else nothing. */
+function whoseOf(item) {
+  const whose = typeof item.whose === 'string' ? item.whose.toLowerCase() : '';
+  return whose === 'loop' || whose === 'operator' ? { whose } : {};
 }
 
 /**
