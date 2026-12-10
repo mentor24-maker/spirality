@@ -12,6 +12,10 @@ The Mini restarted itself on its own at these times (Mountain time, from
 This page says what the two reports on the Mini hold, what they do not hold,
 and what to do about it. Read the **verdict** first.
 
+A different failure, where the Mini keeps running but Dane's desktop session
+ends and every loop lane stops with it, is the last section:
+[When the desktop session ends and the Mini keeps running](#when-the-desktop-session-ends-and-the-mini-keeps-running).
+
 ## What each report says
 
 Both reports are the same kind: a **watchdog panic**. A small program,
@@ -199,6 +203,116 @@ into StarCaster's queue:
 >
 > **Not covered:** telling Dane when it fails (SP-513).
 
-## What this page did not do
+## What the report on the three freezes did not do
 
 No LaunchAgent changed, nothing rebooted, no code changed, and nothing filed.
+
+## When the desktop session ends and the Mini keeps running
+
+Twice the Mini did not restart at all. Its WindowServer (the part of macOS
+that draws the screen) hung, macOS ended Dane's desktop session, and the Mini
+sat at its login window:
+
+| When | Report |
+|---|---|
+| Tue Dec 1, 11:39 PM | none kept on the Mini now |
+| Tue Dec 8, 6:52 AM | `/Library/Logs/DiagnosticReports/WindowServer-2026-12-08-065236.ips` and `WindowServer_2026-12-08-065242_mac-mini.userspace_watchdog_timeout.spin` |
+
+Nobody has read the Dec 8 reports for a cause. This section is what happens
+and how to bring the Mini back.
+
+**What keeps running.** The system services, which macOS runs with nobody
+logged in: the tracker and its nightly backup (SP-491, installed 2026-12-04)
+and Tailscale, which carries the public address (SP-492, installed on the
+Mini 2026-12-08 at 10:49 AM). So the tracker answers on the network and at
+https://spirality.alphire.agency through a desktop crash.
+
+**What stops.** Every job that lives in the desktop session, on every
+project: the loop lanes and relays, Colima, StarCaster's workers, Phoebe's
+server. They stay stopped until someone logs in. On Dec 8 nothing was built,
+reviewed or merged from 6:52 AM to 8:43 AM.
+
+**Nothing on the Mini says so.** The heartbeat runs inside the relay, which
+has stopped too. The crash alarm and the after-restart check
+([WATCHDOGS.md](WATCHDOGS.md#a-restart-after-a-crash-sp-512)) look only after
+a restart, and this is not one. The one watcher that can tell Dane is the
+[outside check-in](WATCHDOGS.md#the-outside-check-in-sp-450), whose pings
+stop with the relay, and on 2026-12-08 it was not set up (the relay's log
+said `check-in: not set up (no CHECKIN_URL in Doppler)`). Turning it on is
+Dane's: a browser sign-in and a secret value.
+
+**How to tell it from a restart**, from any Mac on the network:
+
+```bash
+ssh mac-mini.local 'uptime; stat -f %Su /dev/console; ls -lt ~/loop-logs/*.log | head -5'
+```
+
+An `up` of days means it did not restart. `root` owning the console means
+the login window is showing and nobody is logged in (`daneofearth` means he
+is). Every lane's log last written in the same minute is the moment the
+session ended.
+
+**Bringing it back.** Logging in is enough: the jobs start at login. On
+Dec 8 Screen Sharing could not do it. It showed only black, and a restart
+asked for there never reached the Mini (its `uptime` still said two days).
+The Mini's log shows Screen Sharing accepting Dane's password at 8:37 AM; the
+Screen Sharing service had been running since the day before and had lost
+its link to the WindowServer that restarted at 6:52 AM, so it had nothing to
+show. So restart the Mini over ssh. It needs the Mini's administrator
+password, so it is Dane's, in the **MacBook's** Terminal:
+
+```bash
+ssh -t mac-mini.local sudo shutdown -r now
+```
+
+The Mini logs Dane in by itself after a restart (`defaults read
+/Library/Preferences/com.apple.loginwindow autoLoginUser` answers
+`daneofearth`, and FileVault is off), so every job starts with no Screen
+Sharing at all; on Dec 8 the lanes were running a minute after the 8:42 AM
+boot. If ssh does not answer either, hold the Mini's power button for ten
+seconds and press it once more.
+
+A hand-run session cannot do the restart: `sudo` wants the password, and on
+Dec 8 the session's own permission check refused both a password-free
+restart and, later, a change to a launch file on the Mini, the second even
+after Dane said "go". Each went to Dane as one `ssh mac-mini.local '...'`
+line for the MacBook's Terminal. A command built that way needs no clipboard
+shared with the Mini and cannot be pasted into the wrong machine's window.
+
+A Screen Sharing window left open on the MacBook through the restart came
+back without its shared clipboard: nothing copied on the MacBook would paste
+on the Mini. What was suggested, after which paste worked: quit Screen
+Sharing, connect again, and check Edit > Use Shared Clipboard.
+
+**What to check once it is back.** The after-restart check prints its own
+line in the relay's log (`after restart: ... all jobs back`), but on Dec 8
+that line was wrong (below), so look yourself:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://spirality.alphire.agency/     # 200
+ssh mac-mini.local 'zsh -lc "cd ~/WebApps/spirality && ./scripts/install_tracker_funnel.sh --status"'
+ssh mac-mini.local 'for f in ~/Library/LaunchAgents/*.plist; do plutil -lint "$f" >/dev/null || echo "DAMAGED $f"; done'
+ssh mac-mini.local 'ls -lt ~/loop-logs/*.log | head -40'                       # every lane written since the boot
+```
+
+**What Dec 8 turned up.**
+
+- **A fix that was merged but not installed.** After the Dec 1 crash,
+  SP-492, "Run Spirality's own Tailscale as a system service that starts at
+  boot", merged on 2026-12-04. Its last step is one command that needs the
+  administrator password, so only Dane can run it, and it had not been run.
+  The second crash took the public address down the same way: it answered
+  502 from 6:52 AM until the Mini was restarted at 8:42 AM. He ran it on 2026-12-08; `--status` above now says
+  `tailscaled: system service`. The ticket was `Live` the whole time: a
+  ticket's status says the code merged, not that the Mini runs it.
+- **One lane did not come back.** WaveCenter's review lane
+  (`com.wavecenter.loop-review`) was down from 6:52 AM to 9:51 AM, because
+  its launch file had been overwritten two days earlier by a command meant
+  only to read it (`DOCTRINE 6.27`). The repair was to copy the damaged file
+  aside (`~/loop-logs/com.wavecenter.loop-review.plist.damaged`), write the
+  file again from WaveCenter's build lane's (the same but for the lane's
+  name), check it with `plutil -lint`, and load it with
+  `launchctl bootstrap gui/$(id -u) <the file>`.
+- **The after-restart check said `all jobs back` while that lane was not
+  loaded.** Why is in
+  [WATCHDOGS.md](WATCHDOGS.md#jobs-that-did-not-come-back-after-a-restart-sp-513).

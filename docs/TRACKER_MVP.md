@@ -832,6 +832,8 @@ Mac's own user (the plist's `UserName`), so they read the same database and
 write the same logs. The loop lanes and the relay stay desktop-session jobs:
 they need the Claude sign-in and Doppler login that live in that session, so
 a desktop crash still pauses the loop, but no longer takes the site down.
+What that looks like and how to bring the lanes back is in
+[MINI_CRASHES.md](MINI_CRASHES.md#when-the-desktop-session-ends-and-the-mini-keeps-running).
 
 Writing to `/Library/LaunchDaemons` needs administrator rights, so Dane runs
 the one command, which asks for the administrator password:

@@ -219,6 +219,23 @@ not back, or `all jobs back`) and posts nothing. This only tells: it restarts
 nothing, and fixing Colima's own start is StarCaster's. The decisions are
 `lib/bootRecovery.js`; the IO is `scripts/heartbeat.mjs`.
 
+**A job it leaves out without a word.** A job that is not loaded is judged
+from its launch file: the check looks in the file's text for `RunAtLoad` set
+to true, and when the text is not there it takes the job for one that runs on
+a schedule and says nothing about it, not even `cannot tell`. A launch file
+that is damaged reads the same way. On 2026-12-08 WaveCenter's review lane
+was not loaded after the 8:42 AM restart, because its launch file had been
+overwritten with one line of JSON (`DOCTRINE 6.27`), and the check printed
+`all jobs back` on both of its looks. The lane was found by hand an hour
+later. Until the check is changed, `all jobs back` means every job whose
+launch file could be read; lint the files as well
+([MINI_CRASHES.md](MINI_CRASHES.md#when-the-desktop-session-ends-and-the-mini-keeps-running)).
+
+**It does not look when the desktop session ends without a restart.** Then
+the boot time has not changed, and the relay that runs the heartbeat has
+stopped with every other lane. Only the outside check-in above covers that
+case.
+
 ## The memory recorder (SP-523)
 
 Not a watchdog (it posts nothing): a flight recorder for the Mini's freezes
