@@ -37,10 +37,13 @@
  *   the tickets too (SP-565), on standard input and never as files in the
  *   copy: text files with their text, cut to a limit each and in all, and
  *   any other file by name only.
+ * - A run may be asked for a map instead of tasks (`shape: 'map'`): one
+ *   inventory of a subject, what exists, what is missing and a suggested
+ *   order, read by `readMap`.
  * - A run writes no ticket. The latest finished run per project is kept in
  *   the store (`saveNextSuggestions`), so a reload or a restart still shows it.
  *
- * `readSuggestions` is the pure reader for Claude's answer; `runSuggest` is
+ * `readSuggestions` and `readMap` are the pure readers for Claude's answer; `runSuggest` is
  * one run; `createSuggester` keeps at most one run per project going.
  */
 import { spawn } from 'node:child_process';
@@ -55,6 +58,8 @@ export const SUGGEST_TIME_LIMIT_MS = 10 * 60 * 1000;
 /** How many suggestions a good answer holds. */
 export const MIN_SUGGESTIONS = 3;
 export const MAX_SUGGESTIONS = 7;
+/** The most items a map keeps in each of its lists, and the longest its fields may be. */
+export const MAP_LIMITS = Object.freeze({ items: 60, title: 160, summary: 1200, name: 200, note: 400, planNote: 600 });
 /** The longest guidance a run takes, in characters, once trimmed. */
 export const GUIDANCE_LIMIT = 1000;
 /** The longest each field may be; longer is cut, with an ellipsis. */
@@ -241,21 +246,85 @@ function extras(item, known) {
   if (tags.length) out.tags = tags;
   const links = [];
   for (const v of Array.isArray(item.links) ? item.links : []) {
-    if (v == null || typeof v !== 'object' || Array.isArray(v)) continue;
-    let link = null;
-    if (v.ticket !== undefined) {
-      const t = ticketOf(v.ticket);
-      if (t) link = { ticket: t.id, label: cap(typeof v.label === 'string' ? v.label : '', FIELD_LIMITS.label) || t.name };
-    } else {
-      const path = plainPath(v.path);
-      if (path) link = { path, label: cap(typeof v.label === 'string' ? v.label : '', FIELD_LIMITS.label) || path };
-    }
+    const link = oneLink(v, ticketOf);
     const key = link && (link.ticket ?? link.path);
     if (link && !links.some((l) => (l.ticket ?? l.path) === key)) links.push(link);
     if (links.length >= FIELD_LIMITS.links) break;
   }
   if (links.length) out.links = links;
   return out;
+}
+
+/** One link as kept: an open ticket (`ticketOf` finds it) or a plain path in the copy; anything else is null. */
+function oneLink(v, ticketOf) {
+  if (v == null || typeof v !== 'object' || Array.isArray(v)) return null;
+  const label = cap(typeof v.label === 'string' ? v.label : '', FIELD_LIMITS.label);
+  if (v.ticket !== undefined) {
+    const t = ticketOf(v.ticket);
+    return t ? { ticket: t.id, label: label || t.name } : null;
+  }
+  const path = plainPath(v.path);
+  return path ? { path, label: label || path } : null;
+}
+
+/**
+ * Claude's answer to a map run as the map it holds: `{ title, summary, have,
+ * missing, order, planNote }`. `have` is `[{ name, note, seen? }]` (`seen` a
+ * link as above, dropped when not real against `known`), `missing` is
+ * `[{ name, why, from }]`, and `order` names every missing item once: the
+ * ones the answer ordered first, then the rest. An item with no name and a
+ * name already given are dropped, lists and long text are cut to MAP_LIMITS.
+ * Not a JSON object, or nothing in both `have` and `missing`, throws a
+ * SuggestError `bad-answer`.
+ */
+export function readMap(text, known = null) {
+  const raw = String(text ?? '');
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start === -1 || end < start) throw new SuggestError('bad-answer', `Claude's answer held no map${quote(raw)}.`);
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    throw new SuggestError('bad-answer', `Claude's answer was not valid JSON${quote(raw)}.`);
+  }
+  const tickets = known?.tickets ?? null;
+  const ticketOf = (v) => (typeof v === 'string' && tickets ? tickets.get(v.trim().toUpperCase()) ?? null : null);
+  const textOf = (v, limit) => cap(typeof v === 'string' ? v : '', limit);
+  const items = (list, fields) => {
+    const out = [];
+    const seen = new Set();
+    for (const item of Array.isArray(list) ? list : []) {
+      const name = textOf(item?.name, MAP_LIMITS.name);
+      const key = name.toLowerCase().replace(/\s+/g, ' ');
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ name, ...fields(item) });
+      if (out.length >= MAP_LIMITS.items) break;
+    }
+    return out;
+  };
+  const have = items(parsed?.have, (item) => {
+    const link = oneLink(item.seen, ticketOf);
+    return { note: textOf(item.note, MAP_LIMITS.note), ...(link ? { seen: link } : {}) };
+  });
+  const missing = items(parsed?.missing, (item) => ({ why: textOf(item.why, MAP_LIMITS.note), from: textOf(item.from, MAP_LIMITS.note) }));
+  if (!have.length && !missing.length) throw new SuggestError('bad-answer', 'Claude\'s map named nothing the project has and nothing it is missing; run it again.');
+  const names = new Map(missing.map((m) => [m.name.toLowerCase().replace(/\s+/g, ' '), m.name]));
+  const order = [];
+  for (const v of Array.isArray(parsed.order) ? parsed.order : []) {
+    const name = names.get(textOf(v, MAP_LIMITS.name).toLowerCase().replace(/\s+/g, ' '));
+    if (name && !order.includes(name)) order.push(name);
+  }
+  for (const m of missing) if (!order.includes(m.name)) order.push(m.name);
+  return {
+    title: cap(stripNumbering(typeof parsed.title === 'string' ? parsed.title : ''), MAP_LIMITS.title) || 'Write the map of what this project has and is missing',
+    summary: textOf(parsed.summary, MAP_LIMITS.summary),
+    have,
+    missing,
+    order,
+    planNote: textOf(parsed.planNote, MAP_LIMITS.planNote),
+  };
 }
 
 /**
@@ -311,9 +380,10 @@ function documentsInput(docs) {
  * project's own topic and tag names (SP-305), the only ones a suggestion
  * may name. A `type` asked for goes first, as `wantedType`; the asker's
  * `guidance`, when given, comes next; then the project's `docs`
- * (documentsInput) as `contextDocuments`, before `openTickets`.
+ * (documentsInput) as `contextDocuments`, before `openTickets`. A map run's
+ * input starts with `wantedShape: 'map'`.
  */
-export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '', docs = [] } = {}) {
+export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '', docs = [], shape = null } = {}) {
   const open = tickets.map((t) => ({
     id: t.id,
     name: t.name,
@@ -324,7 +394,7 @@ export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => 
     description: cap(t.description, TICKET_DESCRIPTION_LIMIT),
     recentComments: commentsOf(t.id).slice(-TICKET_COMMENTS).map((c) => ({ at: c.createdAt, body: cap(c.body, COMMENT_LIMIT) })),
   }));
-  return `${JSON.stringify({ ...(type ? { wantedType: type } : {}), ...(guidance ? { guidance } : {}), contextDocuments: documentsInput(docs), openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
+  return `${JSON.stringify({ ...(shape === 'map' ? { wantedShape: 'map' } : {}), ...(type ? { wantedType: type } : {}), ...(guidance ? { guidance } : {}), contextDocuments: documentsInput(docs), openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
 }
 
 /** The skill's steps (the text under its front matter), read from `file`. */
@@ -420,7 +490,7 @@ export function sweepOldFolders({ tmpRoot = tmpdir(), olderThanMs = SUGGEST_TIME
 /**
  * One run: copy `repo`'s main into a fresh temp folder, run `claude` there
  * with the skill and `input` (ticketsInput) on standard input, and read its
- * answer. Resolves the suggestions; rejects a SuggestError with a plain
+ * answer. Resolves the suggestions, or with `shape: 'map'` the map; rejects a SuggestError with a plain
  * message. The temp folder is removed before it settles, either way.
  *
  * `claudeBin` is the command to run; `source(repo)` is where the copy comes
@@ -431,7 +501,7 @@ export function sweepOldFolders({ tmpRoot = tmpdir(), olderThanMs = SUGGEST_TIME
  * (titleSuggest.mjs's CLAUDE_TOKEN_VAR) for Claude's environment only,
  * never the copy's; null runs Claude on the machine's own sign-in as before.
  */
-export async function runSuggest({ repo, input, known = null, claudeBin = 'claude', source = githubSource, timeLimitMs = SUGGEST_TIME_LIMIT_MS, skillFile = SKILL_FILE, tmpRoot = tmpdir(), env = process.env, claudeToken = null, type = null, now = Date.now, onFolder = () => {} }) {
+export async function runSuggest({ repo, input, known = null, claudeBin = 'claude', source = githubSource, timeLimitMs = SUGGEST_TIME_LIMIT_MS, skillFile = SKILL_FILE, tmpRoot = tmpdir(), env = process.env, claudeToken = null, type = null, shape = null, now = Date.now, onFolder = () => {} }) {
   if (!repo) throw new SuggestError('no-repo', 'this project has no GitHub repository set, so there is nothing to read; set one on its Edit Project page.');
   const deadline = now() + timeLimitMs;
   const prompt = skillPrompt(skillFile);
@@ -449,7 +519,8 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
       throw err;
     });
     if (claude.code !== 0) throw new SuggestError('claude-failed', `Claude stopped with exit ${claude.code}${quote(hideToken(claude.stderr || claude.stdout, claudeToken))}.`);
-    return readSuggestions(hideToken(claude.stdout, claudeToken), known, type);
+    const answer = hideToken(claude.stdout, claudeToken);
+    return shape === 'map' ? readMap(answer, known) : readSuggestions(answer, known, type);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -462,7 +533,9 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
  * the latest finished one from the store, `{ state, suggestions?, message?,
  * at }`, or null when none was ever asked for. `start(project, type)` asks for
  * one type of task, and both answers then carry that `type`; a third
- * argument is the asker's guidance, carried the same way.
+ * argument is the asker's guidance, carried the same way, and a fourth,
+ * `'map'`, asks for a map: its answers carry `shape: 'map'`, and a finished
+ * one `map` in place of `suggestions`.
  *
  * `run(options)` is runSuggest (tests swap it); `inputOf(project)` builds
  * the tickets' input: the text, or `{ input, known }` (SP-305) with what the
@@ -473,30 +546,32 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
   const going = new Map();
   let counter = 0;
 
-  function start(project, type = null, guidance = '') {
+  function start(project, type = null, guidance = '', shape = null) {
+    const map = shape === 'map';
     const already = going.get(project.slug);
     if (already) return { ...already.run, already: true };
     counter += 1;
-    const entry = { run: { id: `${project.slug}-${Date.now()}-${counter}`, state: 'running', at: now(), ...(type ? { type } : {}), ...(guidance ? { guidance } : {}) } };
+    const entry = { run: { id: `${project.slug}-${Date.now()}-${counter}`, state: 'running', at: now(), ...(type ? { type } : {}), ...(guidance ? { guidance } : {}), ...(map ? { shape } : {}) } };
     going.set(project.slug, entry);
     log(`suggest-next: started run ${entry.run.id} for ${project.slug}`);
     entry.done = (async () => {
       let outcome;
       try {
-        const given = inputOf(project, type, guidance);
+        const given = inputOf(project, type, guidance, shape);
         const { input, known = null } = typeof given === 'string' ? { input: given } : given;
-        const suggestions = await run({ ...options, repo: project.repo, input, known, ...(type ? { type } : {}) });
-        outcome = { state: 'done', suggestions, message: null };
+        const answer = await run({ ...options, repo: project.repo, input, known, ...(type ? { type } : {}), ...(map ? { shape } : {}) });
+        outcome = { state: 'done', ...(map ? { suggestions: null, map: answer } : { suggestions: answer }), message: null };
       } catch (err) {
         outcome = { state: 'failed', suggestions: null, message: err instanceof SuggestError ? err.message : `the run failed (${err?.message ?? err}).` };
       }
       try {
-        store.saveNextSuggestions({ project: project.slug, ...outcome, type, guidance: guidance || null, at: now() });
+        store.saveNextSuggestions({ project: project.slug, ...outcome, type, guidance: guidance || null, ...(map ? { shape } : {}), at: now() });
       } catch (err) {
         log(`suggest-next: run ${entry.run.id} for ${project.slug} finished ${outcome.state} but could not be kept (${err.message}).`);
       }
       going.delete(project.slug);
-      log(`suggest-next: run ${entry.run.id} for ${project.slug} ${outcome.state}${outcome.message ? `: ${outcome.message}` : ` with ${outcome.suggestions.length} suggestions`}`);
+      const gave = outcome.map ? ' with a map' : ` with ${outcome.suggestions?.length} suggestions`;
+      log(`suggest-next: run ${entry.run.id} for ${project.slug} ${outcome.state}${outcome.message ? `: ${outcome.message}` : gave}`);
       return outcome;
     })();
     return { ...entry.run };
@@ -509,6 +584,8 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
     if (!kept) return null;
     const out = { state: kept.state, at: kept.at };
     if (kept.suggestions) out.suggestions = kept.suggestions;
+    if (kept.shape) out.shape = kept.shape;
+    if (kept.map) out.map = kept.map;
     if (kept.message) out.message = kept.message;
     if (kept.type) out.type = kept.type;
     if (kept.guidance) out.guidance = kept.guidance;

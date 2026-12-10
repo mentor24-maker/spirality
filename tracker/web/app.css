@@ -726,8 +726,12 @@ details.add-task .suggest-next .row:not([hidden]) { display: flex; flex-wrap: wr
 details.add-task .suggest-next .file-row button.suggest-run { margin-left: auto; }
 details.add-task .suggest-next label.suggest-type { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
 details.add-task .suggest-next label.suggest-type select { width: auto; }
-details.add-task .suggest-next .file-row label.suggest-type { margin-left: auto; }
+details.add-task .suggest-next label.suggest-shape { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+details.add-task .suggest-next label.suggest-shape select { width: auto; }
+details.add-task .suggest-next .file-row label.suggest-shape { margin-left: auto; }
 details.add-task .suggest-next .file-row label.suggest-type + button.suggest-run { margin-left: 0; }
+details.add-task .suggest-next .suggest-map { background: var(--bg-surface); padding: var(--space-4); margin: 0.75rem 0; overflow-wrap: anywhere; }
+details.add-task .suggest-next .suggest-map h2 { margin-top: 0; }
 details.add-task .suggest-next label.suggest-guidance { display: block; margin: 0.75rem 0; }
 details.add-task .suggest-next label.suggest-guidance textarea { min-height: 4rem; margin-top: var(--space-2); background: var(--bg-surface); }
 details.add-task .suggest-next .guided-by { white-space: pre-wrap; overflow-wrap: anywhere; }

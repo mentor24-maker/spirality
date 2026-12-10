@@ -402,6 +402,19 @@ export const DEMO_SUGGESTIONS = Object.freeze([
   { type: 'Documentation', title: 'Explain each status on hover', description: 'A short line under each stage name.', why: 'New people ask what "Rework" means.' },
 ]);
 
+/** The demo's made-up map, answered by demoSuggest for a map run. */
+export const DEMO_MAP = Object.freeze({
+  title: 'Write the map of what Alpha connects to',
+  summary: 'Alpha sends no email yet and keeps its backups on one machine.',
+  have: [{ name: 'The tracker', note: 'Every ticket lives there.', seen: { path: 'docs/TRACKER_MVP.md', label: 'docs/TRACKER_MVP.md' } }],
+  missing: [
+    { name: 'A second backup', why: 'One disk holds everything.', from: 'general practice' },
+    { name: 'Outgoing email', why: 'The weekly summary needs it.', from: 'the plan' },
+  ],
+  order: ['A second backup', 'Outgoing email'],
+  planNote: 'This project has no plan or roadmap document.',
+});
+
 /**
  * The demo's stand-in next-task suggester: no copy, no Claude. It answers
  * DEMO_SUGGESTIONS after `ms` (two seconds unless set), so the Tasks page's
@@ -410,7 +423,11 @@ export const DEMO_SUGGESTIONS = Object.freeze([
  * as in a real answer.
  */
 export function demoSuggest({ ms = 2000 } = {}) {
-  return ({ type = null } = {}) => new Promise((resolve) => {
+  return ({ type = null, shape = null } = {}) => new Promise((resolve) => {
+    if (shape === 'map') {
+      setTimeout(() => resolve(structuredClone(DEMO_MAP)), ms);
+      return;
+    }
     const list = type
       ? DEMO_SUGGESTIONS.filter((s) => s.type === type)
       : DEMO_SUGGESTIONS.map(({ type: _type, ...s }) => s);
