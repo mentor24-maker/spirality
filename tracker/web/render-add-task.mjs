@@ -251,6 +251,7 @@ export function renderSuggestRows(suggestions, state) {
     const title = escapeHtml(s.title ?? '');
     const options = Array.from({ length: n }, (_, k) => `<option value="${k + 1}"${k === place ? ' selected' : ''}>${k + 1}</option>`).join('');
     const filed = state.filed[i];
+    const whose = s.whose === 'operator' ? 'Your Step' : s.whose === 'loop' ? 'Loop' : '';
     return `<li class="suggestion" data-index="${i}" draggable="true">`
       + `<button type="button" class="drag-handle" aria-label="Move ${title}: arrow keys, or drag" title="Drag, or use the arrow keys">⠿</button>`
       + `<select class="place" aria-label="Place of ${title}">${options}</select>`
@@ -260,6 +261,7 @@ export function renderSuggestRows(suggestions, state) {
       + `<label class="keep"><input type="checkbox" value="keep"${dropped.has(i) ? '' : ' checked'}> Keep</label>`
       + `<span class="suggestion-title">${title}</span>`
       + `<button type="button" class="suggestion-info-open" data-index="${i}" aria-label="About ${title}" title="About This Task">${INFO_ICON}</button>`
+      + (whose ? `<span class="whose" title="${escapeHtml('The run\'s guess at who does this')}">${whose}</span>` : '')
       + (filed ? `<span class="filed">Filed <a href="/t/${encodeURIComponent(filed.id)}">${escapeHtml(filed.id)}</a></span>` : '')
       + `<details class="more"><summary>More</summary>`
       + (s.why ? `<p class="why"><strong>Why:</strong> ${escapeHtml(s.why)}</p>` : '')

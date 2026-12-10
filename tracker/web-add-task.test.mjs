@@ -418,6 +418,15 @@ test('renderSuggestRows: a handle, a place dropdown, Keep, the title, and the wh
   assert.equal(renderSuggestRows([], { order: [], dropped: [], filed: {} }), '');
 });
 
+test('renderSuggestRows: a row says whose step it is as a guess, and says nothing without a known value', () => {
+  const suggestions = [{ title: 'A', whose: 'operator' }, { title: 'B', whose: 'loop' }, { title: 'C' }, { title: 'D', whose: '<b>x</b>' }];
+  const rows = renderSuggestRows(suggestions, { order: [0, 1, 2, 3], dropped: [], filed: {} }).split('</li>').filter(Boolean);
+  const hover = 'title="The run&#39;s guess at who does this"';
+  assert.ok(rows[0].includes(`<span class="whose" ${hover}>Your Step</span>`), rows[0]);
+  assert.ok(rows[1].includes(`<span class="whose" ${hover}>Loop</span>`), rows[1]);
+  assert.doesNotMatch(rows[2] + rows[3], /class="whose"|<b>/);
+});
+
 test('renderSuggestRows: each row has an i that names its own suggestion, wherever the row is moved (SP-304)', () => {
   const suggestions = [{ title: 'A <one>' }, { title: 'B' }, { title: 'C' }];
   const html = renderSuggestRows(suggestions, { order: [2, 0, 1], dropped: [], filed: {} });

@@ -135,6 +135,18 @@ Each task has:
   the files or pages), and how someone would see it done.
 - `type`: only when your input has a `wantedType`, and then on every task:
   that name. Leave it out otherwise.
+- `whose`: who would do it, on every task: `loop` when a build pass can do
+  all of it, or `operator` when it needs the operator, the person who runs
+  the project, for one of these four things:
+  - a real secret value ("Paste the mail service's key into the secrets
+    store");
+  - a billing screen ("Move the database to the paid plan");
+  - a browser login ("Sign the Mini in to the calendar account");
+  - a decision that is the operator's own ("Choose which domain the site
+    uses").
+
+  A task a build pass can do only in part is `operator`. It is your guess,
+  shown as one; it changes no ticket's status.
 - `why`: one or two sentences naming where it comes from: the document,
   file or ticket that points to it.
 - `about`: a clear plain description of 80 to 120 words, for someone new
@@ -165,7 +177,7 @@ plain path or an open ticket, is dropped before anyone sees it.
 Print **only** the JSON array, nothing before or after it, no code fence:
 
 ```
-[{ "title": "...", "description": "...", "why": "...", "about": "...",
+[{ "title": "...", "description": "...", "why": "...", "whose": "loop", "about": "...",
    "related": ["SP-12"], "topics": ["..."], "tags": ["..."],
    "links": [{ "label": "...", "path": "docs/PLAN.md" }, { "label": "...", "ticket": "SP-12" }] }]
 ```
