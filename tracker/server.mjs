@@ -105,7 +105,7 @@ import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromD
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
+import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { ghMainRuns, mainRunsCache } from './ciState.mjs';
 import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
@@ -1484,6 +1484,22 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         .catch((err) => { log(`diagnostics: the runs on main could not be read (${err.message}).`); return null; });
       const health = healthOf(store, { sources, only: scope, now: now(), mainRuns, prStates, log });
       return [200, { ...reports, diagnostics: { ...diagnostics, health } }];
+    }
+
+    // Dane's page: the Reporting page's Recent Tasks panel, the latest
+    // finished tasks of one project (`?project=<slug>`) or, with none named,
+    // every project the reader can see. `range` and `limit` are both needed;
+    // a value that is none of the choices is refused. Read-only.
+    if (parts.length === 2 && parts[0] === 'reports' && parts[1] === 'recent' && method === 'GET') {
+      const slug = url.searchParams.get('project');
+      const scope = scopeOf(me);
+      const range = url.searchParams.get('range') ?? '';
+      const limit = url.searchParams.get('limit') ?? '';
+      if (!Object.hasOwn(RECENT_RANGES, range)) throw new HttpError(400, 'bad-field', `range must be one of ${Object.keys(RECENT_RANGES).join(', ')}, not "${range}".`);
+      if (!RECENT_LIMITS.map(String).includes(limit)) throw new HttpError(400, 'bad-field', `limit must be one of ${RECENT_LIMITS.join(', ')}, not "${limit}".`);
+      const tasks = recentTasksOf(store, { project: slug == null || slug === '' ? null : slug, range, limit: Number(limit), now: now(), only: scope });
+      if (!tasks) throw notFound('unknown-project', `project "${slug}"`, scope);
+      return [200, { tasks }];
     }
 
     // Dane's page: the search results page's tickets, across every project,

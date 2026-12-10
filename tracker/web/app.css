@@ -452,10 +452,16 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .chart-empty { margin: var(--space-5) 0; text-align: center; }
 @media (max-width: 1150px) { .productivity-row { flex-wrap: wrap; } .productivity-chart { flex-basis: 100%; } }
 @media (max-width: 700px) { .kpi-pod { flex-basis: 100%; } .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi, .kpi-derived:nth-child(n) { grid-column: auto; } .kpi-derived { justify-self: stretch; translate: none; } }
-/* Under Reporting's top row: the report tables, and Diagnostics in a narrow panel that stays in view below the sticky header, scrolling on its own when taller than the window; one column, the panel last, on a narrow one. */
+/* Under Reporting's top row: the report tables, and Recent Tasks in a narrow panel that stays in view below the sticky header, scrolling on its own when taller than the window; one column, the panel last, on a narrow one. */
 .reporting-columns { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: var(--space-7); align-items: start; margin-top: 1rem; }
 .reporting-main { min-width: 0; }
-.reporting-main > h2:first-child, .reporting-aside > h2:first-child { margin-top: 0; }
+.reporting-main > h2:first-child, .recent-tasks .section-head h2 { margin-top: 0; }
+/* Recent Tasks: its pickers one under the other, then a row per finished task. */
+.recent-pickers { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); font-size: var(--text-sm); font-weight: 600; }
+.recent-pickers label { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.recent-rows { list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.recent-rows li { padding: var(--space-2) 0; border-top: 1px solid var(--border-strong); }
+.recent-rows .quiet { display: block; }
 .reporting-aside { min-width: 0; position: sticky; top: calc(3.5rem + var(--space-3)); max-height: calc(100vh - 7.5rem - var(--space-3)); overflow: auto; }
 /* Diagnostics' lines; each check's state colour is a bar beside its word. */
 .diagnostics-list { list-style: none; margin: 0 0 var(--space-4); padding: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }

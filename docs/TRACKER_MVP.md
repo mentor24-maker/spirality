@@ -588,7 +588,13 @@ sends a 1-hour reset link to it if it has an account, saying the same
 either way. The page shows a count of tickets waiting on him in the
 browser tab's title, so a pinned tab tells him at a glance.
 
-The Reporting page opens with **Diagnostics**, whose **Alerts Needing You**
+The Reporting page's side panel is **Recent Tasks**: the latest 10, 25 or 50
+finished tasks (entered Live, not ended Won't Do, Duplicate or Test) of one
+project or All Projects, over the last 7 days, 30 days, quarter or all time,
+newest first, each a link with its finish time in Mountain time
+(`GET /reports/recent`). **Diagnostics**, which had that place, is hidden for
+now: its server read and drawing code are kept so it can be placed elsewhere.
+As built, its **Alerts Needing You**
 lists, for every project the reader can see, only what is their own move: the
 tickets in their statuses (the bell's own verdict, with each card's
 `Your move:` line; "Cannot tell" where the verdict cannot decide) and every

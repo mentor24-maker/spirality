@@ -67,6 +67,39 @@ export const REPORT_RANGES = Object.freeze([
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The Recent Tasks panel's timeframes (the page's own presets, no custom range); `days: null` is all time. */
+export const RECENT_RANGES = Object.freeze({ week: 7, month: 30, quarter: 90, all: null });
+/** How many tasks the Recent Tasks panel can ask for. */
+export const RECENT_LIMITS = Object.freeze([10, 25, 50]);
+
+/**
+ * The Reporting page's Recent Tasks panel: the latest `limit` tasks that
+ * finished (finishedAt, as every other figure on the page counts it) in the
+ * `range` (a RECENT_RANGES key), newest first, each `{ id, name,
+ * projectName, at }`. `project` narrows to one slug; null is every project in
+ * `only`. Null when the project is not one the reader may see.
+ */
+export function recentTasksOf(store, { project = null, range, limit, now = Date.now(), only = null }) {
+  let projects = visibleProjects(store, only);
+  if (project != null) {
+    projects = projects.filter((p) => p.slug === project);
+    if (!projects.length) return null;
+  }
+  const days = RECENT_RANGES[range];
+  const rows = [];
+  for (const p of projects) {
+    for (const ticket of reportedTickets(store, p.slug)) {
+      const at = finishedAt(store, ticket);
+      const when = at == null ? Number.NaN : Date.parse(at);
+      if (Number.isNaN(when)) continue;
+      if (days != null && !(when > now - days * DAY_MS && when <= now)) continue;
+      rows.push({ id: ticket.id, name: ticket.name, projectName: p.name, at, when });
+    }
+  }
+  rows.sort((a, b) => b.when - a.when);
+  return rows.slice(0, limit).map(({ when, ...row }) => row);
+}
+
 /**
  * The custom range's days (SP-368), oldest first, each `{ day, started:
  * 0, finished: 0 }` with `day` the ISO time it starts. A day is 24 hours
