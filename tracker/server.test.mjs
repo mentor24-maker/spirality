@@ -543,6 +543,26 @@ test('POST then GET /projects/:slug/suggest-next runs claude on a fresh copy and
   } finally { await f.cleanup(); }
 });
 
+test('suggest-next gives claude the project\'s context documents, and an empty list when it has none', async () => {
+  const f = await fixture();
+  try {
+    const three = [1, 2, 3].map((n) => ({ title: `Add thing ${n}`, description: '', why: '' }));
+    const x = suggestScratch(f.dir, JSON.stringify(three));
+    f.store.updateProject('alpha', { repo: 'me/app' });
+    const at = await f.serve(f.store, { suggest: { claudeBin: x.stub, source: () => x.repo, tmpRoot: x.tmpRoot } });
+    const run = async () => {
+      await f.call('POST', '/projects/alpha/suggest-next', { at });
+      assert.equal((await settledSuggest(f, at, 'alpha')).body.state, 'done');
+      return JSON.parse(x.recorded().input).contextDocuments;
+    };
+    assert.deepEqual(await run(), []);
+
+    const words = 'Next we want a weekly email summary.';
+    f.store.addProjectDoc({ project: 'alpha', name: 'aims.md', type: 'text/markdown', bytes: Buffer.from(words), actor: f.human.id });
+    assert.deepEqual(await run(), [{ name: 'aims.md', type: 'text/markdown', size: words.length, text: words }]);
+  } finally { await f.cleanup(); }
+});
+
 test('suggest-next fails with a plain message for a project with no repository, a bad answer, or no claude', async () => {
   const f = await fixture();
   try {

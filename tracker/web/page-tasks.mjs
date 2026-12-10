@@ -292,7 +292,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
         <div class="row"><button type="submit" class="btn btn-primary submit-task">Suggest Titles</button><button type="button" class="btn suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
       </form>
       ${all ? '' : `<div class="suggest-next"${suggesting ? '' : ' hidden'}>
-        <p class="hint quiet">Reads the project (its plans, documents and code) and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
+        <p class="hint quiet">Reads the project (its plans, documents and code), its Context Documents and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
         <label class="suggest-guidance">Guidance <textarea rows="3" placeholder="Optional: what should the suggestions focus on or avoid?">${escapeHtml(savedSuggestGuidance(board.project))}</textarea><span class="guidance-over" role="status"></span></label>
         <div class="row run-row"><label class="suggest-type">Type <select>${renderSuggestTypeOptions(savedSuggestType(board.project))}</select></label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
         <p class="guided-by quiet" hidden></p>
