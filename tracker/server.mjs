@@ -834,14 +834,16 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     options: { claudeBin: claudeCommand, ...suggestOptions, get claudeToken() { return tokenNow() ?? null; } },
     ...(suggestRun ? { run: suggestRun } : {}),
     // The open tickets with their tags and topics, and the project's own
-    // topic and tag names: the only ones an answer may name.
+    // topic and tag names: the only ones an answer may name. Its context
+    // documents go in too, newest first, as its Docs page lists them.
     inputOf: (project, type, guidance) => {
       const open = store.listTickets(project.slug, { open: true });
       const topicsByTicket = store.ticketTopicsOf(project.slug);
       const topics = [...new Set(store.listTopics(project.slug).map((t) => t.name))].sort((a, b) => a.localeCompare(b));
       const tags = [...new Set(store.listTickets(project.slug).flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
+      const docs = store.listProjectDocs(project.slug).map((d) => store.getProjectDoc(project.slug, d.id)).filter(Boolean);
       return {
-        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance }),
+        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance, docs }),
         known: suggestKnown(open, { topics, tags }),
       };
     },

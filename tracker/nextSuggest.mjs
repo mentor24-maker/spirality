@@ -33,6 +33,10 @@
  * - A run may carry the asker's guidance (SP-545), a few lines of their own
  *   saying what to look for. It goes in with the tickets, on standard input,
  *   and the kept run remembers it.
+ * - The project's Context Documents (the files on its Docs page) go in with
+ *   the tickets too (SP-565), on standard input and never as files in the
+ *   copy: text files with their text, cut to a limit each and in all, and
+ *   any other file by name only.
  * - A run writes no ticket. The latest finished run per project is kept in
  *   the store (`saveNextSuggestions`), so a reload or a restart still shows it.
  *
@@ -65,6 +69,9 @@ export const CLAUDE_BIN_SETTING = CLAUDE_COMMAND_VAR;
 const TICKET_COMMENTS = 5;
 const TICKET_DESCRIPTION_LIMIT = 4000;
 const COMMENT_LIMIT = 1500;
+/** How much text of one context document goes to Claude, and of all of them together. */
+export const DOCUMENT_LIMIT = 20000;
+export const DOCUMENTS_TOTAL_LIMIT = 60000;
 /** How much of a failed step's own output a failure message quotes. */
 const QUOTE_LIMIT = 300;
 /** How much of a step's output is kept; past it the rest is dropped. */
@@ -271,6 +278,31 @@ function quote(text) {
   return s ? `: "${cap(s, QUOTE_LIMIT)}"` : '';
 }
 
+/** Whether a context document is a text file: by its type, or by how its name ends. */
+function isTextDocument({ name, type }) {
+  const kind = String(type ?? '').split(';')[0].trim().toLowerCase();
+  return kind.startsWith('text/') || kind === 'application/json' || /\.(md|txt|csv|json)$/i.test(String(name ?? ''));
+}
+
+/**
+ * The project's context documents (`{ name, type, size, bytes }`, in the
+ * order given) as they go to Claude: each one's name, type and size, and its
+ * `text` read as UTF-8, cut to DOCUMENT_LIMIT, while DOCUMENTS_TOTAL_LIMIT
+ * lasts. One that is not text, or that comes after the total is used up, has
+ * no `text` and a `note` saying why.
+ */
+function documentsInput(docs) {
+  let left = DOCUMENTS_TOTAL_LIMIT;
+  return docs.map((d) => {
+    const listed = { name: d.name, type: d.type, size: d.size };
+    if (!isTextDocument(d)) return { ...listed, note: 'not a text file, so only its name is given.' };
+    if (left <= 0) return { ...listed, note: 'left out: the documents before it used all the room for document text.' };
+    const text = cap(Buffer.from(d.bytes).toString('utf8'), Math.min(DOCUMENT_LIMIT, left));
+    left -= text.length;
+    return { ...listed, text };
+  });
+}
+
 /**
  * What goes to Claude on standard input: the open tickets as JSON, each with
  * its id, name, status, priority, tags, topics (`topicsOf(id)` answers a
@@ -278,9 +310,10 @@ function quote(text) {
  * answers a ticket's comments, oldest first), long text cut; then the
  * project's own topic and tag names (SP-305), the only ones a suggestion
  * may name. A `type` asked for goes first, as `wantedType`; the asker's
- * `guidance`, when given, sits just before `openTickets`.
+ * `guidance`, when given, comes next; then the project's `docs`
+ * (documentsInput) as `contextDocuments`, before `openTickets`.
  */
-export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '' } = {}) {
+export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '', docs = [] } = {}) {
   const open = tickets.map((t) => ({
     id: t.id,
     name: t.name,
@@ -291,7 +324,7 @@ export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => 
     description: cap(t.description, TICKET_DESCRIPTION_LIMIT),
     recentComments: commentsOf(t.id).slice(-TICKET_COMMENTS).map((c) => ({ at: c.createdAt, body: cap(c.body, COMMENT_LIMIT) })),
   }));
-  return `${JSON.stringify({ ...(type ? { wantedType: type } : {}), ...(guidance ? { guidance } : {}), openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
+  return `${JSON.stringify({ ...(type ? { wantedType: type } : {}), ...(guidance ? { guidance } : {}), contextDocuments: documentsInput(docs), openTickets: open, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
 }
 
 /** The skill's steps (the text under its front matter), read from `file`. */
