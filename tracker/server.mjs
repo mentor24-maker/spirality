@@ -837,7 +837,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // topic and tag names: the only ones an answer may name. Its context
     // documents go in too, newest first, as its Docs page lists them, and the
     // tickets closed lately, so finished or turned-down work is not offered again.
-    inputOf: (project, type, guidance, shape) => {
+    inputOf: (project, type, guidance, shape, leaveOutOperator) => {
       const open = store.listTickets(project.slug, { open: true });
       const topicsByTicket = store.ticketTopicsOf(project.slug);
       const topics = [...new Set(store.listTopics(project.slug).map((t) => t.name))].sort((a, b) => a.localeCompare(b));
@@ -846,7 +846,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const recentlyClosed = recentlyClosedOf(all, now());
       const docs = store.listProjectDocs(project.slug).map((d) => store.getProjectDoc(project.slug, d.id)).filter(Boolean);
       return {
-        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance, docs, shape, recentlyClosed }),
+        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance, docs, shape, recentlyClosed, leaveOutOperator }),
         known: suggestKnown(open, { topics, tags }),
       };
     },
@@ -1893,7 +1893,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const project = requireProject(parts[1], me);
       if (method === 'POST') {
         const body = await readJson(req);
-        checkBody(body, me, ['type', 'guidance', 'shape']);
+        checkBody(body, me, ['type', 'guidance', 'shape', 'leaveOutOperator']);
         // The answer asked for: tasks (as when left out) or one map, which has no type.
         const shape = body.shape ?? 'tasks';
         if (shape !== 'tasks' && shape !== 'map') throw new HttpError(400, 'bad-field', 'shape must be tasks or map, or left out.');
@@ -1906,7 +1906,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (typeof given !== 'string') throw new HttpError(400, 'bad-field', 'guidance must be text, or left out.');
         const guidance = given.trim();
         if (guidance.length > GUIDANCE_LIMIT) throw new HttpError(400, 'bad-field', `guidance must be at most ${GUIDANCE_LIMIT} characters; this is ${guidance.length}.`);
-        return [202, { run: suggester.start(project, shape === 'map' ? null : type, guidance, shape === 'map' ? shape : null) }];
+        // Whether the operator's own steps are left out of the run; a map has none to leave out.
+        const leaveOut = body.leaveOutOperator ?? false;
+        if (typeof leaveOut !== 'boolean') throw new HttpError(400, 'bad-field', 'leaveOutOperator must be true or false, or left out.');
+        return [202, { run: suggester.start(project, shape === 'map' ? null : type, guidance, shape === 'map' ? shape : null, shape === 'map' ? false : leaveOut) }];
       }
       const latest = suggester.latest(project.slug);
       if (!latest) throw new HttpError(404, 'no-run', `nobody has asked for ${project.name}'s next tasks yet.`);

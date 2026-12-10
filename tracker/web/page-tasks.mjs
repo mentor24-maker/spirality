@@ -11,7 +11,7 @@ import { renderSuggestShapeOptions, suggestGuidancePlaceholder, canDelete, delet
 import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole } from './page-console.mjs';
-import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, wireSuggestNext, wireSuggestSwitch, savedSuggestShape, wireFiledPod, savedSuggestType, savedSuggestGuidance } from './page-add-task.mjs';
+import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, wireSuggestNext, wireSuggestSwitch, savedSuggestShape, wireFiledPod, savedSuggestType, savedSuggestGuidance, savedSuggestLeaveOut } from './page-add-task.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -294,12 +294,12 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       ${all ? '' : `<div class="suggest-next"${suggesting ? '' : ' hidden'}>
         <p class="hint quiet">Reads the project (its plans, documents and code), its Context Documents and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
         <label class="suggest-guidance">Guidance <textarea rows="3" placeholder="${suggestGuidancePlaceholder(savedSuggestShape(board.project))}">${escapeHtml(savedSuggestGuidance(board.project))}</textarea><span class="guidance-over" role="status"></span></label>
-        <div class="row run-row"><label class="suggest-shape">Answer <select>${renderSuggestShapeOptions(savedSuggestShape(board.project))}</select></label><label class="suggest-type">Type <select${savedSuggestShape(board.project) === 'map' ? ' disabled' : ''}>${renderSuggestTypeOptions(savedSuggestType(board.project))}</select></label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
+        <div class="row run-row"><label class="suggest-shape">Answer <select>${renderSuggestShapeOptions(savedSuggestShape(board.project))}</select></label><label class="suggest-type">Type <select${savedSuggestShape(board.project) === 'map' ? ' disabled' : ''}>${renderSuggestTypeOptions(savedSuggestType(board.project))}</select></label><label class="suggest-leave-out"><input type="checkbox" value="leave-out"${savedSuggestLeaveOut(board.project) ? ' checked' : ''}${savedSuggestShape(board.project) === 'map' ? ' disabled' : ''}> Leave Out My Own Steps</label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
         <p class="guided-by quiet" hidden></p>
         <ol class="suggestions"></ol>
         <div class="suggest-map" hidden></div>
         <div class="row map-row" hidden><button type="button" class="btn btn-primary file-map">File as One Ticket</button><span class="map-filed"></span></div>
-        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><span class="file-note note" role="status"></span></div>
+        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button><span class="file-note note" role="status"></span></div>
       </div>`}
     </details>
     <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">

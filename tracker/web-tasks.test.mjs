@@ -924,7 +924,7 @@ test('the Pipeline Status dialog: one row per stage with next time or running, l
 
 test('the pod is a button that opens the Pipeline Status dialog; Escape or Close shut it and focus goes back to the pod (SP-173)', () => {
   const app = pageScript();
-  const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('async function drawProject(') + 15000);
+  const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('async function drawProject(') + 16000);
   assert.match(draw, /<button type="button" class="pipeline-pod" aria-haspopup="dialog"/);
   // A <dialog> with a form of method="dialog": Escape and both close buttons shut it natively.
   assert.match(draw, /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">\s*<form method="dialog">/);

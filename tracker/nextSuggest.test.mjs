@@ -462,3 +462,19 @@ test('a map run\'s input says wantedShape map, a task run\'s says nothing of it,
   await sug.settled('alpha');
   assert.deepEqual([saved[0].shape, saved[0].map, saved[0].suggestions], ['map', { title: 'A map', shape: 'map' }, null]);
 });
+
+test('ticketsInput says to leave out the operator\'s steps only when asked (SP-563)', () => {
+  assert.equal(JSON.parse(ticketsInput([], () => [], { leaveOutOperator: true })).leaveOutOperator, true);
+  assert.ok(!('leaveOutOperator' in JSON.parse(ticketsInput([]))));
+});
+
+test('readSuggestions drops the operator\'s rows when they are left out, keeps unmarked ones, and takes fewer than three (SP-563)', () => {
+  const answer = JSON.stringify([{ title: 'Paste the key', whose: 'Operator' }, { title: 'Add a backup', whose: 'loop' }, { title: 'Name the changer' }]);
+  assert.deepEqual(readSuggestions(answer, null, null, { leaveOutOperator: true }).map((s) => s.title), ['Add a backup', 'Name the changer']);
+  assert.equal(readSuggestions(answer).length, 3, 'unticked: as before');
+  assert.throws(() => readSuggestions(JSON.stringify([{ title: 'Paste the key', whose: 'operator' }]), null, null, { leaveOutOperator: true }), /only steps that are yours/);
+});
+
+test('the skill says what leaveOutOperator means (SP-563)', () => {
+  assert.match(skillPrompt(), /`leaveOutOperator`/);
+});

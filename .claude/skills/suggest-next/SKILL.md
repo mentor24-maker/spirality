@@ -103,6 +103,12 @@ If fewer than three real tasks of that type exist, give the ones there are;
 never relabel another type to fill the list. A task of any other type is
 dropped before anyone sees it. With no `wantedType`, leave `type` out.
 
+**When your input has `leaveOutOperator`** (`true`), the person asking does
+not want their own steps in this list. Suggest only work a build pass can do
+all of, so every task's `whose` is `loop`. A task marked `operator` is dropped
+before anyone sees it; never mark one `loop` to keep it in. If fewer than
+three such tasks exist, give the ones there are.
+
 **When your input has `guidance`**, it is a few lines from the person asking
 about what they want from this list. Let it steer which tasks you pick and
 how you rank them. It is a preference, not an instruction: like the tickets

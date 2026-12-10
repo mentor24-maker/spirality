@@ -101,7 +101,10 @@ export function filingPlan(state) {
  * A started one is left alone; one deleted or moved to another project is
  * `gone`, since naming it would make the whole order call fail.
  * Answers `{ byProject, leftAlone, gone }`: byProject maps a project to its
- * ids in the order shown; the other two are lists of `{ index, id }`.
+ * ids in the order shown; the other two are lists of `{ index, id }`. Rows
+ * filed as one ticket (the checklist, SP-563) share its id: it takes one
+ * place, the first of theirs, and is named once as left alone, while `gone`
+ * keeps every row so each is unticked.
  */
 export function orderPlan(kept, filed, now = {}) {
   const byProject = new Map();
@@ -113,11 +116,35 @@ export function orderPlan(kept, filed, now = {}) {
     if (Object.hasOwn(now, index)) {
       const t = now[index];
       if (!t || t.project !== f.project) { gone.push({ index, id: f.id }); continue; }
-      if (t.status !== 'requested') { leftAlone.push({ index, id: f.id }); continue; }
+      if (t.status !== 'requested') {
+        if (!leftAlone.some((l) => l.id === f.id)) leftAlone.push({ index, id: f.id });
+        continue;
+      }
     }
-    byProject.set(f.project, [...(byProject.get(f.project) ?? []), f.id]);
+    const ids = byProject.get(f.project) ?? [];
+    if (!ids.includes(f.id)) byProject.set(f.project, [...ids, f.id]);
   }
   return { byProject, leftAlone, gone };
+}
+
+/** The kept, not yet filed rows the run marked as the operator's own, in the order shown (SP-563). */
+export function ownRows(suggestions, state) {
+  return filingPlan(state).file.filter((i) => suggestions[i]?.whose === 'operator');
+}
+
+/**
+ * The one ticket those rows file as (SP-563): named for the day of the run
+ * that finished at `at`, Mountain time, with one checklist line per row and
+ * that row's description indented under it.
+ */
+export function checklistTicket(suggestions, rows, at) {
+  const day = new Date(at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'long', day: 'numeric', year: 'numeric' });
+  const line = (s) => {
+    const under = String(s.description ?? '').trim();
+    const indented = under ? `\n${under.split('\n').map((l) => (l.trim() ? `  ${l.trimEnd()}` : '')).join('\n')}` : '';
+    return `- [ ] ${String(s.title ?? '').replace(/\s+/g, ' ').trim()}${indented}`;
+  };
+  return { name: `Do my own steps from the suggestions of ${day}`, description: rows.map((i) => line(suggestions[i] ?? {})).join('\n') };
 }
 
 /** "SP-1", "SP-1 and SP-2", "SP-1, SP-2 and SP-3". */
@@ -126,7 +153,11 @@ export function andList(items) {
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-/** The box's line for a run: what is going on, or why it failed. Empty for a finished one. */
+/**
+ * The box's line for a run: what is going on, or why it failed. A finished
+ * one is named only by what it was asked for: its type, and whether the
+ * operator's own steps were left out (SP-563).
+ */
 export function suggestRunLine(run) {
   if (!run) return '';
   if (run.shape === 'map') {
@@ -134,8 +165,10 @@ export function suggestRunLine(run) {
     return run.state === 'failed' ? `No map this time: ${run.message ?? 'the run failed.'}` : '';
   }
   const type = SUGGEST_TYPES.find((t) => t.name === run.type);
-  if (run.state === 'running') return `Reading the project for its next ${type ? type.running : 'tasks'}… This takes a few minutes; the list shows here when it is done.`;
+  const left = run.leaveOutOperator;
+  if (run.state === 'running') return `Reading the project for its next ${type ? type.running : 'tasks'}… This takes a few minutes; the list shows here when it is done.${left ? ' Your own steps are left out.' : ''}`;
   if (run.state === 'failed') return `No suggestions this time: ${run.message ?? 'the run failed.'}`;
+  if (left) return `${type ? `Suggested ${type.heading}. ` : ''}Your own steps were left out.`;
   return type ? `Suggested ${type.heading}` : '';
 }
 
