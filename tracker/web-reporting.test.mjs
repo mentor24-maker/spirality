@@ -1057,9 +1057,11 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.deepEqual(at.slice().sort((a, b) => a - b), at, 'in this order, after Task Productivity');
   for (const h of order.slice(1, 4)) assert.match(app, new RegExp(`'${h}': ['"]`), `${h} says how it is counted`);
   assert.match(app, /'By Type': 'Every type[^']*No Type Yet, never guessed\.'/);
-  assert.match(draw, /x\.byType\[k\.key\]\.started/);
+  assert.doesNotMatch(draw, /x\.byType\[k\.key\]\.started/, 'By Type no longer shows what started');
   assert.match(draw, /x\.byType\[k\.key\]\.finished/);
-  assert.match(draw, /table\('by-type named', \['Type', 'Started', 'Finished'\]/, 'a row per type, one column per figure');
+  assert.match(draw, /table\('by-type named', \['Type', 'Finished', 'Percent'\]/, 'a row per type: how many finished, and their share');
+  assert.match(draw, /const typedTotal = f \? r\.types\.reduce\(/, 'the share is of every type\'s finished, whatever type is picked');
+  assert.match(draw, /typedTotal \? `\$\{Math\.round\(\(n \/ typedTotal\) \* 100\)\}%` : noneFinished/, 'nothing finished is a dash, never a division by zero');
   assert.match(draw, /Operational per Feature Finished/);
   assert.match(draw, /no feature finished in this timeframe/, 'no feature is a dash, never a division by zero');
   assert.match(draw, /Time on Operational Tasks/);
