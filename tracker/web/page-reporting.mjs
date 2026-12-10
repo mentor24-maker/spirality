@@ -107,8 +107,10 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     return `${foldButton()}<div class="table-wrap"><table class="counts report time-split-tickets"><thead><tr><th>Task</th><th>Name</th><th class="count">Total</th>${BUCKET_LABELS.map(([, label]) => `<th class="count">${label}</th>`).join('')}</tr></thead><tbody>${totals}${rows}</tbody></table></div>`;
   };
   const conflictsHtml = conflictSection(r.conflicts);
-  // By type (SP-347): one row per type, started and finished in the timeframe, over every type.
-  const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x.byType[k.key].started))}${cell((x) => Number(x.byType[k.key].finished))}</tr>`).join('');
+  // By type (SP-347): one row per type, finished in the timeframe and its share of everything finished, over every type.
+  const typedTotal = f ? r.types.reduce((n, k) => n + Number(f.byType[k.key].finished), 0) : 0;
+  const share = (n) => (typedTotal ? `${Math.round((n / typedTotal) * 100)}%` : noneFinished);
+  const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x.byType[k.key].finished))}${cell((x) => share(Number(x.byType[k.key].finished)))}</tr>`).join('');
   const perFeature = (x) => {
     const e = x.efficiency;
     return e.operationalPerFeature == null ? none('no feature finished in this timeframe') : `${escapeHtml(Number(e.operationalPerFeature).toFixed(2))} (${Number(e.operational)} to ${Number(e.features)})`;
@@ -168,7 +170,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <div class="report-cards">
     <section class="report-card">
     ${sectionHead(2, 'By Type')}
-    ${table('by-type named', ['Type', 'Started', 'Finished'], typeRows)}
+    ${table('by-type named', ['Type', 'Finished', 'Percent'], typeRows)}
     </section>
     <section class="report-card">
     ${sectionHead(2, 'Efficiency')}
@@ -306,7 +308,7 @@ const WEEKLY_CODER_HOURS = 40;
 
 /** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
 const SECTION_INFO = {
-  'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.',
+  'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. Percent is the share each type has of all the tasks finished in the timeframe, as a whole number, so the column adds up to about 100%. A task not given a type yet is counted as No Type Yet, never guessed.',
   'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
   'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
   'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks.',
