@@ -25,9 +25,12 @@
     "docs/UI_DOCTRINE.md",
     ".claude/skills/",
     ".claude/settings.json",
-    ".github/workflows/"
+    ".github/workflows/",
+    "commands/",
+    "docs/LOOP_CONTRACT.md",
+    "scripts/onboard/templates/"
   ],
-  "autoMergeLanes": [],
+  "autoMergeLanes": ["A"],
   "usageLimitSleep": true,
   "operatorName": "Dane",
   "projectSlug": "spirality",

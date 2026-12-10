@@ -328,13 +328,13 @@ project's relay runs on the same Mini, so only the tracker's home project
 watches the disk and only it has the two limits. A read that fails says
 `disk: cannot tell (<why>)`, never fine.
 
-A project whose config lists `autoMergeLanes` (StarCaster's Lanes A and B;
-Spirality and WaveCenter list none) also gets the auto-merge lanes from the
+A project whose config lists `autoMergeLanes` (StarCaster's Lanes A and B,
+Spirality's Lane A for tests and documents; WaveCenter lists none) also gets the auto-merge lanes from the
 same pass: an eligible ticket is announced, and when its hour ends with no
 comment from you the relay merges it through those same gates, one pull
 request at a time (the merge window), and moves it on exactly as above.
 "stop auto-merging" on any ticket or the bus stops them until "resume
-auto-merging". The rules are in `docs/LOOP_CONTRACT.md`, "StarCaster's
+auto-merging". The rules, and what is texted to you, are in `docs/LOOP_CONTRACT.md`, "The
 auto-merge lanes".
 
 ```bash

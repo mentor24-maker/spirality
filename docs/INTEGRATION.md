@@ -147,7 +147,8 @@ manifest:
 - **The skills and hooks** a lane's Claude session works under. Spirality
   supplies them to each session instead of copying them into the project's
   `.claude/` folder.
-- **Auto-merge** (Lanes A and B), turned on per project by the manifest.
+- **Auto-merge** (Lanes A and B), turned on per project by the manifest
+  (StarCaster runs both, Spirality Lane A only).
 - **The bus**: one per project, the Team chat ticket, alarms texted to Dane,
   the "New on the Bus" count, and Dane's switch words
   (`docs/TRACKER_MVP.md`, "The bus").

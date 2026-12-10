@@ -51,7 +51,7 @@ import { projectSeats } from './lib/expectedSecrets.mjs';
 import { compareRepo, projectEditUrl } from './lib/repoCheck.mjs';
 import { filedTrackerUrl, machineSenderTag } from '../lib/substrateConfig.js';
 // The auto-merge lanes (SP-202): the pass, and the ledger's file IO.
-import { runLanePass } from '../lib/relayAutoMerge.js';
+import { runLanePass, isMergeDigestAlarm } from '../lib/relayAutoMerge.js';
 import { readLedgerFile, saveLedgerIfReadable } from '../lib/autoMergeLedgerFile.js';
 import { readLeaseFile, saveLeaseIfReadable } from '../lib/mergeWindowLeaseFile.js';
 import { windowDecision } from '../lib/mergeWindowLease.js';
@@ -1065,7 +1065,7 @@ async function releaseFollowStep({ dryRun }) {
         if (!project.busProject) return { problem: `${project.projectSlug}'s project config names no bus ("busProject"), so no alarm could be seen` };
         const read = await readBusMessages();
         if (!read.ok) return { problem: `its bus could not be read (${read.why})` };
-        return { times: read.messages.filter((m) => trackerBus.isAlarmPost(m.text) && !trackerBus.isOtherProjectAlarm(m.text, slugs, project.projectSlug)).map((m) => m.at) };
+        return { times: read.messages.filter((m) => trackerBus.isAlarmPost(m.text) && !isMergeDigestAlarm(m.text) && !trackerBus.isOtherProjectAlarm(m.text, slugs, project.projectSlug)).map((m) => m.at) };
       },
       nameRelease: async (slug, to) => {
         const out = await tracker.nameRelease(slug, to);
