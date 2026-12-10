@@ -3502,8 +3502,8 @@ if (cmd === 'whoami') {
   }
 
   // ── The auto-merge lanes: announce, wait the hour, merge (SP-202, SP-203) ─
-  // StarCaster's Lanes A and B (docs/LOOP_CONTRACT.md, "StarCaster's
-  // auto-merge lanes"), run only for the lanes the project config lists; with
+  // Lanes A and B (docs/LOOP_CONTRACT.md, "The auto-merge
+  // lanes"), run only for the lanes the project config lists; with
   // none listed nothing below reads or writes anything. They run AFTER both
   // loops above, so the self-disable judges the whole pass's account of what
   // it could not check. At the end of an unopposed hour they merge
