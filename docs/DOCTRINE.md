@@ -39,7 +39,7 @@ own to keep. A rule about the loop lives only here (CLAUDE.md, "Loop code lives
 only in Spirality"), and StarCaster's doctrine points to it.
 
 **Adding a rule.** Number it after the last section of its part (the next one
-in part 6 is 6.26), so a number is never reused for a different rule in
+in part 6 is 6.28), so a number is never reused for a different rule in
 either repository. Write the incident, then **Do this**.
 
 
@@ -2205,3 +2205,44 @@ git -C ~/WebApps/<project> cat-file -e origin/main:<path> && echo present
 Say in the report which commit was read (`git log origin/main -1`). A list in
 a doc of what each project carries is a starting point, checked the same way
 before it is relied on.
+
+### 6.27 A command run to look must not be able to write: `plutil -extract` replaces the file it reads
+
+**2026-12-06 and 2026-12-08, WaveCenter's review lane.** On 2026-12-06 at
+11:29 AM MT Spirality's review lane on the Mini, reviewing SP-513, "Tell Dane
+which background jobs did not come back after the Mini restarts", wanted to
+see what a launch file ran. It typed:
+
+```bash
+P=~/Library/LaunchAgents/com.wavecenter.loop-review.plist
+plutil -extract ProgramArguments json "$P" 2>/dev/null | head -c 400
+```
+
+It printed nothing and exited 0. `plutil -extract` with the `json` or `xml1`
+format writes its answer **over the file it was given** unless `-o` names
+somewhere else; only the `raw` format prints. So the launch file became one
+line, 91 bytes: the list of the lane's three arguments. (Run again on a copy
+of a good file on 2026-12-10, the command left the same 91 bytes.)
+
+Nothing noticed, because launchd reads a launch file only when it loads the
+job. The lane kept running from the copy in memory for two days. On
+2026-12-08 at 6:52 AM the Mini's desktop session ended
+([MINI_CRASHES.md](MINI_CRASHES.md#when-the-desktop-session-ends-and-the-mini-keeps-running)),
+and after the restart launchd could not load the file. WaveCenter's reviews
+stopped for three hours. The after-restart check, the very change that review
+had passed, printed `all jobs back`: it left out a job whose launch file did
+not read as a boot job (§3.11, a survey that skips what it cannot read).
+
+**Do this:**
+
+- To read a launch file, use `plutil -p <file>`, or
+  `plutil -extract <key> <format> -o - <file>`. Never `-extract` or
+  `-convert` without `-o -`: `-convert` rewrites the file too.
+- Before running any command on a file you mean only to read, know where its
+  output goes. `sed -i`, `plutil`, and a `>` onto the file being read all
+  write in place. A look-up that prints nothing and exits 0 is the sign it
+  wrote somewhere.
+- A config file that a running service has already loaded can be destroyed
+  with no symptom until the next restart. After any restart of the Mini, lint
+  every launch file:
+  `for f in ~/Library/LaunchAgents/*.plist; do plutil -lint "$f" >/dev/null || echo "DAMAGED $f"; done`

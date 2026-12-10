@@ -289,6 +289,9 @@ Three things the log can say that need a person:
   Read the ticket and hand it back or `ask`.
 - **Nothing written for hours** while the queue has work: `--status` says
   whether the runner is alive. A stale lock clears itself on the next start.
+  When every lane's log stopped in the same minute, the Mini's desktop
+  session ended and nothing starts until Dane is logged in again:
+  [MINI_CRASHES.md](MINI_CRASHES.md#when-the-desktop-session-ends-and-the-mini-keeps-running).
 - **`SKIP /loop-build (no work: …; Claude not started)`** is normal (SP-292).
   Before each pass the runner asks the tracker, with no AI, whether the lane
   has anything to do (`scripts/work_check.sh`: claimable tickets for build,
