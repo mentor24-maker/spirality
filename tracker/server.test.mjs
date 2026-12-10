@@ -543,6 +543,30 @@ test('POST then GET /projects/:slug/suggest-next runs claude on a fresh copy and
   } finally { await f.cleanup(); }
 });
 
+test('suggest-next with shape map sends wantedShape map, answers the map after a restart, and refuses any other shape', async () => {
+  const f = await fixture();
+  try {
+    const map = { title: 'Write the map', have: [], missing: [{ name: 'Backups', why: 'one disk', from: 'the plan' }] };
+    const x = suggestScratch(f.dir, JSON.stringify(map));
+    f.store.updateProject('alpha', { repo: 'me/app' });
+    const at = await f.serve(f.store, { suggest: { claudeBin: x.stub, source: () => x.repo, tmpRoot: x.tmpRoot } });
+    const bad = await f.call('POST', '/projects/alpha/suggest-next', { at, body: { shape: 'list' } });
+    assert.equal(bad.status, 400, bad.text);
+    assert.match(bad.text, /bad-field/);
+    const started = await f.call('POST', '/projects/alpha/suggest-next', { at, body: { shape: 'map', type: 'Fix', guidance: 'accounts' } });
+    assert.equal(started.status, 202, started.text);
+    assert.equal(started.body.run.shape, 'map');
+    const done = await settledSuggest(f, at, 'alpha');
+    assert.equal(done.body.state, 'done', done.text);
+    assert.deepEqual([done.body.shape, done.body.map.title, done.body.map.order, done.body.suggestions], ['map', 'Write the map', ['Backups'], undefined]);
+    const input = JSON.parse(x.recorded().input);
+    assert.equal(input.wantedShape, 'map');
+    assert.ok(!('wantedType' in input), 'a map has no type');
+    const again = await f.serve(f.store);
+    assert.deepEqual((await f.call('GET', '/projects/alpha/suggest-next', { at: again })).body.map, done.body.map);
+  } finally { await f.cleanup(); }
+});
+
 test('suggest-next gives claude the project\'s context documents, and an empty list when it has none', async () => {
   const f = await fixture();
   try {

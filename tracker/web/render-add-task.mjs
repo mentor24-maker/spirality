@@ -129,6 +129,10 @@ export function andList(items) {
 /** The box's line for a run: what is going on, or why it failed. Empty for a finished one. */
 export function suggestRunLine(run) {
   if (!run) return '';
+  if (run.shape === 'map') {
+    if (run.state === 'running') return 'Reading the project to draw its map… This takes a few minutes; the map shows here when it is done.';
+    return run.state === 'failed' ? `No map this time: ${run.message ?? 'the run failed.'}` : '';
+  }
   const type = SUGGEST_TYPES.find((t) => t.name === run.type);
   if (run.state === 'running') return `Reading the project for its next ${type ? type.running : 'tasks'}… This takes a few minutes; the list shows here when it is done.`;
   if (run.state === 'failed') return `No suggestions this time: ${run.message ?? 'the run failed.'}`;
@@ -145,6 +149,70 @@ export const SUGGEST_TYPES = Object.freeze([
   { name: 'Operational', heading: 'Operational Tasks', running: 'operational tasks' },
   { name: 'Documentation', heading: 'Documentation Tasks', running: 'documentation tasks' },
 ]);
+
+/** The two answers a run may be asked for. */
+export const SUGGEST_SHAPES = Object.freeze([{ value: 'tasks', label: 'Tasks' }, { value: 'map', label: 'Map' }]);
+
+/** The Answer picker's options, `picked` selected; Tasks otherwise. */
+export function renderSuggestShapeOptions(picked) {
+  const shape = picked === 'map' ? 'map' : 'tasks';
+  return SUGGEST_SHAPES.map((o) => `<option value="${o.value}"${o.value === shape ? ' selected' : ''}>${o.label}</option>`).join('');
+}
+
+/** What the Guidance box asks for, by the answer picked: with Map it names the subject. */
+export function suggestGuidancePlaceholder(shape) {
+  return shape === 'map'
+    ? 'The subject to map, for example: every account and system this project should control'
+    : 'Optional: what should the suggestions focus on or avoid?';
+}
+
+/**
+ * A finished map as drawn: its title and summary, the plan note when there is
+ * one, then Have, Missing and Suggested Order. A file in Have opens on the
+ * project's GitHub repository (`repo`), a ticket on its page. Every word is
+ * escaped: a map is text, never markup.
+ */
+export function renderSuggestMap(map, { repo = null } = {}) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const seen = (l) => {
+    if (typeof l?.ticket === 'string' && l.ticket) return ` <a href="/t/${encodeURIComponent(l.ticket)}">${escapeHtml(l.ticket)}</a>`;
+    if (typeof l?.path !== 'string' || !l.path) return '';
+    const href = suggestionFileHref(repo, l.path);
+    const path = `<code>${escapeHtml(l.path)}</code>`;
+    return href ? ` <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${path}</a>` : ` ${path}`;
+  };
+  const have = list(map?.have).map((h) => `<li><strong>${escapeHtml(h.name)}</strong>${h.note ? `: ${escapeHtml(h.note)}` : ''}${seen(h.seen)}</li>`).join('');
+  const missing = list(map?.missing).map((m) => `<li><strong>${escapeHtml(m.name)}</strong>${m.why ? `: ${escapeHtml(m.why)}` : ''}${m.from ? ` <span class="quiet">From: ${escapeHtml(m.from)}</span>` : ''}</li>`).join('');
+  const order = list(map?.order).map((n) => `<li>${escapeHtml(n)}</li>`).join('');
+  return `<h2>${escapeHtml(map?.title ?? '')}</h2>`
+    + (map?.summary ? `<p>${escapeHtml(map.summary)}</p>` : '')
+    + (map?.planNote ? `<p class="plan-note">${escapeHtml(map.planNote)}</p>` : '')
+    + `<h3>Have</h3>${have ? `<ul>${have}</ul>` : '<p class="quiet">Nothing found.</p>'}`
+    + `<h3>Missing</h3>${missing ? `<ul>${missing}</ul>` : '<p class="quiet">Nothing found.</p>'}`
+    + (order ? `<h3>Suggested Order</h3><ol>${order}</ol>` : '');
+}
+
+/**
+ * The one ticket a map files as: the map's title, and a description asking
+ * for the map to be written into the project's `docs/` folder, with the map
+ * itself below.
+ */
+export function mapTicket(map) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const where = (l) => (l?.ticket || l?.path ? ` (seen in ${l.ticket ?? l.path})` : '');
+  const section = (heading, lines) => `## ${heading}\n\n${lines.length ? lines.join('\n') : 'Nothing found.'}`;
+  return {
+    name: map.title,
+    description: [
+      'Write the map below into a document in this project\'s `docs/` folder, where later runs of Suggest Next Tasks will read it. Check each line against the project as you write it, and correct what is wrong.',
+      ...(map.summary ? [map.summary] : []),
+      ...(map.planNote ? [map.planNote] : []),
+      section('Have', list(map.have).map((h) => `- ${h.name}${h.note ? `: ${h.note}` : ''}${where(h.seen)}`)),
+      section('Missing', list(map.missing).map((m) => `- ${m.name}${m.why ? `: ${m.why}` : ''}${m.from ? ` (from ${m.from})` : ''}`)),
+      section('Suggested Order', list(map.order).map((n, i) => `${i + 1}. ${n}`)),
+    ].join('\n\n'),
+  };
+}
 
 /** The longest guidance a run takes: the server's own limit (tracker/nextSuggest.mjs). */
 export const SUGGEST_GUIDANCE_LIMIT = 1000;

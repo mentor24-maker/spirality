@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, suggestGuidedLine } from './web/render.mjs';
+import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine } from './web/render.mjs';
 import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
@@ -671,7 +671,7 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   assert.ok(draw.indexOf('</form>', draw.indexOf('<details class="add-task">')) < draw.indexOf('<div class="suggest-next"'), 'inside the Add Task box, after the form');
   assert.ok(draw.indexOf('<div class="suggest-next"') < draw.indexOf('</details>', draw.indexOf('<details class="add-task">')), 'inside the Add Task box');
   assert.doesNotMatch(draw, /<details class="suggest-next">|<summary>Suggest Next Tasks<\/summary>/, 'no separate Suggest Next Tasks bar');
-  assert.match(draw, /<div class="row run-row"><label class="suggest-type">Type <select>\$\{renderSuggestTypeOptions\(savedSuggestType\(board\.project\)\)\}<\/select><\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
+  assert.match(draw, /<div class="row run-row"><label class="suggest-shape">Answer <select>\$\{renderSuggestShapeOptions\(savedSuggestShape\(board\.project\)\)\}<\/select><\/label><label class="suggest-type">Type <select\$\{[^}]+\}>\$\{renderSuggestTypeOptions\(savedSuggestType\(board\.project\)\)\}<\/select><\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
   assert.match(draw, /<div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order<\/button>/);
   assert.match(draw, /wireSuggestNext\(board\.project, view\);/);
   // SP-319: with suggestions showing, the one run button moves to the right of
@@ -681,7 +681,8 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   assert.match(wire, /const runRow = box\.querySelector\('\.run-row'\);/);
   assert.match(wire, /run\.textContent = latest\?\.state === 'failed' \? 'Try Again' : latest\?\.state === 'done' \? 'Suggest Again' : 'Suggest Next Tasks';/);
   // POST starts it; GET reads it, unrecorded so a finished run never redraws the whole page under him.
-  assert.match(wire, /api\('POST', path, \{ \.\.\.\(typePick\.value \? \{ type: typePick\.value \} : \{\}\), \.\.\.\(guidance\.value\.trim\(\) \? \{ guidance: guidance\.value\.trim\(\) \} : \{\}\) \}\)/);
+  assert.match(wire, /api\('POST', path, \{ \.\.\.asked, \.\.\.\(guidance\.value\.trim\(\) \? \{ guidance: guidance\.value\.trim\(\) \} : \{\}\) \}\)/);
+  assert.match(wire, /const asked = shapePick\.value === 'map' \? \{ shape: 'map' \} : typePick\.value \? \{ type: typePick\.value \} : \{\};/);
   assert.match(wire, /api\('GET', path, undefined, \{ unrecorded: true \}\)/);
   assert.match(wire, /const path = `\/projects\/\$\{encodeURIComponent\(slug\)\}\/suggest-next`;/);
   assert.match(wire, /setTimeout\(async \(\) => \{[\s\S]*?\}, SUGGEST_POLL_MS\);/, 'checks back about every 10 seconds');
@@ -727,7 +728,7 @@ test('a run that answers while File in This Order is filing waits until filing e
   assert.doesNotMatch(show, /(box|fold)\.open = true/, 'a check-back never opens a box he closed');
   const opening = wire.slice(wire.indexOf('// On opening the page'));
   // SP-303: and only while the Suggest checkbox is ticked; it never ticks the checkbox itself.
-  assert.match(opening, /show\(latest\);\s*\/\/[^\n]*\n\s*if \(mayOpen && savedSuggestSwitch\(\) && \(running \|\| \(latest\.state === 'done' && state && filingPlan\(state\)\.file\.length\)\)\) fold\.open = true;/);
+  assert.match(opening, /show\(latest\);\s*\/\/[^\n]*\n\s*if \(mayOpen && savedSuggestSwitch\(\) && \(running \|\| \(latest\.state === 'done' && \(state \? filingPlan\(state\)\.file\.length : map && !mapState\.mapFiled\)\)\)\) fold\.open = true;/);
   assert.equal((wire.match(/(box|fold)\.open = true/g) || []).length, 1, 'only the first draw opens it');
   assert.doesNotMatch(wire, /SUGGEST_SWITCH_KEY|\.checked = true/, 'never flips the checkbox');
 });
@@ -821,4 +822,44 @@ test('the Guidance field: Title Case, escaped when drawn, kept per project; the 
   assert.match(app, /<label class="suggest-guidance">Guidance <textarea rows="3" placeholder="[^"]+">\$\{escapeHtml\(savedSuggestGuidance\(board\.project\)\)\}<\/textarea>/);
   assert.match(app, /guidedBy\.textContent = suggestGuidedLine\(latest\);/);
   assert.match(app, /keepSuggestGuidance\(slug, guidance\.value\);/);
+});
+
+test('the Answer picker offers Tasks and Map; Map turns the Type picker off and the Guidance box names the subject; the choice is kept per project', () => {
+  assert.match(renderSuggestShapeOptions('tasks'), /^<option value="tasks" selected>Tasks<\/option><option value="map">Map<\/option>$/);
+  assert.match(renderSuggestShapeOptions('map'), /<option value="map" selected>Map<\/option>/);
+  assert.match(renderSuggestShapeOptions('list'), /<option value="tasks" selected>/, 'anything else is Tasks');
+  assert.match(suggestGuidancePlaceholder('map'), /subject to map/);
+  const { app, wire } = suggestWire();
+  assert.match(app, /const SUGGEST_SHAPE_KEY = 'tracker-suggest-next-shape';/);
+  assert.match(wire, /keepSuggestShape\(slug, shapePick\.value\);[\s\S]*?typePick\.disabled = shapePick\.value === 'map';\s*guidance\.placeholder = suggestGuidancePlaceholder\(shapePick\.value\);/);
+  assert.match(wire, /typePick\.disabled = running \|\| shapePick\.value === 'map';/);
+});
+
+const SAMPLE_MAP = {
+  title: 'Write the map of <accounts>',
+  summary: 'Half is there.',
+  have: [{ name: 'Mail <b>', note: 'set up', seen: { path: 'docs/PLAN.md' } }, { name: 'Queue', note: '', seen: { ticket: 'AL-1' } }],
+  missing: [{ name: 'Backups', why: 'one disk', from: 'the plan' }],
+  order: ['Backups'],
+  planNote: 'No plan document.',
+};
+
+test('a finished map draws Have, Missing and Suggested Order with the plan note, every word escaped, and files as one ticket holding the map', () => {
+  const html = renderSuggestMap(SAMPLE_MAP, { repo: 'me/app' });
+  for (const part of ['<h3>Have</h3>', '<h3>Missing</h3>', '<h3>Suggested Order</h3>', 'No plan document.']) assert.ok(html.includes(part), part);
+  assert.ok(html.includes('Mail &lt;b&gt;') && !html.includes('<b>'), 'text, never markup');
+  assert.ok(html.includes('https://github.com/me/app/blob/main/docs/PLAN.md') && html.includes('href="/t/AL-1"'));
+  const filed = mapTicket(SAMPLE_MAP);
+  assert.equal(filed.name, SAMPLE_MAP.title);
+  assert.match(filed.description, /Write the map below into a document in this project's `docs\/` folder/);
+  assert.match(filed.description, /## Have\n\n- Mail <b>: set up \(seen in docs\/PLAN\.md\)\n- Queue \(seen in AL-1\)/);
+  assert.match(filed.description, /## Missing\n\n- Backups: one disk \(from the plan\)\n\n## Suggested Order\n\n1\. Backups/);
+});
+
+test('File as One Ticket checks the project, files one Documentation ticket in Requested, keeps it at once, and does nothing once filed', () => {
+  const { wire } = suggestWire();
+  const file = wire.slice(wire.indexOf("mapButton.addEventListener('click'"), wire.indexOf("guidance.addEventListener('input'"));
+  assert.match(file, /if \(!map \|\| filing \|\| running \|\| mapState\.mapFiled\) return;/);
+  assert.ok(file.indexOf('/tickets/check`') < file.indexOf("status: 'Requested', type: 'documentation'"), 'checked, then filed');
+  assert.match(file, /filingState\.mapFiled = \{ id: ticket\.id, project: into \};\s*keepSuggestState\(slug, filingState\);/);
 });

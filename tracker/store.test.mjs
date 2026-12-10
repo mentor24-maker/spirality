@@ -802,6 +802,26 @@ test('saveNextSuggestions keeps a project\'s latest finished next-tasks run, rea
   } finally { cleanup(); }
 });
 
+test('saveNextSuggestions keeps a map run\'s map, read back after the store is reopened, and a later task run replaces it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'store-map-'));
+  const path = join(dir, 'tracker.db');
+  let store = openStore(path);
+  try {
+    store.createProject({ slug: 'alpha', prefix: 'AL', name: 'Alpha' });
+    const map = { title: 'A map', summary: '', have: [], missing: [{ name: 'Backups', why: '', from: '' }], order: ['Backups'], planNote: '' };
+    store.saveNextSuggestions({ project: 'alpha', state: 'done', shape: 'map', map, at: '2026-12-10T20:00:00.000Z' });
+    assert.throws(() => store.saveNextSuggestions({ project: 'alpha', state: 'done', shape: 'map' }), { code: 'bad-field' });
+    store.close();
+    store = openStore(path);
+    assert.deepEqual(store.nextSuggestions('alpha'), { state: 'done', suggestions: null, message: null, at: '2026-12-10T20:00:00.000Z', shape: 'map', map });
+    store.saveNextSuggestions({ project: 'alpha', state: 'done', suggestions: [{ title: 'One' }] });
+    assert.ok(!('map' in store.nextSuggestions('alpha')) && !('shape' in store.nextSuggestions('alpha')));
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('deleteProject removes a project with no tickets, and refuses one with tickets, naming how many, removing nothing', () => {
   const { store, human, cleanup } = fixture();
   try {

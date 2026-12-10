@@ -836,14 +836,14 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // The open tickets with their tags and topics, and the project's own
     // topic and tag names: the only ones an answer may name. Its context
     // documents go in too, newest first, as its Docs page lists them.
-    inputOf: (project, type, guidance) => {
+    inputOf: (project, type, guidance, shape) => {
       const open = store.listTickets(project.slug, { open: true });
       const topicsByTicket = store.ticketTopicsOf(project.slug);
       const topics = [...new Set(store.listTopics(project.slug).map((t) => t.name))].sort((a, b) => a.localeCompare(b));
       const tags = [...new Set(store.listTickets(project.slug).flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
       const docs = store.listProjectDocs(project.slug).map((d) => store.getProjectDoc(project.slug, d.id)).filter(Boolean);
       return {
-        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance, docs }),
+        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance, docs, shape }),
         known: suggestKnown(open, { topics, tags }),
       };
     },
@@ -1890,7 +1890,10 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const project = requireProject(parts[1], me);
       if (method === 'POST') {
         const body = await readJson(req);
-        checkBody(body, me, ['type', 'guidance']);
+        checkBody(body, me, ['type', 'guidance', 'shape']);
+        // The answer asked for: tasks (as when left out) or one map, which has no type.
+        const shape = body.shape ?? 'tasks';
+        if (shape !== 'tasks' && shape !== 'map') throw new HttpError(400, 'bad-field', 'shape must be tasks or map, or left out.');
         // One of the four type names, or none (any type).
         const type = body.type ?? null;
         const names = Object.values(TYPE_LABELS);
@@ -1900,7 +1903,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (typeof given !== 'string') throw new HttpError(400, 'bad-field', 'guidance must be text, or left out.');
         const guidance = given.trim();
         if (guidance.length > GUIDANCE_LIMIT) throw new HttpError(400, 'bad-field', `guidance must be at most ${GUIDANCE_LIMIT} characters; this is ${guidance.length}.`);
-        return [202, { run: suggester.start(project, type, guidance) }];
+        return [202, { run: suggester.start(project, shape === 'map' ? null : type, guidance, shape === 'map' ? shape : null) }];
       }
       const latest = suggester.latest(project.slug);
       if (!latest) throw new HttpError(404, 'no-run', `nobody has asked for ${project.name}'s next tasks yet.`);
