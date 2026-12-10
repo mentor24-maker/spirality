@@ -113,7 +113,7 @@ import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
-import { createSuggester, suggestKnown, ticketsInput, GUIDANCE_LIMIT } from './nextSuggest.mjs';
+import { createSuggester, recentlyClosedOf, suggestKnown, ticketsInput, GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
 import { dopplerAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
@@ -835,15 +835,18 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     ...(suggestRun ? { run: suggestRun } : {}),
     // The open tickets with their tags and topics, and the project's own
     // topic and tag names: the only ones an answer may name. Its context
-    // documents go in too, newest first, as its Docs page lists them.
+    // documents go in too, newest first, as its Docs page lists them, and the
+    // tickets closed lately, so finished or turned-down work is not offered again.
     inputOf: (project, type, guidance, shape) => {
       const open = store.listTickets(project.slug, { open: true });
       const topicsByTicket = store.ticketTopicsOf(project.slug);
       const topics = [...new Set(store.listTopics(project.slug).map((t) => t.name))].sort((a, b) => a.localeCompare(b));
-      const tags = [...new Set(store.listTickets(project.slug).flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
+      const all = store.listTickets(project.slug);
+      const tags = [...new Set(all.flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
+      const recentlyClosed = recentlyClosedOf(all, now());
       const docs = store.listProjectDocs(project.slug).map((d) => store.getProjectDoc(project.slug, d.id)).filter(Boolean);
       return {
-        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance, docs, shape }),
+        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance, docs, shape, recentlyClosed }),
         known: suggestKnown(open, { topics, tags }),
       };
     },
