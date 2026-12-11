@@ -129,7 +129,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const kpiFigures = f ? [
     ['Tasks<br>Completed', commas(f.finished)],
     ['Features<br>Completed', commas(f.byType.feature.finished)],
-    ['Human Hours', f.humanHours.estimated ? commas(f.humanHours.hours) : quiet('no estimates yet')],
+    ['Human Hours', f.humanHours.estimated ? commas(Math.round(Number(f.humanHours.hours))) : quiet('no estimates yet')],
     ['FT Coders', f.humanHours.estimated ? commas(Math.round((Number(f.humanHours.hours) / (Number(f.humanHours.days) * 5 / 7) / 8) * 10) / 10) : quiet('no estimates yet')],
   ] : [];
   // The second row (SP-556): three figures worked out from the four above, each sitting in the gap between the two it comes from. A divide by zero is a quiet note, never NaN or Infinity.
@@ -713,7 +713,7 @@ export function kpiPopup(key, f, range, type = '') {
     const foot = `<tfoot><tr><th scope="row" colspan="2">Total</th><td class="count">${escapeHtml(hoursOf(hours.hours ?? 0))}</td></tr></tfoot>`;
     const left = lists.tasks.length - counted.length;
     return {
-      title: `Human Hours: ${hoursOf(hours.hours ?? 0)}, ${timeframe}`,
+      title: `Human Hours: ${hoursOf(Math.round(Number(hours.hours ?? 0)))}, ${timeframe}`,
       body: (counted.length ? grid(['Task', 'Name', 'Estimated Hours'], rows, foot) : '<p class="quiet">No estimates yet in this timeframe.</p>')
         + (left > 0 ? `<p class="quiet">${left} finished task${left === 1 ? '' : 's'} with no estimate, left out of the total.</p>` : ''),
     };
