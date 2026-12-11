@@ -2246,3 +2246,11 @@ not read as a boot job (§3.11, a survey that skips what it cannot read).
   with no symptom until the next restart. After any restart of the Mini, lint
   every launch file:
   `for f in ~/Library/LaunchAgents/*.plist; do plutil -lint "$f" >/dev/null || echo "DAMAGED $f"; done`
+
+**Enforced by** `scripts/hooks/block_plutil_in_place.cjs` (SP-571), a Bash
+hook that refuses `plutil -convert`, or `-extract` in any format but `raw`,
+with no `-o`, before the command runs. It is registered twice:
+`.claude/settings.json` (Spirality's own sessions and lanes) and
+`plugin/hooks/hooks.json` (every project's lanes). It reads the command's
+text, so a script that runs plutil gets round it, and so does a `sed -i` or a
+`>` onto the file being read: the rule above still has to be followed.
