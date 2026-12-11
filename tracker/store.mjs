@@ -182,7 +182,7 @@ import { checkControl, checkPair, ControlError, controlOf, withValues } from './
 import { projectLanesProblem } from '../lib/projectConfig.mjs';
 import { isReleaseName, rollBackTarget } from '../lib/releases.mjs';
 import { normalFiles } from '../lib/prFiles.js';
-import { classValue } from '../lib/ticketClass.js';
+import { classValue, countsAsFinished } from '../lib/ticketClass.js';
 
 const { DISPLAY, TERMINAL_STATUSES, PRIORITY_RANK, statusOf } = loopStatuses;
 
@@ -3025,6 +3025,33 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         }
         return run;
       });
+    },
+
+    /**
+     * A project's kept task runs as the Reporting page counts them, newest
+     * first: `{ at, type, guided, shown, filed }`, `type` the type the run
+     * was asked for (null for any), `shown` how many suggestions it listed and
+     * `filed` one ending per suggestion that was filed, read from its ticket:
+     * `open`, `done` (Live and counted as finished, lib/ticketClass.js),
+     * `duplicate`, `wont-do` or `other` (a Test, or a ticket deleted since).
+     * One ticket filed for several suggestions answers for each of them. Map
+     * runs list nothing that can be filed, so they are left out.
+     */
+    suggestUse(project) {
+      const endingOf = (id) => {
+        const row = ticketRow(this.movedId(id) ?? id);
+        if (!row) return 'other';
+        if (!TERMINAL_STATUSES.includes(row.status)) return 'open';
+        if (countsAsFinished(row.outcome)) return 'done';
+        return row.outcome === 'duplicate' || row.outcome === 'wont-do' ? row.outcome : 'other';
+      };
+      return db.prepare('SELECT * FROM next_suggestion_runs WHERE project = ? AND shape IS NULL ORDER BY id DESC').all(String(project)).map((r) => ({
+        at: r.at,
+        type: r.type ?? null,
+        guided: Boolean(r.guidance),
+        shown: r.suggestions == null ? 0 : JSON.parse(r.suggestions).length,
+        filed: Object.values(JSON.parse(r.filed ?? '{}')).map(endingOf),
+      }));
     },
 
     /**

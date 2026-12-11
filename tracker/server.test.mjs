@@ -3329,6 +3329,40 @@ test('GET /reports with type narrows the figures to that type, none for no type 
   } finally { await f.cleanup(); }
 });
 
+test('GET /reports counts the Suggest Next Tasks runs in the range: shown, filed and how the filed ones ended, split by run type and guidance (SP-568)', async () => {
+  const f = await fixture();
+  try {
+    const titles = (...names) => names.map((title) => ({ title }));
+    const keep = (days, extra) => f.store.saveNextSuggestions({ project: 'alpha', state: 'done', at: new Date(Date.now() - days * 24 * 60 * 60_000).toISOString(), ...extra }).id;
+    const a = keep(3, { suggestions: titles('a1', 'a2', 'a3'), type: 'Fix', guidance: 'sign-in' });
+    const b = keep(2, { suggestions: titles('b1', 'b2'), type: 'Feature' });
+    keep(1, { suggestions: titles('c1', 'c2') });
+    // A map lists nothing to file, so it is not a suggestion run.
+    keep(1, { shape: 'map', map: { areas: [] } });
+    const file = (run, place) => f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: `from ${run} ${place}`, status: 'requested', suggestion: { run, places: [place] } }).id;
+    const done = file(a, 1);
+    const dup = file(a, 2);
+    file(b, 1);
+    f.store.changeTicket(done, { actor: f.machine.id, status: 'live' });
+    f.store.changeTicket(dup, { actor: f.machine.id, status: 'live', outcome: 'duplicate' });
+
+    const read = async (query) => (await f.call('GET', `/reports?${query}`)).body.custom.suggestions;
+    const all = await read('project=alpha&range=all');
+    assert.deepEqual(all.total, { runs: 3, shown: 7, filed: 3, share: 3 / 7, endings: { open: 1, done: 1, duplicate: 1, 'wont-do': 0, other: 0 } });
+    assert.deepEqual(all.byType.map((x) => [x.label, x.runs, x.shown, x.filed]), [['Feature', 1, 2, 1], ['Fix', 1, 3, 2], ['Any Type', 1, 2, 0]]);
+    assert.deepEqual(all.byGuidance.map((x) => [x.label, x.runs, x.shown, x.filed]), [['With Guidance', 1, 3, 2], ['Without Guidance', 2, 4, 1]]);
+    // The ticket Type picker does not narrow them.
+    assert.deepEqual((await read('project=alpha&range=all&type=fix')).total, all.total);
+
+    const from = new Date(Date.now() - 2.5 * 24 * 60 * 60_000).toISOString();
+    const recent = await read(`project=alpha&from=${encodeURIComponent(from)}&to=${encodeURIComponent(new Date().toISOString())}`);
+    assert.deepEqual([recent.total.runs, recent.total.shown, recent.total.filed], [2, 4, 1]);
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE' });
+    const other = await read('project=beta&range=all');
+    assert.deepEqual([other.total.runs, other.total.share, other.byType, other.byGuidance], [0, null, [], []]);
+  } finally { await f.cleanup(); }
+});
+
 test('GET /reports answers Where the Time Goes: the four buckets per range and the open ticket by its exact name (SP-220)', async () => {
   const f = await fixture();
   try {

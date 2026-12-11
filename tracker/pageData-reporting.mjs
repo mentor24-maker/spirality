@@ -37,6 +37,51 @@ export const REPORT_STARTERS = Object.freeze([
 /** The endings that close a ticket without finishing it, as the page lists them. */
 export const REPORT_NOT_FINISHED = Object.freeze(NOT_FINISHED_OUTCOMES.map((key) => Object.freeze({ key, label: OUTCOME_LABELS[key] })));
 
+/** How a filed suggestion's ticket ended, as the Suggestions section lists them (store.suggestUse). */
+export const SUGGEST_ENDINGS = Object.freeze([
+  Object.freeze({ key: 'open', label: 'Still Open' }),
+  Object.freeze({ key: 'done', label: OUTCOME_LABELS.done }),
+  Object.freeze({ key: 'duplicate', label: OUTCOME_LABELS.duplicate }),
+  Object.freeze({ key: 'wont-do', label: OUTCOME_LABELS['wont-do'] }),
+  Object.freeze({ key: 'other', label: 'Other' }),
+]);
+
+/**
+ * One set of kept runs added up: `{ runs, shown, filed, share, endings }`,
+ * `share` the filed part of those shown (null when none was shown) and
+ * `endings` one count per SUGGEST_ENDINGS key, adding up to `filed`.
+ */
+function suggestTally(runs) {
+  const shown = runs.reduce((n, r) => n + r.shown, 0);
+  const filed = runs.flatMap((r) => r.filed);
+  return {
+    runs: runs.length,
+    shown,
+    filed: filed.length,
+    share: shown ? filed.length / shown : null,
+    endings: Object.fromEntries(SUGGEST_ENDINGS.map(({ key }) => [key, filed.filter((e) => e === key).length])),
+  };
+}
+
+/**
+ * The Suggestions section's figures: the kept Suggest Next Tasks runs in the
+ * range, added up (`total`) and split `byType` (the type a run was asked for)
+ * and `byGuidance`. Only rows with a run are listed, so each split adds up to
+ * the total.
+ */
+function suggestionFigures(runs) {
+  const split = (rows) => rows.map(([label, test]) => ({ label, ...suggestTally(runs.filter(test)) })).filter((row) => row.runs > 0);
+  return {
+    total: suggestTally(runs),
+    endings: SUGGEST_ENDINGS.map(({ key, label }) => ({ key, label })),
+    byType: split([
+      ...Object.values(TYPE_LABELS).map((label) => [label, (r) => r.type === label]),
+      ['Any Type', (r) => r.type == null],
+    ]),
+    byGuidance: split([['With Guidance', (r) => r.guided], ['Without Guidance', (r) => !r.guided]]),
+  };
+}
+
 /** A ticket's type as REPORT_TYPES keys it: its type, or `none`. */
 function typeKey(ticket) {
   return TYPES.includes(ticket.type) ? ticket.type : 'none';
@@ -526,6 +571,8 @@ function conflictsOf(store, projects) {
  * null with no estimate): `tasks` is the tasks counted as `finished` (and
  * the ones with hours are the human hours added up), `features` the Feature
  * ones counted in `byType.feature.finished`, so each list adds up to its figure.
+ * `custom.suggestions` (SP-568) is how the Suggest Next Tasks runs finished
+ * in the range were used (suggestionFigures), over every type of ticket.
  * `custom` may instead be `{ all: true }`: the same figures over all time,
  * equal to the fixed `all` range's, with `from` the Mountain-time midnight
  * of the day the first ticket in scope was filed (today, when there is none)
@@ -769,6 +816,8 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       notFinished: columnOf(notFinished, 'custom'),
       growth: { started: growthOfCustom('started'), finished: growthOfCustom('finished') },
       outcomes,
+      // By when the run finished; the Type picker is about tickets, so it does not narrow these.
+      suggestions: suggestionFigures(projects.flatMap((p) => store.suggestUse(p.slug)).filter((r) => within(customWindow, Date.parse(r.at)))),
       lists: { tasks: listOf(doneRows), features: listOf(featureRows) },
     };
   };

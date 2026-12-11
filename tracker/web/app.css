@@ -478,6 +478,7 @@ form.report-scope input[type="date"] { width: auto; }
 .table-wrap:has(> table.counts.report.time-split-tickets) { max-width: 64rem; }
 table.time-split-tickets td:first-child, table.time-split-tickets td.count { white-space: nowrap; }
 /* Merge Conflicts (SP-295): the settings table is wide enough for its dates; the list is wide, so smaller, with the time and ticket kept on one line, in a box that scrolls sideways on a narrow screen. */
+.table-wrap:has(> table.counts.report:is(.suggest-by-type, .suggest-by-guidance)) { max-width: 64rem; margin-bottom: var(--space-3); }
 .table-wrap:has(> table.counts.report.conflict-settings) { max-width: 64rem; }
 .table-wrap:has(> table.counts.report.conflict-list) { max-width: none; }
 table.counts.report.conflict-list { font-size: var(--text-sm); }
