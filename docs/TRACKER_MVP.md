@@ -667,6 +667,20 @@ beside Started By, and `npm run clickup -- get` prints it on a `from:` line.
 A ticket filed any other way, a map filed as one ticket included, has no mark,
 and tickets filed before this have none. A move keeps the mark.
 
+The Reporting page's **Suggestions** section (SP-568) counts, for the project
+and timeframe picked, the kept task runs by when they finished: **Runs** (a
+failed one included, with nothing shown), **Shown** (the suggestions they
+listed), **Filed** (those with a ticket recorded), **Percent Filed**, and how
+the filed ones stand: **Still Open** (not Live), **Done** (Live and counted as
+finished, so no ending recorded reads as done), **Duplicate**, **Won't Do** and
+**Other** (a Test, or a ticket deleted since), read from each ticket's own
+ending, never its name. One ticket filed for several suggestions counts once
+for each. The same columns are split by **Run Type** (the type the run was
+asked for, or Any Type) and by **Guidance** (given or not), each adding up to
+the totals. Map runs are not counted, and the Type picker does not apply. Only
+kept runs are counted: the newest 50 per project, none from before they were
+kept. The figures come with `GET /reports` as `custom.suggestions`.
+
 ### The Add Task Box's Suggested Titles
 
 The Add Task box opens with a toggle (SP-248): **Suggest a Title** shows only

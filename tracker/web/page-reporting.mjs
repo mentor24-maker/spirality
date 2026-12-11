@@ -30,7 +30,7 @@ export function spanOf(ms) {
  * picked are the ones asked for. The figures come from the `custom` part of the server's answer (the picked dates, or `all`
  * for All Time): Task Productivity (the Key Performance Indicators pod, with the
  * Tasks by Day chart beside it), By Type, Efficiency, Who Started the Finished Tasks, Closed
- * Without Finishing, Human Hours of Work Done, Time to Finish, Sent Back,
+ * Without Finishing, Suggestions (SP-568), Human Hours of Work Done, Time to Finish, Sent Back,
  * Waiting on You and Where the Time Goes with the tasks that took the most
  * time. Any change to the timeframe, the project or Type asks the server
  * again and redraws the page, keeping the others. A range the server would
@@ -142,7 +142,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`;
   const kpiPod = `<section class="kpi-pod">${sectionHead(3, 'Key Performance Indicators')}<dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}</dl><dialog class="kpi-details kpi-figure-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
-  const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
+  const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
   // The chart names its days from the first day's date: the Start Date picked, or, for All Time, the Mountain-time day the answer's days begin on.
   const chartFrom = f && range.preset === 'all' ? new Date(f.from).toLocaleDateString('en-CA', { timeZone: 'America/Denver' }) : range.from;
@@ -195,6 +195,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     </section>
     </div>
     ${outcomesHtml(f?.outcomes, r.endings)}
+    ${suggestionsHtml(f?.suggestions)}
     ${sectionHead(2, 'Tasks with the Most Time')}
     <div class="time-split-list report-fold collapsed">${splitTickets()}</div>
     ${conflictsHtml}
@@ -318,6 +319,7 @@ const SECTION_INFO = {
   'Open Now': 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.',
   'Outcomes': 'Every task finished in the timeframe picked, and every task closed without finishing in it (Won\'t Do, Duplicate or Test), one row each, newest first; Not Finished is how the task ended, counted in the totals. Sent Back is the times review sent the task to Rework, added up in the totals; Waiting is time in Needs your input or Ready to launch before going Live. To Finish runs from first entering Queued to entering Live, leaving out tasks never Queued; the totals show the middle (median) task for both times.',
   'Merge Conflicts': "All time. A conflict is a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed), counted once until it merges cleanly again; all time, per pull request, so the Type picker does not apply. Conflicts and merges are both counted under the wake times and work-in-progress cap in force at the time, so Per Merge compares settings fairly. Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says \"probably\" where no note named the merge and it is the newest one before; Siblings is whether the two tickets were split from one request.",
+  'Suggestions': "The Suggest Next Tasks runs finished in the timeframe picked, whatever type is picked above. Shown is the suggestions those runs listed, Filed how many of them became tickets, and the columns after it how those tickets stand now; a ticket filed for several suggestions counts once for each. Run Type is the type the run was asked for, and Guidance whether a line was typed with it. Map runs are not counted. Only runs the tracker kept are here (the newest 50 per project), and runs from before it began keeping them were never saved.",
   // The longest list under Where the Time Goes: the same counting.
   'Tasks with the Most Time': null,
 };
@@ -475,6 +477,27 @@ function outcomesHtml(o, endings) {
     <div class="table-wrap"><table class="counts report outcomes"><thead><tr><th>Task</th><th class="count">Sent Back (#)</th><th class="count" title="Waiting on You (Median)">Waiting (Median)</th><th class="count" title="Closed (Not Finished) (#)">Not Finished (#)</th><th class="count" title="Time to Finish (Median)">To Finish (Median)</th></tr></thead><tbody>${totals}${rows}</tbody></table></div>
     ${more}
     </div>`;
+}
+
+/**
+ * The Suggestions section (SP-568): how the timeframe's Suggest Next Tasks
+ * runs were used, from the server's `custom.suggestions`. One row of totals,
+ * then the same columns split by the run's type and by whether guidance was
+ * given.
+ */
+export function suggestionsHtml(s) {
+  const head = sectionHead(2, 'Suggestions');
+  if (!s) return head;
+  if (!s.total.runs) return `${head}<p class="quiet">No suggestion runs in this timeframe</p>`;
+  const share = (x) => (x.share == null ? none('none shown') : `${Math.round(Number(x.share) * 100)}%`);
+  const cells = (x) => [Number(x.runs), Number(x.shown), Number(x.filed), share(x), ...s.endings.map((e) => Number(x.endings[e.key]))]
+    .map((v) => `<td class="count">${v}</td>`).join('');
+  const table = (cls, name, rows) => `<div class="table-wrap"><table class="counts report ${cls}"><thead><tr><th>${name}</th>${['Runs', 'Shown', 'Filed', 'Percent Filed', ...s.endings.map((e) => escapeHtml(e.label))].map((h) => `<th class="count">${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  const total = `<tr class="total"><td class="name">Totals</td>${cells(s.total)}</tr>`;
+  const split = (rows) => total + rows.map((x) => `<tr><td class="name">${escapeHtml(x.label)}</td>${cells(x)}</tr>`).join('');
+  return `${head}
+    ${table('suggest-by-type', 'Run Type', split(s.byType))}
+    ${table('suggest-by-guidance', 'Guidance', split(s.byGuidance))}`;
 }
 
 /** A cell with nothing to show: a grey dash whose hover text says why. */

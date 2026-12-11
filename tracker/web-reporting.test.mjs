@@ -1068,7 +1068,7 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /countRows\(r\.starters, 'startedBy'\)/);
   assert.match(draw, /\['Started By', 'Tasks'\]/);
   assert.match(draw, /figures\('efficiency', \[\['Operational per Feature Finished', perFeature\], \['Time on Operational Tasks', opTime\]\]\)/);
-  assert.match(draw, /Showing \$\{escapeHtml\(typePicked\.label\)\} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type\./);
+  assert.match(draw, /Showing \$\{escapeHtml\(typePicked\.label\)\} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type\./);
   assert.doesNotMatch(draw, /'Feature'|'Operational'|'Agent Session'|"Won't Do"/, 'the types, starters and endings come from the server, never typed out');
   assert.doesNotMatch(draw, /style="/, 'no inline style: the page\'s rules drop them');
 });
@@ -1204,9 +1204,9 @@ test('Reporting: no explanation paragraphs on the page; each section has an "i" 
   assert.doesNotMatch(src, /how-open|how-counted|howCountedDialog|HOW_COUNTED/, 'the single How It\'s Counted popup is gone');
   assert.doesNotMatch(src, /<p class="quiet">All time\.<\/p>/);
   const list = src.slice(src.indexOf('const SECTION_INFO'), src.indexOf('SECTION_INFO[\'Tasks with the Most Time\']'));
-  assert.deepEqual([...list.matchAll(/^  '([^']+)': /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Recent Tasks', 'Open Now', 'Outcomes', 'Merge Conflicts', 'Tasks with the Most Time']);
+  assert.deepEqual([...list.matchAll(/^  '([^']+)': /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Recent Tasks', 'Open Now', 'Outcomes', 'Merge Conflicts', 'Suggestions', 'Tasks with the Most Time']);
   // Every section with a heading draws it through sectionHead, so none lacks its button.
-  for (const name of ['Key Performance Indicators', 'By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Tasks with the Most Time', 'Outcomes', 'Merge Conflicts', 'Recent Tasks']) {
+  for (const name of ['Key Performance Indicators', 'By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Tasks with the Most Time', 'Outcomes', 'Suggestions', 'Merge Conflicts', 'Recent Tasks']) {
     assert.ok(src.includes(`sectionHead(${name === 'Key Performance Indicators' ? 3 : 2}, '${name}')`), name);
   }
   assert.match(src, /<button type="button" class="section-info" aria-haspopup="dialog" aria-label="About \$\{escapeHtml\(name\)\}"[^\n]*\$\{INFO_ICON\}<\/button>/);
@@ -1248,4 +1248,19 @@ test('Reporting: the three long lists are drawn shut, each with a Show All butto
   assert.match(conflicts, /i < 3 \? '' : ' class="fold-more"'/, 'three files while shut');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.report-fold\.collapsed \.fold-more \{ display: none; \}/);
+});
+
+test('Reporting: the Suggestions section draws the totals and both splits, or one plain line with no runs (SP-568)', () => {
+  const src = readFileSync(WEB('page-reporting.mjs'), 'utf8');
+  const fn = src.slice(src.indexOf('export function suggestionsHtml'), src.indexOf('/** A cell with nothing to show')).replace('export ', '');
+  const suggestionsHtml = new Function('escapeHtml', 'sectionHead', 'none', `${fn}\nreturn suggestionsHtml;`)(
+    (t) => String(t).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll("'", '&#39;'), (level, name) => `<h${level}>${name}</h${level}>`, (title) => `<span title="${title}">–</span>`);
+  const tally = (runs, shown, filed, endings) => ({ runs, shown, filed, share: shown ? filed / shown : null, endings: { open: 0, done: 0, duplicate: 0, 'wont-do': 0, other: 0, ...endings } });
+  const total = tally(3, 7, 3, { open: 1, done: 1, duplicate: 1 });
+  const endings = [['open', 'Still Open'], ['done', 'Done'], ['duplicate', 'Duplicate'], ['wont-do', "Won't Do"], ['other', 'Other']].map(([key, label]) => ({ key, label }));
+  const html = suggestionsHtml({ total, endings, byType: [{ label: 'Fix', ...total }], byGuidance: [{ label: 'With Guidance', ...total }] });
+  const row = (name) => [...html.match(new RegExp(`<td class="name">${name}</td>(.*?)</tr>`))[1].matchAll(/<td class="count">(.*?)<\/td>/g)].map((m) => m[1]);
+  for (const name of ['Totals', 'Fix', 'With Guidance']) assert.deepEqual(row(name), ['3', '7', '3', '43%', '1', '1', '1', '0', '0'], name);
+  assert.match(html, /Percent Filed/);
+  assert.match(suggestionsHtml({ total: tally(0, 0, 0), endings, byType: [], byGuidance: [] }), /<p class="quiet">No suggestion runs in this timeframe<\/p>/);
 });
