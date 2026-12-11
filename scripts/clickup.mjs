@@ -1814,6 +1814,11 @@ if (cmd === 'whoami') {
   if ('type' in t) {
     console.log(`type:     ${t.type ?? '(none)'}`);
     console.log(`started:  ${t.started_by ?? '(none)'}`);
+    // Only a ticket filed from a Suggest Next Tasks run has this line.
+    if (t.suggestion) {
+      const day = new Date(t.suggestion.at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' });
+      console.log(`from:     a Suggest Next Tasks run, ${day} (run ${t.suggestion.run}, suggestion ${t.suggestion.places.join(', ')})`);
+    }
     console.log(`ended:    ${t.outcome ?? (t.status?.type === 'closed' ? '(none)' : '(still open)')}`);
   }
   console.log(`list:     ${t.list?.name} (${t.list?.id})`);

@@ -288,6 +288,9 @@ CREATE TABLE IF NOT EXISTS tickets (
   type        TEXT,
   started_by  TEXT,
   outcome     TEXT,
+  suggest_run    INTEGER,
+  suggest_at     TEXT,
+  suggest_places TEXT,
   UNIQUE (project, number)
 );
 CREATE TABLE IF NOT EXISTS comments (
@@ -488,8 +491,9 @@ CREATE TABLE IF NOT EXISTS health_reports (
   ok_at       TEXT,
   PRIMARY KEY (project, check_name)
 );
-CREATE TABLE IF NOT EXISTS next_suggestions (
-  project     TEXT PRIMARY KEY REFERENCES projects(slug),
+CREATE TABLE IF NOT EXISTS next_suggestion_runs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  project     TEXT NOT NULL REFERENCES projects(slug),
   state       TEXT NOT NULL,
   suggestions TEXT,
   message     TEXT,
@@ -497,7 +501,8 @@ CREATE TABLE IF NOT EXISTS next_suggestions (
   type        TEXT,
   guidance    TEXT,
   shape       TEXT,
-  left_out    TEXT
+  left_out    TEXT,
+  filed       TEXT
 );
 CREATE TABLE IF NOT EXISTS progress_reports (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -514,6 +519,7 @@ CREATE TABLE IF NOT EXISTS weekly_digests (
   sent_at     TEXT NOT NULL,
   PRIMARY KEY (project, week)
 );
+CREATE INDEX IF NOT EXISTS next_suggestion_runs_by_project ON next_suggestion_runs (project, id);
 CREATE INDEX IF NOT EXISTS project_members_by_actor ON project_members (actor, project);
 CREATE INDEX IF NOT EXISTS attachments_by_ticket ON attachments (ticket, id);
 CREATE INDEX IF NOT EXISTS project_docs_by_project ON project_docs (project, id);
@@ -726,7 +732,10 @@ const LATER_PROJECT_COLUMNS = Object.freeze({ url: 'TEXT', logo: 'TEXT', owner: 
  * is its place in its queue (1, 2, 3 ...), empty for none: the order rule is
  * priority, then place, then oldest (docs/LOOP_CONTRACT.md, "The claim order").
  */
-const LATER_TICKET_COLUMNS = Object.freeze({ place: 'INTEGER', type: 'TEXT', started_by: 'TEXT', outcome: 'TEXT' });
+const LATER_TICKET_COLUMNS = Object.freeze({ place: 'INTEGER', type: 'TEXT', started_by: 'TEXT', outcome: 'TEXT', suggest_run: 'INTEGER', suggest_at: 'TEXT', suggest_places: 'TEXT' });
+
+/** How many finished next-tasks runs a project keeps; the oldest beyond this is dropped. */
+export const KEPT_SUGGEST_RUNS = 50;
 
 /**
  * The five roles, in the order the Users page lists them, each with its
@@ -889,7 +898,16 @@ function ticketFromRow(row) {
     type: row.type ?? null,
     startedBy: row.started_by ?? null,
     outcome: row.outcome ?? null,
+    // Only a ticket filed from a Suggest Next Tasks run carries this.
+    ...(row.suggest_run == null ? {} : { suggestion: { run: num(row.suggest_run), at: row.suggest_at, places: JSON.parse(row.suggest_places) } }),
   };
+}
+
+/** One kept next-tasks run, in the shape nextSuggestions answers. */
+function suggestRunFromRow(r) {
+  const answer = r.suggestions == null ? null : JSON.parse(r.suggestions);
+  const map = r.shape === 'map';
+  return { id: num(r.id), state: r.state, suggestions: map ? null : answer, message: r.message, at: r.at, ...(r.type ? { type: r.type } : {}), ...(r.guidance ? { guidance: r.guidance } : {}), ...(r.left_out ? { leaveOutOperator: true } : {}), ...(map ? { shape: 'map', ...(answer ? { map: answer } : {}) } : {}) };
 }
 
 function commentFromRow(row) {
@@ -1152,11 +1170,22 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   for (const [column, type] of Object.entries(LATER_PROJECT_COLUMNS)) {
     if (!projectColumns.has(column)) db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`);
   }
-  // A next-tasks run may be for one type of task; a database from before has no column for it.
-  // It may carry the asker's guidance too, and the shape of answer asked for.
-  const runColumns = new Set(db.prepare('PRAGMA table_info(next_suggestions)').all().map((c) => c.name));
-  for (const column of ['type', 'guidance', 'shape', 'left_out']) {
-    if (!runColumns.has(column)) db.exec(`ALTER TABLE next_suggestions ADD COLUMN ${column} TEXT`);
+  // A database from before kept one next-tasks run per project, in
+  // `next_suggestions`. Each such row becomes that project's first kept run
+  // and the old table goes, all in one transaction, so this happens once.
+  // The oldest of those tables lack the later columns, which read as empty.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'next_suggestions'").get()) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const old = db.prepare('SELECT * FROM next_suggestions ORDER BY at, project').all();
+      const add = db.prepare('INSERT INTO next_suggestion_runs (project, state, suggestions, message, at, type, guidance, shape, left_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const r of old) add.run(r.project, r.state, r.suggestions ?? null, r.message ?? null, r.at, r.type ?? null, r.guidance ?? null, r.shape ?? null, r.left_out ?? null);
+      db.exec('DROP TABLE next_suggestions');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
   }
   // A ticket's Kind was renamed Type. A database made before then
   // has a `kind` column: it is renamed in place, every value kept, and the
@@ -1479,6 +1508,40 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     db.prepare(
       'INSERT INTO events (ticket, actor, field, from_value, to_value, at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(ticket, actor, field, from, to, at);
+  }
+
+  /**
+   * The suggestions a new ticket says it was filed from, checked against the
+   * kept run: `{ run, places }`, places counted from 1. Answers the run's row,
+   * or refuses (`bad-suggestion`). Inside a transaction.
+   */
+  function suggestionRun(suggestion) {
+    const refuse = (why) => new StoreError('bad-suggestion', `${why} Nothing was filed.`);
+    const { run, places } = suggestion ?? {};
+    if (!Number.isInteger(run) || !Array.isArray(places) || places.length === 0 || !places.every((p) => Number.isInteger(p) && p > 0) || new Set(places).size !== places.length) {
+      throw refuse('a ticket filed from a suggestion names a run id and its places in that run, each a whole number from 1.');
+    }
+    const row = db.prepare('SELECT * FROM next_suggestion_runs WHERE id = ?').get(run);
+    if (!row) throw refuse(`no Suggest Next Tasks run ${run} is kept: run it again.`);
+    const length = row.state === 'done' && row.shape !== 'map' ? JSON.parse(row.suggestions).length : 0;
+    const past = places.find((p) => p > length);
+    if (past !== undefined) throw refuse(`Suggest Next Tasks run ${run} has ${length} suggestion(s), so there is no number ${past}.`);
+    return row;
+  }
+
+  /** Mark a just-filed ticket with its run, and the run with the ticket. Inside a transaction. */
+  function markSuggested(id, suggestion) {
+    const row = suggestionRun(suggestion);
+    const places = [...suggestion.places].sort((a, b) => a - b);
+    db.prepare('UPDATE tickets SET suggest_run = ?, suggest_at = ?, suggest_places = ? WHERE id = ?').run(num(row.id), row.at, JSON.stringify(places), id);
+    const filed = { ...JSON.parse(row.filed ?? '{}'), ...Object.fromEntries(places.map((p) => [p, id])) };
+    db.prepare('UPDATE next_suggestion_runs SET filed = ? WHERE id = ?').run(JSON.stringify(filed), row.id);
+    const ticket = ticketFromRow(ticketRow(id));
+    const kept = JSON.parse(db.prepare('SELECT filed FROM next_suggestion_runs WHERE id = ?').get(row.id).filed);
+    if (ticket.suggestion?.run !== num(row.id) || !places.every((p) => kept[p] === id)) {
+      throw new StoreError('write-failed', `ticket ${id}'s suggestion mark did not read back; nothing was filed.`);
+    }
+    return ticket;
   }
 
   /** A new ticket's fields, checked before any transaction opens. */
@@ -2159,7 +2222,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM project_lanes WHERE project = ?').run(slug);
         db.prepare('DELETE FROM project_releases WHERE project = ?').run(slug);
         db.prepare('DELETE FROM pr_files WHERE project = ?').run(slug);
-        db.prepare('DELETE FROM next_suggestions WHERE project = ?').run(slug);
+        db.prepare('DELETE FROM next_suggestion_runs WHERE project = ?').run(slug);
         db.prepare('DELETE FROM health_reports WHERE project = ?').run(slug);
         // Its weekly progress reports (tracker/progressReport.mjs) are about this project only.
         db.prepare('DELETE FROM progress_reports WHERE project = ?').run(slug);
@@ -2270,7 +2333,12 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     /** File a ticket. Its id is the project's prefix and next number. */
     fileTicket(fields) {
       const checked = checkNewTicket(fields);
-      return transaction(() => insertTicket(checked, now(), null));
+      const suggestion = fields.suggestion ?? null;
+      return transaction(() => {
+        const ticket = insertTicket(checked, now(), null);
+        // A refused mark throws, which takes the ticket back out with it.
+        return suggestion ? markSuggested(ticket.id, suggestion) : ticket;
+      });
     },
 
     /**
@@ -2350,10 +2418,11 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         const newId = `${target.prefix}-${number}`;
         db.prepare('UPDATE projects SET next_number = ? WHERE slug = ?').run(number + 1, target.slug);
         db.prepare(
-          `INSERT INTO tickets (id, project, number, name, description, status, priority, tags, assignee, loop_note, type, started_by, outcome, created_at, updated_at, version, place)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+          `INSERT INTO tickets (id, project, number, name, description, status, priority, tags, assignee, loop_note, type, started_by, outcome, created_at, updated_at, version, place, suggest_run, suggest_at, suggest_places)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
         ).run(newId, target.slug, number, row.name, row.description, row.status, row.priority, row.tags, row.assignee, row.loop_note,
-          row.type ?? null, row.started_by ?? null, row.outcome ?? null, row.created_at, at, num(row.version) + 1);
+          row.type ?? null, row.started_by ?? null, row.outcome ?? null, row.created_at, at, num(row.version) + 1,
+          row.suggest_run ?? null, row.suggest_at ?? null, row.suggest_places ?? null);
         for (const t of MOVED_WITH_TICKET) db.prepare(`UPDATE ${t} SET ticket = ? WHERE ticket = ?`).run(newId, from.id);
         db.prepare('DELETE FROM ticket_topics WHERE ticket = ?').run(from.id);
         db.prepare("UPDATE imported_ids SET new_id = ? WHERE kind = 'ticket' AND new_id = ?").run(newId, from.id);
@@ -2895,8 +2964,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     },
 
     /**
-     * Keep a project's latest finished next-tasks run (tracker/nextSuggest.mjs),
-     * in place of the one before: `state` is `done` with its `suggestions`
+     * Keep a project's finished next-tasks run (tracker/nextSuggest.mjs)
+     * beside the earlier ones, the newest KEPT_SUGGEST_RUNS of them: `state` is `done` with its `suggestions`
      * (`[{ title, description, why }]`) or `failed` with a `message`, and
      * the `type` of task and the `guidance` asked with, when there were. A map
      * run says `shape: 'map'` and, done, keeps its `map` instead. Read
@@ -2912,8 +2981,10 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         if (!this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
         // The one answer column holds a task run's list or a map run's map.
         const answer = state === 'done' ? JSON.stringify(shape === 'map' ? map : suggestions) : null;
-        db.prepare('INSERT INTO next_suggestions (project, state, suggestions, message, at, type, guidance, shape, left_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project) DO UPDATE SET state = excluded.state, suggestions = excluded.suggestions, message = excluded.message, at = excluded.at, type = excluded.type, guidance = excluded.guidance, shape = excluded.shape, left_out = excluded.left_out')
+        db.prepare('INSERT INTO next_suggestion_runs (project, state, suggestions, message, at, type, guidance, shape, left_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
           .run(String(project), state, answer, state === 'failed' ? message : null, at, type, guidance, shape, leaveOutOperator ? 'operator' : null);
+        db.prepare('DELETE FROM next_suggestion_runs WHERE project = ? AND id NOT IN (SELECT id FROM next_suggestion_runs WHERE project = ? ORDER BY id DESC LIMIT ?)')
+          .run(String(project), String(project), KEPT_SUGGEST_RUNS);
         const back = this.nextSuggestions(project);
         if (!back || back.state !== state || back.at !== at || (back.type ?? null) !== type || (back.guidance ?? null) !== guidance || (back.shape ?? null) !== shape || Boolean(back.leaveOutOperator) !== Boolean(leaveOutOperator) || JSON.stringify((shape === 'map' ? back.map : back.suggestions) ?? null) !== (answer ?? 'null')) {
           throw new StoreError('write-failed', `the next-tasks run for ${project} did not read back.`);
@@ -2923,17 +2994,37 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     },
 
     /**
-     * A project's latest finished next-tasks run, `{ state, suggestions,
+     * A project's latest finished next-tasks run, `{ id, state, suggestions,
      * message, at }` (suggestions null when it failed, message null when it
      * did not), or null when none was ever kept. A map run also answers
      * `shape: 'map'` and `map`, its suggestions null.
      */
     nextSuggestions(project) {
-      const r = db.prepare('SELECT * FROM next_suggestions WHERE project = ?').get(String(project));
-      if (!r) return null;
-      const answer = r.suggestions == null ? null : JSON.parse(r.suggestions);
-      const map = r.shape === 'map';
-      return { state: r.state, suggestions: map ? null : answer, message: r.message, at: r.at, ...(r.type ? { type: r.type } : {}), ...(r.guidance ? { guidance: r.guidance } : {}), ...(r.left_out ? { leaveOutOperator: true } : {}), ...(map ? { shape: 'map', ...(answer ? { map: answer } : {}) } : {}) };
+      const r = db.prepare('SELECT * FROM next_suggestion_runs WHERE project = ? ORDER BY id DESC LIMIT 1').get(String(project));
+      return r ? suggestRunFromRow(r) : null;
+    },
+
+    /** One kept run's project slug, or null when no such run is kept. */
+    suggestRunProject(id) {
+      if (!Number.isInteger(id)) return null;
+      return db.prepare('SELECT project FROM next_suggestion_runs WHERE id = ?').get(id)?.project ?? null;
+    },
+
+    /**
+     * Every kept run of a project, newest first, each as nextSuggestions
+     * answers it, with each suggestion's `ticket`: the id it was filed as
+     * (the id it has now, if it has since moved), or null. A ticket deleted
+     * since keeps its id here.
+     */
+    suggestRuns(project) {
+      return db.prepare('SELECT * FROM next_suggestion_runs WHERE project = ? ORDER BY id DESC').all(String(project)).map((r) => {
+        const run = suggestRunFromRow(r);
+        const filed = JSON.parse(r.filed ?? '{}');
+        if (run.suggestions) {
+          run.suggestions = run.suggestions.map((s, i) => ({ ...s, ticket: filed[i + 1] ? (this.movedId(filed[i + 1]) ?? filed[i + 1]) : null }));
+        }
+        return run;
+      });
     },
 
     /**

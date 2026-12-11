@@ -1917,6 +1917,12 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [200, { ...latest, repo: project.repo ?? null }];
     }
 
+    // Every kept run, newest first, with the ticket each suggestion became.
+    if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'suggest-next' && parts[3] === 'runs' && method === 'GET') {
+      const project = requireProject(parts[1], me);
+      return [200, { project: project.slug, runs: store.suggestRuns(project.slug) }];
+    }
+
     // The Add Task box's title suggester: five titles from the
     // description, and the title typed when there is one, by a Claude run on
     // this machine (tracker/titleSuggest.mjs). It writes nothing. Only
@@ -1966,8 +1972,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
       if (method === 'POST') {
         const body = await readJson(req);
-        checkBody(body, me, FILE_FIELDS);
+        checkBody(body, me, [...FILE_FIELDS, 'suggestion']);
         requireCanFile(me, project.slug);
+        // The Suggest Next Tasks run a ticket is filed from may be another
+        // project's (the project check moved it), so the caller must be able
+        // to see that one too. A run that is not kept is left to the store.
+        const from = store.suggestRunProject(body.suggestion?.run);
+        if (from != null) requireProject(from, me);
         // Who started it, read from who filed it when the filing does not
         // say (lib/ticketClass.js filedClass), so a new ticket never arrives
         // blank: a loop as an agent session, the operator as operator, any
@@ -1981,7 +1992,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         const ticket = store.fileTicket({
           ...fields,
           ...filedClass({ actorKind: me.kind, isOperator, given: fields }),
-          project: project.slug, actor: me.id,
+          project: project.slug, actor: me.id, suggestion: body.suggestion ?? null,
         });
         return [201, ticket, { ticket, changed: ['status'] }];
       }

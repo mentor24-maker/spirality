@@ -263,6 +263,7 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       // has no such fields, so a ClickUp task never carries these keys.
       type: t.type ?? null,
       started_by: t.startedBy ?? null,
+      ...(t.suggestion ? { suggestion: t.suggestion } : {}),
       outcome: t.outcome ?? null,
     };
   }

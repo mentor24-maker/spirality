@@ -359,7 +359,7 @@ test('the suggester keeps one run per project, answers it while it runs, and kee
     const p = sug.settled('alpha');
     release(Promise.reject(new SuggestError('bad-answer', 'Claude gave 2 suggestions; a good answer has 3 to 7.')));
     await p;
-    assert.deepEqual(sug.latest('alpha'), { state: 'failed', message: 'Claude gave 2 suggestions; a good answer has 3 to 7.', at: sug.latest('alpha').at });
+    assert.deepEqual(sug.latest('alpha'), { id: 2, state: 'failed', message: 'Claude gave 2 suggestions; a good answer has 3 to 7.', at: sug.latest('alpha').at });
     assert.equal(store.listTickets('alpha').length, 0, 'no ticket is written');
   } finally {
     store.close();
