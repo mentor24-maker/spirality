@@ -24,6 +24,11 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/../scripts/hooks/block_lane_merge_and_secrets.cjs\"",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/../scripts/hooks/block_plutil_in_place.cjs\"",
+            "timeout": 15
           }
         ]
       }

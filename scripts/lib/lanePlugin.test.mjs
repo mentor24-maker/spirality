@@ -60,6 +60,15 @@ test('the plugin points Bash at the door hook, and every hook script it names ex
   for (const h of all) for (const { command } of h.hooks) assert.ok(existsSync(scriptOf(command, PLUGIN)), command);
 });
 
+test('both Spirality\'s own sessions and every project\'s lanes get the plutil hook', () => {
+  for (const [file, root] of [['.claude/settings.json', REPO], ['plugin/hooks/hooks.json', PLUGIN]]) {
+    const bash = hooksOf(join(REPO, file)).filter((h) => h.matcher === 'Bash').flatMap((h) => h.hooks);
+    const hook = bash.find((h) => h.command.includes('block_plutil_in_place.cjs'));
+    assert.ok(hook, `${file} does not run the plutil hook on Bash`);
+    assert.equal(realpathSync(scriptOf(hook.command, root)), realpathSync(join(REPO, 'scripts/hooks/block_plutil_in_place.cjs')));
+  }
+});
+
 /** A project checkout on main with no .claude/ folder at all. */
 function bareProject() {
   const dir = mkdtempSync(join(tmpdir(), 'bare-project-'));
