@@ -285,8 +285,9 @@ on the Mini. What was suggested, after which paste worked: quit Screen
 Sharing, connect again, and check Edit > Use Shared Clipboard.
 
 **What to check once it is back.** The after-restart check prints its own
-line in the relay's log (`after restart: ... all jobs back`), but on Dec 8
-that line was wrong (below), so look yourself:
+line in the relay's log (`after restart: ... all jobs back`). On Dec 8 that
+line was wrong (below); the check now names a damaged launch file (SP-572).
+Looking yourself is still a cheap extra check:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://spirality.alphire.agency/     # 200
@@ -314,5 +315,5 @@ ssh mac-mini.local 'ls -lt ~/loop-logs/*.log | head -40'                       #
   name), check it with `plutil -lint`, and load it with
   `launchctl bootstrap gui/$(id -u) <the file>`.
 - **The after-restart check said `all jobs back` while that lane was not
-  loaded.** Why is in
+  loaded.** Why, and what it does now, is in
   [WATCHDOGS.md](WATCHDOGS.md#jobs-that-did-not-come-back-after-a-restart-sp-513).

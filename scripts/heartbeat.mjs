@@ -627,12 +627,38 @@ export function runPanicCheck({ own, homeSlug = null, check = false, busProject 
 }
 
 /**
+ * What a job's launch file holds, for inspectJobs. Answers one of:
+ *
+ *   null              the file could not be read
+ *   { text }          a good launch file, as XML (a binary one reads too)
+ *   { damaged: why }  it reads, and is not a launch file
+ *   { unchecked: why } plutil could not say
+ *
+ * plutil runs with `-lint` or `-o -` and nothing else: without them it writes
+ * over the file it was asked to read (DOCTRINE 6.27).
+ */
+export function readLaunchFile(file, { read = (f) => readFileSync(f), run = spawnSync } = {}) {
+  try { read(file); } catch { return null; }
+  const plutil = (args) => run('plutil', [...args, file], { encoding: 'utf8', timeout: 20_000 });
+  const stopped = (r) => (r.error ? `plutil could not be run: ${r.error.code || r.error.message}` : r.status == null ? 'plutil was stopped before it answered' : null);
+  const said = (r) => (String(r.stdout || r.stderr || '').trim().split('\n')[0].replace(`${file}: `, '') || `plutil exited ${r.status}`).slice(0, 200);
+  const lint = plutil(['-lint']);
+  if (stopped(lint)) return { unchecked: stopped(lint) };
+  if (lint.status !== 0) return { damaged: said(lint) };
+  const xml = plutil(['-convert', 'xml1', '-o', '-']);
+  if (stopped(xml)) return { unchecked: stopped(xml) };
+  if (xml.status !== 0) return { unchecked: `plutil -convert failed: ${said(xml)}` };
+  if (!br.isLaunchFileXml(xml.stdout)) return { damaged: 'not a dictionary with a Label' };
+  return { text: xml.stdout };
+}
+
+/**
  * Judge every job: `results` for lib/bootRecovery.js. Pure over what it is
  * given, so the tests drive it with stand-ins.
  *
  *   labels  the LaunchAgent labels (plist file names without .plist)
  *   print   (label) -> { status, stdout }   `launchctl print gui/<uid>/<label>`
- *   plist   (label) -> text or null         the job's plist
+ *   plist   (label) -> readLaunchFile's answer for the job's plist
  *   colima  null when Colima is not set up here, else () -> { ok, why }
  */
 export function inspectJobs({ labels, print, plist, colima = null }) {
@@ -643,9 +669,11 @@ export function inspectJobs({ labels, print, plist, colima = null }) {
     if (r.status === 0) {
       results.push({ label, ...br.judgeJob(r.stdout) });
     } else if (r.status === 113) {
-      const text = plist(label);
-      if (text == null) results.push({ label, verdict: 'cannot-tell', detail: 'not loaded, and its plist could not be read' });
-      else if (br.plistRunsAtLoad(text)) results.push({ label, verdict: 'not-back', detail: 'not loaded' });
+      const file = plist(label);
+      if (file == null) results.push({ label, verdict: 'cannot-tell', detail: 'not loaded, and its plist could not be read' });
+      else if (file.damaged) results.push({ label, verdict: 'not-back', detail: `not loaded, and its launch file is damaged: ${file.damaged}` });
+      else if (file.unchecked) results.push({ label, verdict: 'cannot-tell', detail: `not loaded, and its launch file could not be checked: ${file.unchecked}` });
+      else if (br.plistRunsAtLoad(file.text)) results.push({ label, verdict: 'not-back', detail: 'not loaded' });
     } else {
       results.push({ label, verdict: 'cannot-tell', detail: `launchctl print exited ${r.status ?? 'without a code'}${r.why ? ` (${r.why})` : ''}` });
     }
@@ -937,7 +965,7 @@ function main(argv) {
               const r = spawnSync('launchctl', ['print', `gui/${uid}/${label}`], { encoding: 'utf8', timeout: 20_000 });
               return { status: r.status, stdout: r.stdout || '', why: r.error && r.error.code };
             },
-            plist: (label) => { try { return readFileSync(join(agents, `${label}.plist`), 'utf8'); } catch { return null; } },
+            plist: (label) => readLaunchFile(join(agents, `${label}.plist`)),
             colima: labels.some((l) => /colima/i.test(l)) ? () => {
               const r = spawnSync('colima', ['status'], { encoding: 'utf8', timeout: 30_000, env: withPath });
               if (r.error) return { ok: false, cannotTell: true, why: `colima could not be run: ${r.error.code || r.error.message}` };

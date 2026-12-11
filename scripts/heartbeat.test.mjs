@@ -9,7 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
-import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, runMemoryCheck, readMemory, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, runPanicCheck, PANIC_FOLDER, runBootCheck, inspectJobs, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
+import { runHeartbeat, laneSettings, passLimitMs, readLaneLog, clearStamp, runDiskCheck, readDiskSpace, runMemoryCheck, readMemory, homeProjectOf, runCheckIn, pingCheckIn, PING_RESULT_PREFIX, runOffMiniCheck, runPanicCheck, PANIC_FOLDER, runBootCheck, inspectJobs, readLaunchFile, offMiniCopyState, BACKUP_JOB, OFF_MINI_STALE_MS } from './heartbeat.mjs';
 import { spawnSync } from 'node:child_process';
 import { LANES } from '../lib/onboardLanes.mjs';
 
@@ -711,7 +711,10 @@ function standIn({ prints = {}, plists = {}, colima = null }) {
       if (prints[label] instanceof Error) throw prints[label];
       return prints[label];
     },
-    plist: (label) => (label in plists ? plists[label] : null),
+    plist: (label) => {
+      const p = label in plists ? plists[label] : null;
+      return typeof p === 'string' ? { text: p } : p;
+    },
     colima,
   });
 }
@@ -779,6 +782,59 @@ test('boot: a job that cannot be read is cannot tell, never fine', () => {
 test('boot: a job not loaded is not back only when its plist runs at load', () => {
   const results = standIn({ plists: { 'com.example.boot': '<key>RunAtLoad</key><true/>', 'com.example.timer': '<key>StartInterval</key>', 'com.example.lost': null } });
   assert.deepEqual(results.map((x) => [x.label, x.verdict]), [['com.example.boot', 'not-back'], ['com.example.lost', 'cannot-tell']]);
+});
+
+/** A launch file as `plutil -convert xml1 -o -` prints it. */
+const launchXml = (more = '') => `<plist version="1.0">\n<dict>\n\t<key>Label</key>\n\t<string>x</string>\n${more}</dict>\n</plist>\n`;
+const AT_LOAD = '\t<key>RunAtLoad</key>\n\t<true/>\n';
+
+/** readLaunchFile over a stand-in plutil, keeping the arguments each call was given. */
+function launchFile({ lint = { status: 0, stdout: 'f.plist: OK\n' }, xml = { status: 0, stdout: launchXml(AT_LOAD) }, unreadable = false } = {}) {
+  const calls = [];
+  const answer = readLaunchFile('f.plist', {
+    read: () => { if (unreadable) throw new Error('EACCES'); },
+    run: (cmd, args) => { calls.push([cmd, ...args]); return args[0] === '-lint' ? lint : xml; },
+  });
+  return { answer, calls };
+}
+const judged = (file) => standIn({ plists: { 'com.example.job': file } });
+
+test('boot: a job not loaded with a damaged launch file is named, and the line never says all jobs back', () => {
+  const { answer } = launchFile({ lint: { status: 1, stdout: 'f.plist: Unexpected character { at line 1\nmore\n' } });
+  const results = judged(answer);
+  assert.deepEqual(results, [{ label: 'com.example.job', verdict: 'not-back', detail: 'not loaded, and its launch file is damaged: Unexpected character { at line 1' }]);
+  const r = bootRun({ results });
+  assert.equal(r.posts.length, 1);
+  assert.match(r.posts[0], /did not come back: com\.example\.job \(not loaded, and its launch file is damaged: /);
+  assert.doesNotMatch(r.lines[0], /all jobs back/);
+});
+
+test('boot: a launch file that is a valid property list but no launch file is damaged too', () => {
+  for (const stdout of ['<plist version="1.0">\n<string>com.example.job</string>\n</plist>', '<plist version="1.0">\n<dict>\n\t<key>PATH</key>\n</dict>\n</plist>']) {
+    assert.equal(judged(launchFile({ xml: { status: 0, stdout } }).answer)[0].verdict, 'not-back');
+  }
+});
+
+test('boot: a binary launch file with RunAtLoad true is read through plutil and is not back; plutil never writes', () => {
+  const { answer, calls } = launchFile();
+  assert.deepEqual(judged(answer), [{ label: 'com.example.job', verdict: 'not-back', detail: 'not loaded' }]);
+  assert.deepEqual(calls, [['plutil', '-lint', 'f.plist'], ['plutil', '-convert', 'xml1', '-o', '-', 'f.plist']]);
+});
+
+test('boot: a launch file plutil could not check is cannot tell', () => {
+  const cases = [
+    { lint: { status: null, error: { code: 'ENOENT' } } },
+    { lint: { status: null, error: { code: 'ETIMEDOUT' } } },
+    { lint: { status: null } },
+    { xml: { status: null, error: { code: 'ETIMEDOUT' } } },
+    { xml: { status: 1, stderr: 'no' } },
+    { unreadable: true },
+  ];
+  for (const c of cases) assert.equal(judged(launchFile(c).answer)[0].verdict, 'cannot-tell', JSON.stringify(c));
+});
+
+test('boot: a scheduled job with a good launch file is still left out', () => {
+  assert.deepEqual(judged(launchFile({ xml: { status: 0, stdout: launchXml() } }).answer), []);
 });
 
 test('boot: all back posts nothing; a plain run prints one line and writes nothing', () => {
