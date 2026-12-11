@@ -31,3 +31,7 @@
 8. > /doc-it
 
    Led to: [SP-566](http://mac-mini.local:4180/t/SP-566), "A desktop crash on the Mini has no written recovery steps: record the December 8 crash, the launch file a look-up command overwrote, and the thread's prompts". Looking for where the damaged launch file came from, the session found that Spirality's own review lane had overwritten it with `plutil -extract` while reviewing [SP-513](http://mac-mini.local:4180/t/SP-513), "Tell Dane which background jobs did not come back after the Mini restarts", and that the after-restart check that ticket built leaves out a job it cannot read. Written into [docs/MINI_CRASHES.md](../MINI_CRASHES.md#when-the-desktop-session-ends-and-the-mini-keeps-running) (the new section), [docs/DOCTRINE.md](../DOCTRINE.md) (rule 6.27), [docs/WATCHDOGS.md](../WATCHDOGS.md#jobs-that-did-not-come-back-after-a-restart-sp-513), and one pointer each in [docs/TRACKER_MVP.md](../TRACKER_MVP.md) and [docs/LOOP_ENGINEERING.md](../LOOP_ENGINEERING.md). No ticket is filed yet for the check's gap or for a guard against the overwriting command.
+
+9. > yes, file both tickets
+
+   Led to: [SP-572](http://mac-mini.local:4180/t/SP-572), "The after-restart check says "all jobs back" while a lane with a damaged launch file is not loaded: name every job whose launch file it cannot read", and [SP-571](http://mac-mini.local:4180/t/SP-571), "A lane can overwrite a launch file with a command meant only to read it: refuse plutil -extract and -convert that write in place".
