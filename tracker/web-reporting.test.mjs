@@ -345,6 +345,8 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   const big = drawFigures({ finished: 1234, byType: { feature: { finished: 56789 } }, humanHours: { hours: 12345, estimated: 4, days: 30 } }, esc, quiet, hoursOf, 40, commas);
   assert.deepEqual(big.slice(0, 3).map((x) => x[1]), ['1,234', '56,789', '12,345']);
   assert.doesNotMatch(big[3][1], /hour/);
+  // The Human Hours figure is a whole number, rounded to the nearest (SP-569).
+  for (const [hours, shown] of [[123.5, '124'], [1.2, '1'], [12345.4, '12,345']]) assert.equal(drawFigures(answer(hours, 4), esc, quiet, hoursOf, 40, commas)[2][1], shown);
   assert.deepEqual(drawFigures(null, esc, quiet, hoursOf, 40, commas) ?? [], [], 'a range the server could not be asked for draws no figures');
   // The second row (SP-556), and its divide-by-zero cases.
   assert.deepEqual(drawDerived(answer(120, 4), esc, quiet, hoursOf, 40, commas), [['% Features', '43%'], ['Human Hours / Feature', '40'], ['Weekly Hours / FT Coder', '40']]);
@@ -1181,7 +1183,8 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   assert.match(tasks.body, /Nov 3, 2026/);
   assert.equal((popup('features', f, range).body.match(/<tr>/g) ?? []).length - 1, 2);
   const hours = popup('hours', f, range);
-  assert.match(hours.title, /^Human Hours: 4.5 hours/);
+  assert.match(hours.title, /^Human Hours: 5 hours,/);
+  for (const [total, shown] of [[123.5, '124 hours'], [1.2, '1 hour']]) assert.match(popup('hours', { ...f, humanHours: { ...f.humanHours, hours: total } }, range).title, new RegExp(`^Human Hours: ${shown},`));
   assert.match(hours.body, /<th scope="row" colspan="2">Total<\/th><td class="count">4.5 hours<\/td>/);
   assert.match(hours.body, /1 finished task with no estimate/);
   assert.doesNotMatch(hours.body, /Fix it/, 'a task with no estimate is counted, not listed');
