@@ -7,8 +7,8 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo } from './render.mjs';
-import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, refreshing } from './app.mjs';
+import { renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo } from './render.mjs';
+import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, refreshing } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 
 /**
@@ -362,6 +362,20 @@ function keepSuggestType(slug, type) {
   } catch { /* the picker still works; a reload shows Any Type */ }
 }
 
+/** Whether `slug`'s next-tasks runs leave out the operator's own steps (SP-563). */
+export function savedSuggestLeaveOut(slug) {
+  try { return JSON.parse(localStorage.getItem(SUGGEST_LEAVE_KEY) ?? '{}')[slug] === true; } catch { return false; }
+}
+
+/** Keep `leave` as `slug`'s Leave Out My Own Steps tick in this browser. */
+function keepSuggestLeaveOut(slug, leave) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SUGGEST_LEAVE_KEY) ?? '{}');
+    all[slug] = leave;
+    localStorage.setItem(SUGGEST_LEAVE_KEY, JSON.stringify(all));
+  } catch { /* the checkbox still works; a reload shows it unticked */ }
+}
+
 /** The answer picked for `slug`'s next-tasks runs: 'map', or 'tasks'. */
 export function savedSuggestShape(slug) {
   try { return JSON.parse(localStorage.getItem(SUGGEST_SHAPE_KEY) ?? '{}')[slug] === 'map' ? 'map' : 'tasks'; } catch { return 'tasks'; }
@@ -418,6 +432,11 @@ const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
  * The Type picker beside the button (SP-544) asks for one type of task; the
  * choice is kept per project, and a run's line names the type it was for.
  *
+ * With two or more kept, unfiled rows marked as the operator's own (SP-563),
+ * "File My Steps as One Checklist" files them as one Requested ticket, and
+ * each of those rows then names it. The Leave Out My Own Steps checkbox
+ * beside the Type picker, kept per project, asks for a run without them.
+ *
  * The Guidance field above it (SP-545) is sent with the run when filled in,
  * kept per project as typed, and a run shows the guidance it was asked with.
  *
@@ -436,6 +455,8 @@ export function wireSuggestNext(slug, view) {
   const runRow = box.querySelector('.run-row');
   const typeLabel = box.querySelector('label.suggest-type');
   const typePick = typeLabel.querySelector('select');
+  const leaveLabel = box.querySelector('label.suggest-leave-out');
+  const leaveOut = leaveLabel.querySelector('input');
   const shapeLabel = box.querySelector('label.suggest-shape');
   const shapePick = shapeLabel.querySelector('select');
   const mapBox = box.querySelector('.suggest-map');
@@ -449,6 +470,7 @@ export function wireSuggestNext(slug, view) {
   const list = box.querySelector('ol.suggestions');
   const fileRow = box.querySelector('.file-row');
   const fileButton = box.querySelector('button.file-order');
+  const mineButton = box.querySelector('button.file-mine');
   const fileNote = box.querySelector('.file-note');
   const question = main.querySelector('dialog.project-check');
   const path = `/projects/${encodeURIComponent(slug)}/suggest-next`;
@@ -476,17 +498,25 @@ export function wireSuggestNext(slug, view) {
   };
   const save = () => keepSuggestState(slug, state);
 
+  // The checklist button shows only with two or more of his own rows still to file.
+  const drawMine = () => {
+    mineButton.hidden = !state || ownRows(suggestions, state).length < 2;
+    mineButton.disabled = running || filing;
+  };
+
   // Draw the rows from `state`, putting focus back on a moved row's handle.
   const drawRows = (focusIndex = null) => {
     list.innerHTML = state ? renderSuggestRows(suggestions, state) : '';
     fileRow.hidden = !state;
+    drawMine();
     // SP-319: with suggestions showing, the one run button (Suggest Again)
     // sits at the right of the bottom row, across from File in This Order;
     // with none, it is back at the top. Its status line stays at the top.
     if (state) { if (run.parentNode !== fileRow) fileRow.append(run); }
     else if (run.parentNode !== runRow) runRow.prepend(run);
-    // The Type picker stays just before the button, wherever the button is.
-    run.before(typeLabel);
+    // The Type picker and the checkbox stay just before the button, wherever the button is.
+    run.before(leaveLabel);
+    leaveLabel.before(typeLabel);
     typeLabel.before(shapeLabel);
     // Guidance sits just above the row that holds them; moved only when it
     // is elsewhere, so a redraw of the rows never takes focus from it.
@@ -525,9 +555,11 @@ export function wireSuggestNext(slug, view) {
     run.disabled = running;
     shapePick.disabled = running;
     typePick.disabled = running || shapePick.value === 'map';
+    leaveOut.disabled = running || shapePick.value === 'map';
     guidance.disabled = running;
     // While a run is going its rows are about to be replaced: nothing is filed from them.
     fileButton.disabled = running;
+    mineButton.disabled = running || filing;
     mapButton.disabled = running || Boolean(mapState?.mapFiled);
     run.textContent = latest?.state === 'failed' ? 'Try Again' : latest?.state === 'done' ? 'Suggest Again' : 'Suggest Next Tasks';
     if (latest?.state === 'done' && latest.shape === 'map' && latest.map) {
@@ -589,6 +621,7 @@ export function wireSuggestNext(slug, view) {
     let started;
     // A map has no type.
     const asked = shapePick.value === 'map' ? { shape: 'map' } : typePick.value ? { type: typePick.value } : {};
+    if (shapePick.value !== 'map' && leaveOut.checked) asked.leaveOutOperator = true;
     try {
       ({ run: started } = await api('POST', path, { ...asked, ...(guidance.value.trim() ? { guidance: guidance.value.trim() } : {}) }));
     } catch (err) {
@@ -607,11 +640,18 @@ export function wireSuggestNext(slug, view) {
     for (const o of typePick.options) o.defaultSelected = o.selected;
   });
 
+  leaveOut.addEventListener('change', () => {
+    keepSuggestLeaveOut(slug, leaveOut.checked);
+    // What is ticked is now what is drawn, as with the picker above.
+    leaveOut.defaultChecked = leaveOut.checked;
+  });
+
   shapePick.addEventListener('change', () => {
     keepSuggestShape(slug, shapePick.value);
     for (const o of shapePick.options) o.defaultSelected = o.selected;
     typePick.disabled = shapePick.value === 'map';
     guidance.placeholder = suggestGuidancePlaceholder(shapePick.value);
+    leaveOut.disabled = shapePick.value === 'map';
   });
 
   // File as One Ticket: the project check, then one Documentation ticket in Requested.
@@ -721,6 +761,7 @@ export function wireSuggestNext(slug, view) {
       const i = Number(li.dataset.index);
       state.dropped = e.target.checked ? state.dropped.filter((d) => d !== i) : [...new Set([...state.dropped, i])];
       save();
+      drawMine();
     }
   });
   // The keyboard: the arrow keys on a row's handle move it up or down one, Home and End to the ends.
@@ -760,6 +801,56 @@ export function wireSuggestNext(slug, view) {
     for (const li of list.querySelectorAll('.dragging')) li.classList.remove('dragging');
   });
 
+  // File My Steps as One Checklist: his own kept rows, as one Requested ticket in this project.
+  mineButton.addEventListener('click', async () => {
+    if (!state || filing || running) return;
+    const rows = ownRows(suggestions, state);
+    if (rows.length < 2) return;
+    const ticketOf = checklistTicket(suggestions, rows, state.at);
+    filing = true;
+    fileButton.disabled = true;
+    mineButton.disabled = true;
+    run.disabled = true;
+    const done = (text, kind) => {
+      filing = false;
+      fileButton.disabled = running;
+      run.disabled = running;
+      if (held !== undefined) {
+        const latest = held;
+        held = undefined;
+        show(latest);
+      } else drawRows();
+      say(fileNote, text, kind);
+    };
+    say(fileNote, 'Filing your steps as one checklist…');
+    let ticket;
+    try {
+      ticket = await api('POST', `/projects/${encodeURIComponent(slug)}/tickets`, { ...ticketOf, status: 'Requested' });
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the checklist may not have been filed. Check the Requested stage before pressing File My Steps as One Checklist again.');
+      return done(`Not filed: ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED}`, 'error');
+    }
+    // Kept at once, so neither button files these rows again.
+    for (const i of rows) state.filed[i] = { id: ticket.id, project: slug };
+    save();
+    const said = `Filed ${ticket.id}: ${rows.length} of your steps as one checklist.`;
+    done(said, 'quiet');
+    // The new ticket shows in its stage once the page reads again; the box keeps its rows and says what was filed.
+    try {
+      await drawAgain(() => drawProject(slug, view));
+      const again = main.querySelector('details.add-task .suggest-next');
+      if (again) {
+        again.closest('details.add-task').open = true;
+        const line = again.querySelector('.file-note');
+        line.classList.remove('error');
+        line.classList.add('quiet');
+        line.textContent = said;
+      }
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn(`You were signed out after filing: ${said}`);
+    }
+  });
+
   // File in This Order: file what is kept and not yet filed, then put the kept ones still waiting in order.
   fileButton.addEventListener('click', async () => {
     if (!state || filing || running) return;
@@ -770,6 +861,7 @@ export function wireSuggestNext(slug, view) {
     }
     filing = true;
     fileButton.disabled = true;
+    mineButton.disabled = true;
     run.disabled = true;
     const done = (text, kind) => {
       filing = false;
@@ -839,9 +931,11 @@ export function wireSuggestNext(slug, view) {
       state.dropped = [...new Set([...state.dropped, ...order.gone.map((g) => g.index)])];
       save();
     }
+    // Rows filed as one checklist share a ticket: it is named once.
+    const gone = [...new Set(order.gone.map((t) => t.id))];
     const aside = [
       order.leftAlone.length ? `${andList(order.leftAlone.map((t) => t.id))} ${order.leftAlone.length === 1 ? 'is' : 'are'} already past Requested, so ${order.leftAlone.length === 1 ? 'its' : 'their'} place was left alone.` : '',
-      order.gone.length ? `${andList(order.gone.map((t) => t.id))} ${order.gone.length === 1 ? 'is' : 'are'} no longer in this project (deleted or moved), so ${order.gone.length === 1 ? 'it was' : 'they were'} left out of the order and unticked.` : '',
+      gone.length ? `${andList(gone)} ${gone.length === 1 ? 'is' : 'are'} no longer in this project (deleted or moved), so ${gone.length === 1 ? 'it was' : 'they were'} left out of the order and unticked.` : '',
     ].filter(Boolean).join(' ');
     say(fileNote, `${named()}Setting their order…`);
     for (const [project, ids] of order.byProject) {

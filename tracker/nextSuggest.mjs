@@ -37,6 +37,9 @@
  *   the tickets too (SP-565), on standard input and never as files in the
  *   copy: text files with their text, cut to a limit each and in all, and
  *   any other file by name only.
+ * - A run may leave out the operator's own steps (SP-563,
+ *   `leaveOutOperator`): that goes in with the tickets, an answer item still
+ *   marked `operator` is dropped, and the kept run remembers it.
  * - The tickets closed lately go in too (SP-562), by id, name and ending
  *   only, so work just finished or turned down is not suggested again.
  * - A run may be asked for a map instead of tasks (`shape: 'map'`): one
@@ -143,12 +146,16 @@ export function stripNumbering(title) {
  * `loop` or `operator` in any case, stored lower case; anything else is left
  * off and the suggestion stays.
  *
+ * With `leaveOutOperator` (SP-563), a suggestion marked `operator` is
+ * dropped (an unmarked one is kept), and as with a type, one to seven left is
+ * a good answer.
+ *
  * With a `type` (SP-544: 'Feature', 'Fix', ...), only suggestions of that
  * type are kept, each carrying it, and one to seven of them is a good
  * answer. One with no `type` is dropped too; when that leaves none, the
  * message says the types were missing if no item carried one. Without one, nothing changes.
  */
-export function readSuggestions(text, known = null, type = null) {
+export function readSuggestions(text, known = null, type = null, { leaveOutOperator = false } = {}) {
   const raw = String(text ?? '');
   const start = raw.indexOf('[');
   const end = raw.lastIndexOf(']');
@@ -163,6 +170,7 @@ export function readSuggestions(text, known = null, type = null) {
   const out = [];
   const seen = new Set();
   let untyped = 0;
+  let operators = 0;
   for (const [i, item] of parsed.entries()) {
     if (item == null || typeof item !== 'object' || Array.isArray(item)) {
       throw new SuggestError('bad-answer', `suggestion ${i + 1} in Claude's answer is not a { title, description, why } item.`);
@@ -173,6 +181,11 @@ export function readSuggestions(text, known = null, type = null) {
     const given = String(item.type ?? '').trim().toLowerCase();
     if (type && given !== type.toLowerCase()) {
       if (!given) untyped += 1;
+      continue;
+    }
+    // Dropped before the repeat check too, for the same reason.
+    if (leaveOutOperator && whoseOf(item).whose === 'operator') {
+      operators += 1;
       continue;
     }
     const key = title.toLowerCase().replace(/\s+/g, ' ');
@@ -186,6 +199,12 @@ export function readSuggestions(text, known = null, type = null) {
       ...whoseOf(item),
       ...extras(item, known),
     });
+  }
+  if (leaveOutOperator && !out.length && operators) throw new SuggestError('bad-answer', 'Claude suggested only steps that are yours, which this run leaves out.');
+  if (leaveOutOperator && !type) {
+    if (!out.length) throw new SuggestError('bad-answer', 'Claude gave no suggestions this time.');
+    if (out.length > MAX_SUGGESTIONS) throw new SuggestError('bad-answer', `Claude gave ${out.length} suggestions; a good answer has at most ${MAX_SUGGESTIONS}.`);
+    return out;
   }
   if (type) {
     if (!out.length && untyped && untyped === parsed.length) throw new SuggestError('bad-answer', `Claude's answer did not say what type its suggestions were, so none could be shown as ${type}; run it again.`);
@@ -411,11 +430,12 @@ export function recentlyClosedOf(tickets, at = Date.now()) {
  * may name. A `type` asked for goes first, as `wantedType`; the asker's
  * `guidance`, when given, comes next; then the project's `docs`
  * (documentsInput) as `contextDocuments`, before `openTickets`. A map run's
- * input starts with `wantedShape: 'map'`. After `openTickets` comes
+ * input starts with `wantedShape: 'map'`. `leaveOutOperator`, only when
+ * asked, follows the type. After `openTickets` comes
  * `recentlyClosed` (recentlyClosedOf): each one's id, name and `endedAs` (its
  * ending, or null) and nothing else, so the input stays small.
  */
-export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '', docs = [], shape = null, recentlyClosed = [] } = {}) {
+export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => [], topics = [], tags = [], type = null, guidance = '', docs = [], shape = null, recentlyClosed = [], leaveOutOperator = false } = {}) {
   const open = tickets.map((t) => ({
     id: t.id,
     name: t.name,
@@ -427,7 +447,7 @@ export function ticketsInput(tickets, commentsOf = () => [], { topicsOf = () => 
     recentComments: commentsOf(t.id).slice(-TICKET_COMMENTS).map((c) => ({ at: c.createdAt, body: cap(c.body, COMMENT_LIMIT) })),
   }));
   const closed = recentlyClosed.map((t) => ({ id: t.id, name: t.name, endedAs: t.outcome ?? null }));
-  return `${JSON.stringify({ ...(shape === 'map' ? { wantedShape: 'map' } : {}), ...(type ? { wantedType: type } : {}), ...(guidance ? { guidance } : {}), contextDocuments: documentsInput(docs), openTickets: open, recentlyClosed: closed, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
+  return `${JSON.stringify({ ...(shape === 'map' ? { wantedShape: 'map' } : {}), ...(type ? { wantedType: type } : {}), ...(leaveOutOperator ? { leaveOutOperator: true } : {}), ...(guidance ? { guidance } : {}), contextDocuments: documentsInput(docs), openTickets: open, recentlyClosed: closed, projectTopics: topics, projectTags: tags }, null, 2)}\n`;
 }
 
 /** The skill's steps (the text under its front matter), read from `file`. */
@@ -534,7 +554,7 @@ export function sweepOldFolders({ tmpRoot = tmpdir(), olderThanMs = SUGGEST_TIME
  * (titleSuggest.mjs's CLAUDE_TOKEN_VAR) for Claude's environment only,
  * never the copy's; null runs Claude on the machine's own sign-in as before.
  */
-export async function runSuggest({ repo, input, known = null, claudeBin = 'claude', source = githubSource, timeLimitMs = SUGGEST_TIME_LIMIT_MS, skillFile = SKILL_FILE, tmpRoot = tmpdir(), env = process.env, claudeToken = null, type = null, shape = null, now = Date.now, onFolder = () => {} }) {
+export async function runSuggest({ repo, input, known = null, claudeBin = 'claude', source = githubSource, timeLimitMs = SUGGEST_TIME_LIMIT_MS, skillFile = SKILL_FILE, tmpRoot = tmpdir(), env = process.env, claudeToken = null, type = null, shape = null, leaveOutOperator = false, now = Date.now, onFolder = () => {} }) {
   if (!repo) throw new SuggestError('no-repo', 'this project has no GitHub repository set, so there is nothing to read; set one on its Edit Project page.');
   const deadline = now() + timeLimitMs;
   const prompt = skillPrompt(skillFile);
@@ -553,7 +573,7 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
     });
     if (claude.code !== 0) throw new SuggestError('claude-failed', `Claude stopped with exit ${claude.code}${quote(hideToken(claude.stderr || claude.stdout, claudeToken))}.`);
     const answer = hideToken(claude.stdout, claudeToken);
-    return shape === 'map' ? readMap(answer, known) : readSuggestions(answer, known, type);
+    return shape === 'map' ? readMap(answer, known) : readSuggestions(answer, known, type, { leaveOutOperator });
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -568,7 +588,8 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
  * one type of task, and both answers then carry that `type`; a third
  * argument is the asker's guidance, carried the same way, and a fourth,
  * `'map'`, asks for a map: its answers carry `shape: 'map'`, and a finished
- * one `map` in place of `suggestions`.
+ * one `map` in place of `suggestions`. A fifth, true, leaves out the
+ * operator's own steps; the answers then carry `leaveOutOperator: true`.
  *
  * `run(options)` is runSuggest (tests swap it); `inputOf(project)` builds
  * the tickets' input: the text, or `{ input, known }` (SP-305) with what the
@@ -579,26 +600,27 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
   const going = new Map();
   let counter = 0;
 
-  function start(project, type = null, guidance = '', shape = null) {
+  function start(project, type = null, guidance = '', shape = null, leaveOutOperator = false) {
+    const left = leaveOutOperator ? { leaveOutOperator: true } : {};
     const map = shape === 'map';
     const already = going.get(project.slug);
     if (already) return { ...already.run, already: true };
     counter += 1;
-    const entry = { run: { id: `${project.slug}-${Date.now()}-${counter}`, state: 'running', at: now(), ...(type ? { type } : {}), ...(guidance ? { guidance } : {}), ...(map ? { shape } : {}) } };
+    const entry = { run: { id: `${project.slug}-${Date.now()}-${counter}`, state: 'running', at: now(), ...(type ? { type } : {}), ...(guidance ? { guidance } : {}), ...(map ? { shape } : {}), ...left } };
     going.set(project.slug, entry);
     log(`suggest-next: started run ${entry.run.id} for ${project.slug}`);
     entry.done = (async () => {
       let outcome;
       try {
-        const given = inputOf(project, type, guidance, shape);
+        const given = inputOf(project, type, guidance, shape, leaveOutOperator);
         const { input, known = null } = typeof given === 'string' ? { input: given } : given;
-        const answer = await run({ ...options, repo: project.repo, input, known, ...(type ? { type } : {}), ...(map ? { shape } : {}) });
+        const answer = await run({ ...options, repo: project.repo, input, known, ...(type ? { type } : {}), ...(map ? { shape } : {}), ...left });
         outcome = { state: 'done', ...(map ? { suggestions: null, map: answer } : { suggestions: answer }), message: null };
       } catch (err) {
         outcome = { state: 'failed', suggestions: null, message: err instanceof SuggestError ? err.message : `the run failed (${err?.message ?? err}).` };
       }
       try {
-        store.saveNextSuggestions({ project: project.slug, ...outcome, type, guidance: guidance || null, ...(map ? { shape } : {}), at: now() });
+        store.saveNextSuggestions({ project: project.slug, ...outcome, type, guidance: guidance || null, ...(map ? { shape } : {}), ...left, at: now() });
       } catch (err) {
         log(`suggest-next: run ${entry.run.id} for ${project.slug} finished ${outcome.state} but could not be kept (${err.message}).`);
       }
@@ -622,6 +644,7 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
     if (kept.message) out.message = kept.message;
     if (kept.type) out.type = kept.type;
     if (kept.guidance) out.guidance = kept.guidance;
+    if (kept.leaveOutOperator) out.leaveOutOperator = true;
     return out;
   }
 

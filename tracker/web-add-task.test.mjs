@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine } from './web/render.mjs';
+import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket } from './web/render.mjs';
 import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
@@ -680,7 +680,7 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   assert.ok(draw.indexOf('</form>', draw.indexOf('<details class="add-task">')) < draw.indexOf('<div class="suggest-next"'), 'inside the Add Task box, after the form');
   assert.ok(draw.indexOf('<div class="suggest-next"') < draw.indexOf('</details>', draw.indexOf('<details class="add-task">')), 'inside the Add Task box');
   assert.doesNotMatch(draw, /<details class="suggest-next">|<summary>Suggest Next Tasks<\/summary>/, 'no separate Suggest Next Tasks bar');
-  assert.match(draw, /<div class="row run-row"><label class="suggest-shape">Answer <select>\$\{renderSuggestShapeOptions\(savedSuggestShape\(board\.project\)\)\}<\/select><\/label><label class="suggest-type">Type <select\$\{[^}]+\}>\$\{renderSuggestTypeOptions\(savedSuggestType\(board\.project\)\)\}<\/select><\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
+  assert.match(draw, /<div class="row run-row"><label class="suggest-shape">Answer <select>\$\{renderSuggestShapeOptions\(savedSuggestShape\(board\.project\)\)\}<\/select><\/label><label class="suggest-type">Type <select\$\{[^}]+\}>\$\{renderSuggestTypeOptions\(savedSuggestType\(board\.project\)\)\}<\/select><\/label><label class="suggest-leave-out">.*?<\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
   assert.match(draw, /<div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order<\/button>/);
   assert.match(draw, /wireSuggestNext\(board\.project, view\);/);
   // SP-319: with suggestions showing, the one run button moves to the right of
@@ -871,4 +871,73 @@ test('File as One Ticket checks the project, files one Documentation ticket in R
   assert.match(file, /if \(!map \|\| filing \|\| running \|\| mapState\.mapFiled\) return;/);
   assert.ok(file.indexOf('/tickets/check`') < file.indexOf("status: 'Requested', type: 'documentation'"), 'checked, then filed');
   assert.match(file, /filingState\.mapFiled = \{ id: ticket\.id, project: into \};\s*keepSuggestState\(slug, filingState\);/);
+});
+
+// ── The operator's own steps (SP-563) ────────────────────────────────────────
+
+const MIXED = [
+  { title: 'Sign the Mini in to the calendar', description: 'Open the calendar account.\nApprove it.', whose: 'operator' },
+  { title: 'Add a backup', whose: 'loop' },
+  { title: 'Paste the mail key', description: '', whose: 'operator' },
+  { title: 'Show who changed a ticket' },
+  { title: 'Pick the domain', description: 'Choose one.', whose: 'operator' },
+];
+
+test('the checklist takes the kept, unfiled rows marked as the operator\'s, in the order shown, one line each with its description under it (SP-563)', () => {
+  const state = suggestState(null, '2026-12-11T05:30:00.000Z', MIXED.length);
+  state.order = [4, 1, 0, 3, 2];
+  assert.deepEqual(ownRows(MIXED, state), [4, 0, 2]);
+  assert.deepEqual(ownRows(MIXED, { ...state, dropped: [0], filed: { 4: { id: 'AL-1', project: 'alpha' } } }), [2], 'unticked and filed rows stay out');
+  assert.deepEqual(checklistTicket(MIXED, ownRows(MIXED, state), state.at), {
+    name: 'Do my own steps from the suggestions of December 10, 2026',
+    description: '- [ ] Pick the domain\n  Choose one.\n- [ ] Sign the Mini in to the calendar\n  Open the calendar account.\n  Approve it.\n- [ ] Paste the mail key',
+  });
+});
+
+test('after the checklist is filed, File in This Order files only the loop rows, and the checklist takes one place (SP-563)', () => {
+  const state = suggestState(null, '2026-12-10T18:00:00.000Z', MIXED.length);
+  const one = { id: 'AL-9', project: 'alpha' };
+  state.filed = { 0: one, 2: one, 4: one };
+  const plan = filingPlan(state);
+  assert.deepEqual(plan.file, [1, 3]);
+  state.filed[1] = { id: 'AL-10', project: 'alpha' };
+  state.filed[3] = { id: 'AL-11', project: 'alpha' };
+  const waiting = { project: 'alpha', status: 'requested' };
+  assert.deepEqual([...orderPlan(plan.kept, state.filed, { 0: waiting, 2: waiting, 4: waiting }).byProject], [['alpha', ['AL-9', 'AL-10', 'AL-11']]]);
+  assert.equal(orderPlan(plan.kept, state.filed, { 0: { ...waiting, status: 'queued' }, 2: { ...waiting, status: 'queued' }, 4: { ...waiting, status: 'queued' } }).leftAlone.length, 1, 'named once');
+  assert.deepEqual(orderPlan(plan.kept, state.filed, { 0: null, 2: null, 4: null }).gone.map((g) => g.index), [0, 2, 4], 'every row is unticked');
+});
+
+test('File My Steps as One Checklist shows with two or more of his rows, files one Requested ticket, and marks each row with it (SP-563)', () => {
+  const { app, wire } = suggestWire();
+  assert.match(app, /<button type="button" class="btn file-mine" hidden>File My Steps as One Checklist<\/button>/);
+  assert.match(wire, /mineButton\.hidden = !state \|\| ownRows\(suggestions, state\)\.length < 2;/, 'one or none: no button');
+  const mine = wire.slice(wire.indexOf("mineButton.addEventListener('click'"), wire.indexOf("fileButton.addEventListener('click'"));
+  assert.match(mine, /\{ \.\.\.ticketOf, status: 'Requested' \}/);
+  assert.match(mine, /for \(const i of rows\) state\.filed\[i\] = \{ id: ticket\.id, project: slug \};\s*save\(\);/);
+});
+
+test('Leave Out My Own Steps is sent with the run, kept with it across a restart of the page, and said on the run line (SP-563)', async () => {
+  const asked = [];
+  const f = await fixture({ suggest: { run: async ({ input, leaveOutOperator }) => { asked.push([JSON.parse(input).leaveOutOperator, leaveOutOperator]); return [{ title: 'Mend it' }]; } } });
+  try {
+    const bad = await f.call('POST', '/projects/alpha/suggest-next', { body: { leaveOutOperator: 'yes' } });
+    assert.equal(bad.status, 400, bad.text);
+    assert.deepEqual(asked, [], 'nothing was run');
+    const started = await f.call('POST', '/projects/alpha/suggest-next', { body: { leaveOutOperator: true } });
+    assert.equal(started.body.run.leaveOutOperator, true);
+    assert.equal(suggestRunLine(started.body.run), 'Reading the project for its next tasks… This takes a few minutes; the list shows here when it is done. Your own steps are left out.');
+    const latest = await settledRun(f, 'alpha');
+    assert.deepEqual(asked, [[true, true]]);
+    assert.equal(suggestRunLine(latest.body), 'Your own steps were left out.');
+    await f.call('POST', '/projects/alpha/suggest-next', { body: {} });
+    const plain = await settledRun(f, 'alpha');
+    assert.deepEqual(asked[1], [undefined, undefined], 'unticked: as before');
+    assert.ok(!('leaveOutOperator' in plain.body));
+  } finally { await f.cleanup(); }
+  const { app, wire } = suggestWire();
+  assert.match(app, /const SUGGEST_LEAVE_KEY = 'tracker-suggest-next-leave-out';/);
+  assert.match(app, /<input type="checkbox" value="leave-out"\$\{savedSuggestLeaveOut\(board\.project\) \? ' checked' : ''\}/, 'drawn ticked after a reload');
+  assert.match(wire, /if \(shapePick\.value !== 'map' && leaveOut\.checked\) asked\.leaveOutOperator = true;/);
+  assert.match(wire, /keepSuggestLeaveOut\(slug, leaveOut\.checked\);/);
 });

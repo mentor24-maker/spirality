@@ -423,7 +423,7 @@ export const DEMO_MAP = Object.freeze({
  * as in a real answer.
  */
 export function demoSuggest({ ms = 2000 } = {}) {
-  return ({ type = null, shape = null } = {}) => new Promise((resolve) => {
+  return ({ type = null, shape = null, leaveOutOperator = false } = {}) => new Promise((resolve) => {
     if (shape === 'map') {
       setTimeout(() => resolve(structuredClone(DEMO_MAP)), ms);
       return;
@@ -431,6 +431,7 @@ export function demoSuggest({ ms = 2000 } = {}) {
     const list = type
       ? DEMO_SUGGESTIONS.filter((s) => s.type === type)
       : DEMO_SUGGESTIONS.map(({ type: _type, ...s }) => s);
-    setTimeout(() => resolve(list.map((s) => ({ ...s }))), ms);
+    const kept = leaveOutOperator ? list.filter((s) => s.whose !== 'operator') : list;
+    setTimeout(() => resolve(kept.map((s) => ({ ...s }))), ms);
   });
 }

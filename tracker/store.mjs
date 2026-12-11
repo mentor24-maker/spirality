@@ -496,7 +496,8 @@ CREATE TABLE IF NOT EXISTS next_suggestions (
   at          TEXT NOT NULL,
   type        TEXT,
   guidance    TEXT,
-  shape       TEXT
+  shape       TEXT,
+  left_out    TEXT
 );
 CREATE TABLE IF NOT EXISTS progress_reports (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1154,7 +1155,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   // A next-tasks run may be for one type of task; a database from before has no column for it.
   // It may carry the asker's guidance too, and the shape of answer asked for.
   const runColumns = new Set(db.prepare('PRAGMA table_info(next_suggestions)').all().map((c) => c.name));
-  for (const column of ['type', 'guidance', 'shape']) {
+  for (const column of ['type', 'guidance', 'shape', 'left_out']) {
     if (!runColumns.has(column)) db.exec(`ALTER TABLE next_suggestions ADD COLUMN ${column} TEXT`);
   }
   // A ticket's Kind was renamed Type. A database made before then
@@ -2901,7 +2902,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
      * run says `shape: 'map'` and, done, keeps its `map` instead. Read
      * back; answers what nextSuggestions reads. Writes no ticket.
      */
-    saveNextSuggestions({ project, state, suggestions = null, message = null, type = null, guidance = null, shape = null, map = null, at = now() }) {
+    saveNextSuggestions({ project, state, suggestions = null, message = null, type = null, guidance = null, shape = null, map = null, leaveOutOperator = false, at = now() }) {
       if (state !== 'done' && state !== 'failed') throw new StoreError('bad-field', `a finished run is done or failed, not "${state}".`);
       if (shape !== null && shape !== 'map') throw new StoreError('bad-field', `a run's shape is map or none, not "${shape}".`);
       if (state === 'done' && shape === 'map' && (map === null || typeof map !== 'object')) throw new StoreError('bad-field', 'a done map run keeps its map.');
@@ -2911,10 +2912,10 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         if (!this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
         // The one answer column holds a task run's list or a map run's map.
         const answer = state === 'done' ? JSON.stringify(shape === 'map' ? map : suggestions) : null;
-        db.prepare('INSERT INTO next_suggestions (project, state, suggestions, message, at, type, guidance, shape) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project) DO UPDATE SET state = excluded.state, suggestions = excluded.suggestions, message = excluded.message, at = excluded.at, type = excluded.type, guidance = excluded.guidance, shape = excluded.shape')
-          .run(String(project), state, answer, state === 'failed' ? message : null, at, type, guidance, shape);
+        db.prepare('INSERT INTO next_suggestions (project, state, suggestions, message, at, type, guidance, shape, left_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project) DO UPDATE SET state = excluded.state, suggestions = excluded.suggestions, message = excluded.message, at = excluded.at, type = excluded.type, guidance = excluded.guidance, shape = excluded.shape, left_out = excluded.left_out')
+          .run(String(project), state, answer, state === 'failed' ? message : null, at, type, guidance, shape, leaveOutOperator ? 'operator' : null);
         const back = this.nextSuggestions(project);
-        if (!back || back.state !== state || back.at !== at || (back.type ?? null) !== type || (back.guidance ?? null) !== guidance || (back.shape ?? null) !== shape || JSON.stringify((shape === 'map' ? back.map : back.suggestions) ?? null) !== (answer ?? 'null')) {
+        if (!back || back.state !== state || back.at !== at || (back.type ?? null) !== type || (back.guidance ?? null) !== guidance || (back.shape ?? null) !== shape || Boolean(back.leaveOutOperator) !== Boolean(leaveOutOperator) || JSON.stringify((shape === 'map' ? back.map : back.suggestions) ?? null) !== (answer ?? 'null')) {
           throw new StoreError('write-failed', `the next-tasks run for ${project} did not read back.`);
         }
         return back;
@@ -2932,7 +2933,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       if (!r) return null;
       const answer = r.suggestions == null ? null : JSON.parse(r.suggestions);
       const map = r.shape === 'map';
-      return { state: r.state, suggestions: map ? null : answer, message: r.message, at: r.at, ...(r.type ? { type: r.type } : {}), ...(r.guidance ? { guidance: r.guidance } : {}), ...(map ? { shape: 'map', ...(answer ? { map: answer } : {}) } : {}) };
+      return { state: r.state, suggestions: map ? null : answer, message: r.message, at: r.at, ...(r.type ? { type: r.type } : {}), ...(r.guidance ? { guidance: r.guidance } : {}), ...(r.left_out ? { leaveOutOperator: true } : {}), ...(map ? { shape: 'map', ...(answer ? { map: answer } : {}) } : {}) };
     },
 
     /**
