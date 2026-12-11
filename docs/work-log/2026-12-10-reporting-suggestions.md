@@ -1,4 +1,4 @@
-## 2026-12-10 — Show on Reporting how Suggest Next Tasks suggestions were filed and how they ended
+## 2026-12-10 — Show on Reporting how Suggest Next Tasks suggestions were filed and how they ended (#493)
 
 The Reporting page has a new Suggestions section. For the project and timeframe
 picked, it shows how many Suggest Next Tasks runs finished, how many
