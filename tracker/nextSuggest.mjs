@@ -637,7 +637,7 @@ export function createSuggester({ store, inputOf, run = runSuggest, options = {}
     if (g) return { ...g.run };
     const kept = store.nextSuggestions(slug);
     if (!kept) return null;
-    const out = { state: kept.state, at: kept.at };
+    const out = { id: kept.id, state: kept.state, at: kept.at };
     if (kept.suggestions) out.suggestions = kept.suggestions;
     if (kept.shape) out.shape = kept.shape;
     if (kept.map) out.map = kept.map;

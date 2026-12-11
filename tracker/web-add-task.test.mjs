@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket } from './web/render.mjs';
+import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket, renderEditPanel } from './web/render.mjs';
 import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
@@ -660,6 +660,27 @@ test('Suggest Next Tasks, against a stubbed suggester: a run answers the list; f
   } finally { await f.cleanup(); }
 });
 
+test('a ticket filed from a suggestion is marked with its run, on the ticket page and in get; the kept runs name it; a bad place files nothing', async () => {
+  const f = await fixture({ suggest: { run: demoSuggest({ ms: 10 }) } });
+  try {
+    await f.call('POST', '/projects/alpha/suggest-next', { body: {} });
+    const latest = (await settledRun(f, 'alpha')).body;
+    assert.ok(Number.isInteger(latest.id), 'the latest run says its id');
+    const filed = await f.call('POST', '/projects/alpha/tickets', { body: { name: latest.suggestions[1].title, status: 'Requested', suggestion: { run: latest.id, places: [2] } } });
+    assert.equal(filed.status, 201, filed.text);
+    const bad = await f.call('POST', '/projects/alpha/tickets', { body: { name: 'Bad', status: 'Requested', suggestion: { run: latest.id, places: [99] } } });
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.message, /there is no number 99\. Nothing was filed\./);
+
+    const runs = (await f.call('GET', '/projects/alpha/suggest-next/runs')).body.runs;
+    assert.deepEqual(runs[0].suggestions.map((s) => s.ticket), [null, filed.body.id, null, null, null]);
+    const thread = (await f.call('GET', `/tickets/${filed.body.id}/thread`)).body;
+    assert.match(renderEditPanel(thread), /Filed from a Suggest Next Tasks run, [A-Z][a-z]{2} \d+, \d{4}</);
+    const got = await f.door('alpha', 'get', '--task', filed.body.id);
+    assert.match(got.out, /^from:     a Suggest Next Tasks run, .* \(run \d+, suggestion 2\)$/m);
+  } finally { await f.cleanup(); }
+});
+
 test('Suggest Next Tasks, against a stubbed suggester that fails: the run says why, and Try Again starts another', async () => {
   let calls = 0;
   const f = await fixture({ suggest: { run: async () => { calls += 1; if (calls === 1) throw new Error('the copy could not be made'); return DEMO_SUGGESTIONS.map((s) => ({ ...s })); } } });
@@ -751,7 +772,7 @@ test('File in This Order files only the kept rows not yet filed, in Requested, a
   const post = file.indexOf("status: 'Requested'");
   const order = file.indexOf('/tickets/order`');
   assert.ok(check > 0 && check < post && post < order, 'checked, then filed, then ordered');
-  assert.match(file, /\{ name: s\.title, description: s\.description \?\? '', status: 'Requested' \}/, 'title and description as shown');
+  assert.match(file, /\{ name: s\.title, description: s\.description \?\? '', status: 'Requested', \.\.\.fromRun\(\[i\]\) \}/, 'title and description as shown');
   assert.match(file, /state\.filed\[i\] = \{ id: ticket\.id, project: into \};\s*save\(\);/, 'each filed ticket is kept at once: a retry never files it again');
   assert.match(file, /for \(const i of plan\.kept\) \{\s*if \(fresh\.has\(i\) \|\| !state\.filed\[i\]\) continue;/, 'each ticket an earlier press filed is read back first');
   assert.match(file, /const order = orderPlan\(plan\.kept, state\.filed, now\);/, 'only the ones still in Requested are ordered');
@@ -913,7 +934,7 @@ test('File My Steps as One Checklist shows with two or more of his rows, files o
   assert.match(app, /<button type="button" class="btn file-mine" hidden>File My Steps as One Checklist<\/button>/);
   assert.match(wire, /mineButton\.hidden = !state \|\| ownRows\(suggestions, state\)\.length < 2;/, 'one or none: no button');
   const mine = wire.slice(wire.indexOf("mineButton.addEventListener('click'"), wire.indexOf("fileButton.addEventListener('click'"));
-  assert.match(mine, /\{ \.\.\.ticketOf, status: 'Requested' \}/);
+  assert.match(mine, /\{ \.\.\.ticketOf, status: 'Requested', \.\.\.fromRun\(rows\) \}/);
   assert.match(mine, /for \(const i of rows\) state\.filed\[i\] = \{ id: ticket\.id, project: slug \};\s*save\(\);/);
 });
 

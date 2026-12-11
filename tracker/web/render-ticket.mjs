@@ -1138,6 +1138,12 @@ export function renderDeleteAction({ status }) {
       </form>`;
 }
 
+/** The line beside Started By on a ticket filed from a suggestion. */
+export function suggestedFrom({ at }) {
+  const day = new Date(at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' });
+  return `Filed from a Suggest Next Tasks run, ${day}`;
+}
+
 /**
  * The ticket page's Change panel, as HTML: priority, tags, assignee, status,
  * name and description, each with its own note for "Saving…", "Saved" or the
@@ -1148,7 +1154,7 @@ export function renderDeleteAction({ status }) {
  * Files (SP-373) adds files to the ticket after it is filed: Upload sends
  * each picked file on its own and reports in the message strip.
  */
-export function renderEditPanel({ name, description, status, priority, tags = [], topics = [], projectTopics = [], assignee, operator, pullRequest, choices = {}, type = null, startedBy = null, outcome = null }) {
+export function renderEditPanel({ name, description, status, priority, tags = [], topics = [], projectTopics = [], assignee, operator, pullRequest, choices = {}, type = null, startedBy = null, outcome = null, suggestion = null }) {
   const statuses = choices.statuses ?? [];
   const current = String(status ?? '').toLowerCase();
   const statusOptions = [
@@ -1219,7 +1225,7 @@ export function renderEditPanel({ name, description, status, priority, tags = []
         <div class="beside"><label for="edit-type">Type</label>
         <div class="row"><select id="edit-type" data-field="type">${classOptions('type', type)}</select></div></div>
         <div class="beside"><label for="edit-started-by">Started By</label>
-        <div class="row"><select id="edit-started-by" data-field="startedBy">${classOptions('startedBy', startedBy)}</select></div></div>
+        <div class="row"><select id="edit-started-by" data-field="startedBy">${classOptions('startedBy', startedBy)}</select>${suggestion ? `<span class="quiet suggested-from">${escapeHtml(suggestedFrom(suggestion))}</span>` : ''}</div></div>
         <div class="beside"><label for="edit-outcome">How It Ended</label>
         <div class="row">${endedPicker}</div></div>
         <div class="beside"><label for="edit-files">Files</label>

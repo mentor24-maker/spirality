@@ -477,6 +477,8 @@ export function wireSuggestNext(slug, view) {
   let suggestions = [];
   // The project's GitHub repository, from the latest run's answer: where a suggestion's file links go (SP-305).
   let repo = null;
+  // The kept run the rows shown came from, which a ticket filed from them names.
+  let runId = null;
   let state = null;
   // The finished map shown, and what was filed from it ({ at, mapFiled }), or null for a task run.
   let map = null;
@@ -576,6 +578,7 @@ export function wireSuggestNext(slug, view) {
       mapState = null;
       drawMap();
       suggestions = latest.suggestions;
+      runId = Number.isInteger(latest.id) ? latest.id : null;
       repo = typeof latest.repo === 'string' ? latest.repo : null;
       state = suggestState(savedSuggestState(slug), latest.at, suggestions.length);
       save();
@@ -801,6 +804,9 @@ export function wireSuggestNext(slug, view) {
     for (const li of list.querySelectorAll('.dragging')) li.classList.remove('dragging');
   });
 
+  // What a ticket filed from these rows says it came from; a server from before kept runs sends no id.
+  const fromRun = (rows) => (runId == null ? {} : { suggestion: { run: runId, places: rows.map((i) => i + 1) } });
+
   // File My Steps as One Checklist: his own kept rows, as one Requested ticket in this project.
   mineButton.addEventListener('click', async () => {
     if (!state || filing || running) return;
@@ -825,7 +831,7 @@ export function wireSuggestNext(slug, view) {
     say(fileNote, 'Filing your steps as one checklist…');
     let ticket;
     try {
-      ticket = await api('POST', `/projects/${encodeURIComponent(slug)}/tickets`, { ...ticketOf, status: 'Requested' });
+      ticket = await api('POST', `/projects/${encodeURIComponent(slug)}/tickets`, { ...ticketOf, status: 'Requested', ...fromRun(rows) });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the checklist may not have been filed. Check the Requested stage before pressing File My Steps as One Checklist again.');
       return done(`Not filed: ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED}`, 'error');
@@ -901,7 +907,7 @@ export function wireSuggestNext(slug, view) {
       say(fileNote, `${named()}Filing "${s.title}"…`);
       let ticket;
       try {
-        ticket = await api('POST', `/projects/${encodeURIComponent(into)}/tickets`, { name: s.title, description: s.description ?? '', status: 'Requested' });
+        ticket = await api('POST', `/projects/${encodeURIComponent(into)}/tickets`, { name: s.title, description: s.description ?? '', status: 'Requested', ...fromRun([i]) });
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; "${s.title}" may not have been filed. Check the Requested stage before pressing File in This Order again.`);
         return done(`${named()}${uncheckedLine()}Not filed: "${s.title}": ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED} No order was set. Press File in This Order again to file the rest.`, 'error');

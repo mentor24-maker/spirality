@@ -779,15 +779,15 @@ test('updateProject refuses a new slug, prefix or operator, a machine owner, a b
   } finally { cleanup(); }
 });
 
-test('saveNextSuggestions keeps a project\'s latest finished next-tasks run, read back, replacing the one before; deleting the project removes it', () => {
+test('saveNextSuggestions keeps a project\'s finished next-tasks runs and reads the latest back; deleting the project removes it', () => {
   const { store, cleanup } = fixture();
   try {
     assert.equal(store.nextSuggestions('alpha'), null);
     const list = [{ title: 'Add x', description: 'd', why: 'w' }];
     assert.deepEqual(store.saveNextSuggestions({ project: 'alpha', state: 'done', suggestions: list, at: '2026-11-13T20:00:00.000Z' }),
-      { state: 'done', suggestions: list, message: null, at: '2026-11-13T20:00:00.000Z' });
+      { id: 1, state: 'done', suggestions: list, message: null, at: '2026-11-13T20:00:00.000Z' });
     store.saveNextSuggestions({ project: 'alpha', state: 'failed', message: 'Claude gave 2 suggestions.', at: '2026-11-13T21:00:00.000Z' });
-    assert.deepEqual(store.nextSuggestions('alpha'), { state: 'failed', suggestions: null, message: 'Claude gave 2 suggestions.', at: '2026-11-13T21:00:00.000Z' });
+    assert.deepEqual(store.nextSuggestions('alpha'), { id: 2, state: 'failed', suggestions: null, message: 'Claude gave 2 suggestions.', at: '2026-11-13T21:00:00.000Z' });
     // Refused, nothing written: a state that is not finished, a done run with no list, a failure with no message, an unknown project.
     assert.throws(() => store.saveNextSuggestions({ project: 'alpha', state: 'running' }), { code: 'bad-field' });
     assert.throws(() => store.saveNextSuggestions({ project: 'alpha', state: 'done' }), { code: 'bad-field' });
@@ -813,9 +813,77 @@ test('saveNextSuggestions keeps a map run\'s map, read back after the store is r
     assert.throws(() => store.saveNextSuggestions({ project: 'alpha', state: 'done', shape: 'map' }), { code: 'bad-field' });
     store.close();
     store = openStore(path);
-    assert.deepEqual(store.nextSuggestions('alpha'), { state: 'done', suggestions: null, message: null, at: '2026-12-10T20:00:00.000Z', shape: 'map', map });
+    assert.deepEqual(store.nextSuggestions('alpha'), { id: 1, state: 'done', suggestions: null, message: null, at: '2026-12-10T20:00:00.000Z', shape: 'map', map });
     store.saveNextSuggestions({ project: 'alpha', state: 'done', suggestions: [{ title: 'One' }] });
     assert.ok(!('map' in store.nextSuggestions('alpha')) && !('shape' in store.nextSuggestions('alpha')));
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the newest 50 next-tasks runs per project are kept, newest first; the 51st drops the oldest and another project keeps its own', () => {
+  const { store, cleanup } = fixture();
+  try {
+    store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE' });
+    store.saveNextSuggestions({ project: 'beta', state: 'done', suggestions: [{ title: 'Beta one' }] });
+    for (let n = 1; n <= 3; n++) store.saveNextSuggestions({ project: 'alpha', state: 'done', suggestions: [{ title: `Run ${n}` }], type: 'Fix', guidance: `g${n}` });
+    assert.deepEqual(store.suggestRuns('alpha').map((r) => [r.suggestions[0].title, r.type, r.guidance]), [['Run 3', 'Fix', 'g3'], ['Run 2', 'Fix', 'g2'], ['Run 1', 'Fix', 'g1']]);
+    assert.equal(store.nextSuggestions('alpha').suggestions[0].title, 'Run 3');
+    for (let n = 4; n <= 51; n++) store.saveNextSuggestions({ project: 'alpha', state: 'failed', message: `Run ${n}` });
+    const runs = store.suggestRuns('alpha');
+    assert.equal(runs.length, 50);
+    assert.equal(runs[0].message, 'Run 51');
+    assert.equal(runs.at(-1).suggestions[0].title, 'Run 2', 'the oldest was dropped');
+    assert.equal(store.suggestRuns('beta').length, 1);
+  } finally { cleanup(); }
+});
+
+test('a ticket filed from suggestions carries the run and places, the run records the ticket, and a bad run or place files nothing', () => {
+  const { store, human, cleanup } = fixture();
+  try {
+    const list = [{ title: 'A' }, { title: 'B' }, { title: 'C' }];
+    const run = store.saveNextSuggestions({ project: 'alpha', state: 'done', suggestions: list, at: '2026-12-10T20:00:00.000Z' }).id;
+    const file = (name, suggestion) => store.fileTicket({ project: 'alpha', actor: human.id, name, status: 'requested', ...(suggestion ? { suggestion } : {}) });
+    const a = file('A', { run, places: [1] });
+    const c = file('C', { run, places: [3] });
+    assert.deepEqual(a.suggestion, { run, at: '2026-12-10T20:00:00.000Z', places: [1] });
+    assert.deepEqual(store.getTicket(c.id).suggestion.places, [3]);
+    assert.deepEqual(store.suggestRuns('alpha')[0].suggestions.map((s) => s.ticket), [a.id, null, c.id]);
+    assert.ok(!('suggestion' in file('By hand')), 'a ticket filed any other way has no mark');
+
+    const failed = store.saveNextSuggestions({ project: 'alpha', state: 'failed', message: 'no' }).id;
+    const before = store.listTickets('alpha').length;
+    for (const bad of [{ run: 999, places: [1] }, { run, places: [4] }, { run, places: [0] }, { run, places: [] }, { run, places: [1, 1] }, { run: String(run), places: [1] }, { run: failed, places: [1] }]) {
+      assert.throws(() => file('Bad', bad), { code: 'bad-suggestion' }, JSON.stringify(bad));
+    }
+    assert.equal(store.listTickets('alpha').length, before);
+
+    // A move takes the mark along, and the run answers the id the ticket has now.
+    store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', owner: human.id });
+    const moved = store.moveTicket(a.id, { project: 'beta', actor: human.id }).ticket;
+    assert.deepEqual(moved.suggestion.places, [1]);
+    assert.equal(store.suggestRuns('alpha')[1].suggestions[0].ticket, moved.id);
+  } finally { cleanup(); }
+});
+
+test('a database with the old one-row next_suggestions table opens with that row as its one kept run', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'store-old-runs-'));
+  const path = join(dir, 'tracker.db');
+  let store = openStore(path);
+  try {
+    store.createProject({ slug: 'alpha', prefix: 'AL', name: 'Alpha' });
+    store.close();
+    const old = new DatabaseSync(path);
+    old.exec('DROP TABLE next_suggestion_runs; CREATE TABLE next_suggestions (project TEXT PRIMARY KEY, state TEXT NOT NULL, suggestions TEXT, message TEXT, at TEXT NOT NULL)');
+    old.prepare('INSERT INTO next_suggestions VALUES (?, ?, ?, ?, ?)').run('alpha', 'done', '[{"title":"Kept"}]', null, '2026-11-13T20:00:00.000Z');
+    old.close();
+    for (let opened = 0; opened < 2; opened++) {
+      store = openStore(path);
+      assert.deepEqual(store.suggestRuns('alpha'), [{ id: 1, state: 'done', suggestions: [{ title: 'Kept', ticket: null }], message: null, at: '2026-11-13T20:00:00.000Z' }]);
+      store.close();
+    }
+    store = openStore(path);
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -1219,7 +1287,7 @@ test('a database made before projects had a web address, logo and owner gains th
       assert.deepEqual(raw.prepare('SELECT slug, handover_email FROM projects ORDER BY slug').all().map((r) => [r.slug, r.handover_email]), [['new-one', 0], ['old', 0]]);
       // Every old column byte-for-byte; the one new column, place (SP-249), empty.
       assert.deepEqual(raw.prepare("SELECT * FROM tickets WHERE id IN ('OL-1', 'OL-2') ORDER BY id").all().map((r) => ({ ...r })),
-        ticketsBefore.map((r) => ({ ...r, place: null, type: null, started_by: null, outcome: null })));
+        ticketsBefore.map((r) => ({ ...r, place: null, type: null, started_by: null, outcome: null, suggest_run: null, suggest_at: null, suggest_places: null })));
     } finally { raw.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -1752,7 +1820,7 @@ test('today\'s database gains emails, passwords, sessions and links, and every e
       assert.deepEqual(raw.prepare('SELECT slug, name, prefix, operator, next_number, url, logo, owner FROM projects ORDER BY rowid').all(), before.projects);
       // Tickets also gain place (SP-249), empty; every old column is unchanged.
       assert.deepEqual(raw.prepare('SELECT * FROM tickets ORDER BY rowid').all().map((r) => ({ ...r })),
-        before.tickets.map((r) => ({ ...r, place: null, type: null, started_by: null, outcome: null })), 'tickets');
+        before.tickets.map((r) => ({ ...r, place: null, type: null, started_by: null, outcome: null, suggest_run: null, suggest_at: null, suggest_places: null })), 'tickets');
       for (const t of ['comments', 'stage_colours']) {
         assert.deepEqual(raw.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all(), before[t], t);
       }
