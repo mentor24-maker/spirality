@@ -365,6 +365,8 @@ is a ticket in that project's own queue, filed once Spirality's side is Live:
    Slice 3 (SP-276): each project's lanes run on the release named for it.
    Slice 4 done (SP-277): Quiet Days Before Moving, a project moving to the
    newest release by itself after a quiet period (above).
+   WaveCenter's lanes moved onto release-4 on 2026-12-11 (SP-575); its
+   `loop-handoff` lane still runs WaveCenter's copy.
 6. In each project's queue: remove the copied loop (`loop/`, the copied
    `.claude/` skills and hooks) and, in StarCaster, the tracker posting in
    `scripts/lib/clickup.cjs` and the watchdogs in `run_bus_relay.sh`.
