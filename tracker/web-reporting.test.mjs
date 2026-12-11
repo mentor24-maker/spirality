@@ -367,6 +367,8 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.kpi-grid \{ display: grid; grid-template-columns: repeat\(8,/, 'eight half-columns: each top figure spans two');
   assert.match(css, /\.kpi \{ grid-column: span 2; \}/);
+  assert.match(css, /\.kpi \{ display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: var\(--space-1\); \}/, 'headings share one row, figures the next');
+  assert.match(css, /\.kpi dt \{ align-self: end; \}/, 'headings line up along their bottoms');
   assert.match(css, /\.kpi\.kpi-derived dt \{ font-size: var\(--text-base\); \}/, 'doubled class so it outweighs .kpi dt');
   assert.match(css, /\.kpi-derived:nth-child\(5\) \{ grid-column: 1 \/ span 2; \}/);
   assert.match(css, /\.kpi-derived:nth-child\(6\) \{ grid-column: 3 \/ span 2; \}/);
