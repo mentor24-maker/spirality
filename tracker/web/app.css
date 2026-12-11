@@ -404,6 +404,11 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .kpi-grid { display: grid; grid-template-columns: repeat(8, minmax(3rem, auto)); gap: var(--space-4); margin: 0; }
 .kpi { text-align: center; }
 .kpi { grid-column: span 2; }
+/* Each tile borrows two rows of the box's grid (subgrid), so the headings of
+   one row of tiles share a line along their bottoms and the figures share the
+   next, however many lines a heading wraps to. */
+.kpi { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: var(--space-1); }
+.kpi dt { align-self: end; }
 /* The second row (SP-556): each figure is centred on the gap to the right of the figure above it (its right edge plus half the gap). */
 .kpi-derived:nth-child(5) { grid-column: 1 / span 2; }
 .kpi-derived:nth-child(6) { grid-column: 3 / span 2; }
@@ -429,7 +434,7 @@ dialog.section-info-dialog p { margin: 0; font-size: var(--text-sm); }
 .kpi-pod .section-head { margin: 0 0 var(--space-5); }
 button.section-info { flex: none; display: inline-flex; padding: 0.1rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-primary); cursor: pointer; }
 button.section-info:hover, button.section-info:focus-visible { background: var(--bg-hover); }
-.kpi dd { margin: var(--space-1) 0 0; font-size: var(--text-4xl); font-weight: 700; }
+.kpi dd { margin: 0; font-size: var(--text-4xl); font-weight: 700; }
 .kpi dd { white-space: nowrap; }
 .kpi dd .quiet { font-size: var(--text-sm); }
 /* Reporting's long lists, shut: everything marked as more is hidden. */
