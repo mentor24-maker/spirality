@@ -16,6 +16,7 @@ import loopNoticeboards from '../lib/loopNoticeboards.js';
 import { prOpenedComment } from '../scripts/lib/loopTrail.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { mountainDate, addDays } from './progressReport.mjs';
+import { renderProjectPicker } from './web/render.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
 
 // ── Reporting ────────────────────────────────────────────────────────────────
@@ -1100,7 +1101,7 @@ test('Reporting outcomes (SP-502): per-task rows and totals for the picked timef
   } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the Reporting page draws only the server\'s figures: ranges and stages from its answer, colours as properties, the selected project first', () => {
+test('the Reporting page draws only the server\'s figures: ranges and stages from its answer, colours as properties, All Projects on arrival', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('/**\n * The Settings page'));
   assert.ok(draw.length > 0);
@@ -1110,7 +1111,6 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.doesNotMatch(draw, /r\.ranges/, 'no fixed-range column is drawn');
   assert.doesNotMatch(draw, /<th class="count">\$\{escapeHtml\(g\.label\)\}<\/th>/, 'no fixed-range header');
   assert.match(draw, /r\.open\.map/);
-  assert.match(draw, /savedProject\(\)/, 'it opens on the selected project');
   assert.match(draw, /project: renderProjectPicker\(projects, r\.project, \{ all: true \}\)/, 'the shared picker, All Projects first (SP-403)');
   assert.doesNotMatch(draw, /'Queued'|'Requested'|'Building'|'Live'/, 'the stages come from the server, never typed out');
   assert.match(draw, /el\.style\.setProperty\('--stage-border', look\.border\);/);
@@ -1129,6 +1129,32 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.match(draw, /r\.waitingNow/);
   assert.match(app, /markNav\(reporting \? 'reporting' :/);
   assert.match(app, /if \(reporting\) \{\s*await drawReporting\(\);/);
+});
+
+test('Reporting: arriving or reloading asks for every project and shows All Projects, whatever project is remembered (SP-573)', async () => {
+  const app = pageScript();
+  const draw = app.slice(app.indexOf('async function drawReporting('));
+  // The page's own first lines, up to the answer, run against a remembered Beta.
+  const head = draw.slice(0, draw.indexOf('if (mine !== drawn) return;'));
+  const projects = [{ slug: 'alpha', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }];
+  const ask = async (chosen) => {
+    const asked = [];
+    const api = async (method, path) => { asked.push(path); return path === '/projects' ? { projects } : {}; };
+    const run = new Function('api', 'savedProject', 'timeframeOf', 'reportsPath',
+      `let drawn = 0;\nlet recentPick = null;\n${head}return slug;\n}\nreturn drawReporting;`)(
+      api, () => 'beta', () => ({ preset: 'month' }), (slug) => (slug ? `/reports?project=${slug}` : '/reports'));
+    await run(chosen);
+    return asked.at(-1);
+  };
+  assert.equal(await ask(undefined), '/reports', 'no project asked for, though Beta is remembered');
+  assert.equal(await ask('beta'), '/reports?project=beta', 'a project picked on the page is still asked for');
+  // The server's answer for no project, drawn in the shared picker: All Projects is the one selected.
+  const r = reportingStore();
+  try {
+    const picker = renderProjectPicker(projects, reportsOf(r.store, { now: r.now }).project, { all: true });
+    assert.match(picker, /<option value="" selected>All Projects<\/option>/);
+    assert.doesNotMatch(picker, /value="beta" selected/);
+  } finally { r.done(); }
 });
 
 test('Reporting: each Key Performance Indicator\'s list adds up to its figure, for every type picked and timeframe (SP-518)', () => {

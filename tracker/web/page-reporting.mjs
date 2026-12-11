@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
-import { api, savedProject, setTitle, main, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
+import { api, setTitle, main, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -35,7 +35,8 @@ export function spanOf(ms) {
  * time. Any change to the timeframe, the project or Type asks the server
  * again and redraws the page, keeping the others. A range the server would
  * refuse (a date missing, start after end, over two years) shows its message
- * and leaves the figures empty. Every figure is worked out by the server
+ * and leaves the figures empty. It opens on All Projects every time, never on
+ * the project the other pages remember (SP-573). Every figure is worked out by the server
  * (pageData.mjs reportsOf); the page only draws them. A stage wears its
  * Settings colour as properties, never as markup. Merge Conflicts (SP-295,
  * conflictSection) is all time, by the pipeline settings in force, and Open
@@ -74,7 +75,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   // Arriving on the page (no project handed in) starts the Recent Tasks panel afresh.
   if (chosen === undefined) recentPick = null;
   const { projects } = await api('GET', '/projects');
-  const slug = chosen !== undefined ? chosen : (projects.some((p) => p.slug === savedProject()) ? savedProject() : '');
+  // Arriving or reloading is always All Projects, whatever the other pages remember (SP-573).
+  const slug = chosen ?? '';
   const r = await api('GET', reportsPath(slug, range, type));
   if (mine !== drawn) return;
   setTitle('Reporting · Tracker');
