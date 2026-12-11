@@ -1,4 +1,4 @@
-## 2026-12-11 — After the Mini restarts, WaveCenter, Upwork Blaster, Normie and PressPlay lanes can stay stuck because they still run an old loop copy: move them onto a Spirality release (#PR)
+## 2026-12-11 — After the Mini restarts, WaveCenter, Upwork Blaster, Normie and PressPlay lanes can stay stuck because they still run an old loop copy: move them onto a Spirality release (#500)
 
 WaveCenter's lanes now run Spirality's loop runner instead of their own old
 copy, so the fix for lanes that stay stuck after a restart (#339) reaches them.
