@@ -455,7 +455,8 @@ test('every page carries the health line in its header, in blinking alarm red on
   assert.equal(red.toLowerCase(), '#ff453a', 'the header\'s alert red (--header-alert), not the bell\'s warning yellow (SP-580)');
   assert.match(rule('header .health'), /animation: health-blink 1s steps\(1, end\) infinite;/);
   assert.match(css, /@keyframes health-blink \{ 50% \{ opacity: 0\.2; \} \}/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ header \.health \{ animation: none; \} \}/);
+  const still = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {'));
+  assert.match(still.slice(0, still.indexOf('\n}')), /\n  header \.health \{ animation: none; \}/, 'under reduced motion it does not blink');
   assert.doesNotMatch(css, /#bell\[data-colour="yellow"\]/, 'the health line no longer borrows the bell\'s rule');
   assert.ok(contrast(red, '#000000') >= 4.5, 'it reads on the black header');
   assert.match(rule('header .health[hidden]'), /display: none;/);
