@@ -1,4 +1,4 @@
-## 2026-12-11 — Unknown addresses on spirality.alphire.agency show a raw "unauthorized" error: show the sign-in screen or a "page not found" page instead (#PR)
+## 2026-12-11 — Unknown addresses on spirality.alphire.agency show a raw "unauthorized" error: show the sign-in screen or a "page not found" page instead (#503)
 
 Opening an old bookmark such as `/app-home`, or a guessed address like
 `/spirality`, used to show a line of computer text ("unauthorized"). Now a
