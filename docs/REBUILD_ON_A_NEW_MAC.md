@@ -222,7 +222,9 @@ bash scripts/claude_token_to_doppler.sh
 ```
 
 The first is a browser login; the second asks for the token without showing
-it and reads it back. Both are Dane's.
+it and reads it back. Both are Dane's. The token bills whichever account the
+browser is signed in to at claude.ai, so check that first
+([LOOP_ENGINEERING.md](LOOP_ENGINEERING.md), "Which Claude account the lanes bill").
 
 ### 9. Check the keys (a session)
 
