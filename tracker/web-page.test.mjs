@@ -435,9 +435,13 @@ test('the header says each failing stage in one plain line with when it began, a
   // A reason missing from the answer says "keeps failing"; names are escaped like every other text.
   assert.deepEqual(healthLines({ stages: [stage('Relay', { failing: true, failingSince: null })] }, timeOf), ['Relay keeps failing']);
   assert.doesNotMatch(renderHealth({ stages: [stage('<b>x', { failing: true })] }, timeOf), /<b>x/);
+  // A spent usage limit says when it resets (SP-580); a missing or non-text reset adds nothing.
+  const limited = stage('Intake', { failing: true, failedPasses: 4, failingSince: '2026-12-11T23:56:00.000Z', failingReason: 'is out of its Claude usage limit', limitResets: '4pm' });
+  assert.deepEqual(healthLines({ stages: [limited] }, timeOf), ['Intake is out of its Claude usage limit since [23:56] (resets 4pm)']);
+  for (const limitResets of [null, '', 7]) assert.deepEqual(healthLines({ stages: [{ ...limited, limitResets }] }, timeOf), ['Intake is out of its Claude usage limit since [23:56]']);
 });
 
-test('every page carries the health line in its header, in the bell\'s warning yellow on the black header, hidden until a stage is failing (SP-218)', () => {
+test('every page carries the health line in its header, in blinking alarm red on the black header (still under reduced motion), hidden until a stage is failing (SP-218, SP-580)', () => {
   const html = readFileSync(WEB('index.html'), 'utf8');
   const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'));
   assert.match(header, /<span id="health" class="health" role="status" hidden><\/span>\s*<span class="me">/);
@@ -447,9 +451,14 @@ test('every page carries the health line in its header, in the bell\'s warning y
     assert.notEqual(at, -1, `app.css has a ${selector} rule`);
     return css.slice(at, css.indexOf('}', at));
   };
-  const yellow = rule('header .health').match(/color: (#[0-9a-fA-F]{6});/)[1];
+  const red = rule('header .health').match(/color: (#[0-9a-fA-F]{6});/)[1];
+  assert.equal(red.toLowerCase(), '#ff453a', 'the header\'s alert red (--header-alert), not the bell\'s warning yellow (SP-580)');
+  assert.match(rule('header .health'), /animation: health-blink 1s steps\(1, end\) infinite;/);
+  assert.match(css, /@keyframes health-blink \{ 50% \{ opacity: 0\.2; \} \}/);
+  const still = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {'));
+  assert.match(still.slice(0, still.indexOf('\n}')), /\n  header \.health \{ animation: none; \}/, 'under reduced motion it does not blink');
   assert.doesNotMatch(css, /#bell\[data-colour="yellow"\]/, 'the health line no longer borrows the bell\'s rule');
-  assert.ok(contrast(yellow, '#000000') >= 4.5, 'it reads on the black header');
+  assert.ok(contrast(red, '#000000') >= 4.5, 'it reads on the black header');
   assert.match(rule('header .health[hidden]'), /display: none;/);
   const app = pageScript();
   // Read on every page while signed in, not only where the pod is, on the pod's own timer.
