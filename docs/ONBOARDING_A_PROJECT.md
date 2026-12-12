@@ -372,8 +372,9 @@ The items below marked **missing**, gathered here so they can become tickets:
    ([INTEGRATION.md](INTEGRATION.md), SP-261). The setup now writes only
    the project's settings file and `verify` gate (with the `.gitignore` line
    and `CLAUDE.md` sections its lanes need), and installs its lanes with
-   Spirality's installer. WaveCenter, Normie and PressPlay still carry the
-   copy they were given (`scripts/`, `lib/`, `loop/`, `.claude/`); removing
+   Spirality's installer. WaveCenter's lanes (except its `loop-handoff`
+   lane) run on release-4 since 2026-12-11 (SP-575); WaveCenter, Normie and
+   PressPlay still carry the copy they were given (`scripts/`, `lib/`, `loop/`, `.claude/`); removing
    it is a ticket in each one's own queue (move 6). StarCaster removed its
    copy on 2026-11-26 (StarCaster #1109, "Delete StarCaster's copy of the
    loop once its lanes run from Spirality"). Checked on each repository's
@@ -823,6 +824,7 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
 - **Today.** **Automated** for a new project (SP-273): nothing of the loop
   is copied in, so a fix reaches every project without a re-copy. A project
   set up before then still carries its copy until its own queue removes it
-  (gap 1); until then Spirality's relay clears that project's finished
+  (gap 1; WaveCenter's lanes already run on a release, only its files and
+  its `loop-handoff` lane are left); until then Spirality's relay clears that project's finished
   worktrees once a day (SP-500). The project's `CLAUDE.md` and doctrine stay
   in the project: they are its rules for agents.
