@@ -381,6 +381,19 @@ function pageRedirect(pathname, accept = '') {
   return null;
 }
 
+/**
+ * True for a browser read (GET or HEAD, asking for HTML, no Authorization
+ * header) that failed with the sign-in refusal or with "no such call": those
+ * go on to the front page. A bearer-token call, or one that does not ask for
+ * HTML (every call the page and the loops make), keeps its JSON answer.
+ */
+function browserAsksForPage(req, err) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  if (req.headers.authorization != null) return false;
+  if (!/\btext\/html\b/.test(req.headers.accept ?? '')) return false;
+  return (err.status === 401 && err.code === 'unauthorized') || (err.status === 404 && err.code === 'no-such-call');
+}
+
 function sendPage(res, name) {
   const body = readFileSync(fileURLToPath(new URL(name, WEB_DIR)));
   res.writeHead(200, { ...PAGE_HEADERS, 'content-type': WEB_FILES[name], 'content-length': body.length });
@@ -2403,7 +2416,15 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
       wrote = write ?? null;
     } catch (err) {
-      if (err instanceof HttpError) {
+      if (err instanceof HttpError && browserAsksForPage(req, err)) {
+        // A person's browser opened an address that has no page and no call
+        // (an old bookmark, a typo) or a data address while signed out: the
+        // front page shows the sign-in screen or the home page, never the
+        // loops' JSON error. Temporary and never cached, as for pageRedirect.
+        status = 302;
+        res.writeHead(status, { location: '/', 'cache-control': 'no-store', vary: 'accept', 'content-length': 0 });
+        res.end();
+      } else if (err instanceof HttpError) {
         status = err.status;
         send(res, status, { error: err.code, message: err.message, ...err.extra });
       } else if (err instanceof StoreError) {

@@ -5538,3 +5538,49 @@ test('delegate: the thread, the events and the people list name the person a del
     assert.ok(people.people.every((p) => p.id !== delegate.id), 'a delegate is not listed as a person');
   } finally { await f.cleanup(); }
 });
+
+test('a browser opening an address with no page, or a data address while signed out, is sent to the front page; callers with a token or no HTML ask keep their JSON', async () => {
+  const f = await fixture();
+  const s = await signInServer(f);
+  try {
+    const html = { accept: 'text/html' };
+    const get = (path, headers = {}, method = 'GET') => fetch(`${s.base}${path}`, { method, headers, redirect: 'manual' });
+    const goesHome = (r, what) => {
+      assert.equal(r.status, 302, what);
+      assert.equal(r.headers.get('location'), '/', what);
+      assert.equal(r.headers.get('cache-control'), 'no-store', what);
+      assert.equal(r.headers.get('vary'), 'accept', what);
+    };
+    // Signed out: old bookmarks, guesses and a real data address all go home.
+    for (const path of ['/app-home', '/spirality', '/login', '/no/such/place', '/tickets']) {
+      goesHome(await get(path, html), `${path} signed out`);
+    }
+    goesHome(await get('/app-home', html, 'HEAD'), 'HEAD signed out');
+    const front = await get('/', html);
+    assert.equal(front.status, 200);
+    assert.match(front.headers.get('content-type'), /text\/html/);
+
+    // Signed in with a cookie: a made-up address goes home too; a real one answers as before.
+    const cookie = cookieOf((await s.signIn({ email: s.email, password: s.password })).cookie);
+    goesHome(await get('/no/such/place', { ...html, cookie }), 'made-up address signed in');
+    assert.equal((await get('/me', { cookie })).status, 200);
+
+    // No HTML asked for, or a bearer token: the JSON answers are unchanged.
+    for (const path of ['/app-home', '/spirality', '/login']) {
+      const r = await get(path);
+      assert.equal(r.status, 401, `${path} without text/html`);
+      assert.equal((await r.json()).error, 'unauthorized');
+    }
+    const missing = await get('/no/such/place', { cookie });
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).error, 'no-such-call');
+    const withToken = await get('/app-home', { ...html, authorization: `Bearer ${f.machineToken}` });
+    assert.equal(withToken.status, 404);
+    const badToken = await get('/app-home', { ...html, authorization: 'Bearer nope' });
+    assert.equal(badToken.status, 401);
+
+    // Writes are never sent anywhere.
+    const post = await fetch(`${s.base}/app-home`, { method: 'POST', headers: { ...html, ...s.json }, body: '{}', redirect: 'manual' });
+    assert.equal(post.status, 401);
+  } finally { await s.close(); await f.cleanup(); }
+});
