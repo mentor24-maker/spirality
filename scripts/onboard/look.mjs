@@ -71,6 +71,7 @@ import { pathToFileURL } from 'node:url';
 import { findConfigFile, loadProjectConfig, oldNameWarning, ProjectConfigError } from '../../lib/projectConfig.mjs';
 import { AnswersError, answersFile, expandHome, loadAnswers, nodeMeets, parseNodeNeed } from '../../lib/onboardAnswers.mjs';
 import { compareRepo, normalRepo, projectEditUrl } from '../lib/repoCheck.mjs';
+import { CLAUDE_ACCOUNT_SWITCH_KEY, claudeAccountKey } from '../lib/claudeAccount.mjs';
 import { trackerTokenEnv } from '../tracker/apiTracker.mjs';
 import { seatsForConfig } from '../../tracker/signins.mjs';
 import { STARTER_CHECK, starterNode } from '../../lib/onboardStarter.mjs';
@@ -359,10 +360,12 @@ export function readStarterNode(version) {
  * keychain, so that answer names the cause and the fix. Never prints the
  * token or the account's email.
  */
-export function readClaude(r, { token = null, ssh = false } = {}) {
+export function readClaude(r, { token = null, ssh = false, key = CLAUDE_TOKEN_KEY, account = null, note = null } = {}) {
   const item = 'Mini: claude signed in';
   if (typeof token === 'string' && token.trim()) {
-    return row(item, READY, `signed in by the lanes' long-lived token from Doppler, ${CLAUDE_TOKEN_KEY}`);
+    return row(item, READY, account
+      ? `signed in by the lanes' long-lived token from Doppler for account ${account}, ${key}`
+      : `signed in by the lanes' long-lived token from Doppler, ${key}${note ? ` (${note})` : ''}`);
   }
   if (!r) return row(item, UNKNOWN, 'claude auth status was not asked');
   if (r.error) return row(item, UNKNOWN, `could not run claude (${r.error.code || r.error.message})`);
@@ -377,6 +380,22 @@ export function readClaude(r, { token = null, ssh = false } = {}) {
 
 /** The Doppler key the lanes' long-lived Claude sign-in lives under (scripts/loop_runner.sh). */
 export const CLAUDE_TOKEN_KEY = 'CLAUDE_CODE_OAUTH_TOKEN';
+
+/**
+ * Which token this run's environment carries (SP-583), the way the runner
+ * picks one (scripts/loop_runner.sh): the account the switch names, else the
+ * plain key. Returns `{ token, key, account, note }`; `note` says a switch
+ * that could not be followed. Never prints a value.
+ */
+export function pickClaudeToken(env) {
+  const plain = env[CLAUDE_TOKEN_KEY] || null;
+  const sw = (env[CLAUDE_ACCOUNT_SWITCH_KEY] || '').trim();
+  if (!sw) return { token: plain, key: CLAUDE_TOKEN_KEY, account: null, note: null };
+  const key = claudeAccountKey(sw);
+  if (!key) return { token: plain, key: CLAUDE_TOKEN_KEY, account: null, note: `${CLAUDE_ACCOUNT_SWITCH_KEY} is not a plain account name` };
+  if (env[key]) return { token: env[key], key, account: sw, note: null };
+  return { token: plain, key: CLAUDE_TOKEN_KEY, account: null, note: `${CLAUDE_ACCOUNT_SWITCH_KEY} names account ${sw} but ${key} is not stored` };
+}
 
 /** Whether this process runs in an ssh session (sshd sets these). */
 export function inSsh(env) {
@@ -696,8 +715,8 @@ export async function look({ answers, homeConfig, runCheck = true, deps }) {
       ? readStarterNode(deps.nodeVersion)
       : readNode(deps.nodeVersion, nodeNeedOf(answers, readText, root), { looked: root != null }));
     const lookEnv = deps.env ?? process.env;
-    const claudeToken = lookEnv[CLAUDE_TOKEN_KEY] || null;
-    rows.push(readClaude(claudeToken ? null : run('claude', ['auth', 'status', '--json']), { token: claudeToken, ssh: inSsh(lookEnv) }));
+    const pick = pickClaudeToken(lookEnv);
+    rows.push(readClaude(pick.token ? null : run('claude', ['auth', 'status', '--json']), { ...pick, ssh: inSsh(lookEnv) }));
     rows.push(readDopplerMe(run('doppler', ['me', '--json', '--no-check-version'])));
 
     // The tracker.

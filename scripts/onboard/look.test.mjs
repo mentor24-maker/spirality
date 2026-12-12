@@ -5,7 +5,7 @@ import { resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import { seatsForConfig } from '../../tracker/signins.mjs';
 import {
   BLOCKED, NOTED, READY, UNKNOWN, WILL_DO, checkEnv, planRefusesProtection, readEmptyProtection, cloneFolder, exitCodeFor, formatRow, ghApiFailure, lastLines, look,
-  busRow, releaseRow, readCheck, readCheckout, readClaude, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
+  busRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
   loadHome, projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
 } from './look.mjs';
 import { normalRepo } from '../lib/repoCheck.mjs';
@@ -649,4 +649,20 @@ test('the tracker home\'s settings file: an old field name is one warning line, 
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
+});
+
+test('claude: the sign-in row names the account the switch picks, or says the switch has no token (SP-583)', () => {
+  const secret = 'sk-ant-oat01-not-a-real-token';
+  const chosen = pickClaudeToken({ CLAUDE_ACCOUNT: 'acme', CLAUDE_CODE_OAUTH_TOKEN_ACME: secret, CLAUDE_CODE_OAUTH_TOKEN: 'plain' });
+  assert.equal(chosen.account, 'acme');
+  const row1 = readClaude(null, { ...chosen });
+  assert.equal(row1.verdict, READY);
+  assert.match(formatRow(row1), /account acme, CLAUDE_CODE_OAUTH_TOKEN_ACME/);
+  assert.ok(!formatRow(row1).includes(secret));
+  const missing = pickClaudeToken({ CLAUDE_ACCOUNT: 'acme', CLAUDE_CODE_OAUTH_TOKEN: 'plain' });
+  assert.equal(missing.token, 'plain');
+  assert.match(formatRow(readClaude(null, { ...missing })), /CLAUDE_ACCOUNT names account acme but CLAUDE_CODE_OAUTH_TOKEN_ACME is not stored/);
+  // No switch: exactly what it said before.
+  assert.equal(formatRow(readClaude(null, { ...pickClaudeToken({ CLAUDE_CODE_OAUTH_TOKEN: 'plain' }) })), formatRow(readClaude(null, { token: 'plain' })));
+  assert.match(pickClaudeToken({ CLAUDE_ACCOUNT: 'a b' }).note, /not a plain account name/);
 });
