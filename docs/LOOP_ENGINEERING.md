@@ -296,16 +296,20 @@ passes used it. Switching the Mini's sign-in had not moved them.
 
 The tracker's own Claude runs, the Add Task box's title suggestions and the
 next-task suggestions (`tracker/titleSuggest.mjs`, `tracker/nextSuggest.mjs`),
-use the same token (SP-390). The tracker reads it from the same Doppler
-project and config **once, when it starts** (`loadClaudeToken` in
-`tracker/server.mjs`), and hands it to those runs only. Its log says
-`title and next-task suggestions: signed in with the long-lived
-CLAUDE_CODE_OAUTH_TOKEN from Doppler spirality/dev (the value is not shown).`
-or why not, and then they use the machine's own sign-in as before. A token
-stored after the tracker started reaches it at its next restart (any merge
-that changes the tracker restarts it; by hand,
-`kill $(lsof -nP -t -iTCP:4180 -sTCP:LISTEN)`, and launchd starts it again;
-see `docs/TRACKER_MVP.md`).
+use the same token (SP-390) and follow the same account switch as the lanes
+(SP-582): the account `CLAUDE_ACCOUNT` names, whose token is
+`CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>`, else the plain `CLAUDE_CODE_OAUTH_TOKEN`,
+else the machine's own sign-in. The tracker reads them from the same Doppler
+project and config when it starts and again at most every three minutes
+(`loadClaudeToken` in `tracker/server.mjs`, kept by
+`tracker/claudeSignIn.mjs`), and hands the token to those runs only, so a
+switch changed in Doppler reaches the suggestions within a few minutes with
+no restart. Its log says `title and next-task suggestions: signed in with the
+long-lived CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT> (account <name>) from Doppler
+spirality/dev (the value is not shown).` or why not, and then they use the
+plain key or the machine's own sign-in as before. It writes a line only when
+that changes. A read that fails after a good one keeps the good token and
+says so once.
 
 So the question is never "shall I start one", it is "what is it doing":
 
