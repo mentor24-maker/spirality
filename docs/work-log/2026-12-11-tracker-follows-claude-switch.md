@@ -1,4 +1,4 @@
-## 2026-12-11 — Make the tracker's title and next-task suggestions follow the Claude account switch without a restart (#PR)
+## 2026-12-11 — Make the tracker's title and next-task suggestions follow the Claude account switch without a restart (#504)
 
 The Add Task box's title suggestions and the next-task suggestions run Claude on the Mini. Until now they signed in with one stored token, read once when the tracker started, so switching Claude accounts meant restarting the tracker as well.
 
