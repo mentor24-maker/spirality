@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { EXPECTED_SECRETS, TRACKER_SEATS, doctorTarget, usesClickUp, doctorReport, formatReport, laneSeats, laneSecret, projectSeats } from './expectedSecrets.mjs';
+import { EXPECTED_SECRETS, TRACKER_SEATS, doctorTarget, usesClickUp, doctorReport, formatReport, laneSeats, laneSecret, projectSeats, claudeSignIn } from './expectedSecrets.mjs';
 import { ProjectConfigError, RESERVED_LANE_NAMES, validateProjectConfig } from '../../lib/projectConfig.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -438,4 +438,35 @@ test('with dopplerOperatorConfig set, doctor expects the operator\'s sign-in the
   assert.deepEqual(row.cells, { [SPIRALITY_FILE.dopplerConfig]: 'MUST GO', [OPERATOR_CONFIG]: 'MISSING' });
   // A project that does not run the tracker has no operator seat, so the field changes nothing for it.
   assert.deepEqual(doctorTarget({ ...GUEST, dopplerOperatorConfig: 'prd_operator' }).configs, ['prd']);
+});
+
+test('doctor knows the per-account Claude tokens and the switch (SP-583)', () => {
+  const { configs, expected } = doctorTarget(SPIRALITY);
+  const lanes = configs[0];
+  const base = new Set(expected.map((e) => e.name).filter((n) => n !== 'CLAUDE_ACCOUNT' && n !== 'CLAUDE_CODE_OAUTH_TOKEN'));
+  const cell = (report, name) => report.rows.find((r) => r.name === name).cells[lanes];
+  // Only the plain key, no switch: as before, with the switch shown as not set and still ok.
+  const plain = doctorReport({ [lanes]: new Set([...base, 'CLAUDE_CODE_OAUTH_TOKEN']) }, expected, configs);
+  assert.equal(plain.ok, true);
+  assert.equal(cell(plain, 'CLAUDE_ACCOUNT'), 'not set');
+  // Neither: the plain key is MISSING, as before.
+  const none = doctorReport({ [lanes]: base }, expected, configs);
+  assert.equal(none.ok, false);
+  assert.equal(cell(none, 'CLAUDE_CODE_OAUTH_TOKEN'), 'MISSING');
+  // The switch names an account whose token is stored: the plain key is not needed.
+  const names = new Set([...base, 'CLAUDE_ACCOUNT', 'CLAUDE_CODE_OAUTH_TOKEN_ACME']);
+  const via = doctorReport({ [lanes]: names }, expected, configs, { switchValue: 'acme' });
+  assert.equal(via.ok, true);
+  assert.equal(cell(via, 'CLAUDE_CODE_OAUTH_TOKEN'), 'via account');
+  // The switch names an account with no token and there is no plain key: not ok.
+  assert.equal(doctorReport({ [lanes]: new Set([...base, 'CLAUDE_ACCOUNT']) }, expected, configs, { switchValue: 'acme' }).ok, false);
+});
+
+test('claudeSignIn says which account the lanes use, by name and never by value (SP-583)', () => {
+  const s = (names, v) => claudeSignIn(new Set(names), v);
+  assert.equal(s(['CLAUDE_CODE_OAUTH_TOKEN'], null).line, null);
+  assert.match(s(['CLAUDE_CODE_OAUTH_TOKEN_ACME'], 'acme').line, /sign in as account acme \(CLAUDE_CODE_OAUTH_TOKEN_ACME\)/);
+  assert.match(s(['CLAUDE_CODE_OAUTH_TOKEN'], 'acme').line, /names account acme, but CLAUDE_CODE_OAUTH_TOKEN_ACME is not stored, so the plain CLAUDE_CODE_OAUTH_TOKEN is used/);
+  assert.match(s([], 'acme').line, /machine's own sign-in/);
+  assert.match(s([], 'a b').line, /not a plain account name/);
 });
