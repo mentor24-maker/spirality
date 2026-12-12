@@ -730,39 +730,78 @@ test('with the long-lived sign-in given, both suggestion runs hand CLAUDE_CODE_O
   } finally { await f.cleanup(); }
 });
 
-test('loadClaudeToken reads CLAUDE_CODE_OAUTH_TOKEN from the project\'s Doppler, and every way there is none says why in one line without the value', async () => {
+test('loadClaudeToken follows the account switch, then the plain CLAUDE_CODE_OAUTH_TOKEN, and every way there is none says why in one line without the value', async () => {
   const config = () => ({ dopplerProject: 'proj', dopplerConfig: 'prd' });
   const calls = [];
-  const answering = (fn) => async (cmd, args) => { calls.push([cmd, ...args].join(' ')); return fn(); };
-  const got = await loadClaudeToken({ env: {}, loadConfig: config, run: answering(() => ({ stdout: `${SIGN_IN}\n` })) });
-  assert.equal(got.token, SIGN_IN);
-  assert.equal(got.line, 'title and next-task suggestions: signed in with the long-lived CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/prd (the value is not shown).');
-  assert.equal(calls[0], 'doppler secrets get CLAUDE_CODE_OAUTH_TOKEN --plain --project proj --config prd --no-check-version');
+  const fail = (stderr, code = 1) => Object.assign(new Error('failed'), { stderr, code });
+  // A store holding `held`: a key not in it is "could not find requested secret"; an Error value is thrown.
+  const holding = (held) => async (cmd, args) => {
+    calls.push([cmd, ...args].join(' '));
+    const key = args[2];
+    if (!(key in held)) throw fail(`Error: Could not find requested secret: ${key}`);
+    if (held[key] instanceof Error) throw held[key];
+    return { stdout: `${held[key]}\n` };
+  };
+  const load = (held, over = {}) => loadClaudeToken({ env: {}, loadConfig: config, run: holding(held), ...over });
 
-  const fail = (stderr, code = 1) => async () => { throw Object.assign(new Error('doppler failed'), { stderr, code }); };
+  // No switch: the plain key, with the switch's absence said in the line.
+  const plain = await load({ CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN });
+  assert.equal(plain.token, SIGN_IN);
+  assert.equal(plain.line, 'title and next-task suggestions: no account switch (CLAUDE_ACCOUNT) in Doppler proj/prd, so the plain key is used; signed in with the long-lived CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/prd (the value is not shown).');
+  assert.match(calls[0], /^\S+ \S+ get CLAUDE_ACCOUNT --plain --project proj --config prd --no-check-version$/);
+
+  // A switch naming an account whose token is stored: that account's token, the account named in the line.
+  const picked = await load({ CLAUDE_ACCOUNT: 'mentor24', CLAUDE_CODE_OAUTH_TOKEN_MENTOR24: 'tok-mentor', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN });
+  assert.equal(picked.token, 'tok-mentor');
+  assert.equal(picked.line, 'title and next-task suggestions: signed in with the long-lived CLAUDE_CODE_OAUTH_TOKEN_MENTOR24 (account mentor24) from Doppler proj/prd (the value is not shown).');
+  assert.ok(calls.some((c) => c.includes(' get CLAUDE_CODE_OAUTH_TOKEN_MENTOR24 ')));
+
+  // A switch whose token is missing, empty or pasted wrong: said, then the plain key.
+  for (const [held, why] of [
+    [{ CLAUDE_ACCOUNT: 'gone', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /account gone: no CLAUDE_CODE_OAUTH_TOKEN_GONE in Doppler proj\/prd, so the plain key is used; signed in/],
+    [{ CLAUDE_ACCOUNT: 'a', CLAUDE_CODE_OAUTH_TOKEN_A: '', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /account a: CLAUDE_CODE_OAUTH_TOKEN_A in Doppler proj\/prd is empty, so the plain key is used/],
+    [{ CLAUDE_ACCOUNT: 'a', CLAUDE_CODE_OAUTH_TOKEN_A: 'two words', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /account a: .*has a space or line break in it, so it is not used, so the plain key is used/],
+    [{ CLAUDE_ACCOUNT: 'bad name!', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /not a plain account name .*so the plain key is used/],
+    [{ CLAUDE_ACCOUNT: '', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /the account switch in Doppler proj\/prd is empty, so the plain key is used/],
+  ]) {
+    const r = await load(held);
+    assert.equal(r.token, SIGN_IN, r.line);
+    assert.match(r.line, why);
+    assert.ok(!r.line.includes(SIGN_IN) && !r.line.includes('tok-mentor'), r.line);
+  }
+
+  const unreachable = fail('Unable to reach Doppler', 'ETIMEDOUT');
   const cases = [
-    [{ run: fail('Doppler Error: Could not find requested secret: CLAUDE_CODE_OAUTH_TOKEN') }, /no CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/prd; they use this machine's own Claude sign-in\.$/],
-    [{ run: fail('Unable to reach Doppler', 'ETIMEDOUT') }, /Doppler proj\/prd could not be read for CLAUDE_CODE_OAUTH_TOKEN \(ETIMEDOUT\); they use/],
-    [{ run: answering(() => ({ stdout: '' })) }, /CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/prd is empty; they use/],
-    [{ run: answering(() => ({ stdout: `${SIGN_IN} oops\n` })) }, /has a space or line break in it, so it is not used; they use/],
-    [{ loadConfig: () => { throw new Error('no manifest'); } }, /the project config is not usable \(no manifest\), so no CLAUDE_CODE_OAUTH_TOKEN was read/],
-    [{ loadConfig: () => ({}) }, /names no Doppler project and config/],
+    [{}, /no account switch .*so the plain key is used; no CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/prd; they use this machine's own Claude sign-in\.$/],
+    [{ CLAUDE_ACCOUNT: unreachable }, /Doppler proj\/prd could not be read for CLAUDE_ACCOUNT \(ETIMEDOUT\); they use/],
+    [{ CLAUDE_ACCOUNT: 'a', CLAUDE_CODE_OAUTH_TOKEN_A: unreachable }, /could not be read for CLAUDE_CODE_OAUTH_TOKEN_A \(ETIMEDOUT\); they use/],
+    [{ CLAUDE_CODE_OAUTH_TOKEN: '' }, /CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/prd is empty; they use/],
+    [{ CLAUDE_CODE_OAUTH_TOKEN: `${SIGN_IN} oops` }, /has a space or line break in it, so it is not used; they use/],
   ];
-  for (const [over, line] of cases) {
-    const r = await loadClaudeToken({ env: {}, loadConfig: config, run: answering(() => { throw new Error('not asked'); }), ...over });
+  for (const [held, line] of cases) {
+    const r = await load(held);
     assert.equal(r.token, null);
     assert.match(r.line, line);
     assert.ok(!r.line.includes(SIGN_IN), r.line);
   }
+  const noConfig = [
+    [{ loadConfig: () => { throw new Error('no manifest'); } }, /the project config is not usable \(no manifest\), so no CLAUDE_CODE_OAUTH_TOKEN was read/],
+    [{ loadConfig: () => ({}) }, /names no Doppler project and config/],
+  ];
+  for (const [over, line] of noConfig) {
+    const r = await load({}, over);
+    assert.equal(r.token, null);
+    assert.match(r.line, line);
+  }
   // Only Doppler that could not be read is worth asking again (SP-491: a boot before the network is up).
-  for (const [over, retry] of [[{ run: fail('Unable to reach Doppler', 'ETIMEDOUT') }, true], [{ run: fail('Doppler Error: Could not find requested secret: CLAUDE_CODE_OAUTH_TOKEN') }, false], [{ run: answering(() => ({ stdout: '' })) }, false]]) {
-    const r = await loadClaudeToken({ env: {}, loadConfig: config, ...over });
-    assert.equal(r.retry, retry, r.line);
+  for (const [held, retry] of [[{ CLAUDE_ACCOUNT: unreachable }, true], [{}, false], [{ CLAUDE_CODE_OAUTH_TOKEN: '' }, false]]) {
+    const r = await load(held);
+    assert.equal(Boolean(r.retry), retry, r.line);
   }
 
   // A token already in the server's environment: nothing is read, and its children inherit it as always.
   const before = calls.length;
-  const own = await loadClaudeToken({ env: { CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, loadConfig: config, run: answering(() => ({ stdout: 'other' })) });
+  const own = await load({ CLAUDE_CODE_OAUTH_TOKEN: 'other' }, { env: { CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN } });
   assert.equal(own.token, null);
   assert.match(own.line, /from the server's own environment/);
   assert.ok(!own.line.includes(SIGN_IN));

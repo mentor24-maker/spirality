@@ -39,8 +39,8 @@ export const CLAUDE_COMMAND_VAR = 'TRACKER_CLAUDE';
 /**
  * The long-lived Claude sign-in made for unattended jobs (`claude setup-token`),
  * the one the lanes read from Doppler (scripts/loop_runner.sh). The tracker
- * reads it from its own project's Doppler at start and hands it to the
- * suggestion runs only, so they outlive the machine's browser sign-in.
+ * reads it from its own project's Doppler, by the account switch, and hands it
+ * to the suggestion runs only, so they outlive the machine's browser sign-in.
  */
 export const CLAUDE_TOKEN_VAR = 'CLAUDE_CODE_OAUTH_TOKEN';
 /** The skill whose steps are the run's prompt. */
@@ -78,29 +78,73 @@ export function hideToken(text, token) {
   return token ? s.split(token).join('[token]') : s;
 }
 
+/** The Doppler key naming the account the lanes (and these runs) use; the lanes' switch, scripts/lib/claude_account.sh. */
+export const CLAUDE_ACCOUNT_SWITCH_VAR = 'CLAUDE_ACCOUNT';
+/** An account's token key is this plus the account name upper-cased (scripts/lib/claude_account.sh). */
+export const CLAUDE_TOKEN_PREFIX = 'CLAUDE_CODE_OAUTH_TOKEN_';
+
 /**
- * The token from Doppler `project`/`config`: `{ token }`, or `{ token: null,
- * why }` saying in plain words why there is none (never the value). `run`
- * is execFile, promised. A value with a space in it is a paste gone wrong
- * and is not used, as on the lanes.
+ * One Doppler value: `{ value }`, `{ missing, why }` for no such secret, or
+ * `{ unreadable, why }` when Doppler could not be asked (worth asking again).
  */
-export async function claudeTokenFromDoppler({ project, config, run }) {
-  if (!project || !config) return { token: null, why: `the project config names no Doppler project and config to read ${CLAUDE_TOKEN_VAR} from` };
+async function readSecret({ key, project, config, run }) {
   let out;
   try {
     ({ stdout: out } = await run('doppler', [
-      'secrets', 'get', CLAUDE_TOKEN_VAR, '--plain',
+      'secrets', 'get', key, '--plain',
       '--project', project, '--config', config, '--no-check-version',
     ], { timeout: 20_000, maxBuffer: 64 * 1024 }));
   } catch (err) {
-    if (/could not find requested secret/i.test(String(err?.stderr ?? ''))) return { token: null, why: `no ${CLAUDE_TOKEN_VAR} in Doppler ${project}/${config}` };
-    // Unreadable (no network yet, say), not missing: worth asking again.
-    return { token: null, why: `Doppler ${project}/${config} could not be read for ${CLAUDE_TOKEN_VAR} (${err?.code ?? 'failed'})`, unreadable: true };
+    if (/could not find requested secret/i.test(String(err?.stderr ?? ''))) return { missing: true, why: `no ${key} in Doppler ${project}/${config}` };
+    return { unreadable: true, why: `Doppler ${project}/${config} could not be read for ${key} (${err?.code ?? 'failed'})` };
   }
-  const token = String(out ?? '').replace(/\r?\n$/, '');
-  if (!token) return { token: null, why: `${CLAUDE_TOKEN_VAR} in Doppler ${project}/${config} is empty` };
-  if (/\s/.test(token)) return { token: null, why: `${CLAUDE_TOKEN_VAR} in Doppler ${project}/${config} has a space or line break in it, so it is not used` };
-  return { token };
+  return { value: String(out ?? '').replace(/\r?\n$/, '') };
+}
+
+/** `{ token }` for a usable token value, else `{ why }` saying what is wrong with it. */
+function usableToken(key, value, project, config) {
+  if (!value) return { why: `${key} in Doppler ${project}/${config} is empty` };
+  if (/\s/.test(value)) return { why: `${key} in Doppler ${project}/${config} has a space or line break in it, so it is not used` };
+  return { token: value };
+}
+
+/**
+ * The token from Doppler `project`/`config`, by the lanes' own order
+ * (scripts/loop_runner.sh): the account the switch (CLAUDE_ACCOUNT) names and
+ * that account's CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>, else the plain
+ * CLAUDE_CODE_OAUTH_TOKEN. Answers `{ token, key, account, note }`, or
+ * `{ token: null, why, note }` saying in plain words why there is none (never
+ * the value). `note` says why the switch was not used, when it was not.
+ * `unreadable` marks Doppler that could not be asked (the caller keeps what
+ * it had). `run` is execFile, promised. A value with a space in it is a paste
+ * gone wrong and is not used, as on the lanes.
+ */
+export async function claudeTokenFromDoppler({ project, config, run }) {
+  if (!project || !config) return { token: null, why: `the project config names no Doppler project and config to read ${CLAUDE_TOKEN_VAR} from` };
+  const where = `Doppler ${project}/${config}`;
+  let note = '';
+  const sw = await readSecret({ key: CLAUDE_ACCOUNT_SWITCH_VAR, project, config, run });
+  if (sw.unreadable) return { token: null, why: sw.why, unreadable: true };
+  if (sw.missing) note = `no account switch (${CLAUDE_ACCOUNT_SWITCH_VAR}) in ${where}, so the plain key is used`;
+  else if (!sw.value.trim()) note = `the account switch in ${where} is empty, so the plain key is used`;
+  else if (!/^[A-Za-z0-9][A-Za-z0-9_]*$/.test(sw.value.trim())) note = `the account switch in ${where} is not a plain account name (letters, digits and _), so the plain key is used`;
+  else {
+    const account = sw.value.trim();
+    const key = `${CLAUDE_TOKEN_PREFIX}${account.toUpperCase()}`;
+    const got = await readSecret({ key, project, config, run });
+    if (got.unreadable) return { token: null, why: got.why, unreadable: true };
+    if (got.missing) note = `account ${account}: ${got.why}, so the plain key is used`;
+    else {
+      const t = usableToken(key, got.value, project, config);
+      if (t.token) return { token: t.token, key, account };
+      note = `account ${account}: ${t.why}, so the plain key is used`;
+    }
+  }
+  const got = await readSecret({ key: CLAUDE_TOKEN_VAR, project, config, run });
+  if (got.unreadable) return { token: null, why: got.why, unreadable: true, note };
+  if (got.missing) return { token: null, why: got.why, note };
+  const t = usableToken(CLAUDE_TOKEN_VAR, got.value, project, config);
+  return t.token ? { token: t.token, key: CLAUDE_TOKEN_VAR, note } : { token: null, why: t.why, note };
 }
 
 /**

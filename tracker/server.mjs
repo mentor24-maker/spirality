@@ -117,6 +117,7 @@ import { createSuggester, recentlyClosedOf, suggestKnown, ticketsInput, GUIDANCE
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
 import { dopplerAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
+import { createClaudeSignIn, SIGN_IN_CACHE_MS } from './claudeSignIn.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
@@ -2622,10 +2623,12 @@ export async function loadClaudeToken({ env = process.env, loadConfig = loadProj
   } catch (err) {
     return { token: null, line: `title and next-task suggestions: the project config is not usable (${err.message}), so no ${CLAUDE_TOKEN_VAR} was read; ${fallback}.` };
   }
-  const { token, why, unreadable } = await claudeTokenFromDoppler({ project: config.dopplerProject, config: config.dopplerConfig, run });
+  const { token, why, unreadable, key, account, note } = await claudeTokenFromDoppler({ project: config.dopplerProject, config: config.dopplerConfig, run });
+  const lead = note ? `${note}; ` : '';
   // `retry`: Doppler could not be read (no network yet, say), so it is worth asking again.
-  if (!token) return { token: null, line: `title and next-task suggestions: ${why}; ${fallback}.`, retry: Boolean(unreadable) };
-  return { token, line: `title and next-task suggestions: signed in with the long-lived ${CLAUDE_TOKEN_VAR} from Doppler ${config.dopplerProject}/${config.dopplerConfig} (the value is not shown).` };
+  if (!token) return { token: null, line: `title and next-task suggestions: ${lead}${why}; ${fallback}.`, retry: Boolean(unreadable), unreadable: Boolean(unreadable) };
+  const which = account ? `${key} (account ${account})` : key;
+  return { token, line: `title and next-task suggestions: ${lead}signed in with the long-lived ${which} from Doppler ${config.dopplerProject}/${config.dopplerConfig} (the value is not shown).` };
 }
 
 /**
@@ -2705,9 +2708,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     // The Add Task box's title suggester and the next-task suggestions run this claude.
     const claudeCommand = claudeCommandOf();
     log(`title and next-task suggestions: through "${claudeCommand}" on this machine${process.env[CLAUDE_COMMAND_VAR] ? ` (${CLAUDE_COMMAND_VAR})` : `; set ${CLAUDE_COMMAND_VAR} to name another`}.`);
-    const claudeSignIn = await loadClaudeToken({ run: doppler.run });
-    log(claudeSignIn.line);
-    let claudeToken = claudeSignIn.token;
+    // Read again every few minutes, so the account switch in Doppler reaches the suggestions with no restart.
+    const claudeSignIn = createClaudeSignIn({ load: () => loadClaudeToken({ run: doppler.run }), log });
+    const firstSignIn = await claudeSignIn.refresh();
+    setInterval(() => { claudeSignIn.refresh(); }, SIGN_IN_CACHE_MS).unref();
     // Started at boot as a system service, the server can ask Doppler before
     // the network is up. It starts anyway, and asks again in the background
     // for a bounded time, filling the keys in the moment Doppler answers.
@@ -2722,16 +2726,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         return true;
       } });
     }
-    if (claudeSignIn.retry) {
-      retryInBackground({ what: 'the Claude sign-in from Doppler', log, attempt: async () => {
-        const again = await loadClaudeToken({ run: doppler.run });
-        if (again.retry) return false;
-        claudeToken = again.token;
-        log(again.line);
-        return true;
-      } });
+    if (firstSignIn.retry) {
+      retryInBackground({ what: 'the Claude sign-in from Doppler', log, attempt: async () => !(await claudeSignIn.refresh()).retry });
     }
-    const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: () => claudeToken, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
+    const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),
