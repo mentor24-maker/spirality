@@ -770,7 +770,8 @@ function tokenLine(dopplerBody, after = '') {
     mkdirSync(join(dir, 'project'));
     writeFileSync(doppler, `#!/bin/bash\n${dopplerBody}\n`, { mode: 0o755 });
     const cut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf("# The pass's own Doppler access"));
-    const script = `CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; REPO="${dir}/home"; DOPPLER_BIN="${doppler}"\n${cut}\nread_claude_token\nprintf '%s\\n' "$TOKEN_LINE"\n${after}`;
+    const lib = join(REPO, 'scripts/lib/claude_account.sh');
+    const script = `source "${lib}"; CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; REPO="${dir}/home"; DOPPLER_BIN="${doppler}"\n${cut}\nread_claude_token\nprintf '%s\\n' "$TOKEN_LINE"\n${after}`;
     return spawnSync('bash', ['-c', script], { cwd: join(dir, 'project'), encoding: 'utf8', env: { ...process.env, TMPDIR: dir } }).stdout;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -780,20 +781,68 @@ function tokenLine(dopplerBody, after = '') {
 test("a failed Doppler read keeps Doppler's own reason on the line, cut to one line, with nothing token-shaped", () => {
   assert.equal(
     tokenLine('printf "Unable to fetch secrets\\nDoppler Error: Invalid Auth token dp.st.dev.abc123\\nmore\\n" >&2; exit 1'),
-    "Doppler proj/cfg could not be read for CLAUDE_CODE_OAUTH_TOKEN (doppler exited 1: Doppler Error: Invalid Auth token [hidden]); this pass uses this machine's own Claude sign-in\n",
+    "the account switch could not be read (Doppler proj/cfg could not be read for CLAUDE_ACCOUNT (doppler exited 1: Doppler Error: Invalid Auth token [hidden])), so the plain key is used; Doppler proj/cfg could not be read for CLAUDE_CODE_OAUTH_TOKEN (doppler exited 1: Doppler Error: Invalid Auth token [hidden]); this pass uses this machine's own Claude sign-in\n",
   );
-  assert.match(tokenLine('echo "dial tcp: no such host" >&2; exit 2'), /\(doppler exited 2: dial tcp: no such host\); /);
-  assert.match(tokenLine('exit 1'), /\(doppler exited 1\); /);
+  assert.match(tokenLine('echo "dial tcp: no such host" >&2; exit 2'), /\(doppler exited 2: dial tcp: no such host\)\), so .*\(doppler exited 2: dial tcp: no such host\); /);
+  assert.match(tokenLine('exit 1'), /\(doppler exited 1\); this pass uses/);
   const long = tokenLine(`echo "Doppler Error: ${'x'.repeat(500)}" >&2; exit 1`);
-  assert.ok(long.length < 350, long);
+  assert.ok(long.length < 700, long);
 });
 
 test("the sign-in is read from Spirality's folder, and the runner stays in the project's", () => {
   const out = tokenLine(
-    'case "$(pwd -P)" in */home) echo stand-in-value ;; *) echo "Doppler Error: This token does not have access" >&2; exit 1 ;; esac',
+    'case "$3" in CLAUDE_ACCOUNT) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac; case "$(pwd -P)" in */home) echo stand-in-value ;; *) echo "Doppler Error: This token does not have access" >&2; exit 1 ;; esac',
     'basename "$PWD"',
   );
-  assert.equal(out, 'this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/cfg\nproject\n');
+  assert.equal(out, 'no account switch (CLAUDE_ACCOUNT) in Doppler proj/cfg, so the plain key is used; this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/cfg\nproject\n');
+});
+
+// SP-581: one token per account, and a switch naming the account.
+const STAND_IN = (secrets) => `case "$3" in ${Object.entries(secrets).map(([k, v]) => `${k}) printf '%s' '${v}' ;;`).join(' ')} *) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac`;
+const plainOnly = { CLAUDE_CODE_OAUTH_TOKEN: 'plain-value' };
+
+test('a switch naming an account with a stored token signs in with that account\'s key, and the line names both', () => {
+  assert.equal(
+    tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'alpha-value', ...plainOnly }), 'echo "$CLAUDE_TOKEN"'),
+    'this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN_ALPHA (account alpha) from Doppler proj/cfg\nalpha-value\n',
+  );
+});
+
+test('changing the switch changes the next read, with no restart', () => {
+  const out = (account) => tokenLine(STAND_IN({ CLAUDE_ACCOUNT: account, CLAUDE_CODE_OAUTH_TOKEN_A: 'a-value', CLAUDE_CODE_OAUTH_TOKEN_B: 'b-value' }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(out('a'), /TOKEN_A \(account a\).*\na-value\n$/);
+  assert.match(out('b'), /TOKEN_B \(account b\).*\nb-value\n$/);
+});
+
+test('no switch: one line says so, then the plain key is used as before', () => {
+  const out = tokenLine(STAND_IN(plainOnly), 'echo "$CLAUDE_TOKEN"');
+  assert.equal(out, 'no account switch (CLAUDE_ACCOUNT) in Doppler proj/cfg, so the plain key is used; this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/cfg\nplain-value\n');
+});
+
+test('a switch with no token, an empty one, or one with spaces says why, then uses the plain key; with no plain key, the machine\'s own sign-in', () => {
+  const missing = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'ghost', ...plainOnly }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(missing, /^account ghost: no CLAUDE_CODE_OAUTH_TOKEN_GHOST in Doppler proj\/cfg, so the plain key is used; this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN from/);
+  assert.match(missing, /\nplain-value\n$/);
+  const empty = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'e', CLAUDE_CODE_OAUTH_TOKEN_E: '', ...plainOnly }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(empty, /^account e: CLAUDE_CODE_OAUTH_TOKEN_E in Doppler proj\/cfg is empty, so the plain key is used; /);
+  const spaced = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 's', CLAUDE_CODE_OAUTH_TOKEN_S: 'two words', ...plainOnly }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(spaced, /^account s: CLAUDE_CODE_OAUTH_TOKEN_S .*not a single word.*plain key is used; /);
+  assert.ok(!spaced.includes('two words'));
+  const bad = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'a b', ...plainOnly }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(bad, /^the account switch in Doppler proj\/cfg is not a plain account name/);
+  const none = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'ghost' }), 'echo "[$CLAUDE_TOKEN]"');
+  assert.match(none, /no CLAUDE_CODE_OAUTH_TOKEN_GHOST.*no CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/cfg; this pass uses this machine's own Claude sign-in\n\[\]\n$/);
+});
+
+test('the token value never reaches the line', () => {
+  assert.ok(!tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'sekret-xyz' })).includes('sekret-xyz'));
+});
+
+test('the account names are written once, in the shared library', () => {
+  const lib = join(REPO, 'scripts/lib/claude_account.sh');
+  const run = (cmd) => spawnSync('bash', ['-c', `source "${lib}"; ${cmd}`], { encoding: 'utf8' });
+  assert.equal(run('claude_account_key mentor_1').stdout, 'CLAUDE_CODE_OAUTH_TOKEN_MENTOR_1\n');
+  for (const bad of ['', 'a b', 'a@b.c', '_x', 'a-b']) assert.notEqual(run(`claude_account_key '${bad}'`).status, 0, bad);
 });
 
 /** The alarm hook, run against a scratch repo whose `npm` records each bus post. */
