@@ -168,6 +168,8 @@ export function renderPipelinePod(answer, timeOf, now = Date.now()) {
  * per failing stage, "Relay can't reach the internet since 9:00 PM", in the
  * stages' order. The reason is the answer's own fixed words (tracker/
  * pipeline.mjs FAILING_REASONS); one that is missing says "keeps failing".
+ * A spent Claude usage limit adds when it resets: "Intake is out of its
+ * Claude usage limit since 4:56 PM (resets 4pm)" (SP-580).
  * `timeOf` turns the ISO start of the failures into the page's own time. No
  * failing stage, or a missing or malformed answer, gives no lines: the line
  * is gone at the first passing pass.
@@ -178,7 +180,9 @@ export function healthLines(answer, timeOf) {
     .filter((s) => s?.failing === true)
     .map((s) => {
       const reason = typeof s.failingReason === 'string' && s.failingReason ? s.failingReason : 'keeps failing';
-      return s.failingSince ? `${s.name} ${reason} since ${timeOf(s.failingSince)}` : `${s.name} ${reason}`;
+      const line = s.failingSince ? `${s.name} ${reason} since ${timeOf(s.failingSince)}` : `${s.name} ${reason}`;
+      // When the limit comes back, as Claude said it (SP-580).
+      return typeof s.limitResets === 'string' && s.limitResets ? `${line} (resets ${s.limitResets})` : line;
     });
 }
 

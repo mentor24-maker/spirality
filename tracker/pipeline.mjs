@@ -143,6 +143,8 @@ export const FAILING_REASONS = Object.freeze({
   unfinished: 'keeps stopping before its passes finish',
   // One pass started and has run far past its stall limit (SP-468).
   stalled: 'is stuck partway through a pass',
+  // Claude refused the pass: the account's usage limit is spent (SP-580).
+  usageLimit: 'is out of its Claude usage limit',
 });
 
 /**
@@ -186,6 +188,13 @@ export function stallAfterOf(job, interval) {
 
 /** A name lookup that failed: the machine has lost its connection (or its DNS). */
 const NO_INTERNET = /Could not resolve host|ENOTFOUND|getaddrinfo/;
+/**
+ * Claude's own line when the account's usage limit is spent (SP-580):
+ * "You've hit your weekly limit · resets 4pm (America/Denver)", or
+ * "resets Dec 5 at 4pm". Only the reset time in that fixed shape is kept,
+ * so nothing else a pass printed leaves this module.
+ */
+const USAGE_LIMIT = /You've hit your (?:[a-z-]+ )?limit\b.*?\bresets ((?:[A-Z][a-z]{2} \d{1,2} at )?\d{1,2}(?::\d{2})?[ap]m)\b/;
 /** A lane's report line that says a step failed (the skills print it). */
 const REPORT_FAILED = /^FAILED:/;
 
@@ -248,16 +257,16 @@ export function readStage(text, job, { interval = null, now = Date.now() } = {})
       if (jobOf(word) !== job || kind === 'SKIP') continue;
       if (kind === 'START') {
         // A START with the last one still open: that pass died before its END (SP-468).
-        if (open) passes.push({ start: open.start, failed: true, offline: open.offline, unfinished: true });
+        if (open) passes.push({ start: open.start, failed: true, offline: open.offline, limit: open.limit, unfinished: true });
         lastStart = { at, index };
         model = MODEL.exec(line)?.[1] ?? null;
-        open = { start: at, reportFailed: false, offline: false };
+        open = { start: at, reportFailed: false, offline: false, limit: null };
       } else {
         const code = EXIT.exec(line);
         lastEnd = { at, index, exit: code ? Number(code[1]) : null };
-        const pass = open ?? { start: null, reportFailed: false, offline: false };
+        const pass = open ?? { start: null, reportFailed: false, offline: false, limit: null };
         const badExit = lastEnd.exit != null && lastEnd.exit !== 0;
-        passes.push({ start: pass.start ?? at, failed: badExit || (job !== 'relay' && pass.reportFailed), offline: pass.offline });
+        passes.push({ start: pass.start ?? at, failed: badExit || (job !== 'relay' && pass.reportFailed), offline: pass.offline, limit: pass.limit });
         open = null;
       }
       continue;
@@ -265,6 +274,8 @@ export function readStage(text, job, { interval = null, now = Date.now() } = {})
     if (open) {
       if (REPORT_FAILED.test(line)) open.reportFailed = true;
       if (NO_INTERNET.test(line)) open.offline = true;
+      const limit = USAGE_LIMIT.exec(line);
+      if (limit) open.limit = limit[1];
     }
     const sleeping = SLEEPING.exec(line);
     if (sleeping && sleeping[5] === job && lastDated) {
@@ -278,7 +289,7 @@ export function readStage(text, job, { interval = null, now = Date.now() } = {})
   const every = sleep ? sleep.seconds : interval;
   // The pass still open: stuck once it has gone past its stall limit (SP-468).
   const stalled = Boolean(open) && now - open.start.getTime() > stallAfterOf(job, every) * 1000;
-  if (stalled) passes.push({ start: open.start, failed: true, offline: open.offline, unfinished: true, stalled: true });
+  if (stalled) passes.push({ start: open.start, failed: true, offline: open.offline, limit: open.limit, unfinished: true, stalled: true });
   let failedPasses = 0;
   while (failedPasses < passes.length && passes[passes.length - 1 - failedPasses].failed) failedPasses += 1;
   const failing = failedPasses >= FAILING_AFTER || stalled;
@@ -287,6 +298,7 @@ export function readStage(text, job, { interval = null, now = Date.now() } = {})
     if (newest.offline) return FAILING_REASONS.offline;
     if (newest.stalled) return FAILING_REASONS.stalled;
     if (newest.unfinished) return FAILING_REASONS.unfinished;
+    if (newest.limit) return FAILING_REASONS.usageLimit;
     return FAILING_REASONS.failing;
   };
   const health = {
@@ -294,6 +306,8 @@ export function readStage(text, job, { interval = null, now = Date.now() } = {})
     failedPasses,
     failingSince: failedPasses ? passes[passes.length - failedPasses].start : null,
     failingReason: failing ? reason() : null,
+    // When Claude said the limit resets, in its own fixed shape (SP-580).
+    limitResets: failing && reason() === FAILING_REASONS.usageLimit ? newest.limit : null,
   };
   const slept = sleep ? sleep.seconds : null;
   if (!lastStart && !sleep && !lastEnd) return { logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: every, slept, nextDue: null, model: null, ...NOT_FAILING };
@@ -308,7 +322,7 @@ export function readStage(text, job, { interval = null, now = Date.now() } = {})
 }
 
 /** A stage with nothing failing, or nothing known: the health fields' quiet values. */
-const NOT_FAILING = Object.freeze({ failing: false, failedPasses: 0, failingSince: null, failingReason: null });
+const NOT_FAILING = Object.freeze({ failing: false, failedPasses: 0, failingSince: null, failingReason: null, limitResets: null });
 
 const iso = (d) => (d ? d.toISOString() : null);
 
@@ -404,7 +418,7 @@ export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYT
         interval: used ?? set, set, used,
         nextDue: iso(stage.nextDue),
         failing: stage.failing, failedPasses: stage.failedPasses,
-        failingSince: iso(stage.failingSince), failingReason: stage.failingReason,
+        failingSince: iso(stage.failingSince), failingReason: stage.failingReason, limitResets: stage.limitResets ?? null,
         paused,
         model: stage.model,
       };
