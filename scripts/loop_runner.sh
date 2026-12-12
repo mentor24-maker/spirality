@@ -202,30 +202,6 @@ doppler_reason() {
     | cut -c1-200
 }
 # Reads one Doppler value, plainly, into DOPPLER_GOT. Returns 0 got a value
-# (maybe empty), 1 no such secret (DOPPLER_WHY says so), 2 Doppler could not be
-# read (DOPPLER_WHY says why). The value is never printed.
-doppler_read() {
-  local key="$1" code err reason
-  err="$(mktemp "${TMPDIR:-/tmp}/$LANE-token-err.XXXXXX")"
-  DOPPLER_GOT="$(cd "$REPO" && "$DOPPLER_BIN" secrets get "$key" --plain --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" 2>"$err")"
-  code=$?
-  DOPPLER_WHY=""
-  if [ "$code" -ne 0 ]; then
-    DOPPLER_GOT=""
-    if grep -qi "could not find requested secret" "$err" 2>/dev/null; then
-      DOPPLER_WHY="no $key in Doppler $TOKEN_PROJECT/$TOKEN_CONFIG"
-      rm -f "$err"
-      return 1
-    fi
-    reason="$(doppler_reason "$err")"
-    DOPPLER_WHY="Doppler $TOKEN_PROJECT/$TOKEN_CONFIG could not be read for $key (doppler exited $code${reason:+: $reason})"
-    rm -f "$err"
-    return 2
-  fi
-  rm -f "$err"
-  return 0
-}
-# Reads one Doppler value, plainly, into DOPPLER_GOT. Returns 0 got a value
 # (maybe empty), 1 no such secret, 2 Doppler could not be read; DOPPLER_WHY
 # says which, in one line. The value is never printed.
 doppler_read() {
