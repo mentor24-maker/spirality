@@ -247,6 +247,28 @@ the new token; nothing needs restarting for the lanes. A setup-token lasts
 about a year: make the next one before it ends, and whenever the account the
 loops run on changes.
 
+**Which Claude account the lanes bill.** A pass that signs in with the
+token bills the account that made the token. `claude setup-token` takes that
+account from whoever is signed in to claude.ai in the browser it opens, not
+from the Mini's Claude Code sign-in. So signing the Mini in to another
+account (`claude auth logout`, then `claude auth login`) moves only the
+passes that fall back to the machine's own sign-in, and each lane's log says
+under every START line which one a pass used. To move the loops to another
+account, sign the Mini's browser in to claude.ai as that account first. Then
+make and store a new token as above, and restart the tracker so its
+suggestions use it too. The token cannot say whose it is: it may only run
+requests, so neither `claude auth status` with it set nor the account
+profile names an email. Check the browser before you run `claude setup-token`;
+that is the only record of the account.
+
+On 2026-12-10 Dane switched the Mini and the MacBook from one of his
+Claude accounts to the other. He found the account he was switching to was
+already at 65 percent of its week, while he believed the loops had been on
+the other one since the weekend. The Mini's own sign-in had been on the
+other account on 2026-12-06. But that night at 10:46 PM a token made on the
+Mini went into Doppler, and from 2026-12-07 on about 85 percent of lane
+passes used it. Switching the Mini's sign-in had not moved them.
+
 The tracker's own Claude runs, the Add Task box's title suggestions and the
 next-task suggestions (`tracker/titleSuggest.mjs`, `tracker/nextSuggest.mjs`),
 use the same token (SP-390). The tracker reads it from the same Doppler
