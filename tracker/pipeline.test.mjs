@@ -51,7 +51,7 @@ test('four stages from scratch logs: a sleeping lane, a running lane, the relay,
       name: 'Review', job: 'loop-review', logged: true, running: false,
       lastStart: at('2026-11-09T18:22:34').toISOString(), lastEnd: at('2026-11-09T18:25:36').toISOString(), lastExit: 0,
       interval: 1800, set: 1800, used: 1800, nextDue: at('2026-11-09T18:55:36').toISOString(),
-      failing: false, failedPasses: 0, failingSince: null, failingReason: null,
+      failing: false, failedPasses: 0, failingSince: null, failingReason: null, limitResets: null,
       paused: null, model: null,
     });
     assert.equal(by.Build.running, true);
@@ -66,12 +66,12 @@ test('four stages from scratch logs: a sleeping lane, a running lane, the relay,
     assert.equal(by.Relay.lastEnd, at('2026-11-09T18:37:52').toISOString());
     assert.equal(by.Relay.lastExit, 0);
     // No log: nothing logged, and it wakes as the installer sets it to.
-    assert.deepEqual(by.Intake, { name: 'Intake', job: 'loop-intake', logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: INTERVALS['loop-intake'], set: INTERVALS['loop-intake'], used: null, nextDue: null, failing: false, failedPasses: 0, failingSince: null, failingReason: null, paused: null, model: null });
+    assert.deepEqual(by.Intake, { name: 'Intake', job: 'loop-intake', logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: INTERVALS['loop-intake'], set: INTERVALS['loop-intake'], used: null, nextDue: null, failing: false, failedPasses: 0, failingSince: null, failingReason: null, limitResets: null, paused: null, model: null });
     // Times and flags only: no log text anywhere in the answer.
     const text = JSON.stringify(answer);
     assert.doesNotMatch(text, /SECRET|REPORT|working|under way|WebApps|=====/);
     for (const s of answer.stages) {
-      assert.deepEqual(Object.keys(s).sort(), ['failedPasses', 'failing', 'failingReason', 'failingSince', 'interval', 'job', 'lastEnd', 'lastExit', 'lastStart', 'logged', 'model', 'name', 'nextDue', 'paused', 'running', 'set', 'used']);
+      assert.deepEqual(Object.keys(s).sort(), ['failedPasses', 'failing', 'failingReason', 'failingSince', 'interval', 'job', 'lastEnd', 'lastExit', 'lastStart', 'limitResets', 'logged', 'model', 'name', 'nextDue', 'paused', 'running', 'set', 'used']);
       // Times, codes and intervals only: every value a flag, a name, an ISO time, a number or null.
       for (const t of [s.lastStart, s.lastEnd, s.nextDue]) assert.ok(t === null || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(t), t);
       assert.ok(s.lastExit === null || Number.isInteger(s.lastExit));
@@ -299,7 +299,7 @@ test('the reason comes from the newest failed pass: offline earlier, failing oth
     const offline = [0, 10, 20].flatMap((m) => [relayStart(at(`2026-11-10T21:${String(m).padStart(2, '0')}:00`)), said, relayFailed(at(`2026-11-10T21:${String(m).padStart(2, '0')}:10`))]);
     assert.equal(readStage(offline.join('\n'), 'relay').failingReason, FAILING_REASONS.offline, said);
   }
-  assert.deepEqual(Object.values(FAILING_REASONS).sort(), ["can't reach the internet", 'is stuck partway through a pass', 'keeps failing', 'keeps stopping before its passes finish']);
+  assert.deepEqual(Object.values(FAILING_REASONS).sort(), ["can't reach the internet", 'is out of its Claude usage limit', 'is stuck partway through a pass', 'keeps failing', 'keeps stopping before its passes finish']);
 });
 
 test('GET /pipeline\'s answer for a failing stage carries counts, a time and the fixed reason words, never a line of the log (SP-218)', () => {
@@ -564,4 +564,25 @@ test('pipelineOf reads the relay tick file by the lane name, and the slug when t
     assert.equal(relay({ logDir: dir, slug: 'renamed' }), 123, 'no lane: the slug names the file');
     assert.notEqual(relay({ logDir: dir, slug: 'tracker-slug' }), 123);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ── SP-580: a spent Claude usage limit is named, with when it resets ────────
+test('passes Claude refused for a spent usage limit say so, with the reset time in its fixed shape, and nothing else from the line (SP-580)', () => {
+  const said = (reset, kind = 'weekly') => `You've hit your ${kind} limit · resets ${reset} (America/Denver)`;
+  const limited = (reset, kind) => [0, 30, 59].flatMap((m) => lanePass('loop-intake', at(`2026-12-11T16:${String(m).padStart(2, '0')}:00`), [said(reset, kind)], 1));
+  const today = readStage(limited('4pm').join('\n'), 'loop-intake');
+  assert.deepEqual([today.failing, today.failingReason, today.limitResets], [true, FAILING_REASONS.usageLimit, '4pm']);
+  assert.equal(readStage(limited('Dec 5 at 4pm').join('\n'), 'loop-intake').limitResets, 'Dec 5 at 4pm');
+  // The 5-hour and session limits are named too, even with "out of usage credits" after the zone.
+  assert.equal(readStage(limited('10pm', '5-hour').join('\n'), 'loop-intake').limitResets, '10pm');
+  assert.equal(readStage(limited('2:50am', 'session').join('\n'), 'loop-intake').limitResets, '2:50am');
+  // A reset in no shape it knows still names the limit, and carries no text.
+  const odd = readStage(limited('<script>soon').join('\n'), 'loop-intake');
+  assert.deepEqual([odd.failingReason, odd.limitResets], [FAILING_REASONS.failing, null]);
+  // Only the NEWEST failed pass decides: a limit two passes back, then other trouble, is "keeps failing".
+  const mixed = [...limited('4pm').slice(0, 8), ...lanePass('loop-intake', at('2026-12-11T17:30:00'), ['FAILED: other'], 1)];
+  assert.deepEqual([readStage(mixed.join('\n'), 'loop-intake').failingReason, readStage(mixed.join('\n'), 'loop-intake').limitResets], [FAILING_REASONS.failing, null]);
+  // Under three failures in a row: no reason and no reset time.
+  const two = readStage(limited('4pm').slice(0, 8).join('\n'), 'loop-intake');
+  assert.deepEqual([two.failing, two.limitResets], [false, null]);
 });

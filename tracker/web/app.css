@@ -158,7 +158,9 @@ header nav.site[hidden] { display: none; }
 header nav.site a { display: flex; align-items: center; color: var(--header-ink-quiet); font-weight: 600; text-decoration: none; border-bottom: 2px solid transparent; }
 header nav.site a:hover { color: var(--header-ink); }
 header nav.site a.current { color: var(--header-ink); border-bottom-color: var(--brand-blue); }
-header .health { margin-left: auto; display: flex; flex-direction: column; gap: var(--space-1); color: var(--header-warn); font-size: var(--text-sm); font-weight: 600; line-height: 1.2; }
+/* A failing lane is an alarm: red and blinking, so it is seen at a glance (SP-580). */
+header .health { margin-left: auto; display: flex; flex-direction: column; gap: var(--space-1); color: var(--header-alert); font-size: var(--text-sm); font-weight: 700; line-height: 1.2; animation: health-blink 1s steps(1, end) infinite; }
+@keyframes health-blink { 50% { opacity: 0.2; } }
 header .health[hidden] { display: none; }
 header .health + .me { margin-left: 0; }
 header .health[hidden] + .me { margin-left: auto; }
@@ -956,6 +958,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 @keyframes tile-glide-down { from { top: calc(var(--glide-from) * 100%); } to { top: calc(var(--glide-to) * 100%); } }
 @media (prefers-reduced-motion: reduce) {
   .map-area.running[data-area="Building"], .map-area.running .tile[data-glide-ms] { animation: none; }
+  header .health { animation: none; } /* the failing-lane alarm stays still (SP-580) */
 }
 /* SP-335: when the minute's redraw finds a tile somewhere new, page-console.mjs slideTiles offsets it back to where it
    was and this transition carries it home; a ticket new to the board fades in, and one gone from it fades out where it
