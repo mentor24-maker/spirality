@@ -232,18 +232,42 @@ CLAUDE_CODE_OAUTH_TOKEN from Doppler spirality/dev` or why it could not and
 that `this pass uses this machine's own Claude sign-in` (the old way, kept as
 the fallback). `npm run doctor` reports the key present or missing.
 
+**One token per account, and a switch (SP-581).** Each Claude account's token
+is stored once under its own name, `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>` (the
+name you give it, upper-cased; letters, digits and `_`), and one value,
+`CLAUDE_ACCOUNT=<account>`, in the same Doppler project and config says which
+account the lanes use. Before each pass the runner reads the switch, then that
+account's token, so a change of the switch moves every lane from its next pass
+with no restart. The line under START then reads `this pass signs in to Claude
+with CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT> (account <account>) from Doppler
+spirality/dev`. With no switch, or a switch whose token is missing, empty or
+not one word, the same line says so first and the pass uses the plain
+`CLAUDE_CODE_OAUTH_TOKEN`, then the machine's own sign-in, exactly as before.
+The plain key keeps working until it is retired. The names are written once,
+in `scripts/lib/claude_account.sh`; no account name is written in the
+repository.
+
 To make and store a new one (a **browser login** on the Mini, by whoever
 holds the Claude account the loops run on, then a **real secret value**):
 
 ```bash
 claude setup-token                          # opens the browser; prints the token
-bash scripts/claude_token_to_doppler.sh     # paste it when asked; it is not shown
+bash scripts/claude_token_to_doppler.sh     # asks which account, then the token; it is not shown
 ```
 
-The second prints `Stored: CLAUDE_CODE_OAUTH_TOKEN is set in Doppler
-spirality/dev and reads back the same`, never the value, and exits non-zero
-saying why if the write or the read-back fails. Each lane's next pass reads
-the new token; nothing needs restarting for the lanes. A setup-token lasts
+The second asks which account the token is for (the token cannot say, so your
+answer is the only record), prints `Stored: CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>
+is set in Doppler spirality/dev and reads back the same`, never the value, and
+exits non-zero saying why if the write or the read-back fails. It then offers
+to make that account the one the lanes use. To move the lanes between accounts
+that already have a token, with no new token and no browser:
+
+```bash
+bash scripts/claude_account_switch.sh <account>   # refuses an account with no stored token; reads the switch back
+```
+
+Each lane's next pass reads the switch and token; nothing needs restarting for
+the lanes. A setup-token lasts
 about a year: make the next one before it ends, and whenever the account the
 loops run on changes.
 
@@ -254,9 +278,10 @@ from the Mini's Claude Code sign-in. So signing the Mini in to another
 account (`claude auth logout`, then `claude auth login`) moves only the
 passes that fall back to the machine's own sign-in, and each lane's log says
 under every START line which one a pass used. To move the loops to another
-account, sign the Mini's browser in to claude.ai as that account first. Then
-make and store a new token as above, and restart the tracker so its
-suggestions use it too. The token cannot say whose it is: it may only run
+account whose token is already stored, run `claude_account_switch.sh` with its
+name. To add an account, sign the Mini's browser in to claude.ai as that account first, then
+make and store its token as above. The tracker's suggestions still read the
+plain key, once at start, until SP-582. The token cannot say whose it is: it may only run
 requests, so neither `claude auth status` with it set nor the account
 profile names an email. Check the browser before you run `claude setup-token`;
 that is the only record of the account.

@@ -378,35 +378,35 @@ function storeToken(input, { set = 'ok', get = 'ok' } = {}) {
 const STORE_TOKEN = 'standin-claude-store-token-9c1d';
 
 test('claude_token_to_doppler.sh stores the pasted token in Spirality\'s Doppler on stdin, reads it back, and never prints it (SP-385)', () => {
-  const r = storeToken(`  ${STORE_TOKEN}\r\n`);
+  const r = storeToken(`alpha\n  ${STORE_TOKEN}\r\nn\n`);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(r.stored, STORE_TOKEN, 'what reached Doppler is not the pasted token, trimmed');
-  assert.match(r.stdout, new RegExp(`^Stored: CLAUDE_CODE_OAUTH_TOKEN is set in Doppler ${SPIRALITY.dopplerProject}/${SPIRALITY.dopplerConfig} and reads back the same \\(the value is not shown\\)\\.$`, 'm'));
+  assert.match(r.stdout, new RegExp(`^Stored: CLAUDE_CODE_OAUTH_TOKEN_ALPHA is set in Doppler ${SPIRALITY.dopplerProject}/${SPIRALITY.dopplerConfig} and reads back the same \\(the value is not shown\\)\\.$`, 'm'));
   assert.ok(!(r.stdout + r.stderr).includes(STORE_TOKEN), 'the token was printed');
   assert.ok(!r.calls.includes(STORE_TOKEN), 'the token went on a command line');
   assert.deepEqual(r.calls.trim().split('\n'), [
-    `secrets set CLAUDE_CODE_OAUTH_TOKEN --project ${SPIRALITY.dopplerProject} --config ${SPIRALITY.dopplerConfig} --silent`,
-    `secrets get CLAUDE_CODE_OAUTH_TOKEN --plain --project ${SPIRALITY.dopplerProject} --config ${SPIRALITY.dopplerConfig}`,
+    `secrets set CLAUDE_CODE_OAUTH_TOKEN_ALPHA --project ${SPIRALITY.dopplerProject} --config ${SPIRALITY.dopplerConfig} --silent`,
+    `secrets get CLAUDE_CODE_OAUTH_TOKEN_ALPHA --plain --project ${SPIRALITY.dopplerProject} --config ${SPIRALITY.dopplerConfig}`,
   ]);
 });
 
 test('claude_token_to_doppler.sh exits non-zero, saying so and never printing the token, when the write or the read-back fails (SP-385)', () => {
   for (const [how, said] of [
     [{ set: 'fail' }, /^NOT stored: Doppler refused the write to /m],
-    [{ get: 'fail' }, /^NOT stored: the write was sent, but CLAUDE_CODE_OAUTH_TOKEN could not be read back from Doppler .* \(doppler exited 1\)/m],
-    [{ get: 'other' }, /^NOT stored: CLAUDE_CODE_OAUTH_TOKEN in Doppler .* reads back different from what was pasted\./m],
+    [{ get: 'fail' }, /^NOT stored: the write was sent, but CLAUDE_CODE_OAUTH_TOKEN_ALPHA could not be read back from Doppler .* \(doppler exited 1\)/m],
+    [{ get: 'other' }, /^NOT stored: CLAUDE_CODE_OAUTH_TOKEN_ALPHA in Doppler .* reads back different from what was pasted\./m],
   ]) {
-    const r = storeToken(`${STORE_TOKEN}\n`, how);
+    const r = storeToken(`alpha\n${STORE_TOKEN}\nn\n`, how);
     assert.equal(r.status, 1, JSON.stringify(how));
     assert.match(r.stderr, said);
     assert.doesNotMatch(r.stdout, /^Stored:/m);
     assert.ok(!(r.stdout + r.stderr).includes(STORE_TOKEN), `the token was printed (${JSON.stringify(how)})`);
   }
-  const empty = storeToken('\n');
+  const empty = storeToken('alpha\n\n');
   assert.equal(empty.status, 2);
   assert.match(empty.stderr, /^NOT stored: no token was pasted\./m);
   assert.equal(empty.calls, '', 'doppler was called with nothing to store');
-  const spaced = storeToken('two words\n');
+  const spaced = storeToken('alpha\ntwo words\n');
   assert.equal(spaced.status, 1);
   assert.match(spaced.stderr, /is not one token/);
   assert.equal(spaced.calls, '');

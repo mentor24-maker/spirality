@@ -186,6 +186,9 @@ CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")
 # claude process, and what it starts, gets it. A token that cannot be read
 # leaves the pass on this machine's own sign-in, as before, said in one line.
 CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
+# One token per account and a switch naming the account (SP-581): the names are
+# in scripts/lib/claude_account.sh, shared with the store and switch scripts.
+[ -f "$REPO/scripts/lib/claude_account.sh" ] && source "$REPO/scripts/lib/claude_account.sh"
 DOPPLER_BIN="${DOPPLER_BIN:-$(command -v doppler || true)}"
 TOKEN_PROJECT="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerProject 2>/dev/null)"
 TOKEN_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerConfig 2>/dev/null)"
@@ -198,12 +201,42 @@ doppler_reason() {
     | LC_ALL=C sed -E 's/(dp\.[a-z_]+\.|sk-ant-)[A-Za-z0-9._-]+/[hidden]/g' \
     | cut -c1-200
 }
-# Sets CLAUDE_TOKEN (empty when there is none to use) and TOKEN_LINE, the one
-# log line saying where this pass's sign-in comes from. Run in this shell,
-# never in $( ), so CLAUDE_TOKEN sticks without passing through stdout.
+# Reads one Doppler value, plainly, into DOPPLER_GOT. Returns 0 got a value
+# (maybe empty), 1 no such secret, 2 Doppler could not be read; DOPPLER_WHY
+# says which, in one line. The value is never printed.
+doppler_read() {
+  local key="$1" code err reason
+  err="$(mktemp "${TMPDIR:-/tmp}/$LANE-token-err.XXXXXX")"
+  DOPPLER_GOT="$(cd "$REPO" && "$DOPPLER_BIN" secrets get "$key" --plain --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" 2>"$err")"
+  code=$?
+  DOPPLER_WHY=""
+  if [ "$code" -ne 0 ]; then
+    DOPPLER_GOT=""
+    if grep -qi "could not find requested secret" "$err" 2>/dev/null; then
+      DOPPLER_WHY="no $key in Doppler $TOKEN_PROJECT/$TOKEN_CONFIG"
+      rm -f "$err"
+      return 1
+    fi
+    reason="$(doppler_reason "$err")"
+    DOPPLER_WHY="Doppler $TOKEN_PROJECT/$TOKEN_CONFIG could not be read for $key (doppler exited $code${reason:+: $reason})"
+    rm -f "$err"
+    return 2
+  fi
+  rm -f "$err"
+  return 0
+}
+# Sets CLAUDE_TOKEN (empty when there is none to use), CLAUDE_TOKEN_KEY (the key
+# it came from) and TOKEN_LINE, the one log line saying where this pass's
+# sign-in comes from. Run in this shell, never in $( ), so CLAUDE_TOKEN sticks
+# without passing through stdout.
+# The switch (SP-581): CLAUDE_ACCOUNT names an account, whose token is
+# CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>. No switch, or a switch whose token cannot
+# be used, says so on the same line and falls back to the plain key, then to
+# the machine's own sign-in.
 read_claude_token() {
   CLAUDE_TOKEN=""
-  local where="$TOKEN_PROJECT/$TOKEN_CONFIG" got code err reason
+  CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
+  local where="$TOKEN_PROJECT/$TOKEN_CONFIG" got rc account acct_key note=""
   local fallback="this pass uses this machine's own Claude sign-in"
   if [ -z "$TOKEN_PROJECT" ] || [ -z "$TOKEN_CONFIG" ]; then
     TOKEN_LINE="the project config in $REPO names no Doppler project and config to read $CLAUDE_TOKEN_KEY from; $fallback"
@@ -213,27 +246,52 @@ read_claude_token() {
     TOKEN_LINE="no doppler on this machine to read $CLAUDE_TOKEN_KEY with; $fallback"
     return 0
   fi
-  err="$(mktemp "${TMPDIR:-/tmp}/$LANE-token-err.XXXXXX")"
-  got="$(cd "$REPO" && "$DOPPLER_BIN" secrets get "$CLAUDE_TOKEN_KEY" --plain --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" 2>"$err")"
-  code=$?
-  if [ "$code" -ne 0 ]; then
-    if grep -qi "could not find requested secret" "$err" 2>/dev/null; then
-      TOKEN_LINE="no $CLAUDE_TOKEN_KEY in Doppler $where; $fallback"
+  if declare -F claude_account_key >/dev/null; then
+    doppler_read "$CLAUDE_ACCOUNT_SWITCH_KEY"; rc=$?
+    account="$DOPPLER_GOT"
+    if [ "$rc" -eq 1 ]; then
+      note="no account switch ($CLAUDE_ACCOUNT_SWITCH_KEY) in Doppler $where, so the plain key is used; "
+    elif [ "$rc" -eq 2 ]; then
+      note="the account switch could not be read ($DOPPLER_WHY), so the plain key is used; "
+    elif [ -z "$account" ]; then
+      note="the account switch in Doppler $where is empty, so the plain key is used; "
+    elif ! acct_key="$(claude_account_key "$account")"; then
+      note="the account switch in Doppler $where is not a plain account name (letters, digits and _), so the plain key is used; "
     else
-      reason="$(doppler_reason "$err")"
-      TOKEN_LINE="Doppler $where could not be read for $CLAUDE_TOKEN_KEY (doppler exited $code${reason:+: $reason}); $fallback"
+      doppler_read "$acct_key"; rc=$?
+      got="$DOPPLER_GOT"
+      if [ "$rc" -ne 0 ]; then
+        note="account $account: $DOPPLER_WHY, so the plain key is used; "
+      elif [ -z "$got" ]; then
+        note="account $account: $acct_key in Doppler $where is empty, so the plain key is used; "
+      elif [[ "$got" =~ [[:space:]] ]]; then
+        note="account $account: $acct_key in Doppler $where is not a single word (a paste gone wrong?), so it is not used and the plain key is used; "
+      else
+        CLAUDE_TOKEN="$got"
+        CLAUDE_TOKEN_KEY="$acct_key"
+        TOKEN_LINE="this pass signs in to Claude with $acct_key (account $account) from Doppler $where"
+        got=""
+        DOPPLER_GOT=""
+        return 0
+      fi
+      got=""
     fi
+  fi
+  doppler_read "$CLAUDE_TOKEN_KEY"; rc=$?
+  got="$DOPPLER_GOT"
+  if [ "$rc" -ne 0 ]; then
+    TOKEN_LINE="$note$DOPPLER_WHY; $fallback"
   elif [ -z "$got" ]; then
-    TOKEN_LINE="$CLAUDE_TOKEN_KEY in Doppler $where is empty; $fallback"
+    TOKEN_LINE="$note$CLAUDE_TOKEN_KEY in Doppler $where is empty; $fallback"
   elif [[ "$got" =~ [[:space:]] ]]; then
     # A token is one word. Anything else is a paste gone wrong; never logged.
-    TOKEN_LINE="$CLAUDE_TOKEN_KEY in Doppler $where is not a single word (a paste gone wrong?), so it is not used; $fallback"
+    TOKEN_LINE="$note$CLAUDE_TOKEN_KEY in Doppler $where is not a single word (a paste gone wrong?), so it is not used; $fallback"
   else
     CLAUDE_TOKEN="$got"
-    TOKEN_LINE="this pass signs in to Claude with $CLAUDE_TOKEN_KEY from Doppler $where"
+    TOKEN_LINE="${note}this pass signs in to Claude with $CLAUDE_TOKEN_KEY from Doppler $where"
   fi
-  rm -f "$err"
   got=""
+  DOPPLER_GOT=""
 }
 
 # The pass's own Doppler access (SP-465). This machine's Doppler login reads

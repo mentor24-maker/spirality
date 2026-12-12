@@ -34,8 +34,8 @@ feed, never a value, password or recovery code. Where a key lives in Doppler,
 | Account | What it is for | What breaks without it |
 |---|---|---|
 | **GitHub**, user `mentor24-maker` | Every project's code (`mentor24-maker/spirality`, `starcaster`, `wavecenter` and the others), the pull requests the lanes open, and the private `mentor24-maker/spirality-machine-backup`, which holds the nightly tracker database and the Mini's launch agents ([OFF_MINI_BACKUP.md](OFF_MINI_BACKUP.md)). | Nothing can be cloned, no pull request opened or merged, and no backup fetched. Without it there is no database to restore. |
-| **Doppler**, project `spirality` | Every key the loop and tracker read, by name: the tracker sign-ins (`TRACKER_TOKEN_*`), `RESEND_API_KEY` and `TRACKER_NOTIFY_TO`, `CLAUDE_CODE_OAUTH_TOKEN`, `CHECKIN_URL`. The lanes' own config is `dev`; the operator's own tracker sign-in sits apart in `dev_operator` (`spirality.project.json`). | Nothing runs: every lane, the door (`npm run clickup`) and the tracker's email read their keys through Doppler. |
-| **Claude subscription** | The model every lane pass, the tracker's title suggestions and its next-task suggestions run on. The lanes sign in with a long-lived token (`CLAUDE_CODE_OAUTH_TOKEN`, good for about a year, made by `claude setup-token`). | Every lane pass fails at its start. |
+| **Doppler**, project `spirality` | Every key the loop and tracker read, by name: the tracker sign-ins (`TRACKER_TOKEN_*`), `RESEND_API_KEY` and `TRACKER_NOTIFY_TO`, `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>` (one per Claude account) with the switch `CLAUDE_ACCOUNT`, `CHECKIN_URL`. The lanes' own config is `dev`; the operator's own tracker sign-in sits apart in `dev_operator` (`spirality.project.json`). | Nothing runs: every lane, the door (`npm run clickup`) and the tracker's email read their keys through Doppler. |
+| **Claude subscription** | The model every lane pass, the tracker's title suggestions and its next-task suggestions run on. The lanes sign in with a long-lived token (`CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>`, one per account, picked by `CLAUDE_ACCOUNT`; good for about a year, made by `claude setup-token`). | Every lane pass fails at its start. |
 | **Tailscale** | The public address `trackerPublicUrl` (`https://mac-mini.tail7fc5c6.ts.net:8443`), through Tailscale Funnel: how StarCaster's server on Vercel, and anyone using `https://spirality.alphire.agency`, reach the tracker. | The tracker still works on the home network (`http://mac-mini.local:4180`), but nothing outside it can reach it: no page from the internet, no bug reports or alarms from StarCaster's live site. |
 | **Resend** (email) | The hand-over email when a ticket enters one of Dane's two statuses, and the invite and password-reset emails. Its keys are `RESEND_API_KEY` and `TRACKER_NOTIFY_TO` in Doppler. | No hand-over, invite or reset email; the tracker says once in its log that email is off. |
 | **Apple ID in Messages** (texts) | The hand-over text. It has no key: the tracker sends it through the Messages app on the Mac it runs on, as whatever Apple ID Messages is signed in to ([TRACKER_MVP.md](TRACKER_MVP.md), section "Running it", its paragraph "The hand-over text"). | No hand-over texts; each is logged `hand-over text NOT sent` and tried again later. |
@@ -212,7 +212,8 @@ and the relay `loaded: yes`, the tracker `kind: system service`,
 
 ### 8. The lanes' Claude sign-in (Dane, only if it is gone)
 
-The lanes read `CLAUDE_CODE_OAUTH_TOKEN` from Doppler, not from the Mac, so a
+The lanes read `CLAUDE_ACCOUNT` and that account's `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>`
+(or the older plain `CLAUDE_CODE_OAUTH_TOKEN`) from Doppler, not from the Mac, so a
 token made in the last year still works. Only if `npm run doctor` (step 9)
 shows it MISSING, or the first lane pass fails to sign in:
 
@@ -221,8 +222,9 @@ claude setup-token
 bash scripts/claude_token_to_doppler.sh
 ```
 
-The first is a browser login; the second asks for the token without showing
-it and reads it back. Both are Dane's. The token bills whichever account the
+The first is a browser login; the second asks which account it is for, then
+for the token without showing it, reads it back and offers to make that account
+the lanes' (`bash scripts/claude_account_switch.sh <account>` does that later). Both are Dane's. The token bills whichever account the
 browser is signed in to at claude.ai, so check that first
 ([LOOP_ENGINEERING.md](LOOP_ENGINEERING.md), "Which Claude account the lanes bill").
 
