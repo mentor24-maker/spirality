@@ -194,7 +194,7 @@ const NO_INTERNET = /Could not resolve host|ENOTFOUND|getaddrinfo/;
  * "resets Dec 5 at 4pm". Only the reset time in that fixed shape is kept,
  * so nothing else a pass printed leaves this module.
  */
-const USAGE_LIMIT = /You've hit your (?:[a-z-]+ )?limit\b.*?\bresets ((?:[A-Z][a-z]{2} \d{1,2} at )?\d{1,2}(?::\d{2})?[ap]m)\b/;
+const USAGE_LIMIT = /You've hit your (?:[a-z0-9-]+ )?limit\b.*?\bresets ((?:[A-Z][a-z]{2} \d{1,2} at )?\d{1,2}(?::\d{2})?[ap]m)\b/;
 /** A lane's report line that says a step failed (the skills print it). */
 const REPORT_FAILED = /^FAILED:/;
 

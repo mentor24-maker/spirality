@@ -568,11 +568,14 @@ test('pipelineOf reads the relay tick file by the lane name, and the slug when t
 
 // ── SP-580: a spent Claude usage limit is named, with when it resets ────────
 test('passes Claude refused for a spent usage limit say so, with the reset time in its fixed shape, and nothing else from the line (SP-580)', () => {
-  const said = (reset) => `You've hit your weekly limit · resets ${reset} (America/Denver)`;
-  const limited = (reset) => [0, 30, 59].flatMap((m) => lanePass('loop-intake', at(`2026-12-11T16:${String(m).padStart(2, '0')}:00`), [said(reset)], 1));
+  const said = (reset, kind = 'weekly') => `You've hit your ${kind} limit · resets ${reset} (America/Denver)`;
+  const limited = (reset, kind) => [0, 30, 59].flatMap((m) => lanePass('loop-intake', at(`2026-12-11T16:${String(m).padStart(2, '0')}:00`), [said(reset, kind)], 1));
   const today = readStage(limited('4pm').join('\n'), 'loop-intake');
   assert.deepEqual([today.failing, today.failingReason, today.limitResets], [true, FAILING_REASONS.usageLimit, '4pm']);
   assert.equal(readStage(limited('Dec 5 at 4pm').join('\n'), 'loop-intake').limitResets, 'Dec 5 at 4pm');
+  // The 5-hour and session limits are named too, even with "out of usage credits" after the zone.
+  assert.equal(readStage(limited('10pm', '5-hour').join('\n'), 'loop-intake').limitResets, '10pm');
+  assert.equal(readStage(limited('2:50am', 'session').join('\n'), 'loop-intake').limitResets, '2:50am');
   // A reset in no shape it knows still names the limit, and carries no text.
   const odd = readStage(limited('<script>soon').join('\n'), 'loop-intake');
   assert.deepEqual([odd.failingReason, odd.limitResets], [FAILING_REASONS.failing, null]);
