@@ -1838,13 +1838,15 @@ test.describe('Files Made: the files a ticket made, from its newest merge note',
 
 // ── Your Answer: a card's lettered options as a dropdown (SP-423) ────────────
 
-test('a card offering A) and B) shows a Your Answer dropdown and a green Send in the pod, with the reply box still under it (SP-423)', () => {
+test('a card offering A) and B) shows a Your Answer dropdown on a placeholder, no Send, the options spelled out under it, with the reply box still under it (SP-423)', () => {
   const t = { status: 'needs your input', goPhrase: 'go', comments: [{ body: intakeCard({ needed: 'Pick one.\nA) keep it as it is.\nB) the smaller one.' }) }] };
   assert.equal(answerControl(t).kind, 'pick');
   const html = renderPickAction(t);
   assert.match(html, /^<form class="pick-action">/);
   assert.match(html, /<label for="pick-answer">Your Answer<\/label>/);
-  assert.match(html, /<select id="pick-answer" required><option value="A">A\) keep it as it is\.<\/option><option value="B">B\) the smaller one\.<\/option><\/select><button type="submit" class="btn btn-save">Send<\/button>/);
+  assert.match(html, /<select id="pick-answer" class="answer-select"><option value="" selected disabled>Pick an answer…<\/option><option value="A">A\) keep it as it is\.<\/option><option value="B">B\) the smaller one\.<\/option><\/select>/);
+  assert.doesNotMatch(html, /<button/, 'a pick posts on its own: no Send');
+  assert.match(html, /<ul class="answer-options"><li><span class="answer-letter">A\)<\/span> <strong>keep it as it is\.<\/strong><\/li><li><span class="answer-letter">B\)<\/span> <strong>the smaller one\.<\/strong><\/li><\/ul>/);
   assert.doesNotMatch(html, /style="|class="note/, 'no inline styles, and no note beside the button: it reports in the message strip');
   assert.match(renderReplyForm(t, 'Dane'), /<form class="reply">/, 'the reply box stays for any other answer');
   assert.equal(renderGoAction(t), '', 'a lettered card is never a one-tap Go');
@@ -1868,11 +1870,13 @@ test('the ticket page and the phone page decide by one helper, never a copy (SP-
   assert.doesNotMatch(mlist, /export function mlistAnswer|askOptions\(/, 'the rule is not written a second time in the phone page');
 });
 
-test('Send posts the picked letter through the comments route and reports in the message strip, never as sent over a failure (SP-423)', () => {
+test('Picking posts the letter through the comments route and reports in the message strip, never as sent over a failure (SP-423)', () => {
   const app = pageScript();
   const wiring = /const pickForm = main\.querySelector\('form\.pick-action'\);([\s\S]*?)\n  \}\);\n/.exec(app)?.[1];
   assert.ok(wiring, 'the dropdown is wired');
-  assert.match(wiring, /const letter = pickForm\.querySelector\('select'\)\.value;/);
+  assert.match(wiring, /const letter = pickSelect\.value;/);
+  assert.match(app, /pickSelect\?\.addEventListener\('change', \(\) => \{ if \(pickSelect\.value\) pickForm\.requestSubmit\(\); \}\);/, 'a pick posts on change, never the placeholder');
+  assert.match(wiring, /if \(pickSelect\.disabled\) return;\s*pickSelect\.disabled = true;/, 'one pick posts once');
   assert.match(wiring, /api\('POST', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}\/comments`, \{ body: letter \}\)/);
   const [posting, after] = wiring.split('await drawAgain');
   assert.match(posting, /catch \(err\) \{[\s\S]*return showMessage\(\{ kind: 'error', text: `Not posted: \$\{err\.message\}` \}\);/, 'a failed post says so and stops');
@@ -1900,4 +1904,13 @@ test('a card with numbered options is a dropdown, never Go, on the ticket page a
   const steps = { ...t, comments: [{ body: intakeCard({ needed: 'Check these.\n1. Open the page.\n2. Click Save.', move: 'Reply when done' }) }] };
   assert.equal(renderPickAction(steps), '');
   assert.equal(answerControl(steps).kind, 'other');
+});
+
+test('an option with a bold headline lists it bold and its description plain; an older option is all headline; the dropdown shows plain text (SP-587)', () => {
+  const html = renderPickAction({ status: 'needs your input', goPhrase: 'go', comments: [{ body: intakeCard({ needed: 'Pick one.\nA) **Keep it on the Mini.** It stays where it runs today.\nB) the smaller one <b>.' }) }] });
+  assert.match(html, /<li><span class="answer-letter">A\)<\/span> <strong>Keep it on the Mini\.<\/strong> It stays where it runs today\.<\/li>/);
+  assert.match(html, /<li><span class="answer-letter">B\)<\/span> <strong>the smaller one &lt;b&gt;\.<\/strong><\/li>/);
+  assert.match(html, /<option value="A">A\) Keep it on the Mini\. It stays where it runs today\.<\/option>/);
+  assert.doesNotMatch(html, /\*\*/);
+  assert.match(readFileSync(WEB('app.css'), 'utf8'), /select\.answer-select \{[^}]*margin: 20px 0;/, '20 px above and below the dropdown');
 });

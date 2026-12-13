@@ -68,7 +68,10 @@ function wireAnswers(ticket, view) {
   const answer = mlistAnswer(ticket);
   if (!answer) return;
   const questions = { 'merge-button': mergeQuestion(ticket), 'close-button': closeQuestion(ticket), 'go-button': goQuestion(ticket) };
-  linkPicks(main.querySelectorAll('form.mlist-pick select'));
+  const picks = main.querySelectorAll('form.mlist-pick select');
+  linkPicks(picks);
+  // Choosing posts at once (SP-587); the placeholder, value '', posts nothing.
+  for (const sel of picks) sel.addEventListener('change', () => { if (sel.value) sel.form.requestSubmit(); });
   for (const form of main.querySelectorAll('form.mlist-answer')) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -78,7 +81,8 @@ function wireAnswers(ticket, view) {
           : answer.word;
       if (!body) return showMessage({ kind: 'error', text: 'Not posted: there is nothing to send.' });
       if (questions[kind] && !confirm(questions[kind])) return;
-      const buttons = [...main.querySelectorAll('form.mlist-answer button')];
+      const buttons = [...main.querySelectorAll('form.mlist-answer button, form.mlist-pick select')];
+      if (buttons.some((b) => b.disabled)) return;
       for (const b of buttons) b.disabled = true;
       showMessage({ kind: 'info', text: 'Posting…' });
       try {
@@ -86,6 +90,7 @@ function wireAnswers(ticket, view) {
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn('You were signed out; your answer was not posted.');
         for (const b of buttons) b.disabled = false;
+        for (const sel of picks) sel.value = '';
         return showMessage({ kind: 'error', text: `Not posted: ${err.message}` });
       }
       history.pushState(null, '', mlistHref({ view }));

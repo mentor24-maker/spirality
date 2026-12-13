@@ -9,7 +9,7 @@
  * `&ticket=<id>` for one ticket's ask.
  */
 import { escapeHtml } from './render-common.mjs';
-import { answerControl, renderAnswerOptions, renderQuickAction, statusLabel } from './render-ticket.mjs';
+import { answerControl, renderAnswerList, renderAnswerOptions, renderQuickAction, statusLabel } from './render-ticket.mjs';
 
 /** The two lists the page flips between, the first being where it opens. */
 export const MLIST_VIEWS = Object.freeze([
@@ -114,7 +114,7 @@ export { answerControl as mlistAnswer } from './render-ticket.mjs';
 
 /**
  * The one control for the card's move, or '' when it has none: a Merge, Close
- * or Go button, or a dropdown of its lettered options and Send. It is drawn
+ * or Go button, or a dropdown of its lettered options that posts on pick. It is drawn
  * twice on a ticket (top and bottom), so the dropdown's id is the caller's.
  */
 function mainControl(answer, pickId) {
@@ -125,8 +125,8 @@ function mainControl(answer, pickId) {
       : answer.kind === 'go-button' ? button(answer.kind, '<button type="submit" class="btn btn-save">Go</button>')
         : answer.kind === 'pick' ? `<form class="mlist-answer mlist-pick">`
           + `<label for="${pickId}">Your Answer</label>`
-          + `<select id="${pickId}" required>${renderAnswerOptions(answer.options)}</select>`
-          + `<button type="submit" class="btn btn-save">Send</button></form>`
+          + `<select id="${pickId}" class="answer-select">${renderAnswerOptions(answer.options)}</select>`
+          + `${renderAnswerList(answer.options)}</form>`
           : '';
 }
 
