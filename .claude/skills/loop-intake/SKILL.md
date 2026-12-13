@@ -376,3 +376,8 @@ npm run clickup -- comment --task <id> --body-file -            # a plain note (
 
 Every one of those reads its own write back and exits non-zero when it did not
 stick. **A non-zero exit is a failure you report**, never one you talk past.
+
+**Choices on a card (SP-588).** Write each lettered or numbered option as one
+line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
+`ask` refuses an option without the bold headline. Example:
+`A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`

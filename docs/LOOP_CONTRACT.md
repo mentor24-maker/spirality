@@ -722,6 +722,15 @@ The rules `ask` enforces:
   a ticket himself ("move this ticket to Live yourself" is refused): the
   page cannot, and only the relay moves his tickets, on his word. *(SP-68,
   after SP-64's card asked exactly that.)*
+- **Lettered or numbered choices carry a headline** (SP-588). Each option in
+  `@@NEEDED` is one line in this form, so the ticket page can spell it out:
+  `A) **Headline under 10 words.** Fuller description, under 50 words.`
+  (numbered choices the same, `1) **…** …`). An option with no bold headline,
+  a headline of 10 words or more, or a description of 50 or more is refused
+  (exit 2, nothing posted) with a message naming the option. Example:
+  `A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
+  Choices written inline in a sentence ("A (the Mini) or B (a hosted
+  server)") stay allowed and unchecked. Older cards are not rewritten.
 - **No `> ` blockquotes**, in a card or a description. ClickUp deletes
   quoted lines on save, silently, and the ClickUp door still serves a
   project on ClickUp. Quote Dane's words inside a fenced code

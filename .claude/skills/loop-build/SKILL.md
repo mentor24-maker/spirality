@@ -473,6 +473,11 @@ refuses on its own. Use `ask`, whose body is the operator card:
 @@EVIDENCE  required ONLY when the ask costs money or cannot be undone
 ```
 
+**Choices on a card (SP-588).** Write each lettered or numbered option as one
+line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
+`ask` refuses an option without the bold headline. Example:
+`A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
+
 **Hand-offs that are genuinely his** (CLAUDE.md names four): a real secret
 value, a billing screen, a browser login, or a decision only he can make.
 Each of those is an `ask`, saying which of the four it is. Anything else, you
