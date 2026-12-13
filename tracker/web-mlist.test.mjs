@@ -291,3 +291,9 @@ test('a choice made in either dropdown shows in the other, and a pick posts once
 test('the phone page lists the options on their own row under the dropdown, not beside it (SP-587)', () => {
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.mlist-answer \.answer-options \{[^}]*flex: 1 0 100%;/);
 });
+
+test('askOptions reads the headline-and-description form of a choice line (SP-588)', () => {
+  const opts = askOptions('A) **Keep it on the Mini.** It stays where it runs today.\nB) **Move it to a hosted server.** It costs money.');
+  assert.deepEqual(opts.map((o) => o.letter), ['A', 'B']);
+  assert.equal(opts[0].words, '**Keep it on the Mini.** It stays where it runs today.');
+});

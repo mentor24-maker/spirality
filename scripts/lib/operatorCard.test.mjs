@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCard, validateCard, buildCard, renderCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, findSqlFiles, sqlBlockFiles, sqlFilesWithoutBlock, sqlBlockFor, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, SQL_BLOCK_HEAD, countWords, fenceFor, fenceLines, splitFences, renderCardComment } from './operatorCard.mjs';
+import { parseCard, validateCard, buildCard, renderCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, findSqlFiles, sqlBlockFiles, sqlFilesWithoutBlock, sqlBlockFor, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, SQL_BLOCK_HEAD, countWords, fenceFor, fenceLines, splitFences, renderCardComment, choiceFormProblems } from './operatorCard.mjs';
 
 const sixty = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
 
@@ -234,4 +234,34 @@ test('sqlFilesMissingFromNeeded: a block counts unless it opens @@NEEDED; a spac
   const text = launchSqlRefusal([{ path: 'db/a.sql', commit: 'abcdef1', sentence: 'Adds a.' }], 'Nothing was posted.', 'o/r');
   assert.match(text, /Run this before you test\./);
   assert.deepEqual(sqlBlockFiles(text), ['db/a.sql']);
+});
+
+const optionCard = (opts) => ({ asked: 'x', context: Array(60).fill('word').join(' '), needed: `Pick one.\n${opts}\nYour move: Reply — A or B.` });
+
+test('choices with a bold headline and a short description pass (SP-588)', () => {
+  const opts = 'A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.\nB) **Move it to a hosted server.** It costs money each month.';
+  assert.deepEqual(validateCard(optionCard(opts)), []);
+});
+
+test('a choice with no bold headline is refused, naming the option and the form (SP-588)', () => {
+  const p = choiceFormProblems('A) Keep it on the Mini\nB) **Move it.** Costs money.\nYour move: Reply — A or B.');
+  assert.equal(p.length, 1);
+  assert.match(p[0], /option A has no bold headline/);
+  assert.match(p[0], /\*\*Headline under 10 words\.\*\*/);
+  assert.ok(validateCard(optionCard('A) Keep it\nB) **Move it.** ok')).length > 0);
+});
+
+test('a headline of 10 words or a description of 50 words is refused (SP-588)', () => {
+  const ten = Array(10).fill('w').join(' ');
+  const fifty = Array(50).fill('w').join(' ');
+  assert.match(choiceFormProblems(`A) **${ten}.** ok\nB) **Fine.** ok`)[0], /option A's headline is 10 words/);
+  assert.match(choiceFormProblems(`A) **Fine.** ${fifty}\nB) **Fine.** ok`)[0], /option A's description is 50 words/);
+  assert.deepEqual(choiceFormProblems(`A) **${Array(9).fill('w').join(' ')}.** ${Array(49).fill('w').join(' ')}\nB) **Fine.** ok`), []);
+});
+
+test('numbered choices are checked, inline choices and a card with none are not (SP-588)', () => {
+  assert.equal(choiceFormProblems('1. Keep it\n2. **Move it.** ok\nYour move: Reply — 1 or 2.').length, 1);
+  assert.deepEqual(choiceFormProblems('Reply A (the Mini) or B (a hosted server).\nYour move: Reply — A or B.'), []);
+  assert.deepEqual(choiceFormProblems('1. check this\n2. check that\nYour move: Reply — go.'), []);
+  assert.deepEqual(choiceFormProblems('Pick option A or B.\nYour move: Reply — A or B.'), []);
 });
