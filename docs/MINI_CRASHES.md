@@ -209,7 +209,7 @@ No LaunchAgent changed, nothing rebooted, no code changed, and nothing filed.
 
 ## When the desktop session ends and the Mini keeps running
 
-Twice the Mini did not restart at all. Its WindowServer (the part of macOS
+Three times the Mini did not restart at all. Its WindowServer (the part of macOS
 that draws the screen) hung, macOS ended Dane's desktop session, and the Mini
 sat at its login window:
 
@@ -217,8 +217,13 @@ sat at its login window:
 |---|---|
 | Tue Dec 1, 11:39 PM | none kept on the Mini now |
 | Tue Dec 8, 6:52 AM | `/Library/Logs/DiagnosticReports/WindowServer-2026-12-08-065236.ips` and `WindowServer_2026-12-08-065242_mac-mini.userspace_watchdog_timeout.spin` |
+| Sat Dec 12, about 2:30 AM | not looked for; the WindowServer started again at 2:37 AM |
 
-Nobody has read the Dec 8 reports for a cause. This section is what happens
+Nobody has read the Dec 8 reports for a cause. On Dec 12 every lane's log
+stopped between 2:16 and 2:29 AM and nothing ran until Dane restarted the
+Mini at 9:07 AM: a "merge" he wrote on SC-993 at 8:27 AM, and the three
+tickets queued behind it (SC-994 to SC-996), sat still all morning, and
+nothing told him (the outside check-in was still off; SP-585). This section is what happens
 and how to bring the Mini back.
 
 **What keeps running.** The system services, which macOS runs with nobody
@@ -272,6 +277,13 @@ Sharing at all; on Dec 8 the lanes were running a minute after the 8:42 AM
 boot. If ssh does not answer either, hold the Mini's power button for ten
 seconds and press it once more.
 
+**Use a clean restart, never the power button first.** When the Mini asks to
+restart, choose Apple menu > Restart on the Mini, or run the `ssh -t` line
+above from the MacBook. On 2026-12-12 at 9:29 PM the Mini was powered off by
+hand at a restart prompt; a hard power-off can leave a half-written file
+(a launch file, the tracker's database) damaged. Every lane still came back
+except one, for a reason any restart can trigger (the stale lock, below).
+
 A hand-run session cannot do the restart: `sudo` wants the password, and on
 Dec 8 the session's own permission check refused both a password-free
 restart and, later, a change to a launch file on the Mini, the second even
@@ -295,6 +307,37 @@ ssh mac-mini.local 'zsh -lc "cd ~/WebApps/spirality && ./scripts/install_tracker
 ssh mac-mini.local 'for f in ~/Library/LaunchAgents/*.plist; do plutil -lint "$f" >/dev/null || echo "DAMAGED $f"; done'
 ssh mac-mini.local 'ls -lt ~/loop-logs/*.log | head -40'                       # every lane written since the boot
 ```
+
+**A lane that refuses to start after a reboot.** A project still on its old
+wizard copy of the loop (`scripts/loop_runner.sh` in the project's own
+folder) keeps a lock folder per lane, `~/loop-logs/<project>-<lane>.lock`,
+holding the process number (pid) of the runner. The old copy only asks
+whether that pid is alive. After a reboot the Mini hands out pids afresh, so
+the old pid can belong to a different job, and the lane refuses to start for
+good: its launchd log
+(`~/Library/Logs/com.<project>.<lane>.launchd.log`) repeats `already running
+(pid N ...). Refusing to start a second.` every five minutes, and the
+after-restart check names it `not back ... (last exit 1)`. Restarting the job
+(`launchctl kickstart`) hits the same refusal. On 2026-12-12 Normie's review
+lane was stopped this way for about 17 hours: its lock named pid 919, which
+after the 9:29 PM reboot was Spirality's own build lane. The repair, from the
+MacBook, is to check what the pid is now and, only if it is not that lane,
+remove the lock; launchd starts the lane within five minutes:
+
+```bash
+ssh mac-mini.local 'cat ~/loop-logs/normie-loop-review.lock/pid; ps -o lstart=,command= -p <that pid>'
+ssh mac-mini.local 'rm -rf ~/loop-logs/normie-loop-review.lock'    # only if the command is NOT normie's loop-review
+```
+
+Spirality's own runner checks that the lock's pid is running that lane's
+command (`lock_holder_live` in `scripts/loop_runner.sh`), so it cannot be
+fooled this way; the old copies go away as each project moves onto a
+Spirality release (#500, #506).
+
+While nobody is logged in, `launchctl list` over ssh shows no desktop jobs
+at all and `launchctl print gui/$(id -u)` answers `Could not print domain:
+125`. That is itself the sign the desktop session has ended, not a fault in
+ssh; once Dane is logged in both list the lanes.
 
 **What Dec 8 turned up.**
 
