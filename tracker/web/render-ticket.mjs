@@ -1008,26 +1008,47 @@ export function answerControl(t = {}) {
   return offersGo(t) ? { kind: 'go-button', word: t.goPhrase, options: [] } : { kind: 'other', word: null, options: [] };
 }
 
-/** A dropdown's options for an ask's lettered choices, `A) the Mini`, each posting its letter. Both pages draw them with this. */
+/** An option's words as the headline and the description: `**Headline.** Description` splits there, and older words with no bold part are all headline. */
+export function splitOption(words) {
+  const m = /^\*\*(.+?)\*\*\s*(.*)$/s.exec(String(words ?? '').trim());
+  return m ? { headline: m[1].trim(), description: m[2].trim() } : { headline: String(words ?? '').trim(), description: '' };
+}
+
+/** A dropdown's options for an ask's lettered choices, `A) the Mini`, each posting its letter, after a placeholder that posts nothing (SP-587). Both pages draw them with this. */
 export function renderAnswerOptions(options = []) {
-  return options.map((o) => `<option value="${escapeHtml(o.letter)}">${escapeHtml(`${o.letter}) ${o.words}`)}</option>`).join('');
+  const entries = options.map((o) => {
+    const { headline, description } = splitOption(o.words);
+    return `<option value="${escapeHtml(o.letter)}">${escapeHtml(`${o.letter}) ${[headline, description].filter(Boolean).join(' ')}`)}</option>`;
+  });
+  return `<option value="" selected disabled>Pick an answer\u2026</option>${entries.join('')}`;
+}
+
+/** The choices spelled out under the dropdown: letter, bold headline, then the description in normal type (SP-587). */
+export function renderAnswerList(options = []) {
+  const items = options.map((o) => {
+    const { headline, description } = splitOption(o.words);
+    return `<li><span class="answer-letter">${escapeHtml(o.letter)})</span> <strong>${escapeHtml(headline)}</strong>${description ? ` ${escapeHtml(description)}` : ''}</li>`;
+  });
+  return `<ul class="answer-options">${items.join('')}</ul>`;
 }
 
 /**
  * The ticket page's Your Answer dropdown, as HTML, or '' (SP-423): only
  * when answerControl offers a pick, the same test the phone page's dropdown
- * uses. Send is green (UI_DOCTRINE's action colour) and posts the letter as
- * his reply through the comments route the reply box uses; the reply box
- * stays under it for any answer the options do not cover. Gone once his
- * answer is in, as the reply box is (SP-160): shownAsk is then null.
+ * uses. Choosing an option posts its letter at once as his reply through the
+ * comments route the reply box uses (SP-587: there is no Send); the choices
+ * are spelled out under it, and the reply box stays under that for any answer
+ * the options do not cover. Gone once his answer is in, as the reply box is
+ * (SP-160): shownAsk is then null.
  */
 export function renderPickAction(t = {}) {
   const answer = answerControl(t);
   if (answer?.kind !== 'pick') return '';
   return `<form class="pick-action">
         <label for="pick-answer">Your Answer</label>
-        <div class="row"><select id="pick-answer" required>${renderAnswerOptions(answer.options)}</select><button type="submit" class="btn btn-save">Send</button></div>
-        <p class="quiet">Posts the letter you pick as your reply; the relay acts on it at its next pass.</p>
+        <select id="pick-answer" class="answer-select">${renderAnswerOptions(answer.options)}</select>
+        ${renderAnswerList(answer.options)}
+        <p class="quiet">Choosing one posts its letter as your reply; the relay acts on it at its next pass.</p>
       </form>`;
 }
 

@@ -163,18 +163,22 @@ export async function drawTicket(id, said = null, kept = null) {
   // reports in the message strip (UI_DOCTRINE 7): a failed post says so and
   // keeps the page as it was; nothing is called posted that did not save.
   const pickForm = main.querySelector('form.pick-action');
+  const pickSelect = pickForm?.querySelector('select');
+  // Choosing posts at once (SP-587); the placeholder, value '', posts nothing.
+  pickSelect?.addEventListener('change', () => { if (pickSelect.value) pickForm.requestSubmit(); });
   pickForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const letter = pickForm.querySelector('select').value;
+    const letter = pickSelect.value;
     if (!letter) return showMessage({ kind: 'error', text: 'Not posted: there is nothing to send.' });
-    const button = pickForm.querySelector('button');
-    button.disabled = true;
+    if (pickSelect.disabled) return;
+    pickSelect.disabled = true;
     showMessage({ kind: 'info', text: 'Posting…' });
     try {
       await api('POST', `/tickets/${encodeURIComponent(t.id)}/comments`, { body: letter });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; your answer was not posted.');
-      button.disabled = false;
+      pickSelect.disabled = false;
+      pickSelect.value = '';
       return showMessage({ kind: 'error', text: `Not posted: ${err.message}` });
     }
     try {

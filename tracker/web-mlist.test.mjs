@@ -130,13 +130,14 @@ const threadNamed = async (f, name) => {
 };
 const newestComment = async (f, id) => (await f.call('GET', `/tickets/${id}/thread`)).body.comments.at(-1).body;
 
-test('three lettered options: one dropdown listing each by letter and words, a Send button, and no text box until Something Else is opened', () => {
+test('three lettered options: one dropdown listing each by letter and words, no Send button, the options spelled out under it, and no text box until Something Else is opened', () => {
   const t = asking(['Options: A) keep it as it is. B) the smaller one. C) the bigger one.', 'Your move: Reply A, B or C.']);
   assert.deepEqual(askOptions(shownAsk(t)).map((o) => o.letter), ['A', 'B', 'C']);
   assert.equal(mlistAnswer(t).kind, 'pick');
   const html = renderMlistAnswer(t);
   assert.equal((html.match(/<select /g) ?? []).length, 1);
-  assert.match(html, /<option value="A">A\) keep it as it is\.<\/option><option value="B">B\) the smaller one\.<\/option><option value="C">C\) the bigger one\.<\/option><\/select><button type="submit" class="btn btn-save">Send<\/button>/);
+  assert.match(html, /<select id="mlist-pick" class="answer-select"><option value="" selected disabled>Pick an answer…<\/option><option value="A">A\) keep it as it is\.<\/option><option value="B">B\) the smaller one\.<\/option><option value="C">C\) the bigger one\.<\/option><\/select><ul class="answer-options"><li><span class="answer-letter">A\)<\/span> <strong>keep it as it is\.<\/strong><\/li>/);
+  assert.doesNotMatch(/<form class="mlist-answer mlist-pick">[^]*?<\/form>/.exec(html)[0], /<button/, 'a pick posts on its own: no Send');
   const [beforeFold] = html.split('<details');
   assert.doesNotMatch(beforeFold, /<input|<textarea/, 'buttons and a dropdown only, by default');
   assert.match(html, /<details class="mlist-other"><summary class="btn">Something Else<\/summary><form class="mlist-answer mlist-text"><label for="mlist-text">Your Reply<\/label><input id="mlist-text" type="text" required/);
@@ -222,7 +223,7 @@ test('the page posts through the comments route, says a failed send in red in th
   const page = readFileSync(WEB('page-mlist.mjs'), 'utf8');
   assert.match(page, /main\.innerHTML = renderMlistTicket\(thread, view\);\s*wireAnswers\(thread, view\);/);
   assert.match(page, /await api\('POST', `\/tickets\/\$\{encodeURIComponent\(ticket\.id\)\}\/comments`, \{ body \}\);/);
-  assert.match(page, /catch \(err\) \{[\s\S]*?for \(const b of buttons\) b\.disabled = false;\s*return showMessage\(\{ kind: 'error', text: `Not posted: \$\{err\.message\}` \}\);\s*\}/, 'a failure is said in red and returns before the page moves');
+  assert.match(page, /catch \(err\) \{[\s\S]*?for \(const b of buttons\) b\.disabled = false;\s*for \(const sel of picks\) sel\.value = '';\s*return showMessage\(\{ kind: 'error', text: `Not posted: \$\{err\.message\}` \}\);\s*\}/, 'a failure is said in red and returns before the page moves');
   assert.match(page, /history\.pushState\(null, '', mlistHref\(\{ view \}\)\);\s*await route\(\);\s*showMessage\(\{ kind: 'success'/);
   assert.match(page, /questions = \{ 'merge-button': mergeQuestion\(ticket\), 'close-button': closeQuestion\(ticket\), 'go-button': goQuestion\(ticket\) \}/, 'the ticket page\'s own questions before a merge, close or go');
 });
@@ -267,7 +268,7 @@ test('the ask\'s main control is also above the ticket\'s text, the same as the 
   }
 });
 
-test('a choice made in either dropdown shows in the other, so neither Send posts a stale letter', () => {
+test('a choice made in either dropdown shows in the other, and a pick posts once, not once per dropdown', () => {
   const select = () => {
     const el = { value: 'A', addEventListener: (type, fn) => { el[type] = fn; } };
     return el;
@@ -280,5 +281,9 @@ test('a choice made in either dropdown shows in the other, so neither Send posts
   bottom.value = 'A';
   bottom.change();
   assert.equal(top.value, 'A');
-  assert.match(readFileSync(WEB('page-mlist.mjs'), 'utf8'), /linkPicks\(main\.querySelectorAll\('form\.mlist-pick select'\)\);/);
+  const page = readFileSync(WEB('page-mlist.mjs'), 'utf8');
+  assert.match(page, /linkPicks\(picks\);/);
+  assert.match(page, /sel\.addEventListener\('change', \(\) => \{ if \(sel\.value\) sel\.form\.requestSubmit\(\); \}\);/, 'a pick posts on change, never the placeholder');
+  assert.match(page, /if \(buttons\.some\(\(b\) => b\.disabled\)\) return;/, 'a second submit while one is posting is ignored');
+  assert.match(page, /form\.mlist-answer button, form\.mlist-pick select/, 'the dropdowns are turned off while the post is on its way');
 });

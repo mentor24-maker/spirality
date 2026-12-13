@@ -637,8 +637,10 @@ span.action.answer-in-icon { color: var(--status-ok-ink); }
 .quick .held-report { margin: 0; font-size: var(--text-base); }
 /* SP-423: the ticket page's Your Answer dropdown, its letter and Send on one row. */
 .quick form.pick-action label { display: block; font-weight: 600; margin-bottom: var(--space-3); }
-.quick form.pick-action .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
-.quick form.pick-action select { flex: 1 1 12rem; min-width: 0; }
+select.answer-select { display: block; width: var(--field-w-long); max-width: 100%; margin: 20px 0; }
+.answer-options { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+.answer-options li { margin: 0 0 var(--space-3); }
+.answer-letter { font-weight: 600; }
 details.details { border-top: 1px solid var(--border-black); padding-top: 0.75rem; }
 details.details > summary { cursor: pointer; font-weight: 600; margin-bottom: 0.5rem; }
 /* SP-291: while a loop has the ticket its details sit in the right column, open, under any actions. */
