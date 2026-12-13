@@ -373,8 +373,10 @@ The items below marked **missing**, gathered here so they can become tickets:
    the project's settings file and `verify` gate (with the `.gitignore` line
    and `CLAUDE.md` sections its lanes need), and installs its lanes with
    Spirality's installer. WaveCenter's lanes (except its `loop-handoff`
-   lane) run on release-4 since 2026-12-11 (SP-575); WaveCenter, Normie and
-   PressPlay still carry the copy they were given (`scripts/`, `lib/`, `loop/`, `.claude/`); removing
+   lane) run on release-4 since 2026-12-11 (SP-575), and PressPlay's since
+   2026-12-13 (SP-584); no PressPlay lane runs its own copy any more.
+   WaveCenter, Normie and PressPlay still carry the copy they were given
+   (`scripts/`, `lib/`, `loop/`, `.claude/`) in their repositories; removing
    it is a ticket in each one's own queue (move 6). StarCaster removed its
    copy on 2026-11-26 (StarCaster #1109, "Delete StarCaster's copy of the
    loop once its lanes run from Spirality"). Checked on each repository's
