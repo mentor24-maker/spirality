@@ -69,12 +69,15 @@ intake lane could not set a new ticket's type.
   read back (it ran release-2). Review and intake were asleep between passes;
   the build lane had started a pass at 4:02 PM on release-2, which is never
   stopped. The move takes effect at each lane's next pass.
-- **First clean pass on release-4:** not yet seen when this was written; check
-  `cat ~/loop-logs/releases/last-starcaster` and that
-  `grep -c "unknown field(s): kind" ~/loop-logs/starcaster-loop-intake.log`
-  stays at 16.
+- **First clean pass on release-4:** the review lane's 4:09 PM Mountain pass
+  ran on release-4 (`last-starcaster` reads `release-4`), and the refusal
+  count in `starcaster-loop-intake.log` was still 16 at 4:13 PM. Intake next
+  wakes about 4:41 PM; its log should say it runs on release-4 and the count
+  should stay at 16.
 - **Types set (4:03 PM, each read back), taken from each spec's own `## Kind`
   line:** SC-931, SC-932, SC-941, SC-991, SC-993, SC-994, SC-1001 feature;
   SC-940, SC-979, SC-1003 fix; SC-933, SC-942 documentation. SC-990 and
-  SC-992 already had one.
+  SC-992 already had one. Added after review (4:13 PM, read back): SC-934,
+  SC-963, SC-999 feature; SC-946, SC-949, SC-950, SC-952, SC-962, SC-988 fix;
+  SC-989 operational.
 - **Undo:** `npm run clickup -- release back --project starcaster`.
