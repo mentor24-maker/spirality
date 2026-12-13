@@ -80,4 +80,13 @@ intake lane could not set a new ticket's type.
   SC-992 already had one. Added after review (4:13 PM, read back): SC-934,
   SC-963, SC-999 feature; SC-946, SC-949, SC-950, SC-952, SC-962, SC-988 fix;
   SC-989 operational.
+- **Second sweep (4:26 PM, each read back):** the log's 16 quoted refusals
+  were only the passes that used the tracker's exact words; others wrote it
+  in their own words. So every StarCaster ticket still showing `type: (none)`
+  whose spec has a `## Kind` line or a "Proposed kind" was given it:
+  feature SC-929, SC-930, SC-939, SC-960, SC-964 to SC-969, SC-971 and
+  SC-972, SC-974 to SC-978, SC-985 to SC-987, SC-996 to SC-998, SC-1000,
+  SC-1002, SC-1004; fix SC-936 to SC-938, SC-943, SC-980; documentation
+  SC-951; operational SC-970. Tickets with no kind named anywhere (weekly
+  reports, CI repairs such as SC-955, SC-981, SC-1005) were left alone.
 - **Undo:** `npm run clickup -- release back --project starcaster`.
