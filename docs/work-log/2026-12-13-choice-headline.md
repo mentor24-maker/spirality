@@ -1,0 +1,3 @@
+## 2026-12-13 — Make every multiple-choice option on a question card carry a bold headline and a short description (#509)
+
+When a loop asks Dane a multiple-choice question, each option must now be written as a letter, a bold headline of under 10 words, then a fuller description of under 50 words. The `ask` command refuses a card whose options lack that form and says which option to fix, so the ticket page can later spell the options out under its dropdown. The contract and the four lane skills show the form with an example. Cards with no choices, and choices written inside a sentence, are unchanged.
