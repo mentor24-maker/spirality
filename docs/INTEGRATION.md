@@ -368,6 +368,7 @@ is a ticket in that project's own queue, filed once Spirality's side is Live:
    WaveCenter's lanes moved onto release-4 on 2026-12-11 (SP-575); its
    `loop-handoff` lane still runs WaveCenter's copy. PressPlay's lanes moved
    onto release-4 on 2026-12-13 (SP-584), so none of them runs its copy.
+   StarCaster was named onto release-4 on 2026-12-13 (SP-589).
 6. In each project's queue: remove the copied loop (`loop/`, the copied
    `.claude/` skills and hooks) and, in StarCaster, the tracker posting in
    `scripts/lib/clickup.cjs` and the watchdogs in `run_bus_relay.sh`.

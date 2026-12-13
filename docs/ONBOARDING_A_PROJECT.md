@@ -375,6 +375,7 @@ The items below marked **missing**, gathered here so they can become tickets:
    Spirality's installer. WaveCenter's lanes (except its `loop-handoff`
    lane) run on release-4 since 2026-12-11 (SP-575), and PressPlay's since
    2026-12-13 (SP-584); no PressPlay lane runs its own copy any more.
+   StarCaster's lanes were named onto release-4 on 2026-12-13 (SP-589).
    WaveCenter, Normie and PressPlay still carry the copy they were given
    (`scripts/`, `lib/`, `loop/`, `.claude/`) in their repositories; removing
    it is a ticket in each one's own queue (move 6). StarCaster removed its

@@ -55,3 +55,26 @@ review and intake lanes off in between.
   on another release. Going back to PressPlay's own copy means reverting
   #36 first (that copy refuses the `manifestVersion` line), then
   `scripts/install_loop_runner.sh --install` in PressPlay's checkout.
+
+### 2026-12-13 — StarCaster onto release-4 (SP-589)
+
+StarCaster's lanes were still on release-2, whose ticket tool sends the old
+`kind` field. The tracker has refused that since 11/28 (SP-426), so StarCaster's
+intake lane could not set a new ticket's type.
+
+- **Checked first:** every StarCaster loop and relay launch file already names
+  Spirality's `loop_runner.sh` / `run_relay.sh`, and StarCaster's
+  `spirality.project.json` has `"manifestVersion": 2`.
+- **4:02 PM Mountain:** `release name --project starcaster --to release-4`,
+  read back (it ran release-2). Review and intake were asleep between passes;
+  the build lane had started a pass at 4:02 PM on release-2, which is never
+  stopped. The move takes effect at each lane's next pass.
+- **First clean pass on release-4:** not yet seen when this was written; check
+  `cat ~/loop-logs/releases/last-starcaster` and that
+  `grep -c "unknown field(s): kind" ~/loop-logs/starcaster-loop-intake.log`
+  stays at 16.
+- **Types set (4:03 PM, each read back), taken from each spec's own `## Kind`
+  line:** SC-931, SC-932, SC-941, SC-991, SC-993, SC-994, SC-1001 feature;
+  SC-940, SC-979, SC-1003 fix; SC-933, SC-942 documentation. SC-990 and
+  SC-992 already had one.
+- **Undo:** `npm run clickup -- release back --project starcaster`.
