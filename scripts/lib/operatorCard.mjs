@@ -359,6 +359,59 @@ function evidenceProblems(card) {
   return problems;
 }
 
+export const CHOICE_HEADLINE_MAX_WORDS = 10;
+export const CHOICE_DESCRIPTION_MAX_WORDS = 50;
+
+/**
+ * The lettered (`A) …`) or numbered (`1) …`, `1. …`) choice lines of a card's
+ * `@@NEEDED`, outside fences, as `[{ label, text }]`. Only a run in order
+ * counts (A, B, C… or 1, 2, 3…), of at least two; a numbered run only when the
+ * `Your move:` line names two of its numbers, so a numbered checking list is
+ * never taken for a choice. Choices written inline in a sentence are not read.
+ */
+export function choiceLines(needed) {
+  const prose = fenceLines(needed).filter(({ role }) => role === 'prose').map(({ line }) => line.trim());
+  const lettered = [];
+  const numbered = [];
+  let move = '';
+  for (const line of prose) {
+    if (/^Your move:/i.test(line)) { move = line; continue; }
+    const l = /^([A-Z])\)\s+(.*)$/.exec(line);
+    if (l) {
+      if (l[1] === String.fromCharCode(65 + lettered.length)) lettered.push({ label: l[1], text: l[2] });
+      else if (l[1] === 'A') lettered.splice(0, lettered.length, { label: 'A', text: l[2] });
+      continue;
+    }
+    const n = /^(\d+)[.)]\s+(.*)$/.exec(line);
+    if (n) {
+      if (Number(n[1]) === numbered.length + 1) numbered.push({ label: n[1], text: n[2] });
+      else if (n[1] === '1') numbered.splice(0, numbered.length, { label: '1', text: n[2] });
+    }
+  }
+  if (lettered.length > 1) return lettered;
+  const named = new Set(move.match(/\d+/g) ?? []);
+  return numbered.length > 1 && numbered.filter((o) => named.has(o.label)).length > 1 ? numbered : [];
+}
+
+/**
+ * Problems with the written form of the choices in `@@NEEDED` (SP-588):
+ * `A) **Headline under 10 words.** Fuller description, under 50 words.` A card
+ * with no choices has none.
+ */
+export function choiceFormProblems(needed) {
+  const problems = [];
+  for (const { label, text } of choiceLines(needed)) {
+    const form = `Write option ${label} as: ${label}) **Headline under ${CHOICE_HEADLINE_MAX_WORDS} words.** Fuller description, under ${CHOICE_DESCRIPTION_MAX_WORDS} words.`;
+    const m = /^\*\*(.+?)\*\*\s*(.*)$/.exec(text);
+    if (!m) { problems.push(`@@NEEDED option ${label} has no bold headline. ${form}`); continue; }
+    const headline = countWords(m[1]);
+    const description = countWords(m[2]);
+    if (headline >= CHOICE_HEADLINE_MAX_WORDS) problems.push(`@@NEEDED option ${label}'s headline is ${headline} words; it must be under ${CHOICE_HEADLINE_MAX_WORDS}. ${form}`);
+    if (description >= CHOICE_DESCRIPTION_MAX_WORDS) problems.push(`@@NEEDED option ${label}'s description is ${description} words; it must be under ${CHOICE_DESCRIPTION_MAX_WORDS}. ${form}`);
+  }
+  return problems;
+}
+
 /** Every problem with a card, as plain sentences. Empty when the card is good. */
 export function validateCard(card) {
   const problems = [];
@@ -371,6 +424,7 @@ export function validateCard(card) {
   else if (words > CONTEXT_MAX_WORDS) problems.push(`@@CONTEXT is ${words} words; the ceiling is ${CONTEXT_MAX_WORDS}. The long version belongs in the description (use describe).`);
   if (!card.needed) problems.push('@@NEEDED is empty. State the specific ask. "Nothing right now" is a fine answer, but write it down.');
   problems.push(...yourMoveProblems(card.needed));
+  problems.push(...choiceFormProblems(card.needed));
   problems.push(...mergeChoiceProblems(card.needed));
   problems.push(...mergeChoiceOutsideNeededProblems(card));
   problems.push(...dopplerWriteProblems(card));

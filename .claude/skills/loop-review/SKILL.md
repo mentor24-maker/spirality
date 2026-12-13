@@ -306,3 +306,8 @@ for**, in his words.
 **No link, on work with a visible surface, is a review FAILURE** — send it
 back. Work with genuinely no visible surface says so in one line (*"nothing to
 look at; this is a check that runs in CI"*).
+
+**Choices on a card (SP-588).** Write each lettered or numbered option as one
+line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
+`ask` refuses an option without the bold headline. Example:
+`A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`

@@ -282,3 +282,9 @@ test('a choice made in either dropdown shows in the other, so neither Send posts
   assert.equal(top.value, 'A');
   assert.match(readFileSync(WEB('page-mlist.mjs'), 'utf8'), /linkPicks\(main\.querySelectorAll\('form\.mlist-pick select'\)\);/);
 });
+
+test('askOptions reads the headline-and-description form of a choice line (SP-588)', () => {
+  const opts = askOptions('A) **Keep it on the Mini.** It stays where it runs today.\nB) **Move it to a hosted server.** It costs money.');
+  assert.deepEqual(opts.map((o) => o.letter), ['A', 'B']);
+  assert.equal(opts[0].words, '**Keep it on the Mini.** It stays where it runs today.');
+});

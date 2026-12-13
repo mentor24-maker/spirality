@@ -241,3 +241,8 @@ status set, so that is a click-by-click step in the ClickUp web app. The loops
 key off these exact names, matched case-insensitively:
 `Rework, Queued, Building, In review, Needs your input, Ready to launch, Live`.
 `Live` must be a **closed**-type status.
+
+**Choices on a card (SP-588).** Write each lettered or numbered option as one
+line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
+`ask` refuses an option without the bold headline. Example:
+`A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
