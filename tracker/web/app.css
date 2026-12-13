@@ -1084,6 +1084,7 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .mlist-answers.mlist-answers-top { margin: 0 0 var(--space-4); }
 .mlist-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0; }
 .mlist-answer label { flex: 1 0 100%; font-weight: 600; }
+.mlist-answer .answer-options { flex: 1 0 100%; }
 .mlist-answer select, .mlist-answer input { flex: 1 1 12rem; min-width: 0; min-height: var(--tap-target); box-sizing: border-box; font-size: var(--text-md); }
 .mlist-answer .btn { min-width: 6rem; }
 .mlist-other summary { list-style: none; }

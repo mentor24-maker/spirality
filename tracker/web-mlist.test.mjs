@@ -287,3 +287,7 @@ test('a choice made in either dropdown shows in the other, and a pick posts once
   assert.match(page, /if \(buttons\.some\(\(b\) => b\.disabled\)\) return;/, 'a second submit while one is posting is ignored');
   assert.match(page, /form\.mlist-answer button, form\.mlist-pick select/, 'the dropdowns are turned off while the post is on its way');
 });
+
+test('the phone page lists the options on their own row under the dropdown, not beside it (SP-587)', () => {
+  assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.mlist-answer \.answer-options \{[^}]*flex: 1 0 100%;/);
+});
