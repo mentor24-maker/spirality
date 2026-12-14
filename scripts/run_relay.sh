@@ -212,10 +212,9 @@ trap 'rm -rf "$LOCK" 2>/dev/null; [ -n "$PULL_OUTPUT" ] && rm -f "$PULL_OUTPUT";
 # other lane; a stale lock is cleared, judged as the lanes judge it: any lane's
 # runner, the relay or a release fetch may hold it, anything else is stale.
 take_sync_lock() {
-  local waited=0 holder
+  local waited=0
   until mkdir "$SYNC_LOCK" 2>/dev/null; do
-    holder="$(cat "$SYNC_LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
+    if ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
       if take_over_stale_lock "$SYNC_LOCK"; then
         echo "[relay] cleared a STALE sync lock ($LOCK_STALE_WHY)"
         break
