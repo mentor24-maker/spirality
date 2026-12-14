@@ -63,6 +63,9 @@ run_relay_queue_watchdogs() {
     if [ -n "$nobus" ]; then args=(); elif [ -n "$dry" ]; then currency_extra+=(--dry-run); fi
     [ -n "$before" ] && args+=(--before "$before")
     [ -n "$pull_output" ] && [ -s "$pull_output" ] && args+=(--pull-output "$pull_output")
+    # The relay's tally of passes that could not take the sync lock, when it
+    # keeps one (RELAY_SYNC_SKIPS_FILE, set by run_relay.sh).
+    [ -n "${RELAY_SYNC_SKIPS_FILE:-}" ] && [ -s "$RELAY_SYNC_SKIPS_FILE" ] && args+=(--sync-skips "$RELAY_SYNC_SKIPS_FILE")
     "$repo/scripts/run_with_time_limit.sh" "$limit" -- node "$repo/scripts/checkout_currency.mjs" ${args[@]+"${args[@]}"} ${currency_extra[@]+"${currency_extra[@]}"}
     status=$?
     if [ "$status" -ne 0 ]; then
