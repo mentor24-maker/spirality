@@ -22,6 +22,8 @@
  * Flags the relay passes after its own pull (scripts/lib/relay_queue_watchdogs.sh):
  *   --before <sha>         where main was before the pull: moved and now level is "behind, pulled"
  *   --pull-output <file>   what a refused pull said, so the reason named is git's own
+ *   --sync-skips <file>    the relay's count of passes in a row that could not take the sync
+ *                          lock: "<count> <first skipped, epoch seconds> <lock folder>"
  *   --dry-run              print what would be posted, post and write nothing
  *
  * The first line is always one of: `current`, `behind, pulled`,
@@ -58,6 +60,7 @@ const FIX = flag('fix');
 const DRY = flag('dry-run');
 const BEFORE = arg('before');
 const PULL_OUTPUT_FILE = arg('pull-output');
+const SYNC_SKIPS_FILE = arg('sync-skips');
 const NOW = Date.now();
 const NODE = nodeName();
 // The checkout being watched: the folder this command runs in (the relay
@@ -161,7 +164,17 @@ function reading() {
     blocking = added.ok ? currency.untrackedBlockers(lines(added.stdout), untracked) : [];
   }
 
+  // The relay's tally of passes that gave up waiting for the sync lock.
+  let syncLockSkips = null;
+  if (SYNC_SKIPS_FILE) {
+    try {
+      const [count, since, ...lock] = fs.readFileSync(SYNC_SKIPS_FILE, 'utf8').trim().split(/\s+/);
+      if (Number(count) > 0) syncLockSkips = { count: Number(count), since: Number(since) ? Number(since) * 1000 : null, lockPath: lock.join(' ') };
+    } catch { syncLockSkips = null; }
+  }
+
   return currency.classify({
+    syncLockSkips,
     branch, dirty, fetched, behind, ahead, mergeStderr,
     unreachableWhy: 'this checkout has no origin/main to compare with (the relay\'s pull fetches it), so how far behind it is cannot be known',
     merged: Boolean(BEFORE && head && BEFORE !== head),
