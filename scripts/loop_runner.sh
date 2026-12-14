@@ -470,11 +470,10 @@ lane_heartbeat() {
 # for another lane; a stale lock is cleared, as above.
 SYNC_LOCK="$LOG_DIR/$LANE-sync.lock"
 take_sync_lock() {
-  local waited=0 holder
+  local waited=0
   until mkdir "$SYNC_LOCK" 2>/dev/null; do
     # Any lane's runner, the relay or a release fetch may hold it; anything else is stale.
-    holder="$(cat "$SYNC_LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
+    if ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
       if take_over_stale_lock "$SYNC_LOCK"; then
         echo "[loop-runner] $(date "+%H:%M:%S") cleared a STALE sync lock ($LOCK_STALE_WHY)" >> "$LOG"
         break
