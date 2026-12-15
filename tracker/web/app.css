@@ -607,7 +607,7 @@ span.action.answer-in-icon { color: var(--status-ok-ink); }
 /* SP-424: his move's controls, straight under the status line. */
 .quick .quick-actions { margin: 0 0 1.25rem; }
 .quick .quick-actions > :last-child { margin-bottom: 0; }
-.quick .ticket-name { margin: -0.5rem 0 1rem; font-size: var(--text-base); }
+.quick .ticket-brief { margin: -0.5rem 0 1rem; font-size: var(--text-lg); line-height: var(--leading-tight); color: var(--ink-secondary); }
 /* SP-290: the status, first under the heading; its line behind the "i". SP-486: in bold section-heading type. */
 .quick .status-line { position: relative; margin: -0.5rem 0 1rem; font-size: var(--text-lg); font-weight: 700; line-height: var(--leading-tight); }
 .quick .status-name { font-weight: 700; }

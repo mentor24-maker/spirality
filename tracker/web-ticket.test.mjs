@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { seedDemo } from './demoData.mjs';
-import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, renderReplyForm, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, renderUploadForm, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
+import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, renderReplyForm, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, ticketBrief, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, renderUploadForm, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import operatorCard from '../lib/operatorCard.js';
 import machineComment from '../lib/machineComment.js';
@@ -412,8 +412,8 @@ test('Quick Action with no card: the title and the description\'s first paragrap
     comments: [{ body: 'An ordinary comment.' }],
   });
   assert.equal(html, [
-    '<h1>his words</h1>',
-    '<p class="ticket-name quiet">Ticket name: Fix it</p>',
+    '<h1>Fix it</h1>',
+    '<p class="ticket-brief">his words</p>',
     '<h2 class="request-heading">Original Request</h2>',
     '<p class="original-request">his words</p>',
     '<h2 class="request-heading">How the Loop Understood It</h2>',
@@ -424,6 +424,27 @@ test('Quick Action with no card: the title and the description\'s first paragrap
     '<h1>Fix it</h1>\n<p class="summary">Open a ticket and see it.</p>');
   assert.equal(renderQuickAction({ name: 'Empty', description: '' }), '<h1>Empty</h1>');
   assert.equal(firstParagraph('- a list\n\nProse.'), 'Prose.');
+});
+
+test('Quick Action: the name is the headline and the ## Brief line the subheading (SP-594)', () => {
+  const asked = '## Asked\n```\nHis long title\n\nwords\n```\n';
+  // A brief beats his title, whatever his title says.
+  const both = renderQuickAction({ name: 'Real name', description: `${asked}\n## Brief\n\nShort plain brief here.\n\n## Goal\nG.` });
+  assert.match(both, /^<h1>Real name<\/h1>\n<p class="ticket-brief">Short plain brief here\.<\/p>/);
+  assert.doesNotMatch(both, /His long title<\/p>\n|Ticket name/);
+  // A ## Brief heading inside his fenced words never counts.
+  const fenced = renderQuickAction({ name: 'Real name', description: '## Asked\n```\nHis title\n\n## Brief\nfake\n```\n' });
+  assert.match(fenced, /<p class="ticket-brief">His title<\/p>/);
+  assert.doesNotMatch(fenced, /fake<\/p>\n<p|class="ticket-brief">fake/);
+  // A brief with no ## Asked block still shows; neither: no subheading.
+  assert.match(renderQuickAction({ name: 'Plain', description: '## Brief\nOnly a brief.\n## Goal\nG.' }), /^<h1>Plain<\/h1>\n<p class="ticket-brief">Only a brief\.<\/p>/);
+  assert.doesNotMatch(renderQuickAction({ name: 'Plain', description: '## Goal\nG.' }), /ticket-brief/);
+  assert.equal(ticketBrief('## Brief\n## Goal\nG.'), '');
+  assert.equal(ticketBrief('## Brief\nOne.\nTwo.'), 'One.');
+  // A bug report still opens on "Bug Report:".
+  assert.match(renderQuickAction({ name: 'x', tags: ['bug-report'], description: bugDescription() }), /^<h1>Bug Report:<\/h1>/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.quick \.ticket-brief \{[^}]*font-size: var\(--text-lg\)/);
 });
 
 // ── Quick Action: a website visitor's bug report (SP-286) ───────────────────
@@ -777,7 +798,7 @@ test('Quick Action puts his title and words first, the loop\'s reading after, an
     `@@ASKED\nx\n@@CONTEXT\n${sixty}\n@@NEEDED\nReply "go".\nYour move: Reply — "go".`).rendered));
   const description = '## Asked\n```\nTask Details needs the prompt\n\nLine one <b>\n> quoted\n`tick` *star*\n```\n\n## Order\nSliced from SP-196 ("x"), slice 1 of 2.\n\n## Goal\nThe goal.';
   const html = renderQuickAction({ name: 'Show the original request on Task Details', description, status: 'needs your input', comments: [{ body: card }] });
-  const order = ['<h1>Task Details needs the prompt</h1>', 'Ticket name: Show the original request on Task Details',
+  const order = ['<h1>Show the original request on Task Details</h1>', '<p class="ticket-brief">Task Details needs the prompt</p>',
     'Original Request', 'class="original-request"', 'Sliced from <a href="/t/SP-196">SP-196</a>', 'How the Loop Understood It',
     'class="summary">w0', 'class="needed"'];
   let at = -1;
@@ -785,9 +806,9 @@ test('Quick Action puts his title and words first, the loop\'s reading after, an
   // His words drawn as typed: escaped, never Markdown.
   assert.match(html, /<p class="original-request">Line one &lt;b&gt;\n&gt; quoted\n`tick` \*star\*<\/p>/);
   assert.doesNotMatch(html, /<code>|<em>|<blockquote>|<b>/);
-  // The same name as his title: no Ticket name line, and no slice line without ## Order.
+  // The same name as his title: no subheading, and no slice line without ## Order.
   const same = renderQuickAction({ name: 'Fix it', description: '## Asked\n```\nFix it\n\nplease\n```\n', status: 'queued' });
-  assert.doesNotMatch(same, /Ticket name:|Sliced from|How the Loop/);
+  assert.doesNotMatch(same, /ticket-brief|Ticket name:|Sliced from|How the Loop/);
   assert.match(same, /^<h1>Fix it<\/h1>\n<p class="status-line">Status: <span class="status-name">Queued<\/span>[\s\S]*<\/p>\n<h2 class="request-heading">Original Request<\/h2>\n<p class="original-request">please<\/p>$/);
   // His words keep their line breaks on the page.
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.quick \.original-request \{[^}]*white-space: pre-wrap/);
@@ -1009,9 +1030,10 @@ test('the status is first under the heading, with its line behind an information
   // The same through the whole page, as AL-2 in the demo shows it.
   const al2 = renderQuickAction({ name: 'Ship it', description: '', status: 'ready to launch', answerIn: true });
   assert.match(al2, /role="tooltip">Your answer is in; the loop takes it from here/);
-  // Under the Ticket name line when his title differs.
+  // The name is the headline and his title the subheading under it when they differ.
   const renamed = renderQuickAction({ name: 'Loop name', description: '## Asked\n```\nHis title\n\nwords\n```\n', status: 'building' }).split('\n');
-  assert.match(renamed[1], /class="ticket-name/);
+  assert.equal(renamed[0], '<h1>Loop name</h1>');
+  assert.equal(renamed[1], '<p class="ticket-brief">His title</p>');
   assert.match(renamed[2], /^<p class="status-line">Status: <span class="status-name">Building</);
   // No status, no line; an unknown status is named but has no icon.
   assert.equal(renderStatusLine({ status: '' }), '');

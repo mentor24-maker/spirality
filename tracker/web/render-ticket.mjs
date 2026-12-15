@@ -131,6 +131,28 @@ export function originalRequest(description) {
   return { title, words, slicedFrom };
 }
 
+/**
+ * The ticket's one-line brief (SP-594): the first non-blank line under a
+ * `## Brief` heading in the description, shown as the subheading under the
+ * ticket page's headline. Headings inside a fence (his own words under
+ * `## Asked`) are never read. Returns '' when there is none. Text only.
+ */
+export function ticketBrief(description) {
+  const lines = String(description ?? '').replace(/\r\n?/g, '\n').split('\n');
+  let run = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (run) { if (closesFence(lines[i], run)) run = null; continue; }
+    const fence = FENCE.exec(lines[i]);
+    if (fence) { run = fence[1]; continue; }
+    if (!/^##\s+Brief\s*$/i.test(lines[i])) continue;
+    for (let j = i + 1; j < lines.length && !HEADING.test(lines[j]); j += 1) {
+      if (lines[j].trim()) return lines[j].trim();
+    }
+    return '';
+  }
+  return '';
+}
+
 /** The tag a website visitor's bug report is filed with (StarCaster's composeBugReportTask). */
 export const BUG_REPORT_TAG = 'bug-report';
 
@@ -504,7 +526,7 @@ export function askParagraphs(ask) {
  * needed is that newest card's ask, drawn only while the ticket is in one of
  * his two statuses and his answer is not in (renderAnswerIn); a card stays in
  * the thread after he answers, and its ask is no longer his move (SP-118).
- * Under the heading (and the Ticket name line) comes renderStatusLine. On
+ * Under the heading (and the subheading) comes renderStatusLine. On
  * the ticket page, `actions` (his move's controls, SP-424) come straight
  * under that line and the ask is drawn by renderAskLayout, only its headline
  * red; the phone page gives no `actions` and keeps the ask in one red block.
@@ -513,8 +535,8 @@ export function askParagraphs(ask) {
  * the checking steps, then Post Reply.
  *
  * When the description carries his `## Asked` request (SP-213), his own
- * words come first: his title is the heading (the ticket's current name on a
- * quiet line under it when a loop renamed it), then his words exactly as he
+ * words come first: the ticket's name is the heading, with the brief (or his
+ * title, when it differs from the name) under it as a subheading, then his words exactly as he
  * typed them under "Original Request", a link to the ticket a slice was cut
  * from, and only then the summary, under "How the Loop Understood It".
  *
@@ -538,9 +560,12 @@ export function renderQuickAction(t, { actions = null, reply = '', upload = '' }
   const summary = card ? cardContext(card.body) ?? fallback : fallback;
   const ask = shownAsk(t);
   const asked = originalRequest(description);
+  // The headline is always the ticket's name; the subheading is its `## Brief`, else his title when that differs (SP-594).
+  const brief = ticketBrief(description) || (asked && String(name ?? '').trim() !== asked.title ? asked.title : '');
+  const sub = brief ? `<p class="ticket-brief">${escapeHtml(brief)}</p>` : '';
   const top = asked ? [
-    `<h1>${escapeHtml(asked.title)}</h1>`,
-    String(name ?? '').trim() !== asked.title ? `<p class="ticket-name quiet">Ticket name: ${escapeHtml(name)}</p>` : '',
+    `<h1>${escapeHtml(name)}</h1>`,
+    sub,
     status,
     '<h2 class="request-heading">Original Request</h2>',
     `<p class="original-request">${escapeHtml(asked.words)}</p>`,
@@ -552,7 +577,7 @@ export function renderQuickAction(t, { actions = null, reply = '', upload = '' }
     `<p class="bug-words">${escapeHtml(report.words)}</p>`,
     report.facts.length ? `<ul class="bug-facts">${report.facts.map(bugReportFact).join('')}</ul>` : '',
     report.screenshots ? '<p class="bug-shots quiet">Screenshots are attached: see the description on the right.</p>' : '',
-  ] : [`<h1>${escapeHtml(name)}</h1>`, status];
+  ] : [`<h1>${escapeHtml(name)}</h1>`, sub, status];
   return [
     ...top,
     summary ? `<p class="summary">${renderInline(summary)}</p>` : '',

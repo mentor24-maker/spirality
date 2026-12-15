@@ -113,6 +113,11 @@ step to take.
    still returns a clean 200. Use a fenced block. The script refuses them.
 
    ````
+   ## Brief
+   One line, 10 to 20 words, plain English, the most important words first,
+   saying what the ticket does. The tracker shows it as the subheading under
+   the ticket's name.
+
    ## Goal
    One or two sentences: what this task does about it.
 
