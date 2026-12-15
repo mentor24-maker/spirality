@@ -634,8 +634,8 @@ async function recordPrFiles(ticket, repo, number, read = null) {
  */
 function livePrState(found, repo) {
   if (!found) return null;
-  if (`${found.owner}/${found.repo}`.toLowerCase() !== String(repo).toLowerCase()) return { number: found.number, state: null };
-  const view = gh(['pr', 'view', String(found.number), '--repo', repo, '--json', 'state']);
+  // Read where the pull request was recorded, which may be another repository (SP-598).
+  const view = gh(['pr', 'view', String(found.number), '--repo', `${found.owner}/${found.repo}`, '--json', 'state']);
   if (!view.ok) return { number: found.number, state: null };
   try { return { number: found.number, state: String(JSON.parse(view.stdout).state || '') || null }; } catch { return { number: found.number, state: null }; }
 }
@@ -2854,10 +2854,8 @@ if (cmd === 'whoami') {
    *  none, state '' with a `why` when it could not be read. */
   const prStateOf = (found) => {
     if (!found) return null;
-    if (`${found.owner}/${found.repo}`.toLowerCase() !== String(repo).toLowerCase()) {
-      return { number: found.number, state: '', why: `the recorded PR is in ${found.owner}/${found.repo}, not ${repo}` };
-    }
-    const view = gh(['pr', 'view', String(found.number), '--repo', repo, '--json', 'state,number']);
+    // Read where it was recorded, which may be another repository (SP-598).
+    const view = gh(['pr', 'view', String(found.number), '--repo', `${found.owner}/${found.repo}`, '--json', 'state,number']);
     if (!view.ok) return { number: found.number, state: '', why: view.stderr.trim().slice(0, 200) || 'gh failed' };
     try { return { number: found.number, state: String(JSON.parse(view.stdout).state || '') }; } catch { return { number: found.number, state: '', why: 'gh returned non-JSON' }; }
   };
@@ -2958,10 +2956,8 @@ if (cmd === 'whoami') {
     if (!ownPr) return false;
     let prJson = null;
     let unread = '';
-    if (`${ownPr.owner}/${ownPr.repo}`.toLowerCase() !== String(repo).toLowerCase()) {
-      unread = `the recorded PR is in ${ownPr.owner}/${ownPr.repo}, not ${repo}`;
-    } else {
-      const view = gh(['pr', 'view', String(ownPr.number), '--repo', repo, '--json', 'state,mergedAt,baseRefName']);
+    {
+      const view = gh(['pr', 'view', String(ownPr.number), '--repo', `${ownPr.owner}/${ownPr.repo}`, '--json', 'state,mergedAt,baseRefName']);
       if (!view.ok) unread = view.stderr.trim().slice(0, 200) || 'gh failed';
       else {
         try { prJson = JSON.parse(view.stdout); } catch { unread = 'gh returned non-JSON'; }
@@ -3009,7 +3005,7 @@ if (cmd === 'whoami') {
     const noteId = await postNote(task, plan.body, `PR #${ownPr.number} merged elsewhere and the ticket moved to ${dest.status}`);
     say(task, 'merged-elsewhere', `PR #${ownPr.number}${plan.mergedAt ? ` merged at ${plan.mergedAt}` : ''} with no merge word here; ticket -> ${dest.status} (verified)${noteId ? '' : ' (note FAILED, see below)'} (${dest.why})`);
     await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr: ownPr, dest, already: true }), `PR #${ownPr.number} merged elsewhere`);
-    await afterMainMoved(task, ownPr.number);
+    if (`${ownPr.owner}/${ownPr.repo}`.toLowerCase() === String(repo).toLowerCase()) await afterMainMoved(task, ownPr.number);
     return true;
   };
 
@@ -3068,12 +3064,13 @@ if (cmd === 'whoami') {
     if (decision.act === 'refuse') { await refuse(decision.reason, 'This ticket is not in a state a script may merge from.', decision.refusalCode); return; }
 
     const pr = decision.pr;
-    if (`${pr.owner}/${pr.repo}`.toLowerCase() !== String(repo).toLowerCase()) {
-      unchecked.push(`${task.id}: the recorded PR ${pr.url} is in ${pr.owner}/${pr.repo}, not this project's ${repo} — not merged; an agent session has to look`);
-      say(task, 'unchecked', `PR #${pr.number} is in another repository (${pr.owner}/${pr.repo})`);
-      return;
-    }
-    const view = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', PR_VIEW_FIELDS.join(',')]);
+    // The pull request is read and merged where it was recorded (SP-598). In a
+    // repository other than the project's own there is no CI and no local clone
+    // to compare commits in: the merge is pinned to the reviewed commit alone,
+    // and the project's pre-merge step and main-moved tell-round do not apply.
+    const prRepo = `${pr.owner}/${pr.repo}`;
+    const foreign = prRepo.toLowerCase() !== String(repo).toLowerCase();
+    const view = gh(['pr', 'view', String(pr.number), '--repo', prRepo, '--json', PR_VIEW_FIELDS.join(',')]);
     if (!view.ok) {
       unchecked.push(`${task.id}: could not read PR #${pr.number} from GitHub (${view.stderr.trim().slice(0, 200)}) — merge authorization still pending`);
       say(task, 'unchecked', `could not read PR #${pr.number}`);
@@ -3082,7 +3079,7 @@ if (cmd === 'whoami') {
     let prJson;
     try { prJson = JSON.parse(view.stdout); } catch { unchecked.push(`${task.id}: gh returned non-JSON for PR #${pr.number} — merge authorization still pending`); say(task, 'unchecked', `PR #${pr.number} unreadable`); return; }
 
-    let gate = githubGate(prJson);
+    let gate = githubGate(prJson, { allowNoChecks: foreign });
 
     // Already merged (SP-216): an earlier pass merged it and could not read
     // the result back, or it was merged by hand on GitHub. Nothing is left to
@@ -3125,7 +3122,7 @@ if (cmd === 'whoami') {
         const failed = [!noteId && 'note FAILED', !stuck && 'marker UNVERIFIED'].filter(Boolean);
         say(task, 'already-merged', `PR #${pr.number}${plan.mergedAt ? ` merged at ${plan.mergedAt}` : ''}; ticket -> ${dest.status} (verified); recorded on ${who}'s comment ${decision.commentId}${failed.length ? ` (${failed.join(', ')}, see below)` : ''} (${dest.why})${plan.healed ? '; replaces the old "already merged" refusal' : ''}`);
         await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr, dest, already: true }), `PR #${pr.number} already merged`);
-        await afterMainMoved(task, pr.number);
+        if (!foreign) await afterMainMoved(task, pr.number);
         return;
       }
     }
@@ -3135,7 +3132,7 @@ if (cmd === 'whoami') {
     // merge on a green that described an older branch.
     if (gate.action === 'update-branch') {
       if (dryRun) { say(task, 'would-update-branch', `PR #${pr.number}: ${gate.reason}`); return; }
-      const upd = gh(['pr', 'update-branch', String(pr.number), '--repo', repo]);
+      const upd = gh(['pr', 'update-branch', String(pr.number), '--repo', prRepo]);
       if (upd.ok) { say(task, 'caught-up', `PR #${pr.number} was behind main; caught up, its checks re-run, the next pass decides`); return; }
       gate = { action: 'conflict', cannotTell: false, reason: `the branch could not be caught up with main (${upd.stderr.trim().slice(0, 200)})` };
     }
@@ -3237,7 +3234,7 @@ if (cmd === 'whoami') {
         if (!noteId) { say(task, 'unchecked', `${gate.reason} — the re-run note FAILED to post, so nothing was re-run`); return; }
         const failures = [];
         for (const id of again.runIds) {
-          const r = gh(['run', 'rerun', id, '--failed', '--repo', repo]);
+          const r = gh(['run', 'rerun', id, '--failed', '--repo', prRepo]);
           if (!r.ok) failures.push(`run ${id}: ${r.stderr.trim().slice(0, 200)}`);
         }
         if (failures.length) {
@@ -3263,7 +3260,7 @@ if (cmd === 'whoami') {
     // from the description BEFORE merging, so the dry run can say it too.
     const fresh = await readTask(task.id);
     const dest = mergeDestination(fresh.markdown_description || fresh.description);
-    const preMerge = project.preMergeCommand;
+    const preMerge = foreign ? null : project.preMergeCommand;
     if (dryRun) {
       const step = preMerge ? `would first run the pre-merge step \`${commandLine(preMerge)}\` for ${String(prJson.headRefOid || '').slice(0, 12) || 'an unknown commit'} (not run in a dry run), then merge ` : '';
       const pinned = `pinned to the reviewed commit ${String(decision.reviewedCommit).slice(0, 12)} (the head must be it, or it plus clean catch-ups of main; not checked in a dry run) `;
@@ -3278,7 +3275,7 @@ if (cmd === 'whoami') {
     const outcome = mergeWithPreMergeStep({
       command: preMerge,
       pr,
-      repo,
+      repo: prRepo,
       headSha: String(prJson.headRefOid || ''),
       // The commit the review PASS names (SP-470): the merge is refused
       // unless the head is it plus clean catch-ups of main, and pinned.
@@ -3290,7 +3287,7 @@ if (cmd === 'whoami') {
         cwd: REPO_ROOT, env: { ...process.env, ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024,
       }),
       runGh: gh,
-      runGit: relayGit,
+      runGit: foreign ? null : relayGit,
       timeLeftMs,
     });
     if (outcome.stage === 'deferred') {
@@ -3307,7 +3304,7 @@ if (cmd === 'whoami') {
     if (!merged.ok) { await refuse(`the merge command itself failed (${merged.stderr.trim().slice(0, 300)})`, `PR #${pr.number} could not be merged.`, REFUSAL_CODES.mergeCommandFailed); return; }
 
     // `gh` exiting 0 is not a merge. Read the PR back; only MERGED earns the record.
-    const after = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', 'state,mergedAt,baseRefName']);
+    const after = gh(['pr', 'view', String(pr.number), '--repo', prRepo, '--json', 'state,mergedAt,baseRefName']);
     let afterJson = null;
     try { afterJson = after.ok ? JSON.parse(after.stdout) : null; } catch { afterJson = null; }
     const state = String(afterJson?.state || '').toUpperCase();
@@ -3326,12 +3323,14 @@ if (cmd === 'whoami') {
     // The files the pull request made, linked on the branch it merged into
     // (SP-166). Read AFTER the merge is confirmed, so it can never stop or
     // change one; a list that cannot be read says so instead of guessing.
-    const made = filesMadeLines({ repo, branch: afterJson.baseRefName, files: readPrFiles(repo, pr.number) });
+    const made = filesMadeLines({ repo: prRepo, branch: afterJson.baseRefName, files: readPrFiles(prRepo, pr.number) });
     if (made.problem) unchecked.push(`${task.id}: PR #${pr.number} merged, but ${made.problem} — the merge note says so`);
 
     const body = [
-      `Merged: PR #${pr.number} (${pr.url}) squash-merged into main at ${mergedAt}, on your comment ${decision.commentId}.`,
-      'Checks were green and the branch was up to date at merge time; the branch has been deleted.',
+      `Merged: PR #${pr.number} (${pr.url}) squash-merged into ${afterJson.baseRefName || 'main'} at ${mergedAt}, on your comment ${decision.commentId}.`,
+      foreign
+        ? `This repository (${prRepo}) is not the project's own and has no checks, so the merge was pinned to the commit review passed (${String(decision.reviewedCommit).slice(0, 12)}); the branch has been deleted.`
+        : 'Checks were green and the branch was up to date at merge time; the branch has been deleted.',
       '',
       dest.status.toLowerCase() === 'live'
         ? `This ticket is now Live (${dest.why}).`
@@ -3348,8 +3347,9 @@ if (cmd === 'whoami') {
     await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr, dest }), `PR #${pr.number} merged`);
 
     // main just moved: tell every ticket still in flight, so its next pass
-    // catches up before review instead of after (task 86bctjffu).
-    await afterMainMoved(task, pr.number);
+    // catches up before review instead of after (task 86bctjffu). A merge in
+    // another repository moved nothing of this project's main (SP-598).
+    if (!foreign) await afterMainMoved(task, pr.number);
   };
 
   const tasks = await fetchAllTasks(list);
