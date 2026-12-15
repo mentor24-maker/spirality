@@ -524,7 +524,7 @@ export function askParagraphs(ask) {
  * the description's first paragraph (its "(none attached)" line) is never
  * the summary.
  */
-export function renderQuickAction(t, { actions = null, reply = '' } = {}) {
+export function renderQuickAction(t, { actions = null, reply = '', upload = '' } = {}) {
   const { name, description, tags = [], comments = [] } = t;
   // The ticket page passes his move's controls (SP-424): they sit straight
   // under the status line, and the ask is laid out by renderAskLayout. The
@@ -558,6 +558,7 @@ export function renderQuickAction(t, { actions = null, reply = '' } = {}) {
     summary ? `<p class="summary">${renderInline(summary)}</p>` : '',
     !ask ? '' : page ? renderAskLayout(ask)
       : askParagraphs(ask).map((p) => `<p class="needed">${p.map(renderInline).join('<br>')}</p>`).join('\n'),
+    upload.trim() ? `<div class="quick-upload">${upload}</div>` : '',
     page && reply.trim() ? `<div class="quick-reply">${reply}</div>` : '',
   ].filter(Boolean).join('\n');
 }
@@ -1172,8 +1173,6 @@ export function suggestedFrom({ at }) {
  * (`choices`, `operator`); none is written here. The current status and
  * assignee always show, even when a person could not choose them. The name
  * is locked once a pull request is recorded: its title must match the name.
- * Files (SP-373) adds files to the ticket after it is filed: Upload sends
- * each picked file on its own and reports in the message strip.
  */
 export function renderEditPanel({ name, description, status, priority, tags = [], topics = [], projectTopics = [], assignee, operator, pullRequest, choices = {}, type = null, startedBy = null, outcome = null, suggestion = null }) {
   const statuses = choices.statuses ?? [];
@@ -1249,9 +1248,6 @@ export function renderEditPanel({ name, description, status, priority, tags = []
         <div class="row"><select id="edit-started-by" data-field="startedBy">${classOptions('startedBy', startedBy)}</select>${suggestion ? `<span class="quiet suggested-from">${escapeHtml(suggestedFrom(suggestion))}</span>` : ''}</div></div>
         <div class="beside"><label for="edit-outcome">How It Ended</label>
         <div class="row">${endedPicker}</div></div>
-        <div class="beside"><label for="edit-files">Files</label>
-        <div class="row"><input id="edit-files" type="file" multiple aria-describedby="edit-files-hint"><button type="button" class="btn edit-upload">Upload</button></div>
-        <span class="hint" id="edit-files-hint">Any file type, up to 10 MB each. Press Upload; the file then shows under Attachments.</span></div>
       </form>
       <form class="edit-name">
         <label for="edit-name">Name</label>
@@ -1269,7 +1265,22 @@ export function renderEditPanel({ name, description, status, priority, tags = []
 }
 
 /**
- * The Change panel's Upload (SP-373): send each file on its own through
+ * The ticket page's file picker (SP-373, moved to the left column in SP-593),
+ * as HTML: a multi-file picker and an Upload button, in the pod under his
+ * move's controls, or at the foot of the left column in any other status.
+ * Upload sends each picked file on its own (uploadEach) and reports in the
+ * message strip. Drawn only for a signed-in person; the caller decides.
+ */
+export function renderUploadForm() {
+  return `<div class="upload-files">
+        <label for="edit-files">Add Files</label>
+        <div class="row"><input id="edit-files" type="file" multiple aria-describedby="edit-files-hint"><button type="button" class="btn edit-upload">Upload</button></div>
+        <span class="hint" id="edit-files-hint">Any file type, up to 10 MB each. Press Upload; the file then shows under Attachments.</span>
+      </div>`;
+}
+
+/**
+ * Upload's sending (SP-373): send each file on its own through
  * `send(file)`, so one that fails is named and the rest still go up. A file
  * over `max` bytes is never sent. Answers `{ uploaded, notUploaded, message }`:
  * the names that went up, each that did not with why, and the message for the

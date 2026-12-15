@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { seedDemo } from './demoData.mjs';
-import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, renderReplyForm, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
+import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, renderReplyForm, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, renderUploadForm, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import operatorCard from '../lib/operatorCard.js';
 import machineComment from '../lib/machineComment.js';
@@ -347,7 +347,7 @@ test('the ticket page opens on the Quick Action section: in his two statuses one
   // His move, in order: the answer-is-in line, Merge, Close, Go, Your Answer (SP-423), a held bug report's Approve and Reject; the reply box on its own (SP-486).
   assert.match(actions, /^\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}\s*$/);
   // Left: the pod, his title and status, then the actions (SP-424), then his words and brief (renderQuickAction), the reply box last (SP-486); right: commands, files made, the ticket open, Delete.
-  assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t\) : renderQuickAction\(t, \{ actions, reply \}\)\}<\/div>/);
+  assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t, \{ upload \}\) : renderQuickAction\(t, \{ actions, reply, upload \}\)\}<\/div>/);
   assert.match(quick, /<div class="act">\s*\$\{renderCommands\(t\)\}\s*\$\{inline \? actions \+ reply : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>\s*$/);
   // The status line, the description and the comments are all in the open block.
   const details = /const ticketBody = `([\s\S]*?)`;\n  const actions/.exec(app)?.[1] ?? '';
@@ -945,7 +945,7 @@ test('Quick Action asks for his move only while the ticket waits on him (SP-118)
     assert.match(html, /role="tooltip">[^<]*Nothing is needed from you\.<\/span>/, status);
   }
   // The page hands the function the ticket's status and answerIn (the whole thread).
-  assert.match(pageScript(), /renderQuickAction\(t\)/);
+  assert.match(pageScript(), /renderQuickAction\(t, \{ upload \}\)/);
 });
 
 test('the status is first under the heading, with its line behind an information icon (SP-290)', () => {
@@ -1527,17 +1527,24 @@ test('the Change panel offers the server\'s priorities and person statuses, keep
   assert.match(bare, /<option value="" selected>Nobody<\/option>/);
 });
 
-test('SP-373: the Change panel has a Files row: a multi-file picker, the Add Task hint and an Upload button, with no inline style', () => {
-  for (const status of ['queued', 'live']) {
-    const html = renderEditPanel({ name: 'n', status });
-    assert.match(html, /<label for="edit-files">Files<\/label>/);
-    assert.match(html, /<input id="edit-files" type="file" multiple aria-describedby="edit-files-hint"><button type="button" class="btn edit-upload">Upload<\/button>/);
-    assert.match(html, /<span class="hint" id="edit-files-hint">Any file type, up to 10 MB each\. Press Upload; the file then shows under Attachments\.<\/span>/);
-    // Below How It Ended, inside the fields form; a plain button, so it never submits the form.
-    assert.ok(html.indexOf('edit-outcome') < html.indexOf('edit-files'));
-    assert.ok(html.indexOf('edit-files') < html.indexOf('<form class="edit-name">'));
-    assert.doesNotMatch(html, /style=/);
+test('SP-593: the file picker is in the left column, not the Change panel: Add Files, a multi-file picker, the hint and an Upload button, with no inline style', () => {
+  for (const status of ['queued', 'live', 'needs your input']) {
+    const panel = renderEditPanel({ name: 'n', status });
+    assert.doesNotMatch(panel, /edit-files|edit-upload|type="file"/, `no Files row in the Change panel in ${status}`);
   }
+  const html = renderUploadForm();
+  assert.match(html, /<label for="edit-files">Add Files<\/label>/);
+  assert.match(html, /<input id="edit-files" type="file" multiple aria-describedby="edit-files-hint"><button type="button" class="btn edit-upload">Upload<\/button>/);
+  assert.match(html, /<span class="hint" id="edit-files-hint">Any file type, up to 10 MB each\. Press Upload; the file then shows under Attachments\.<\/span>/);
+  assert.doesNotMatch(html, /style=/);
+  // In the left column: after the pod's content, and (in his statuses) before the reply box.
+  const t = { name: 'x', description: '', status: 'needs your input' };
+  const pod = renderQuickAction(t, { actions: '<form class="go-action"></form>', reply: '<form class="reply"></form>', upload: html });
+  assert.ok(pod.indexOf('go-action') < pod.indexOf('edit-files') && pod.indexOf('edit-files') < pod.indexOf('class="reply"'), 'under his move, above the reply box');
+  assert.match(renderQuickAction({ ...t, status: 'queued' }, { upload: html }), /<div class="quick-upload"><div class="upload-files">[\s\S]*Upload<\/button>/);
+  assert.doesNotMatch(renderQuickAction(t), /edit-files/, 'none asked for, none drawn');
+  const app = pageScript();
+  assert.match(app, /const upload = me\?\.kind === 'human' \? renderUploadForm\(\) : '';/, 'a signed-in person only');
 });
 
 test('SP-373: uploadEach sends each file on its own, skips one over the limit, names every failure with why, and never calls a failure success', async () => {
@@ -1574,7 +1581,7 @@ test('SP-373: uploadEach sends each file on its own, skips one over the limit, n
 test('SP-373: Upload sends through uploadFile to this ticket, holds the panel, reports in the message strip after the redraw, and asks for a file when none is picked', () => {
   const app = pageScript();
   const wire = app.slice(app.indexOf('function wireEditPanel'), app.indexOf('return {', app.indexOf('function wireEditPanel')));
-  const up = wire.slice(wire.indexOf("panel.querySelector('.edit-upload')"));
+  const up = wire.slice(wire.indexOf("main.querySelector('.edit-upload')"));
   assert.match(up, /if \(!files\.length\) return showMessage\(\{ kind: 'error', text: 'Pick a file first: nothing was uploaded\.' \}\);/);
   assert.match(up, /uploadEach\(files, \(file\) => uploadFile\(t\.id, file\), \{\s*max: MAX_FILE,\s*isSignedOut: \(err\) => err instanceof SignedOut,/);
   assert.match(up, /if \(saving\) return;[\s\S]*saving = true;[\s\S]*c\.disabled = true;/, 'one write at a time, the panel held');
@@ -1591,7 +1598,7 @@ test('SP-592: duplicateUploads names picked files the ticket already has; Upload
   assert.deepEqual(duplicateUploads(files, undefined), []);
   const app = pageScript();
   const wire = app.slice(app.indexOf('function wireEditPanel'), app.indexOf('return {', app.indexOf('function wireEditPanel')));
-  const up = wire.slice(wire.indexOf("panel.querySelector('.edit-upload')"));
+  const up = wire.slice(wire.indexOf("main.querySelector('.edit-upload')"));
   assert.match(up, /duplicateUploads\(files, t\.attachments\)[\s\S]*!confirm\([\s\S]*\) return;[\s\S]*saving = true;/, 'asks before anything is held or sent');
   assert.match(up, /It is now listed under Attachments\.[\s\S]*fileBox\.value = '';/);
 });
