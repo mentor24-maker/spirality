@@ -237,8 +237,10 @@ function sweepScratch(t, projects) {
   return s;
 }
 
+// Under `set -u`, as scripts/run_relay.sh runs it: on the Mini's bash 3.2 an
+// empty list expanded bare ends the whole relay script there (SP-597).
 function sweep(s, args = [], env = {}) {
-  return spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_worktree_sweep "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', join(s.repo, 'logs'), s.agents, s.note, ...args], {
+  return spawnSync('bash', ['-c', 'set -u; source "$1"; shift; run_relay_worktree_sweep "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', join(s.repo, 'logs'), s.agents, s.note, ...args], {
     encoding: 'utf8',
     env: { ...cleanEnv(), PATH: `${join(s.repo, 'bin')}:${process.env.PATH}`, RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', ...env },
   });
@@ -431,6 +433,23 @@ test('the sweep asks each project whether it has a bus, whatever Spirality\'s ow
   assert.match(r.stdout, /worktrees \(withbus\): failed 2 runs in a row: posted it on the bus/);
   assert.match(r.stdout, /worktrees \(nobus\): failed 2 runs in a row; this project has no bus, so nothing was posted/);
   assert.doesNotMatch(r.stdout, /did NOT land/);
+});
+
+// SP-597: on 2026-12-15 Normie's manifest gained a busProject, and every pass
+// of Spirality's relay died here with "pflags[@]: unbound variable" before its
+// END line: a project with a bus gets no flag of its own, and the relay passes
+// none on an ordinary wake, so the list handed on was empty.
+test('the sweep hands an empty flag list on safely: a project with a bus, on an ordinary wake, is cleaned and the next one too', (t) => {
+  const s = sweepScratch(t, { withbus: { busProject: 'X' }, later: { busProject: 'Y' }, nobus: true });
+  const r = sweep(s);
+  assert.doesNotMatch(r.stderr, /unbound variable/);
+  assert.match(r.stdout, /returned 0/);
+  const calls = s.calls();
+  assert.equal(calls.length, 3, calls.join('\n'));
+  for (const slug of ['withbus', 'later', 'nobus']) {
+    assert.match(r.stdout, new RegExp(`^\\[relay\\] worktrees \\(${slug}\\): 1 removed, 1 kept, 0 failed`, 'm'));
+    assert.ok(existsSync(join(s.repo, 'logs', `${slug}-relay.worktree-cleanup`)), `${slug} is stamped`);
+  }
 });
 
 test('a post the door answers with exit 2 (nowhere to post) is not retried on every wake', (t) => {
