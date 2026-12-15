@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { seedDemo } from './demoData.mjs';
-import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, renderReplyForm, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, uploadEach, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
+import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, renderReplyForm, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import operatorCard from '../lib/operatorCard.js';
 import machineComment from '../lib/machineComment.js';
@@ -1532,7 +1532,7 @@ test('SP-373: the Change panel has a Files row: a multi-file picker, the Add Tas
     const html = renderEditPanel({ name: 'n', status });
     assert.match(html, /<label for="edit-files">Files<\/label>/);
     assert.match(html, /<input id="edit-files" type="file" multiple aria-describedby="edit-files-hint"><button type="button" class="btn edit-upload">Upload<\/button>/);
-    assert.match(html, /<span class="hint" id="edit-files-hint">Screenshots, PDFs or notes, up to 10 MB each\.<\/span>/);
+    assert.match(html, /<span class="hint" id="edit-files-hint">Any file type, up to 10 MB each\. Press Upload; the file then shows under Attachments\.<\/span>/);
     // Below How It Ended, inside the fields form; a plain button, so it never submits the form.
     assert.ok(html.indexOf('edit-outcome') < html.indexOf('edit-files'));
     assert.ok(html.indexOf('edit-files') < html.indexOf('<form class="edit-name">'));
@@ -1583,6 +1583,17 @@ test('SP-373: Upload sends through uploadFile to this ticket, holds the panel, r
   assert.doesNotMatch(up, /note\.(?:className|textContent)/, 'nothing beside the button');
   const draw = app.slice(app.indexOf('async function drawTicket'), app.indexOf('function stripNote'));
   assert.match(draw, /if \(said\.message\) \{\s*showMessage\(said\.message\);/);
+});
+
+test('SP-592: duplicateUploads names picked files the ticket already has; Upload asks first, clears the picker and says where the file went', () => {
+  const files = [{ name: 'a.pdf' }, { name: 'b.pdf' }, { name: 'a.pdf' }];
+  assert.deepEqual(duplicateUploads(files, [{ name: 'a.pdf' }, { name: 'c.docx' }]), ['a.pdf']);
+  assert.deepEqual(duplicateUploads(files, undefined), []);
+  const app = pageScript();
+  const wire = app.slice(app.indexOf('function wireEditPanel'), app.indexOf('return {', app.indexOf('function wireEditPanel')));
+  const up = wire.slice(wire.indexOf("panel.querySelector('.edit-upload')"));
+  assert.match(up, /duplicateUploads\(files, t\.attachments\)[\s\S]*!confirm\([\s\S]*\) return;[\s\S]*saving = true;/, 'asks before anything is held or sent');
+  assert.match(up, /It is now listed under Attachments\.[\s\S]*fileBox\.value = '';/);
 });
 
 test('SP-433: the Change panel has a Topics row of chips and an Add a Topic dropdown of the project\'s other topics', () => {
