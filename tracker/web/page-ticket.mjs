@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, renderReplyForm, statusLabel, renderQuickAction, uploadEach, duplicateUploads } from './render.mjs';
+import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, renderReplyForm, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
 import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedView, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
@@ -45,6 +45,8 @@ export async function drawTicket(id, said = null, kept = null) {
   // (SP-424), then his words and the loop's brief; the right column holds
   // the commands, the files made and the rest of the ticket.
   const inline = loopHasIt(t);
+  // SP-593: the file picker is on the left, a person's only: under his move's controls, or at the foot of the column.
+  const upload = me?.kind === 'human' ? renderUploadForm() : '';
   const ticketBody = `
       <p class="meta">
         <span>${escapeHtml(t.id)}</span><span>${escapeHtml(t.projectName)}</span>
@@ -80,7 +82,7 @@ export async function drawTicket(id, said = null, kept = null) {
   main.innerHTML = `
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
       ${renderHeldUp(t, sinceTime)}
-      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t) : renderQuickAction(t, { actions, reply })}</div>
+      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload }) : renderQuickAction(t, { actions, reply, upload })}</div>
       <div class="act">
       ${renderCommands(t)}
       ${inline ? actions + reply : renderFilesMade(t)}
@@ -512,15 +514,17 @@ function wireEditPanel(t) {
   // outcome goes to the message strip (UI_DOCTRINE 7) after the page is drawn
   // again, so the new files show under Attachments; nothing failed is ever
   // reported as uploaded.
-  const fileBox = panel.querySelector('#edit-files');
-  panel.querySelector('.edit-upload').addEventListener('click', async () => {
+  // The picker sits in the left column now (SP-593), outside the panel.
+  const fileBox = main.querySelector('#edit-files');
+  const uploadBox = main.querySelector('.upload-files');
+  main.querySelector('.edit-upload').addEventListener('click', async () => {
     if (saving) return;
     const files = [...(fileBox.files ?? [])];
     if (!files.length) return showMessage({ kind: 'error', text: 'Pick a file first: nothing was uploaded.' });
     const twice = duplicateUploads(files, t.attachments);
     if (twice.length && !confirm(`${twice.join(', ')} ${twice.length === 1 ? 'is' : 'are'} already on this ticket. Upload ${twice.length === 1 ? 'it' : 'them'} again?`)) return;
     saving = true;
-    const held = [...panel.querySelectorAll('input, select, textarea, button')].filter((c) => !c.disabled);
+    const held = [...panel.querySelectorAll('input, select, textarea, button'), ...uploadBox.querySelectorAll('input, button')].filter((c) => !c.disabled);
     for (const c of held) c.disabled = true;
     const { message, signedOut, uploaded } = await uploadEach(files, (file) => uploadFile(t.id, file), {
       max: MAX_FILE,
