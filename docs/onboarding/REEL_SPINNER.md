@@ -153,10 +153,10 @@ These are not Dane's words. He was shown them on 12/14 and changed none.
   Terminal **without pressing Return**, copy the key in the browser, then
   press Return. Then check what kind of value landed (its prefix and length)
   and prove it against the service it opens, before saying it is saved.
-  DOCTRINE 4.1 says a value entered into Doppler goes in through Doppler's
-  own page; this command was used in its place because its output is thrown
-  away, so nothing shows. Which of the two is the standing way is Dane's to
-  say.
+  DOCTRINE 4.1 used to say such a value goes in through Doppler's own page;
+  asked which is the standing way, Dane said on 2026-12-14: "Either method is
+  acceptable. We'll typically default to terminal." The rule and the order
+  are in DOCTRINE 4.1 now.
 - **"merge RS-3" typed in the thread merged nothing**, and did not need to:
   Dane's `merge` on the ticket had already been acted on by the relay. A
   session started by hand never merges for him

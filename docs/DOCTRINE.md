@@ -606,11 +606,34 @@ suppresses info messages, not those tables. An agent moving a credential INTO
 Doppler that way exposed a live ClickUp token and a Google API key in one
 session, while believing it was following this section.
 
-So: Doppler belongs on the `get` side of a pipe, never the `set` side. A value
-that has to be *entered* into Doppler goes in through the dashboard, by Dane —
-that is the "makes a value new" case, and it always was. And before piping a
-secret anywhere, check what the receiving command prints on success; "it moves
-between two stores" is not the test, "does anything render it" is.
+So: for an agent, Doppler belongs on the `get` side of a pipe, never the `set`
+side. A value that has to be *entered* into Doppler is entered by Dane — that
+is the "makes a value new" case, and it always was. And before piping a secret
+anywhere, check what the receiving command prints on success; "it moves between
+two stores" is not the test, "does anything render it" is.
+
+**How Dane enters a value: his Terminal or Doppler's own page, the Terminal
+by default.** His words, 2026-12-14: "Either method is acceptable. We'll
+typically default to terminal." The Terminal command takes the value from his
+clipboard and throws away what `doppler secrets set` prints, so nothing
+reaches the screen:
+
+```bash
+pbpaste | doppler secrets set <NAME> -p <project> -c <config> --silent >/dev/null && echo saved
+```
+
+- **The order of the steps is part of the command** (2026-12-14, Reel
+  Spinner's database keys). He was told to copy the key and then run the
+  command; copying the command out of the chat replaced the key on the
+  clipboard, Doppler stored the command's own text, and Terminal still said
+  `saved`. Write the steps as: paste the command into Terminal **without
+  pressing Return**, copy the value in the browser, then press Return.
+- **`saved` proves a write, not the value.** Afterwards the session checks
+  what kind of value landed, by its prefix and length and never by printing
+  it, and proves it against the service it opens
+  ([onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md)).
+- A value with no page to copy it from, or one he would rather see as he
+  enters it, goes in through Doppler's page. Either is his to choose.
 
 Deleting a GitHub secret is refused outright by the session's safety classifier
 (three attempts, 2026-08-31). That is correct behaviour, not a bug to route

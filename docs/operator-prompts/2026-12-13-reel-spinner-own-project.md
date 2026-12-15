@@ -106,3 +106,10 @@ planned and what it taught is in
 18. > /doc-it
 
     Led to: [SP-595](http://mac-mini.local:4180/t/SP-595), "Write down how Reel Spinner was split out of StarCaster and log the thread's prompts": the new page [../onboarding/REEL_SPINNER.md](../onboarding/REEL_SPINNER.md), two new sections in [../ONBOARDING_A_PROJECT.md](../ONBOARDING_A_PROJECT.md), a work-log entry, and this file.
+
+19. > Either method is acceptable. We'll typically default to terminal.
+    > /close-check
+
+    (His answer to the question the `/doc-it` report ended on: whether a secret he enters into Doppler goes in through Doppler's own page, as DOCTRINE 4.1 said, or through a Terminal command that takes it from his clipboard.)
+
+    Led to: [SP-596](http://mac-mini.local:4180/t/SP-596), "Let a secret go into Doppler from Dane's Terminal as well as Doppler's page", which rewrites that part of [../DOCTRINE.md](../DOCTRINE.md) (section 4.1) with his words, the command and the order of its steps. The close check found nothing else that depends on the thread.
