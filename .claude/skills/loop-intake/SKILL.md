@@ -148,6 +148,9 @@ step to take.
    ```
    Attached: <each file's name as `get` lists it, comma-separated; only when there are files>
 
+   ## Brief
+   <one line, 10 to 20 words, plain English, the most important words first, saying what the ticket does>
+
    ## Type
    <Feature | Fix | Operational | Documentation>: <one line on why>
    ## Goal
@@ -232,6 +235,8 @@ step to take.
    Sliced from <original id> ("<original name>"), slice <n> of <total>.
    Waits on: <id of the slice it needs merged first>
    ```
+
+   and then a `## Brief` heading (see the shape above).
 
    (Leave out the `Waits on:` line for a slice that needs nothing first.)
    **A slice that shares a likely file with an earlier slice waits on the
