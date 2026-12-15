@@ -639,8 +639,9 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   inside its own `doppler run`.
 - **Who.** Making the Doppler project is **Dane: a billing screen / browser
   login** (the Doppler dashboard). Putting values in is Dane's too (**a real
-  secret value**): sessions are refused Doppler writes, so a session ships a
-  script and Dane runs it. The tracker tokens are the exception: `npm run
+  secret value**): sessions are refused Doppler writes, so a session hands
+  Dane a command for his Terminal, or he uses Doppler's own page (DOCTRINE
+  4.1 has the command and the order of its steps). The tracker tokens are the exception: `npm run
   tracker:signins -- create` writes them itself, run by Dane on the Mini.
 - **Check.** `npm run doctor` says which Doppler project and config it
   looked in (`Doppler project normie, config dev`), then prints every name
