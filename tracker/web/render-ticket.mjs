@@ -1251,7 +1251,7 @@ export function renderEditPanel({ name, description, status, priority, tags = []
         <div class="row">${endedPicker}</div></div>
         <div class="beside"><label for="edit-files">Files</label>
         <div class="row"><input id="edit-files" type="file" multiple aria-describedby="edit-files-hint"><button type="button" class="btn edit-upload">Upload</button></div>
-        <span class="hint" id="edit-files-hint">Screenshots, PDFs or notes, up to 10 MB each.</span></div>
+        <span class="hint" id="edit-files-hint">Any file type, up to 10 MB each. Press Upload; the file then shows under Attachments.</span></div>
       </form>
       <form class="edit-name">
         <label for="edit-name">Name</label>
@@ -1304,6 +1304,15 @@ export async function uploadEach(files, send, { max, isSignedOut = () => false, 
     notUploaded.length ? `Not uploaded: ${notUploaded.map((f) => `${f.name} (${f.why})`).join(', ')}.` : '',
   ].filter(Boolean).join(' ');
   return { uploaded, notUploaded, signedOut, message: { kind: notUploaded.length ? 'error' : 'success', text } };
+}
+
+/**
+ * Names among the picked `files` that the ticket already carries (SP-592), so
+ * the page can ask before a second copy goes up. Compared by exact name.
+ */
+export function duplicateUploads(files, attachments = []) {
+  const have = new Set((attachments ?? []).map((a) => a.name));
+  return [...new Set(files.map((f) => f.name).filter((n) => have.has(n)))];
 }
 
 /** What a save that found the ticket moved says: nothing was overwritten, and it is not tried again. */

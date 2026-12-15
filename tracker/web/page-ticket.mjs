@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, renderReplyForm, statusLabel, renderQuickAction, uploadEach } from './render.mjs';
+import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, renderReplyForm, statusLabel, renderQuickAction, uploadEach, duplicateUploads } from './render.mjs';
 import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedView, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
@@ -517,15 +517,21 @@ function wireEditPanel(t) {
     if (saving) return;
     const files = [...(fileBox.files ?? [])];
     if (!files.length) return showMessage({ kind: 'error', text: 'Pick a file first: nothing was uploaded.' });
+    const twice = duplicateUploads(files, t.attachments);
+    if (twice.length && !confirm(`${twice.join(', ')} ${twice.length === 1 ? 'is' : 'are'} already on this ticket. Upload ${twice.length === 1 ? 'it' : 'them'} again?`)) return;
     saving = true;
     const held = [...panel.querySelectorAll('input, select, textarea, button')].filter((c) => !c.disabled);
     for (const c of held) c.disabled = true;
-    const { message, signedOut } = await uploadEach(files, (file) => uploadFile(t.id, file), {
+    const { message, signedOut, uploaded } = await uploadEach(files, (file) => uploadFile(t.id, file), {
       max: MAX_FILE,
       isSignedOut: (err) => err instanceof SignedOut,
       onEach: (file) => showMessage({ kind: 'info', text: `Uploading ${file.name}…` }),
     });
     if (signedOut) return drawSignIn(`You were signed out. ${message.text}`);
+    if (uploaded.length) {
+      message.text += ' It is now listed under Attachments.';
+      fileBox.value = '';
+    }
     try {
       await drawAgain(() => drawTicket(t.id, { message }, typed('files')));
     } catch (err) {
