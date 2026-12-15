@@ -82,7 +82,7 @@ import {
 } from '../lib/conflictWork.js';
 import {
   handbackDoneText, handbackFailureText, repliesShowHandbackDone, repliesShowHandbackFailure, HANDBACK_FAILURE_MARKER,
-  noMergeOfferedText, repliesShowNoMergeOffered,
+  noMergeOfferedText, repliesShowNoMergeOffered, cannotActText, repliesShowCannotAct,
   isCloseCommand, closeRefusedText, latestCloseRefusal,
 } from '../lib/busRelayPlan.js';
 // The bus, in the tracker (SP-24): StarCaster's alarm channel.
@@ -629,7 +629,8 @@ async function recordPrFiles(ticket, repo, number, read = null) {
 /**
  * A recorded PR's live state, as waitingVerdict reads it (SP-217): null for
  * no PR recorded, else { number, state } with state OPEN, MERGED or CLOSED,
- * or null when GitHub could not be read or the PR is in another repository.
+ * or state null when GitHub could not be read. The PR is read in the repository it
+ * was recorded in, which may not be the project's own (SP-598).
  * A failed read is null, never a guess.
  */
 function livePrState(found, repo) {
@@ -2860,6 +2861,20 @@ if (cmd === 'whoami') {
     try { return { number: found.number, state: String(JSON.parse(view.stdout).state || '') }; } catch { return { number: found.number, state: '', why: 'gh returned non-JSON' }; }
   };
 
+  // An answer the relay cannot act on is said on the ticket, once, under his
+  // answer (SP-598): never only a log line. Returns nothing; failures go to unchecked.
+  const sayCannotAct = async (task, answerId, replies, why) => {
+    if (repliesShowCannotAct(replies)) return;
+    if (dryRun) { say(task, 'would-say-cannot-act', `under comment ${answerId}: ${why}`); return; }
+    const note = await tracker.replyToComment(answerId, { comment_text: cannotActText({ why, at: new Date().toISOString() }) });
+    const back = note.res.ok ? await readReplies(answerId) : null;
+    if (!(back && repliesShowCannotAct(back))) {
+      unchecked.push(`${task.id}: could not act on ${who}'s answer (${why}), and the reply saying so ${note.res.ok ? 'did not read back' : `FAILED (HTTP ${note.res.status})`} under comment ${answerId}`);
+      return;
+    }
+    say(task, 'cannot-act-said', `${why} — said under ${who}'s comment ${answerId}`);
+  };
+
   // ── His close word on a Ready to launch ticket (SP-68) ──────────────────
   // Live once its work is merged (its own PR, or the PR a catch-up ticket
   // was filed to unstick), or, with no PR anywhere, when the card he answered
@@ -2895,6 +2910,7 @@ if (cmd === 'whoami') {
     if (plan.act === 'cannot-tell') {
       unchecked.push(`${task.id}: ${who} said to close it, but ${plan.why}`);
       say(task, 'unchecked', plan.why);
+      await sayCannotAct(task, answerId, replies, plan.why);
       return true;
     }
     if (plan.act === 'refused-quiet') { say(task, 'close-refused-quiet', plan.why); return true; }
@@ -3130,6 +3146,11 @@ if (cmd === 'whoami') {
     // Behind main: the machine's own job. Catch it up through GitHub, let the
     // checks re-run, and decide on a later pass against the new run — never
     // merge on a green that described an older branch.
+    // In another repository a catch-up commit would move the head off the
+    // reviewed commit the merge is pinned to, so it is skipped there (SP-598).
+    if (gate.action === 'update-branch' && foreign) {
+      gate = { action: 'merge', cannotTell: false, reason: `${gate.reason}; not caught up here, since the merge is pinned to the reviewed commit` };
+    }
     if (gate.action === 'update-branch') {
       if (dryRun) { say(task, 'would-update-branch', `PR #${pr.number}: ${gate.reason}`); return; }
       const upd = gh(['pr', 'update-branch', String(pr.number), '--repo', prRepo]);
@@ -3405,6 +3426,7 @@ if (cmd === 'whoami') {
     if (plan.act === 'cannot-tell') {
       unchecked.push(`${task.id}: ${who} answered, but ${plan.why}`);
       say(task, 'unchecked', plan.why);
+      await sayCannotAct(task, verdict.answer.id, replies, plan.why);
       return;
     }
     if (plan.act === 'merge') {
