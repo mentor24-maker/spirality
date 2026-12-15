@@ -31,6 +31,10 @@ stopped and what was left over, [docs/onboarding/WAVECENTER.md](onboarding/WAVEC
 StarCaster's jobs outside its lanes that touch ClickUp, and the plan for
 each before it moves, [docs/onboarding/STARCASTER.md](onboarding/STARCASTER.md).
 
+A project split out of another: how Reel Spinner left StarCaster, the order
+its tickets went in, and where it held up,
+[docs/onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md).
+
 ## The way in: one command
 
 On the Mini, from Spirality's own folder, in a Terminal that is not one of
@@ -68,6 +72,31 @@ step's outcome (`done`, `skip`, `failed`, `stopped`, `running`, `pending`),
 the stop (`kind` `answers`, `paste` with the block's lines in `commands`,
 `merge` with the setup ticket's `link`, or `failed`), and `finished`. It holds
 commands and links only, never a secret value.
+
+### Before asking Dane for anything, read what is already set up
+
+A setup can be started from the tracker's setup page as well as from the
+command, and a repository can be made on GitHub in a minute, so a session
+planning a new project may not be the first thing to touch it. Before asking
+Dane to make a repository or a queue, or proposing a slug, read what is
+there:
+
+```bash
+gh repo list <owner> --json name,visibility                 # is the repository there, under what name, public or private
+npm run clickup -- queue --list <slug>                      # is there a queue (404: no project of that name)
+ssh mac-mini.local 'ls -lt ~/loop-logs/onboard/'            # has a setup been started, and for which slug
+```
+
+A `<slug>.state.json` there says which step the setup stands at and, when it
+is waiting on Dane, the exact commands (`stop.commands`). Use the names it
+holds: a slug and a ticket prefix can never be changed afterwards.
+
+**Why (2026-12-13):** planning Reel Spinner, a session asked Dane to add a
+queue under the slug `reelspinner` and offered to make a repository of that
+name. He had made the repository as `reel-spinner` minutes earlier and the
+setup already stood at its sign-ins step under that slug. He answered that
+it was added; nothing of the session's name existed, and the mismatch cost a
+round of looking ([onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md)).
 
 ### The lanes step names the project's Spirality release
 
@@ -214,6 +243,34 @@ setup. Running it is that project's step, not this repository's.
 waiting on a person) can show on the tracker's Reporting page: add one
 `npm run clickup -- health-report` call to the watchdog, on every pass
 ([LOOP_CONTRACT.md](LOOP_CONTRACT.md), "A check's health report").
+
+### A project split out of another (Reel Spinner)
+
+A part of one project that becomes a project of its own (Reel Spinner, out
+of StarCaster; Dane's decision, 2026-12-13) is set up like any new project:
+an empty repository, the command above, its own queue, Doppler project and
+lanes. What is different is the order of the work, which crosses two queues:
+
+1. **A list first, in the source project's queue**: one documentation ticket
+   that writes down every file, table, setting, job (and the machine it runs
+   on) and outside sign-in the part uses, sorted into what moves, what is
+   copied and what stays. Every later ticket is written against the merged
+   list, never from memory: Reel Spinner's first drafts were wrong in five
+   places until they were checked against it.
+2. **The move, in the new project's queue**, one ticket per layer, each with
+   a `Waits on:` line naming the one before. A ticket copies code across and
+   installs, starts and removes nothing, so the part keeps running in the
+   source project the whole time.
+3. **The switch**, one ticket, done with Dane present and with a way back.
+4. **The removal, in the source project's queue**, with a `Waits on:` line
+   naming the switch ticket. A `Waits on:` line holds across queues
+   ([LOOP_CONTRACT.md](LOOP_CONTRACT.md), "A ticket that waits on another").
+   It drops no table without Dane's word.
+
+The new project gets no copy of the source project's ticket code: what the
+part used to raise as alarms becomes `applicationChecks` in its manifest
+(item 2 below). How Reel Spinner's went, ticket by ticket:
+[onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md).
 
 ### A project already on ClickUp (WaveCenter, StarCaster)
 
