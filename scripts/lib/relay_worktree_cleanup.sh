@@ -237,13 +237,16 @@ run_relay_worktree_sweep() {
         # Each project has a bus or not on its own config, never Spirality's:
         # "no" only for a config that reads and names no busProject; one that
         # cannot be read posts as before (a wrong answer never silences a bus).
+        # pflags is empty on an ordinary wake for a project with a bus, and bash
+        # 3.2 under `set -u` ends the script on a bare "${empty[@]}": on
+        # 2026-12-15 that stopped every relay pass before its END line (SP-597).
         pflags=("${flags[@]+"${flags[@]}"}")
         local pbus=""
         if pbus="$(cd "$repo" && SPIRALITY_PROJECT="$b" SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 node "$repo/scripts/project_config.mjs" busProject 2>/dev/null </dev/null)" && [ -z "$pbus" ]; then
           pflags+=(--no-bus)
         fi
         RELAY_WORKTREE_CLEANUP_LABEL="$a" RELAY_WORKTREE_CLEANUP_PROJECT="$b" \
-          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/${c:-$a}-relay.worktree-cleanup" "$log_dir/${c:-$a}-worktree-cleanup.log" "${pflags[@]}" </dev/null ;;
+          run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/${c:-$a}-relay.worktree-cleanup" "$log_dir/${c:-$a}-worktree-cleanup.log" ${pflags[@]+"${pflags[@]}"} </dev/null ;;
       skipped)
         # Said once a day (or in a dry run), not on every wake.
         if [ -n "$dry" ] || relay_worktree_cleanup_due "$note_stamp"; then
