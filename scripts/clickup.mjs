@@ -104,6 +104,7 @@ import { ticketLine, findTicketId } from '../lib/clickupTicketLink.js';
 // Which files each open pull request changes (SP-349).
 import { parseRestFiles, sharedWith, refreshPlan, sharedLine, normalFiles } from '../lib/prFiles.js';
 import { readSession, SESSION_ID, transcriptsRoot } from './lib/usageRecord.mjs';
+import { claudeAccountValid } from './lib/claudeAccount.mjs';
 // Holding a ticket back while open work changes the same files (SP-351).
 import { fileHolds, holdApplies, holdReason, holdNote, holdNoteDue, readLikelyFiles, withLikelyFilesLine } from '../lib/fileHold.js';
 // Telling in-flight tickets that main moved under them (task 86bctjffu).
@@ -285,7 +286,7 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   pr-files [--task <id>] [--files a,b,...] [--json]   which files each open pull request changes (SP-349); with --files or
                                                   --task, the open pull requests sharing any of them. Exit 0 none shared /
                                                   3 some shared / 1 could not tell
-  usage-record --session <id> --action <name> [--ticket <id>] [--transcripts <folder>] [--dry-run]
+  usage-record --session <id> --action <name> [--ticket <id>] [--account <name>] [--transcripts <folder>] [--dry-run]
                                                   what one Claude session spent, per model, from its transcript, onto the API
                                                   Usage report (SP-398), read back. Exit 0 recorded (or already was) / 2 no
                                                   transcript or nothing spent / 1 a write failed
@@ -2348,14 +2349,19 @@ if (cmd === 'whoami') {
     console.error('usage-record: name the session (--session <id>, as claude --session-id took it) and what it was (--action, e.g. /loop-build).');
     process.exit(2);
   }
+  const account = arg('account') == null ? null : String(arg('account'));
+  if (account !== null && !claudeAccountValid(account)) {
+    console.error('usage-record: --account is letters, digits and _, starting with a letter or digit; nothing was recorded.');
+    process.exit(2);
+  }
   const root = arg('transcripts') ? resolvePath(String(arg('transcripts'))) : transcriptsRoot();
   const read = readSession(root, session);
   if (!read.files.length) { console.error(`usage-record: no transcript of session ${session} under ${root}; nothing recorded.`); process.exit(2); }
   if (!read.models.length) { console.log(`usage-record: session ${session} spent no tokens (${read.files.length} transcript file(s)); nothing recorded.`); process.exit(2); }
   const ticket = arg('ticket') ? String(arg('ticket')) : read.ticket;
   const at = read.startedAt ?? new Date().toISOString();
-  const rows = read.models.map((m) => ({ at, action, model: m.model, ticket, input: m.input, output: m.output, cacheWrite: m.cacheWrite, cacheRead: m.cacheRead, session }));
-  const what = (r) => `${r.model}: ${r.input + r.output + r.cacheWrite + r.cacheRead} tokens (input ${r.input}, output ${r.output}, cache write ${r.cacheWrite}, cache read ${r.cacheRead})`;
+  const rows = read.models.map((m) => ({ at, action, model: m.model, ticket, input: m.input, output: m.output, cacheWrite: m.cacheWrite, cacheRead: m.cacheRead, session, ...(account ? { account } : {}) }));
+  const what = (r) => `${r.model}: ${r.input + r.output + r.cacheWrite + r.cacheRead} tokens (input ${r.input}, output ${r.output}, cache write ${r.cacheWrite}, cache read ${r.cacheRead})${r.account ? `, account ${r.account}` : ''}`;
   if (flag('dry-run')) {
     for (const r of rows) console.log(`usage-record (dry run, nothing written): ${action} on ${ticket ?? 'no ticket'}, ${what(r)}`);
     process.exit(0);

@@ -398,6 +398,7 @@ CREATE TABLE IF NOT EXISTS api_usage (
   cache_write  INTEGER NOT NULL,
   cache_read   INTEGER NOT NULL,
   session      TEXT,
+  account      TEXT,
   created_by   INTEGER NOT NULL REFERENCES actors(id),
   created_at   TEXT NOT NULL
 );
@@ -1027,6 +1028,8 @@ function usageFields(fields, { partial = false } = {}) {
   text('action', 'an action', { required: true });
   text('model', 'a model', { required: true });
   text('ticket', 'ticket', { required: false });
+  text('account', 'account', { required: false });
+  if (out.account != null && !/^[A-Za-z0-9][A-Za-z0-9_]*$/.test(out.account)) throw new StoreError('bad-usage', "an API usage row's account is letters, digits and _, starting with a letter or digit; nothing was saved.");
   if (fields.at !== undefined || !partial) {
     const when = Date.parse(fields.at);
     if (typeof fields.at !== 'string' || Number.isNaN(when)) throw new StoreError('bad-usage', 'an API usage row needs a time it happened; nothing was saved.');
@@ -1055,6 +1058,7 @@ function usageFromRow(row) {
     ...counts,
     total: counts.input + counts.output + counts.cacheWrite + counts.cacheRead,
     session: row.session ?? null,
+    account: row.account ?? null,
     createdBy: num(row.created_by),
     createdByName: row.created_by_name ?? null,
     createdAt: row.created_at,
@@ -1170,6 +1174,9 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
   for (const [column, type] of Object.entries(LATER_PROJECT_COLUMNS)) {
     if (!projectColumns.has(column)) db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${type}`);
   }
+  // A database from before usage rows named the Claude account gains the column, empty.
+  const usageColumns = new Set(db.prepare('PRAGMA table_info(api_usage)').all().map((c) => c.name));
+  if (!usageColumns.has('account')) db.exec('ALTER TABLE api_usage ADD COLUMN account TEXT');
   // A database from before kept one next-tasks run per project, in
   // `next_suggestions`. Each such row becomes that project's first kept run
   // and the old table goes, all in one transaction, so this happens once.
@@ -1481,7 +1488,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
 
   /** Whether a read-back API usage row holds every field `wanted` names. */
   function usageMatches(back, wanted) {
-    return ['project', 'at', 'action', 'model', 'ticket', ...USAGE_COUNTS].every((key) => wanted[key] === undefined || back[key] === wanted[key]);
+    return ['project', 'at', 'action', 'model', 'ticket', 'account', ...USAGE_COUNTS].every((key) => wanted[key] === undefined || back[key] === wanted[key]);
   }
 
   function ticketRow(id) {
@@ -3479,9 +3486,9 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         if (sessionId && db.prepare('SELECT 1 FROM api_usage WHERE project = ? AND session = ? AND model = ?').get(p.slug, sessionId, clean.model)) {
           throw new StoreError('usage-exists', `session ${sessionId} already has a row for ${clean.model} on ${p.slug}; nothing was saved.`);
         }
-        const r = db.prepare(`INSERT INTO api_usage (project, at, action, model, ticket, input, output, cache_write, cache_read, session, created_by, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(p.slug, clean.at, clean.action, clean.model, clean.ticket, clean.input, clean.output, clean.cacheWrite, clean.cacheRead, sessionId, actor, now());
+        const r = db.prepare(`INSERT INTO api_usage (project, at, action, model, ticket, input, output, cache_write, cache_read, session, account, created_by, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(p.slug, clean.at, clean.action, clean.model, clean.ticket, clean.input, clean.output, clean.cacheWrite, clean.cacheRead, sessionId, clean.account ?? null, actor, now());
         const back = usageRow(num(r.lastInsertRowid));
         if (!back || !usageMatches(back, { project: p.slug, ...clean })) {
           throw new StoreError('write-failed', 'the API usage row did not read back from the database.');
@@ -3503,8 +3510,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         requireActor(actor, 'the actor');
         const row = projectUsageRow(project, id);
         const wanted = { ...row, ...clean };
-        db.prepare(`UPDATE api_usage SET at = ?, action = ?, model = ?, ticket = ?, input = ?, output = ?, cache_write = ?, cache_read = ? WHERE id = ?`)
-          .run(wanted.at, wanted.action, wanted.model, wanted.ticket, wanted.input, wanted.output, wanted.cacheWrite, wanted.cacheRead, row.id);
+        db.prepare(`UPDATE api_usage SET at = ?, action = ?, model = ?, ticket = ?, input = ?, output = ?, cache_write = ?, cache_read = ?, account = ? WHERE id = ?`)
+          .run(wanted.at, wanted.action, wanted.model, wanted.ticket, wanted.input, wanted.output, wanted.cacheWrite, wanted.cacheRead, wanted.account ?? null, row.id);
         const back = usageRow(row.id);
         if (!back || !usageMatches(back, wanted)) throw new StoreError('write-failed', 'the API usage row did not read back as saved.');
         return back;

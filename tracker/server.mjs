@@ -215,7 +215,7 @@ const INVITE_REFUSALS = Object.freeze({ 'duplicate-email': 409, 'duplicate-invit
 /** The fields a new ticket may carry. */
 const FILE_FIELDS = Object.freeze(['name', 'description', 'status', 'priority', 'tags', 'assignee', 'loopNote', 'type', 'startedBy', 'outcome']);
 /** The fields an API usage row may carry; `session` only when it is recorded. */
-const USAGE_FIELDS = Object.freeze(['at', 'action', 'model', 'ticket', 'input', 'output', 'cacheWrite', 'cacheRead', 'session']);
+const USAGE_FIELDS = Object.freeze(['at', 'action', 'model', 'ticket', 'input', 'output', 'cacheWrite', 'cacheRead', 'session', 'account']);
 
 /** An API usage write's body: a JSON object, else refused (`bad-body`). */
 function usageBody(body) {

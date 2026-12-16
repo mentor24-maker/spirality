@@ -5478,8 +5478,18 @@ test('the API usage rows (SP-398): a loop records one, a session recorded twice 
     assert.equal((await f.call('POST', '/projects/alpha/usage', { body: { ...row, session: 's3', output: -1 } })).status, 400);
     assert.equal((await f.call('POST', '/projects/alpha/usage', { body: [] })).status, 400);
 
+    // SP-602: an account name is kept when sent, null when not, and a malformed one is a 400.
+    const acct = await f.call('POST', '/projects/alpha/usage', { body: { ...row, session: 's9', model: 'claude-sonnet-5-5', account: 'acct_one' } });
+    assert.deepEqual([acct.status, acct.body.account], [201, 'acct_one']);
+    assert.equal(made.body.account, null);
+    assert.equal((await f.call('POST', '/projects/alpha/usage', { body: { ...row, session: 's8', account: 'bad name' } })).status, 400);
+    assert.equal((await f.call('PATCH', `/projects/alpha/usage/${acct.body.id}`, { token: f.humanToken, body: { account: 'bad name' } })).status, 400);
+    assert.equal((await f.call('PATCH', `/projects/alpha/usage/${acct.body.id}`, { token: f.humanToken, body: { account: 'acct_two' } })).body.account, 'acct_two');
+    await f.call('DELETE', `/projects/alpha/usage/${acct.body.id}`, { token: f.humanToken });
+
     const list = await f.call('GET', '/projects/alpha/usage', { token: f.humanToken });
     assert.equal(list.status, 200);
+    assert.ok(list.body.rows.every((r) => r.account === null));
     assert.deepEqual(list.body.rows.map((r) => [r.action, r.model]), [['Hand-run session', 'claude-opus-5-5'], ['/loop-build', 'claude-haiku-5-5'], ['/loop-build', 'claude-opus-5-5']], 'newest first; at the same time, the later recorded first');
     assert.deepEqual(list.body.byModel, [
       { model: 'claude-opus-5-5', actions: 2, input: 10, output: 25, cacheWrite: 30, cacheRead: 40, total: 105 },

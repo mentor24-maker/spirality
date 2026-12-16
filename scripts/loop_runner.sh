@@ -236,6 +236,7 @@ doppler_read() {
 read_claude_token() {
   CLAUDE_TOKEN=""
   CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
+  CLAUDE_TOKEN_ACCOUNT=""
   local where="$TOKEN_PROJECT/$TOKEN_CONFIG" got rc account acct_key note=""
   local fallback="this pass uses this machine's own Claude sign-in"
   if [ -z "$TOKEN_PROJECT" ] || [ -z "$TOKEN_CONFIG" ]; then
@@ -269,6 +270,7 @@ read_claude_token() {
       else
         CLAUDE_TOKEN="$got"
         CLAUDE_TOKEN_KEY="$acct_key"
+        CLAUDE_TOKEN_ACCOUNT="$account"
         TOKEN_LINE="this pass signs in to Claude with $acct_key (account $account) from Doppler $where"
         got=""
         DOPPLER_GOT=""
@@ -1027,7 +1029,8 @@ while true; do
   # CODE, the runner's exit or the next pass: an older release's door
   # answers "Unknown command", which is logged, and the runner carries on.
   if [ -n "$PASS_SESSION" ]; then
-    (cd "$RUN_DIR" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/$SKILL") \
+    # --account only when this pass signed in with an account's own token.
+    (cd "$RUN_DIR" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/$SKILL" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"}) \
       >> "$LOG" 2>&1 < /dev/null || true
   fi
   # What the pass was, by the usage-limit guard (SP-396, with usageLimitSleep
