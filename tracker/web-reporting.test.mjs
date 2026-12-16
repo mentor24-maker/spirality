@@ -370,13 +370,15 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.match(css, /\.kpi \{ grid-column: span 2; \}/);
   assert.match(css, /\.kpi \{ display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: var\(--space-1\); \}/, 'headings share one row, figures the next');
   assert.match(css, /\.kpi dt \{ align-self: end; \}/, 'headings line up along their bottoms');
-  assert.match(css, /\.kpi\.kpi-derived dt \{ font-size: var\(--text-base\); \}/, 'doubled class so it outweighs .kpi dt');
   assert.match(css, /\.kpi-derived:nth-child\(5\) \{ grid-column: 1 \/ span 2; \}/);
   assert.match(css, /\.kpi-derived:nth-child\(6\) \{ grid-column: 3 \/ span 2; \}/);
   assert.match(css, /\.kpi-derived:nth-child\(7\) \{ grid-column: 5 \/ span 2; \}/);
   assert.match(css, /\.kpi-derived \{ justify-self: end; translate: calc\(50% \+ var\(--space-4\) \/ 2\); \}/, 'centred on the gap: right edge plus half the gap');
   assert.match(css, /\.kpi-derived \{ justify-self: stretch; translate: none; \}/, 'no offset when stacked');
-  assert.match(css, /@media \(max-width: 700px\) \{[^\n]*\.kpi, \.kpi-derived:nth-child\(n\) \{ grid-column: auto; \}/, 'the three stack on a narrow window');
+  assert.match(css, /@media \(max-width: 700px\) \{[^\n]*\.kpi, \.kpi-derived:nth-child\(n\), \.kpi-cost:nth-child\(n\) \{ grid-column: auto; \}/, 'the three stack on a narrow window');
+  assert.match(css, /\.kpi\.kpi-derived dt, \.kpi\.kpi-cost dt \{ font-size: var\(--text-base\); \}/, 'the cost row is sized like the second');
+  assert.match(css, /\.kpi-cost:nth-child\(8\) \{ grid-column: 3 \/ span 2; \}/, 'centred on the second row\'s first gap, no offset');
+  assert.match(css, /\.kpi-cost:nth-child\(9\) \{ grid-column: 5 \/ span 2; \}/);
   assert.match(css, /@media \(max-width: 700px\) \{[^\n]*\.kpi-grid \{ grid-template-columns: repeat\(2,/, 'two columns on a narrow window');
   assert.match(css, /\.kpi dt \{[^}]*font-size: var\(--text-lg\); font-weight: 700/);
   assert.match(css, /\.kpi dd \{[^}]*font-size: var\(--text-4xl\); font-weight: 700/);
@@ -1195,7 +1197,8 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   const start = app.indexOf('export function kpiPopup');
   const src = app.slice(start, app.indexOf('/** Open a figure', start)).replace('export function', 'function');
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const popup = new Function('escapeHtml', 'WEEKLY_CODER_HOURS', `${src}\nreturn kpiPopup;`)(esc, 40);
+  const cphSrc = app.slice(app.indexOf('function costPerHour'), app.indexOf('/** What each section'));
+  const popup = new Function('escapeHtml', 'WEEKLY_CODER_HOURS', 'MONTHLY_COST', `${cphSrc}\n${src}\nreturn kpiPopup;`)(esc, 40, 100);
   const row = (id, name, type, hours) => ({ id, name, type, at: '2026-11-03T18:00:00.000Z', hours });
   const f = {
     lists: { tasks: [row('SP-1', '<b>Bold</b>', 'feature', 3), row('SP-2', 'Fix it', 'fix', null), row('SP-3', 'Third', 'feature', 1.5)], features: [row('SP-1', '<b>Bold</b>', 'feature', 3), row('SP-3', 'Third', 'feature', 1.5)] },
@@ -1222,6 +1225,11 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   assert.match(popup('featurePct', g, range).body, /3 features ÷ 12 tasks = <strong>25%<\/strong>/);
   assert.match(popup('hoursPerFeature', g, range).body, /4\.5 hours ÷ 3 features = <strong>1\.5<\/strong>/);
   assert.match(popup('weekHours', g, range).body, /<strong>40<\/strong>/);
+  // The cost row: a fixed $100, and dollars per human hour, per day on both sides.
+  assert.match(popup('monthlyCost', g, range).body, /<strong>\$100<\/strong> a month.*fixed figure for now/s);
+  assert.match(popup('costPerHour', { ...g, humanHours: { hours: 6000, estimated: 5, days: 30 } }, range).body, /\(\$100 ÷ 30\) ÷ \(6000 hours ÷ 30 days\) = <strong>\$0\.0167<\/strong>/);
+  assert.match(popup('costPerHour', { ...g, humanHours: { hours: null, estimated: 0, days: 30 } }, range).body, /No estimates yet/);
+  assert.match(popup('costPerHour', g, range, 'fix').title, /Every Type Only/);
   assert.match(popup('featurePct', { ...g, finished: 0, byType: { feature: { finished: 0 } } }, range).body, /No task finished/);
   assert.match(popup('hoursPerFeature', { ...g, byType: { feature: { finished: 0 } } }, range).body, /No feature finished/);
   assert.match(popup('tasks', { ...f, lists: { tasks: [], features: [] } }, { preset: 'all' }).body, /No task finished/);

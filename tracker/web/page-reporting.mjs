@@ -140,9 +140,14 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ['Human Hours / Feature', r.type ? quiet('every type only') : !f.byType.feature.finished ? quiet('no feature finished') : (f.humanHours.estimated ? commas(Math.round((Number(f.humanHours.hours) / Number(f.byType.feature.finished)) * 10) / 10) : quiet('no estimates yet'))],
     ['Weekly Hours / FT Coder', commas(WEEKLY_CODER_HOURS)],
   ] : [];
-  const kpiKeys = ['tasks', 'features', 'hours', 'coders', 'featurePct', 'hoursPerFeature', 'weekHours'];
+  const kpiKeys = ['tasks', 'features', 'hours', 'coders', 'featurePct', 'hoursPerFeature', 'weekHours', 'monthlyCost', 'costPerHour'];
+  // The third row: the cost of running the system, each tile sitting in a gap of the second row. Cost / Hour is per day on both sides; no hours is a quiet note, never NaN or Infinity.
+  const kpiCost = f ? [
+    ['Monthly Cost', `$${MONTHLY_COST}`],
+    ['Cost / Hour', r.type ? quiet('every type only') : costPerHour(f.humanHours) == null ? quiet('no estimates yet') : `$${costPerHour(f.humanHours).toFixed(4)}`],
+  ] : [];
   const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`;
-  const kpiPod = `<section class="kpi-pod">${sectionHead(3, 'Key Performance Indicators')}<dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}</dl><dialog class="kpi-details kpi-figure-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
+  const kpiPod = `<section class="kpi-pod">${sectionHead(3, 'Key Performance Indicators')}<dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}${kpiCost.map((x, i) => kpiTile(x, i + 7, ' kpi-cost')).join('')}</dl><dialog class="kpi-details kpi-figure-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
@@ -309,12 +314,21 @@ function foldButton(open = 'Show Less', extra = '') {
 /** The work week FT Coders assumes: 8 hours a day, 5 days. */
 const WEEKLY_CODER_HOURS = 40;
 
+/** What the system costs a month, in dollars: fixed for now, so a later ticket can make it a setting. */
+const MONTHLY_COST = 100;
+
+/** Dollars per human hour for a timeframe: (monthly cost ÷ 30) ÷ (hours ÷ days); null when no estimates. */
+function costPerHour(h) {
+  if (!h.estimated || !(Number(h.hours) > 0) || !(Number(h.days) > 0)) return null;
+  return (MONTHLY_COST / 30) / (Number(h.hours) / Number(h.days));
+}
+
 /** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
 const SECTION_INFO = {
   'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. Percent is the share each type has of all the tasks finished in the timeframe, as a whole number, so the column adds up to about 100%. A task not given a type yet is counted as No Type Yet, never guessed.',
   'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
   'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
-  'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks.',
+  'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks. The third row is the cost: Monthly Cost is a fixed $100 for now, and Cost / Hour is that cost per day divided by the Human Hours done per day.',
   'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
   'Where the Time Goes': "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken.",
   'Recent Tasks': "The latest tasks to finish: entered Live, and not ended Won't Do, Duplicate or Test, newest first, with the time each finished in Mountain time. This panel follows only its own three pickers.",
@@ -701,6 +715,22 @@ export function kpiPopup(key, f, range, type = '') {
       title: `Human Hours / Feature: ${per ?? (n > 0 ? 'no estimates yet' : 'no feature finished')}, ${timeframe}`,
       body: per != null ? `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ ${n} feature${n === 1 ? '' : 's'} = <strong>${per}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`
         : (n > 0 ? '<p class="quiet">No estimates yet in this timeframe.</p>' : '<p class="quiet">No feature finished in this timeframe.</p>'),
+    };
+  }
+  if (key === 'monthlyCost') {
+    return {
+      title: `Monthly Cost: $${MONTHLY_COST}, ${timeframe}`,
+      body: `<p class="kpi-sum"><strong>$${MONTHLY_COST}</strong> a month</p><p class="quiet">A fixed figure for now, not worked out from anything.</p>`,
+    };
+  }
+  if (key === 'costPerHour') {
+    if (type) return { title: `Cost / Hour: Every Type Only, ${timeframe}`, body: '<p class="quiet">The cost is not split by type, so this figure is shown only when Type is Any.</p>' };
+    const cph = costPerHour(hours);
+    const days = Number(hours.days);
+    return {
+      title: `Cost / Hour: ${cph == null ? 'no estimates yet' : `$${cph.toFixed(4)}`}, ${timeframe}`,
+      body: cph == null ? '<p class="quiet">No estimates yet in this timeframe.</p>'
+        : `<p class="kpi-sum">($${MONTHLY_COST} ÷ 30) ÷ (${escapeHtml(hoursOf(hours.hours))} ÷ ${days} day${days === 1 ? '' : 's'}) = <strong>$${cph.toFixed(4)}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
     };
   }
   if (key === 'weekHours') {
