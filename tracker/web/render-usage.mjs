@@ -24,6 +24,7 @@ export const USAGE_COLUMNS = Object.freeze([
   { key: 'action', label: 'Action' },
   { key: 'ticket', label: 'Ticket' },
   { key: 'model', label: 'Model' },
+  { key: 'account', label: 'Account' },
   ...USAGE_COUNT_COLUMNS,
   { key: 'total', label: 'Total Tokens' },
 ]);
@@ -48,14 +49,14 @@ export function localInputValue(iso) {
 export function filterUsage(rows, { model = '', text = '' } = {}) {
   const needle = String(text).trim().toLowerCase();
   return rows.filter((r) => (!model || r.model === model)
-    && (!needle || [r.action, r.ticket, r.model].some((v) => String(v ?? '').toLowerCase().includes(needle))));
+    && (!needle || [r.action, r.ticket, r.model, r.account].some((v) => String(v ?? '').toLowerCase().includes(needle))));
 }
 
 /** `rows` sorted by `sort` (`{ column, direction }`), ties kept in the order given; as given when there is no sort. */
 export function sortUsage(rows, sort) {
   if (!sort || !USAGE_COLUMNS.some((c) => c.key === sort.column)) return rows.slice();
   const flip = sort.direction === 'descending' ? -1 : 1;
-  const numeric = sort.column !== 'action' && sort.column !== 'ticket' && sort.column !== 'model' && sort.column !== 'at';
+  const numeric = sort.column !== 'action' && sort.column !== 'ticket' && sort.column !== 'model' && sort.column !== 'account' && sort.column !== 'at';
   const value = (r) => (sort.column === 'at' ? Date.parse(r.at) : r[sort.column]);
   const compare = (a, b) => {
     const x = value(a);
@@ -88,6 +89,7 @@ function usageRow(r, timeOf) {
       <td class="action">${escapeHtml(r.action)}</td>
       <td class="ticket">${ticket}</td>
       <td class="model">${escapeHtml(r.model)}</td>
+      <td class="account">${escapeHtml(r.account ?? '')}</td>
       ${USAGE_COUNT_COLUMNS.map((c) => `<td class="count">${tokens(r[c.key])}</td>`).join('')}
       <td class="count total">${tokens(r.total)}</td>
       <td class="actions"><button type="button" class="btn btn-sm" data-edit-usage="${id}" aria-label="Edit This Row">Edit</button>
@@ -120,6 +122,8 @@ function usageFields(r, suffix, { now }) {
     <input id="usage-action${suffix}" name="action" maxlength="200" autocomplete="off" placeholder="Hand-run session" value="${value(r?.action)}">
     <label for="usage-model${suffix}">Model</label>
     <input id="usage-model${suffix}" name="model" maxlength="200" autocomplete="off" placeholder="claude-opus-5-5" value="${value(r?.model)}">
+    <label for="usage-account${suffix}">Account</label>
+    <input id="usage-account${suffix}" name="account" maxlength="200" autocomplete="off" value="${value(r?.account)}">
     <label for="usage-ticket${suffix}">Ticket</label>
     <input id="usage-ticket${suffix}" name="ticket" maxlength="200" autocomplete="off" placeholder="SP-12" value="${value(r?.ticket)}">
     ${USAGE_COUNT_COLUMNS.map((c) => count(c.key, `${c.label} Tokens`)).join('')}`;
@@ -138,7 +142,7 @@ export function readUsageForm(get) {
   if (!model) return { problem: 'Not saved: say which model it ran on (for example, claude-opus-5-5).' };
   const when = new Date(String(get('at') ?? ''));
   if (Number.isNaN(when.getTime())) return { problem: 'Not saved: give the date and time it happened.' };
-  const body = { at: when.toISOString(), action, model, ticket: String(get('ticket') ?? '').trim() || null };
+  const body = { at: when.toISOString(), action, model, ticket: String(get('ticket') ?? '').trim() || null, account: String(get('account') ?? '').trim() || null };
   for (const c of USAGE_COUNT_COLUMNS) {
     const raw = String(get(c.key) ?? '').trim();
     const n = raw === '' ? 0 : Number(raw);
@@ -179,6 +183,11 @@ export function renderUsage({ projects, project, usage }, { timeOf, now = new Da
       <tbody>${byModel.map((m) => `<tr><td class="name">${escapeHtml(m.model)}</td><td class="count">${tokens(m.actions)}</td>${USAGE_COUNT_COLUMNS.map((c) => `<td class="count">${tokens(m[c.key])}</td>`).join('')}<td class="count total">${tokens(m.total)}</td></tr>`).join('')}
       <tr class="all"><td class="name">All Models</td><td class="count">${tokens(sum('actions'))}</td>${USAGE_COUNT_COLUMNS.map((c) => `<td class="count">${tokens(sum(c.key))}</td>`).join('')}<td class="count total">${tokens(sum('total'))}</td></tr></tbody></table></div>`
     : '';
+  const byAccount = usage?.byAccount ?? [];
+  const accountTable = byAccount.length
+    ? `<div class="table-wrap"><table class="counts report usage-by-account"><thead><tr><th>Account</th><th class="count">Actions</th><th class="count">Total Tokens</th></tr></thead>
+      <tbody>${byAccount.map((a) => `<tr><td class="name">${a.account ? escapeHtml(a.account) : 'Unknown Account'}</td><td class="count">${tokens(a.actions)}</td><td class="count total">${tokens(a.total)}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="quiet">Nothing recorded this week.</p>';
   const list = rows.length
     ? `<form class="usage-filter" role="search">
         <label for="usage-model-filter">Model</label>
@@ -199,6 +208,9 @@ export function renderUsage({ projects, project, usage }, { timeOf, now = new Da
         <div class="row"><button type="submit" class="btn btn-save">Save</button><button type="button" class="btn cancel-add">Cancel</button></div>
       </form>
     </section>
+    <h2>This Week by Account</h2>
+    ${accountTable}
+    <p class="quiet usage-account-note">Loop runs only, since Monday 12:00 AM Mountain. Your own use (the desktop app, hand-run threads) is not recorded. A pass on the plain key or the machine's own sign-in shows as Unknown Account.</p>
     <h2>By Model</h2>
     ${summary || '<p class="quiet">No tokens recorded yet.</p>'}
     <h2>Every Action</h2>

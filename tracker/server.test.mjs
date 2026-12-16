@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore, StoreError } from './store.mjs';
 import { mountainDate } from './progressReport.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken } from './server.mjs';
+import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken, usageWeekStart, usageByAccount } from './server.mjs';
 import { DANE_FIELDS, STEPS } from '../scripts/onboard/onboard.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
@@ -5496,6 +5496,16 @@ test('the API usage rows (SP-398): a loop records one, a session recorded twice 
       { model: 'claude-haiku-5-5', actions: 1, input: 1, output: 0, cacheWrite: 0, cacheRead: 0, total: 1 },
     ]);
     assert.deepEqual((await f.call('GET', '/projects/beta/usage')).body.rows, []);
+    assert.ok(Array.isArray(list.body.byAccount));
+
+    // This week by account: Monday 00:00 Mountain starts the week; a row before it is left out.
+    const wk = (iso) => usageWeekStart(Date.parse(iso));
+    assert.equal(new Date(wk('2026-12-16T18:00:00Z')).toISOString(), '2026-12-14T07:00:00.000Z', 'winter: Mountain is 7 hours behind');
+    assert.equal(new Date(wk('2026-12-14T06:59:00Z')).toISOString(), '2026-12-07T07:00:00.000Z', 'Sunday night is still last week');
+    assert.equal(new Date(wk('2026-07-01T12:00:00Z')).toISOString(), '2026-06-29T06:00:00.000Z', 'summer: 6 hours behind');
+    const mk = (at, account, total) => ({ at, account, input: total, output: 0, cacheWrite: 0, cacheRead: 0, total });
+    assert.deepEqual(usageByAccount([mk('2026-12-15T10:00:00Z', 'acct_a', 10), mk('2026-12-15T11:00:00Z', 'acct_a', 5), mk('2026-12-15T12:00:00Z', null, 30),
+      mk('2026-12-14T06:00:00Z', 'acct_b', 99)], Date.parse('2026-12-16T18:00:00Z')).map((a) => [a.account, a.actions, a.total]), [[null, 1, 30], ['acct_a', 2, 15]]);
 
     const id = made.body.id;
     const changed = await f.call('PATCH', `/projects/alpha/usage/${id}`, { token: f.humanToken, body: { ticket: 'AL-5', output: 200 } });
