@@ -404,7 +404,7 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       if (!Array.isArray(out.json?.rows)) return refused(502, 'the tracker answered the API usage without a list of rows.');
       return out;
     },
-    /** Record one API usage row (`{ at, action, model, ticket, input, output, cacheWrite, cacheRead, session }`); the answer is the row as stored, 409 when the session already has one for that model. */
+    /** Record one API usage row (`{ at, action, model, ticket, input, output, cacheWrite, cacheRead, session, account }`); the answer is the row as stored, 409 when the session already has one for that model. */
     recordUsage: (body) => call('POST', `/projects/${encodeURIComponent(project)}/usage`, body),
 
     /** The tracker has no spaces: its one "list" is the configured project. */

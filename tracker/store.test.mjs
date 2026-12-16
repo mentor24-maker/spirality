@@ -2680,7 +2680,7 @@ test('an API usage row is recorded with its action, model, ticket and four token
       input: 10, output: 200, cacheWrite: 3000, cacheRead: 40000, session: 'abc', actor: machine.id });
     assert.deepEqual(a, {
       id: a.id, project: 'alpha', at: '2026-11-19T17:00:00.000Z', action: '/loop-build', model: 'claude-opus-5-5', ticket: 'AL-3',
-      input: 10, output: 200, cacheWrite: 3000, cacheRead: 40000, total: 43210, session: 'abc',
+      input: 10, output: 200, cacheWrite: 3000, cacheRead: 40000, total: 43210, session: 'abc', account: null,
       createdBy: machine.id, createdByName: 'Loop', createdAt: a.createdAt,
     });
     const b = store.addUsage({ project: 'alpha', at: '2026-11-19T18:00:00Z', action: 'Hand-run session', model: 'claude-sonnet-5-5', actor: human.id });
@@ -2746,4 +2746,22 @@ test('a deleted project takes its API usage rows with it', () => {
     store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE' });
     assert.deepEqual(store.listUsage('beta'), []);
   } finally { cleanup(); }
+});
+
+test('SP-602: a database from before usage rows named an account gains the column, and old rows read back with none', () => {
+  const f = fixture();
+  try {
+    f.store.addUsage({ project: 'alpha', actor: f.machine.id, at: '2026-12-01T10:00:00Z', action: '/loop-build', model: 'm', input: 1, session: 's1' });
+    f.store.close();
+    const raw = new DatabaseSync(f.path);
+    raw.exec('ALTER TABLE api_usage DROP COLUMN account');
+    raw.close();
+    const again = openStore(f.path);
+    try {
+      assert.equal(again.listUsage('alpha')[0].account, null);
+      const made = again.addUsage({ project: 'alpha', actor: f.machine.id, at: '2026-12-01T11:00:00Z', action: '/loop-build', model: 'm', session: 's2', account: 'acct_one' });
+      assert.equal(made.account, 'acct_one');
+      assert.throws(() => again.addUsage({ project: 'alpha', actor: f.machine.id, at: '2026-12-01T11:00:00Z', action: 'x', model: 'm', account: 'bad name' }), { code: 'bad-usage' });
+    } finally { again.close(); }
+  } finally { rmSync(f.dir, { recursive: true, force: true }); }
 });

@@ -808,6 +808,15 @@ test('a switch naming an account with a stored token signs in with that account\
   );
 });
 
+test('SP-602: the account is kept for the usage rows only when the pass signed in with an account\'s token', () => {
+  const acct = (secrets) => tokenLine(STAND_IN(secrets), 'echo "[$CLAUDE_TOKEN_ACCOUNT]"');
+  assert.match(acct({ CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'alpha-value', ...plainOnly }), /\n\[alpha\]\n$/);
+  assert.match(acct(plainOnly), /\n\[\]\n$/, 'the plain key names no account');
+  assert.match(acct({ CLAUDE_ACCOUNT: 'ghost', ...plainOnly }), /\n\[\]\n$/, 'a switch without its token names no account');
+  assert.match(acct({}), /\n\[\]\n$/, 'the machine sign-in names no account');
+  assert.match(RUNNER, /usage-record --session "\$PASS_SESSION" --action "\/\$SKILL" \$\{CLAUDE_TOKEN_ACCOUNT:\+--account "\$CLAUDE_TOKEN_ACCOUNT"\}/);
+});
+
 test('changing the switch changes the next read, with no restart', () => {
   const out = (account) => tokenLine(STAND_IN({ CLAUDE_ACCOUNT: account, CLAUDE_CODE_OAUTH_TOKEN_A: 'a-value', CLAUDE_CODE_OAUTH_TOKEN_B: 'b-value' }), 'echo "$CLAUDE_TOKEN"');
   assert.match(out('a'), /TOKEN_A \(account a\).*\na-value\n$/);
