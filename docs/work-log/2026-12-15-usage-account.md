@@ -1,3 +1,3 @@
-## 2026-12-15 — Record which Claude account each loop pass signed in as (#PR)
+## 2026-12-15 — Record which Claude account each loop pass signed in as (#522)
 
 Each loop pass's rows on the API Usage report can now name the Claude account the pass signed in as. When a pass signs in with an account's own token, the runner remembers the account's name and passes it along when it records what the pass spent; the tracker keeps it in a new `account` field and lists it back. A pass on the plain key or the machine's own sign-in records no account, because a token cannot say whose it is. Old rows read back with no account. A malformed name is refused with nothing written. This is only the recording: showing it on the Reporting page is the next slice.
