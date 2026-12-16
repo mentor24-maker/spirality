@@ -239,6 +239,43 @@ export function usageByModel(rows) {
   return [...by.values()].sort((a, b) => b.total - a.total || a.model.localeCompare(b.model));
 }
 
+/**
+ * When this week began, as milliseconds: Monday 00:00 in Mountain time
+ * (the zone the weekly limit resets in), for the moment `at`.
+ */
+export function usageWeekStart(at) {
+  const zone = { timeZone: 'America/Denver' };
+  const day = new Date(at).toLocaleDateString('en-CA', zone).split('-').map(Number);
+  const weekday = new Date(Date.UTC(day[0], day[1] - 1, day[2])).getUTCDay();
+  const monday = Date.UTC(day[0], day[1] - 1, day[2] - ((weekday + 6) % 7));
+  // Denver is 7 hours behind UTC in winter and 6 in summer; the one whose local hour is 0 is midnight.
+  for (const hours of [7, 6]) {
+    const t = monday + hours * 3600000;
+    if (Number(new Date(t).toLocaleString('en-US', { ...zone, hour: 'numeric', hourCycle: 'h23' })) === 0) return t;
+  }
+  return monday + 7 * 3600000;
+}
+
+/**
+ * This week's API usage totals per Claude account, most tokens first, from
+ * the rows at or after Monday 00:00 Mountain: `{ account, actions, input,
+ * output, cacheWrite, cacheRead, total }`. A row naming no account is
+ * counted under `account: null` (the page says Unknown Account).
+ */
+export function usageByAccount(rows, at) {
+  const from = usageWeekStart(at);
+  const by = new Map();
+  for (const r of rows) {
+    if (!(Date.parse(r.at) >= from)) continue;
+    const key = r.account || null;
+    const m = by.get(key) ?? { account: key, actions: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0 };
+    m.actions += 1;
+    for (const k of ['input', 'output', 'cacheWrite', 'cacheRead', 'total']) m[k] += r[k];
+    by.set(key, m);
+  }
+  return [...by.values()].sort((a, b) => b.total - a.total || String(a.account ?? '~').localeCompare(String(b.account ?? '~')));
+}
+
 /** What the Add Task box's project check reads: the words about to be filed. */
 const CHECK_FIELDS = Object.freeze(['name', 'description']);
 /** What the title suggester reads: the description, and the title when one was typed. */
@@ -1720,7 +1757,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const project = requireProject(parts[1], me);
       if (method === 'GET') {
         const rows = store.listUsage(project.slug);
-        return [200, { project: project.slug, projectName: project.name, rows, byModel: usageByModel(rows) }];
+        return [200, { project: project.slug, projectName: project.name, rows, byModel: usageByModel(rows), byAccount: usageByAccount(rows, now()) }];
       }
       requireCanChange(me, project.slug);
       const body = usageBody(await readJson(req));

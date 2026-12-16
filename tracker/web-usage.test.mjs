@@ -75,7 +75,7 @@ test('the Model picker and Find box narrow the rows, and each column sorts both 
 test('a form is refused on the page, before anything is sent, without an action, a model, a time or with a bad count; a blank ticket is none', () => {
   const form = (over) => (name) => ({ at: '2026-11-19T11:05', action: 'Hand-run session', model: 'claude-opus-5-5', ticket: ' ', input: '', output: '12', cacheWrite: '0', cacheRead: '3', ...over })[name];
   const ok = readUsageForm(form({}));
-  assert.deepEqual({ ...ok.body, at: undefined }, { at: undefined, action: 'Hand-run session', model: 'claude-opus-5-5', ticket: null, input: 0, output: 12, cacheWrite: 0, cacheRead: 3 });
+  assert.deepEqual({ ...ok.body, at: undefined }, { at: undefined, action: 'Hand-run session', model: 'claude-opus-5-5', ticket: null, account: null, input: 0, output: 12, cacheWrite: 0, cacheRead: 3 });
   assert.equal(ok.body.at, new Date('2026-11-19T11:05').toISOString(), 'the box is read in this computer\'s own time zone');
   assert.match(readUsageForm(form({ action: '  ' })).problem, /say what the action was/);
   assert.match(readUsageForm(form({ model: '' })).problem, /which model/);
@@ -94,4 +94,17 @@ test('a row being edited holds its own values with Save and Cancel, and Delete a
   assert.equal(usageDeleteQuestion(row({})), 'Delete this row? /loop-build on SP-12, claude-opus-5-5: 1,021,505 tokens. It comes off the report for good.');
   assert.equal(tokens(0), '0');
   assert.equal(localInputValue('not a time'), '');
+});
+
+test('the report totals this week by account with an Unknown Account line, a loop-runs-only note, and an Account field that is read back', () => {
+  const usage = { rows: [row({ account: 'acct_one' })], byModel: [], byAccount: [
+    { account: 'acct_one', actions: 2, total: 300 }, { account: null, actions: 1, total: 5 }] };
+  const html = renderUsage({ projects, project: projects[0], usage }, { timeOf, now: '2026-11-19T18:00:00Z' });
+  assert.match(html, /<h2>This Week by Account<\/h2>/);
+  assert.match(html, /<td class="name">acct_one<\/td><td class="count">2<\/td><td class="count total">300<\/td>/);
+  assert.match(html, /<td class="name">Unknown Account<\/td><td class="count">1<\/td>/);
+  assert.match(html, /Loop runs only/);
+  assert.match(html, /<td class="account">acct_one<\/td>/);
+  assert.match(html, /id="usage-account" name="account"/);
+  assert.equal(readUsageForm((n) => ({ action: 'a', model: 'm', at: '2026-11-19T11:05', account: ' acct_one ' })[n]).body.account, 'acct_one');
 });

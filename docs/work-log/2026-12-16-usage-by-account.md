@@ -1,0 +1,3 @@
+## 2026-12-16 — Show each Claude account's weekly usage on the Reporting page (#523)
+
+The API Usage report now has a "This Week by Account" table above the per-model one. It adds up this week's loop tokens for each Claude account, counting from Monday at midnight Mountain time, with a line for runs that named no account (Unknown Account). The rows list gained an Account column, and Add Usage and edit have an Account box. A short note on the page says it counts loop runs only: Dane's own use in the desktop app or hand-run threads is not recorded. It shows tokens, not a percent of the weekly limit, because nothing can read that percent yet.
