@@ -1,4 +1,4 @@
-## 2026-12-15 — Add two more metris to  Reporting > KPIs pod (#PR)
+## 2026-12-15 — Add two more metris to  Reporting > KPIs pod (#521)
 
 The Key Performance Indicators box on the Reporting page now has a third row of
 two figures, each sitting in a gap of the row above. **Monthly Cost** is a fixed
