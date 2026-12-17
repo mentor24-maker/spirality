@@ -616,7 +616,7 @@ export function actionButton(label, icon, data) {
 
 /**
  * A list row's status icon, first in its Actions cell (SP-201): a green
- * check when his answer is in, a clock (a link to the reply box) when the
+ * check when his answer is in, a clock (a link to the ticket) when the
  * ticket waits on the person signed in, else an empty slot the same width,
  * so the icons after it line up down the column. Never both: an answered
  * ticket is not on Waiting on You.
@@ -629,7 +629,7 @@ export function statusIcon(t) {
     return `<span class="action status-icon answer-in-icon" role="img" title="${said}" aria-label="${said}">`
       + `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS.answerIn}</svg></span>`;
   }
-  if (t.waiting) return action(`${at}#reply`, 'Waiting on Your Response', ICONS.waiting);
+  if (t.waiting) return action(at, 'Waiting on Your Response', ICONS.waiting);
   return '<span class="action status-icon empty" aria-hidden="true"></span>';
 }
 
