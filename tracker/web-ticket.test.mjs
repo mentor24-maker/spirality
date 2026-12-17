@@ -2008,6 +2008,10 @@ test('Answer in VS Code opens a chat naming the ticket, and leaves Merge, Close 
   assert.match(chatPrompt(t), /Ticket AL-1 \(Alpha\), "Renew it"/);
   assert.match(renderChatAction(t), /class="btn btn-save"/, 'the only answer there is: green');
   assert.match(renderChatAction(askedWith('Your move: Reply "done" now.')), /class="btn"/);
+  assert.match(renderChatAction(t), /<form class="words-action"><button type="button" class="btn" value="answered in VS Code">Answered In VS Code<\/button><\/form>/, 'the chat ends in one press, never a typed reply');
+  assert.match(renderChatAction(t, 'mlist-answer mlist-word'), /<form class="mlist-answer mlist-word"><button/);
+  assert.match(chatPrompt(t), /press the "Answered In VS Code" button/);
+  assert.doesNotMatch(chatPrompt(t), /post as my reply/);
   assert.equal(renderChatAction({ ...t, answerIn: true }), '');
   assert.equal(renderChatAction({ ...t, status: 'queued' }), '');
   assert.equal(renderChatAction({ ...askedWith('Your move: Close \u2014 done.'), closePhrase: 'close' }), '');
