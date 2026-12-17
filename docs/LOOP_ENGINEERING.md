@@ -427,6 +427,33 @@ loop makes its own worktree per task):
 /loop 30m loop-review
 ```
 
+### Working on the Mini from the MacBook's VS Code
+
+Dane's VS Code on the MacBook opens folders that live on the Mini, over SSH
+(set up 2026-12-16, SP-605). A Claude session in that window runs on the Mini,
+as `daneofearth`. From the MacBook Terminal, for any project's folder:
+
+```bash
+"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --remote ssh-remote+mac-mini /Users/daneofearth/WebApps/<project>
+```
+
+- **Use the full path above.** On the MacBook the short command `code` opens
+  Cursor, a different editor.
+- **It is the Mini when** the window's bottom-left corner says
+  `SSH: mac-mini`. In a Claude session, `pwd` starts with
+  `/Users/daneofearth`; on the MacBook it starts with `/Users/mentor`.
+- **To open Claude,** press Cmd+Shift+P, keep the `>` already in the box, and
+  run `Claude Code: Open in New Tab`. The Claude icon at the editor's top
+  right shows only while a file is open.
+- **That folder is the lanes' folder too.** Each lane pass starts from it and
+  pulls `main`, so leave it on `main` and make changes in a worktree
+  ([DOCTRINE.md](DOCTRINE.md) 6.1).
+
+Two extensions make it work: Remote - SSH (`ms-vscode-remote.remote-ssh`) in
+VS Code on the MacBook, and Claude Code (`anthropic.claude-code`) on the
+Mini's side. If the Mini is rebuilt, the second has to be installed again: in
+the connected window's Extensions list, choose "Install in SSH: mac-mini".
+
 ### Which leftover worktrees can go
 
 Every build and review pass makes a worktree under `.claude/worktrees/`, and
