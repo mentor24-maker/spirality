@@ -380,7 +380,7 @@ export function signinCommands({ answers, settingsFile, trackerDb, projectExists
   // project's lanes never run on the machine's own Doppler login. Its token
   // goes from Doppler into the file named by dopplerLaneTokenFile; no value
   // is printed or typed.
-  if (!laneTokenPresent) cmds.push({ cmd: 'bash', args: ['scripts/scope_project_lanes.sh', dirname(settingsFile)] });
+  if (!laneTokenPresent) cmds.push({ cmd: 'bash', args: ['scripts/scope_project_lanes.sh', '--setting-up', dirname(settingsFile)] });
   return cmds;
 }
 
@@ -797,7 +797,11 @@ export async function onboard(opts, deps) {
         const block = { answers, settingsFile, trackerDb, projectExists, configExists, signinsPresent, laneTokenPresent };
         const lines = pasteBlock({ spiralityDir, ...block });
         deps.print('');
-        deps.print(`Your move, Dane (real secret values): these commands ${projectExists ? '' : `make the Doppler project "${answers.dopplerProject}", then `}${signinsPresent ? '' : `make ${answers.projectName}'s tracker project and its sign-ins, and write their keys into Doppler, then `}${laneTokenPresent ? '' : `make the lanes' own Doppler token for ${answers.dopplerProject}/${answers.dopplerConfig} and write it to ${tokenPath}. `}No key is shown.`);
+        const parts = [];
+        if (!projectExists) parts.push(`make the Doppler project "${answers.dopplerProject}"`);
+        if (!signinsPresent) parts.push(`make ${answers.projectName}'s tracker project and its sign-ins, and write their keys into Doppler`);
+        if (!laneTokenPresent) parts.push(`make the lanes' own Doppler token for ${answers.dopplerProject}/${answers.dopplerConfig} and write it to ${tokenPath}`);
+        deps.print(`Your move, Dane (real secret values): these commands ${parts.join(', then ')}${parts.length ? '. ' : ''}No key is shown.`);
         deps.print('');
         for (const line of lines) deps.print(`  ${line}`);
         deps.print('');

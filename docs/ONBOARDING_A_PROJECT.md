@@ -618,8 +618,10 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   **A new project starts scoped (SP-611).** The settings file the wizard
   writes names `dopplerLaneTokenFile`
   (`~/.config/spirality/<projectSlug>-lanes.doppler-token`), and the sign-ins
-  block ends with `bash scripts/scope_project_lanes.sh <the settings folder>`,
-  the same command as below, for this one project: it makes a service token
+  block ends with `bash scripts/scope_project_lanes.sh --setting-up <the settings folder>`,
+  the same command as below, for this one project (`--setting-up` skips its
+  check of the project's old runner, which a project being set up still has
+  loaded until the `stop` step replaces it): it makes a service token
   that reads the project's `dopplerConfig` only, writes it to that file
   (owner-only) and reads back that it cannot read Spirality's own Doppler. No
   value is printed or typed. A rerun skips the step when the file holds a
