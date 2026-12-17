@@ -146,7 +146,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ['Monthly Cost', `$${MONTHLY_COST}`],
     ['Cost / Hour', r.type ? quiet('every type only') : costPerHour(f.humanHours) == null ? quiet('no estimates yet') : `$${costPerHour(f.humanHours).toFixed(4)}`],
   ] : [];
-  const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`;
+  const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button>${kpiKeys[i] === 'hours' ? HOURS_METHOD_INFO : ''}</dt><dd>${figure}</dd></div>`;
   const kpiPod = `<section class="kpi-pod">${sectionHead(3, 'Key Performance Indicators')}<dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}${kpiCost.map((x, i) => kpiTile(x, i + 7, ' kpi-cost')).join('')}</dl><dialog class="kpi-details kpi-figure-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type.</p>` : '';
@@ -341,6 +341,20 @@ const SECTION_INFO = {
 };
 SECTION_INFO['Tasks with the Most Time'] = SECTION_INFO['Where the Time Goes'];
 
+/**
+ * The "i" beside the Human Hours tile's label (SP-607) and the dialog it opens:
+ * how the figure is made and that it is not validated. The words follow
+ * docs/HUMAN_HOURS.md, which the dialog links to.
+ */
+const HOURS_METHOD_INFO = `<button type="button" class="section-info kpi-method-info" aria-haspopup="dialog" aria-label="About How Human Hours Are Estimated" title="About How Human Hours Are Estimated">${INFO_ICON}</button>`
+  + '<dialog class="kpi-details section-info-dialog kpi-method-dialog" aria-labelledby="info-human-hours-method"><button type="button" class="close" aria-label="Close">×</button><h2 id="info-human-hours-method">How Human Hours Are Estimated</h2><div class="kpi-details-body">'
+  + '<p>When the build loop opens a pull request, it writes one number on the ticket: the hours an experienced programmer new to this code would take to read the ticket, find their way around the files, make the change, write the tests and get it through review. It is whole or half hours, more than 0 and at most 200, with a one-line reason. It is not how long the AI took.</p>'
+  + '<p>On a reworked ticket only the newest pull request\'s estimate counts. Tasks with no estimate (everything finished before 2026-11-01) are left out of the total and counted separately. FT Coders, Human Hours / Feature and Cost / Hour are all built on this number.</p>'
+  + '<p><strong>It has not been validated.</strong> It is one AI judgment, made by the same session that did the work, and has never been compared with a real programmer\'s time or estimate. It could be off because nothing calibrates it, the builder judges its own work, and nobody checks the reasons.</p>'
+  + '<p>To validate it: first read a sample of the reasons against their pull requests; then have a human estimate about ten finished tasks of mixed size, without seeing the number, and compare. This is proposed, not done.</p>'
+  + '<p><a href="/docs/spirality/HUMAN_HOURS.md">Read the Full Explanation</a></p>'
+  + '</div><div class="row"><button type="button" class="btn">Close</button></div></dialog>';
+
 const infoId = (name) => `info-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
 /**
@@ -356,6 +370,12 @@ function sectionHead(level, name) {
 
 /** Open each section's popup from its "i" button; × and Close shut it. */
 function wireSectionInfo(root) {
+  const method = root.querySelector('.kpi-method-info');
+  if (method) {
+    const dialog = method.parentElement.querySelector('dialog');
+    for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
+    method.addEventListener('click', () => dialog.showModal());
+  }
   for (const head of root.querySelectorAll('.section-head')) {
     const dialog = head.querySelector('dialog.section-info-dialog');
     for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
