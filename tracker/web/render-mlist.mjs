@@ -171,5 +171,5 @@ export function renderMlistAnswer(t = {}) {
   const other = '<details class="mlist-other"><summary class="btn">Something Else</summary>'
     + '<form class="mlist-answer mlist-text"><label for="mlist-text">Your Reply</label>'
     + `<input id="mlist-text" type="text" required autocomplete="off"><button type="submit" class="btn">Send</button></form></details>`;
-  return `<div class="mlist-answers">${main}${other}${renderChatAction(t)}</div>`;
+  return `<div class="mlist-answers">${main}${other}${renderChatAction(t, 'mlist-answer mlist-word')}</div>`;
 }

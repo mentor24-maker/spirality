@@ -737,36 +737,62 @@ const LOOSE_OPTION = /^[*(\s]*([A-Z]|\d{1,2})\s*[.):]\**\s+(.+)$/;
  * and "one list" or "two"`) is two questions, which no one click answers: [].
  */
 export function replyAnswers(ask) {
+  const { text, read } = parseMove(ask);
+  // A bare comma list needs its "or" somewhere (`"a", "b" or "c"`); `"done", "Saved" will show` names one answer.
+  const quoted = read(/"([^"]+)"/g);
+  if (quoted.length || text.includes('"')) return quoted.length > 1 && !/\bor\b/i.test(text.replace(/"[^"]*"/g, '"')) ? quoted.slice(0, 1) : quoted;
+  return lettersIn(read, FIRST);
+}
+
+/** The letters or numbers a Reply line names even when it also quotes a word (`Reply "go" to queue it, or A or B`). */
+export function replyLetters(ask) {
+  const { read } = parseMove(ask);
+  return lettersIn(read, /,\s*$|(?:^|[\s,])or\s+(?:say\s+|reply\s+|with\s+)*$/i);
+}
+
+/**
+ * Is a quoted phrase on the move line joined by "or" to a quoted answer it is not drawn as (`Reply "done"
+ * once you see "Connected", or "failed"`)? Then the card names an answer no button carries, or a word
+ * it only mentions that reads as an answer; either way it asks two things at once (SP-626).
+ */
+export function replyAmbiguous(ask) {
+  const { text } = parseMove(ask);
+  const drawn = replyAnswers(ask);
+  const phrases = [...text.matchAll(/"([^"]+)"\s*,?\s*or\s+(?:say\s+|reply\s+|with\s+)*"([^"]+)"/gi)];
+  return phrases.some((m) => !drawn.includes(m[1].trim()) || !drawn.includes(m[2].trim()));
+}
+
+const FIRST = /^\s*[\u2014\u2013:,-]*\s*(?:with\s+|say\s+)*$/i;
+
+function lettersIn(read, firstGap) {
+  const bare = read(/(?<![\w'])([A-Z]|\d{1,2})(?![\w'])/g, /,\s*$|(?:^|[\s,])or\s+(?:say\s+|reply\s+|with\s+)*$/i, firstGap);
+  const inOrder = (first) => bare.every((b, i) => b === first(i));
+  return bare.length > 1 && (inOrder((i) => String.fromCharCode(65 + i)) || inOrder((i) => String(i + 1))) ? bare : [];
+}
+
+function parseMove(ask) {
   const line = String(ask ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
   const move = /^\**\s*Your move:\s*\**\s*Reply\b(.*)$/i.exec(line);
-  if (!move) return [];
+  if (!move) return { text: '', read: () => [] };
   const rest = move[1].replace(/\*+\s*$/, '').replace(/[\u201c\u201d]/g, '"');
   const brackets = /("[^"]*")|\([^()]*\)/g;
   const text = rest.replace(brackets, (m, quoted) => quoted ?? ' ');
-  const FIRST = /^\s*[\u2014\u2013:,-]*\s*(?:with\s+|say\s+)*$/i;
   const NEXT = /^\s*,\s*$|(?:^|[\s,])or\s+(?:say\s+|reply\s+|with\s+)*$/i;
-  // Letters may each carry their own words: `A to merge, B for one more round`.
-  const NEXT_BARE = /,\s*$|(?:^|[\s,])or\s+(?:say\s+|reply\s+|with\s+)*$/i;
-  const read = (pattern, nextGap = NEXT) => {
+  const read = (pattern, nextGap = NEXT, firstGap = FIRST) => {
     const found = [];
     let from = 0;
     for (const m of text.matchAll(pattern)) {
       const gap = text.slice(from, m.index);
-      if (found.length && /\band\s+(?:say\s+)?$/i.test(gap)) return [];
+      if (found.length > 1 && /\band\s+(?:say\s+)?$/i.test(gap)) return [];
       // A quoted word in the gap (`once you see "Connected" or "Active"`) means what follows is only mentioned.
       if (found.length && gap.includes('"')) continue;
-      if (!(found.length ? nextGap : FIRST).test(gap)) continue;
+      if (!(found.length ? nextGap : firstGap).test(gap)) continue;
       if (!found.includes(m[1].trim())) found.push(m[1].trim());
       from = m.index + m[0].length;
     }
     return found.filter(Boolean);
   };
-  // A bare comma list needs its "or" somewhere (`"a", "b" or "c"`); `"done", "Saved" will show` names one answer.
-  const quoted = read(/"([^"]+)"/g);
-  if (quoted.length || text.includes('"')) return quoted.length > 1 && !/\bor\b/i.test(text.replace(/"[^"]*"/g, '"')) ? quoted.slice(0, 1) : quoted;
-  const bare = read(/(?<![\w'])([A-Z]|\d{1,2})(?![\w'])/g, NEXT_BARE);
-  const inOrder = (first) => bare.every((b, i) => b === first(i));
-  return bare.length > 1 && (inOrder((i) => String.fromCharCode(65 + i)) || inOrder((i) => String(i + 1))) ? bare : [];
+  return { text, read };
 }
 
 /**
@@ -1084,9 +1110,12 @@ export function answerControl(t = {}) {
   if (offersClose(t)) return { kind: 'close-button', word: t.closePhrase, options: [] };
   const ask = shownAsk(t);
   if (!ask) return null;
-  if (cardMove(newestCard(t.comments).body) !== 'Reply') return { kind: 'other', word: null, options: [] };
+  if (cardMove(newestCard(t.comments).body) !== 'Reply' || CHAT_MOVE.test(lastLine(ask))) return { kind: 'other', word: null, options: [] };
   const options = askOptions(ask);
   const answers = replyAnswers(ask);
+  // `Reply "go" to queue it, or A or B`: the list's letters are the answers, as they were before words were drawn.
+  const letters = replyLetters(ask);
+  if (options.length && letters.length && letters.every((l) => options.some((o) => o.letter === l)) && !answers.every((a) => letters.includes(a))) return { kind: 'pick', word: null, options };
   // A card that lists steps and then asks for one quoted word (`Reply "site key is in"`) is answered by the word, not by its numbers.
   // (An option that itself quotes the answer, `A) "go now": start a session`, is still the list's choice.)
   const listed = options.length && (!answers.length || answers.every((a) => options.some((o) => o.letter === a))
@@ -1118,15 +1147,23 @@ export function renderWordsAction(t = {}) {
       </form>`;
 }
 
+/** The move line that asks for a conversation, not a click. */
+export const CHAT_MOVE = /^\**\s*Your move:\s*\**\s*Reply in VS Code\b/i;
+const lastLine = (ask) => String(ask ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+
 /** The link that opens a Claude chat in VS Code with `prompt` typed in and not yet sent. */
 const VSCODE_CHAT = 'vscode://anthropic.claude-code/open?prompt=';
+
+/** What Answered In VS Code posts as his comment, so the chat can end with one press instead of a typed reply (SP-626). */
+export const CHAT_DONE_WORD = 'answered in VS Code';
+const CHAT_DONE_LABEL = 'Answered In VS Code';
 
 /** What the chat about a ticket starts with. Plain text; he presses Enter himself. */
 export function chatPrompt({ id, name, projectName } = {}) {
   return `Ticket ${id}${projectName ? ` (${projectName})` : ''}, "${name}", is waiting on me and I want to answer it here. `
     + 'Read the ticket and its newest card. Tell me in plain words what it needs, and give me choices to click instead of asking me to type. '
     + 'Then do what my answer needs and write it on the ticket as a note. A note from you does not move the ticket on: only a comment from me does, '
-    + 'so finish by giving me the one short sentence to post as my reply on the ticket page.';
+    + `so finish by telling me to press the "${CHAT_DONE_LABEL}" button on the ticket page, which posts my answer for me. Never ask me to type a reply.`;
 }
 
 /**
@@ -1137,7 +1174,7 @@ export function chatPrompt({ id, name, projectName } = {}) {
  * his answer is in, as every other control is; a held bug report has Approve
  * and Reject instead.
  */
-export function renderChatAction(t = {}) {
+export function renderChatAction(t = {}, formClass = 'words-action') {
   const { status, answerIn = false, mergeStands = false, pullRequestState = null } = t;
   if (!HIS_STATUSES.includes(String(status ?? '').toLowerCase())) return '';
   if (answerIn || mergeStands || prSettled({ status, pullRequestState }) || heldBugReport(t)) return '';
@@ -1148,6 +1185,8 @@ export function renderChatAction(t = {}) {
   return `<div class="chat-action">
         ${only ? `<a class="btn btn-save" href="${href}">Answer in VS Code</a>` : `<a class="btn" href="${href}">Answer in VS Code</a>`}
         <p class="quiet">${only ? 'This one needs a conversation.' : 'For any other answer.'} Opens a chat about this ticket on this computer.</p>
+        <form class="${formClass}"><button type="button" class="btn" value="${escapeHtml(CHAT_DONE_WORD)}">${CHAT_DONE_LABEL}</button></form>
+        <p class="quiet">Press this when the chat has settled it; it posts your answer so the ticket moves on.</p>
       </div>`;
 }
 

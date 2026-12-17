@@ -31,7 +31,7 @@
 import sharedCard from '../../lib/operatorCard.js';
 import busRelayPlan from '../../lib/busRelayPlan.js';
 import mergeOnComment from '../../lib/mergeOnComment.js';
-import { answerControl, cardMove } from '../../tracker/web/render-ticket.mjs';
+import { answerControl, cardMove, replyAmbiguous, replyAnswers, replyLetters } from '../../tracker/web/render-ticket.mjs';
 
 // The one-line move ("Your move: Close — …") is the shared module's rule, read
 // from there so the card `ask` posts and the card the page reads agree (SP-68).
@@ -418,7 +418,7 @@ export function choiceFormProblems(needed) {
 /** The sanctioned way to ask something no button can answer: the ticket page opens a chat for it. */
 const CHAT_MOVE = /^\**\s*Your move:\s*\**\s*Reply in VS Code\b/i;
 /** A second question on the move line: `"A" or "B", and whether …`, `(and when)`. */
-const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\s+)?(?:["\u201c]|whether\b|when\s*\))/i;
+const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\b|whether\b|when\s*\)|["\u201c][^"\u201d]+["\u201d]\s*,?\s*or\b)/i;
 
 /**
  * A Reply card must give Dane an answer to CLICK (SP-626). The card is
@@ -438,6 +438,13 @@ export function answerProblems(card, status = 'needs your input') {
   }
   if (SECOND_QUESTION.test(move)) {
     return [`"${move}" asks two things, and one click answers one. Ask one question, or make each combination its own lettered option.`];
+  }
+  if (replyAmbiguous(move)) {
+    return [`"${move}" quotes a word the page would not draw as a button next to one it would. Name only the answers he can click, and say what to look for outside the quotes.`];
+  }
+  const named = replyAnswers(move), letters = replyLetters(move);
+  if (named.length && letters.length && !named.every((a) => letters.includes(a))) {
+    return [`"${move}" names both quoted words and letters, and the page draws only one kind, so some answer would have no button. Name letters only, or one quoted word only.`];
   }
   const real = String(status || 'needs your input').trim().toLowerCase();
   const control = answerControl({ status: real, goPhrase: busRelayPlan.GO_PHRASE, comments: [{ body }] });
