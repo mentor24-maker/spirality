@@ -445,18 +445,21 @@ function productivityChart(days, from) {
   };
   const fix = (n) => Number(n.toFixed(2));
   const step = Math.max(1, Math.ceil(list.length / 6));
+  let counts = '';
   const bars = list.map((d, i) => {
     const x = left + i * slot + (slot - 2 * bar) / 2;
     const one = (kind, at) => {
       const count = Number(d[kind]) || 0;
       if (!count) return '';
       const h = (count / top) * H;
-      // The count sits just above the bar, shown only while the bar is hovered; the
-      // tallest bar touches the frame's top, so its count goes just inside the bar.
-      const inside = H - h < 12;
-      const ty = inside ? H - h + 10 : H - h - 3;
-      return `<g class="bar-group ${kind}"><rect class="bar ${kind}" x="${fix(at)}" y="${fix(H - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${escapeHtml(label(i))}: ${count} ${kind}</title></rect>`
-        + `<text class="bar-count${inside ? ' inside' : ''}" x="${fix(at + bar / 2)}" y="${fix(ty)}" text-anchor="middle">${count}</text></g>`;
+      const title = `${escapeHtml(label(i))}: ${count} ${kind}`;
+      // The count lives in a layer over the plot that is not stretched (see below),
+      // placed by percentage of the plot, so it keeps its own size and shape.
+      const px = (n, of) => `${fix((n / of) * 100)}%`;
+      counts += `<g class="bar-hit ${kind}"><rect class="hit" x="${px(at, W)}" y="0" width="${px(bar, W)}" height="100%"><title>${title}</title></rect>`
+        + `<rect class="glow" x="${px(at, W)}" y="${px(H - h, H)}" width="${px(bar, W)}" height="${px(h, H)}"></rect>`
+        + `<text class="bar-count" x="${px(at + bar / 2, W)}" y="${px(H - h, H)}" dy="-4" text-anchor="middle">${count}</text></g>`;
+      return `<rect class="bar ${kind}" x="${fix(at)}" y="${fix(H - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${title}</title></rect>`;
     };
     return one('started', x) + one('finished', x + bar);
   }).join('');
@@ -473,7 +476,9 @@ function productivityChart(days, from) {
   const plot = `<svg class="chart chart-plot" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tasks started and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">`
     + `<line class="chart-grid" x1="0" y1="0" x2="${W - right}" y2="0"></line>`
     + `<line class="chart-axis" x1="0" y1="${H}" x2="${W - right}" y2="${H}"></line>${bars}</svg>`;
-  return `${head}<div class="chart-body"><div class="chart-scale"><span class="chart-label">${top}</span><span class="chart-label">0</span></div>${plot}<svg class="chart chart-dates" viewBox="0 0 ${W} ${D}" aria-hidden="true">${dates}</svg></div>`;
+  // Over the plot, one unstretched layer: each bar's count (above it, shown on hover) and glow.
+  const layer = `<svg class="chart chart-counts">${counts}</svg>`;
+  return `${head}<div class="chart-body"><div class="chart-scale"><span class="chart-label">${top}</span><span class="chart-label">0</span></div>${plot}${layer}<svg class="chart chart-dates" viewBox="0 0 ${W} ${D}" aria-hidden="true">${dates}</svg></div>`;
 }
 
 /**

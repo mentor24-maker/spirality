@@ -453,18 +453,22 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .key::before { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-right: var(--space-1); border-radius: var(--radius-sm); vertical-align: baseline; }
 .productivity-chart .key.started::before { background: var(--brand-blue); }
 .productivity-chart .key.finished::before { background: var(--status-ok); }
-.productivity-chart .chart-body { flex: 1 1 auto; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; column-gap: var(--space-2); min-height: 9rem; }
+.productivity-chart .chart-body { flex: 1 1 auto; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; column-gap: var(--space-2); min-height: 9rem; padding-top: var(--space-4); }
 .productivity-chart svg.chart { display: block; width: 100%; }
 .productivity-chart svg.chart-plot { height: 100%; min-height: 7rem; }
 .productivity-chart svg.chart-dates { grid-column: 2; height: auto; }
 .productivity-chart .chart-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; line-height: 1; }
 .productivity-chart rect.bar.started { fill: var(--brand-blue); }
 .productivity-chart rect.bar.finished { fill: var(--status-ok); }
-.productivity-chart .bar-count { visibility: hidden; font-size: var(--text-sm); font-weight: 700; fill: var(--ink-primary); pointer-events: none; }
-.productivity-chart .bar-count.inside { fill: var(--btn-text); }
-.productivity-chart .bar-group:hover .bar-count { visibility: visible; }
-.productivity-chart .bar-group.started:hover rect.bar { filter: drop-shadow(0 0 5px var(--brand-blue)); }
-.productivity-chart .bar-group.finished:hover rect.bar { filter: drop-shadow(0 0 5px var(--status-ok)); }
+.productivity-chart svg.chart-counts { grid-area: 1 / 2; height: 100%; overflow: visible; pointer-events: none; }
+.productivity-chart .chart-counts .hit { fill: transparent; pointer-events: all; }
+.productivity-chart .chart-counts .glow { visibility: hidden; }
+.productivity-chart .bar-hit.started .glow { fill: var(--brand-blue); }
+.productivity-chart .bar-hit.finished .glow { fill: var(--status-ok); }
+.productivity-chart .bar-count { visibility: hidden; font-size: var(--text-sm); font-weight: 700; fill: var(--ink-primary); }
+.productivity-chart .bar-hit:hover .bar-count, .productivity-chart .bar-hit:hover .glow { visibility: visible; }
+.productivity-chart .bar-hit.started:hover .glow { filter: drop-shadow(0 0 5px var(--brand-blue)); }
+.productivity-chart .bar-hit.finished:hover .glow { filter: drop-shadow(0 0 5px var(--status-ok)); }
 .productivity-chart .chart-label { font-size: var(--text-sm); fill: var(--ink-secondary); }
 .productivity-chart .chart-axis { stroke: var(--ink-secondary); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
