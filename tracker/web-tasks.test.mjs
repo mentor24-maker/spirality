@@ -626,6 +626,9 @@ test('the search results show each ticket\'s id, a link to its page, its project
     ],
   });
   assert.match(html, /<a href="\/t\/AL-1">&lt;script&gt;<b>Widget<\/b>&lt;\/script&gt; &lt;b&gt;x&lt;\/b&gt;<\/a>/);
+  assert.match(html, /<a class="result-id" href="\/t\/AL-1">AL-1<\/a>/);
+  assert.match(html, /<a class="result-id" href="\/t\/BE-2">BE-2<\/a>/);
+  assert.match(renderSearchResults({ query: 'x', results: [{ id: 'A<1>', name: 'n', projectName: 'p', status: 's', place: null, excerpt: null }] }), /<a class="result-id" href="\/t\/A%3C1%3E">A&lt;1&gt;<\/a>/);
   assert.ok(!/<script>|<img/.test(html), 'no ticket text reaches the page as markup');
   assert.match(html, /Alpha &amp; Co · In review/);
   assert.match(html, /Beta · Live/);
