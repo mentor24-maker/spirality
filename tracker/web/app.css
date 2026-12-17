@@ -656,10 +656,11 @@ span.action.answer-in-icon { color: var(--status-ok-ink); }
 .quick .command { display: flex; gap: var(--space-3); align-items: flex-start; margin-bottom: 0.5rem; }
 .quick .command pre { flex: 1; min-width: 0; margin: 0; }
 .offscreen { position: fixed; left: -9999px; top: 0; }
-.quick form.merge-action, .quick form.close-action, .quick form.go-action, .quick form.pick-action, .quick form.approve-action, .quick form.reject-action { margin-bottom: 1.25rem; }
-.quick form.merge-action p, .quick form.close-action p, .quick form.go-action p, .quick form.pick-action p, .quick form.approve-action p, .quick form.reject-action p { margin: 0.4rem 0 0; font-size: var(--text-base); }
+.quick form.merge-action, .quick form.close-action, .quick form.go-action, .quick form.pick-action, .quick form.words-action, .quick .chat-action, .quick form.approve-action, .quick form.reject-action { margin-bottom: 1.25rem; }
+.quick form.merge-action p, .quick form.close-action p, .quick form.go-action p, .quick form.pick-action p, .quick form.words-action p, .quick .chat-action p, .quick form.approve-action p, .quick form.reject-action p { margin: 0.4rem 0 0; font-size: var(--text-base); }
 .quick .held-report { margin: 0; font-size: var(--text-base); }
 /* SP-423: the ticket page's Your Answer dropdown, its letter and Send on one row. */
+.quick form.words-action .row { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .quick form.pick-action label { display: block; font-weight: 600; margin-bottom: var(--space-3); }
 select.answer-select { display: block; width: var(--field-w-long); max-width: 100%; margin: 20px 0; }
 .answer-options { list-style: none; margin: 0 0 var(--space-3); padding: 0; }

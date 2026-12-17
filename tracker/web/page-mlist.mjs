@@ -75,8 +75,9 @@ function wireAnswers(ticket, view) {
   for (const form of main.querySelectorAll('form.mlist-answer')) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const kind = ['merge-button', 'close-button', 'go-button', 'pick', 'text'].find((k) => form.classList.contains(`mlist-${k}`));
+      const kind = ['merge-button', 'close-button', 'go-button', 'pick', 'word', 'text'].find((k) => form.classList.contains(`mlist-${k}`));
       const body = kind === 'pick' ? form.querySelector('select').value
+        : kind === 'word' ? form.querySelector('button').value
         : kind === 'text' ? form.querySelector('input').value.trim()
           : answer.word;
       if (!body) return showMessage({ kind: 'error', text: 'Not posted: there is nothing to send.' });

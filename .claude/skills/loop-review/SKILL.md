@@ -293,6 +293,13 @@ refuses to set `Ready to launch` or `Needs your input` and points at `ask`:
 @@EVIDENCE  required ONLY when the ask costs money or cannot be undone
 ```
 
+**Every Reply card gives him an answer to click (SP-626);** `ask` refuses one
+the ticket page would draw no button for. Quote the word to report (`Your
+move: Reply "restarted" once it has run.`), or write lettered options and
+`Your move: Reply A or B.`, or, when only a conversation can settle it, `Your
+move: Reply in VS Code — a short reason.` One question to a card, and never
+one you can answer with a read-only check.
+
 #### A `Ready to launch` card must carry a link he can click
 
 If the work has **any visible surface**, the card names a URL he can open and

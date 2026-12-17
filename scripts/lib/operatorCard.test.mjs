@@ -265,3 +265,54 @@ test('numbered choices are checked, inline choices and a card with none are not 
   assert.deepEqual(choiceFormProblems('1. check this\n2. check that\nYour move: Reply — go.'), []);
   assert.deepEqual(choiceFormProblems('Pick option A or B.\nYour move: Reply — A or B.'), []);
 });
+
+// ── Every Reply card gives him an answer to click (SP-626) ───────────────────
+
+const asks = (needed) => `@@ASKED\nx\n@@CONTEXT\n${sixty}\n@@NEEDED\n${needed}`;
+
+test('buildCard refuses a Reply card the ticket page would draw no button for (SP-626)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  for (const move of ['with the domain name.', 'once the key is in Doppler.', '\u2014 your three choices.', 'with your number and letter, for example "ii, a".']) {
+    assert.throws(() => mjs.buildCard(asks(`Do it.\nYour move: Reply ${move}`)), /no answer to click/, move);
+  }
+  for (const move of ['"A" or "B", and whether it now reads Working.', '\u2014 "A" or "B", and "one list" or "two".', '"A" or "B" (and when), so it is done.']) {
+    assert.throws(() => mjs.buildCard(asks(`Do it.\nYour move: Reply ${move}`)), /asks two things/, move);
+  }
+});
+
+test('buildCard takes every form the page draws, an SQL block in the ask included (SP-626)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const sql = `Run this.\n\n\n${mjs.sqlBlockFor('docs/SQL/a.sql', 'o/r', 'main')}\n\n\nYour move: Reply "ran it" once it has run.`;
+  for (const needed of [
+    'Run it.\nYour move: Reply "restarted" once the command has run.',
+    'Look.\nYour move: Reply "set" or "missing" after checking.',
+    'Pick.\nA) **Keep it.** Nothing changes.\nB) **Move it.** Takes a day.\nYour move: Reply A or B.',
+    'Reply "go" to queue it as written.\nYour move: Reply \u2014 "go", or what to change.',
+    'It is an open question.\nYour move: Reply in VS Code \u2014 it needs talking through.',
+    'It is done.\nYour move: Close \u2014 nothing to merge.',
+    sql,
+  ]) assert.doesNotThrow(() => mjs.buildCard(asks(needed)), needed);
+});
+
+test('buildCard: steps then one quoted word, a word only mentioned, and Ready to launch (SP-626 round 2)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const { answerControl } = await import('../../tracker/web/render-ticket.mjs');
+  const steps = 'Do these.\n1) **Make the widget.** In the console.\n2) **Add the site key.** In Doppler.\nYour move: Reply "site key is in" once steps 1 and 2 are done.';
+  const body = mjs.renderCard(mjs.parseCard(asks(steps)));
+  const control = answerControl({ status: 'needs your input', goPhrase: 'go', comments: [{ body }] });
+  assert.equal(control.kind, 'words');
+  assert.deepEqual(control.options.map((o) => o.letter), ['site key is in']);
+  const only = (move) => answerControl({ status: 'needs your input', goPhrase: 'go', comments: [{ body: mjs.renderCard(mjs.parseCard(asks(`Look.\nYour move: Reply ${move}`))) }] }).options.map((o) => o.letter);
+  assert.deepEqual(only('"done" once you see "Connected" or "Active".'), ['done']);
+  assert.deepEqual(only('"done", "Saved" will show.'), ['done']);
+  assert.deepEqual(only('"set", "missing" or "other".'), ['set', 'missing', 'other']);
+  assert.doesNotThrow(() => mjs.buildCard(asks('Look.\nYour move: Reply "done" once it runs and what you see matches.')));
+  for (const move of ['"go"', '"restarted"']) assert.throws(() => mjs.buildCard(asks(`Look.\nYour move: Reply ${move} once done.`), 'Ready to launch'), /Ready to launch/, move);
+  assert.throws(() => mjs.buildCard(asks('Look.\nYour move: Reply "merge" or "hold".'), 'Ready to launch'));
+  assert.throws(() => mjs.buildCard(asks('Look.\nYour move: Reply "merge" or "hold".')), /merge or close word/);
+});
+
+test('the card the timeout hand-off writes itself passes the same check (SP-626)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  assert.deepEqual(mjs.answerProblems({ asked: 'x', context: sixty, needed: 'Pick one: (A) try again, (B) finish by hand, or (C) narrow it.\nYour move: Reply \u2014 A, B or C.' }), []);
+});
