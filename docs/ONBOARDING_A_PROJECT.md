@@ -614,16 +614,23 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   `MUST GO`. A project without these two fields keeps every key in
   `dopplerConfig`, as before (docs/PROJECT_MANIFEST.md).
 
-  **Gap: another project's lanes are not scoped yet.** Only Spirality's
-  own manifest names `dopplerLaneTokenFile`. StarCaster's, WaveCenter's and
-  any new project's lanes run the same runner but on the Mini's own Doppler
-  login, which can read `spirality/dev_operator`. Every such pass says so
-  in its log, in a line starting `LANE DOPPLER NOT SCOPED: this project's
-  config names no dopplerLaneTokenFile`. Closing it means each project's
-  manifest naming a token file of its own and a service token for its own
-  `dopplerConfig`; until then the lane hook (SP-446), which refuses
-  `doppler secrets get` and the operator's secret name in a lane's
-  commands, is what stands between those lanes and the sign-in.
+  **Gap: another project's lanes are not scoped until its manifest names a
+  token file.** A project whose manifest names no `dopplerLaneTokenFile`
+  runs its lanes on the Mini's own Doppler login, which can read
+  `spirality/dev_operator`. Every such pass says so in its log, in a line
+  starting `LANE DOPPLER NOT SCOPED: this project's config names no
+  dopplerLaneTokenFile`. Closing it takes two parts (SP-608): Dane runs
+  `bash scripts/scope_project_lanes.sh` once on the Mini, which makes a
+  service token for each project's own `dopplerConfig` only, writes it to
+  `~/.config/spirality/<projectSlug>-lanes.doppler-token` (owner-only) and
+  reads back that it cannot read Spirality's own Doppler; then each project
+  merges one manifest line, `"dopplerLaneTokenFile"`, naming that file, as a
+  pull request in its own repository. A project whose commands name another
+  Doppler config (`--config prd`) is left out and named by the script,
+  because a lane token reads one config; `--include <projectSlug>` takes it
+  anyway. Until a project's manifest line merges, the lane hook (SP-446),
+  which refuses `doppler secrets get` and the operator's secret name in a
+  lane's commands, is what stands between its lanes and the sign-in.
 
   The email keys and `TRACKER_TOKEN_OPERATOR` belong with the project that
   runs the tracker server (they are marked `trackerHome`); a project using

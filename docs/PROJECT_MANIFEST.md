@@ -205,8 +205,11 @@ to each lane pass as `DOPPLER_TOKEN`, so the pass's Doppler commands (the
 door's `doppler run`) reach only the lanes' own config, even though this
 machine's own Doppler login reaches every config. The runner's own read of
 the lanes' Claude sign-in still uses the machine's login. A leading `~/` is
-the home folder. `scripts/move_operator_token.sh` makes the token and writes
-the file, readable by its owner only.
+the home folder. For Spirality's own lanes `scripts/move_operator_token.sh`
+makes the token and writes the file; for every other project
+`scripts/scope_project_lanes.sh` does (SP-608), at
+`~/.config/spirality/<projectSlug>-lanes.doppler-token`, and the project's
+manifest names that path. Either way the file is readable by its owner only.
 
 When the file is named but missing or empty, the pass runs on the machine's
 own Doppler login, as before, and the log says so in a line starting
