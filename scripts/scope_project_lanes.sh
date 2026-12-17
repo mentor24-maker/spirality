@@ -80,7 +80,7 @@ FAILED=0
 note() { SUMMARY+=("$1"); }
 
 scope_one() { # <folder>; prints steps; sets RESULT
-  local dir="$1" project config slug file other t
+  local dir="$1" project config slug file other t prefix runner plist
   RESULT=""
   [ -f "$dir/spirality.project.json" ] || { RESULT="NOT SCOPED: $dir has no spirality.project.json"; return 1; }
   project="$(field "$dir" dopplerProject)"
@@ -91,10 +91,22 @@ scope_one() { # <folder>; prints steps; sets RESULT
   SLUG="${slug:-$(basename "$dir")}"
   [ -n "$project" ] && [ -n "$config" ] || { RESULT="NOT SCOPED: its manifest names no dopplerProject and dopplerConfig"; return 1; }
   if [ "$project" = "$HOME_PROJECT" ]; then RESULT="NOT SCOPED: it uses Doppler project $HOME_PROJECT, which is Spirality's own (scripts/move_operator_token.sh scopes that one)"; return 1; fi
-  # A project that runs its own copy of the runner scopes nothing unless that
-  # copy reads the field (ONBOARDING gap 1): leave it out, make no token.
-  if [ -f "$dir/scripts/loop_runner.sh" ] && ! grep -q dopplerLaneTokenFile "$dir/scripts/loop_runner.sh"; then
-    RESULT="LEFT OUT: its lanes run its own copy of the runner ($dir/scripts/loop_runner.sh), which does not read dopplerLaneTokenFile, so a token would scope nothing (docs/ONBOARDING_A_PROJECT.md, gap 1). No token made"
+  # A project whose lanes run a runner that ignores the field scopes nothing
+  # unless that runner reads it (ONBOARDING gap 1): leave it out, make no
+  # token. What the lanes run is what its loop-build launchd job names
+  # (<launchdPrefix>.loop-build.plist); only with no plist is the project's
+  # own scripts/loop_runner.sh looked at, since a stale copy there means
+  # nothing when the job runs Spirality's runner.
+  prefix="$(field "$dir" launchdPrefix)"
+  runner=""; plist="$HOME/Library/LaunchAgents/$prefix.loop-build.plist"
+  if [ -n "$prefix" ] && [ -f "$plist" ]; then
+    runner="$(grep -o -E '<string>[^<]*loop_runner\.sh</string>' "$plist" | head -1 | sed -E 's#</?string>##g')"
+    runner="${runner/#\~/$HOME}"
+  elif [ -f "$dir/scripts/loop_runner.sh" ]; then
+    runner="$dir/scripts/loop_runner.sh"
+  fi
+  if [ -n "$runner" ] && { [ ! -f "$runner" ] || ! grep -q dopplerLaneTokenFile "$runner"; }; then
+    RESULT="LEFT OUT: its lanes run a runner ($runner) that does not read dopplerLaneTokenFile, so a token would scope nothing (docs/ONBOARDING_A_PROJECT.md, gap 1). No token made"
     return 0
   fi
   NEEDS_LINE=""

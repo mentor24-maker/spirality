@@ -164,9 +164,30 @@ test('a project running its own runner copy that ignores the token file is left 
   try {
     const r = s.run();
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /proj-own: LEFT OUT: its lanes run its own copy of the runner/);
+    assert.match(r.stdout, /proj-own: LEFT OUT: its lanes run a runner/);
     assert.ok(!existsSync(tokenPath(s, 'own')), 'a token was made for a runner that would ignore it');
     assert.match(r.stdout, /proj-new: scoped/);
+  } finally { s.cleanup(); }
+});
+
+test('what the loop-build launchd job runs decides, not a stale copy in the project: Spirality\'s runner scopes it, its own copy that ignores the field leaves it out (SP-608)', () => {
+  const s = scratch({ projects: [
+    { slug: 'stale', runner: '#!/bin/bash\necho old\n', extra: { launchdPrefix: 'com.stale' } },
+    { slug: 'mine', runner: '#!/bin/bash\necho old\n', extra: { launchdPrefix: 'com.mine' } },
+  ] });
+  try {
+    const agents = join(s.home, 'Library', 'LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    const ours = join(s.dir, 'repo/scripts/loop_runner.sh');
+    writeFileSync(ours, '# reads dopplerLaneTokenFile\n');
+    const plist = (r) => `<plist><dict><key>ProgramArguments</key><array><string>${r}</string><string>loop-build</string></array></dict></plist>\n`;
+    writeFileSync(join(agents, 'com.stale.loop-build.plist'), plist(ours));
+    writeFileSync(join(agents, 'com.mine.loop-build.plist'), plist(join(s.folders[1], 'scripts/loop_runner.sh')));
+    const r = s.run();
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /proj-stale: scoped/);
+    assert.match(r.stdout, /proj-mine: LEFT OUT: its lanes run a runner/);
+    assert.ok(!existsSync(tokenPath(s, 'mine')), 'a token was made for a runner that would ignore it');
   } finally { s.cleanup(); }
 });
 
