@@ -753,14 +753,17 @@ export function replyAnswers(ask) {
     for (const m of text.matchAll(pattern)) {
       const gap = text.slice(from, m.index);
       if (found.length && /\band\s+(?:say\s+)?$/i.test(gap)) return [];
+      // A quoted word in the gap (`once you see "Connected" or "Active"`) means what follows is only mentioned.
+      if (found.length && gap.includes('"')) continue;
       if (!(found.length ? nextGap : FIRST).test(gap)) continue;
       if (!found.includes(m[1].trim())) found.push(m[1].trim());
       from = m.index + m[0].length;
     }
     return found.filter(Boolean);
   };
+  // A bare comma list needs its "or" somewhere (`"a", "b" or "c"`); `"done", "Saved" will show` names one answer.
   const quoted = read(/"([^"]+)"/g);
-  if (quoted.length || text.includes('"')) return quoted;
+  if (quoted.length || text.includes('"')) return quoted.length > 1 && !/\bor\b/i.test(text.replace(/"[^"]*"/g, '"')) ? quoted.slice(0, 1) : quoted;
   const bare = read(/(?<![\w'])([A-Z]|\d{1,2})(?![\w'])/g, NEXT_BARE);
   const inOrder = (first) => bare.every((b, i) => b === first(i));
   return bare.length > 1 && (inOrder((i) => String.fromCharCode(65 + i)) || inOrder((i) => String(i + 1))) ? bare : [];
@@ -1083,8 +1086,12 @@ export function answerControl(t = {}) {
   if (!ask) return null;
   if (cardMove(newestCard(t.comments).body) !== 'Reply') return { kind: 'other', word: null, options: [] };
   const options = askOptions(ask);
-  if (options.length) return { kind: 'pick', word: null, options };
   const answers = replyAnswers(ask);
+  // A card that lists steps and then asks for one quoted word (`Reply "site key is in"`) is answered by the word, not by its numbers.
+  // (An option that itself quotes the answer, `A) "go now": start a session`, is still the list's choice.)
+  const listed = options.length && (!answers.length || answers.every((a) => options.some((o) => o.letter === a))
+    || answers.some((a) => options.some((o) => o.words.toLowerCase().includes(`"${a.toLowerCase()}"`) || o.words.toLowerCase().includes(`\u201c${a.toLowerCase()}\u201d`))));
+  if (listed) return { kind: 'pick', word: null, options };
   const loose = looseOptions(ask, answers);
   if (loose.length) return { kind: 'pick', word: null, options: loose };
   const onlyGo = answers.every((a) => a.toLowerCase() === String(t.goPhrase ?? '').toLowerCase());
@@ -1118,7 +1125,8 @@ const VSCODE_CHAT = 'vscode://anthropic.claude-code/open?prompt=';
 export function chatPrompt({ id, name, projectName } = {}) {
   return `Ticket ${id}${projectName ? ` (${projectName})` : ''}, "${name}", is waiting on me and I want to answer it here. `
     + 'Read the ticket and its newest card. Tell me in plain words what it needs, and give me choices to click instead of asking me to type. '
-    + 'Then do what my answer needs, write it on the ticket as a note, and move the ticket on.';
+    + 'Then do what my answer needs and write it on the ticket as a note. A note from you does not move the ticket on: only a comment from me does, '
+    + 'so finish by giving me the one short sentence to post as my reply on the ticket page.';
 }
 
 /**

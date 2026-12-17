@@ -30,6 +30,7 @@
 
 import sharedCard from '../../lib/operatorCard.js';
 import busRelayPlan from '../../lib/busRelayPlan.js';
+import mergeOnComment from '../../lib/mergeOnComment.js';
 import { answerControl, cardMove } from '../../tracker/web/render-ticket.mjs';
 
 // The one-line move ("Your move: Close — …") is the shared module's rule, read
@@ -417,7 +418,7 @@ export function choiceFormProblems(needed) {
 /** The sanctioned way to ask something no button can answer: the ticket page opens a chat for it. */
 const CHAT_MOVE = /^\**\s*Your move:\s*\**\s*Reply in VS Code\b/i;
 /** A second question on the move line: `"A" or "B", and whether …`, `(and when)`. */
-const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\s+)?(?:["\u201c]|whether\b|what\b|which\b|how\b|when\s*\))/i;
+const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\s+)?(?:["\u201c]|whether\b|when\s*\))/i;
 
 /**
  * A Reply card must give Dane an answer to CLICK (SP-626). The card is
@@ -427,7 +428,7 @@ const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\s+)?(?:["\u201c]|whether\b|w
  * 118 cards since Dec 1 that asked for anything but merge, close or go had
  * no button, each one a wording the page had not been taught.
  */
-export function answerProblems(card) {
+export function answerProblems(card, status = 'needs your input') {
   if (readYourMove(card.needed) !== 'Reply') return [];
   const move = String(card.needed).split('\n').map((l) => l.trim()).filter(Boolean).at(-1);
   if (CHAT_MOVE.test(move)) return [];
@@ -438,7 +439,18 @@ export function answerProblems(card) {
   if (SECOND_QUESTION.test(move)) {
     return [`"${move}" asks two things, and one click answers one. Ask one question, or make each combination its own lettered option.`];
   }
-  const control = answerControl({ status: 'needs your input', goPhrase: busRelayPlan.GO_PHRASE, comments: [{ body }] });
+  const real = String(status || 'needs your input').trim().toLowerCase();
+  const control = answerControl({ status: real, goPhrase: busRelayPlan.GO_PHRASE, comments: [{ body }] });
+  if (control?.kind === 'words') {
+    // A merge or close word in quotes would post with none of the "are you sure" questions the real buttons ask.
+    const risky = control.options.find((o) => mergeOnComment.isMergeCommand(o.letter) || busRelayPlan.isCloseCommand(o.letter));
+    if (risky) return [`"${risky.letter}" is a merge or close word. Posting it would act with no "are you sure" question. Use \`Your move: Merge\` or \`Your move: Close\` instead, which draw the buttons that ask first.`];
+  }
+  if (real === 'ready to launch') {
+    // The relay's hand-back skips Ready to launch (HANDBACK_WATCH), so only a merge choice's letter is acted on there.
+    if (control?.kind === 'pick' && readMergeChoice(card.needed)) return [];
+    return ['In Ready to launch nothing acts on a reply except Merge, Close or a "Merge choice:" letter, so a Reply card there would be a button that does nothing. Use `Your move: Merge`, `Your move: Close`, `Your move: Reply in VS Code \u2014 why`, or ask in Needs your input.'];
+  }
   if (control && control.kind !== 'other') return [];
   return [
     'This card gives Dane no answer to click; he does not type replies (SP-626). Do one of these:\n' +
@@ -450,7 +462,7 @@ export function answerProblems(card) {
 }
 
 /** Every problem with a card, as plain sentences. Empty when the card is good. */
-export function validateCard(card) {
+export function validateCard(card, status) {
   const problems = [];
   const words = countWords(card.context);
   if (!card.asked) {
@@ -462,7 +474,7 @@ export function validateCard(card) {
   if (!card.needed) problems.push('@@NEEDED is empty. State the specific ask. "Nothing right now" is a fine answer, but write it down.');
   problems.push(...yourMoveProblems(card.needed));
   problems.push(...choiceFormProblems(card.needed));
-  problems.push(...answerProblems(card));
+  problems.push(...answerProblems(card, status));
   problems.push(...mergeChoiceProblems(card.needed));
   problems.push(...mergeChoiceOutsideNeededProblems(card));
   problems.push(...dopplerWriteProblems(card));
@@ -589,9 +601,9 @@ export function cardSurvived(card, savedText) {
 }
 
 /** Parse + validate + render. Throws with every problem listed. */
-export function buildCard(text) {
+export function buildCard(text, status) {
   const card = parseCard(text);
-  const problems = validateCard(card);
+  const problems = validateCard(card, status);
   if (problems.length) {
     throw new Error(`The card is not in the required shape:\n\n- ${problems.join('\n- ')}\n\nNothing was posted and no status was moved.`);
   }

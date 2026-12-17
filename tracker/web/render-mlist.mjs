@@ -9,7 +9,7 @@
  * `&ticket=<id>` for one ticket's ask.
  */
 import { escapeHtml } from './render-common.mjs';
-import { answerControl, renderAnswerList, renderAnswerOptions, renderQuickAction, renderWordButton, statusLabel } from './render-ticket.mjs';
+import { answerControl, renderAnswerList, renderAnswerOptions, renderChatAction, renderQuickAction, renderWordButton, statusLabel } from './render-ticket.mjs';
 
 /** The two lists the page flips between, the first being where it opens. */
 export const MLIST_VIEWS = Object.freeze([
@@ -171,5 +171,5 @@ export function renderMlistAnswer(t = {}) {
   const other = '<details class="mlist-other"><summary class="btn">Something Else</summary>'
     + '<form class="mlist-answer mlist-text"><label for="mlist-text">Your Reply</label>'
     + `<input id="mlist-text" type="text" required autocomplete="off"><button type="submit" class="btn">Send</button></form></details>`;
-  return `<div class="mlist-answers">${main}${other}</div>`;
+  return `<div class="mlist-answers">${main}${other}${renderChatAction(t)}</div>`;
 }

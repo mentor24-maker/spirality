@@ -1956,6 +1956,8 @@ test('the answers a Your move line names are read in order, and words it only me
     ['Reply with A folder name.', []],
     ['Reply with the domain name.', []],
     ['Close \u2014 "done"', []],
+    ['Reply "done" once you see "Connected" or "Active".', ['done']],
+    ['Reply "done", "Saved" will show.', ['done']],
   ];
   for (const [move, want] of cases) assert.deepEqual(replyAnswers(`Do it.\nYour move: ${move}`), want, move);
 });

@@ -294,6 +294,24 @@ test('buildCard takes every form the page draws, an SQL block in the ask include
   ]) assert.doesNotThrow(() => mjs.buildCard(asks(needed)), needed);
 });
 
+test('buildCard: steps then one quoted word, a word only mentioned, and Ready to launch (SP-626 round 2)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const { answerControl } = await import('../../tracker/web/render-ticket.mjs');
+  const steps = 'Do these.\n1) **Make the widget.** In the console.\n2) **Add the site key.** In Doppler.\nYour move: Reply "site key is in" once steps 1 and 2 are done.';
+  const body = mjs.renderCard(mjs.parseCard(asks(steps)));
+  const control = answerControl({ status: 'needs your input', goPhrase: 'go', comments: [{ body }] });
+  assert.equal(control.kind, 'words');
+  assert.deepEqual(control.options.map((o) => o.letter), ['site key is in']);
+  const only = (move) => answerControl({ status: 'needs your input', goPhrase: 'go', comments: [{ body: mjs.renderCard(mjs.parseCard(asks(`Look.\nYour move: Reply ${move}`))) }] }).options.map((o) => o.letter);
+  assert.deepEqual(only('"done" once you see "Connected" or "Active".'), ['done']);
+  assert.deepEqual(only('"done", "Saved" will show.'), ['done']);
+  assert.deepEqual(only('"set", "missing" or "other".'), ['set', 'missing', 'other']);
+  assert.doesNotThrow(() => mjs.buildCard(asks('Look.\nYour move: Reply "done" once it runs and what you see matches.')));
+  for (const move of ['"go"', '"restarted"']) assert.throws(() => mjs.buildCard(asks(`Look.\nYour move: Reply ${move} once done.`), 'Ready to launch'), /Ready to launch/, move);
+  assert.throws(() => mjs.buildCard(asks('Look.\nYour move: Reply "merge" or "hold".'), 'Ready to launch'));
+  assert.throws(() => mjs.buildCard(asks('Look.\nYour move: Reply "merge" or "hold".')), /merge or close word/);
+});
+
 test('the card the timeout hand-off writes itself passes the same check (SP-626)', async () => {
   const mjs = await import('./operatorCard.mjs');
   assert.deepEqual(mjs.answerProblems({ asked: 'x', context: sixty, needed: 'Pick one: (A) try again, (B) finish by hand, or (C) narrow it.\nYour move: Reply \u2014 A, B or C.' }), []);

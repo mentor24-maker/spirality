@@ -734,6 +734,12 @@ The rules `ask` enforces:
   (2026-12-17):** the page had been taught one wording at a time, and nothing
   checked a card against it, so 89 of the 118 cards since December 1 that
   asked for anything but merge, close or go gave him nothing to press.
+  The check uses the status the card is posted into: in Ready to launch only
+  Merge, Close and a `Merge choice:` letter are acted on, so any other Reply
+  card there is refused; a quoted merge or close word is refused anywhere, as
+  its button would post with none of the real buttons' "are you sure" question.
+  The chat does not release the ticket: only his own comment does, so the chat
+  ends by giving him the one sentence to post.
 - **Lettered or numbered choices carry a headline** (SP-588). Each option in
   `@@NEEDED` is one line in this form, so the ticket page can spell it out:
   `A) **Headline under 10 words.** Fuller description, under 50 words.`
