@@ -498,7 +498,8 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   assert.match(svg, /<div class="chart-scale"><span class="chart-label">3<\/span><span class="chart-label">0<\/span><\/div>/, 'the scale tops out at the tallest bar, as text outside the stretched plot');
   assert.match(css, /\.productivity-chart \{ display: flex; flex-direction: column;/, 'the chart box is a column, so the chart takes the height left under the caption');
   assert.match(css, /\.productivity-chart \.chart-body \{ flex: 1 1 auto; display: grid;[^}]*min-height: 9rem;/, 'fills the box, with a floor on a narrow window');
-  assert.match(css, /svg\.chart-plot \{ height: 100%; min-height: 7rem; \}/);
+  assert.match(css, /svg\.chart-plot \{ grid-area: 1 \/ 2; height: 100%; min-height: 7rem; \}/);
+  assert.match(css, /svg\.chart-counts \{ grid-area: 1 \/ 2;/, 'the counts layer sits in the same grid cell as the plot, and the plot is placed explicitly so grid auto-placement cannot push it out of row 1');
   assert.equal((svg.match(/<rect class="bar started"/g) ?? []).length, 2, 'a day with none draws no bar');
   assert.equal((svg.match(/<rect class="bar finished"/g) ?? []).length, 2);
   const nov14 = new Date(2026, 10, 14, 12).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
