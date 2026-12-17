@@ -13,6 +13,7 @@ import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken, usageWeekStart, usageByAccount } from './server.mjs';
 import { DANE_FIELDS, STEPS } from '../scripts/onboard/onboard.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
+import scratchGit from '../lib/scratchGit.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 
 /**
@@ -5646,9 +5647,10 @@ test('a browser opening an address with no page, or a data address while signed 
 
 test('GET /running names the commit the server started on and keeps it after a later commit', async () => {
   const repo = mkdtempSync(join(tmpdir(), 'tracker-running-'));
-  const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
+  // scratchGit's git() runs in `repo` alone and throws on a refused command (SP-104).
+  const git = (...args) => scratchGit.git(repo, ...args);
   git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'first');
-  const first = git('rev-parse', 'HEAD').stdout.trim();
+  const first = git('rev-parse', 'HEAD');
   const f = await fixture();
   try {
     const at = await f.serve(f.store, { runningFrom: repo });
@@ -5659,7 +5661,7 @@ test('GET /running names the commit the server started on and keeps it after a l
     assert.match(got.body.commit, /^[0-9a-f]{40}$/);
     assert.ok(!Number.isNaN(Date.parse(got.body.startedAt)) && Date.parse(got.body.startedAt) <= before);
     git('commit', '-q', '--allow-empty', '-m', 'second');
-    assert.notEqual(git('rev-parse', 'HEAD').stdout.trim(), first);
+    assert.notEqual(git('rev-parse', 'HEAD'), first);
     assert.deepEqual((await f.call('GET', '/running', { at })).body, got.body);
   } finally { await f.cleanup(); rmSync(repo, { recursive: true, force: true }); }
 });
