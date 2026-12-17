@@ -414,10 +414,11 @@ export const PR_CLOSED_LINE = 'The pull request was closed without merging; see 
  * offer, decided by the same tests the buttons use (offersMerge,
  * offersClose), never by the bare status. Close wins over the status's own
  * line; a Ready to launch ticket with no Merge to offer (no pull request,
- * no merge word, or a card asking for a reply) points at the reply box.
+ * no merge word, or a card asking for words) points at a chat session.
  */
 export const CLOSE_LINE = 'It waits on your Close; the card below says why.';
-export const REPLY_LINE = 'It waits on your reply below.';
+// There is no reply box (Dane, SP-613): an answer the page cannot take with a button is taken up in a chat session.
+export const REPLY_LINE = 'The card below needs an answer this page cannot take with a button: take it up in a chat session.';
 
 /** The line for his statuses, from the move the page offers (see CLOSE_LINE). */
 function hisMoveLine(t, state) {
@@ -530,9 +531,8 @@ export function askParagraphs(ask) {
  * the ticket page, `actions` (his move's controls, SP-424) come straight
  * under that line and the ask is drawn by renderAskLayout, only its headline
  * red; the phone page gives no `actions` and keeps the ask in one red block.
- * The ticket page's `reply` (renderReplyForm) comes last of all, under the
- * Test Instructions (SP-486): status, his move, his words, the loop's brief,
- * the checking steps, then Post Reply.
+ * The ticket page lists status, his move, his words, the loop's brief, then
+ * the checking steps; it has no reply box (SP-613).
  *
  * When the description carries his `## Asked` request (SP-213), his own
  * words come first: the ticket's name is the heading, with the brief (or his
@@ -546,7 +546,7 @@ export function askParagraphs(ask) {
  * the description's first paragraph (its "(none attached)" line) is never
  * the summary.
  */
-export function renderQuickAction(t, { actions = null, reply = '', upload = '' } = {}) {
+export function renderQuickAction(t, { actions = null, upload = '' } = {}) {
   const { name, description, tags = [], comments = [] } = t;
   // The ticket page passes his move's controls (SP-424): they sit straight
   // under the status line, and the ask is laid out by renderAskLayout. The
@@ -584,7 +584,6 @@ export function renderQuickAction(t, { actions = null, reply = '', upload = '' }
     !ask ? '' : page ? renderAskLayout(ask)
       : askParagraphs(ask).map((p) => `<p class="needed">${p.map(renderInline).join('<br>')}</p>`).join('\n'),
     upload.trim() ? `<div class="quick-upload">${upload}</div>` : '',
-    page && reply.trim() ? `<div class="quick-reply">${reply}</div>` : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -815,29 +814,6 @@ export function renderAnswerIn({ answerIn = false, mergeStands = false }) {
   // SP-285: said, then a machine wrote (a conflict hand-off). Still his answer.
   if (mergeStands) return '<p class="answer-in">Your merge word stands. The relay merges this on its own as soon as it can; you do not need to say it again.</p>';
   return '';
-}
-
-/**
- * The ticket page's reply box, as HTML, or '' once his answer is in
- * (SP-160). While it is in, his comment is the newest word and the relay
- * acts on it at its next pass, so a second reply typed in that gap would
- * quietly overrule the first. The box comes back with the relay's comment,
- * exactly as Merge, Close and Go do. `name` is who the reply posts as.
- * Never on a held bug report (heldBugReport, SP-287): nothing reads a
- * reply there, so its Approve and Reject stand in its place.
- */
-export function renderReplyForm(t, name) {
-  const { answerIn = false } = t ?? {};
-  if (answerIn) return '';
-  // SP-291: while a loop has the ticket nothing asks him for a reply; renderCommentForm stands in.
-  if (loopHasIt(t)) return '';
-  // SP-287: no loop reads a reply on a held bug report; renderBugReportActions stands in.
-  if (heldBugReport(t)) return '';
-  return `<form class="reply">
-        <label for="reply">Reply as ${escapeHtml(name ?? 'you')}</label>
-        <textarea id="reply" required></textarea>
-        <div class="row"><button type="submit" class="btn btn-save">Post Reply</button><span class="note"></span></div>
-      </form>`;
 }
 
 /**
