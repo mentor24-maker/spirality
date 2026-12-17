@@ -1319,3 +1319,19 @@ test('Reporting: the Suggestions section draws the totals and both splits, or on
   assert.match(html, /Percent Filed/);
   assert.match(suggestionsHtml({ total: tally(0, 0, 0), endings, byType: [], byGuidance: [] }), /<p class="quiet">No suggestion runs in this timeframe<\/p>/);
 });
+
+test('Reporting: the Human Hours tile has an "i" beside its label opening the method dialog, which links to the document (SP-607)', () => {
+  const src = readFileSync(WEB('page-reporting.mjs'), 'utf8');
+  assert.match(src, /data-kpi="\$\{kpiKeys\[i\]\}" aria-haspopup="dialog">\$\{label\}<\/button>\$\{kpiKeys\[i\] === 'hours' \? HOURS_METHOD_INFO : ''\}<\/dt>/, 'the icon sits right of the label, outside its button');
+  const dialog = src.slice(src.indexOf('const HOURS_METHOD_INFO'), src.indexOf('const infoId'));
+  assert.match(dialog, /\$\{INFO_ICON\}/);
+  assert.match(dialog, /<h2 id="info-human-hours-method">How Human Hours Are Estimated<\/h2>/);
+  assert.match(dialog, /has not been validated/);
+  assert.match(dialog, /href="\/docs\/spirality\/HUMAN_HOURS\.md"/);
+  assert.match(src, /method\.addEventListener\('click', \(\) => dialog\.showModal\(\)\)/);
+  const doc = readFileSync(new URL('../docs/HUMAN_HOURS.md', import.meta.url), 'utf8');
+  assert.match(doc, /^# How Human Hours Are Estimated/);
+  assert.match(doc, /It has not been validated/);
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /^dialog\.section-info-dialog\.kpi-method-dialog p \{ margin: 0 0 var\(--space-2\)/m, 'out-weighs dialog.section-info-dialog p, so the paragraphs keep their gap');
+});
