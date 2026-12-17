@@ -8,6 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
+import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
 import { api, setTitle, main, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
 
 /**
@@ -48,7 +49,7 @@ export function spanOf(ms) {
  * and its figures, with the lines that change with the data (counts, Show All
  * buttons, empty-table lines).
  *
- * A side panel holds Recent Tasks (recentSection), with its own pickers.
+ * A side panel holds Weekly Reports (weeklySection), with its own Project picker.
  *
  * The six small reports (By Type, Efficiency, Who Started, Human Hours,
  * Where the Time Goes and Open Now) are cards in a grid at the top of the
@@ -68,12 +69,12 @@ export function spanOf(ms) {
  * starters and endings, with their labels, come from the server's answer.
  */
 let drawn = 0;
-/** What the Recent Tasks panel's pickers say, kept while the page redraws itself; null until it is first drawn. */
-let recentPick = null;
+/** What the Weekly Reports panel's picker says, kept while the page redraws itself; null until it is first drawn. */
+let weeklyPick = null;
 export async function drawReporting(chosen, range = timeframeOf('month'), type = '') {
   const mine = ++drawn;
-  // Arriving on the page (no project handed in) starts the Recent Tasks panel afresh.
-  if (chosen === undefined) recentPick = null;
+  // Arriving on the page (no project handed in) starts the Weekly Reports panel afresh.
+  if (chosen === undefined) weeklyPick = null;
   const { projects } = await api('GET', '/projects');
   // Arriving or reloading is always All Projects, whatever the other pages remember (SP-573).
   const slug = chosen ?? '';
@@ -208,7 +209,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     ${conflictsHtml}
     <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
     </div>
-    <aside class="reporting-aside">${recentSection(projects, recentPick ??= { project: r.project ?? '', range: 'week', limit: '10' })}</aside>
+    <aside class="reporting-aside">${weeklySection(projects, weeklyPick ??= { project: '' })}</aside>
     </div>
     `;
   const looks = stageLooks({ stages: r.open });
@@ -237,7 +238,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
   wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type);
   wireSectionInfo(main);
-  wireRecent(main.querySelector('.recent-tasks'));
+  wireWeekly(main.querySelector('.weekly-reports'));
   for (const button of main.querySelectorAll('.fold-toggle')) {
     button.addEventListener('click', () => {
       const shut = button.closest('.report-fold').classList.toggle('collapsed');
@@ -256,53 +257,79 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   putTrail([{ label: 'Reporting' }]);
 }
 
-/** The Recent Tasks panel's choices: its timeframes (no custom range, which does not fit) and how many rows. */
-const RECENT_TIMEFRAMES = [['week', 'Last 7 Days'], ['month', 'Last 30 Days'], ['quarter', 'Last Quarter'], ['all', 'All Time']];
-const RECENT_COUNTS = ['10', '25', '50'];
-
-/** The side panel: its heading, its three pickers, and the box wireRecent fills with the list. */
-function recentSection(projects, pick) {
-  const options = (list, current) => list.map(([value, label]) => `<option value="${escapeHtml(value)}"${value === current ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
-  const picker = (name, label, list) => `<label>${label}: <select data-recent="${name}">${options(list, pick[name])}</select></label>`;
-  return `<section class="recent-tasks">${sectionHead(2, 'Recent Tasks')}
-    <form class="recent-pickers">
-    ${picker('project', 'Project', [['', 'All Projects'], ...projects.map((p) => [p.slug, p.name])])}
-    ${picker('range', 'Timeframe', RECENT_TIMEFRAMES)}
-    ${picker('limit', 'Number of Results', RECENT_COUNTS.map((n) => [n, n]))}
+/** The side panel: its heading, its Project picker, and the box wireWeekly fills with the list. */
+function weeklySection(projects, pick) {
+  const options = [['', 'All Projects'], ...projects.map((p) => [p.slug, p.name])]
+    .map(([value, label]) => `<option value="${escapeHtml(value)}"${value === pick.project ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
+  return `<section class="weekly-reports">${sectionHead(2, 'Weekly Reports')}
+    <form class="weekly-pickers">
+    <label>Project: <select data-weekly="project">${options}</select></label>
     </form>
-    <div class="recent-list"></div></section>`;
+    <div class="weekly-list"></div></section>`;
 }
 
-/** The panel's list from the server's `tasks`; each row names its project only when every project is asked for. */
-export function recentList(tasks, everyProject) {
-  if (!tasks.length) return '<p class="quiet">No tasks finished in this timeframe.</p>';
-  const finishedOn = (at) => new Date(at).toLocaleString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  return `<ul class="recent-rows">${tasks.map((x) => `<li><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a> ${escapeHtml(x.name)}<span class="quiet">${everyProject ? `${escapeHtml(x.projectName)} · ` : ''}${escapeHtml(finishedOn(x.at))}</span></li>`).join('')}</ul>`;
+/**
+ * The panel's list from `rows` (`{ slug, id, title, projectName }`, newest
+ * first), or null when it could not be read: the first REPORTS_SHOWN, then
+ * the rest hidden until Show More Reports opens them in a box with its own
+ * scrollbar. Each row names its project only when every project is asked for.
+ */
+export function weeklyList(rows, everyProject, problem = null) {
+  const trouble = problem ? `<p class="error">${escapeHtml(problem)}</p>` : '';
+  if (rows == null) return '<p class="quiet">The weekly reports could not be read.</p>';
+  if (!rows.length) return `<p class="quiet">No weekly reports yet. One is written each Monday.</p>${trouble}`;
+  const item = (x) => `<li><a href="${reportHref(x.slug, x.id)}">${escapeHtml(x.title)}</a>${everyProject ? `<span class="quiet">${escapeHtml(x.projectName)}</span>` : ''}</li>`;
+  const more = rows.slice(REPORTS_SHOWN);
+  return `<ul class="weekly-rows">${rows.slice(0, REPORTS_SHOWN).map(item).join('')}</ul>${more.length
+    ? `<div class="weekly-more" id="weekly-more" hidden><ul class="weekly-rows">${more.map(item).join('')}</ul></div>
+    <button type="button" class="btn btn-sm weekly-more-button" aria-expanded="false" aria-controls="weekly-more">Show More Reports</button>`
+    : ''}${trouble}`;
 }
 
-/** Fill the list, and again on any change of the panel's pickers; only the list is redrawn, and the newest ask wins. */
-function wireRecent(panel) {
-  const list = panel.querySelector('.recent-list');
+/** Fill the list, and again when the Project picker changes; only the list is redrawn, and the newest ask wins. */
+function wireWeekly(panel) {
+  const list = panel.querySelector('.weekly-list');
   let asked = 0;
   const load = async () => {
     const mine = ++asked;
-    const query = new URLSearchParams({ range: recentPick.range, limit: recentPick.limit });
-    if (recentPick.project) query.set('project', recentPick.project);
-    const everyProject = !recentPick.project;
-    const { tasks } = await api('GET', `/reports/recent?${query}`);
-    if (mine === asked) list.innerHTML = recentList(tasks, everyProject);
+    const slug = weeklyPick.project;
+    let rows = null;
+    let problem = null;
+    try {
+      if (slug) {
+        const read = await api('GET', `/projects/${encodeURIComponent(slug)}/progress-reports`);
+        const name = panel.querySelector(`select option[value="${CSS.escape(slug)}"]`)?.textContent ?? slug;
+        rows = read.reports.map((x) => ({ slug, id: x.id, title: x.title, projectName: name }));
+        problem = read.problem;
+      } else {
+        const read = await api('GET', '/reports/weekly');
+        rows = read.reports;
+        problem = read.problem;
+      }
+    } catch (err) {
+      if (err instanceof SignedOut) throw err;
+      rows = null;
+    }
+    if (mine !== asked) return;
+    list.innerHTML = weeklyList(rows, !slug, problem);
+    const button = list.querySelector('.weekly-more-button');
+    button?.addEventListener('click', () => {
+      const extra = list.querySelector('.weekly-more');
+      extra.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      button.hidden = true;
+      extra.querySelector('a')?.focus();
+    });
   };
   const run = () => load().catch((err) => {
     if (err instanceof SignedOut) return drawSignIn();
     list.innerHTML = '';
     return showError(err);
   });
-  for (const select of panel.querySelectorAll('select[data-recent]')) {
-    select.addEventListener('change', () => {
-      recentPick = { ...recentPick, [select.dataset.recent]: select.value };
-      run();
-    });
-  }
+  panel.querySelector('select[data-weekly]').addEventListener('change', (e) => {
+    weeklyPick = { ...weeklyPick, project: e.target.value };
+    run();
+  });
   run();
 }
 
@@ -331,7 +358,7 @@ const SECTION_INFO = {
   'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks. The third row is the cost: Monthly Cost is a fixed $100 for now, and Cost / Hour is that cost per day divided by the Human Hours done per day.',
   'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
   'Where the Time Goes': "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken.",
-  'Recent Tasks': "The latest tasks to finish: entered Live, and not ended Won't Do, Duplicate or Test, newest first, with the time each finished in Mountain time. This panel follows only its own three pickers.",
+  'Weekly Reports': "The weekly Dev Progress Reports the Docs page lists, written each Monday. With a project picked, its 10 newest, newest first; with All Projects, the newest report of each project you can see. Show More Reports adds the rest in a box that scrolls. This panel follows only its own Project picker.",
   'Open Now': 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.',
   'Outcomes': 'Every task finished in the timeframe picked, and every task closed without finishing in it (Won\'t Do, Duplicate or Test), one row each, newest first; Not Finished is how the task ended, counted in the totals. Sent Back is the times review sent the task to Rework, added up in the totals; Waiting is time in Needs your input or Ready to launch before going Live. To Finish runs from first entering Queued to entering Live, leaving out tasks never Queued; the totals show the middle (median) task for both times.',
   'Merge Conflicts': "All time. A conflict is a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed), counted once until it merges cleanly again; all time, per pull request, so the Type picker does not apply. Conflicts and merges are both counted under the wake times and work-in-progress cap in force at the time, so Per Merge compares settings fairly. Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says \"probably\" where no note named the merge and it is the newest one before; Siblings is whether the two tickets were split from one request.",
