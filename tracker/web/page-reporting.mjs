@@ -430,13 +430,11 @@ function productivityChart(days, from) {
   const top = list.reduce((m, d) => Math.max(m, Number(d.started) || 0, Number(d.finished) || 0), 0);
   if (!list.length || top === 0) return `${head}<p class="quiet chart-empty">No tasks started or finished in this range.</p>`;
   const W = 600;
-  const H = 140;
-  const left = 32;
+  const H = 100;
+  const D = 18;
+  const left = 0;
   const right = 8;
-  const topPad = 10;
-  const bottom = 22;
   const plotW = W - left - right;
-  const plotH = H - topPad - bottom;
   const slot = plotW / list.length;
   const bar = Math.max(1, slot * 0.38);
   const start = localDay(from, 12, 0, 0, 0);
@@ -452,8 +450,8 @@ function productivityChart(days, from) {
     const one = (kind, at) => {
       const count = Number(d[kind]) || 0;
       if (!count) return '';
-      const h = (count / top) * plotH;
-      return `<rect class="bar ${kind}" x="${fix(at)}" y="${fix(topPad + plotH - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${escapeHtml(label(i))}: ${count} ${kind}</title></rect>`;
+      const h = (count / top) * H;
+      return `<rect class="bar ${kind}" x="${fix(at)}" y="${fix(H - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${escapeHtml(label(i))}: ${count} ${kind}</title></rect>`;
     };
     return one('started', x) + one('finished', x + bar);
   }).join('');
@@ -463,13 +461,14 @@ function productivityChart(days, from) {
     if (!last && i > 0 && list.length - 1 - i <= step / 2) return '';
     const anchor = i === 0 ? 'start' : last ? 'end' : 'middle';
     const x = i === 0 ? left : last ? W - right : left + (i + 0.5) * slot;
-    return `<text class="chart-label" x="${fix(x)}" y="${H - 6}" text-anchor="${anchor}">${escapeHtml(label(i))}</text>`;
+    return `<text class="chart-label" x="${fix(x)}" y="${D - 5}" text-anchor="${anchor}">${escapeHtml(label(i))}</text>`;
   }).join('');
-  const scale = `<text class="chart-label" x="${left - 4}" y="${topPad + 4}" text-anchor="end">${top}</text>`
-    + `<text class="chart-label" x="${left - 4}" y="${topPad + plotH}" text-anchor="end">0</text>`
-    + `<line class="chart-axis" x1="${left}" y1="${topPad + plotH}" x2="${W - right}" y2="${topPad + plotH}"></line>`
-    + `<line class="chart-grid" x1="${left}" y1="${topPad}" x2="${W - right}" y2="${topPad}"></line>`;
-  return `${head}<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tasks started and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">${scale}${bars}${dates}</svg>`;
+  // The plot is the one part that stretches (rectangles and lines only, so nothing
+  // is squashed); the scale figures and dates are text outside it, at their own size.
+  const plot = `<svg class="chart chart-plot" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tasks started and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">`
+    + `<line class="chart-grid" x1="0" y1="0" x2="${W - right}" y2="0"></line>`
+    + `<line class="chart-axis" x1="0" y1="${H}" x2="${W - right}" y2="${H}"></line>${bars}</svg>`;
+  return `${head}<div class="chart-body"><div class="chart-scale"><span class="chart-label">${top}</span><span class="chart-label">0</span></div>${plot}<svg class="chart chart-dates" viewBox="0 0 ${W} ${D}" aria-hidden="true">${dates}</svg></div>`;
 }
 
 /**
