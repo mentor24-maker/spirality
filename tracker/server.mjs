@@ -93,7 +93,7 @@
  * address it listens on: 127.0.0.1 (this machine only) unless set, and
  * 0.0.0.0 for every machine on the home network.
  */
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { hostname } from 'node:os';
@@ -826,7 +826,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP, running = { commit: null, startedAt: null } } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -1178,6 +1178,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const actor = /^[0-9]+$/.test(parts[1]) ? commentAuthorOf(store, Number(parts[1])) : null;
       if (!actor) throw new HttpError(404, 'unknown-actor', `no actor ${parts[1]}.`);
       return [200, actor];
+    }
+
+    // Which code this server loaded: the commit its checkout was on at the
+    // start and the time it started, read once (readRunningCommit). A lane
+    // asks this to learn whether a merge has reached the running tracker.
+    if (parts.length === 1 && parts[0] === 'running' && method === 'GET') {
+      return [200, { commit: running.commit, startedAt: running.startedAt }];
     }
 
     // Dane's page: what waits on the caller, across every project, by the
@@ -2565,9 +2572,28 @@ export function keepServing(handle, log = () => {}) {
   };
 }
 
+/**
+ * The commit the checkout in `cwd` is on and the time this server started,
+ * `{ commit, startedAt }`, read once at start. Where git cannot say (no git,
+ * not a checkout) the commit is null, never a guess, and one line says so.
+ */
+export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = execFileSync } = {}) {
+  const startedAt = new Date(now()).toISOString();
+  try {
+    const commit = String(run('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+    if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`git answered "${commit.slice(0, 60)}"`);
+    return { commit, startedAt };
+  } catch (err) {
+    log(`running commit: could not be read in ${cwd} (${err.message}); GET /running answers commit null.`);
+    return { commit: null, startedAt };
+  }
+}
+
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap }) {
-  const handle = createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap });
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, running, runningFrom = REPO_ROOT }) {
+  // Read first thing, before anything else loads, so a pull landing later cannot change the answer.
+  const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
+  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap });
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);

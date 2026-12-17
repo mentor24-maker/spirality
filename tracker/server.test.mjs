@@ -5643,3 +5643,44 @@ test('a browser opening an address with no page, or a data address while signed 
     assert.equal(post.status, 401);
   } finally { await s.close(); await f.cleanup(); }
 });
+
+test('GET /running names the commit the server started on and keeps it after a later commit', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'tracker-running-'));
+  const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
+  git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'first');
+  const first = git('rev-parse', 'HEAD').stdout.trim();
+  const f = await fixture();
+  try {
+    const at = await f.serve(f.store, { runningFrom: repo });
+    const before = Date.now();
+    const got = await f.call('GET', '/running', { at });
+    assert.equal(got.status, 200);
+    assert.equal(got.body.commit, first);
+    assert.match(got.body.commit, /^[0-9a-f]{40}$/);
+    assert.ok(!Number.isNaN(Date.parse(got.body.startedAt)) && Date.parse(got.body.startedAt) <= before);
+    git('commit', '-q', '--allow-empty', '-m', 'second');
+    assert.notEqual(git('rev-parse', 'HEAD').stdout.trim(), first);
+    assert.deepEqual((await f.call('GET', '/running', { at })).body, got.body);
+  } finally { await f.cleanup(); rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('GET /running is refused without a sign-in', async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.call('GET', '/running', { token: null })).status, 401);
+    assert.equal((await f.call('GET', '/running', { token: 'wrong' })).status, 401);
+  } finally { await f.cleanup(); }
+});
+
+test('a server started where the commit cannot be read still starts, logs one line and answers commit null', async () => {
+  const nowhere = mkdtempSync(join(tmpdir(), 'tracker-nogit-'));
+  const f = await fixture();
+  try {
+    const at = await f.serve(f.store, { runningFrom: nowhere });
+    const got = await f.call('GET', '/running', { at });
+    assert.equal(got.status, 200);
+    assert.equal(got.body.commit, null);
+    assert.ok(typeof got.body.startedAt === 'string');
+    assert.equal(f.lines.filter((l) => l.startsWith('running commit:')).length, 1);
+  } finally { await f.cleanup(); rmSync(nowhere, { recursive: true, force: true }); }
+});
