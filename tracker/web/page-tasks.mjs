@@ -206,7 +206,6 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     return [
       statusIcon(t),
       action(at, 'Open Ticket', ICONS.open),
-      action(`${at}#reply`, 'Reply', ICONS.reply),
       t.pullRequest ? action(t.pullRequest, 'Open Pull Request on GitHub', ICONS.pullRequest, true) : '',
       canDelete(status) ? actionButton('Delete Ticket', ICONS.delete, { delete: t.id }) : '',
     ].join('');
