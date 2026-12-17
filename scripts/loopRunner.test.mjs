@@ -921,8 +921,8 @@ function scopeBench() {
   const stamp = join(dir, 'watchdogs/lane-doppler-unscoped.stamp');
   const NOT = "LANE DOPPLER NOT SCOPED: no file at /x/token (dopplerLaneTokenFile); this pass runs on this machine's own Doppler login";
   const OK = "this pass reaches Doppler with the lanes' own service token from /x/token, which reads the lanes' config only";
-  const run = (line, { postExit = 0, lane = 'loop-build' } = {}) => spawnSync('bash', ['-c',
-    `source "${join(REPO, 'scripts/lib/lane_doppler_scope.sh')}"; report_lane_doppler_scope "${dir}" "${stamp}" ${lane} "$LINE"; echo "returned $?"`],
+  const run = (line, { postExit = 0, lane = 'loop-build', project = '' } = {}) => spawnSync('bash', ['-c',
+    `source "${join(REPO, 'scripts/lib/lane_doppler_scope.sh')}"; report_lane_doppler_scope "${dir}" "${stamp}" ${lane} "$LINE" ${project ? `"${project}"` : ''}; echo "returned $?"`],
   { encoding: 'utf8', env: { ...process.env, LINE: line, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, POST_EXIT: String(postExit), RUN_WITH_TIME_LIMIT_POLL: '1' } });
   const sent = () => (existsSync(posts) ? readFileSync(posts, 'utf8').split('-----\n').filter(Boolean) : []);
   return { run, sent, stamp, NOT, OK, done: () => rmSync(dir, { recursive: true, force: true }) };
@@ -937,6 +937,16 @@ test('an unscoped pass posts one ALARM, a second one (any lane) posts nothing', 
     b.run(b.NOT);
     b.run(b.NOT, { lane: 'loop-review' });
     assert.equal(b.sent().length, 1);
+  } finally { b.done(); }
+});
+
+test('the alarm and the fixed line name the project the runner passes, not the run folder', () => {
+  const b = scopeBench();
+  try {
+    b.run(b.NOT, { project: 'starcaster' });
+    b.run(b.OK, { project: 'starcaster' });
+    assert.match(b.sent()[0], /^ALARM: the lanes of starcaster reach Doppler/);
+    assert.match(b.sent()[1], /^Fixed: the lanes of starcaster now/);
   } finally { b.done(); }
 });
 
@@ -976,5 +986,5 @@ test('a scope alarm that cannot reach the bus leaves no stamp, says so, and retu
 
 test('the runner sources the scope alarm only when present and never lets it change an exit', () => {
   assert.match(RUNNER, /\[ -f "\$REPO\/scripts\/lib\/lane_doppler_scope\.sh" \] && source "\$REPO\/scripts\/lib\/lane_doppler_scope\.sh"/);
-  assert.match(RUNNER, /report_lane_doppler_scope "\$RUN_DIR" "\$LANE_DOPPLER_SCOPE_STAMP" "\$SKILL" "\$LANE_DOPPLER_LINE" >> "\$LOG" 2>&1 \|\| true/);
+  assert.match(RUNNER, /report_lane_doppler_scope "\$RUN_DIR" "\$LANE_DOPPLER_SCOPE_STAMP" "\$SKILL" "\$LANE_DOPPLER_LINE" "\$SLUG" >> "\$LOG" 2>&1 \|\| true/);
 });

@@ -3,7 +3,11 @@
 # Doppler unscoped, sourced by scripts/loop_runner.sh and by its test
 # (scripts/loopRunner.test.mjs).
 #
-#   report_lane_doppler_scope <repo> <stamp-file> <lane> <scope-line>
+#   report_lane_doppler_scope <repo> <stamp-file> <lane> <scope-line> [project-name]
+#
+# <project-name> is the project's own name (the runner passes its slug): <repo>
+# is the run folder, which for another project's lanes is a Spirality release
+# folder, so its basename would name the release, not the project.
 #
 # After the runner has read the lanes' Doppler token. <scope-line> is the
 # runner's own LANE_DOPPLER_LINE: one starting `LANE DOPPLER NOT SCOPED` means
@@ -32,8 +36,8 @@ lane_doppler_post() {
 }
 
 report_lane_doppler_scope() {
-  local repo="$1" stamp="$2" lane="$3" line="$4" project status
-  project="$(basename "$repo")"
+  local repo="$1" stamp="$2" lane="$3" line="$4" project="${5:-}" status
+  if [ -z "$project" ]; then project="$(basename "$repo")"; fi
   if [ -n "${LANE_DOPPLER_SCOPE_PROJECT:-}" ]; then project="$LANE_DOPPLER_SCOPE_PROJECT"; fi
   case "$line" in
     "LANE DOPPLER NOT SCOPED"*)

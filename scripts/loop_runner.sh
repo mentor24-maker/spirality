@@ -1082,7 +1082,7 @@ while true; do
   # The lanes reach Doppler unscoped: one ALARM per project, and one line when
   # fixed. Never allowed to change CODE, the runner's exit or the next pass.
   if declare -F report_lane_doppler_scope >/dev/null; then
-    report_lane_doppler_scope "$RUN_DIR" "$LANE_DOPPLER_SCOPE_STAMP" "$SKILL" "$LANE_DOPPLER_LINE" >> "$LOG" 2>&1 || true
+    report_lane_doppler_scope "$RUN_DIR" "$LANE_DOPPLER_SCOPE_STAMP" "$SKILL" "$LANE_DOPPLER_LINE" "$SLUG" >> "$LOG" 2>&1 || true
   fi
   # Only Claude's own sign-in errors, and only in this pass's last lines: a
   # pass that merely mentions "not logged in" (gh, supabase) is not one.
