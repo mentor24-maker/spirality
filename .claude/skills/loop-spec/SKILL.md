@@ -218,13 +218,20 @@ his own words that caused this ticket, verbatim — never invented
 The problem and the fix in plain English. 50-100 words, enforced.
 @@NEEDED
 The specific ask. "Nothing right now" is a good answer, but write it down.
-Your move: Reply — a short reason   (Merge / Close / Reply; required, last line)
+Your move: Reply <one of the three forms below>   (Merge / Close / Reply; required, last line)
 @@EVIDENCE
 Only when the ask costs money or cannot be undone: the command, its ACTUAL
 output in a ``` fence, and one line "@@MEASURED 8:04pm" (Mountain time).
 ```
 
 `@@NEEDED` renders under a red banner, **NEEDED FROM DANE:**, last on the card.
+
+**Every Reply card gives him an answer to click (SP-626);** `ask` refuses one
+the ticket page would draw no button for. Quote the word to report (`Your
+move: Reply "restarted" once it has run.`), or write lettered options and
+`Your move: Reply A or B.`, or, when only a conversation can settle it, `Your
+move: Reply in VS Code — a short reason.` One question to a card, and never
+one you can answer with a read-only check.
 
 ### Evidence, or it is a question
 

@@ -9,7 +9,7 @@
  * `&ticket=<id>` for one ticket's ask.
  */
 import { escapeHtml } from './render-common.mjs';
-import { answerControl, renderAnswerList, renderAnswerOptions, renderQuickAction, statusLabel } from './render-ticket.mjs';
+import { answerControl, renderAnswerList, renderAnswerOptions, renderChatAction, renderQuickAction, renderWordButton, statusLabel } from './render-ticket.mjs';
 
 /** The two lists the page flips between, the first being where it opens. */
 export const MLIST_VIEWS = Object.freeze([
@@ -127,7 +127,9 @@ function mainControl(answer, pickId) {
           + `<label for="${pickId}">Your Answer</label>`
           + `<select id="${pickId}" class="answer-select">${renderAnswerOptions(answer.options)}</select>`
           + `${renderAnswerList(answer.options)}</form>`
-          : '';
+          // SP-626: one form per answer the card names, so each button posts its own.
+          : answer.kind === 'words' ? answer.options.map((o) => button('word', renderWordButton(o))).join('')
+            : '';
 }
 
 /**
@@ -169,5 +171,5 @@ export function renderMlistAnswer(t = {}) {
   const other = '<details class="mlist-other"><summary class="btn">Something Else</summary>'
     + '<form class="mlist-answer mlist-text"><label for="mlist-text">Your Reply</label>'
     + `<input id="mlist-text" type="text" required autocomplete="off"><button type="submit" class="btn">Send</button></form></details>`;
-  return `<div class="mlist-answers">${main}${other}</div>`;
+  return `<div class="mlist-answers">${main}${other}${renderChatAction(t)}</div>`;
 }

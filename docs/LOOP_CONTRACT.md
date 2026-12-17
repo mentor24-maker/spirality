@@ -717,11 +717,29 @@ The rules `ask` enforces:
   100 it is the wall of text the card replaced.
 - `@@NEEDED` **ends with one line naming his move**: `Your move: Merge`,
   `Your move: Close` or `Your move: Reply`, then a short reason. The ticket
-  page reads that line to draw the button for the move (Merge, Close), with
-  the reply box underneath for anything else. A card never tells him to move
+  page reads that line to draw the button for the move. A card never tells him to move
   a ticket himself ("move this ticket to Live yourself" is refused): the
   page cannot, and only the relay moves his tickets, on his word. *(SP-68,
   after SP-64's card asked exactly that.)*
+- **A Reply card gives him an answer to click** (SP-626). `ask` puts the card
+  through the ticket page's own rule (`answerControl` in
+  `tracker/web/render-ticket.mjs`) and refuses it (exit 2, nothing posted)
+  when the page would draw no button. These draw one: the answer in quotes on
+  the move line (`Your move: Reply "restarted" once the command has run.`
+  draws Restarted and posts `restarted`; `"set" or "missing"` draws two);
+  lettered or numbered choices; and, when only a conversation can settle it,
+  `Your move: Reply in VS Code — a short reason`, which draws the button that
+  opens a chat about the ticket. A move line that asks two things (`"A" or
+  "B", and whether …`) is refused: one click answers one question. **Why
+  (2026-12-17):** the page had been taught one wording at a time, and nothing
+  checked a card against it, so 89 of the 118 cards since December 1 that
+  asked for anything but merge, close or go gave him nothing to press.
+  The check uses the status the card is posted into: in Ready to launch only
+  Merge, Close and a `Merge choice:` letter are acted on, so any other Reply
+  card there is refused; a quoted merge or close word is refused anywhere, as
+  its button would post with none of the real buttons' "are you sure" question.
+  The chat does not release the ticket: only his own comment does, so the chat
+  ends by giving him the one sentence to post.
 - **Lettered or numbered choices carry a headline** (SP-588). Each option in
   `@@NEEDED` is one line in this form, so the ticket page can spell it out:
   `A) **Headline under 10 words.** Fuller description, under 50 words.`

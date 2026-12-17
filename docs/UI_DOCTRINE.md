@@ -218,6 +218,8 @@ never sets its own height, padding or colour; it takes a kind.
   a ticket is waiting on him for is the Save kind, `btn btn-save`, because it
   is the step he is expected to take: Merge, Go, Approve and Close on the
   ticket page, and Merge, Close, Go and the pick list's Send on the mlist page.
+  So is each answer a card names ("Restarted", SP-626). Answer in VS Code is
+  green only when it is the one answer there is, and secondary beside others.
   This reverses SP-321, which had Merge, Go and Approve blue. A free-text
   reply (the mlist page's Something Else Send; the ticket page has none since SP-613) stays secondary:
   it is not the answer the card asked for. `tracker/buttonKinds.test.mjs`
