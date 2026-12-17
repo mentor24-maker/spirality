@@ -336,6 +336,11 @@ Three things the log can say that need a person:
   sign-in has an end date, and that date is a week away or less. Same fix as
   above, before the date: `claude setup-token`, then
   `bash scripts/claude_token_to_doppler.sh`. Said at most once a day.
+- **"ALARM: the lanes of … reach Doppler unscoped"**, on the bus once per
+  project (SP-610), then a `Fixed:` line when a later pass is scoped. The
+  runner's `LANE DOPPLER NOT SCOPED` log line, said where Dane sees it. Fix:
+  `docs/ONBOARDING_A_PROJECT.md`, "Gap: another project's lanes are not scoped
+  yet". A stamp in the lane's watchdog folder keeps it to one post.
 - **"hit the time limit"** twice on one ticket: a gate that will not go green.
   Read the ticket and hand it back or `ask`.
 - **Nothing written for hours** while the queue has work: `--status` says
