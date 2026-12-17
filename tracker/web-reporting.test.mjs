@@ -492,7 +492,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
     { day: 'x', started: 1, finished: 2 },
   ];
   const svg = productivityChart(days, '2026-11-14');
-  assert.match(svg, /<span class="key started">Tasks Started<\/span><span class="key finished">Tasks Finished<\/span>/);
+  assert.match(svg, /<span class="key started">Tasks Created<\/span><span class="key finished">Tasks Finished<\/span>/);
   assert.match(svg, /<span class="chart-title">Tasks by Day<\/span>/);
   assert.match(svg, /<svg class="chart chart-plot" viewBox="0 0 600 100" preserveAspectRatio="none"/);
   assert.match(svg, /<div class="chart-scale"><span class="chart-label">3<\/span><span class="chart-label">0<\/span><\/div>/, 'the scale tops out at the tallest bar, as text outside the stretched plot');
@@ -504,7 +504,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   assert.equal((svg.match(/<rect class="bar finished"/g) ?? []).length, 2);
   const nov14 = new Date(2026, 10, 14, 12).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const nov16 = new Date(2026, 10, 16, 12).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  assert.ok(svg.includes(`<title>${nov14}: 3 started</title>`), 'each bar says its day and count on hover');
+  assert.ok(svg.includes(`<title>${nov14}: 3 created</title>`), 'each bar says its day and count on hover');
   assert.ok(svg.includes(`>${nov14}</text>`) && svg.includes(`>${nov16}</text>`), 'the first and last dates are under the bars');
   const plotSvg = svg.slice(svg.indexOf('chart-plot'), svg.indexOf('chart-counts'));
   assert.doesNotMatch(plotSvg, /<text/, 'no count text is drawn in the stretched plot, where it would be squashed');
@@ -517,9 +517,12 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   assert.match(css, /\.bar-hit\.finished:hover \.glow \{ filter: drop-shadow\([^)]*var\(--status-ok\)\)/);
   assert.doesNotMatch(svg, /style=/, 'no inline style: the page CSP drops it');
   const empty = productivityChart([{ day: 'x', started: 0, finished: 0 }], '2026-11-14');
-  assert.match(empty, /<p class="quiet chart-empty">No tasks started or finished in this range\.<\/p>/);
-  assert.match(empty, /Tasks Started/, 'the frame and key stay');
+  assert.match(empty, /<p class="quiet chart-empty">No tasks created or finished in this range\.<\/p>/);
+  assert.match(empty, /Tasks Created/, 'the frame and key stay');
   assert.doesNotMatch(empty, /<svg/);
+  const seen = (html) => html.replace(/ class="[^"]*"/g, '');
+  assert.doesNotMatch(seen(svg), /started/i, 'the chart says created, never started, anywhere a reader sees');
+  assert.doesNotMatch(seen(empty), /started/i);
 });
 
 test('Reporting: one Timeframe dropdown with Start Date and End Date beside Project and Type; a preset fills the dates, a date picked makes it Custom Range (SP-240, SP-496)', () => {

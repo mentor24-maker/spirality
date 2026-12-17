@@ -414,10 +414,10 @@ function healthSection(h) {
 
 /**
  * The Task Productivity chart (SP-368): the server's `custom.days`, two
- * bars a day, Tasks Started then Tasks Finished, as SVG in a viewBox so it
+ * bars a day, Tasks Created then Tasks Finished, as SVG in a viewBox so it
  * scales to its box, coloured by classes in app.css (the page's CSP drops
  * inline styles). Each bar's title is its hover text ("Nov 14: 3
- * started"); dates go under the first and last day and enough between to
+ * created"); dates go under the first and last day and enough between to
  * read; the tallest bar's figure tops the scale on the left. Days are
  * named from the Start Date picker's value, one calendar day each, so a
  * clock change never shifts a label. A range with nothing in it keeps the
@@ -426,9 +426,9 @@ function healthSection(h) {
 function productivityChart(days, from) {
   const list = Array.isArray(days) ? days : [];
   const head = `<figcaption><span class="chart-title">Tasks by Day</span>
-      <span class="chart-key"><span class="key started">Tasks Started</span><span class="key finished">Tasks Finished</span></span></figcaption>`;
+      <span class="chart-key"><span class="key started">Tasks Created</span><span class="key finished">Tasks Finished</span></span></figcaption>`;
   const top = list.reduce((m, d) => Math.max(m, Number(d.started) || 0, Number(d.finished) || 0), 0);
-  if (!list.length || top === 0) return `${head}<p class="quiet chart-empty">No tasks started or finished in this range.</p>`;
+  if (!list.length || top === 0) return `${head}<p class="quiet chart-empty">No tasks created or finished in this range.</p>`;
   const W = 600;
   const H = 100;
   const D = 18;
@@ -452,7 +452,7 @@ function productivityChart(days, from) {
       const count = Number(d[kind]) || 0;
       if (!count) return '';
       const h = (count / top) * H;
-      const title = `${escapeHtml(label(i))}: ${count} ${kind}`;
+      const title = `${escapeHtml(label(i))}: ${count} ${kind === 'started' ? 'created' : kind}`;
       // The count lives in a layer over the plot that is not stretched (see below),
       // placed by percentage of the plot, so it keeps its own size and shape.
       const px = (n, of) => `${fix((n / of) * 100)}%`;
@@ -473,7 +473,7 @@ function productivityChart(days, from) {
   }).join('');
   // The plot is the one part that stretches (rectangles and lines only, so nothing
   // is squashed); the scale figures and dates are text outside it, at their own size.
-  const plot = `<svg class="chart chart-plot" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tasks started and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">`
+  const plot = `<svg class="chart chart-plot" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tasks created and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">`
     + `<line class="chart-grid" x1="0" y1="0" x2="${W - right}" y2="0"></line>`
     + `<line class="chart-axis" x1="0" y1="${H}" x2="${W - right}" y2="${H}"></line>${bars}</svg>`;
   // Over the plot, one unstretched layer: each bar's count (above it, shown on hover) and glow.
