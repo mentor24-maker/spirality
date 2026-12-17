@@ -1,0 +1,3 @@
+## 2026-12-17 — Every answer on a ticket is a button, round three (SP-626)
+
+The first pull request for this ticket merged while review's third round was still being built, so these fixes ride in a second one. The VS Code chat used to end by asking Dane to post a sentence on a page that has no reply box; now it ends by telling him to press a new Answered in VS Code button, which posts his answer for him. `ask` refuses a card whose move line names an answer the page would not draw (a quoted word beside letters, or `"Connected", or "failed"`), and one that asks a second thing after "and". A card that asks for a conversation no longer draws a Go button. `ask --no-move` now holds a card on a Ready to launch ticket to that status's rule.

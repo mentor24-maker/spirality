@@ -327,3 +327,36 @@ test('the card the timeout hand-off writes itself passes the same check (SP-626)
   const mjs = await import('./operatorCard.mjs');
   assert.deepEqual(mjs.answerProblems({ asked: 'x', context: sixty, needed: 'Pick one: (A) try again, (B) finish by hand, or (C) narrow it.\nYour move: Reply \u2014 A, B or C.' }), []);
 });
+
+test('buildCard: every named answer needs a button, and a chat card draws no Go (SP-626 round 3)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const { answerControl } = await import('../../tracker/web/render-ticket.mjs');
+  const opts = 'Pick.\nA) **Keep it.** Nothing changes.\nB) **Move it.** Takes a day.\n';
+  for (const move of ['Reply "done" once you see "Connected", or "failed".', 'Reply "go" to queue it as written, or A or B.', 'Reply "added" once the key is in, and tell me the name.']) {
+    assert.throws(() => mjs.buildCard(asks(`${opts}Your move: ${move}`)), /./, move);
+  }
+  assert.doesNotThrow(() => mjs.buildCard(asks('Look.\nYour move: Reply "done" once you see "Connected" and "Active".')));
+  const chat = mjs.renderCard(mjs.parseCard(asks('The "go" button is broken.\nYour move: Reply in VS Code — it needs talking through.')));
+  assert.equal(answerControl({ status: 'needs your input', goPhrase: 'go', comments: [{ body: chat }] }).kind, 'other');
+});
+
+test('buildCard: any quoted phrase with no button is refused, a look-for phrase is not (SP-626 round 4)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const opts = 'Pick.\nA) **Keep it.** Nothing changes.\nB) **Move it.** Takes a day.\n';
+  for (const needed of [
+    'Do it.\nYour move: Reply "yes" to go and "no" to stop.',
+    'Do it.\nYour move: Reply "done" once you see "Connected" on the page, or "failed" if not.',
+    `${opts}Your move: Reply A or B, or "neither".`,
+  ]) assert.throws(() => mjs.buildCard(asks(needed)), /would get no button|names both|asks two/, needed);
+  for (const needed of [
+    'Look.\nYour move: Reply "done" once you see "Connected" and "Active".',
+    'Look.\nYour move: Reply "done" once the page shows "Connected".',
+  ]) assert.doesNotThrow(() => mjs.buildCard(asks(needed)), needed);
+});
+
+test('buildCard: a chat card is refused in Ready to launch, where nothing acts on a reply (SP-626 round 4)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const card = mjs.parseCard(asks('Talk.\nYour move: Reply in VS Code \u2014 it needs talking through.'));
+  assert.deepEqual(mjs.answerProblems(card, 'needs your input'), []);
+  assert.match(mjs.answerProblems(card, 'ready to launch')[0], /Ready to launch/);
+});
