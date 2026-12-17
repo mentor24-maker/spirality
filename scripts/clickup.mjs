@@ -692,6 +692,14 @@ async function launchSqlRefused(task, needed) {
 }
 
 // ── Guards shared by `status` and `ask` ──────────────────────────────────────
+/** `ask --no-move` leaves the status alone, so the card is checked against the ticket's own: Ready to launch is held to its stricter rule, any other status as Needs your input (SP-626). */
+async function noMoveStatus(task) {
+  const read = await readTaskOrNull(task);
+  if (!read) throw new Error(`NOTHING WRITTEN: ${task} could not be read, so the card cannot be checked against its status. Run again, or pass a status.`);
+  const now = String(read.status?.status ?? '').toLowerCase();
+  return isReadyToLaunch(now) ? now : undefined;
+}
+
 /** A ticket may not reach Ready to launch without a passing review on it. */
 async function readyToLaunchRefused(task, status) {
   if (!isReadyToLaunch(status)) return false;
@@ -2573,7 +2581,7 @@ if (cmd === 'whoami') {
   }
   if (!noMove && await readyToLaunchRefused(task, status)) process.exit(2);
   let card, commentBody;
-  try { ({ card, comment: commentBody } = buildCard(readBody(bodyFile), noMove ? undefined : status)); } catch (err) { console.error(`\n${err.message}\n`); process.exit(2); }
+  try { ({ card, comment: commentBody } = buildCard(readBody(bodyFile), noMove ? await noMoveStatus(task) : status)); } catch (err) { console.error(`\n${err.message}\n`); process.exit(2); }
   // A card naming a merge choice needs a pull request to merge (SP-506).
   if (readMergeChoice(card.needed) && !findPullRequest(await readComments(task))) {
     console.error(`\nNOTHING WRITTEN: the card has a "Merge choice:" line, but ${task} has no "PR opened:" line, so there is nothing to merge. Drop the line and the merge option.\n`);
