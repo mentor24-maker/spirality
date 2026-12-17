@@ -86,9 +86,17 @@ test('the paste block makes the Doppler project only when it is missing, and quo
     'cd /Users/d/WebApps/spirality',
     'doppler projects create pressplay',
     "TRACKER_DB=/Users/d/spirality-tracker/tracker.db npm run tracker:signins -- create --name 'Press Play'\\''s' --prefix PP --config /Users/d/loop-logs/onboard/pressplay-settings/spirality.project.json",
+    // SP-611: the lanes' own token, made from the same settings folder.
+    'bash scripts/scope_project_lanes.sh --setting-up /Users/d/loop-logs/onboard/pressplay-settings',
   ]);
+  // A rerun: sign-ins that answer are not made again, and a token file that is there is not remade.
+  const tokenOnly = signinCommands({ ...base, projectExists: true, configExists: true, signinsPresent: true, laneTokenPresent: false });
+  assert.deepEqual(tokenOnly.map(commandLine), ['bash scripts/scope_project_lanes.sh --setting-up /Users/d/loop-logs/onboard/pressplay-settings']);
+  assert.deepEqual(signinCommands({ ...base, projectExists: true, configExists: true, signinsPresent: true, laneTokenPresent: true }), []);
+  const noToken = signinCommands({ ...base, projectExists: true, configExists: true, laneTokenPresent: true });
+  assert.ok(!noToken.some((c) => c.cmd === 'bash'), 'the token step is skipped with its file there');
   const there = pasteBlock({ ...base, projectExists: true, configExists: true });
-  assert.equal(there.length, 2);
+  assert.equal(there.length, 3);
   assert.ok(!there.some((l) => l.startsWith('doppler')));
   const branchConfig = pasteBlock({ ...base, answers: { ...answers, dopplerConfig: 'dev_loop' }, projectExists: true, configExists: false });
   assert.ok(branchConfig.includes('doppler configs create dev_loop --project pressplay --environment dev'));
@@ -96,8 +104,8 @@ test('the paste block makes the Doppler project only when it is missing, and quo
   // What is printed is what runs: the same commands, word for word.
   const cmds = signinCommands({ ...base, projectExists: false, configExists: false });
   assert.deepEqual(cmds.map(commandLine), fresh.slice(1));
-  assert.deepEqual(cmds.at(-1).env, { TRACKER_DB: '/Users/d/spirality-tracker/tracker.db' });
-  assert.equal(cmds.at(-1).args[cmds.at(-1).args.indexOf('--name') + 1], "Press Play's", 'run as one word, unquoted');
+  assert.deepEqual(cmds.at(-2).env, { TRACKER_DB: '/Users/d/spirality-tracker/tracker.db' });
+  assert.equal(cmds.at(-2).args[cmds.at(-2).args.indexOf('--name') + 1], "Press Play's", 'run as one word, unquoted');
 });
 
 test('only y or yes runs the sign-ins', () => {
@@ -194,8 +202,8 @@ function makeWorld(t) {
 
   // What the world is like; a test sets `fail` to the step that breaks.
   const w = {
-    dir, homeConfig, homeRoot, checkout, fail: null,
-    signinsMade: false, prOpen: false, ticket: null, lanesLoaded: false, merged: false,
+    dir, homeConfig, homeRoot, checkout, fail: null, laneTokenPath: join(dir, 'config', 'pressplay-lanes.token'),
+    signinsMade: false, laneTokenMade: false, prOpen: false, ticket: null, lanesLoaded: false, merged: false,
     protection: null, mergeAfterPolls: 1, polls: 0, dopplerProject: false,
     // SP-382: 'read' or 'put' answers GitHub's plan 403 there; readFails and
     // putFails are any other answer; protectAs is what the PUT leaves on main.
@@ -242,8 +250,10 @@ function makeWorld(t) {
   const answersPath = join(homeConfig.logDir, 'onboard', 'pressplay.answers.json');
   const settings = (machineUserId) => {
     const answers = resolveAnswers(JSON.parse(readFileSync(answersPath, 'utf8')), { homeConfig, homeRoot });
-    return { ...settingsDraft(answers, homeConfig), operatorUserId: '1', machineUserId };
+    return { ...settingsDraft(answers, homeConfig), dopplerLaneTokenFile: laneTokenPath, operatorUserId: '1', machineUserId };
   };
+  // SP-611: the lanes' token file, in the fake home, never the real one.
+  const laneTokenPath = join(dir, 'config', 'pressplay-lanes.token');
   const ok = (out = '') => ({ code: 0, out, err: '' });
   const no = (err = 'no', code = 1) => ({ code, out: '', err });
   const breaks = (step) => w.fail === step;
@@ -369,6 +379,11 @@ function makeWorld(t) {
         return ok();
       }
     }
+    if (cmd === 'bash' && args[0] === 'scripts/scope_project_lanes.sh') {
+      if (w.createFails === 'lanetoken') return no('NOT SCOPED: the service token was refused', 1);
+      if (!w.tokenStepLeavesNothing) w.laneTokenMade = true;
+      return ok('scoped: pressplay/dev');
+    }
     if (cmd === 'doppler' && args[1] === 'create') {
       if (w.createFails === 'doppler') return no('Doppler Error: unauthorized', 2);
       if (args[0] === 'projects') w.dopplerProject = true;
@@ -430,7 +445,10 @@ function makeWorld(t) {
     },
     print: (line) => w.printed.push(line),
     exists: (p) => existsSync(p),
-    readText: (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } },
+    readText: (p) => {
+      if (p === laneTokenPath) return w.laneTokenMade ? 'a-token-value' : null;
+      try { return readFileSync(p, 'utf8'); } catch { return null; }
+    },
     writeText: (p, text) => writeFileSync(p, text),
     appendText: (p, text) => { mkdirSync(dirname(p), { recursive: true }); appendFileSync(p, text); },
     mkdir: (d) => mkdirSync(d, { recursive: true }),
@@ -685,7 +703,7 @@ test('a failure at signins: the block ran but the sign-ins still do not answer â
 
 test('the sign-ins check is given the tracker home\'s database, so a run whose sign-ins exist passes without TRACKER_DB in the shell', async (t) => {
   const { w, go } = makeWorld(t);
-  w.signinsMade = true;
+  w.signinsMade = true; w.laneTokenMade = true;
   assert.equal(await go(), 0, out(w));
   assert.match(out(w), /^signins\s+already done/m);
   assert.equal(w.runAsked, 0, 'no Run these now?: the sign-ins were already there');
@@ -707,7 +725,7 @@ for (const [why, answer] of [['no Terminal to ask in', null], ['n', 'n'], ['a ba
     assert.match(out(w), /^STOPPED: signins: the block above is not run/m);
     assert.ok(!w.calls.some((c) => c.includes('onboard:copy')), 'copy did not run');
     // He ran it himself; the rerun reads it back and goes on without asking.
-    w.signinsMade = true;
+    w.signinsMade = true; w.laneTokenMade = true;
     w.dopplerProject = true;
     reset();
     assert.equal(await go(), 0, out(w));
@@ -736,6 +754,82 @@ test('at the sign-ins, a Doppler project that is already there is not made again
   assert.equal(await go(), 0, out(w));
   assert.ok(!w.calls.some((c) => c.startsWith('doppler projects create')));
   assert.ok(w.calls.some((c) => c.includes('tracker:signins -- create')));
+});
+
+test("at the sign-ins, the lanes' Doppler token is made, the manifest names its file, and no value is printed (SP-611)", async (t) => {
+  const { w, go, settingsFile } = makeWorld(t);
+  assert.equal(await go(), 0, out(w));
+  assert.equal(JSON.parse(readFileSync(settingsFile, 'utf8')).dopplerLaneTokenFile, w.laneTokenPath, 'the manifest the wizard writes names the token file');
+  const made = w.calls.findIndex((c) => c.startsWith('bash scripts/scope_project_lanes.sh '));
+  assert.ok(made > w.calls.findIndex((c) => c.includes('tracker:signins -- create')), 'the token is made after the sign-ins');
+  assert.match(out(w), /make the lanes' own Doppler token for pressplay\/dev/);
+  assert.ok(!out(w).includes('a-token-value'), 'no value is printed');
+});
+
+test("at the sign-ins, a rerun with the lanes' token file already there does not make it again (SP-611)", async (t) => {
+  const { w, go } = makeWorld(t);
+  w.signinsMade = true;
+  w.laneTokenMade = true;
+  assert.equal(await go(), 0, out(w));
+  assert.ok(!w.calls.some((c) => c.startsWith('bash scripts/scope_project_lanes.sh')), 'not made again');
+  assert.match(out(w), /signins\s+already done \(every pressplay sign-in answers as itself.*lanes' Doppler token is in/);
+});
+
+test("at the sign-ins, sign-ins that answer but no token file: only the token is made (SP-611)", async (t) => {
+  const { w, go } = makeWorld(t);
+  w.signinsMade = true;
+  assert.equal(await go({ readText: (p) => (p === w.laneTokenPath ? (w.laneTokenMade ? 'a-token-value' : null) : (() => { try { return readFileSync(p, 'utf8'); } catch { return null; } })()) }), 0, out(w));
+  assert.ok(w.calls.some((c) => c.startsWith('bash scripts/scope_project_lanes.sh')));
+  assert.ok(!w.calls.some((c) => c.includes('tracker:signins -- create')), 'the sign-ins are not made again');
+});
+
+test("at the sign-ins, a token step that fails: FAILED naming it, nothing after it ran (SP-611)", async (t) => {
+  const { w, go } = makeWorld(t);
+  w.createFails = 'lanetoken';
+  assert.equal(await go(), 1, out(w));
+  assert.match(out(w), /^FAILED: signins: bash scripts\/scope_project_lanes\.sh .* ended with exit 1/m);
+  assert.ok(!w.calls.some((c) => c.includes('tracker:bus')));
+});
+
+test("at the sign-ins, a token step that exits 0 but leaves no file: FAILED naming the file (SP-611)", async (t) => {
+  const { w, go } = makeWorld(t);
+  w.tokenStepLeavesNothing = true;
+  assert.equal(await go(), 1, out(w));
+  assert.match(out(w), /^FAILED: signins: the lanes' Doppler token is still not in /m);
+});
+
+test("at the sign-ins, the wizard passes --setting-up, so an old runner does not leave the token out (SP-611)", async (t) => {
+  const { w, go } = makeWorld(t);
+  assert.equal(await go(), 0, out(w));
+  assert.ok(w.calls.some((c) => c.startsWith('bash scripts/scope_project_lanes.sh --setting-up ')), 'the wizard passes the flag');
+});
+
+test("scope_project_lanes.sh --setting-up makes the token although the old runner ignores the field; without it the project is left out (SP-611)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'scope-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, 'home'); const proj = join(dir, 'proj'); const bin = join(dir, 'bin');
+  mkdirSync(join(home, 'Library/LaunchAgents'), { recursive: true }); mkdirSync(proj); mkdirSync(bin);
+  const tokenFile = join(home, 'oldie.token');
+  writeFileSync(join(proj, 'spirality.project.json'), JSON.stringify({
+    manifestVersion: 2, workspaceId: '0', spaceId: '0', loopQueueListId: '0', operatorUserId: '1', machineUserId: '2',
+    githubRepo: 'x/oldie', dopplerProject: 'oldie', dopplerConfig: 'dev', launchdPrefix: 'com.oldie',
+    logDir: join(dir, 'logs'), mergePhrases: ['merge'], governancePaths: ['CLAUDE.md'], autoMergeLanes: [],
+    operatorName: 'Dane', projectSlug: 'oldie', legacyMachinePrefixes: [], projectScripts: {}, trackerPrefix: 'OL',
+    trackerPort: 4181, trackerHost: '0.0.0.0', trackerDataDir: join(dir, 'tracker'), tracker: 'api',
+    trackerUrl: 'http://localhost:4181', trackerApiUrl: 'http://127.0.0.1:4181', dopplerLaneTokenFile: tokenFile,
+  }));
+  writeFileSync(join(dir, 'loop_runner.sh'), '#!/bin/bash\n');
+  writeFileSync(join(home, 'Library/LaunchAgents/com.oldie.loop-build.plist'), `<plist><string>${join(dir, 'loop_runner.sh')}</string></plist>`);
+  // A stand-in for the secret store's command: it makes a token, and a token reads only the "oldie" project.
+  writeFileSync(join(bin, 'stand-in'), '#!/bin/bash\nif [ "$1" = configs ]; then echo tok123; exit 0; fi\nif [ "$1" = secrets ]; then for a in "$@"; do [ "$a" = oldie ] && exit 0; done; exit 1; fi\nexit 0\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, DOPPLER_BIN: join(bin, 'stand-in') };
+  const without = spawnSync('bash', ['scripts/scope_project_lanes.sh', proj], { env, encoding: 'utf8' });
+  assert.match(without.stdout, /LEFT OUT/);
+  assert.ok(!existsSync(tokenFile));
+  const withFlag = spawnSync('bash', ['scripts/scope_project_lanes.sh', '--setting-up', proj], { env, encoding: 'utf8' });
+  assert.equal(withFlag.status, 0, withFlag.stdout + withFlag.stderr);
+  assert.match(withFlag.stdout, /scoped: oldie\/dev/);
+  assert.equal(readFileSync(tokenFile, 'utf8').trim(), 'tok123');
 });
 
 test('a merge not made in time: STOPPED at merge; the rerun waits again and finishes once it is merged', async (t) => {
@@ -980,6 +1074,7 @@ test('the state file follows every step: running when it starts, its outcome whe
   const seen = [];
   const readText = (p) => {
     let text = null;
+    if (p === w.laneTokenPath) return w.laneTokenMade ? 'a-token-value' : null;
     try { text = readFileSync(p, 'utf8'); } catch { return null; }
     if (p === statePath) seen.push(outcomes(JSON.parse(text)));
     return text;
@@ -1068,7 +1163,7 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
   assert.equal(state.stop.step, 'signins');
   assert.equal(state.stop.kind, 'paste');
   assert.equal(state.stop.link, null);
-  assert.equal(state.stop.commands.length, 3);
+  assert.equal(state.stop.commands.length, 4);
   assert.match(state.stop.commands[0], /^cd /);
   assert.equal(state.stop.commands[1], 'doppler projects create pressplay');
   assert.match(state.stop.commands[2], /^TRACKER_DB=.* npm run tracker:signins -- create --name PressPlay --prefix PP --config /);
@@ -1076,7 +1171,7 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
   assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
 
   // Dane pastes the block. Stop 2: the merge, the setup ticket's link in the stop.
-  w.signinsMade = true;
+  w.signinsMade = true; w.laneTokenMade = true;
   w.dopplerProject = true;
   w.mergeAfterPolls = Infinity;
   reset();
@@ -1110,7 +1205,7 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
 test('--no-prompt: a merge made before the run goes straight on, with no stop', async (t) => {
   const { w, homeOpts, seedAnswers, statePath } = makeWorld(t);
   seedAnswers();
-  w.signinsMade = true;
+  w.signinsMade = true; w.laneTokenMade = true;
   w.dopplerProject = true;
   assert.equal(await noPromptRun(homeOpts), 0, out(w));
   assert.equal(readState(statePath).finished, true);
@@ -1119,7 +1214,7 @@ test('--no-prompt: a merge made before the run goes straight on, with no stop', 
 test('--no-prompt: a failed step is a stop of kind failed, its FAILED text the why, exit 1; the rerun resumes', async (t) => {
   const { w, homeOpts, reset, seedAnswers, statePath } = makeWorld(t);
   seedAnswers();
-  w.signinsMade = true;
+  w.signinsMade = true; w.laneTokenMade = true;
   w.fail = 'copy';
   assert.equal(await noPromptRun(homeOpts), 1, out(w));
   const failed = /^FAILED: copy: (.*)$/m.exec(out(w));
@@ -1175,13 +1270,13 @@ test('in a Terminal with no one to answer, the stops still say what is next in t
   assert.equal(await go(), 3, out(w));
   const state = readState(statePath);
   assert.equal(state.stop.kind, 'paste');
-  assert.equal(state.stop.commands.length, 3);
+  assert.equal(state.stop.commands.length, 4);
 });
 
 test('--no-prompt: an error that is not a step\'s own stop marks the running step failed in the state file, exit 1', async (t) => {
   const { w, homeOpts, seedAnswers, statePath, run: fakeRun } = makeWorld(t);
   seedAnswers();
-  w.signinsMade = true;
+  w.signinsMade = true; w.laneTokenMade = true;
   w.dopplerProject = true;
   const run = (cmd, args, o) => {
     if (args.some((a) => String(a).includes('onboard:copy'))) throw new Error('spawn npm EACCES');
