@@ -478,6 +478,21 @@ line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
 `ask` refuses an option without the bold headline. Example:
 `A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
 
+**Every Reply card gives him an answer to click (SP-626).** He does not type
+replies. `ask` runs the ticket page's own rule on your card and refuses one
+the page would draw no button for. In order of preference:
+
+- **Do not ask.** If a read-only check can tell you (a name in Doppler, a
+  process's start time, a pull request's state), check it and carry on.
+- **One thing to report:** name it in quotes, `Your move: Reply "restarted"
+  once the command has run.` The page draws a Restarted button.
+- **A choice, or an open question you can guess at:** lettered options, your
+  best guesses included, then `Your move: Reply A or B.`
+- **Only a conversation can settle it:** `Your move: Reply in VS Code — a
+  short reason.` The page draws the button that opens the chat.
+
+One question to a card: `"A" or "B", and whether …` is refused.
+
 **Hand-offs that are genuinely his** (CLAUDE.md names four): a real secret
 value, a billing screen, a browser login, or a decision only he can make.
 Each of those is an `ask`, saying which of the four it is. Anything else, you

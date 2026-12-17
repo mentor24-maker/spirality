@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { seedDemo } from './demoData.mjs';
-import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, ticketBrief, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, renderUploadForm, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
+import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, chatPrompt, replyAnswers, answerLabel, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, ticketBrief, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, renderUploadForm, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import operatorCard from '../lib/operatorCard.js';
 import machineComment from '../lib/machineComment.js';
@@ -339,7 +339,7 @@ test('the ticket page opens on the Quick Action section: in his two statuses one
   assert.ok(page, 'Quick Action is the whole page: no Details fold after it');
   const [, actions, quick] = page;
   // His move, in order: the answer-is-in line, Merge, Close, Go, Your Answer (SP-423), a held bug report's Approve and Reject.
-  assert.match(actions, /^\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}\s*$/);
+  assert.match(actions, /^\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderWordsAction\(t\)\}\s*\$\{renderChatAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}\s*$/);
   // Left: the pod, his title and status, then the actions (SP-424), then his words and brief (renderQuickAction); right: commands, files made, the ticket open, Delete.
   assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t, \{ upload \}\) : renderQuickAction\(t, \{ actions, upload \}\)\}<\/div>/);
   assert.match(quick, /<div class="act">\s*\$\{renderCommands\(t\)\}\s*\$\{inline \? actions : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>\s*$/);
@@ -706,7 +706,7 @@ test('Approve and Reject ask first, naming the ticket, and changeProblem says wh
 
 test('the page wires Approve and Reject to guarded changes it reads back, and never says done over a failed write', () => {
   const app = pageScript();
-  assert.match(app, /\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}`;/, 'in the Quick Action column');
+  assert.match(app, /\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderWordsAction\(t\)\}\s*\$\{renderChatAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}`;/, 'in the Quick Action column');
   assert.match(app, /api\('PATCH', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}`, \{ \.\.\.fields, ifStatus: t\.status, ifVersion: t\.version \}\)/, 'guarded on what the page was drawn with');
   assert.match(app, /bugButton\('form\.approve-action', approveQuestion\(t\), \[\s*\{ what: 'the move to Requested', write: async \(\) => changeProblem\(await patch\(\{ status: 'requested' \}\), \{ status: 'requested' \}\) \}/);
   assert.match(app, /bugButton\('form\.reject-action', rejectQuestion\(t\), \[[\s\S]*patch\(\{ status: 'live', tags: \[\.\.\.new Set\(\[\.\.\.t\.tags, WONT_DO_TAG\]\)\] \}\)[\s\S]*body: REJECT_COMMENT[\s\S]*posted\?\.body === REJECT_COMMENT/);
@@ -969,7 +969,7 @@ test('the status is first under the heading, with its line behind an information
   assert.match(renderStatusLine(ready), /role="tooltip">The work is built and checked, and waits on your Merge\.</);
   assert.ok(offersMerge(ready));
   assert.match(renderStatusLine({ status: 'ready to launch' }), new RegExp(`role="tooltip">${REPLY_LINE.replace('.', '\\.')}<`), 'no pull request: no Merge to name');
-  assert.match(renderStatusLine({ ...ready, mergePhrase: null }), /role="tooltip">The card below needs an answer this page cannot take with a button: take it up in a chat session\.</, 'no merge word: no Merge button');
+  assert.match(renderStatusLine({ ...ready, mergePhrase: null }), /role="tooltip">It waits on your answer: press one of the buttons below\.</, 'no merge word: no Merge button');
   // A card whose move is Close: the "i" names Close, as the button does (BE-7).
   const closeCard = { body: '@@ASKED\nx\n**NEEDED FROM DANE: Nothing to merge.**\n**Your move: Close — its work is live.**', machine: true };
   for (const status of ['ready to launch', 'needs your input']) {
@@ -1361,7 +1361,7 @@ test('the Go button posts the substrate\'s one go word, handed to the page by th
   } finally { await none.cleanup(); }
   const app = pageScript();
   assert.match(app, /wordButton\('form\.go-action', goQuestion\(t\), t\.goPhrase,/);
-  assert.match(app, /\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?`;/, 'Go sits between Close and the pick list');
+  assert.match(app, /\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderWordsAction\(t\)\}\s*\$\{renderChatAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?`;/, 'Go sits between Close and the pick list');
 });
 
 test('no go word is written into the page\'s code, and the Go button is the same Save-green kind as Merge (UI_DOCTRINE 3, SP-415)', () => {
@@ -1426,7 +1426,7 @@ test('clicking Merge and confirming posts exactly the merge phrase as Dane\'s ow
   const draw = /\nasync function drawTicket\(id(?:, said = null(?:, kept = null)?)?\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
   assert.match(draw, /const wordButton = [\s\S]*wordButton\('form\.merge-action'[\s\S]*wordButton\('form\.close-action'/);
   assert.equal(app.match(/const wordButton = /g).length, 1);
-  assert.match(app, /const actions = `\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?`;/, 'the answer-is-in line, then Merge, Close and Go (in the pod, SP-416)');
+  assert.match(app, /const actions = `\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderWordsAction\(t\)\}\s*\$\{renderChatAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?`;/, 'the answer-is-in line, then Merge, Close and Go (in the pod, SP-416)');
 });
 
 test('after a reply, Merge, Close or Go posts, the page stays at the top with no confirmation box', () => {
@@ -1929,4 +1929,93 @@ test('an option with a bold headline lists it bold and its description plain; an
   assert.match(html, /<option value="A">A\) Keep it on the Mini\. It stays where it runs today\.<\/option>/);
   assert.doesNotMatch(html, /\*\*/);
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /select\.answer-select \{[^}]*margin: 20px 0;/, '20 px above and below the dropdown');
+});
+
+// ── A button for every answer a card names (SP-626) ────────────────────────────
+
+/** A posted card whose last line is exactly `move`, whatever the card check would say of it today. */
+const askedWith = (move, needed = 'Do the step.') => ({
+  id: 'AL-1', name: 'Renew it', projectName: 'Alpha', status: 'needs your input', goPhrase: 'go',
+  comments: [{ body: `${'#'.repeat(29)}\n**NEEDED FROM DANE: ${needed}**\n**${move}**\n${'#'.repeat(29)}` }],
+});
+
+test('the answers a Your move line names are read in order, and words it only mentions are not (SP-626)', () => {
+  const cases = [
+    ['Reply "restarted" once the command has run.', ['restarted']],
+    ['Reply \u2014 say \u201cdone\u201d once it exists', ['done']],
+    ['Reply "token saved" once the key is in, or "accept January 14".', ['token saved', 'accept January 14']],
+    ['Reply with "later", "split" or "close", because each waits.', ['later', 'split', 'close']],
+    ['Reply "done" only after you see "YouTube connected".', ['done']],
+    ['Reply "done" once saved (add "all four" if you added all of them).', ['done']],
+    ['Reply \u2014 "A" (then this ticket can be closed) or "B".', ['A', 'B']],
+    ['Reply with 1, 2 or 3, since one copied test cannot pass.', ['1', '2', '3']],
+    ['Reply A to merge, B for one more round, or C to set it aside.', ['A', 'B', 'C']],
+    ['Reply \u2014 "A" or "B", and "combined" or "two lists".', []],
+    ['Reply with your two answers, and "created" once it exists.', []],
+    ['Reply with your number and letter, for example "ii, a".', []],
+    ['Reply with A folder name.', []],
+    ['Reply with the domain name.', []],
+    ['Close \u2014 "done"', []],
+  ];
+  for (const [move, want] of cases) assert.deepEqual(replyAnswers(`Do it.\nYour move: ${move}`), want, move);
+});
+
+test('a card asking for one word back is one green button that posts exactly that word (SP-626)', () => {
+  const t = askedWith('Your move: Reply "restarted" once the command has run.');
+  assert.deepEqual(answerControl(t), { kind: 'words', word: null, options: [{ letter: 'restarted', words: 'Restarted' }] });
+  assert.match(renderWordsAction(t), /<button type="button" class="btn btn-save" value="restarted">Restarted<\/button>/);
+  assert.equal(renderWordsAction({ ...t, answerIn: true }), '', 'gone once his answer is in');
+  assert.equal(renderWordsAction({ ...t, status: 'building' }), '');
+  assert.doesNotMatch(renderWordsAction(askedWith('Your move: Reply "<b>x</b>" now.')), /<b>/, 'the words are escaped');
+  assert.equal(answerLabel('saved in dev'), 'Saved in Dev');
+});
+
+test('go beside another answer is a button for each, never Go alone; go alone stays Go (SP-626)', () => {
+  const both = askedWith('Your move: Reply "go" once it is out, or "close".');
+  assert.deepEqual(answerControl(both).options.map((o) => o.letter), ['go', 'close']);
+  assert.equal(renderGoAction(both), '');
+  assert.equal(answerControl(askedWith('Your move: Reply \u2014 "go", or what to change.')).kind, 'go-button');
+});
+
+test('letters whose choices are written `A. \u2026` are the spelled-out dropdown (SP-626)', () => {
+  const t = askedWith('Your move: Reply "A" or "B".', 'Pick.**\n**A. Merge as is.**\n**B. Keep looking.');
+  assert.deepEqual(answerControl(t), { kind: 'pick', word: null, options: [{ letter: 'A', words: 'Merge as is.' }, { letter: 'B', words: 'Keep looking.' }] });
+});
+
+test('an SQL run block inside the ask does not end the card: its answer is still a button (SP-626)', () => {
+  const block = `#################### RUN SQL IN SUPABASE ####################\n\nhttps://github.com/o/r/blob/main/a.sql\n\n${'#'.repeat(58)}`;
+  const t = askedWith('Your move: Reply "ran it" once it has run.', `Run this.**\n\n${block}\n\n**It adds one table.`);
+  assert.match(cardAsk(t.comments[0].body), /It adds one table/);
+  assert.deepEqual(answerControl(t).options.map((o) => o.words), ['Ran It']);
+});
+
+test('no ticket that waits on him is without something to press (SP-626)', () => {
+  const pressable = (t) => /<button|<select|<a class="btn/.test([renderMergeAction, renderCloseAction, renderGoAction, renderPickAction, renderWordsAction, renderChatAction, renderBugReportActions].map((draw) => draw(t)).join(''));
+  const moves = ['Reply "restarted" once it has run.', 'Reply with the domain name.', 'Reply \u2014 your three choices.', 'Reply once the key is in.', 'Reply in VS Code \u2014 it needs talking through.', 'Reply \u2014 "go".', 'Reply A or B.'];
+  for (const status of ['needs your input', 'ready to launch']) {
+    for (const move of moves) assert.ok(pressable({ ...askedWith(`Your move: ${move}`), status }), `${status}: ${move}`);
+    assert.ok(pressable({ ...askedWith('x'), status, comments: [] }), `${status}: no card`);
+  }
+});
+
+test('Answer in VS Code opens a chat naming the ticket, and leaves Merge, Close and answered tickets alone (SP-626)', () => {
+  const t = askedWith('Your move: Reply with the domain name.');
+  const href = /href="([^"]+)"/.exec(renderChatAction(t))[1];
+  assert.ok(href.startsWith('vscode://anthropic.claude-code/open?prompt='));
+  assert.equal(new URL(href).searchParams.get('prompt'), chatPrompt(t));
+  assert.match(chatPrompt(t), /Ticket AL-1 \(Alpha\), "Renew it"/);
+  assert.match(renderChatAction(t), /class="btn btn-save"/, 'the only answer there is: green');
+  assert.match(renderChatAction(askedWith('Your move: Reply "done" now.')), /class="btn"/);
+  assert.equal(renderChatAction({ ...t, answerIn: true }), '');
+  assert.equal(renderChatAction({ ...t, status: 'queued' }), '');
+  assert.equal(renderChatAction({ ...askedWith('Your move: Close \u2014 done.'), closePhrase: 'close' }), '');
+});
+
+test('pressing an answer posts it through the comments route with no second question, and a failure says so (SP-626)', () => {
+  const wiring = /const wordButtons = ([\s\S]*?)\n  \/\/ A held bug report/.exec(pageScript())?.[1];
+  assert.ok(wiring);
+  assert.doesNotMatch(wiring, /confirm\(/);
+  assert.match(wiring, /const answer = button\.value;[\s\S]*\{ body: answer \}/);
+  assert.match(wiring.split('await drawAgain')[0], /Not posted: /);
+  assert.doesNotMatch(wiring.split('await drawAgain')[0], /kind: 'success'/);
 });

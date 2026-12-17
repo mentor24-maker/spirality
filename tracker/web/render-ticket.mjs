@@ -417,8 +417,8 @@ export const PR_CLOSED_LINE = 'The pull request was closed without merging; see 
  * no merge word, or a card asking for words) points at a chat session.
  */
 export const CLOSE_LINE = 'It waits on your Close; the card below says why.';
-// There is no reply box (Dane, SP-613): an answer the page cannot take with a button is taken up in a chat session.
-export const REPLY_LINE = 'The card below needs an answer this page cannot take with a button: take it up in a chat session.';
+// There is no reply box (Dane, SP-613): an answer no button covers is taken up in a chat, which Answer in VS Code opens (SP-626).
+export const REPLY_LINE = 'It waits on your answer: press one of the buttons below.';
 
 /** The line for his statuses, from the move the page offers (see CLOSE_LINE). */
 function hisMoveLine(t, state) {
@@ -722,6 +722,78 @@ function inlineOptions(ask) {
   return run.length > 1 ? run : [];
 }
 
+/** A choice line in the looser forms cards have used: `A. …`, `**A) …**`, `(A) …`, `1: …`. */
+const LOOSE_OPTION = /^[*(\s]*([A-Z]|\d{1,2})\s*[.):]\**\s+(.+)$/;
+
+/**
+ * The answers an ask's `Your move: Reply …` line names, in order, each the
+ * exact words to post, or [] (SP-626): `Reply "restarted" once it has run`,
+ * `Reply — "set" or "missing"`, `Reply with 1, 2 or 3`, `Reply A to merge,
+ * or B to send it back`. A quoted phrase counts as the first thing after
+ * Reply (or `with`, `say`), or after a comma or an "or"; one the line only
+ * mentions (`once you see "Saved"`, `for example "ii, a"`, anything in
+ * brackets) does not. Bare letters and numbers count only as a run in order,
+ * A, B… or 1, 2…, of at least two. A second set joined by "and" (`"A" or "B",
+ * and "one list" or "two"`) is two questions, which no one click answers: [].
+ */
+export function replyAnswers(ask) {
+  const line = String(ask ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+  const move = /^\**\s*Your move:\s*\**\s*Reply\b(.*)$/i.exec(line);
+  if (!move) return [];
+  const rest = move[1].replace(/\*+\s*$/, '').replace(/[\u201c\u201d]/g, '"');
+  const brackets = /("[^"]*")|\([^()]*\)/g;
+  const text = rest.replace(brackets, (m, quoted) => quoted ?? ' ');
+  const FIRST = /^\s*[\u2014\u2013:,-]*\s*(?:with\s+|say\s+)*$/i;
+  const NEXT = /^\s*,\s*$|(?:^|[\s,])or\s+(?:say\s+|reply\s+|with\s+)*$/i;
+  // Letters may each carry their own words: `A to merge, B for one more round`.
+  const NEXT_BARE = /,\s*$|(?:^|[\s,])or\s+(?:say\s+|reply\s+|with\s+)*$/i;
+  const read = (pattern, nextGap = NEXT) => {
+    const found = [];
+    let from = 0;
+    for (const m of text.matchAll(pattern)) {
+      const gap = text.slice(from, m.index);
+      if (found.length && /\band\s+(?:say\s+)?$/i.test(gap)) return [];
+      if (!(found.length ? nextGap : FIRST).test(gap)) continue;
+      if (!found.includes(m[1].trim())) found.push(m[1].trim());
+      from = m.index + m[0].length;
+    }
+    return found.filter(Boolean);
+  };
+  const quoted = read(/"([^"]+)"/g);
+  if (quoted.length || text.includes('"')) return quoted;
+  const bare = read(/(?<![\w'])([A-Z]|\d{1,2})(?![\w'])/g, NEXT_BARE);
+  const inOrder = (first) => bare.every((b, i) => b === first(i));
+  return bare.length > 1 && (inOrder((i) => String.fromCharCode(65 + i)) || inOrder((i) => String(i + 1))) ? bare : [];
+}
+
+/**
+ * The choices behind letters or numbers the move line names, read off looser
+ * lines than askOptions takes (`A. Merge as is.`), or [] unless every one of
+ * them has its line: then the dropdown can spell them out (SP-626).
+ */
+function looseOptions(ask, answers) {
+  if (answers.length < 2 || !answers.every((a) => /^([A-Z]|\d{1,2})$/.test(a))) return [];
+  const words = new Map();
+  let fence = null;
+  for (const raw of String(ask ?? '').split('\n')) {
+    if (fence) { if (closesFence(raw, fence)) fence = null; continue; }
+    const open = FENCE.exec(raw);
+    if (open) { fence = open[1]; continue; }
+    const m = LOOSE_OPTION.exec(raw.trim());
+    if (m) words.set(m[1], m[2].replace(/\*\*/g, '').trim());
+  }
+  return answers.every((a) => words.has(a)) ? answers.map((a) => ({ letter: a, words: words.get(a) })) : [];
+}
+
+/** Words a Title Case label keeps small unless first or last (UI_DOCTRINE). */
+const SMALL_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'is', 'of', 'on', 'or', 'the', 'to']);
+
+/** An answer as its button reads: `ran it` is "Ran It". What is posted stays the card's own words. */
+export function answerLabel(words) {
+  const all = String(words ?? '').trim().split(/\s+/);
+  return all.map((w, i) => (i && i < all.length - 1 && SMALL_WORDS.has(w.toLowerCase()) ? w : w.replace(/^./, (c) => c.toUpperCase()))).join(' ');
+}
+
 /** The status the relay merges from, as the tracker stores it (lib/mergeOnComment.js). */
 const READY_TO_LAUNCH = 'ready to launch';
 /** The two statuses that are his, where a card can ask him to close (lib/loopStatuses.js). */
@@ -997,7 +1069,12 @@ export function goQuestion({ name }) {
  * or `close-button` (offersMerge / offersClose, posting the server's word),
  * `pick` (lettered options, as a list or inline like "A (the Mini) or B
  * (a hosted server)", posting the letter), `go-button` (only where offersGo,
- * posting the server's go word) or `other` (only a free reply).
+ * posting the server's go word), `words` (the answers the `Your move:` line
+ * names, replyAnswers, one button each, posting that answer) or `other` (no
+ * answer a button can give: the ticket page offers the chat, renderChatAction).
+ * `ask` runs this same rule on a card before it posts it and refuses an
+ * `other` (answerProblems in scripts/lib/operatorCard.mjs, SP-626), so a new
+ * wording is stopped at the door, not found by him on the page.
  */
 export function answerControl(t = {}) {
   if (offersMerge(t)) return { kind: 'merge-button', word: t.mergePhrase, options: [] };
@@ -1007,7 +1084,63 @@ export function answerControl(t = {}) {
   if (cardMove(newestCard(t.comments).body) !== 'Reply') return { kind: 'other', word: null, options: [] };
   const options = askOptions(ask);
   if (options.length) return { kind: 'pick', word: null, options };
-  return offersGo(t) ? { kind: 'go-button', word: t.goPhrase, options: [] } : { kind: 'other', word: null, options: [] };
+  const answers = replyAnswers(ask);
+  const loose = looseOptions(ask, answers);
+  if (loose.length) return { kind: 'pick', word: null, options: loose };
+  const onlyGo = answers.every((a) => a.toLowerCase() === String(t.goPhrase ?? '').toLowerCase());
+  if (onlyGo) return offersGo(t) ? { kind: 'go-button', word: t.goPhrase, options: [] } : { kind: 'other', word: null, options: [] };
+  return { kind: 'words', word: null, options: answers.map((a) => ({ letter: a, words: answerLabel(a) })) };
+}
+
+/** One green button per answer the card names; `value` is exactly what is posted. Both pages draw them with this. */
+export function renderWordButton({ letter, words }, type = 'submit') {
+  return `<button type="${type}" class="btn btn-save" value="${escapeHtml(letter)}">${escapeHtml(words)}</button>`;
+}
+
+/**
+ * The ticket page's answer buttons, as HTML, or '' (SP-626): one for each
+ * answer the card's `Your move:` line names ("Restarted"), so reporting back
+ * is one click. Pressing one posts the card's own words as his reply.
+ */
+export function renderWordsAction(t = {}) {
+  const answer = answerControl(t);
+  if (answer?.kind !== 'words') return '';
+  return `<form class="words-action">
+        <div class="row">${answer.options.map((o) => renderWordButton(o, 'button')).join('')}</div>
+        <p class="quiet">Posts your answer; the relay acts on it at its next pass.</p>
+      </form>`;
+}
+
+/** The link that opens a Claude chat in VS Code with `prompt` typed in and not yet sent. */
+const VSCODE_CHAT = 'vscode://anthropic.claude-code/open?prompt=';
+
+/** What the chat about a ticket starts with. Plain text; he presses Enter himself. */
+export function chatPrompt({ id, name, projectName } = {}) {
+  return `Ticket ${id}${projectName ? ` (${projectName})` : ''}, "${name}", is waiting on me and I want to answer it here. `
+    + 'Read the ticket and its newest card. Tell me in plain words what it needs, and give me choices to click instead of asking me to type. '
+    + 'Then do what my answer needs, write it on the ticket as a note, and move the ticket on.';
+}
+
+/**
+ * Answer in VS Code (SP-626), as HTML, or '': under every Reply card, for an
+ * answer its buttons do not cover, and the only control when the card has
+ * none, or when a ticket in one of his statuses carries no card at all. So a
+ * ticket that waits on him is never a page with nothing to press. Gone once
+ * his answer is in, as every other control is; a held bug report has Approve
+ * and Reject instead.
+ */
+export function renderChatAction(t = {}) {
+  const { status, answerIn = false, mergeStands = false, pullRequestState = null } = t;
+  if (!HIS_STATUSES.includes(String(status ?? '').toLowerCase())) return '';
+  if (answerIn || mergeStands || prSettled({ status, pullRequestState }) || heldBugReport(t)) return '';
+  const kind = answerControl(t)?.kind ?? 'other';
+  if (kind === 'merge-button' || kind === 'close-button') return '';
+  const only = kind === 'other';
+  const href = `${VSCODE_CHAT}${encodeURIComponent(chatPrompt(t))}`;
+  return `<div class="chat-action">
+        ${only ? `<a class="btn btn-save" href="${href}">Answer in VS Code</a>` : `<a class="btn" href="${href}">Answer in VS Code</a>`}
+        <p class="quiet">${only ? 'This one needs a conversation.' : 'For any other answer.'} Opens a chat about this ticket on this computer.</p>
+      </div>`;
 }
 
 /** An option's words as the headline and the description: `**Headline.** Description` splits there, and older words with no bold part are all headline. */

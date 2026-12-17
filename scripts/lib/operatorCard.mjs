@@ -29,6 +29,8 @@
  */
 
 import sharedCard from '../../lib/operatorCard.js';
+import busRelayPlan from '../../lib/busRelayPlan.js';
+import { answerControl, cardMove } from '../../tracker/web/render-ticket.mjs';
 
 // The one-line move ("Your move: Close — …") is the shared module's rule, read
 // from there so the card `ask` posts and the card the page reads agree (SP-68).
@@ -412,6 +414,41 @@ export function choiceFormProblems(needed) {
   return problems;
 }
 
+/** The sanctioned way to ask something no button can answer: the ticket page opens a chat for it. */
+const CHAT_MOVE = /^\**\s*Your move:\s*\**\s*Reply in VS Code\b/i;
+/** A second question on the move line: `"A" or "B", and whether …`, `(and when)`. */
+const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\s+)?(?:["\u201c]|whether\b|what\b|which\b|how\b|when\s*\))/i;
+
+/**
+ * A Reply card must give Dane an answer to CLICK (SP-626). The card is
+ * rendered and put through the ticket page's own rule, answerControl, so the
+ * door and the page cannot disagree: whatever the page would draw no button
+ * for is refused here, however it is worded. Measured 2026-12-17: 89 of the
+ * 118 cards since Dec 1 that asked for anything but merge, close or go had
+ * no button, each one a wording the page had not been taught.
+ */
+export function answerProblems(card) {
+  if (readYourMove(card.needed) !== 'Reply') return [];
+  const move = String(card.needed).split('\n').map((l) => l.trim()).filter(Boolean).at(-1);
+  if (CHAT_MOVE.test(move)) return [];
+  const body = renderCard(card);
+  if (cardMove(body) !== 'Reply') {
+    return ['The ticket page cannot read "Your move" off this card as posted, so it would draw no button. Remove any line of # marks from @@NEEDED; the card draws its own.'];
+  }
+  if (SECOND_QUESTION.test(move)) {
+    return [`"${move}" asks two things, and one click answers one. Ask one question, or make each combination its own lettered option.`];
+  }
+  const control = answerControl({ status: 'needs your input', goPhrase: busRelayPlan.GO_PHRASE, comments: [{ body }] });
+  if (control && control.kind !== 'other') return [];
+  return [
+    'This card gives Dane no answer to click; he does not type replies (SP-626). Do one of these:\n' +
+    '  - one thing to report: name it in quotes, `Your move: Reply "restarted" once the command has run.`\n' +
+    '    First ask whether you can check it yourself; if you can, do not ask him.\n' +
+    '  - a choice: `A) **Headline.** Description` lines, your best guesses included, then `Your move: Reply A or B.`\n' +
+    '  - a question only a conversation can settle: `Your move: Reply in VS Code \u2014 a short reason.`',
+  ];
+}
+
 /** Every problem with a card, as plain sentences. Empty when the card is good. */
 export function validateCard(card) {
   const problems = [];
@@ -425,6 +462,7 @@ export function validateCard(card) {
   if (!card.needed) problems.push('@@NEEDED is empty. State the specific ask. "Nothing right now" is a fine answer, but write it down.');
   problems.push(...yourMoveProblems(card.needed));
   problems.push(...choiceFormProblems(card.needed));
+  problems.push(...answerProblems(card));
   problems.push(...mergeChoiceProblems(card.needed));
   problems.push(...mergeChoiceOutsideNeededProblems(card));
   problems.push(...dopplerWriteProblems(card));

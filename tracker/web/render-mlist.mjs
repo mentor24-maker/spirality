@@ -9,7 +9,7 @@
  * `&ticket=<id>` for one ticket's ask.
  */
 import { escapeHtml } from './render-common.mjs';
-import { answerControl, renderAnswerList, renderAnswerOptions, renderQuickAction, statusLabel } from './render-ticket.mjs';
+import { answerControl, renderAnswerList, renderAnswerOptions, renderQuickAction, renderWordButton, statusLabel } from './render-ticket.mjs';
 
 /** The two lists the page flips between, the first being where it opens. */
 export const MLIST_VIEWS = Object.freeze([
@@ -127,7 +127,9 @@ function mainControl(answer, pickId) {
           + `<label for="${pickId}">Your Answer</label>`
           + `<select id="${pickId}" class="answer-select">${renderAnswerOptions(answer.options)}</select>`
           + `${renderAnswerList(answer.options)}</form>`
-          : '';
+          // SP-626: one form per answer the card names, so each button posts its own.
+          : answer.kind === 'words' ? answer.options.map((o) => button('word', renderWordButton(o))).join('')
+            : '';
 }
 
 /**

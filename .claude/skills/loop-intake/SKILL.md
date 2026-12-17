@@ -275,7 +275,10 @@ step to take.
    ````
 
    The last line of `@@NEEDED` is always his move, `Your move: Reply` here
-   (`ask` refuses a card without one).
+   (`ask` refuses a card without one). Keep the "go" in quotes: the page draws
+   its Go button from it. When you have a question of your own, write it as
+   lettered options (`A) **Headline.** …`) and end `Your move: Reply A or B.`;
+   `ask` refuses a card whose answer he would have to type (SP-626).
 
    His words go into `@@ASKED` bare. The card puts that section in a code
    block of its own, with a fence longer than any backtick run in his text,

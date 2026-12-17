@@ -183,6 +183,9 @@ test('a Reply that asks A or B inline is a dropdown, and Go is offered only wher
   assert.equal(offersGo(go), true);
   assert.match(renderGoAction(go), /go-action/);
   assert.equal(mlistAnswer({ ...go, status: 'Ready to launch' }).kind, 'other', 'no Go in Ready to launch, as on the ticket page');
+  // SP-626: each answer the card names is a button of its own, posting the card's word.
+  const word = renderMlistAnswer(asking(['Do the step.', 'Your move: Reply "added" after it, or "not yet".']));
+  assert.match(word, /<form class="mlist-answer mlist-word"><button type="submit" class="btn btn-save" value="added">Added<\/button><\/form><form class="mlist-answer mlist-word"><button type="submit" class="btn btn-save" value="not yet">Not Yet<\/button>/);
   // Inline choices must run A, B… in order; a lone one or code is no list.
   assert.deepEqual(askOptions('Plan A (the cheap one) only.'), []);
   assert.deepEqual(askOptions('Run `A (x) or B (y)` first.'), []);

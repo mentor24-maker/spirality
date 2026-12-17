@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
+import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
 import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedView, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
@@ -76,6 +76,8 @@ export async function drawTicket(id, said = null, kept = null) {
       ${renderCloseAction(t)}
       ${renderGoAction(t)}
       ${renderPickAction(t)}
+      ${renderWordsAction(t)}
+      ${renderChatAction(t)}
       ${renderBugReportActions(t)}`;
   main.innerHTML = `
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
@@ -190,6 +192,32 @@ export async function drawTicket(id, said = null, kept = null) {
       showMessage({ kind: 'error', text: `Posted, but the page could not refresh (${err.message}). Reload to see it.` });
     }
   });
+  // The answers the card names, one button each (SP-626): pressing one posts
+  // it, with no second question. Reported as the pick list reports.
+  const wordButtons = [...main.querySelectorAll('form.words-action button')];
+  for (const button of wordButtons) {
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      const answer = button.value;
+      for (const b of wordButtons) b.disabled = true;
+      showMessage({ kind: 'info', text: 'Posting…' });
+      try {
+        await api('POST', `/tickets/${encodeURIComponent(t.id)}/comments`, { body: answer });
+      } catch (err) {
+        if (err instanceof SignedOut) return drawSignIn('You were signed out; your answer was not posted.');
+        for (const b of wordButtons) b.disabled = false;
+        return showMessage({ kind: 'error', text: `Not posted: ${err.message}` });
+      }
+      try {
+        await drawAgain(() => drawTicket(t.id));
+        afterPost();
+        showMessage({ kind: 'success', text: `Posted \u201c${answer}\u201d as your answer.` });
+      } catch (err) {
+        if (err instanceof SignedOut) return drawSignIn('You were signed out; your answer was posted, but the page could not show it.');
+        showMessage({ kind: 'error', text: `Posted, but the page could not refresh (${err.message}). Reload to see it.` });
+      }
+    });
+  }
   // A held bug report's Approve and Reject (SP-287): his own status changes,
   // the same PATCH the Change panel sends, guarded on the status and version
   // the page was drawn with, and each read back. Reject is two writes: the

@@ -32,7 +32,7 @@ build it
 ${'word '.repeat(60)}
 @@NEEDED
 ${needed}
-Your move: Reply — go.`;
+Your move: Reply — "go".`;
 
 async function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'launch-sql-'));
