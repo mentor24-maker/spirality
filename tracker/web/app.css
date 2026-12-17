@@ -460,6 +460,11 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .chart-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; line-height: 1; }
 .productivity-chart rect.bar.started { fill: var(--brand-blue); }
 .productivity-chart rect.bar.finished { fill: var(--status-ok); }
+.productivity-chart .bar-count { visibility: hidden; font-size: var(--text-sm); font-weight: 700; fill: var(--ink-primary); pointer-events: none; }
+.productivity-chart .bar-count.inside { fill: var(--btn-text); }
+.productivity-chart .bar-group:hover .bar-count { visibility: visible; }
+.productivity-chart .bar-group.started:hover rect.bar { filter: drop-shadow(0 0 5px var(--brand-blue)); }
+.productivity-chart .bar-group.finished:hover rect.bar { filter: drop-shadow(0 0 5px var(--status-ok)); }
 .productivity-chart .chart-label { font-size: var(--text-sm); fill: var(--ink-secondary); }
 .productivity-chart .chart-axis { stroke: var(--ink-secondary); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }

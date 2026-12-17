@@ -451,7 +451,12 @@ function productivityChart(days, from) {
       const count = Number(d[kind]) || 0;
       if (!count) return '';
       const h = (count / top) * H;
-      return `<rect class="bar ${kind}" x="${fix(at)}" y="${fix(H - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${escapeHtml(label(i))}: ${count} ${kind}</title></rect>`;
+      // The count sits just above the bar, shown only while the bar is hovered; the
+      // tallest bar touches the frame's top, so its count goes just inside the bar.
+      const inside = H - h < 12;
+      const ty = inside ? H - h + 10 : H - h - 3;
+      return `<g class="bar-group ${kind}"><rect class="bar ${kind}" x="${fix(at)}" y="${fix(H - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${escapeHtml(label(i))}: ${count} ${kind}</title></rect>`
+        + `<text class="bar-count${inside ? ' inside' : ''}" x="${fix(at + bar / 2)}" y="${fix(ty)}" text-anchor="middle">${count}</text></g>`;
     };
     return one('started', x) + one('finished', x + bar);
   }).join('');
