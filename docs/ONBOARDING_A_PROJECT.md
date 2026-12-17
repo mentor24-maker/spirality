@@ -52,7 +52,8 @@ order: the read-only look, the start (only for an empty repository: its
 first commit, see section 1), the clone (the project's `main` into its
 checkout folder, only when that folder does not exist yet), the settings file, the sign-ins (**real secret values**: it shows
 the commands and asks `Run these now? [y/N]`; on Dane's y it runs them in his
-Terminal, on anything else it prints them and stops), the bus (below), the setup
+Terminal, on anything else it prints them and stops; the last command makes the
+lanes' own Doppler token, below), the bus (below), the setup
 pull request in the project's repository (its settings file and its `verify`
 gate, nothing of the loop's: SP-273), the lanes and the setup ticket, the merge (Dane's merge
 phrase on that ticket: **a decision**), protecting `main`, and last the
@@ -614,8 +615,20 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   `MUST GO`. A project without these two fields keeps every key in
   `dopplerConfig`, as before (docs/PROJECT_MANIFEST.md).
 
+  **A new project starts scoped (SP-611).** The settings file the wizard
+  writes names `dopplerLaneTokenFile`
+  (`~/.config/spirality/<projectSlug>-lanes.doppler-token`), and the sign-ins
+  block ends with `bash scripts/scope_project_lanes.sh <the settings folder>`,
+  the same command as below, for this one project: it makes a service token
+  that reads the project's `dopplerConfig` only, writes it to that file
+  (owner-only) and reads back that it cannot read Spirality's own Doppler. No
+  value is printed or typed. A rerun skips the step when the file holds a
+  token, and makes only the token when the sign-ins already answer but the
+  file is missing. The project's first lane pass then logs that it reaches
+  Doppler with the lanes' own service token.
+
   **Gap: another project's lanes are not scoped until its manifest names a
-  token file.** A project whose manifest names no `dopplerLaneTokenFile`
+  token file.** (Projects set up before SP-611.) A project whose manifest names no `dopplerLaneTokenFile`
   runs its lanes on the Mini's own Doppler login, which can read
   `spirality/dev_operator`. Every such pass says so in its log, in a line
   starting `LANE DOPPLER NOT SCOPED: this project's config names no

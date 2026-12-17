@@ -361,10 +361,12 @@ const DOPPLER_ROOTS = ['dev', 'stg', 'prd'];
  * The sign-ins commands, in order, each as { cmd, args, env }: the Doppler
  * project (and config) only if missing, then `tracker:signins create`
  * against the scratch settings file, with TRACKER_DB set to the tracker
- * home's database. Every one runs in the tracker home's folder. The wizard
+ * home's database (left out when the sign-ins answer already), then the
+ * lanes' Doppler token (left out when its file is there). Every one runs in
+ * the tracker home's folder. The wizard
  * runs exactly these on Dane's y; pasteBlock prints the same ones.
  */
-export function signinCommands({ answers, settingsFile, trackerDb, projectExists, configExists }) {
+export function signinCommands({ answers, settingsFile, trackerDb, projectExists, configExists, signinsPresent = false, laneTokenPresent = false }) {
   const cmds = [];
   if (!projectExists) cmds.push({ cmd: 'doppler', args: ['projects', 'create', answers.dopplerProject] });
   const madeWithProject = !projectExists && DOPPLER_ROOTS.includes(answers.dopplerConfig);
@@ -372,7 +374,13 @@ export function signinCommands({ answers, settingsFile, trackerDb, projectExists
     const env = answers.dopplerConfig.split('_')[0];
     cmds.push({ cmd: 'doppler', args: ['configs', 'create', answers.dopplerConfig, '--project', answers.dopplerProject, '--environment', env] });
   }
-  cmds.push({ cmd: 'npm', args: ['run', 'tracker:signins', '--', 'create', '--name', answers.projectName, '--prefix', answers.trackerPrefix, '--config', settingsFile], env: { TRACKER_DB: trackerDb } });
+  if (!signinsPresent) cmds.push({ cmd: 'npm', args: ['run', 'tracker:signins', '--', 'create', '--name', answers.projectName, '--prefix', answers.trackerPrefix, '--config', settingsFile], env: { TRACKER_DB: trackerDb } });
+  // The lanes' own Doppler service token (SP-611): the same script that
+  // scoped every earlier project, run for this one settings folder, so a new
+  // project's lanes never run on the machine's own Doppler login. Its token
+  // goes from Doppler into the file named by dopplerLaneTokenFile; no value
+  // is printed or typed.
+  if (!laneTokenPresent) cmds.push({ cmd: 'bash', args: ['scripts/scope_project_lanes.sh', dirname(settingsFile)] });
   return cmds;
 }
 
@@ -776,17 +784,20 @@ export async function onboard(opts, deps) {
         if (!config || machineUserPending(config)) fail(step, `${settingsFile} still has no machineUserId after fill-machine-user`);
         say(step, `machineUserId ${config.machineUserId} written into ${settingsFile}, read back`);
       };
-      if (check().code === 0) {
+      const tokenPath = config?.dopplerLaneTokenFile ? expandHome(config.dopplerLaneTokenFile) : null;
+      const laneTokenPresent = !tokenPath || (deps.readText(tokenPath) ?? '').trim() !== '';
+      const signinsPresent = check().code === 0;
+      if (signinsPresent && laneTokenPresent) {
         fillMachine();
-        skip(step, `every ${slug} sign-in answers as itself (tracker:signins check)`);
+        skip(step, `every ${slug} sign-in answers as itself (tracker:signins check)${tokenPath ? `, and the lanes' Doppler token is in ${tokenPath}` : ''}`);
       } else {
         const exists = (args) => run('doppler', [...args, '--json', '--no-check-version']).code === 0;
         const projectExists = exists(['projects', 'get', answers.dopplerProject]);
         const configExists = projectExists && exists(['configs', 'get', answers.dopplerConfig, '--project', answers.dopplerProject]);
-        const block = { answers, settingsFile, trackerDb, projectExists, configExists };
+        const block = { answers, settingsFile, trackerDb, projectExists, configExists, signinsPresent, laneTokenPresent };
         const lines = pasteBlock({ spiralityDir, ...block });
         deps.print('');
-        deps.print(`Your move, Dane (real secret values): these commands ${projectExists ? '' : `make the Doppler project "${answers.dopplerProject}", then `}make ${answers.projectName}'s tracker project and its sign-ins, and write their keys into Doppler. No key is shown.`);
+        deps.print(`Your move, Dane (real secret values): these commands ${projectExists ? '' : `make the Doppler project "${answers.dopplerProject}", then `}${signinsPresent ? '' : `make ${answers.projectName}'s tracker project and its sign-ins, and write their keys into Doppler, then `}${laneTokenPresent ? '' : `make the lanes' own Doppler token for ${answers.dopplerProject}/${answers.dopplerConfig} and write it to ${tokenPath}. `}No key is shown.`);
         deps.print('');
         for (const line of lines) deps.print(`  ${line}`);
         deps.print('');
@@ -806,8 +817,9 @@ export async function onboard(opts, deps) {
         }
         const after = check();
         if (after.code !== 0) fail(step, `tracker:signins check does not pass yet: ${last(after.err || after.out)}`);
+        if (tokenPath && (deps.readText(tokenPath) ?? '').trim() === '') fail(step, `the lanes' Doppler token is still not in ${tokenPath} (scripts/scope_project_lanes.sh's lines above say why)`);
         fillMachine();
-        done(step, `every ${slug} sign-in answers as itself (tracker:signins check), machineUserId ${config.machineUserId}`);
+        done(step, `every ${slug} sign-in answers as itself (tracker:signins check), machineUserId ${config.machineUserId}${tokenPath ? `, the lanes' Doppler token in ${tokenPath}` : ''}`);
       }
     }
 
