@@ -788,6 +788,12 @@ SIGNIN_WARNING_STAMP="$WATCHDOG_DIR/claude-signin-warning.stamp"
 # shellcheck source=lib/token_fallback.sh
 [ -f "$REPO/scripts/lib/token_fallback.sh" ] && source "$REPO/scripts/lib/token_fallback.sh"
 TOKEN_FALLBACK_STAMP="$WATCHDOG_DIR/claude-token-fallback.stamp"
+# A project whose lanes reach Doppler unscoped is said on the bus once, and
+# again when fixed (lane_doppler_scope.sh). A copy of this runner without the
+# file runs on without it.
+# shellcheck source=lib/lane_doppler_scope.sh
+[ -f "$REPO/scripts/lib/lane_doppler_scope.sh" ] && source "$REPO/scripts/lib/lane_doppler_scope.sh"
+LANE_DOPPLER_SCOPE_STAMP="$WATCHDOG_DIR/lane-doppler-unscoped.stamp"
 
 while true; do
   # Where main was before this pass synced: noted BEFORE step 0, because that
@@ -1072,6 +1078,11 @@ while true; do
   # Never allowed to change CODE, the runner's exit or the next pass.
   if declare -F report_token_fallback >/dev/null; then
     report_token_fallback "$RUN_DIR" "$TOKEN_FALLBACK_STAMP" "$SKILL" "$USED_TOKEN" "$TOKEN_LINE" >> "$LOG" 2>&1 || true
+  fi
+  # The lanes reach Doppler unscoped: one ALARM per project, and one line when
+  # fixed. Never allowed to change CODE, the runner's exit or the next pass.
+  if declare -F report_lane_doppler_scope >/dev/null; then
+    report_lane_doppler_scope "$RUN_DIR" "$LANE_DOPPLER_SCOPE_STAMP" "$SKILL" "$LANE_DOPPLER_LINE" "$SLUG" >> "$LOG" 2>&1 || true
   fi
   # Only Claude's own sign-in errors, and only in this pass's last lines: a
   # pass that merely mentions "not logged in" (gh, supabase) is not one.

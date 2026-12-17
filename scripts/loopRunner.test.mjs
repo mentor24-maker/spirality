@@ -909,3 +909,82 @@ test('the runner sources the fallback alarm only when present and never lets it 
   assert.match(RUNNER, /\[ -f "\$REPO\/scripts\/lib\/token_fallback\.sh" \] && source "\$REPO\/scripts\/lib\/token_fallback\.sh"/);
   assert.match(RUNNER, /report_token_fallback "\$RUN_DIR" "\$TOKEN_FALLBACK_STAMP" "\$SKILL" "\$USED_TOKEN" "\$TOKEN_LINE" >> "\$LOG" 2>&1 \|\| true/);
 });
+
+/** The lanes-not-scoped alarm, run against a scratch repo whose `npm` records each bus post. */
+function scopeBench() {
+  const dir = mkdtempSync(join(tmpdir(), 'lane-scope-'));
+  mkdirSync(join(dir, 'scripts'));
+  mkdirSync(join(dir, 'bin'));
+  symlinkSync(join(REPO, 'scripts/run_with_time_limit.sh'), join(dir, 'scripts/run_with_time_limit.sh'));
+  const posts = join(dir, 'posts');
+  writeFileSync(join(dir, 'bin/npm'), `#!/bin/bash\nfor a; do last="$a"; done\ncat "$last" >> "${posts}"\necho "-----" >> "${posts}"\nexit "\${POST_EXIT:-0}"\n`, { mode: 0o755 });
+  const stamp = join(dir, 'watchdogs/lane-doppler-unscoped.stamp');
+  const NOT = "LANE DOPPLER NOT SCOPED: no file at /x/token (dopplerLaneTokenFile); this pass runs on this machine's own Doppler login";
+  const OK = "this pass reaches Doppler with the lanes' own service token from /x/token, which reads the lanes' config only";
+  const run = (line, { postExit = 0, lane = 'loop-build', project = '' } = {}) => spawnSync('bash', ['-c',
+    `source "${join(REPO, 'scripts/lib/lane_doppler_scope.sh')}"; report_lane_doppler_scope "${dir}" "${stamp}" ${lane} "$LINE" ${project ? `"${project}"` : ''}; echo "returned $?"`],
+  { encoding: 'utf8', env: { ...process.env, LINE: line, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, POST_EXIT: String(postExit), RUN_WITH_TIME_LIMIT_POLL: '1' } });
+  const sent = () => (existsSync(posts) ? readFileSync(posts, 'utf8').split('-----\n').filter(Boolean) : []);
+  return { run, sent, stamp, NOT, OK, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('an unscoped pass posts one ALARM, a second one (any lane) posts nothing', () => {
+  const b = scopeBench();
+  try {
+    assert.match(b.run(b.NOT).stdout, /returned 0/);
+    assert.equal(b.sent().length, 1);
+    assert.match(b.sent()[0], /^ALARM: the lanes of .* reach Doppler unscoped .*Why: no file at \/x\/token .*Fix: docs\/ONBOARDING_A_PROJECT\.md/);
+    b.run(b.NOT);
+    b.run(b.NOT, { lane: 'loop-review' });
+    assert.equal(b.sent().length, 1);
+  } finally { b.done(); }
+});
+
+test('the alarm and the fixed line name the project the runner passes, not the run folder', () => {
+  const b = scopeBench();
+  try {
+    b.run(b.NOT, { project: 'starcaster' });
+    b.run(b.OK, { project: 'starcaster' });
+    assert.match(b.sent()[0], /^ALARM: the lanes of starcaster reach Doppler/);
+    assert.match(b.sent()[1], /^Fixed: the lanes of starcaster now/);
+  } finally { b.done(); }
+});
+
+test('a scoped pass after an alarm posts one fixed line and clears the stamp', () => {
+  const b = scopeBench();
+  try {
+    b.run(b.NOT);
+    assert.match(b.run(b.OK).stdout, /returned 0/);
+    assert.equal(b.sent().length, 2);
+    assert.match(b.sent()[1], /^Fixed: the lanes of /);
+    assert.ok(!existsSync(b.stamp));
+    b.run(b.OK);
+    assert.equal(b.sent().length, 2);
+  } finally { b.done(); }
+});
+
+test('a scoped pass with no stamp, or a pass with no line, posts nothing', () => {
+  const b = scopeBench();
+  try {
+    b.run(b.OK);
+    b.run('');
+    assert.equal(b.sent().length, 0);
+  } finally { b.done(); }
+});
+
+test('a scope alarm that cannot reach the bus leaves no stamp, says so, and returns 0', () => {
+  const b = scopeBench();
+  try {
+    const r = b.run(b.NOT, { postExit: 1 });
+    assert.match(r.stdout, /did NOT reach the bus \(exit 1\)[^]*returned 0/);
+    assert.ok(!existsSync(b.stamp));
+    b.run(b.NOT);
+    assert.equal(b.sent().length, 2, 'the next pass tries again');
+    assert.ok(existsSync(b.stamp));
+  } finally { b.done(); }
+});
+
+test('the runner sources the scope alarm only when present and never lets it change an exit', () => {
+  assert.match(RUNNER, /\[ -f "\$REPO\/scripts\/lib\/lane_doppler_scope\.sh" \] && source "\$REPO\/scripts\/lib\/lane_doppler_scope\.sh"/);
+  assert.match(RUNNER, /report_lane_doppler_scope "\$RUN_DIR" "\$LANE_DOPPLER_SCOPE_STAMP" "\$SKILL" "\$LANE_DOPPLER_LINE" "\$SLUG" >> "\$LOG" 2>&1 \|\| true/);
+});
