@@ -57,6 +57,8 @@ function scratch({ projects, vault = {} }) {
     mkdirSync(f);
     writeFileSync(join(f, 'spirality.project.json'), JSON.stringify({ ...OWN, projectSlug: p.slug, dopplerProject: p.slug, dopplerConfig: 'dev', dopplerOperatorConfig: null, dopplerLaneTokenFile: p.file ?? null, ...(p.extra ?? {}) }));
     if (p.pkg) writeFileSync(join(f, 'package.json'), JSON.stringify(p.pkg));
+    if (p.runner !== undefined) { mkdirSync(join(f, 'scripts')); writeFileSync(join(f, 'scripts/loop_runner.sh'), p.runner); }
+    if (p.rawManifest) writeFileSync(join(f, 'spirality.project.json'), p.rawManifest);
     folders.push(f);
   }
   writeFileSync(join(dir, 'doppler'), FAKE, { mode: 0o755 });
@@ -154,5 +156,26 @@ test('a project in Spirality\'s own Doppler project, or with its token file insi
     assert.match(r.stderr, /proj-alpha: NOT SCOPED: it uses Doppler project home, which is Spirality's own/);
     assert.match(r.stderr, /proj-beta: NOT SCOPED: .*lanes\.token is inside the project's repository/);
     assert.equal(Object.keys(r.vault.tokens).length, 0);
+  } finally { s.cleanup(); }
+});
+
+test('a project running its own runner copy that ignores the token file is left out with no token; one whose copy reads it is scoped (SP-608)', () => {
+  const s = scratch({ projects: [{ slug: 'own', runner: '#!/bin/bash\necho old\n' }, { slug: 'new', runner: '# reads dopplerLaneTokenFile\n' }] });
+  try {
+    const r = s.run();
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /proj-own: LEFT OUT: its lanes run its own copy of the runner/);
+    assert.ok(!existsSync(tokenPath(s, 'own')), 'a token was made for a runner that would ignore it');
+    assert.match(r.stdout, /proj-new: scoped/);
+  } finally { s.cleanup(); }
+});
+
+test('a manifest Spirality cannot read is named with the loader\'s own reason, not as one naming no Doppler project', () => {
+  const s = scratch({ projects: [{ slug: 'bad', rawManifest: JSON.stringify({ dopplerProject: 'bad', dopplerConfig: 'dev' }) }] });
+  try {
+    const r = s.run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /could not read its manifest: .*manifestVersion/);
+    assert.doesNotMatch(r.stderr, /names no dopplerProject/);
   } finally { s.cleanup(); }
 });

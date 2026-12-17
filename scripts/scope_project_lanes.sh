@@ -52,9 +52,13 @@ done
 unset DOPPLER_TOKEN
 doppler() { "$DOPPLER_BIN" "$@" --no-check-version; }
 
-field() { # <folder> <key>
-  (cd "$REPO" && SPIRALITY_PROJECT="$1" node "$REPO/scripts/project_config.mjs" "$2" 2>/dev/null)
+FIELD_ERR_FILE="$(mktemp)" || exit 1
+trap 'rm -f "$FIELD_ERR_FILE"' EXIT
+field() { # <folder> <key>; a loader failure's own reason is left in $FIELD_ERR_FILE
+  : > "$FIELD_ERR_FILE"
+  (cd "$REPO" && SPIRALITY_PROJECT="$1" node "$REPO/scripts/project_config.mjs" "$2" 2>"$FIELD_ERR_FILE")
 }
+field_err() { grep -v '^[[:space:]]*at ' "$FIELD_ERR_FILE" | head -1; }
 
 HOME_PROJECT="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerProject 2>/dev/null)"
 HOME_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerConfig 2>/dev/null)"
@@ -80,12 +84,19 @@ scope_one() { # <folder>; prints steps; sets RESULT
   RESULT=""
   [ -f "$dir/spirality.project.json" ] || { RESULT="NOT SCOPED: $dir has no spirality.project.json"; return 1; }
   project="$(field "$dir" dopplerProject)"
+  [ ! -s "$FIELD_ERR_FILE" ] || { RESULT="NOT SCOPED: Spirality could not read its manifest: $(field_err)"; return 1; }
   config="$(field "$dir" dopplerConfig)"
   slug="$(field "$dir" projectSlug)"
   file="$(field "$dir" dopplerLaneTokenFile)"
   SLUG="${slug:-$(basename "$dir")}"
   [ -n "$project" ] && [ -n "$config" ] || { RESULT="NOT SCOPED: its manifest names no dopplerProject and dopplerConfig"; return 1; }
   if [ "$project" = "$HOME_PROJECT" ]; then RESULT="NOT SCOPED: it uses Doppler project $HOME_PROJECT, which is Spirality's own (scripts/move_operator_token.sh scopes that one)"; return 1; fi
+  # A project that runs its own copy of the runner scopes nothing unless that
+  # copy reads the field (ONBOARDING gap 1): leave it out, make no token.
+  if [ -f "$dir/scripts/loop_runner.sh" ] && ! grep -q dopplerLaneTokenFile "$dir/scripts/loop_runner.sh"; then
+    RESULT="LEFT OUT: its lanes run its own copy of the runner ($dir/scripts/loop_runner.sh), which does not read dopplerLaneTokenFile, so a token would scope nothing (docs/ONBOARDING_A_PROJECT.md, gap 1). No token made"
+    return 0
+  fi
   NEEDS_LINE=""
   if [ -z "$file" ]; then
     file="$HOME/.config/spirality/$SLUG-lanes.doppler-token"
