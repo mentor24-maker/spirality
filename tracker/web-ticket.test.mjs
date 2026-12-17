@@ -1027,10 +1027,12 @@ test('the status is first under the heading, with its line behind an information
 // ── Quick Action: commands he is asked to run, click-to-copy ─────────────────
 
 /** A card as `ask` posts it, and as the tracker stores it (every banner line in **…**). */
-function commandCards(needed) {
+function commandCards(needed, { unchecked = false } = {}) {
   const sixty = Array.from({ length: 60 }, (_, i) => `w${i}`).join(' ');
-  const plain = machineComment.stripMachineMarker(machineComment.stampMachineComment(
-    operatorCard.buildCard(`@@ASKED\nbuild it\n@@CONTEXT\n${sixty}\n@@NEEDED\n${needed}\nYour move: Reply — done.`).rendered));
+  const text = `@@ASKED\nbuild it\n@@CONTEXT\n${sixty}\n@@NEEDED\n${needed}\nYour move: Reply — done.`;
+  // `unchecked` renders without `ask`'s check (SP-615 refuses a # row in @@NEEDED), to prove the page's own reading of such a card.
+  const rendered = unchecked ? operatorCard.renderCard(operatorCard.parseCard(text)) : operatorCard.buildCard(text).rendered;
+  const plain = machineComment.stripMachineMarker(machineComment.stampMachineComment(rendered));
   const lines = plain.split('\n');
   const from = lines.findIndex((l) => /^#{29}$/.test(l));
   const stored = lines.map((l, i) => (i >= from && l.trim() ? `**${l}**` : l)).join('\n');
@@ -1093,7 +1095,7 @@ test('command text reaches the page escaped through render.mjs', () => {
 test('lines inside a command block are copied as written, even ones that look like banner rules, sections or bold', () => {
   const heredoc = "cat <<'EOF' > notes.md\n" + '#'.repeat(29) + "\nls **/*.md**\nNEEDED FROM DANE: nothing\nEOF";
   const needed = `Run this in Terminal:\n\`\`\`bash\n${heredoc}\n\`\`\`\nReply done.`;
-  const cards = commandCards(needed);
+  const cards = commandCards(needed, { unchecked: true });
   for (const body of [cards.plain, cards.stored]) {
     assert.deepEqual(cardCommands(body), [heredoc]);
     assert.deepEqual(codes(renderCommands({ comments: [{ body }] })), [heredoc]);
