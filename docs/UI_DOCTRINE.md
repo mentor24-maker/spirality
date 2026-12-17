@@ -41,7 +41,7 @@ field labels, in both projects. `npm run verify` checks the rule
 ### 1.1 What is in Title Case
 
 - **Buttons**, including the words a button changes to for a moment
-  ("Copied", "Not Copied"): "Add Project", "Post Reply", "Save Password",
+  ("Copied", "Not Copied"): "Add Project", "Add Comment", "Save Password",
   "Send Invite", "Sign Out".
 - **Links drawn as buttons** (`<a class="button">`): "Set Up a Project".
 - **The tooltip of an icon button or icon link**, which is its name for
@@ -210,7 +210,7 @@ never sets its own height, padding or colour; it takes a kind.
 - **Which kind on the tracker** (SP-321): Sign In, Email Me a Link, Upload
   Document, File in This Order, File in and the "Add…", "Create…", "Send…"
   and "Suggest…" buttons are the main action; every Save is a Save; Delete,
-  Reject and every Remove are Delete; Post Reply, Add Comment, a dialog's
+  Reject and every Remove are Delete; Add Comment, a dialog's
   Close, Cancel, Copy, Edit and the rest are secondary. A button in a table
   row is small (`btn-sm`).
 - **An answer is green** (SP-415, 2026-11-26, Dane: "the same bright green
@@ -219,7 +219,7 @@ never sets its own height, padding or colour; it takes a kind.
   is the step he is expected to take: Merge, Go, Approve and Close on the
   ticket page, and Merge, Close, Go and the pick list's Send on the mlist page.
   This reverses SP-321, which had Merge, Go and Approve blue. A free-text
-  reply (Post Reply, the mlist page's Something Else Send) stays secondary:
+  reply (the mlist page's Something Else Send; the ticket page has none since SP-613) stays secondary:
   it is not the answer the card asked for. `tracker/buttonKinds.test.mjs`
   checks every one of them.
 
