@@ -1558,6 +1558,25 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [200, { tasks }];
     }
 
+    // Dane's page: the Reporting page's Weekly Reports panel with All
+    // Projects picked: the newest Dev Progress Report of each project the
+    // reader can see, one row per project (a project with none is left
+    // out). Like the Docs route, it first writes any report that is due
+    // and missing, and says a write that failed in `problem`. Read-only.
+    if (parts.length === 2 && parts[0] === 'reports' && parts[1] === 'weekly' && method === 'GET') {
+      const scope = scopeOf(me);
+      const projects = store.listProjects().filter((p) => !scope || scope.has(p.slug));
+      const { written, failed } = writeDueReports(store, { now: new Date(now()), projects: projects.map((p) => p.slug) });
+      for (const w of written) log(`wrote the progress report for ${w.project}, week of ${w.week}`);
+      for (const f of failed) log(`progress report for ${f.project} not written: ${f.message}`);
+      const reports = [];
+      for (const p of projects) {
+        const newest = store.progressReports(p.slug)[0];
+        if (newest) reports.push({ slug: p.slug, projectName: p.name, id: newest.id, week: newest.week, title: newest.title });
+      }
+      return [200, { reports, problem: failed[0] ? `This week's report could not be written: ${failed[0].message}` : null }];
+    }
+
     // Dane's page: the search results page's tickets, across every project,
     // best matches first (tracker/pageData.mjs searchTickets), narrowed by
     // its filters (`project`, `topic`, `status`, `priority`, `createdBy`,

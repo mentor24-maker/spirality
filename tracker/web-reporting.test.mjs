@@ -1037,13 +1037,17 @@ test('the Reporting page draws Where the Time Goes from the server: four buckets
   for (const heading of ['Task', 'Name', 'Total']) assert.match(draw, new RegExp(`<th(?: class="count")?>${heading}</th>`), heading);
 });
 
-test('Reporting: Recent Tasks sits in a side panel beside the report tables, after the report tables on a narrow window (SP-547, SP-559)', () => {
+test('Reporting: Weekly Reports sits in a side panel beside the report tables, after the report tables on a narrow window (SP-547, SP-559, SP-614)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('export function diagnosticsSection'));
   assert.doesNotMatch(draw, /diagnosticsSection\(r\.diagnostics\)/, 'Diagnostics is hidden');
-  assert.match(draw, /sectionHead\(2, 'Open Now'\)[\s\S]*API Usage<\/a>[^\n]*\s*<\/div>\s*<aside class="reporting-aside">\$\{recentSection\([^\n]*\)\}<\/aside>\s*<\/div>\s*`;/);
-  assert.match(draw, /sectionHead\(2, 'Recent Tasks'\)/);
-  for (const label of ['Project', 'Timeframe', 'Number of Results']) assert.ok(draw.includes(`'${label}'`), label);
+  assert.match(draw, /sectionHead\(2, 'Open Now'\)[\s\S]*API Usage<\/a>[^\n]*\s*<\/div>\s*<aside class="reporting-aside">\$\{weeklySection\([^\n]*\)\}<\/aside>\s*<\/div>\s*`;/);
+  assert.doesNotMatch(app, /Recent Tasks/, 'no Recent Tasks heading remains');
+  const src = readFileSync(WEB('page-reporting.mjs'), 'utf8');
+  assert.match(src, /sectionHead\(2, 'Weekly Reports'\)/);
+  assert.match(src, /<label>Project: <select data-weekly="project">/);
+  assert.match(src, /\[\['', 'All Projects'\], \.\.\.projects\.map/, 'All Projects first');
+  assert.match(src, /weeklyPick \?\?= \{ project: '' \}/, 'All Projects on arrival');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.reporting-columns \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 22rem;/);
   assert.match(css, /\.reporting-aside \{[^}]*position: sticky; top: calc\(3\.5rem[^}]*max-height: calc\(100vh - 7\.5rem[^}]*overflow: auto;/);
@@ -1159,7 +1163,7 @@ test('Reporting: arriving or reloading asks for every project and shows All Proj
     const asked = [];
     const api = async (method, path) => { asked.push(path); return path === '/projects' ? { projects } : {}; };
     const run = new Function('api', 'savedProject', 'timeframeOf', 'reportsPath',
-      `let drawn = 0;\nlet recentPick = null;\n${head}return slug;\n}\nreturn drawReporting;`)(
+      `let drawn = 0;\nlet weeklyPick = null;\n${head}return slug;\n}\nreturn drawReporting;`)(
       api, () => 'beta', () => ({ preset: 'month' }), (slug) => (slug ? `/reports?project=${slug}` : '/reports'));
     await run(chosen);
     return asked.at(-1);
@@ -1259,9 +1263,9 @@ test('Reporting: no explanation paragraphs on the page; each section has an "i" 
   assert.doesNotMatch(src, /how-open|how-counted|howCountedDialog|HOW_COUNTED/, 'the single How It\'s Counted popup is gone');
   assert.doesNotMatch(src, /<p class="quiet">All time\.<\/p>/);
   const list = src.slice(src.indexOf('const SECTION_INFO'), src.indexOf('SECTION_INFO[\'Tasks with the Most Time\']'));
-  assert.deepEqual([...list.matchAll(/^  '([^']+)': /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Recent Tasks', 'Open Now', 'Outcomes', 'Merge Conflicts', 'Suggestions', 'Tasks with the Most Time']);
+  assert.deepEqual([...list.matchAll(/^  '([^']+)': /gm)].map((m) => m[1]), ['By Type', 'Efficiency', 'Who Started', 'Key Performance Indicators', 'Human Hours', 'Where the Time Goes', 'Weekly Reports', 'Open Now', 'Outcomes', 'Merge Conflicts', 'Suggestions', 'Tasks with the Most Time']);
   // Every section with a heading draws it through sectionHead, so none lacks its button.
-  for (const name of ['Key Performance Indicators', 'By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Tasks with the Most Time', 'Outcomes', 'Suggestions', 'Merge Conflicts', 'Recent Tasks']) {
+  for (const name of ['Key Performance Indicators', 'By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now', 'Tasks with the Most Time', 'Outcomes', 'Suggestions', 'Merge Conflicts', 'Weekly Reports']) {
     assert.ok(src.includes(`sectionHead(${name === 'Key Performance Indicators' ? 3 : 2}, '${name}')`), name);
   }
   assert.match(src, /<button type="button" class="section-info" aria-haspopup="dialog" aria-label="About \$\{escapeHtml\(name\)\}"[^\n]*\$\{INFO_ICON\}<\/button>/);
@@ -1334,4 +1338,24 @@ test('Reporting: the Human Hours tile has an "i" beside its label opening the me
   assert.match(doc, /It has not been validated/);
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /^dialog\.section-info-dialog\.kpi-method-dialog p \{ margin: 0 0 var\(--space-2\)/m, 'out-weighs dialog.section-info-dialog p, so the paragraphs keep their gap');
+});
+
+test('Reporting: the Weekly Reports list shows ten, Show More Reports holds the rest in a scrolling box, and a failed read says so (SP-614)', async () => {
+  const src = readFileSync(WEB('page-reporting.mjs'), 'utf8');
+  const fn = src.slice(src.indexOf('export function weeklyList'), src.indexOf('/** Fill the list, and again'));
+  const weeklyList = new Function('escapeHtml', 'REPORTS_SHOWN', 'reportHref', `${fn.replace('export ', '')}return weeklyList;`)(
+    (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'), 10, (slug, id) => `/docs/progress-reports/${slug}/${id}`);
+  const rows = (n) => Array.from({ length: n }, (_, i) => ({ slug: 'alpha', id: n - i, title: `Report ${n - i}`, projectName: 'Alpha' }));
+  const twelve = weeklyList(rows(12), true);
+  assert.equal([...twelve.matchAll(/<li>/g)].length, 12);
+  assert.match(twelve, /^<ul class="weekly-rows">(<li>[^\n]*?<\/li>){10}<\/ul><div class="weekly-more" id="weekly-more" hidden>/);
+  assert.match(twelve, /<span class="quiet">Alpha<\/span>/, 'All Projects names the project on each row');
+  assert.match(twelve, /Show More Reports<\/button>/);
+  assert.doesNotMatch(weeklyList(rows(10), false), /Show More Reports|quiet">Alpha/);
+  assert.match(weeklyList(null, true), /could not be read/);
+  assert.match(weeklyList([], true), /No weekly reports yet/);
+  assert.match(weeklyList([], true, 'Bad write'), /class="error">Bad write/);
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.weekly-more \{ max-height: 16rem; overflow-y: auto; \}/);
+  assert.doesNotMatch(css, /recent-pickers|recent-rows/);
 });
