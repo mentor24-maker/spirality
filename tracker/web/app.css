@@ -428,7 +428,7 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 /* SP-607: the "i" just right of the Human Hours label; its dialog reads as body text, not as the tile's bold heading. */
 .kpi dt:has(.kpi-method-info) { display: flex; justify-content: center; align-items: center; gap: var(--space-2); }
 .kpi dialog.kpi-method-dialog { font-size: var(--text-base); font-weight: 400; text-align: left; }
-dialog.kpi-method-dialog p { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
+dialog.section-info-dialog.kpi-method-dialog p { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
 dialog.kpi-details { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(560px, 100%); color: var(--ink-primary); }
 dialog.kpi-details::backdrop { background: var(--backdrop); }
 dialog.kpi-details h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }

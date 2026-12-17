@@ -1332,4 +1332,6 @@ test('Reporting: the Human Hours tile has an "i" beside its label opening the me
   const doc = readFileSync(new URL('../docs/HUMAN_HOURS.md', import.meta.url), 'utf8');
   assert.match(doc, /^# How Human Hours Are Estimated/);
   assert.match(doc, /It has not been validated/);
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /^dialog\.section-info-dialog\.kpi-method-dialog p \{ margin: 0 0 var\(--space-2\)/m, 'out-weighs dialog.section-info-dialog p, so the paragraphs keep their gap');
 });
