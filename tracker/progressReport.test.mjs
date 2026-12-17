@@ -107,3 +107,22 @@ test('GET /projects/<slug>/progress-reports writes the due report, lists it newe
     assert.equal((await f.call('GET', `/projects/${project.slug}/progress-reports`, { token: null })).status, 401);
   } finally { await f.cleanup(); }
 });
+
+test('GET /reports/weekly writes the due reports and lists each project\'s newest one (SP-614)', async () => {
+  const f = await fixture();
+  try {
+    const [project] = f.store.listProjects();
+    const read = await f.call('GET', '/reports/weekly');
+    assert.equal(read.status, 200);
+    assert.equal(read.body.problem, null);
+    const mine = read.body.reports.find((r) => r.slug === project.slug);
+    assert.ok(mine, 'the project\'s report was written on this read and is listed');
+    assert.equal(mine.projectName, project.name);
+    assert.deepEqual(Object.keys(mine).sort(), ['id', 'projectName', 'slug', 'title', 'week']);
+    assert.equal(read.body.reports.filter((r) => r.slug === project.slug).length, 1, 'one row per project');
+    f.store.saveProgressReport({ project: project.slug, week: '2020-01-06', title: 'Old', body: 'old' });
+    const again = await f.call('GET', '/reports/weekly');
+    assert.equal(again.body.reports.find((r) => r.slug === project.slug).id, mine.id, 'the newest week, not the newest row');
+    assert.equal((await f.call('GET', '/reports/weekly', { token: null })).status, 401);
+  } finally { await f.cleanup(); }
+});
