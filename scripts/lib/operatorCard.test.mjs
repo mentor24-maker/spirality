@@ -265,3 +265,14 @@ test('numbered choices are checked, inline choices and a card with none are not 
   assert.deepEqual(choiceFormProblems('1. check this\n2. check that\nYour move: Reply — go.'), []);
   assert.deepEqual(choiceFormProblems('Pick option A or B.\nYour move: Reply — A or B.'), []);
 });
+
+test('SP-615: buildCard (the validator ask runs) refuses SP-609\'s card; the corrected card reads Close for relay and page', async () => {
+  const sixty = Array.from({ length: 60 }, (_, i) => `w${i}`).join(' ');
+  const make = (needed) => `@@ASKED\nx\n@@CONTEXT\n${sixty}\n@@NEEDED\n${needed}\nYour move: Close — nothing left to do.`;
+  assert.throws(() => buildCard(make(`Close it.\n${'#'.repeat(29)}`)), /line 2 is a row of # marks/);
+  const { rendered } = buildCard(make('Close it.'));
+  const { postedCardMove } = await import('../../lib/relayLane.js');
+  const { cardMove } = await import('../../tracker/web/render-ticket.mjs');
+  assert.equal(postedCardMove(rendered), 'Close');
+  assert.equal(cardMove(rendered), 'Close');
+});
