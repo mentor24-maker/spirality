@@ -1,7 +1,11 @@
 #!/bin/bash
 # Give every other project's lanes a Doppler token of their own (SP-608).
 #
-#   bash scripts/scope_project_lanes.sh [--include <slug>]... [<project folder>...]
+#   bash scripts/scope_project_lanes.sh [--include <slug>]... [--setting-up] [<project folder>...]
+#
+# --setting-up is the setup wizard's: the project's old runner is about to be
+# replaced, so the "runner ignores the field" check below is skipped and the
+# token is made (SP-611). The default run over every project is unchanged.
 #
 # Run it once, on the machine the lanes run on, signed in to Doppler as the
 # operator (agent sessions are refused Doppler writes, so this is his step).
@@ -38,10 +42,12 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOPPLER_BIN="${DOPPLER_BIN:-$(command -v doppler || true)}"
 INCLUDE=" "
+SETTING_UP=0
 FOLDERS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --include) [ $# -ge 2 ] || { echo "FAILED: --include needs a project slug." >&2; exit 2; }; INCLUDE="$INCLUDE$2 "; shift 2 ;;
+    --setting-up) SETTING_UP=1; shift ;;
     *) FOLDERS+=("$1"); shift ;;
   esac
 done
@@ -105,7 +111,7 @@ scope_one() { # <folder>; prints steps; sets RESULT
   elif [ -f "$dir/scripts/loop_runner.sh" ]; then
     runner="$dir/scripts/loop_runner.sh"
   fi
-  if [ -n "$runner" ] && { [ ! -f "$runner" ] || ! grep -q dopplerLaneTokenFile "$runner"; }; then
+  if [ "$SETTING_UP" -eq 0 ] && [ -n "$runner" ] && { [ ! -f "$runner" ] || ! grep -q dopplerLaneTokenFile "$runner"; }; then
     RESULT="LEFT OUT: its lanes run a runner ($runner) that does not read dopplerLaneTokenFile, so a token would scope nothing (docs/ONBOARDING_A_PROJECT.md, gap 1). No token made"
     return 0
   fi
