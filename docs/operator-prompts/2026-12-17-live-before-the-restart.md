@@ -17,3 +17,11 @@ A thread run by hand from Spirality's folder on the MacBook.
 4. > yes, do both
 
    Led to: the leftover test tracker stopped on the Mini, and this file, on [SP-619](http://mac-mini.local:4180/t/SP-619), "The thread on why SP-614's change did not show is missing from the prompt log: add its prompts".
+
+5. > merged, check the relay
+
+   Led to: the check that the relay had merged SP-619's pull request #532 at 11:50:07 AM, moved the ticket to Live and finished its pass without errors. By then SP-617 had his "go" and was Queued.
+
+6. > add the last prompt to the log
+
+   Led to: entries 5 and 6 of this file, on [SP-625](http://mac-mini.local:4180/t/SP-625), "The SP-614 thread's last two prompts are missing from the prompt log: add them".
