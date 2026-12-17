@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, renderReplyForm, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
+import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
 import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedView, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
@@ -77,15 +77,13 @@ export async function drawTicket(id, said = null, kept = null) {
       ${renderGoAction(t)}
       ${renderPickAction(t)}
       ${renderBugReportActions(t)}`;
-  // SP-486: in his two statuses the reply box is the last thing in the pod, under the Test Instructions.
-  const reply = renderReplyForm(t, me?.name);
   main.innerHTML = `
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
       ${renderHeldUp(t, sinceTime)}
-      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload }) : renderQuickAction(t, { actions, reply, upload })}</div>
+      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload }) : renderQuickAction(t, { actions, upload })}</div>
       <div class="act">
       ${renderCommands(t)}
-      ${inline ? actions + reply : renderFilesMade(t)}
+      ${inline ? actions : renderFilesMade(t)}
       <div class="details">${ticketBody}</div>
       ${renderDeleteAction(t)}
       </div>
@@ -283,7 +281,7 @@ export async function drawTicket(id, said = null, kept = null) {
   const panel = wireEditPanel(t);
   if (kept) {
     // No box while his answer is in: nothing typed there to put back.
-    const keptBox = main.querySelector('form.reply textarea, form.add-comment textarea');
+    const keptBox = main.querySelector('form.add-comment textarea');
     if (keptBox) keptBox.value = kept.reply;
     panel?.restore(kept);
   }
@@ -301,14 +299,10 @@ export async function drawTicket(id, said = null, kept = null) {
   // Add Comment (SP-291), on a ticket a loop has: posted exactly as typed
   // through the same call as the reply box, the page then drawn again from
   // the server so the comment shown is the one stored. A failed post says so
-  // and keeps the words. A #reply address (the list's Reply icon) lands here.
+  // and keeps the words.
   const commentForm = main.querySelector('form.add-comment');
   if (commentForm) {
     const commentBox = commentForm.querySelector('textarea');
-    if (location.hash === '#reply' && !refreshing) {
-      commentForm.scrollIntoView({ block: 'center' });
-      commentBox.focus();
-    }
     commentForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const button = commentForm.querySelector('button');
@@ -335,35 +329,6 @@ export async function drawTicket(id, said = null, kept = null) {
       }
     });
   }
-  // While his answer is in there is no reply box (renderReplyForm): the
-  // notice is all the page says, and a #reply address just shows it.
-  const form = main.querySelector('form.reply');
-  if (!form) return;
-  const box = form.querySelector('textarea');
-  // Arrived by a Reply icon: go straight to the box.
-  if (location.hash === '#reply' && !refreshing) {
-    form.scrollIntoView({ block: 'center' });
-    box.focus();
-  }
-  const note = form.querySelector('.note');
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const button = form.querySelector('button');
-    button.disabled = true;
-    note.className = 'note quiet';
-    note.textContent = 'Posting…';
-    try {
-      // Exactly as typed: no trimming, no formatting. "merge" arrives as "merge".
-      await api('POST', `/tickets/${encodeURIComponent(t.id)}/comments`, { body: box.value });
-      await drawAgain(() => drawTicket(t.id));
-      afterPost();
-    } catch (err) {
-      if (err instanceof SignedOut) return drawSignIn('You were signed out; your reply was not posted.');
-      note.className = 'note error';
-      note.textContent = `Not posted: ${err.message}`;
-      button.disabled = false;
-    }
-  });
 }
 
 /**
@@ -409,7 +374,7 @@ function wireEditPanel(t) {
   const tagBox = panel.querySelector('#edit-tag');
   // What is typed and not yet saved, except the field this save sends.
   const typed = (field) => ({
-    reply: main.querySelector('form.reply textarea, form.add-comment textarea')?.value ?? '',
+    reply: main.querySelector('form.add-comment textarea')?.value ?? '',
     tag: field === 'tags' ? '' : tagBox.value,
     name: field !== 'name' && nameBox && nameBox.value !== t.name ? nameBox.value : null,
     description: field !== 'description' && !editor.hidden ? area.value : null,

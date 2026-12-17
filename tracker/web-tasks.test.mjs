@@ -61,7 +61,7 @@ test('the list row starts its Actions cell with a check, a clock or an empty slo
   const icon = /\nfunction statusIcon\(t\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
   assert.ok(icon, 'statusIcon found');
   assert.match(icon, /if \(t\.answerIn \|\| t\.mergeStands\)[\s\S]*'Your Merge Word Stands' : 'Your Answer Is In'[\s\S]*title="\$\{said\}" aria-label="\$\{said\}"[\s\S]*ICONS\.answerIn/);
-  assert.match(icon, /if \(t\.waiting\) return action\(`\$\{at\}#reply`, 'Waiting on Your Response', ICONS\.waiting\);/);
+  assert.match(icon, /if \(t\.waiting\) return action\(at, 'Waiting on Your Response', ICONS\.waiting\);/);
   assert.match(icon, /<span class="action status-icon empty" aria-hidden="true"><\/span>/);
   assert.doesNotMatch(icon, /style=/, 'no inline style');
   const actions = /const actions = \(t, status\) => \{[\s\S]*?\n {2}\};/.exec(app)?.[0] ?? '';
@@ -225,16 +225,15 @@ test('a ticket\'s pull request on the list is the one the merge step would act o
   } finally { await f.cleanup(); }
 });
 
-test('the list\'s actions only go where the page already goes: the ticket, its reply box, its pull request', () => {
+test('the list\'s actions only go where the page already goes: the ticket and its pull request', () => {
   const app = pageScript();
   assert.match(app, /action\(at, 'Open Ticket', ICONS\.open\)/);
-  assert.match(app, /action\(`\$\{at\}#reply`, 'Reply', ICONS\.reply\)/);
+  assert.doesNotMatch(app, /'Reply', ICONS\.reply|#reply/, 'no Reply icon (SP-613)');
   // The PR icon shows only when there is one, and opens GitHub in its own tab.
   assert.match(app, /t\.pullRequest \? action\(t\.pullRequest, '[^']+', ICONS\.pullRequest, true\) : ''/);
   assert.match(app, /target="_blank" rel="noopener noreferrer"/);
-  // The address keeps #reply when the page moves to it, and the ticket page acts on it.
+  // The address is kept when the page moves to it.
   assert.match(app, /history\.pushState\(null, '', a\.pathname \+ a\.search \+ a\.hash\)/);
-  assert.match(app, /location\.hash === '#reply'[\s\S]{0,120}box\.focus\(\)/);
 });
 
 test('the list and the board draw one object: the toggle keeps the project and only the view changes', () => {

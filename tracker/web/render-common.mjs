@@ -81,7 +81,7 @@ export function headingId(words) {
  * file's page only, SP-331) each heading carries an `id` from headingId, a
  * repeat getting `-2`, `-3`, so a link can open the page at it. A ticket's
  * description never gets them: no id there may clash with the ticket page's
- * own `#comments` and `#reply`.
+ * own `#comments`.
  */
 export function renderMarkdown(text, { headingIds = false } = {}) {
   const used = new Map();
