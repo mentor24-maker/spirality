@@ -312,10 +312,10 @@ read_claude_token() {
 # LANE DOPPLER NOT SCOPED: a lane never stops for it. So does a project
 # that names no file while Spirality's own manifest keeps the operator's
 # sign-in in a config of its own (dopplerOperatorConfig): this machine's
-# login can read that config, so such a pass is not scoped either. Today
-# only Spirality's own lanes name a file; another project's lanes say this
-# line every pass until they get a token of their own
-# (docs/ONBOARDING_A_PROJECT.md).
+# login can read that config, so such a pass is not scoped either. A project
+# gets its file from scripts/scope_project_lanes.sh (SP-608, one run for every
+# project) and a manifest line naming it; until both, its lanes say this
+# line every pass (docs/ONBOARDING_A_PROJECT.md).
 LANE_DOPPLER_FILE="$(node "$REPO/scripts/project_config.mjs" dopplerLaneTokenFile)" || { echo "[loop-runner] could not read dopplerLaneTokenFile from the project config" >&2; exit 1; }
 HOME_OPERATOR_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerOperatorConfig 2>/dev/null)"
 # Sets LANE_DOPPLER_TOKEN (empty when there is none) and LANE_DOPPLER_LINE
