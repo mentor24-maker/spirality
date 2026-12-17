@@ -2008,9 +2008,12 @@ test('Answer in VS Code opens a chat naming the ticket, and leaves Merge, Close 
   assert.match(chatPrompt(t), /Ticket AL-1 \(Alpha\), "Renew it"/);
   assert.match(renderChatAction(t), /class="btn btn-save"/, 'the only answer there is: green');
   assert.match(renderChatAction(askedWith('Your move: Reply "done" now.')), /class="btn"/);
-  assert.match(renderChatAction(t), /<form class="words-action"><button type="button" class="btn" value="answered in VS Code">Answered In VS Code<\/button><\/form>/, 'the chat ends in one press, never a typed reply');
-  assert.match(renderChatAction(t, 'mlist-answer mlist-word'), /<form class="mlist-answer mlist-word"><button/);
-  assert.match(chatPrompt(t), /press the "Answered In VS Code" button/);
+  assert.match(renderChatAction(t), /<form class="words-action"><button type="button" class="btn" value="answered in VS Code">Answered in VS Code<\/button><\/form>/, 'the chat ends in one press, never a typed reply');
+  assert.match(renderChatAction(t, true), /<form class="mlist-answer mlist-word"><button type="submit"/, 'the phone page listens for submit, so the button must submit');
+  const ready = { ...t, status: 'Ready to launch' };
+  assert.doesNotMatch(renderChatAction(ready), /Answered in VS Code<\/button>/, 'nothing acts on a reply in Ready to launch');
+  assert.doesNotMatch(chatPrompt(ready), /press the "Answered/);
+  assert.match(chatPrompt(t), /press the "Answered in VS Code" button/);
   assert.doesNotMatch(chatPrompt(t), /post as my reply/);
   assert.equal(renderChatAction({ ...t, answerIn: true }), '');
   assert.equal(renderChatAction({ ...t, status: 'queued' }), '');

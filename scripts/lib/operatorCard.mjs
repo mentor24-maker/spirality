@@ -31,7 +31,7 @@
 import sharedCard from '../../lib/operatorCard.js';
 import busRelayPlan from '../../lib/busRelayPlan.js';
 import mergeOnComment from '../../lib/mergeOnComment.js';
-import { answerControl, cardMove, replyAmbiguous, replyAnswers, replyLetters } from '../../tracker/web/render-ticket.mjs';
+import { answerControl, cardMove, replyAnswers, replyLetters, replyUnbuttoned } from '../../tracker/web/render-ticket.mjs';
 
 // The one-line move ("Your move: Close — …") is the shared module's rule, read
 // from there so the card `ask` posts and the card the page reads agree (SP-68).
@@ -420,6 +420,8 @@ const CHAT_MOVE = /^\**\s*Your move:\s*\**\s*Reply in VS Code\b/i;
 /** A second question on the move line: `"A" or "B", and whether …`, `(and when)`. */
 const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\b|whether\b|when\s*\)|["\u201c][^"\u201d]+["\u201d]\s*,?\s*or\b)/i;
 
+const READY_REPLY_REFUSED = 'In Ready to launch nothing acts on a reply except Merge, Close or a "Merge choice:" letter, so a Reply card there would be a button that does nothing. Use `Your move: Merge` or `Your move: Close`, or ask in Needs your input.';
+
 /**
  * A Reply card must give Dane an answer to CLICK (SP-626). The card is
  * rendered and put through the ticket page's own rule, answerControl, so the
@@ -431,7 +433,11 @@ const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\b|whether\b|when\s*\)|["\u20
 export function answerProblems(card, status = 'needs your input') {
   if (readYourMove(card.needed) !== 'Reply') return [];
   const move = String(card.needed).split('\n').map((l) => l.trim()).filter(Boolean).at(-1);
-  if (CHAT_MOVE.test(move)) return [];
+  const real = String(status || 'needs your input').trim().toLowerCase();
+  if (CHAT_MOVE.test(move)) {
+    // Nothing acts on a reply in Ready to launch, so a chat there ends with no way to hand the answer back.
+    return real === 'ready to launch' ? [READY_REPLY_REFUSED] : [];
+  }
   const body = renderCard(card);
   if (cardMove(body) !== 'Reply') {
     return ['The ticket page cannot read "Your move" off this card as posted, so it would draw no button. Remove any line of # marks from @@NEEDED; the card draws its own.'];
@@ -439,14 +445,14 @@ export function answerProblems(card, status = 'needs your input') {
   if (SECOND_QUESTION.test(move)) {
     return [`"${move}" asks two things, and one click answers one. Ask one question, or make each combination its own lettered option.`];
   }
-  if (replyAmbiguous(move)) {
-    return [`"${move}" quotes a word the page would not draw as a button next to one it would. Name only the answers he can click, and say what to look for outside the quotes.`];
+  const loose = replyUnbuttoned(move);
+  if (loose) {
+    return [`"${move}" quotes "${loose}", which would get no button. Quote only the answers he can click, and say what to look for without quotes, or after "see" (once you see "Connected").`];
   }
   const named = replyAnswers(move), letters = replyLetters(move);
   if (named.length && letters.length && !named.every((a) => letters.includes(a))) {
     return [`"${move}" names both quoted words and letters, and the page draws only one kind, so some answer would have no button. Name letters only, or one quoted word only.`];
   }
-  const real = String(status || 'needs your input').trim().toLowerCase();
   const control = answerControl({ status: real, goPhrase: busRelayPlan.GO_PHRASE, comments: [{ body }] });
   if (control?.kind === 'words') {
     // A merge or close word in quotes would post with none of the "are you sure" questions the real buttons ask.
@@ -456,7 +462,7 @@ export function answerProblems(card, status = 'needs your input') {
   if (real === 'ready to launch') {
     // The relay's hand-back skips Ready to launch (HANDBACK_WATCH), so only a merge choice's letter is acted on there.
     if (control?.kind === 'pick' && readMergeChoice(card.needed)) return [];
-    return ['In Ready to launch nothing acts on a reply except Merge, Close or a "Merge choice:" letter, so a Reply card there would be a button that does nothing. Use `Your move: Merge`, `Your move: Close`, `Your move: Reply in VS Code \u2014 why`, or ask in Needs your input.'];
+    return [READY_REPLY_REFUSED];
   }
   if (control && control.kind !== 'other') return [];
   return [

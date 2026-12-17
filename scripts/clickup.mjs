@@ -692,13 +692,15 @@ async function launchSqlRefused(task, needed) {
 }
 
 // ── Guards shared by `status` and `ask` ──────────────────────────────────────
-/** A ticket may not reach Ready to launch without a passing review on it. */
 /** `ask --no-move` leaves the status alone, so the card is checked against the ticket's own: Ready to launch is held to its stricter rule, any other status as Needs your input (SP-626). */
 async function noMoveStatus(task) {
-  const now = String((await readTaskOrNull(task))?.status?.status ?? '').toLowerCase();
+  const read = await readTaskOrNull(task);
+  if (!read) throw new Error(`NOTHING WRITTEN: ${task} could not be read, so the card cannot be checked against its status. Run again, or pass a status.`);
+  const now = String(read.status?.status ?? '').toLowerCase();
   return isReadyToLaunch(now) ? now : undefined;
 }
 
+/** A ticket may not reach Ready to launch without a passing review on it. */
 async function readyToLaunchRefused(task, status) {
   if (!isReadyToLaunch(status)) return false;
   if (flag('operator-asked')) {

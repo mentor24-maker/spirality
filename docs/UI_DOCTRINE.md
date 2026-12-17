@@ -220,7 +220,7 @@ never sets its own height, padding or colour; it takes a kind.
   ticket page, and Merge, Close, Go and the pick list's Send on the mlist page.
   So is each answer a card names ("Restarted", SP-626). Answer in VS Code is
   green only when it is the one answer there is, and secondary beside others.
-  Answered In VS Code sits under it, secondary, and posts "answered in VS Code"
+  Answered in VS Code sits under it, secondary, and posts "answered in VS Code"
   as his comment: the chat ends in one press, never a typed reply (SP-626).
   This reverses SP-321, which had Merge, Go and Approve blue. A free-text
   reply (the mlist page's Something Else Send; the ticket page has none since SP-613) stays secondary:
