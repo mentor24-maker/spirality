@@ -132,7 +132,7 @@ checks on it. Every write is read back before the command reports success.
 | `In review` | `Rework` | loop-review | `verdict --fail --if-status "In review"`, then `status --status Rework --if-status "In review"`. |
 | `In review` | `Needs your input` | loop-review | `ask`. Required instead of a fourth send-back (see "Four rounds, then ask"). |
 | `Needs your input` | `Queued`, `Rework` or `Live` | Dane, or anyone else on the project, by replying | The relay moves it on his reply, or on a teammate's: any person's reply (an author of kind `human`) to the card is the answer, except after an answer already acted on, when only his own reply moves it again (SP-302). The relay reads the ticket's PR state first, then decides. If his reply answers a machine-written question card and is a close phrase ("close it") → `Live`, whatever that PR state says: it closes the ticket even when its PR is still open (that PR is left untouched and the note says so) or its state could not be read. With no card on the ticket (for example one parked by `status --no-card`), a close phrase is not treated specially and goes by the PR like any other reply (Spirality's relay does not move a ticket with no card at all; see "Known differences today"). Any other reply goes by the ticket's PR: none, or closed unmerged → `Queued`; still open → `Rework`; already merged → `Live`; state cannot be read → nothing moves. **A merge choice (SP-506):** when the newest card carries a `Merge choice: <letter>` line in its ask (`ask` checks the letter is one of the card's options and the ticket has a `PR opened:` line, and refuses a lettered option that offers a merge without it), his own reply that is exactly that letter or a merge phrase runs the same merge step as on `Ready to launch`, every gate included; a refusal is said once under his reply and the ticket stays here, never `Rework`. A teammate's reply is never a merge. A merge phrase on a card with no merge choice (and an open PR) is not a merge and moves nothing: one reply under it says the card offered no merge. |
-| `Ready to launch` | `Live` | Dane, by a merge phrase | The relay merges the PR and closes the ticket, after re-checking every gate (see "Merge phrases"). |
+| `Ready to launch` | `Live` | Dane, by a merge phrase | The relay merges the PR and closes the ticket, after re-checking every gate (see "Merge phrases"). A merge that changes a file the tracker loads closes it only once the running tracker has that commit (`Live` waits for the running tracker, below). |
 | `Ready to launch` | `Live`, or `Queued` for a `Next slice:` | The relay, with no word from Dane on this ticket | Its own recorded PR is already merged: under another ticket's merge word, by hand on GitHub, or by an earlier pass that could not record it (SP-406). The relay finishes it as it finishes a merge word on an already-merged PR (SP-216): the move first, read back, then one `Merged elsewhere: PR #N` note, the bus line and the main-moved notes. An open or closed-unmerged PR, one GitHub cannot read, or one whose merge is recorded on the ticket from an earlier round (a review verdict newer than the record) leaves the ticket where it is. Nothing is merged: the merge already happened. |
 | `Ready to launch` | `Live` | The relay, with no word from Dane | **Only a project with auto-merge lanes**: StarCaster's A and B, Spirality's A (see "The auto-merge lanes"). |
 | any | `Live` + `wont-do` tag | Dane's decision | Killing a ticket. *(Convention.)* |
@@ -872,6 +872,19 @@ exception), and leaves the authorization unspent.
 sat unmerged for hours until a person noticed. The checkpoint was doing its
 job; the wait after it was pure friction. The relay moves the hands, not the
 decision.
+
+**`Live` waits for the running tracker (SP-617).** When a merge changes a
+file the tracker server loads (the watch list in `scripts/lib/trackerFiles.mjs`),
+the ticket stays in its status (`Ready to launch`, or `Needs your input` for a
+merge choice) with one note, "Merged. This goes Live once the tracker on the
+Mini is running it (it restarts within a few minutes)." Every later relay pass
+reads the tracker's `GET /api/running`; once that commit contains the merge, the
+ticket moves to `Live`, read back, with "The tracker is now running this; Live."
+`fixup-live` and the already-merged finish go through the same check. A merge
+that touches nothing the server loads, and a project server other than the
+tracker, go `Live` at the merge. Fifteen minutes after the merge with no
+restart, the relay posts one note and one bus line and keeps checking. A failed
+read, or a `null` commit, is "not yet", never a confirmation.
 
 **Where the ticket goes after the merge.** `Live`, unless the ticket's
 description carries, on a line of its own, a declaration that another slice

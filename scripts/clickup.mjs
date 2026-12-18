@@ -27,6 +27,7 @@
  * stderr, so piping stdout is always safe.
  */
 
+import { watchList as trackerWatchList, SERVER_ENTRY as TRACKER_ENTRY } from './lib/trackerFiles.mjs';
 import { readFileSync, writeFileSync, existsSync, statSync, unlinkSync, mkdirSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +81,7 @@ import {
   conflictTicketName, conflictTicketBody, conflictTicketFiledComment, findConflictTicket, unstuckPullRequest, aheadConflictVerdict,
   stalledSummaryHeadline, catchUpClosePlan, fixupLiveNote, catchUpTicketFields,
 } from '../lib/conflictWork.js';
+import { touchesTracker, trackerRunsMerge, gateTrail, holdNote as liveHoldNote, liveNote, alarmNote, alarmDue } from '../lib/liveGate.js';
 import {
   handbackDoneText, handbackFailureText, repliesShowHandbackDone, repliesShowHandbackFailure, HANDBACK_FAILURE_MARKER,
   noMergeOfferedText, repliesShowNoMergeOffered, cannotActText, repliesShowCannotAct,
@@ -818,6 +820,47 @@ async function catchUpReading(task) {
     plan = catchUpClosePlan({ ...facts, live });
   }
   return { t, comments, ownPr, unstuck, live, plan };
+}
+
+
+/**
+ * Live means "you can see it now" (SP-617, lib/liveGate.js). Whether a merged
+ * pull request must wait for the running tracker before its ticket goes Live:
+ * only for a Spirality-style project whose checkout holds the tracker server,
+ * only for its own repository, and only when the merge changed a file the
+ * server loads. Every failed read counts as "hold": a short wait costs
+ * nothing, a wrong Live is the bug this closes.
+ * Returns { gated: false } (go Live now) or { gated: true, hold, why,
+ * mergedAt }; hold is false once the running tracker reports the merge.
+ */
+async function checkLiveGate(prNumber, prRepo = project.githubRepo) {
+  if (project.tracker !== 'api' || typeof tracker.running !== 'function') return { gated: false };
+  if (!existsSync(joinPath(REPO_ROOT, TRACKER_ENTRY))) return { gated: false };
+  // The tracker the server runs is this checkout's own: the project's repository must be its origin.
+  const origin = relayGit(['remote', 'get-url', 'origin']);
+  if (origin.status !== 0 || !String(origin.stdout || '').toLowerCase().includes(String(project.githubRepo).toLowerCase())) return { gated: false };
+  if (String(prRepo).toLowerCase() !== String(project.githubRepo).toLowerCase()) return { gated: false };
+  const view = gh(['pr', 'view', String(prNumber), '--repo', prRepo, '--json', 'mergeCommit,mergedAt']);
+  let got = null;
+  if (view.ok) { try { got = JSON.parse(view.stdout); } catch { got = null; } }
+  const files = readPrFiles(prRepo, prNumber);
+  let watch = null;
+  try { watch = trackerWatchList(REPO_ROOT); } catch { watch = null; }
+  if (!got || files === null || !watch) {
+    return { gated: true, hold: true, why: 'the merge or the tracker\'s file list could not be read', mergedAt: got?.mergedAt || '' };
+  }
+  if (!touchesTracker(files, watch)) return { gated: false };
+  const oid = String(got.mergeCommit?.oid || '');
+  const run = await tracker.running();
+  const running = run.res.ok ? run.json : null;
+  let contains = null;
+  if (oid && running?.commit) {
+    relayGit(['fetch', '--quiet', 'origin']);
+    const anc = relayGit(['merge-base', '--is-ancestor', oid, String(running.commit)]);
+    contains = anc.status === 0 ? true : anc.status === 1 ? false : null;
+  }
+  const runs = trackerRunsMerge({ running, contains });
+  return { gated: true, hold: !runs, why: runs ? '' : `the tracker is on ${String(running?.commit || 'an unknown commit').slice(0, 12)}, not yet on the merge`, mergedAt: got.mergedAt || '' };
 }
 
 /** A merge time from GitHub, in Mountain time, or '' when there is none. */
@@ -2640,6 +2683,13 @@ if (cmd === 'whoami') {
   }
   if (r.plan.act === 'cannot-tell') { console.error(`${task}: NOT moved — ${r.plan.why}. Try again, or carry on as before.`); process.exit(1); }
   if (r.plan.act !== 'close') { console.log(`${task}: left as it is — ${r.plan.why}. Carry on as before.`); process.exit(4); }
+  // A merge the running tracker has not caught up to is not Live yet (SP-617).
+  const fixupPr = r.ownPr || r.unstuck;
+  const fixupGate = fixupPr ? await checkLiveGate(fixupPr.number, fixupPr.owner && fixupPr.repo ? `${fixupPr.owner}/${fixupPr.repo}` : project.githubRepo) : { gated: false };
+  if (fixupGate.gated && fixupGate.hold) {
+    console.log(`${task}: left as it is — PR #${fixupPr.number} is merged, but the tracker on the Mini is not running it yet (${fixupGate.why}); the relay moves it to Live once it is. Carry on as before.`);
+    process.exit(4);
+  }
   const rem = (r.t.assignees || []).map((a) => a.id);
   const out = await tracker.updateTask(task, { status: DISPLAY[LIVE], assignees: { add: [], rem } }, { ifStatus: was });
   if (out.moved) { console.error(`NOT moved: the tracker refused the write — ${String(out.json?.err || 'the ticket moved').replace(/\.$/, '')}. Another loop or Dane got there first.`); process.exit(3); }
@@ -2728,11 +2778,37 @@ if (cmd === 'whoami') {
     return id;
   };
 
+  /** What the relay does with a ticket whose merge the running tracker has not caught up to (SP-617): the
+   *  held note once, the late alarm (a note and a bus line) once, nothing else. */
+  const HELD = 'held';
+  const holdTicket = async (task, prNumber, gate) => {
+    const trail = gateTrail(await readComments(task.id), prNumber);
+    if (!trail.held) await postNote(task, liveHoldNote(prNumber), `PR #${prNumber} merged and held for the tracker`);
+    const mergedMs = Date.parse(gate.mergedAt || '');
+    if (alarmDue({ mergedAtMs: mergedMs, nowMs: Date.now(), alarmed: trail.alarmed })) {
+      const noteId = await postNote(task, alarmNote(prNumber, mergedAtText(gate.mergedAt)), `PR #${prNumber}: the tracker has not restarted on it`);
+      if (noteId) await announce(task, `${busTag} ${ticketUrl(task)} — the tracker on the Mini has not restarted on PR #${prNumber} more than 15 minutes after the merge; the ticket is held until it does. Restart it by hand (docs/TRACKER_MVP.md, "Running it").`, `PR #${prNumber}: the tracker has not restarted`);
+    }
+    return HELD;
+  };
+  /** After the move to Live of a ticket that was held: the one note saying why it is Live now. */
+  const releaseNote = async (task, prNumber, gate) => {
+    if (!gate?.gated) return;
+    const trail = gateTrail(await readComments(task.id), prNumber);
+    if (trail.held && !trail.released) await postNote(task, liveNote(prNumber), `PR #${prNumber}: the ticket is Live`);
+  };
+
   /** Move a merged ticket to its destination and read the move back. */
   // `nextPassRetries` (SP-216): the caller left his word open, so the next
   // pass makes the move again; nobody has to make it by hand.
-  const moveMergedTicket = async (task, prNumber, dest, { nextPassRetries = false } = {}) => {
+  // A merge that changed a file the tracker loads is held in its status until
+  // the running tracker has it (SP-617): returns HELD, writes nothing to the
+  // status and nothing to `unchecked`. `gate` is a reading the caller already made.
+  const moveMergedTicket = async (task, prNumber, dest, { nextPassRetries = false, gate = null, prRepo = repo } = {}) => {
     const then = nextPassRetries ? 'the next pass tries again' : 'move it by hand';
+    const live = dest.status.toLowerCase() === 'live';
+    const gateNow = live ? (gate ?? await checkLiveGate(prNumber, prRepo)) : { gated: false };
+    if (gateNow.gated && gateNow.hold) return holdTicket(task, prNumber, gateNow);
     const rem = (task.assignees || []).map((a) => a.id);
     const out = await tracker.updateTask(task.id, { status: dest.status, assignees: { add: [], rem } });
     if (!out.res.ok) { unchecked.push(`${task.id}: PR #${prNumber} MERGED but the ticket did NOT move to ${dest.status} (HTTP ${out.res.status}) — ${then}`); return false; }
@@ -2741,6 +2817,7 @@ if (cmd === 'whoami') {
     if (!back || now.toLowerCase() !== dest.status.toLowerCase()) { unchecked.push(`${task.id}: PR #${prNumber} MERGED but the move to ${dest.status} did not stick (${back ? `reads back "${now}"` : 'could not be read back'}) — ${then}`); return false; }
     const leftover = (back.assignees || []).map((a) => a.id);
     if (leftover.length) unchecked.push(`${task.id}: moved to ${dest.status} but assignees did not clear ([${leftover.join(', ')}])`);
+    await releaseNote(task, prNumber, gateNow);
     return true;
   };
 
@@ -3032,7 +3109,11 @@ if (cmd === 'whoami') {
       return true;
     }
     settled.add(task.id);
-    const moved = await moveMergedTicket(fresh, ownPr.number, dest, { nextPassRetries: true });
+    const moved = await moveMergedTicket(fresh, ownPr.number, dest, { nextPassRetries: true, prRepo: `${ownPr.owner}/${ownPr.repo}` });
+    if (moved === HELD) {
+      say(task, 'held', `PR #${ownPr.number} is merged, but the tracker on the Mini is not running it yet; the ticket stays in "${before}" until it is`);
+      return true;
+    }
     if (!moved) {
       say(task, 'unchecked', `PR #${ownPr.number} is already merged, but the move to "${dest.status}" FAILED — nothing recorded; the next pass tries again`);
       return true;
@@ -3147,7 +3228,11 @@ if (cmd === 'whoami') {
         // that fails writes nothing else, leaves his word open, and the next
         // pass finishes the job instead of leaving the ticket on the bell.
         settled.add(task.id);
-        const moved = await moveMergedTicket(task, pr.number, dest, { nextPassRetries: true });
+        const moved = await moveMergedTicket(task, pr.number, dest, { nextPassRetries: true, prRepo: `${pr.owner}/${pr.repo}` });
+        if (moved === HELD) {
+          say(task, 'held', `PR #${pr.number} is already merged, but the tracker on the Mini is not running it yet; ${who}'s comment ${decision.commentId} stays open and the next pass tries again`);
+          return;
+        }
         if (!moved) {
           say(task, 'unchecked', `PR #${pr.number} is already merged, but the move to "${dest.status}" FAILED — nothing recorded, ${who}'s comment ${decision.commentId} left open; the next pass tries again`);
           return;
@@ -3366,24 +3451,29 @@ if (cmd === 'whoami') {
     const made = filesMadeLines({ repo: prRepo, branch: afterJson.baseRefName, files: readPrFiles(prRepo, pr.number) });
     if (made.problem) unchecked.push(`${task.id}: PR #${pr.number} merged, but ${made.problem} — the merge note says so`);
 
+    const liveGate = dest.status.toLowerCase() === 'live' ? await checkLiveGate(pr.number, prRepo) : { gated: false };
+    const heldForTracker = liveGate.gated && liveGate.hold;
     const body = [
       `Merged: PR #${pr.number} (${pr.url}) squash-merged into ${afterJson.baseRefName || 'main'} at ${mergedAt}, on your comment ${decision.commentId}.`,
       foreign
         ? `This repository (${prRepo}) is not the project's own and has no checks, so the merge was pinned to the commit review passed (${String(decision.reviewedCommit).slice(0, 12)}); the branch has been deleted.`
         : 'Checks were green and the branch was up to date at merge time; the branch has been deleted.',
       '',
-      dest.status.toLowerCase() === 'live'
-        ? `This ticket is now Live (${dest.why}).`
-        : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
+      heldForTracker
+        ? `This ticket stays where it is until the tracker on the Mini is running this merge (${dest.why}).`
+        : dest.status.toLowerCase() === 'live'
+          ? `This ticket is now Live (${dest.why}).`
+          : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
       '',
       ...(outcome.step ? [`The project's pre-merge step (\`${commandLine(preMerge)}\`) passed first.${outcome.step.tail ? ' Its last lines of output:' : ' It printed nothing.'}`, ...(outcome.step.tail ? ['', '```', outcome.step.tail, '```'] : []), ''] : []),
       ...(made.lines.length ? [...made.lines, ''] : []),
       '(Automatic — relay merge step.)',
     ].join('\n');
     await postNote(task, body, `PR #${pr.number} MERGED`);
-    const moved = await moveMergedTicket(task, pr.number, dest);
+    const moved = await moveMergedTicket(task, pr.number, dest, { gate: liveGate, prRepo });
     settled.add(task.id);
-    say(task, 'merged', `PR #${pr.number} at ${mergedAt}; ticket -> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'} (${dest.why})`);
+    const wentTo = moved === HELD ? 'stays until the tracker on the Mini runs it' : `-> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'}`;
+    say(task, 'merged', `PR #${pr.number} at ${mergedAt}; ticket ${wentTo} (${dest.why})`);
     await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr, dest }), `PR #${pr.number} merged`);
 
     // main just moved: tell every ticket still in flight, so its next pass
@@ -3490,6 +3580,16 @@ if (cmd === 'whoami') {
       return;
     }
 
+    // A merged PR whose merge changed a file the tracker loads waits for the
+    // running tracker before the ticket is Live (SP-617).
+    const handbackGate = target.toLowerCase() === 'live' && String(pr?.state || '').toUpperCase() === 'MERGED'
+      ? await checkLiveGate(pr.number, pr.owner && pr.repo ? `${pr.owner}/${pr.repo}` : repo) : { gated: false };
+    if (handbackGate.gated && handbackGate.hold) {
+      await holdTicket(task, pr.number, handbackGate);
+      say(task, 'held', `PR #${pr.number} is merged, but the tracker on the Mini is not running it yet; the ticket stays in "${before}" until it is`);
+      return;
+    }
+
     // A machine status carries no assignees (the handoff rule): clear them in
     // the same write, then read the ticket back before believing either half.
     const rem = (fresh.assignees || []).map((a) => a.id);
@@ -3526,6 +3626,7 @@ if (cmd === 'whoami') {
     }
     const leftover = (back.assignees || []).map((a) => a.id);
     if (leftover.length) unchecked.push(`${task.id}: moved to "${now}" but assignees did not clear ([${leftover.join(', ')}])`);
+    await releaseNote(task, pr?.number, handbackGate);
 
     // The move stuck, so his answer is spent. Written AFTER the read-back,
     // never before: a marker on a move that did not happen would stop the
@@ -3599,28 +3700,34 @@ if (cmd === 'whoami') {
     const dest = mergeDestination(fresh.markdown_description || fresh.description);
     const made = alreadyMerged ? { lines: [], problem: '' } : filesMadeLines({ repo, branch: base || 'main', files: readPrFiles(repo, pr.number) });
     if (made.problem) unchecked.push(`${task.id}: PR #${pr.number} merged, but ${made.problem} — the merge note says so`);
+    const liveGate = dest.status.toLowerCase() === 'live' ? await checkLiveGate(pr.number) : { gated: false };
+    const heldForTracker = liveGate.gated && liveGate.hold;
     const body = [
       alreadyMerged
         ? `PR #${pr.number} (${pr.url}) is already merged${mergedAt ? ` (at ${mergedAt})` : ''}, so Lane ${laneName} has nothing left to merge.`
         : `Merged by Lane ${laneName}: PR #${pr.number} (${pr.url}) squash-merged into ${base || 'main'} at ${mergedAt}. The hour announced on this ticket ended with no comment from ${who}.`,
       ...(alreadyMerged ? [] : ['A review PASS was on file, checks were green and the branch was up to date at merge time.']),
       '',
-      dest.status.toLowerCase() === 'live'
-        ? `This ticket is now Live (${dest.why}).`
-        : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
+      heldForTracker
+        ? `This ticket stays where it is until the tracker on the Mini is running this merge (${dest.why}).`
+        : dest.status.toLowerCase() === 'live'
+          ? `This ticket is now Live (${dest.why}).`
+          : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
       '',
       ...(made.lines.length ? [...made.lines, ''] : []),
       `(Automatic — Lane ${laneName}, relay auto-merge.)`,
     ].join('\n');
     await postNote(task, body, `PR #${pr.number} MERGED by Lane ${laneName}`);
-    const moved = await moveMergedTicket(task, pr.number, dest);
+    const moved = await moveMergedTicket(task, pr.number, dest, { gate: liveGate });
     settled.add(task.id);
-    say(task, alreadyMerged ? 'already-merged' : 'merged', `Lane ${laneName}: PR #${pr.number}; ticket -> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'} (${dest.why})`);
+    say(task, alreadyMerged ? 'already-merged' : 'merged', moved === HELD
+      ? `Lane ${laneName}: PR #${pr.number}; ticket stays until the tracker on the Mini runs it (${dest.why})`
+      : `Lane ${laneName}: PR #${pr.number}; ticket -> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'} (${dest.why})`);
     if (!alreadyMerged) {
       await afterMainMoved(task, pr.number);
     }
     // postNote, moveMergedTicket and tellMainMoved report into `unchecked` themselves.
-    return { ok: moved, dest, problems: [] };
+    return { ok: Boolean(moved), dest, problems: [] };
   };
 
   const lanes = Array.isArray(project.autoMergeLanes) ? project.autoMergeLanes : [];
