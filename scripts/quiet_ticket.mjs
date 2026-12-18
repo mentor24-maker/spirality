@@ -16,6 +16,10 @@
  *   1  a bus post failed (not recorded, so the next pass tries again)
  *   2  the tickets could not be read, or the project has no bus
  *
+ * The line is the Settings page's `quiet.hours` (default 2, 1 to 48), read on
+ * every run and printed on the first line; a failed read uses the default,
+ * says so there and never silences the check (SP-632).
+ *
  * Waiters are counted across every project on the tracker (a StarCaster
  * ticket waited on Reel Spinner's RS-14). A project that cannot be read only
  * lowers the waiter count; it is named in the report and never hides a stall.
@@ -51,6 +55,20 @@ function doorJson(args, what) {
   try { out = JSON.parse(String(r.stdout || '').trim() || 'null'); } catch { out = null; }
   if (!Array.isArray(out)) throw new Error(`${what}: the door printed something that is not a JSON list of tickets`);
   return out;
+}
+
+/**
+ * The line in force, from the Settings page through the door's `settings`
+ * command (`quiet.hours`). A failed read gives the default and a note saying
+ * so; it never silences the check.
+ */
+export function readQuietHours({ run = door.runDoor } = {}) {
+  const r = run(['settings'], { timeoutMs: 60_000 });
+  if (r.error || r.status !== 0) {
+    const why = String(r.stderr || r.stdout || r.error?.message || '').trim().split('\n').find((l) => l.trim()) || `it exited ${r.status}`;
+    return quiet.hoursFromSettings({ ok: false, why });
+  }
+  return quiet.hoursFromSettings({ ok: true, text: String(r.stdout || '') });
 }
 
 /**
@@ -103,7 +121,7 @@ export function readRecord(file) {
  *   readClock     fileClock-shaped
  */
 export function runQuietTicket({
-  argv = [], config, now = Date.now(), readTickets, readRecord: getRecord, writeRecord: putRecord, paused, post, readClock, out = console.log,
+  argv = [], config, now = Date.now(), readTickets, readRecord: getRecord, writeRecord: putRecord, paused, post, readClock, readHours = () => ({ hours: quiet.QUIET_AFTER_HOURS, note: '' }), out = console.log,
 }) {
   const flag = (name) => argv.includes(`--${name}`);
   const CHECK = flag('check');
@@ -116,6 +134,8 @@ export function runQuietTicket({
     out('quiet-ticket: read within the last ten minutes, not asking the tracker again. (`--force` takes a fresh reading.)');
     return 0;
   }
+  const { hours: thresholdHours, note: hoursNote } = readHours();
+  out(`quiet-ticket: using quiet.hours=${thresholdHours}${hoursNote ? ` (${hoursNote})` : ' (from the Settings page)'}.`);
   let read;
   try {
     read = readTickets();
@@ -127,9 +147,9 @@ export function runQuietTicket({
   if (CHECK && !DRY) readClock.write(new Date(now).toISOString());
 
   const waiters = quiet.countWaiters(read.all);
-  const { findings, cannotTell } = quiet.findQuiet({ tickets: read.own, waiters, now });
+  const { findings, cannotTell } = quiet.findQuiet({ tickets: read.own, waiters, now, thresholdHours });
   const workingCount = read.own.filter((t) => quiet.WORKING_STATUSES.includes(String(t.status).toLowerCase())).length;
-  out(quiet.renderReport({ findings, cannotTell, workingCount }));
+  out(quiet.renderReport({ findings, cannotTell, workingCount, thresholdHours }));
   if (read.unread.length) out(`  Waiter counts are a floor: could not read ${read.unread.join('; ')}.`);
 
   if (!CHECK) return cannotTell.length && !findings.length ? 2 : (findings.length ? 1 : 0);
@@ -180,6 +200,7 @@ function main(argv) {
   const code = runQuietTicket({
     argv,
     config,
+    readHours: () => readQuietHours(),
     readTickets: () => readAll({ ownSlug: config.projectSlug }),
     readRecord: () => readRecord(recordFile),
     writeRecord: (record) => writeRecord(recordFile, record),
