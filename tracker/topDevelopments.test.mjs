@@ -21,7 +21,7 @@ import { fixture } from './webTestKit.mjs';
 
 const ANSWER = [
   { headline: 'A New Weekly Report', paragraph: 'The report now tells a story.', tickets: ['P-1', 'P-2', 'P-99'] },
-  { headline: 'Faster Page', paragraph: 'The page loads sooner.', tickets: ['P-2'] },
+  { headline: 'Faster Page', paragraph: 'The page loads sooner.', tickets: ['P-3'] },
 ];
 
 /** A stand-in `claude` that saves its arguments and input, then runs `body` (plain Node; `input` holds what it read). */
@@ -77,7 +77,7 @@ test('ticketText gives the Brief and Goal, else the start of the description, cu
 });
 
 test('readDevelopments reads a JSON list, drops unknown ids, and refuses anything else', () => {
-  const got = readDevelopments(`Here you go:\n\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``, ['P-1', 'P-2']);
+  const got = readDevelopments(`Here you go:\n\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``, ['P-1', 'P-2', 'P-3']);
   assert.deepEqual(got[0].tickets, ['P-1', 'P-2'], 'an id that was not given is dropped');
   assert.equal(got.length, 2);
   const bad = (text, why) => assert.throws(() => readDevelopments(text, ['P-1']), (e) => e.code === 'bad-answer' && why.test(e.message));
@@ -86,6 +86,8 @@ test('readDevelopments reads a JSON list, drops unknown ids, and refuses anythin
   bad('[{"headline":"A"}]', /no headline or no paragraph/);
   bad(JSON.stringify(Array.from({ length: MAX_DEVELOPMENTS + 1 }, () => ANSWER[0])), /at most 5/);
   bad(JSON.stringify([{ headline: 'x'.repeat(200), paragraph: 'p', tickets: [] }]), /headline is over/);
+  bad(JSON.stringify([{ headline: 'A', paragraph: 'p', tickets: ['P-99'] }]), /named no ticket/);
+  bad(JSON.stringify([{ headline: 'A', paragraph: 'p', tickets: ['P-1'] }, { headline: 'B', paragraph: 'p', tickets: ['P-1'] }]), /more than one development/);
 });
 
 test('the run is confined with no tools, and the skill asks for the JSON list', () => {
@@ -125,7 +127,7 @@ test('a report whose week has Live tickets gets a Top Five saved, from a run tha
     const seen = stub.seen();
     assert.ok(seen.args.includes('--restricted'));
     assert.ok(!seen.args.some((a) => /Build the report|Tell the week/.test(a)), 'ticket text is never on the command line');
-    assert.match(seen.input, /Ticket: P-1\nName: Build the report\nType: feature\nA report\.\n\nTell the week\./);
+    assert.match(seen.input, /Ticket: P-1\nName: Build the report\nType: Feature\nA report\.\n\nTell the week\./);
     assert.match(seen.input, /Ticket: P-2\nName: Speed the page/);
     assert.ok(logs.some((l) => /wrote the Top Five Developments for p/.test(l)));
     await top.writeMissing();
@@ -163,7 +165,7 @@ test('a failing or unreadable run saves nothing, is logged, and is tried again o
     r = await top.writeMissing();
     assert.match(r.failed[0].message, /not a list/);
     assert.equal(f.store.topDevelopmentsFor('p', f.report.id), null, 'an unreadable answer saves nothing');
-    which = stubClaude(`process.stdout.write(JSON.stringify(${JSON.stringify(ANSWER)}));`);
+    which = stubClaude(`process.stdout.write(JSON.stringify(${JSON.stringify([ANSWER[0]])}));`);
     r = await top.writeMissing();
     assert.equal(r.written.length, 1, 'the next check writes it');
     assert.equal(top.problemFor('p', f.report.id), null, 'and the problem is gone');
@@ -173,7 +175,7 @@ test('a failing or unreadable run saves nothing, is logged, and is tried again o
 
 test('a project has at most one run at a time, and a missing command is said', async () => {
   const f = storeWith([['One', 'd']]);
-  const slow = stubClaude(`setTimeout(() => process.stdout.write(JSON.stringify(${JSON.stringify(ANSWER)})), 300);`);
+  const slow = stubClaude(`setTimeout(() => process.stdout.write(JSON.stringify(${JSON.stringify([ANSWER[0]])})), 300);`);
   try {
     const top = createTopFive({ store: f.store, claude: () => ({ command: slow.command }) });
     const [a, b] = await Promise.all([top.writeMissing(), top.writeMissing()]);
@@ -192,6 +194,8 @@ test('the report page shows the Top Five above the report, with ticket links, an
   assert.match(html, /<h2>Top Five Developments<\/h2>/);
   assert.match(html, /<h3>1\. A &lt;b&gt;<\/h3><p>Why &amp; how\.<\/p>/);
   assert.match(html, /<a href="\/tickets\/P-1">P-1<\/a>, <a href="\/tickets\/P-2">P-2<\/a>/);
+  assert.match(renderTopFive({ state: 'none' }), /No Top Five was written for this week\./);
+  assert.doesNotMatch(renderTopFive({ state: 'none' }), /Being written/);
   assert.match(renderTopFive({ state: 'pending' }), /Being written; check back within the hour\./);
   assert.match(renderTopFive({ state: 'failed', problem: 'it <broke>' }), /It could not be written yet: it &lt;broke&gt;\./);
   assert.match(renderTopFive({ state: 'written', developments: [], summary: NOTHING_LIVE }), /Nothing went Live this week/);
@@ -209,5 +213,19 @@ test('the progress report route carries the Top Five: pending, then written', as
     const after = await f.call('GET', `/projects/${project.slug}/progress-reports/${id}`);
     assert.equal(after.body.topFive.state, 'written');
     assert.deepEqual(after.body.topFive.developments, ANSWER);
+  } finally { await f.cleanup(); }
+});
+
+test('an older report with no Top Five says none, never that it is being written', async () => {
+  const f = await fixture();
+  try {
+    const [project] = f.store.listProjects();
+    const list = await f.call('GET', `/projects/${project.slug}/progress-reports`);
+    const newest = list.body.reports[0];
+    const older = f.store.saveProgressReport({ project: project.slug, week: addDays(newest.week, -7), title: 'Older', body: '# R' });
+    const old = await f.call('GET', `/projects/${project.slug}/progress-reports/${older.id}`);
+    assert.equal(old.body.topFive.state, 'none');
+    const now = await f.call('GET', `/projects/${project.slug}/progress-reports/${newest.id}`);
+    assert.equal(now.body.topFive.state, 'pending');
   } finally { await f.cleanup(); }
 });

@@ -144,6 +144,7 @@ export function renderProgressReports(reports, { slug, projectName }) {
  */
 export function renderTopFive(top) {
   const head = '<h2>Top Five Developments</h2>';
+  if (top?.state === 'none') return `<section class="top-five">${head}<p class="quiet">No Top Five was written for this week.</p></section>`;
   if (!top || top.state === 'pending') return `<section class="top-five">${head}<p class="quiet">Being written; check back within the hour.</p></section>`;
   if (top.state === 'failed') {
     return `<section class="top-five">${head}<p class="quiet">It could not be written yet: ${escapeHtml(top.problem ?? 'the writer did not answer')}. It is tried again within the hour.</p></section>`;

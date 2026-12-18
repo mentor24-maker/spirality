@@ -1881,12 +1881,16 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       if (!report) throw new HttpError(404, 'unknown-report', `${project.name} has no progress report ${parts[3]}.`);
       // The report's Top Five Developments (tracker/topDevelopments.mjs):
       // `written` with its developments, `failed` with why the last try did
-      // not write it (it is tried again within the hour), else `pending`.
+      // not write it (it is tried again within the hour), `none` for an older
+      // report that has none, else `pending`.
       const kept = store.topDevelopmentsFor(project.slug, report.id);
       const problem = kept ? null : topFive?.problemFor(project.slug, report.id) ?? null;
+      // Only a project's newest report is ever written, so an older one with
+      // none kept is `none`, never "being written".
+      const isNewest = store.progressReports(project.slug)[0]?.id === report.id;
       const topFiveState = kept
         ? { state: 'written', developments: kept.developments, summary: kept.summary }
-        : { state: problem ? 'failed' : 'pending', developments: [], summary: '', problem };
+        : { state: !isNewest ? 'none' : problem ? 'failed' : 'pending', developments: [], summary: '', problem };
       return [200, { ...report, projectName: project.name, topFive: topFiveState }];
     }
     if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'docs' && (method === 'GET' || method === 'DELETE')) {

@@ -25,6 +25,7 @@ import {
 import { fileURLToPath } from 'node:url';
 import { addDays, wentLiveIn } from './progressReport.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
+import { TYPE_LABELS } from '../lib/ticketClass.js';
 
 const { LIVE } = loopStatuses;
 
@@ -70,14 +71,21 @@ export function ticketText(ticket) {
 
 /** What the run reads on standard input: the project, the week and each ticket that went Live in it. */
 export function topInput({ projectName, from, to, tickets }) {
-  const head = `Project: ${projectName}\nWeek: ${from} to ${to}\n`;
-  let out = head;
+  return topInputCounted({ projectName, from, to, tickets }).text;
+}
+
+/** Like topInput, but also says which ticket ids were actually sent (the rest were left out for size). */
+export function topInputCounted({ projectName, from, to, tickets }) {
+  let out = `Project: ${projectName}\nWeek: ${from} to ${to}\n`;
+  const sent = [];
   for (const t of tickets) {
-    const block = `\nTicket: ${t.id}\nName: ${String(t.name).replace(/\s+/g, ' ').trim()}\nType: ${t.type || 'none'}\n${ticketText(t)}\n`;
+    const type = TYPE_LABELS[t.type] ?? (t.type || 'none');
+    const block = `\nTicket: ${t.id}\nName: ${String(t.name).replace(/\s+/g, ' ').trim()}\nType: ${type}\n${ticketText(t)}\n`;
     if (out.length + block.length > INPUT_LIMIT) break;
     out += block;
+    sent.push(t.id);
   }
-  return out;
+  return { text: out, sent };
 }
 
 /** A bad answer, said plainly. */
@@ -103,6 +111,7 @@ export function readDevelopments(text, known) {
   if (!list.length) throw bad('the answer held no developments.');
   if (list.length > MAX_DEVELOPMENTS) throw bad(`the answer held ${list.length} developments; at most ${MAX_DEVELOPMENTS}.`);
   const ids = new Set(known);
+  const seen = new Set();
   return list.map((d, i) => {
     const headline = typeof d?.headline === 'string' ? d.headline.trim() : '';
     const paragraph = typeof d?.paragraph === 'string' ? d.paragraph.trim() : '';
@@ -110,6 +119,11 @@ export function readDevelopments(text, known) {
     if (headline.length > MAX_HEADLINE) throw bad(`development ${i + 1}'s headline is over ${MAX_HEADLINE} characters.`);
     if (paragraph.length > MAX_PARAGRAPH) throw bad(`development ${i + 1}'s paragraph is over ${MAX_PARAGRAPH} characters.`);
     const tickets = [...new Set((Array.isArray(d.tickets) ? d.tickets : []).map(String).filter((id) => ids.has(id)))];
+    if (!tickets.length) throw bad(`development ${i + 1} named no ticket from the week.`);
+    for (const id of tickets) {
+      if (seen.has(id)) throw bad(`ticket ${id} is in more than one development.`);
+      seen.add(id);
+    }
     return { headline, paragraph, tickets };
   });
 }
@@ -198,9 +212,11 @@ export function createTopFive({ store, log = () => {}, claude = () => ({}), run 
       store.saveTopDevelopments({ project: slug, report: report.id, developments: [], summary: NOTHING_LIVE });
       return { project: slug, week: report.week, developments: 0 };
     }
-    const text = await runClaude(topInput({ projectName: project.name, from, to, tickets: shipped }), { ...claude(), timeoutMs, run, skillFile });
-    const developments = readDevelopments(text, shipped.map((t) => t.id));
-    store.saveTopDevelopments({ project: slug, report: report.id, developments, summary: `${developments.length} development${developments.length === 1 ? '' : 's'} from ${shipped.length} ticket${shipped.length === 1 ? '' : 's'} that went Live.` });
+    const { text: input, sent } = topInputCounted({ projectName: project.name, from, to, tickets: shipped });
+    const text = await runClaude(input, { ...claude(), timeoutMs, run, skillFile });
+    const developments = readDevelopments(text, sent);
+    const left = shipped.length - sent.length;
+    store.saveTopDevelopments({ project: slug, report: report.id, developments, summary: `${developments.length} development${developments.length === 1 ? '' : 's'} from ${sent.length} ticket${sent.length === 1 ? '' : 's'} that went Live${left ? ` (${left} more were left out for size)` : ''}.` });
     return { project: slug, week: report.week, developments: developments.length };
   }
 
