@@ -2687,7 +2687,7 @@ if (cmd === 'whoami') {
   const fixupPr = r.ownPr || r.unstuck;
   const fixupGate = fixupPr ? await checkLiveGate(fixupPr.number, fixupPr.owner && fixupPr.repo ? `${fixupPr.owner}/${fixupPr.repo}` : project.githubRepo) : { gated: false };
   if (fixupGate.gated && fixupGate.hold) {
-    console.log(`${task}: left as it is — PR #${fixupPr.number} is merged, but the tracker on the Mini is not running it yet (${fixupGate.why}); the relay moves it to Live once it is. Carry on as before.`);
+    console.log(`${task}: left as it is — PR #${fixupPr.number} is merged, but the tracker on the Mini is not running it yet (${fixupGate.why}); the relay moves a Ready to launch or Needs your input ticket to Live once it is, and a later fixup-live closes any other. Carry on as before.`);
     process.exit(4);
   }
   const rem = (r.t.assignees || []).map((a) => a.id);
@@ -3735,7 +3735,7 @@ if (cmd === 'whoami') {
       await afterMainMoved(task, pr.number);
     }
     // postNote, moveMergedTicket and tellMainMoved report into `unchecked` themselves.
-    return { ok: Boolean(moved), dest, problems: [] };
+    return { ok: Boolean(moved), held: moved === HELD, dest, problems: [] };
   };
 
   const lanes = Array.isArray(project.autoMergeLanes) ? project.autoMergeLanes : [];
