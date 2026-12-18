@@ -273,6 +273,11 @@ td.when, td.status, td.project { white-space: nowrap; }
 .meta span + span::before { content: " · "; }
 .description table, .docs-main table { margin: 0.5rem 0 1rem; }
 .description th, .docs-main th { font-weight: 700; }
+.top-five { margin-bottom: 1.5rem; }
+.top-five-list { list-style: none; padding: 0; margin: 0; }
+.top-five-item { padding: 0.75rem 0; border-bottom: 1px solid var(--pod-divider); }
+.top-five-item:last-child { border-bottom: 0; }
+.top-five-item h3 { margin: 0 0 0.25rem; }
 /* SP-622: a weekly report's tables are one line a row; the Title column takes the spare width and ends in an ellipsis. */
 .progress-report .table-wrap { overflow-x: auto; }
 .progress-report table { width: 100%; table-layout: fixed; }

@@ -98,13 +98,13 @@ const table = (items, endOf) => [
 ].join('\n');
 
 /**
- * The report's text, as Markdown. `tickets` is every ticket on the project
- * now; `liveMoves` is every move into Live on it, `[{ ticket, at }]`. A
- * ticket moved to Live in the week counts once, as shipped when its ending
- * counts as finished and as closed without shipping otherwise
- * (lib/ticketClass.js), and only when it is still Live now.
+ * The tickets that went Live from `from` to `to` (Mountain-time dates), as
+ * `{ shipped, closed }`, each by ticket number: a ticket moved to Live in
+ * the span counts once, as shipped when its ending counts as finished and as
+ * closed without shipping otherwise (lib/ticketClass.js), and only when it
+ * is still Live now. The report's own lists and the Top Five read this.
  */
-export function buildReport({ project, week, from, to, tickets, liveMoves, at }) {
+export function wentLiveIn({ tickets, liveMoves, from, to }) {
   const byId = new Map(tickets.map((t) => [t.id, t]));
   const moved = new Set();
   for (const m of liveMoves) {
@@ -113,8 +113,19 @@ export function buildReport({ project, week, from, to, tickets, liveMoves, at })
   }
   const ended = [...moved].map((id) => byId.get(id)).filter((t) => t && statusOf(t.status) === LIVE)
     .sort((a, b) => a.number - b.number);
-  const shipped = ended.filter((t) => countsAsFinished(t.outcome));
-  const closed = ended.filter((t) => !countsAsFinished(t.outcome));
+  return { shipped: ended.filter((t) => countsAsFinished(t.outcome)), closed: ended.filter((t) => !countsAsFinished(t.outcome)) };
+}
+
+/**
+ * The report's text, as Markdown. `tickets` is every ticket on the project
+ * now; `liveMoves` is every move into Live on it, `[{ ticket, at }]`. A
+ * ticket moved to Live in the week counts once, as shipped when its ending
+ * counts as finished and as closed without shipping otherwise
+ * (lib/ticketClass.js), and only when it is still Live now.
+ */
+export function buildReport({ project, week, from, to, tickets, liveMoves, at }) {
+  const { shipped, closed } = wentLiveIn({ tickets, liveMoves, from, to });
+  const ended = [...shipped, ...closed];
   const waiting = tickets.filter((t) => OPERATOR_HELD_STATUSES.includes(statusOf(t.status)));
   const counts = new Map(STAGE_ORDER.map((label) => [label, 0]));
   for (const t of tickets) {
