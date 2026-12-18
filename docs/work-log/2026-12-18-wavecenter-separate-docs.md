@@ -1,4 +1,4 @@
-## 2026-12-18 — Record in Spirality's docs that WaveCenter is a separate product, outside the move onto Spirality's code (#PR)
+## 2026-12-18 — Record in Spirality's docs that WaveCenter is a separate product, outside the move onto Spirality's code (#553)
 
 Spirality's docs still listed WaveCenter among the projects the pipeline
 builds and planned to move it onto Spirality's code. Dane had already decided
