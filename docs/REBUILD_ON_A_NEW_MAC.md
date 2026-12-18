@@ -178,12 +178,15 @@ For each other project, two cases:
 
 - **Its lanes run on Spirality** (its backed-up plists run Spirality's
   `scripts/loop_runner.sh`): `./scripts/install_loop_runner.sh --install --project ~/WebApps/<name>`.
-- **It still runs its own copy of the loop** (StarCaster and WaveCenter, until
-  their own queues remove it, `CLAUDE.md`): put its backed-up plists back as
+- **It still runs its own copy of the loop** (StarCaster, until its own queue
+  removes it, `CLAUDE.md`): put its backed-up plists back as
   [OFF_MINI_BACKUP.md](OFF_MINI_BACKUP.md), "Getting a launch agent back",
   says, one `cp` and one `launchctl bootstrap` per plist. They work as they
   are when the paths match; when they do not, that project's own installer
   writes them afresh.
+
+WaveCenter is neither case: it stays separate and runs its own door (WC-278,
+[INTEGRATION.md](INTEGRATION.md)), so put its own plists back the same way.
 
 Its other jobs (StarCaster's workers, WaveCenter's ratings) come back the same
 way, from their plists.

@@ -218,7 +218,7 @@ that fails for any other reason still reads `FAILED`. A project can still
 have a bus of its own, as above; `bus-read` (the steward's questions) never
 falls back, so a project with no bus reads nothing.
 
-**A project already set up** (WaveCenter, Normie, PressPlay) does not get
+**A project already set up** (Normie, PressPlay) does not get
 them from `npm run onboard` again: once its setup is merged, that run skips
 the copy step ("the setup is merged"). The copy step run on its own opens
 one new pull request in the project's own repository, from Spirality's
@@ -273,7 +273,7 @@ part used to raise as alarms becomes `applicationChecks` in its manifest
 (item 2 below). How Reel Spinner's went, ticket by ticket:
 [onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md).
 
-### A project already on ClickUp (WaveCenter, StarCaster)
+### A project already on ClickUp (StarCaster; WaveCenter did, then left the pipeline)
 
 A project that already runs its own copy of the loop, with its tickets in a
 ClickUp Loop Queue, is moved by the same command (SP-159). The wizard tells
@@ -430,11 +430,13 @@ The items below marked **missing**, gathered here so they can become tickets:
    ([INTEGRATION.md](INTEGRATION.md), SP-261). The setup now writes only
    the project's settings file and `verify` gate (with the `.gitignore` line
    and `CLAUDE.md` sections its lanes need), and installs its lanes with
-   Spirality's installer. WaveCenter's lanes (except its `loop-handoff`
-   lane) run on release-4 since 2026-12-11 (SP-575), and PressPlay's since
+   Spirality's installer. PressPlay's lanes run on release-4 since
    2026-12-13 (SP-584); no PressPlay lane runs its own copy any more.
+   WaveCenter is not part of this: Dane decided on WC-278 that it stays
+   separate, so SP-575's move of its lanes onto release-4 is being undone
+   (WC-357; [INTEGRATION.md](INTEGRATION.md)).
    StarCaster's lanes were named onto release-4 on 2026-12-13 (SP-589).
-   WaveCenter, Normie and PressPlay still carry the copy they were given
+   Normie and PressPlay still carry the copy they were given
    (`scripts/`, `lib/`, `loop/`, `.claude/`) in their repositories; removing
    it is a ticket in each one's own queue (move 6). StarCaster removed its
    copy on 2026-11-26 (StarCaster #1109, "Delete StarCaster's copy of the
@@ -907,7 +909,6 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
 - **Today.** **Automated** for a new project (SP-273): nothing of the loop
   is copied in, so a fix reaches every project without a re-copy. A project
   set up before then still carries its copy until its own queue removes it
-  (gap 1; WaveCenter's lanes already run on a release, only its files and
-  its `loop-handoff` lane are left); until then Spirality's relay clears that project's finished
+  (gap 1; WaveCenter is separate and keeps its own, WC-278); until then Spirality's relay clears that project's finished
   worktrees once a day (SP-500). The project's `CLAUDE.md` and doctrine stay
   in the project: they are its rules for agents.

@@ -1,5 +1,10 @@
 # Moving WaveCenter from ClickUp to the tracker: how it went
 
+> WaveCenter later left the pipeline: Dane decided on WC-278 (2026-11-28)
+> that it stays separate from Spirality and uses the tracker only through
+> its API. Read this page for how the wizard moved a project off ClickUp,
+> not as a plan for WaveCenter. See [INTEGRATION.md](../INTEGRATION.md).
+
 WaveCenter (https://github.com/mentor24-maker/wavecenter) is the first
 project to move onto the tracker from ClickUp, rather than start fresh as
 Normie did ([NORMIE.md](NORMIE.md)). The work was SP-23, "WaveCenter still
