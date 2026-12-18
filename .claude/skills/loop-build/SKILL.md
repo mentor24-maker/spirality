@@ -538,6 +538,16 @@ may not restart a service I did not start", which is the Claude program's
 general rule about stopping only programs a session started. This command is
 that permission, narrowed to one named job.
 
+**A card that asks for a key carries a check (SP-627).** Above `Your move:`
+write `Check: secret <NAME>[, <NAME>]` (the names the card asks him to save),
+or `Check: none <short reason>` when none applies (a key being replaced, whose
+name is there already). Say on the card that the ticket moves on by itself
+once the names are in Doppler, so he need not reply. `ask` runs the check
+first and refuses a card whose keys are already there, and refuses the line on
+a card with choices, a merge, a Close, evidence or more than one answer. The
+relay moves the ticket back to `Queued` (or `Rework`) with a `CHECK PASSED:`
+note; his button stays for when he would rather press it.
+
 **A real secret value goes in on the Doppler dashboard, never by a command
 (`DOCTRINE 4.1`, SP-394).** The Doppler command that sets or uploads a secret
 shows the value: with no value it echoes what he types and waits for a line
