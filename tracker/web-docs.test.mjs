@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderProgressReports, REPORTS_SHOWN, reportHref, renderMarkdown, unwrapDoc, headingId, renderLoopQueueAnatomy, renderDiagramCut, LOOP_QUEUE_FIGURE_ID, matchCommands, renderCommandList, renderCommandView, renderCommandDetails, commandSummary, commandAbout, commandHref, renderContextDocs, renderLoopQueueDiagram, LOOP_QUEUE_DIAGRAM, LOOP_QUEUE_ARROWS, DIAGRAM_ARROW_HIT_WIDTH, renderArrowDetails, LOOP_QUEUE_STAGES, renderStageDetails, docInfo, docDay, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderDocumentation, DOC_KINDS } from './web/render.mjs';
+import { REPORT_SECTIONS, reportSectionFor, renderReportMenu, renderTopFive, renderProgressReports, REPORTS_SHOWN, reportHref, renderMarkdown, unwrapDoc, headingId, renderLoopQueueAnatomy, renderDiagramCut, LOOP_QUEUE_FIGURE_ID, matchCommands, renderCommandList, renderCommandView, renderCommandDetails, commandSummary, commandAbout, commandHref, renderContextDocs, renderLoopQueueDiagram, LOOP_QUEUE_DIAGRAM, LOOP_QUEUE_ARROWS, DIAGRAM_ARROW_HIT_WIDTH, renderArrowDetails, LOOP_QUEUE_STAGES, renderStageDetails, docInfo, docDay, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderDocumentation, DOC_KINDS } from './web/render.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
 
@@ -652,4 +652,20 @@ test('the Dev Progress Reports pod lists the newest ten reports and keeps the re
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /section\.reports-pod \{ background: var\(--pod-bg\); border: 1px solid var\(--navy-soft\);/, 'the same pod look as Quick Claude Commands');
   assert.match(css, /\.docs-side \{ display: flex; flex-direction: column;/);
+});
+
+test('a weekly report has a menu drawn from one list of sections, Top Five Developments first, the current one marked (SP-624)', () => {
+  assert.deepEqual(REPORT_SECTIONS.map((s) => s.label), ['Top Five Developments', 'Dev Progress Report']);
+  assert.equal(reportSectionFor(''), 'top-five');
+  assert.equal(reportSectionFor('#dev-progress'), 'dev-progress');
+  assert.equal(reportSectionFor('#nonsense'), 'top-five');
+  const menu = renderReportMenu('dev-progress');
+  assert.equal((menu.match(/<a /g) ?? []).length, REPORT_SECTIONS.length);
+  assert.match(menu, /<a href="#top-five">Top Five Developments<\/a><a href="#dev-progress" aria-current="page">Dev Progress Report<\/a>/);
+  assert.doesNotMatch(menu, /style=/);
+  assert.match(renderTopFive({ state: 'none' }), /written before the Top Five Developments section existed/);
+  const src = readFileSync(WEB('page-docs.mjs'), 'utf8');
+  assert.match(src, /REPORT_SECTIONS\.map/, 'the page draws its sections from the list');
+  assert.match(src, /Weekly Report, \$\{report\.title\}/);
+  assert.match(src, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*const key = reportSectionFor/, 'a menu click stays on the page: no history step, no redraw');
 });
