@@ -1039,7 +1039,10 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-compact .tile-facts, .tile-tiny .tile-facts { display: none; }
 .tile-compact .tile-number, .tile-tiny .tile-number { top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: var(--text-sm); }
 .tile-compact .tile-prefix { display: none; }
-.tile-tiny .tile-picture { display: none; }
+.tile-tiny .tile-prefix { display: none; }
+/* SP-639: a small tile keeps its project's logo (behind the number) and gives it nearly the whole tile, so Queued's logos show and shrink with the tile. */
+.tile-compact .tile-picture, .tile-tiny .tile-picture { padding: 0.1rem; }
+.tile-compact .tile-logo, .tile-tiny .tile-logo { max-width: 92%; max-height: 92%; }
 .tile-tiny .tile-number { font-size: var(--text-xs); line-height: var(--leading-tight); text-align: center; }
 .tile.more { overflow: visible; display: block; }
 .tile.more summary { display: flex; align-items: center; justify-content: center; height: 100%; font-size: var(--text-sm); font-weight: 700; cursor: pointer; list-style: none; text-align: center; }
