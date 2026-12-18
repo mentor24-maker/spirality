@@ -3118,6 +3118,14 @@ if (cmd === 'whoami') {
       say(task, 'unchecked', `PR #${ownPr.number} is already merged, but the move to "${dest.status}" FAILED — nothing recorded; the next pass tries again`);
       return true;
     }
+    // A ticket the relay itself merged and then held for the tracker (SP-617)
+    // already has its merge record; moveMergedTicket's release note is all it
+    // needs. "Merged elsewhere", a second bus line and a second main-moved
+    // round would be false.
+    if (mergeRecordedOnTicket({ comments, prNumber: ownPr.number })) {
+      say(task, 'released', `PR #${ownPr.number} was merged and recorded here earlier; ticket -> ${dest.status} (verified), release note posted by the move`);
+      return true;
+    }
     const noteId = await postNote(task, plan.body, `PR #${ownPr.number} merged elsewhere and the ticket moved to ${dest.status}`);
     say(task, 'merged-elsewhere', `PR #${ownPr.number}${plan.mergedAt ? ` merged at ${plan.mergedAt}` : ''} with no merge word here; ticket -> ${dest.status} (verified)${noteId ? '' : ' (note FAILED, see below)'} (${dest.why})`);
     await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr: ownPr, dest, already: true }), `PR #${ownPr.number} merged elsewhere`);
