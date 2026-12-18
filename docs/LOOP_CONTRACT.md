@@ -803,6 +803,43 @@ for what is new. On 2026-11-30 he answered "A" on CAS-28; the next lane pass
 found the step was Spirality's and posted him a new A/B card re-asking the
 same thing in other words, and he could not tell the options apart (SP-474).
 
+### A card names a check, and the ticket moves on by itself (SP-627)
+
+A card that asks him to save a key in Doppler carries one line in `@@NEEDED`,
+above `Your move:`:
+
+- `Check: secret NAME[, NAME ...]`: every name is saved in the project's own
+  Doppler project and config (the ones `spirality.project.json` names). Names
+  only are read, never a value, the way `npm run doctor` reads them.
+- `Check: none <short reason>`: the card links the Doppler dashboard but no
+  check applies (a key being replaced, whose name is there already).
+
+`ask` runs the check before it posts, and refuses (exit 2, nothing posted) when
+it already passes (nothing to ask him), when Doppler cannot be read, when the
+line cannot be understood, when a card that links the Doppler dashboard has
+neither line, and when the line sits on a card with lettered or numbered
+choices, a `Merge choice:` line, more than one answer on its `Your move:` line,
+a move of Merge or Close, or an `@@EVIDENCE` block (money, or something that
+cannot be undone). A decision, a merge and money stay his click.
+
+On each pass the relay reads the newest question card of every ticket in
+`Needs your input`. With no answer of his, no `HELD BY HAND` note and a check
+on the card, it runs the check:
+
+- every name present: the ticket goes to `Queued`, or to `Rework` when its pull
+  request is open, the move is read back, and one note starting `CHECK PASSED:
+  card <id> asked for ...` says what was seen and which card it answers. The
+  same card is never acted on twice, so a ticket he parks here again by hand
+  stays until he answers; a newer card is a new question;
+- a name missing: nothing is written;
+- Doppler cannot be read: nothing moves and the pass's own report says so;
+- the ticket's pull request is merged, closed or unreadable: nothing moves.
+  A check never takes a ticket to `Live`.
+
+His answer is handled as it always was and the check is not used. `relay
+--dry-run` says what it would move and writes nothing. The button stays for
+anything a machine cannot see.
+
 ### A file link names a commit, never a branch (2026-11-09)
 
 Every GitHub file link a loop writes on a ticket (a card, a test step, a
