@@ -786,6 +786,13 @@ the value up or gets it from somewhere. His "done" is checked by name
 (`doppler secrets --only-names`, which shows no values) before work goes on,
 and a missing name gets a fresh card, not a build (2026-11-18, UB-7).
 
+Restarting a project's own server is none of the four. A lane runs
+`npm run clickup -- restart-server` itself (it restarts only the job the
+project's `server` field names, and proves a new process answers) and never
+puts the restart on a card. On 2026-12-17 a lane on CAS-262 asked Dane to
+restart a server after a key was saved, because a new key changes no file and
+the restart after a pull never fires (SP-628).
+
 A question Dane has already answered is never put to him again. When his
 answer needs work the lane that holds the ticket may not do (a hand-run
 session's step, or another project's), the lane writes one plain note naming

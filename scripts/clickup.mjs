@@ -348,6 +348,11 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   wip-check                                       read-only: may loop-build claim another ticket? One line, "room: N of CAP in flight"
                                                   (exit 0) or "full: N of CAP in flight (<ids>)" (exit 3), the cap from the Settings page
                                                   (SP-238). Exit 1 when it could not tell: the pass goes on without the cap
+  restart-server [--dry-run]                      restarts the acting project's own server (the job its spirality.project.json names under
+                                                  "server", nothing else; takes no job name) and proves it: a new process answers on the port.
+                                                  Prints when it started, Mountain time (exit 0). --dry-run names the job, port and how long
+                                                  it has run, restarts nothing. Exit 2 when the project names no server, 1 on any failure
+                                                  (SP-628). A lane runs this itself; it never asks Dane to restart a server
   release list                                    Spirality's releases: each project and the release it runs (tab-separated), Spirality's own
                                                   as "${OWN_PROJECT_RELEASE}", then the newest release. Exit 1 saying why on a failed read
   release name --project <slug> --to release-<n>  name the release a project runs, read back. Refused (exit 2) for a release with no tag
@@ -3965,6 +3970,24 @@ if (cmd === 'whoami') {
   const said = (xs) => xs.join(', ') || 'none';
   console.error(`project-lanes: ${project.projectSlug} runs ${lanes.length} lane(s) of its own (${said(lanes)}), read back${sent.json.changed ? `: added ${said(sent.json.added ?? [])}, removed ${said(sent.json.removed ?? [])}` : ', unchanged'}.`);
   reportLimits();
+
+} else if (cmd === 'restart-server') {
+  // SP-628: a lane restarts its project's own server itself (a key saved in
+  // Doppler changes no file, so the restart after a pull never fires). Only
+  // the manifest's server job, so the command takes no name. The restart and
+  // the proof are scripts/lib/tracker_restart.sh's restart_server_now.
+  const srv = project.server;
+  const shell = spawnSync('bash', ['-c', 'source "$1"; restart_server_now "$2" "$3" "$4" "$5"', 'x',
+    joinPath(SPIRALITY_ROOT, 'scripts', 'lib', 'tracker_restart.sh'),
+    project.launchdPrefix ?? '', srv?.job ?? '', srv?.port == null ? '' : String(srv.port), flag('dry-run') ? '--dry-run' : ''], { encoding: 'utf8', timeout: 120_000 });
+  const said = (shell.stdout ?? '').trim();
+  if (said) console.log(said);
+  if (shell.error || shell.status === null) {
+    console.error(`restart-server FAILED: the restart did not finish (${shell.error?.message ?? 'killed'})`);
+    process.exit(1);
+  }
+  if (shell.stderr?.trim()) console.error(shell.stderr.trim());
+  process.exit(shell.status);
 
 } else if (cmd === 'wip-check') {
   // Asked by loop-build before it claims (its SKILL.md, SP-238): is the
