@@ -325,8 +325,15 @@ nothing was said for about 4.5 hours, and 18 StarCaster tickets waited on it
 through `Waits on:` lines. `pass-reconcile` only hands back a ticket a lane
 claimed, and the weekly digest speaks on Mondays.
 
-- **The line** is Building's number in `lib/pulse.js` (`STAGE_THRESHOLDS`, 2
-  hours). One owner per number; SP-632 moves it to the Settings page.
+- **The line** is the Settings page's **Quiet After (Hours)** under "Quiet
+  Ticket Alarm" (`quiet.hours`, SP-632): whole hours, 1 to 48, one per project.
+  The default is Building's number in `lib/pulse.js` (`STAGE_THRESHOLDS`, 2
+  hours), so nothing changes until he moves it. The check reads it through
+  `npm run clickup -- settings` on every run and prints it on its first line
+  (`quiet-ticket: using quiet.hours=6 (from the Settings page).`). A settings
+  read that fails uses the default and says so on that line; it never silences
+  the check. One number for every status and lane until a stall shows it needs
+  more.
 - **One post per ticket** when it goes quiet: its id and exact title, how long,
   who holds it (the author of its newest non-human comment: `loop-build`,
   `loop-review`, `hand-run`, or "cannot tell"), how many tickets wait on it,
