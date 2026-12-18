@@ -136,6 +136,26 @@ export function renderProgressReports(reports, { slug, projectName }) {
 }
 
 /**
+ * The Top Five Developments section above a progress report's text
+ * (tracker/topDevelopments.mjs): each development's headline, its paragraph
+ * and its tickets as links. `top` is the report's `topFive` answer:
+ * `written` (with `developments`, or a `summary` line when there are none),
+ * `failed` (with the `problem`) or `pending`.
+ */
+export function renderTopFive(top) {
+  const head = '<h2>Top Five Developments</h2>';
+  if (!top || top.state === 'pending') return `<section class="top-five">${head}<p class="quiet">Being written; check back within the hour.</p></section>`;
+  if (top.state === 'failed') {
+    return `<section class="top-five">${head}<p class="quiet">It could not be written yet: ${escapeHtml(top.problem ?? 'the writer did not answer')}. It is tried again within the hour.</p></section>`;
+  }
+  if (!top.developments.length) return `<section class="top-five">${head}<p>${escapeHtml(top.summary)}</p></section>`;
+  const item = (d, i) => `<li class="top-five-item"><h3>${i + 1}. ${escapeHtml(d.headline)}</h3><p>${escapeHtml(d.paragraph)}</p>${d.tickets.length
+    ? `<p class="quiet top-five-tickets">Tickets: ${d.tickets.map((id) => `<a href="/tickets/${encodeURIComponent(id)}">${escapeHtml(id)}</a>`).join(', ')}</p>`
+    : ''}</li>`;
+  return `<section class="top-five">${head}<ol class="top-five-list">${top.developments.map(item).join('')}</ol></section>`;
+}
+
+/**
  * SP-195: the Docs page's Reference Docs and Work Log section. Every file
  * there is one of the repository's docs/ Markdown files; its kind comes
  * from its folder and its date from the `YYYY-MM-DD` a file name starts

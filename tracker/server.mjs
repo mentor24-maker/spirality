@@ -125,6 +125,7 @@ import { createLaneWaker } from './wakeLanes.mjs';
 import { listCommands, REPO_ROOT } from './commands.mjs';
 import { listDocs, readDoc } from './docsFolder.mjs';
 import { writeDueReports } from './progressReport.mjs';
+import { createTopFive } from './topDevelopments.mjs';
 import { postDueDigests } from './weeklyDigest.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import { CLASS_FIELDS, TYPE_LABELS, filedClass } from '../lib/ticketClass.js';
@@ -826,7 +827,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP, running = { commit: null, startedAt: null } } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP, topFive = null, running = { commit: null, startedAt: null } } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -1878,7 +1879,15 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const project = requireProject(parts[1], me);
       const report = /^[0-9]+$/.test(parts[3]) ? store.progressReport(project.slug, Number(parts[3])) : null;
       if (!report) throw new HttpError(404, 'unknown-report', `${project.name} has no progress report ${parts[3]}.`);
-      return [200, { ...report, projectName: project.name }];
+      // The report's Top Five Developments (tracker/topDevelopments.mjs):
+      // `written` with its developments, `failed` with why the last try did
+      // not write it (it is tried again within the hour), else `pending`.
+      const kept = store.topDevelopmentsFor(project.slug, report.id);
+      const problem = kept ? null : topFive?.problemFor(project.slug, report.id) ?? null;
+      const topFiveState = kept
+        ? { state: 'written', developments: kept.developments, summary: kept.summary }
+        : { state: problem ? 'failed' : 'pending', developments: [], summary: '', problem };
+      return [200, { ...report, projectName: project.name, topFive: topFiveState }];
     }
     if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'docs' && (method === 'GET' || method === 'DELETE')) {
       const project = requireProject(parts[1], me);
@@ -2590,10 +2599,10 @@ export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = e
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, running, runningFrom = REPO_ROOT }) {
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, running, runningFrom = REPO_ROOT }) {
   // The server's own start passes `running`, read before Doppler is asked; this read is the fallback for tests and tools.
   const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
-  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap });
+  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive });
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -2813,7 +2822,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     if (firstSignIn.retry) {
       retryInBackground({ what: 'the Claude sign-in from Doppler', log, attempt: async () => !(await claudeSignIn.refresh()).retry });
     }
-    const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
+    // The Top Five Developments of each project's newest weekly report, written by that same claude.
+    const topFive = createTopFive({ store, log, claude: () => ({ command: claudeCommand, token: claudeSignIn.token() ?? null }) });
+    const server = await startServer({ store, port, host, log, topFive, claudeCommand, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),
@@ -2828,8 +2839,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       for (const w of written) log(`wrote the progress report for ${w.project}, week of ${w.week}`);
       for (const f of failed) log(`progress report for ${f.project} not written: ${f.message}`);
     };
+    // Then each project's newest report gets its Top Five if it has none: a
+    // run that fails is said in the log and tried again at the next check.
+    const writeTopFives = () => { topFive.writeMissing().catch((err) => log(`Top Five Developments check failed: ${err.message}`)); };
     writeReports();
-    setInterval(writeReports, 60 * 60 * 1000).unref();
+    writeTopFives();
+    setInterval(() => { writeReports(); writeTopFives(); }, 60 * 60 * 1000).unref();
     // The weekly digest of outliers (tracker/weeklyDigest.mjs): posted on each
     // project's bus the same Mondays, retried every hour until it lands.
     const postDigests = () => {

@@ -589,6 +589,18 @@ sends a 1-hour reset link to it if it has an account, saying the same
 either way. The page shows a count of tickets waiting on him in the
 browser tab's title, so a pinned tab tells him at a glance.
 
+Each project's newest weekly report also carries a **Top Five Developments**
+section above its text (`tracker/topDevelopments.mjs`): up to five developments
+of the week, each a headline, one paragraph on what changed and why it matters,
+and the tickets it groups. Claude writes it (`claude -p` with the
+`top-developments` skill, restricted, no tools, the week's Live tickets on
+standard input only) after the report exists, from the tracker's hourly check;
+it is kept once per report (`top_developments`) and never rewritten. A week with
+nothing Live gets one line saying so and never runs Claude. A failed run saves
+nothing, is logged, and is tried again at the next check; the report's page says
+"Being written; check back within the hour" until then, or why it could not be
+written. Only a project's newest report is written.
+
 The Reporting page's side panel is **Weekly Reports**: with a project picked,
 its 10 newest weekly Dev Progress Reports (`GET /projects/<slug>/progress-reports`);
 with All Projects, the newest report of each project the reader can see
