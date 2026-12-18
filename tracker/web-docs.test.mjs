@@ -667,4 +667,5 @@ test('a weekly report has a menu drawn from one list of sections, Top Five Devel
   const src = readFileSync(WEB('page-docs.mjs'), 'utf8');
   assert.match(src, /REPORT_SECTIONS\.map/, 'the page draws its sections from the list');
   assert.match(src, /Weekly Report, \$\{report\.title\}/);
+  assert.match(src, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*const key = reportSectionFor/, 'a menu click stays on the page: no history step, no redraw');
 });

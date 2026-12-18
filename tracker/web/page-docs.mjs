@@ -530,6 +530,7 @@ async function drawReport({ slug, id }, back) {
     const link = event.target.closest('a[href^="#"]');
     if (!link) return;
     event.preventDefault();
+    event.stopPropagation();
     const key = reportSectionFor(link.getAttribute('href'));
     history.replaceState(null, '', `#${key}`);
     for (const a of main.querySelectorAll('.report-menu a')) {

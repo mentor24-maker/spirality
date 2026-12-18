@@ -138,7 +138,7 @@ export function renderProgressReports(reports, { slug, projectName }) {
 /**
  * SP-624: the sections of a weekly report, in the order its menu shows them.
  * The one place to add a section: one entry here (its `key` is the address
- * fragment) plus the drawing code in `drawReportSection`.
+ * fragment) plus the drawing code in the `drawn` map inside `drawReport`.
  */
 export const REPORT_SECTIONS = [
   { key: 'top-five', label: 'Top Five Developments' },
