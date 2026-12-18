@@ -1,4 +1,4 @@
-## 2026-12-17 — Updates to Weekly Report formatting - Report formatting
+## 2026-12-17 — Updates to Weekly Report formatting - Report formatting (#543)
 
 The tracker's pages can now draw two more kinds of Markdown: tables (lines
 like `| a | b |` with a `| --- | --- |` line under the first) and links to
