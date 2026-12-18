@@ -1,4 +1,4 @@
-## 2026-12-17 — Add a Top Five Developments section to the weekly report (#PR)
+## 2026-12-17 — Add a Top Five Developments section to the weekly report (#546)
 
 Each weekly Dev Progress Report used to list what went Live as a table of
 ticket lines. It now opens with a **Top Five Developments** section: up to five
