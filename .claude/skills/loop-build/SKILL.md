@@ -546,7 +546,10 @@ once the names are in Doppler, so he need not reply. `ask` runs the check
 first and refuses a card whose keys are already there, and refuses the line on
 a card with choices, a merge, a Close, evidence or more than one answer. The
 relay moves the ticket back to `Queued` (or `Rework`) with a `CHECK PASSED:`
-note; his button stays for when he would rather press it.
+note; his button stays for when he would rather press it. For a fact only the
+project can look up, write `Check: project <name>` when the project's
+`spirality.project.json` lists a `cardChecks` entry of that name (the name
+only, never a command); `ask` refuses a name it does not list.
 
 **A real secret value goes in on the Doppler dashboard, never by a command
 (`DOCTRINE 4.1`, SP-394).** The Doppler command that sets or uploads a secret
