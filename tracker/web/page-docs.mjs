@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive } from './render.mjs';
+import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive, REPORT_SECTIONS, reportSectionFor, renderReportMenu } from './render.mjs';
 import { api, setTitle, main, putTrail, projectToDraw, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused } from './app.mjs';
 
 /**
@@ -497,7 +497,7 @@ export const reportAt = () => {
 };
 
 /**
- * One weekly Dev Progress Report, drawn from its Markdown as a
+ * One weekly report (a menu of its sections), drawn from its Markdown as a
  * documentation file is. Its first "# " heading is the page's own heading.
  * Read only: a report is written once and never changed.
  */
@@ -511,15 +511,32 @@ async function drawReport({ slug, id }, back) {
     putTrail([{ label: 'Docs', href: '/docs' }, { label: 'Not Found' }]);
     return;
   }
-  const heading = `Dev Progress Report, ${report.title}`;
+  const heading = `Weekly Report, ${report.title}`;
   setTitle(`${heading} · Docs · Tracker`);
   const body = report.body.replace(/^(?:[ \t]*\n)*#[ \t]+.*\n?/, '');
+  const current = reportSectionFor(location.hash);
+  const drawn = {
+    'top-five': renderTopFive(report.topFive),
+    'dev-progress': `<section class="description doc progress-report">${renderMarkdown(body)}</section>`,
+  };
   main.innerHTML = `
     ${back}
     <h1>${escapeHtml(heading)}</h1>
-    ${renderTopFive(report.topFive)}
-    <section class="description doc progress-report">${renderMarkdown(body)}</section>
+    ${renderReportMenu(current)}
+    ${REPORT_SECTIONS.map((s) => `<div class="report-section" data-section="${s.key}"${s.key === current ? '' : ' hidden'}>${drawn[s.key]}</div>`).join('')}
     ${back}`;
+  // SP-624: one section shows at a time; the address remembers which, without adding a history step.
+  main.querySelector('.report-menu').addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    event.preventDefault();
+    const key = reportSectionFor(link.getAttribute('href'));
+    history.replaceState(null, '', `#${key}`);
+    for (const a of main.querySelectorAll('.report-menu a')) {
+      if (a === link) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
+    for (const div of main.querySelectorAll('.report-section')) div.hidden = div.dataset.section !== key;
+  });
   // A long title is cut to one line by the stylesheet; the whole title is its hover text.
   for (const cell of main.querySelectorAll('.progress-report td:nth-child(2)')) cell.title = cell.textContent;
   putTrail([{ label: 'Docs', href: '/docs' }, { label: heading }]);

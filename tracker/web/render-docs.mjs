@@ -136,6 +136,24 @@ export function renderProgressReports(reports, { slug, projectName }) {
 }
 
 /**
+ * SP-624: the sections of a weekly report, in the order its menu shows them.
+ * The one place to add a section: one entry here (its `key` is the address
+ * fragment) plus the drawing code in `drawReportSection`.
+ */
+export const REPORT_SECTIONS = [
+  { key: 'top-five', label: 'Top Five Developments' },
+  { key: 'dev-progress', label: 'Dev Progress Report' },
+];
+
+/** The section an address fragment (`#dev-progress`) names; the first one when it names none. */
+export const reportSectionFor = (hash) => REPORT_SECTIONS.find((s) => `#${s.key}` === hash)?.key ?? REPORT_SECTIONS[0].key;
+
+/** The report's menu: one link per section, the current one marked. */
+export function renderReportMenu(current) {
+  return `<nav class="tabs report-menu" aria-label="Report Sections">${REPORT_SECTIONS.map((s) => `<a href="#${s.key}"${s.key === current ? ' aria-current="page"' : ''}>${escapeHtml(s.label)}</a>`).join('')}</nav>`;
+}
+
+/**
  * The Top Five Developments section above a progress report's text
  * (tracker/topDevelopments.mjs): each development's headline, its paragraph
  * and its tickets as links. `top` is the report's `topFive` answer:
@@ -144,7 +162,7 @@ export function renderProgressReports(reports, { slug, projectName }) {
  */
 export function renderTopFive(top) {
   const head = '<h2>Top Five Developments</h2>';
-  if (top?.state === 'none') return `<section class="top-five">${head}<p class="quiet">No Top Five was written for this week.</p></section>`;
+  if (top?.state === 'none') return `<section class="top-five">${head}<p class="quiet">This week's report was written before the Top Five Developments section existed.</p></section>`;
   if (!top || top.state === 'pending') return `<section class="top-five">${head}<p class="quiet">Being written; check back within the hour.</p></section>`;
   if (top.state === 'failed') {
     return `<section class="top-five">${head}<p class="quiet">It could not be written yet: ${escapeHtml(top.problem ?? 'the writer did not answer')}. It is tried again within the hour.</p></section>`;
