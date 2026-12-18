@@ -25,7 +25,12 @@ export function link(href, label) {
   return `<a href="${escapeHtml(href)}" rel="noopener noreferrer" target="_blank">${label}</a>`;
 }
 
-const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`)\]]+)|\*\*([^*\n]+)\*\*|\*([^*\s][^*\n]*)\*/g;
+/** A link to a page on this same site (SP-621): one leading slash, never `//`; opens in the same tab. */
+export function siteLink(href, label) {
+  return `<a href="${escapeHtml(href)}">${label}</a>`;
+}
+
+const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|\/(?!\/)[^\s)]*)\)|(https?:\/\/[^\s<>"'`)\]]+)|\*\*([^*\n]+)\*\*|\*([^*\s][^*\n]*)\*/g;
 
 /** One line or paragraph of inline Markdown, escaped. */
 export function renderInline(text) {
@@ -37,7 +42,7 @@ export function renderInline(text) {
     last = m.index + m[0].length;
     const [, code, label, href, bare, bold, italic] = m;
     if (code !== undefined) out += `<code>${escapeHtml(code)}</code>`;
-    else if (label !== undefined) out += link(href, renderInline(label));
+    else if (label !== undefined) out += (href[0] === '/' ? siteLink : link)(href, renderInline(label));
     else if (bare !== undefined) {
       const [url, tail] = trimUrl(bare);
       out += link(url, escapeHtml(url)) + escapeHtml(tail);
@@ -60,6 +65,22 @@ export const RULE = /^\s*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 export const BULLET = /^\s*[-*+]\s+(.*)$/;
 export const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
 const CHECKBOX = /^\[([ xX])\]\s+(.*)$/;
+
+// A table row, and the separator line under a table's head (`| --- | :-: |`).
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_SEPARATOR = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
+
+/** The cells of one `|` row; `\|` inside a cell is a literal bar. */
+function tableCells(line) {
+  const body = line.trim().slice(1, -1);
+  return body.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
+}
+
+function renderTable(rows) {
+  const cells = (row, tag) => `<tr>${tableCells(row).map((c) => `<${tag}>${renderInline(c)}</${tag}>`).join('')}</tr>`;
+  const body = rows.slice(2).map((r) => cells(r, 'td')).join('');
+  return `<div class="table-wrap"><table><thead>${cells(rows[0], 'th')}</thead><tbody>${body}</tbody></table></div>`;
+}
 
 function listItem(text) {
   const box = CHECKBOX.exec(text);
@@ -115,6 +136,12 @@ export function renderMarkdown(text, { headingIds = false } = {}) {
       continue;
     }
     if (RULE.test(line)) { out.push('<hr>'); i += 1; continue; }
+    if (TABLE_ROW.test(line) && i + 1 < lines.length && TABLE_SEPARATOR.test(lines[i + 1])) {
+      const rows = [];
+      while (i < lines.length && TABLE_ROW.test(lines[i])) rows.push(lines[i++]);
+      out.push(renderTable(rows));
+      continue;
+    }
     const before = i;
     for (const [pattern, tag] of [[BULLET, 'ul'], [NUMBERED, 'ol']]) {
       if (!pattern.test(line)) continue;
@@ -126,7 +153,7 @@ export function renderMarkdown(text, { headingIds = false } = {}) {
     if (i === before) {
       const para = [];
       while (i < lines.length && lines[i].trim() && !FENCE.test(lines[i]) && !HEADING.test(lines[i])
-        && !RULE.test(lines[i]) && !BULLET.test(lines[i]) && !NUMBERED.test(lines[i])) {
+        && !RULE.test(lines[i]) && !(TABLE_ROW.test(lines[i]) && TABLE_SEPARATOR.test(lines[i + 1] ?? '')) && !BULLET.test(lines[i]) && !NUMBERED.test(lines[i])) {
         para.push(renderInline(lines[i++]));
       }
       out.push(`<p>${para.join('<br>')}</p>`);

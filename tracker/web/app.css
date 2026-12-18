@@ -271,6 +271,8 @@ thead th .arrow { font-size: var(--text-xs); }
 td.when, td.status, td.project { white-space: nowrap; }
 .meta { color: var(--ink-secondary); margin: 0.25rem 0 1.5rem; }
 .meta span + span::before { content: " · "; }
+.description table, .docs-main table { margin: 0.5rem 0 1rem; }
+.description th, .docs-main th { font-weight: 700; }
 .description { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.5rem 1.25rem; margin-bottom: 2rem; }
 /* SP-170: the files a ticket made, tinted so they stand out; ink set here so it reads on the tint. */
 .files-made { background: var(--brand-blue-tint); color: var(--ink-primary); border: 2px solid var(--brand-blue); border-radius: var(--radius-input); padding: 0.5rem 1.25rem; margin-bottom: 2rem; }

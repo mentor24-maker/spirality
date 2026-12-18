@@ -2030,3 +2030,24 @@ test('pressing an answer posts it through the comments route with no second ques
   assert.match(wiring.split('await drawAgain')[0], /Not posted: /);
   assert.doesNotMatch(wiring.split('await drawAgain')[0], /kind: 'success'/);
 });
+
+test('renderMarkdown draws a table, with inline Markdown and an escaped bar in a cell (SP-621)', () => {
+  const html = renderMarkdown('| Ticket | Note |\n| --- | :-: |\n| [SP-1](/tickets/SP-1) | a \\| b |\n| `x` | **y** |');
+  assert.match(html, /<div class="table-wrap"><table><thead><tr><th>Ticket<\/th><th>Note<\/th><\/tr><\/thead><tbody>/);
+  assert.match(html, /<td><a href="\/tickets\/SP-1">SP-1<\/a><\/td><td>a \| b<\/td>/);
+  assert.match(html, /<td><code>x<\/code><\/td><td><strong>y<\/strong><\/td><\/tr><\/tbody><\/table><\/div>/);
+});
+
+test('renderMarkdown leaves | lines with no separator as text (SP-621)', () => {
+  const html = renderMarkdown('| a | b |\n| c | d |');
+  assert.doesNotMatch(html, /<table/);
+  assert.match(html, /<p>\| a \| b \|<br>\| c \| d \|<\/p>/);
+  assert.doesNotMatch(renderMarkdown('|'), /<table/);
+});
+
+test('a link to a tracker page opens in the same tab; // and other schemes are not links (SP-621)', () => {
+  assert.equal(renderInline('[x](/tickets/SP-1)'), '<a href="/tickets/SP-1">x</a>');
+  assert.doesNotMatch(renderInline('[x](//evil.example)'), /<a /);
+  assert.doesNotMatch(renderInline('[x](javascript:alert(1))'), /<a /);
+  assert.match(renderInline('[x](https://a.example/p)'), /target="_blank"/);
+});
