@@ -210,7 +210,7 @@ export function renderSearchResults({ query, filters = [], results = [] }) {
   }
   const item = (r) => `
     <li>
-      <p class="result-head"><span class="quiet">${escapeHtml(r.id)}</span> <a href="/t/${encodeURIComponent(r.id)}">${boldMatches(r.name, term)}</a></p>
+      <p class="result-head"><a class="result-id" href="/t/${encodeURIComponent(r.id)}">${escapeHtml(r.id)}</a> <a href="/t/${encodeURIComponent(r.id)}">${boldMatches(r.name, term)}</a></p>
       <p class="quiet">${escapeHtml(r.projectName)} · ${escapeHtml(r.status)}</p>
       ${r.excerpt ? `<p class="excerpt">${boldMatches(r.excerpt, term)} <span class="quiet">${escapeHtml(PLACE_WORDS[r.place] ?? '')}</span></p>` : ''}
     </li>`;
