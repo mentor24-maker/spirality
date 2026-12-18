@@ -371,6 +371,13 @@ test('a plain "Check: secret" card is accepted', () => {
   assert.deepEqual(checkLineProblems(checkCard(`Save A.\nCheck: secret A\n${REPLY}`)), []);
 });
 
+test('a "Check: project" card is accepted, and refused beside the same things a secret check is', () => {
+  assert.deepEqual(checkLineProblems(checkCard('Run the file.\nCheck: project db-file-run\nYour move: Reply "ran it" once it has run.')), []);
+  assert.equal(checkLineProblems(checkCard('Check: project db-file-run\nYour move: Merge, it passed.')).length, 1);
+  assert.equal(checkLineProblems(checkCard('Check: project db-file-run\nYour move: Reply "ran it".', { evidence: 'x' })).length, 1);
+  assert.equal(checkLineProblems(checkCard('Check: project db-file-run --force\nYour move: Reply "ran it".')).length, 1);
+});
+
 test('a check is refused beside lettered choices, a merge choice, Merge or Close, two answers, or evidence', () => {
   const choices = 'A) **Keep it.** Stays.\nB) **Drop it.** Goes.';
   assert.equal(checkLineProblems(checkCard(`Pick.\n${choices}\nCheck: secret A\nYour move: Reply A or B.`)).some((p) => p.includes('choices')), true);

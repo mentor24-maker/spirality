@@ -491,7 +491,7 @@ export function checkLineProblems(card) {
     return problems;
   }
   if (check.kind === 'error') { problems.push(`The card's check line is not usable: ${check.why}.`); return problems; }
-  if (check.kind !== 'secret') return problems;
+  if (check.kind !== 'secret' && check.kind !== 'project') return problems;
   const why = (what) => `A "Check:" line is never allowed on a card with ${what}: a check moves a ticket without his word, and those stay his click. Drop the line.`;
   if (choiceLines(card.needed).length) problems.push(why('lettered or numbered choices'));
   if (readMergeChoice(card.needed)) problems.push(why('a "Merge choice:" line'));

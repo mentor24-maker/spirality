@@ -66,6 +66,8 @@ What each version added:
     needs no change.
   - Added to version 2 later, optional (SP-534, 2026-12-07): `sqlPaths`. A
     version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-629, 2026-12-17): `cardChecks`. A
+    version 2 manifest needs no change.
 
 ## What each entry below says
 
@@ -579,6 +581,38 @@ tracker project, so on a ClickUp project every post would be refused.
 - **Required**: no
 - **Default**: `[]`
 - **Example**: `[{ "name": "broken-links", "command": "node scripts/broken_links.mjs", "everyMinutes": 60, "alarm": false }]` (Spirality has none)
+
+### `cardChecks`
+
+The project's own read-only facts that a ticket's card can wait on (SP-629,
+`docs/LOOP_CONTRACT.md`, "A card names a check"). A card says `Check: project
+<name>` above its `Your move:` line; the relay runs the named command on its
+passes and, when it exits 0, moves the ticket on without his reply. The card
+carries a name only, never a command or an argument, so text on a ticket can
+never make the relay run anything: the command comes from this file on the
+project's `main`. Each entry is an object:
+
+| Field | Required | What it is |
+|---|---|---|
+| `name` | yes | a short slug (`db-file-run`), unique within the list |
+| `command` | yes | the program, then each argument, as separate strings (no shell), run from the project's checkout |
+| `timeoutSeconds` | no, default `20` | a whole number from 1 to 60; past it the command is stopped and counts as "cannot tell" |
+
+The command **must only read**: it changes nothing and calls nothing of
+Spirality's, and it is not given the tracker's sign-in. It exits 0 when the
+fact is true, 3 when it is not true yet, and anything else means "cannot
+tell" (so does a time-out, or a command that cannot start). Only exit 0 moves
+a ticket; anything else leaves it with him and his button in place. Only the
+first line it prints is ever shown, with secret values hidden.
+
+A wrong entry (a missing or unknown field, a command written as one string, a
+name listed twice, a time limit over 60) is refused, naming the entry and the
+field. `ask` refuses a card naming a check this list does not have.
+
+- **Kind**: a list of the objects above
+- **Required**: no
+- **Default**: `[]`
+- **Example**: `[{ "name": "db-file-run", "command": ["node", "scripts/has_run.mjs", "0042_add_assets"] }]` (Spirality has none)
 
 ### `lanePauseCommand`
 
