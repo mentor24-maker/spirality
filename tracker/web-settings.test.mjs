@@ -166,7 +166,7 @@ test('Quiet Days Before Moving: a number box from 0 to 30 with no not-yet line, 
     assert.match(own, /<h4>Wake Times<\/h4>/, 'the home project keeps its other controls');
   } finally { await f.cleanup(); }
   const app = pageScript();
-  assert.match(app, /const numeric = \['seconds', 'count', 'days', 'gigabytes', 'percent'\]\.includes\(tr\.dataset\.kind\);/);
+  assert.match(app, /const numeric = \['seconds', 'count', 'days', 'gigabytes', 'percent', 'hours'\]\.includes\(tr\.dataset\.kind\);/);
 });
 
 test('Disk Space: two GB boxes on the tracker\'s home project only, with no not-yet line (SP-447)', async () => {
@@ -280,8 +280,8 @@ test('npm run clickup -- settings prints every control as name=value, defaults i
     const lines = r.out.trim().split('\n');
     assert.equal(lines.length, f.store.pipelineSettings('alpha').length);
     assert.ok(lines.every((l) => /^[a-z.-]+=[^\s]+$/.test(l)), r.out);
-    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'memory.warn-pct=20', 'memory.alarm-pct=10']) assert.ok(lines.includes(l), l);
-    assert.match(r.err, /18 pipeline control\(s\) for alpha, 1 changed from the default/);
+    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'memory.warn-pct=20', 'memory.alarm-pct=10', 'quiet.hours=2']) assert.ok(lines.includes(l), l);
+    assert.match(r.err, /19 pipeline control\(s\) for alpha, 1 changed from the default/);
     const missing = await f.door('nope', 'settings');
     assert.equal(missing.code, 1);
     assert.equal(missing.out, '');

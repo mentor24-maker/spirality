@@ -120,3 +120,23 @@ test('the record file round-trips', () => {
   writeFileSync(file, `${readFileSync(file, 'utf8')}garbage\n`);
   assert.deepEqual(readRecord(file), [{ ticket: 'SP-1', cause: '' }]);
 });
+
+test('SP-632: the Settings page line is used and printed first; a failed read falls back and says so', async () => {
+  const { readQuietHours } = await import('./quiet_ticket.mjs');
+  const quietFor = (h) => ({ id: 'RS-9', name: 'A ticket', status: 'building', statusSince: ago(h), comments: [], waitsOn: [] });
+  const six = harness({ own: [quietFor(3), { ...quietFor(7), id: 'RS-10' }] });
+  assert.equal(six.run({ readHours: () => ({ hours: 6, note: '' }) }), 0);
+  assert.match(six.state.lines[0], /^quiet-ticket: using quiet\.hours=6 \(from the Settings page\)\./);
+  assert.equal(six.state.record.length, 1);
+  assert.equal(six.state.record[0].ticket, 'RS-10', 'quiet 3 hours is under 6, quiet 7 is over');
+
+  const failed = readQuietHours({ run: () => ({ status: 1, stderr: 'tracker down\n' }) });
+  assert.equal(failed.hours, 2);
+  assert.match(failed.note, /could not read the Settings page \(tracker down\), using the default of 2 hours/);
+  const fb = harness({ own: [quietFor(3)] });
+  fb.run({ readHours: () => failed });
+  assert.match(fb.state.lines[0], /quiet\.hours=2 \(could not read the Settings page/);
+  assert.equal(fb.state.record.length, 1, 'a failed read never silences the check');
+
+  assert.equal(readQuietHours({ run: () => ({ status: 0, stdout: 'wip-cap=5\nquiet.hours=2\n' }) }).hours, 2);
+});
