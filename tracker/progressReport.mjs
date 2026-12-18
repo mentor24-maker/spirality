@@ -77,8 +77,25 @@ const writtenAt = (at) => new Date(at).toLocaleString('en-US', {
   timeZone: REPORT_ZONE, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
 });
 
-/** A ticket as a list line: its id and name, the name's line breaks flattened. */
-const line = (t) => `- ${t.id} ${String(t.name).replace(/\s+/g, ' ').trim()}`;
+/** A ticket's name on one line, safe inside a link label in a table cell: a `|` is escaped and brackets become parentheses so neither can break the row. */
+const cellName = (t) => String(t.name).replace(/\s+/g, ' ').trim().replace(/\[/g, '(').replace(/\]/g, ')').replace(/\|/g, '\\|');
+
+/** A ticket's day in a table cell: "Dec 8, 2026" in Mountain time, "—" when there is none or it cannot be read. */
+const dayCell = (at) => {
+  if (!at) return '—';
+  try { return dayLabel(mountainDate(at)); } catch { return '—'; }
+};
+
+/**
+ * Tickets as a Markdown table: Ticket ID and Title both link to the
+ * ticket's own page (site-relative), then the day it was created and the
+ * day it went Live (`endOf(ticket)`; "—" for none).
+ */
+const table = (items, endOf) => [
+  '| Ticket ID | Title | Start Date | End Date |',
+  '| --- | --- | --- | --- |',
+  ...items.map((t) => `| [${t.id}](/tickets/${t.id}) | [${cellName(t)}](/tickets/${t.id}) | ${dayCell(t.createdAt)} | ${endOf ? dayCell(endOf(t)) : '—'} |`),
+].join('\n');
 
 /**
  * The report's text, as Markdown. `tickets` is every ticket on the project
@@ -104,7 +121,13 @@ export function buildReport({ project, week, from, to, tickets, liveMoves, at })
     const label = DISPLAY[statusOf(t.status)];
     if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-  const list = (items, none) => (items.length ? items.map(line).join('\n') : none);
+  const endedAt = new Map();
+  for (const m of liveMoves) {
+    const day = mountainDate(m.at);
+    if (day >= from && day <= to && (!endedAt.has(m.ticket) || m.at > endedAt.get(m.ticket))) endedAt.set(m.ticket, m.at);
+  }
+  const wentLive = (t) => endedAt.get(t.id);
+  const list = (items, none) => (items.length ? table(items, wentLive) : none);
   const parts = [
     `# Dev Progress Report, ${reportTitle({ from, to })}`,
     `${project.name}, ${reportTitle({ from, to })}. Written ${writtenAt(at)}; the waiting list and the counts are the tracker as it stood then.`,
@@ -114,9 +137,12 @@ export function buildReport({ project, week, from, to, tickets, liveMoves, at })
   if (closed.length) parts.push(`## Closed Without Shipping (${closed.length})`, list(closed, ''));
   parts.push(
     `## Waiting on You (${waiting.length})`,
-    waiting.length
-      ? OPERATOR_HELD_STATUSES.flatMap((s) => waiting.filter((t) => statusOf(t.status) === s).map((t) => `${line(t)} (${DISPLAY[s]})`)).join('\n')
-      : 'Nothing was waiting on you.',
+    ...(waiting.length
+      ? OPERATOR_HELD_STATUSES.flatMap((s) => {
+        const here = waiting.filter((t) => statusOf(t.status) === s);
+        return here.length ? [`### ${DISPLAY[s]} (${here.length})`, table(here, null)] : [];
+      })
+      : ['Nothing was waiting on you.']),
     '## Tickets by Status',
     [...counts].map(([label, n]) => `- ${label}: ${n}`).join('\n'),
   );
