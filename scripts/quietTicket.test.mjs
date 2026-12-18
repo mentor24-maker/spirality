@@ -27,7 +27,7 @@ function harness({ own, others = [], record = [] }) {
 }
 
 const rs14 = { id: 'RS-14', name: 'Switch Reel Spinner over to its own app', status: 'building', statusSince: ago(25),
-  comments: [{ at: ago(4.4), author: { name: 'hand-run', kind: 'machine' } }], waitsOn: [] };
+  comments: [{ at: ago(4.4), author: { name: 'reel-spinner hand-run', kind: 'machine' } }], waitsOn: [] };
 const waiters = Array.from({ length: 18 }, (_, i) => ({ id: `SC-${i}`, waitsOn: ['rs-14'] }));
 
 test('RS-14: one ALARM post, recorded; a second pass says nothing; moving gives one closing line', () => {
@@ -41,7 +41,7 @@ test('RS-14: one ALARM post, recorded; a second pass says nothing; moving gives 
   assert.equal(h.run(), 0);
   assert.equal(h.state.posts.length, 1, 'not said again inside 6 hours');
 
-  const moved = { ...rs14, comments: [{ at: ago(0.1), author: { name: 'hand-run', kind: 'machine' } }] };
+  const moved = { ...rs14, comments: [{ at: ago(0.1), author: { name: 'reel-spinner hand-run', kind: 'machine' } }] };
   const again = harness({ own: [moved], others: waiters, record: h.state.record });
   assert.equal(again.run(), 0);
   assert.equal(again.state.posts.length, 1);
