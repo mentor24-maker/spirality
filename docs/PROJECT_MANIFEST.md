@@ -754,6 +754,13 @@ An object with exactly these three fields:
 The server must be a launchd job of the same user, installed by the project
 itself; Spirality only restarts it.
 
+A lane can also restart it on request, with no pull: `npm run clickup --
+restart-server` (SP-628), for a change no file carries (a key just saved in
+Doppler). It restarts only this `job`, takes no name, and exits 0 only when a
+new process answers on `port`, printing when it started in Mountain time;
+`--dry-run` names the job, port and how long it has run and restarts nothing.
+A project with no `server` field gets exit 2 and nothing is done.
+
 - **Kind**: an object `{ "job", "port", "watch" }`, as above; `null` is the
   same as left out
 - **Required**: no

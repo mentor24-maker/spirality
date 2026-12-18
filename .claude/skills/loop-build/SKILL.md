@@ -520,6 +520,24 @@ Why: a lane found the step behind his answer was another project's work and
 posted him a fresh A/B card that re-asked, in new words, what he had chosen
 an hour before; he could not tell the options apart (CAS-28, 2026-11-30).
 
+**Restarting the project's own server is never his (SP-628).** When a project's
+server must restart to pick up something new (a key just saved in Doppler
+changes no file, so the restart after a pull never fires), run it yourself
+and carry on:
+
+```bash
+npm run clickup -- restart-server            # --dry-run names the job and port, restarts nothing
+```
+
+It restarts only the job `spirality.project.json` names under `server` (it
+takes no name), and exits 0 only when a new process answers on the port,
+printing when it started in Mountain time. Exit 2: the project names no
+server. Exit 1: it failed, and the line says what; report that on the ticket.
+Never put a restart on a card. On CAS-262 (2026-12-17) a lane did, saying "I
+may not restart a service I did not start", which is the Claude program's
+general rule about stopping only programs a session started. This command is
+that permission, narrowed to one named job.
+
 **A real secret value goes in on the Doppler dashboard, never by a command
 (`DOCTRINE 4.1`, SP-394).** The Doppler command that sets or uploads a secret
 shows the value: with no value it echoes what he types and waits for a line
