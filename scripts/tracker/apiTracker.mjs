@@ -361,6 +361,8 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       if (!Array.isArray(out.json?.projects)) return refused(502, 'the tracker answered the releases without a list of projects.');
       return out;
     },
+    /** Which commit the running tracker loaded (`{ commit, startedAt }`, commit null when it could not say), SP-618. Read-only. */
+    running: () => call('GET', '/running'),
     /** One project's release record (`{ slug, own, release, history }`), for a read-back. */
     projectRelease: (slug) => call('GET', `/releases/${encodeURIComponent(slug)}`),
     /** Name a release for a project; the answer is the record as stored. */

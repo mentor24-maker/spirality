@@ -821,6 +821,14 @@ The settings come from the project config (`spirality.project.json`):
     beside it while the server runs; they belong to it, never delete them).
   - `backups/tracker-YYYY-MM-DD.db`: one copy per night, the newest 14 kept.
 
+**A ticket goes Live once the running tracker has its merge** (SP-617). When a
+merge changes a file the server loads, the relay leaves the ticket in its status
+with a note and checks `GET /api/running` (SP-618) on every pass; the ticket
+moves to Live when that commit contains the merge, whichever lane's sync did the
+restart. Fifteen minutes after the merge with no restart, it posts one note and
+one bus line, and keeps checking. Merges that change nothing the server loads go
+Live at the merge, and a project's own server is not checked.
+
 **After a merge, the server restarts itself onto the new code** (SP-150). A
 pull only replaces files on disk; a running server keeps the code it started
 with. So every lane's sync of main (`scripts/run_relay.sh` and
