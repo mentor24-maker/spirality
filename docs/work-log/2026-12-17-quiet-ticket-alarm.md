@@ -1,4 +1,4 @@
-## 2026-12-17 — A ticket can sit in Building for hours with nothing said: alarm on the bus when a ticket in a working status goes quiet (#PR)
+## 2026-12-17 — A ticket can sit in Building for hours with nothing said: alarm on the bus when a ticket in a working status goes quiet (#548)
 
 A ticket moved to Building by a hand-run session sat for about four and a half
 hours with no word on it, while eighteen tickets in another project waited on
