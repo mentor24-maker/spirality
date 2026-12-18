@@ -813,6 +813,13 @@ above `Your move:`:
   only are read, never a value, the way `npm run doctor` reads them.
 - `Check: none <short reason>`: the card links the Doppler dashboard but no
   check applies (a key being replaced, whose name is there already).
+- `Check: project NAME` (SP-629): the project's own read-only command of that
+  name, listed under `cardChecks` in its settings file (`docs/PROJECT_MANIFEST.md`).
+  The card carries the name only, never a command or an argument, so text on a
+  ticket can never make the relay run something; the command comes from the
+  settings file on the project's `main`. It exits 0 when the fact is true, 3
+  when it is not true yet, and anything else (another exit, a time-out, a
+  command that cannot start) means "cannot tell". Only 0 moves the ticket.
 
 `ask` runs the check before it posts, and refuses (exit 2, nothing posted) when
 it already passes (nothing to ask him), when Doppler cannot be read, when the
@@ -826,13 +833,14 @@ On each pass the relay reads the newest question card of every ticket in
 `Needs your input`. With no answer of his, no `HELD BY HAND` note and a check
 on the card, it runs the check:
 
-- every name present: the ticket goes to `Queued`, or to `Rework` when its pull
+- every name present (or a project check exiting 0): the ticket goes to `Queued`, or to `Rework` when its pull
   request is open, the move is read back, and one note starting `CHECK PASSED:
   card <id> asked for ...` says what was seen and which card it answers. The
   same card is never acted on twice, so a ticket he parks here again by hand
   stays until he answers; a newer card is a new question;
-- a name missing: nothing is written;
-- Doppler cannot be read: nothing moves and the pass's own report says so;
+- a name missing, or a project check exiting 3: nothing is written;
+- Doppler cannot be read, or a project check cannot tell or names a check the
+  settings do not list: nothing moves and the pass's own report says so;
 - the ticket's pull request is merged, closed or unreadable: nothing moves.
   A check never takes a ticket to `Live`.
 

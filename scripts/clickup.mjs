@@ -79,6 +79,7 @@ import {
 } from '../lib/relayLane.js';
 import cardCheck from '../lib/cardCheck.js';
 import { runSecretCheck } from './lib/cardCheckDoppler.mjs';
+import { runProjectCheck } from './lib/cardCheckProject.mjs';
 import {
   conflictTicketName, conflictTicketBody, conflictTicketFiledComment, findConflictTicket, unstuckPullRequest, aheadConflictVerdict,
   stalledSummaryHeadline, catchUpClosePlan, fixupLiveNote, catchUpTicketFields,
@@ -1215,6 +1216,10 @@ const SPIRALITY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 // names (SP-270), else this one. The relay runs from the main checkout; the
 // git reads here are a fetch and an in-memory merge, so nothing in it moves.
 const REPO_ROOT = NAMED_PROJECT ?? SPIRALITY_ROOT;
+/** Run a card's check, whichever kind it is (SP-627, SP-629): the verdict, never a throw. */
+const runCardCheck = (check) => (check.kind === 'project'
+  ? runProjectCheck(check, project, { cwd: REPO_ROOT })
+  : runSecretCheck(check, project));
 // Where the git reads that follow the current folder run (worktrees, the
 // claim marker): the named project's checkout, else the current folder.
 const GIT_CWD = NAMED_PROJECT ?? undefined;
@@ -2632,12 +2637,12 @@ if (cmd === 'whoami') {
   if (!noMove && await readyToLaunchRefused(task, status)) process.exit(2);
   let card, commentBody;
   try { ({ card, comment: commentBody } = buildCard(readBody(bodyFile), noMove ? await noMoveStatus(task) : status)); } catch (err) { console.error(`\n${err.message}\n`); process.exit(2); }
-  // A "Check: secret ..." line is run now (SP-627): a check that already passes,
+  // A "Check: secret ..." or "Check: project ..." line is run now (SP-627): a check that already passes,
   // or that nobody could read, posts nothing.
   {
     const check = cardCheck.readCheck(card.needed);
-    if (check.found && check.kind === 'secret') {
-      const problems = cardCheck.checkResultProblems(check, runSecretCheck(check, project));
+    if (check.found && (check.kind === 'secret' || check.kind === 'project')) {
+      const problems = cardCheck.checkResultProblems(check, runCardCheck(check));
       if (problems.length) { console.error(`\nNOTHING WRITTEN: ${problems.join('\n')}\n`); process.exit(2); }
     }
   }
@@ -3529,15 +3534,16 @@ if (cmd === 'whoami') {
       if (plan.act === 'skip' && pr && !pr.state) unchecked.push(`${task.id}: the card's check was not used: ${plan.why}`);
     }
     if (plan.act === 'skip') { say(task, 'check-skipped', plan.why); return true; }
-    const result = runSecretCheck(plan.check, project);
-    if (result.state === 'unreadable') {
-      unchecked.push(`${task.id}: the card's check (${plan.check.names.join(', ')}) could not be run: ${result.why} — not moved this pass`);
+    const result = runCardCheck(plan.check);
+    const what = cardCheck.describeCheck(plan.check);
+    if (result.state === 'unreadable' || result.state === 'unlisted') {
+      unchecked.push(`${task.id}: the card's check (${what}) could not be run: ${result.why} — not moved this pass`);
       say(task, 'unchecked', `the check could not be run: ${result.why}`);
       return true;
     }
-    if (result.state === 'not-yet') { say(task, 'check-waiting', `still missing in Doppler: ${result.missing.join(', ')}`); return true; }
+    if (result.state === 'not-yet') { say(task, 'check-waiting', plan.check.kind === 'project' ? `${what} is not true yet` : `still missing in Doppler: ${result.missing.join(', ')}`); return true; }
     const target = plan.target;
-    if (dryRun) { say(task, 'would-check-pass', `-> "${target}": ${plan.check.names.join(', ')} ${plan.check.names.length === 1 ? 'is' : 'are'} in Doppler (card ${card.id})`); return true; }
+    if (dryRun) { say(task, 'would-check-pass', `-> "${target}": ${what} passes (card ${card.id})`); return true; }
     // The list read is minutes old: read the ticket again right before the write.
     const fresh = await readTaskOrNull(task.id);
     if (!fresh) { unchecked.push(`${task.id}: the card's check passed, but the ticket could not be re-read before the move — not moved this pass`); say(task, 'unchecked', 'could not re-read the ticket before the move'); return true; }
@@ -3554,10 +3560,10 @@ if (cmd === 'whoami') {
     }
     const leftover = (back.assignees || []).map((a) => a.id);
     if (leftover.length) unchecked.push(`${task.id}: moved to "${now}" but assignees did not clear ([${leftover.join(', ')}])`);
-    const noted = await postNote(task, cardCheck.checkPassedText({ cardId: card.id, names: plan.check.names, target: now, at: new Date().toISOString() }),
+    const noted = await postNote(task, cardCheck.checkPassedText({ cardId: card.id, names: plan.check.names, project: plan.check.name, target: now, at: new Date().toISOString() }),
       `the card's check passed and the ticket moved to "${now}"`);
     if (!noted) unchecked.push(`${task.id}: moved to "${now}", but the ${cardCheck.CHECK_PASSED_MARKER} note did not stick — parking this ticket here again by hand could release it again`);
-    say(task, 'check-passed', `-> "${now}": ${plan.check.names.join(', ')} in Doppler (card ${card.id}), note ${noted ? 'verified' : 'UNVERIFIED'}`);
+    say(task, 'check-passed', `-> "${now}": ${what} (card ${card.id}), note ${noted ? 'verified' : 'UNVERIFIED'}`);
     return true;
   };
   const relayNeedsYourInput = async (task) => {
