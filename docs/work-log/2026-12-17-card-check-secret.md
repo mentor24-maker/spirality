@@ -1,4 +1,4 @@
-## 2026-12-17 — Loops ask Dane to report a step they could check themselves: check it and move on without asking (#PR)
+## 2026-12-17 — Loops ask Dane to report a step they could check themselves: check it and move on without asking (#547)
 
 When a ticket asks Dane to save a key in Doppler, the card can now carry one
 extra line, `Check: secret NAME`, naming the key. The relay looks in the
