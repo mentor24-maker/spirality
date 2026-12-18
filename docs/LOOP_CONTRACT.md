@@ -54,7 +54,7 @@ by eye, never a loop's shortcut.
   `<launchdPrefix>.relay`, every 10 minutes), built from the package's
   `mergeOnComment` and `busRelayPlan`; it carries out the **merge phrase** on
   `Ready to launch` and the **hand-back** on `Needs your input`. WaveCenter
-  does not run one yet.
+  does not run one: it stays separate (WC-278).
 
 ## The eight statuses
 

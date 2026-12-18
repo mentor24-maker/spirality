@@ -14,3 +14,5 @@ and `docs/LOOP_CONTRACT.md` drop it from the lists of projects whose lanes
 or copied loop Spirality replaces; the WaveCenter onboarding page carries a
 note that it later left the pipeline. SP-575 has a comment pointing at WC-278.
 Nothing in code changed; the installer refusal is the next slice (SP-636).
+
+Review round 2: the review found three more places that still planned WaveCenter's move. `docs/PLAN.md` now opens with a dated note that its WaveCenter half was overtaken by WC-278, `docs/REBUILD_ON_A_NEW_MAC.md` no longer lists WaveCenter as a project whose copy will be removed, and `docs/LOOP_CONTRACT.md` no longer says WaveCenter will run Spirality's relay "yet".
