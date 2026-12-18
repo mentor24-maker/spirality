@@ -261,10 +261,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
 function weeklySection(projects, pick) {
   const options = [['', 'All Projects'], ...projects.map((p) => [p.slug, p.name])]
     .map(([value, label]) => `<option value="${escapeHtml(value)}"${value === pick.project ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
-  return `<section class="weekly-reports">${sectionHead(2, 'Weekly Reports')}
-    <form class="weekly-pickers">
-    <label>Project: <select data-weekly="project">${options}</select></label>
-    </form>
+  return `<section class="weekly-reports"><div class="weekly-head">${sectionHead(2, 'Weekly Reports')}
+    <select data-weekly="project" aria-label="Project">${options}</select></div>
     <div class="weekly-list"></div></section>`;
 }
 
@@ -278,10 +276,11 @@ export function weeklyList(rows, everyProject, problem = null) {
   const trouble = problem ? `<p class="error">${escapeHtml(problem)}</p>` : '';
   if (rows == null) return '<p class="quiet">The weekly reports could not be read.</p>';
   if (!rows.length) return `<p class="quiet">No weekly reports yet. One is written each Monday.</p>${trouble}`;
-  const item = (x) => `<li><a href="${reportHref(x.slug, x.id)}">${escapeHtml(x.title)}</a>${everyProject ? `<span class="quiet">${escapeHtml(x.projectName)}</span>` : ''}</li>`;
+  const item = (x) => `<tr>${everyProject ? `<td>${escapeHtml(x.projectName)}</td>` : ''}<td><a href="${reportHref(x.slug, x.id)}">${escapeHtml(x.title)}</a></td></tr>`;
+  const table = (part) => `<div class="table-wrap"><table class="weekly-rows"><thead><tr>${everyProject ? '<th scope="col">Project</th>' : ''}<th scope="col">Time Frame</th></tr></thead><tbody>${part.map(item).join('')}</tbody></table></div>`;
   const more = rows.slice(REPORTS_SHOWN);
-  return `<ul class="weekly-rows">${rows.slice(0, REPORTS_SHOWN).map(item).join('')}</ul>${more.length
-    ? `<div class="weekly-more" id="weekly-more" hidden><ul class="weekly-rows">${more.map(item).join('')}</ul></div>
+  return `${table(rows.slice(0, REPORTS_SHOWN))}${more.length
+    ? `<div class="weekly-more" id="weekly-more" hidden>${table(more)}</div>
     <button type="button" class="btn btn-sm weekly-more-button" aria-expanded="false" aria-controls="weekly-more">Show More Reports</button>`
     : ''}${trouble}`;
 }
