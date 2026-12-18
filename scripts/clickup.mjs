@@ -74,9 +74,11 @@ import {
 } from '../lib/mergeOnComment.js';
 import {
   PR_VIEW_FIELDS, markerBookkeeping, recordBookkeeping, emptyBooks, mergeDestination, relayLine,
-  handbackAnswer, earlierAnswerIds, handbackPlan, closePlan, questionCardMove, conflictFilingPlan, CATCH_UP_WORKED_STATUSES,
+  handbackAnswer, earlierAnswerIds, handbackPlan, closePlan, questionCardMove, newestQuestionCard, conflictFilingPlan, CATCH_UP_WORKED_STATUSES,
   mergeWithPreMergeStep, relayTimeLeft, commandLine, mergedBusLine, conflictBusLine, busAnnouncer, stalledHandOffPlan, remindStalledHandOff,
 } from '../lib/relayLane.js';
+import cardCheck from '../lib/cardCheck.js';
+import { runSecretCheck } from './lib/cardCheckDoppler.mjs';
 import {
   conflictTicketName, conflictTicketBody, conflictTicketFiledComment, findConflictTicket, unstuckPullRequest, aheadConflictVerdict,
   stalledSummaryHeadline, catchUpClosePlan, fixupLiveNote, catchUpTicketFields,
@@ -2630,6 +2632,15 @@ if (cmd === 'whoami') {
   if (!noMove && await readyToLaunchRefused(task, status)) process.exit(2);
   let card, commentBody;
   try { ({ card, comment: commentBody } = buildCard(readBody(bodyFile), noMove ? await noMoveStatus(task) : status)); } catch (err) { console.error(`\n${err.message}\n`); process.exit(2); }
+  // A "Check: secret ..." line is run now (SP-627): a check that already passes,
+  // or that nobody could read, posts nothing.
+  {
+    const check = cardCheck.readCheck(card.needed);
+    if (check.found && check.kind === 'secret') {
+      const problems = cardCheck.checkResultProblems(check, runSecretCheck(check, project));
+      if (problems.length) { console.error(`\nNOTHING WRITTEN: ${problems.join('\n')}\n`); process.exit(2); }
+    }
+  }
   // A card naming a merge choice needs a pull request to merge (SP-506).
   if (readMergeChoice(card.needed) && !findPullRequest(await readComments(task))) {
     console.error(`\nNOTHING WRITTEN: the card has a "Merge choice:" line, but ${task} has no "PR opened:" line, so there is nothing to merge. Drop the line and the merge option.\n`);
@@ -3502,6 +3513,53 @@ if (cmd === 'whoami') {
       say(t, 'unchecked', `the relay stopped on this ticket: ${err.message}`);
     }
   }
+  /**
+   * The card's own check (SP-627, lib/cardCheck.js). Returns true when this pass
+   * is done with the ticket (the check handled it, or said why it did not),
+   * false to carry on with the answer path. Only a `Check: secret` line is run,
+   * and only NAMES are read from Doppler.
+   */
+  const relayCardCheck = async (task, comments, verdict) => {
+    const card = newestQuestionCard({ comments, isMachine: isMachineAuthored });
+    let plan = cardCheck.checkPlan({ verdict, card, comments, pr: null });
+    if (plan.act === 'none') return false;
+    if (plan.act === 'run') {
+      const pr = handbackPr(comments);
+      plan = cardCheck.checkPlan({ verdict, card, comments, pr });
+      if (plan.act === 'skip' && pr && !pr.state) unchecked.push(`${task.id}: the card's check was not used: ${plan.why}`);
+    }
+    if (plan.act === 'skip') { say(task, 'check-skipped', plan.why); return true; }
+    const result = runSecretCheck(plan.check, project);
+    if (result.state === 'unreadable') {
+      unchecked.push(`${task.id}: the card's check (${plan.check.names.join(', ')}) could not be run: ${result.why} — not moved this pass`);
+      say(task, 'unchecked', `the check could not be run: ${result.why}`);
+      return true;
+    }
+    if (result.state === 'not-yet') { say(task, 'check-waiting', `still missing in Doppler: ${result.missing.join(', ')}`); return true; }
+    const target = plan.target;
+    if (dryRun) { say(task, 'would-check-pass', `-> "${target}": ${plan.check.names.join(', ')} ${plan.check.names.length === 1 ? 'is' : 'are'} in Doppler (card ${card.id})`); return true; }
+    // The list read is minutes old: read the ticket again right before the write.
+    const fresh = await readTaskOrNull(task.id);
+    if (!fresh) { unchecked.push(`${task.id}: the card's check passed, but the ticket could not be re-read before the move — not moved this pass`); say(task, 'unchecked', 'could not re-read the ticket before the move'); return true; }
+    const before = fresh.status?.status ?? '';
+    if (before.toLowerCase() !== 'needs your input') { say(task, 'skip', `it moved to "${before || '?'}" during this pass — left where it is`); return true; }
+    const rem = (fresh.assignees || []).map((a) => a.id);
+    const out = await tracker.updateTask(task.id, { status: target, assignees: { add: [], rem } });
+    const back = out.res.ok ? await readTaskOrNull(task.id) : null;
+    const now = back?.status?.status ?? '';
+    if (!out.res.ok || now.toLowerCase() !== target.toLowerCase()) {
+      unchecked.push(`${task.id}: the card's check passed, but the move to "${target}" FAILED (${!out.res.ok ? `HTTP ${out.res.status}` : back ? `reads back "${now || '?'}"` : 'could not be read back'}) — the next pass tries again`);
+      say(task, 'unchecked', `move to "${target}" failed`);
+      return true;
+    }
+    const leftover = (back.assignees || []).map((a) => a.id);
+    if (leftover.length) unchecked.push(`${task.id}: moved to "${now}" but assignees did not clear ([${leftover.join(', ')}])`);
+    const noted = await postNote(task, cardCheck.checkPassedText({ cardId: card.id, names: plan.check.names, target: now, at: new Date().toISOString() }),
+      `the card's check passed and the ticket moved to "${now}"`);
+    if (!noted) unchecked.push(`${task.id}: moved to "${now}", but the ${cardCheck.CHECK_PASSED_MARKER} note did not stick — parking this ticket here again by hand could release it again`);
+    say(task, 'check-passed', `-> "${now}": ${plan.check.names.join(', ')} in Doppler (card ${card.id}), note ${noted ? 'verified' : 'UNVERIFIED'}`);
+    return true;
+  };
   const relayNeedsYourInput = async (task) => {
     const comments = await readComments(task.id);
     seen.set(task.id, { task, comments });
@@ -3513,6 +3571,9 @@ if (cmd === 'whoami') {
       return;
     }
     const { verdict } = read;
+    // No answer yet: a check the card names may settle it (SP-627). His word,
+    // a hand-held ticket and a handled answer all go the way they always did.
+    if (verdict.state === 'none' && await relayCardCheck(task, comments, verdict)) return;
     let replies = [];
     if (verdict.state === 'answered') {
       replies = await readReplies(verdict.answer.id);

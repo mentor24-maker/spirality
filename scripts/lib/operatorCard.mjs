@@ -31,6 +31,7 @@
 import sharedCard from '../../lib/operatorCard.js';
 import busRelayPlan from '../../lib/busRelayPlan.js';
 import mergeOnComment from '../../lib/mergeOnComment.js';
+import cardCheck from '../../lib/cardCheck.js';
 import { answerControl, cardMove, replyAnswers, replyLetters, replyUnbuttoned } from '../../tracker/web/render-ticket.mjs';
 
 // The one-line move ("Your move: Close — …") is the shared module's rule, read
@@ -474,6 +475,34 @@ export function answerProblems(card, status = 'needs your input') {
   ];
 }
 
+/**
+ * The card's "Check:" line (SP-627): what is allowed, and what a card that links
+ * the Doppler dashboard must carry. A card that names a check is a plain
+ * report-back ask a machine can settle; it never carries a decision, a merge or
+ * money, so each of those is refused with the check on it. Whether the check
+ * already passes, or can be read, is `ask`'s own step (it needs Doppler).
+ */
+export function checkLineProblems(card) {
+  const problems = [];
+  const check = cardCheck.readCheck(card.needed);
+  const links = cardCheck.linksDopplerDashboard(card.context, card.needed, card.evidence);
+  if (!check.found) {
+    if (links) problems.push('The card links the Doppler dashboard, so it asks him to save a key, and a machine can see when it is saved. Add a "Check: secret NAME[, NAME]" line above "Your move:" (the ticket then moves on by itself), or "Check: none <short reason>" when no check applies (a key being replaced, whose name is there already).');
+    return problems;
+  }
+  if (check.kind === 'error') { problems.push(`The card's check line is not usable: ${check.why}.`); return problems; }
+  if (check.kind !== 'secret') return problems;
+  const why = (what) => `A "Check:" line is never allowed on a card with ${what}: a check moves a ticket without his word, and those stay his click. Drop the line.`;
+  if (choiceLines(card.needed).length) problems.push(why('lettered or numbered choices'));
+  if (readMergeChoice(card.needed)) problems.push(why('a "Merge choice:" line'));
+  const move = readYourMove(card.needed);
+  if (move && move !== 'Reply') problems.push(why(`a "Your move: ${move}"`));
+  const last = String(card.needed).split('\n').map((l) => l.trim()).filter(Boolean).at(-1) || '';
+  if (replyAnswers(last).length + replyLetters(last).length > 1) problems.push(why('more than one answer on its "Your move:" line'));
+  if (costlyTriggers(card.needed).length || String(card.evidence || '').trim()) problems.push(why('money or something that cannot be undone (@@EVIDENCE)'));
+  return problems;
+}
+
 /** Every problem with a card, as plain sentences. Empty when the card is good. */
 export function validateCard(card, status) {
   const problems = [];
@@ -492,6 +521,7 @@ export function validateCard(card, status) {
   problems.push(...mergeChoiceOutsideNeededProblems(card));
   problems.push(...dopplerWriteProblems(card));
   problems.push(...evidenceProblems(card));
+  problems.push(...checkLineProblems(card));
   // @@ASKED is exempt: the card puts his words in a fence of its own, where a
   // "> " line of his is literal text and survives.
   for (const name of ['context', 'needed', 'evidence']) {

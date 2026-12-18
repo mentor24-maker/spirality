@@ -360,3 +360,36 @@ test('buildCard: a chat card is refused in Ready to launch, where nothing acts o
   assert.deepEqual(mjs.answerProblems(card, 'needs your input'), []);
   assert.match(mjs.answerProblems(card, 'ready to launch')[0], /Ready to launch/);
 });
+
+// ── SP-627: the card's "Check:" line ────────────────────────────────────────
+import { checkLineProblems } from './operatorCard.mjs';
+
+const checkCard = (needed, extra = {}) => ({ asked: 'a', context: 'c', needed, evidence: '', ...extra });
+const REPLY = 'Your move: Reply "saved" once the keys are in Doppler.';
+
+test('a plain "Check: secret" card is accepted', () => {
+  assert.deepEqual(checkLineProblems(checkCard(`Save A.\nCheck: secret A\n${REPLY}`)), []);
+});
+
+test('a check is refused beside lettered choices, a merge choice, Merge or Close, two answers, or evidence', () => {
+  const choices = 'A) **Keep it.** Stays.\nB) **Drop it.** Goes.';
+  assert.equal(checkLineProblems(checkCard(`Pick.\n${choices}\nCheck: secret A\nYour move: Reply A or B.`)).some((p) => p.includes('choices')), true);
+  assert.equal(checkLineProblems(checkCard(`Check: secret A\nMerge choice: A\n${REPLY}`)).length >= 1, true);
+  assert.equal(checkLineProblems(checkCard('Check: secret A\nYour move: Merge, it passed.')).length, 1);
+  assert.equal(checkLineProblems(checkCard('Check: secret A\nYour move: Close, done.')).length, 1);
+  assert.equal(checkLineProblems(checkCard('Check: secret A\nYour move: Reply "saved" or "skip".')).length, 1);
+  assert.equal(checkLineProblems(checkCard(`Check: secret A\n${REPLY}`, { evidence: 'x' })).length, 1);
+});
+
+test('a card linking the Doppler dashboard needs a Check line, or "Check: none" and a reason', () => {
+  const link = 'Open https://dashboard.doppler.com/workplace/w/projects/p/configs/dev';
+  assert.equal(checkLineProblems(checkCard(`${link}\n${REPLY}`)).length, 1);
+  assert.deepEqual(checkLineProblems(checkCard(`${link}\nCheck: none the key is replaced, its name is there already\n${REPLY}`)), []);
+  assert.equal(checkLineProblems(checkCard(`${link}\nCheck: none\n${REPLY}`)).length, 1);
+  assert.deepEqual(checkLineProblems(checkCard(`${link}\nCheck: secret A\n${REPLY}`)), []);
+});
+
+test('validateCard carries the check rules', () => {
+  const card = checkCard(`Check: secret A\nYour move: Close, done.`, { context: sixty });
+  assert.ok(validateCard(card).some((p) => p.includes('"Check:" line is never allowed')));
+});
