@@ -334,7 +334,8 @@ claimed, and the weekly digest speaks on Mondays.
   quiet, and one closing line when it moves.
 - **Hallmarks**, each named in the record: `quiet` (past the line),
   `hand-run` (no lane will ever hand it back) and `holds-chain` (other open
-  tickets wait on it, counted across every project on the tracker). A chain
+  tickets wait on it, directly or through a chain of `Waits on:` lines,
+  counted across every project on the tracker). A chain
   makes the post an `ALARM:` and so texted; the others are plain posts.
   Add a hallmark in `lib/quietTicket.js` as a pattern shows up.
 - **The record**, `<log folder>/<project>-quiet-tickets.jsonl`: one JSON line
