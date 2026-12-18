@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports } from './render.mjs';
+import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive } from './render.mjs';
 import { api, setTitle, main, putTrail, projectToDraw, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused } from './app.mjs';
 
 /**
@@ -517,6 +517,7 @@ async function drawReport({ slug, id }, back) {
   main.innerHTML = `
     ${back}
     <h1>${escapeHtml(heading)}</h1>
+    ${renderTopFive(report.topFive)}
     <section class="description doc progress-report">${renderMarkdown(body)}</section>
     ${back}`;
   // A long title is cut to one line by the stylesheet; the whole title is its hover text.

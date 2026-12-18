@@ -514,6 +514,13 @@ CREATE TABLE IF NOT EXISTS progress_reports (
   created_at  TEXT NOT NULL,
   UNIQUE (project, week)
 );
+CREATE TABLE IF NOT EXISTS top_developments (
+  report        INTEGER PRIMARY KEY REFERENCES progress_reports(id),
+  project       TEXT NOT NULL REFERENCES projects(slug),
+  developments  TEXT NOT NULL,
+  summary       TEXT NOT NULL,
+  created_at    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS weekly_digests (
   project     TEXT NOT NULL REFERENCES projects(slug),
   week        TEXT NOT NULL,
@@ -2232,6 +2239,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM next_suggestion_runs WHERE project = ?').run(slug);
         db.prepare('DELETE FROM health_reports WHERE project = ?').run(slug);
         // Its weekly progress reports (tracker/progressReport.mjs) are about this project only.
+        db.prepare('DELETE FROM top_developments WHERE project = ?').run(slug);
         db.prepare('DELETE FROM progress_reports WHERE project = ?').run(slug);
         db.prepare('DELETE FROM weekly_digests WHERE project = ?').run(slug);
         // Its topics go too: there is no other way to remove them yet.
@@ -3707,6 +3715,38 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         }
         return back;
       });
+    },
+
+    /**
+     * Keep the Top Five Developments of one of a project's progress reports
+     * (tracker/topDevelopments.mjs): `developments` is `[{ headline,
+     * paragraph, tickets: [id] }]`, at most five, and `summary` one plain
+     * line (what to say when there are none). Written once: a second for the
+     * same report is refused with `top-five-exists`, never written over. Read
+     * back before it answers `{ report, project, developments, summary,
+     * createdAt }`.
+     */
+    saveTopDevelopments({ project, report, developments, summary, at = now() }) {
+      if (!Array.isArray(developments) || developments.length > 5) throw new StoreError('bad-field', 'the Top Five holds at most five developments.');
+      requireText(summary, "the Top Five's summary");
+      const json = JSON.stringify(developments);
+      return transaction(() => {
+        if (!this.progressReport(project, report)) throw new StoreError('unknown-report', `${project} has no progress report ${report}.`);
+        if (this.topDevelopmentsFor(project, report)) throw new StoreError('top-five-exists', `${project}'s report ${report} already has its Top Five; it is never written over.`);
+        db.prepare('INSERT INTO top_developments (report, project, developments, summary, created_at) VALUES (?, ?, ?, ?, ?)')
+          .run(Number(report), String(project), json, String(summary), at);
+        const back = this.topDevelopmentsFor(project, report);
+        if (!back || JSON.stringify(back.developments) !== json || back.summary !== String(summary)) {
+          throw new StoreError('write-failed', `the Top Five for ${project}'s report ${report} did not read back.`);
+        }
+        return back;
+      });
+    },
+
+    /** The Top Five of one of a project's progress reports, `{ report, project, developments, summary, createdAt }`, or null. */
+    topDevelopmentsFor(project, report) {
+      const r = db.prepare('SELECT * FROM top_developments WHERE project = ? AND report = ?').get(String(project), Number(report));
+      return r ? { report: num(r.report), project: r.project, developments: JSON.parse(r.developments), summary: r.summary, createdAt: r.created_at } : null;
     },
 
     /**
