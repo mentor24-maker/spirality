@@ -1,0 +1,3 @@
+## 2026-12-18 — Toggle on|off Created and Finished on Reporting > Tasks by Day (#552)
+
+On the Reporting page, the two labels at the top right of the Tasks by Day chart ("Tasks Created" and "Tasks Finished") are now switches. Click one and its coloured dot turns grey and its bars disappear; the other set's bars grow to twice their width to fill the room, and the number at the top of the scale follows the bars still showing. Click again and it comes back. Turning both off leaves the empty chart with its dates. It all happens on the page from numbers it already has, and every redraw starts with both on. The new button needed one line in the list of button styles the page checks (and its doctrine page).
