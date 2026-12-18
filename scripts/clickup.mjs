@@ -3482,7 +3482,7 @@ if (cmd === 'whoami') {
     settled.add(task.id);
     const wentTo = moved === HELD ? 'stays until the tracker on the Mini runs it' : `-> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'}`;
     say(task, 'merged', `PR #${pr.number} at ${mergedAt}; ticket ${wentTo} (${dest.why})`);
-    await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr, dest }), `PR #${pr.number} merged`);
+    await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr, dest, held: moved === HELD }), `PR #${pr.number} merged`);
 
     // main just moved: tell every ticket still in flight, so its next pass
     // catches up before review instead of after (task 86bctjffu). A merge in
