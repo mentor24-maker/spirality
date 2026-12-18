@@ -492,7 +492,21 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
     { day: 'x', started: 1, finished: 2 },
   ];
   const svg = productivityChart(days, '2026-11-14');
-  assert.match(svg, /<span class="key started">Tasks Created<\/span><span class="key finished">Tasks Finished<\/span>/);
+  assert.match(svg, /<button type="button" class="key started" data-series="created" aria-pressed="true">Tasks Created<\/button><button type="button" class="key finished" data-series="finished" aria-pressed="true">Tasks Finished<\/button>/);
+  const noCreated = productivityChart(days, '2026-11-14', { started: true });
+  assert.match(noCreated, /class="key started off" data-series="created" aria-pressed="false"/);
+  assert.doesNotMatch(noCreated, /class="bar started"|bar-hit started/, 'a hidden series draws no bars, counts or glow');
+  assert.equal((noCreated.match(/<rect class="bar finished"/g) ?? []).length, 2);
+  assert.match(noCreated, /<rect class="bar finished" x="[\d.]+" y="[\d.]+" width="149\.97"/, 'the shown bars are twice the usual width (usual 74.99)');
+  assert.match(noCreated, /<div class="chart-scale"><span class="chart-label">2<\/span>/, 'the scale follows the shown series');
+  const noFinished = productivityChart(days, '2026-11-14', { finished: true });
+  assert.doesNotMatch(noFinished, /bar finished|bar-hit finished/);
+  assert.match(noFinished, /<div class="chart-scale"><span class="chart-label">3<\/span>/);
+  const none = productivityChart(days, '2026-11-14', { started: true, finished: true });
+  assert.doesNotMatch(none, /<rect class="bar /);
+  assert.match(none, /chart-axis/, 'both off keeps the frame, axis and dates');
+  assert.match(none, /aria-pressed="false"[^]*aria-pressed="false"/);
+  assert.match(css, /\.productivity-chart \.key\.off::before \{ background: var\(--border-strong\)/, 'an off bullet is grey');
   assert.match(svg, /<span class="chart-title">Tasks by Day<\/span>/);
   assert.match(svg, /<svg class="chart chart-plot" viewBox="0 0 600 100" preserveAspectRatio="none"/);
   assert.match(svg, /<div class="chart-scale"><span class="chart-label">3<\/span><span class="chart-label">0<\/span><\/div>/, 'the scale tops out at the tallest bar, as text outside the stretched plot');

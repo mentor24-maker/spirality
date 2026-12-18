@@ -469,9 +469,13 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); font-size: var(--text-sm); }
 .productivity-chart .chart-title { font-weight: 700; }
 .productivity-chart .chart-key { display: flex; gap: var(--space-4); color: var(--ink-secondary); }
+.productivity-chart .key { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.productivity-chart .key.off { color: var(--ink-secondary); }
+.productivity-chart .key.off::before { background: var(--border-strong); }
 .productivity-chart .key::before { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-right: var(--space-1); border-radius: var(--radius-sm); vertical-align: baseline; }
 .productivity-chart .key.started::before { background: var(--brand-blue); }
 .productivity-chart .key.finished::before { background: var(--status-ok); }
+.productivity-chart .key.off::before { background: var(--border-strong); }
 .productivity-chart .chart-body { flex: 1 1 auto; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; column-gap: var(--space-2); min-height: 9rem; padding-top: var(--space-4); }
 .productivity-chart svg.chart { display: block; width: 100%; }
 .productivity-chart svg.chart-plot { grid-area: 1 / 2; height: 100%; min-height: 7rem; }

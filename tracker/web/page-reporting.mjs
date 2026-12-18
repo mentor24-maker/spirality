@@ -239,6 +239,18 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type);
   wireSectionInfo(main);
   wireWeekly(main.querySelector('.weekly-reports'));
+  const chart = main.querySelector('.productivity-chart');
+  if (f && chart) {
+    const off = {};
+    chart.addEventListener('click', (e) => {
+      const button = e.target.closest?.('button[data-series]');
+      if (!button) return;
+      const kind = button.dataset.series === 'created' ? 'started' : button.dataset.series;
+      off[kind] = !off[kind];
+      chart.innerHTML = productivityChart(f.days, chartFrom, off);
+      chart.querySelector(`button[data-series="${kind === 'started' ? 'created' : kind}"]`)?.focus();
+    });
+  }
   for (const button of main.querySelectorAll('.fold-toggle')) {
     button.addEventListener('click', () => {
       const shut = button.closest('.report-fold').classList.toggle('collapsed');
@@ -469,12 +481,15 @@ function healthSection(h) {
  * clock change never shifts a label. A range with nothing in it keeps the
  * frame and says so.
  */
-function productivityChart(days, from) {
+function productivityChart(days, from, off = {}) {
   const list = Array.isArray(days) ? days : [];
+  const keyButton = (kind, name) => `<button type="button" class="key ${kind}${off[kind] ? ' off' : ''}" data-series="${kind === 'started' ? 'created' : kind}" aria-pressed="${off[kind] ? 'false' : 'true'}">${name}</button>`;
   const head = `<figcaption><span class="chart-title">Tasks by Day</span>
-      <span class="chart-key"><span class="key started">Tasks Created</span><span class="key finished">Tasks Finished</span></span></figcaption>`;
-  const top = list.reduce((m, d) => Math.max(m, Number(d.started) || 0, Number(d.finished) || 0), 0);
-  if (!list.length || top === 0) return `${head}<p class="quiet chart-empty">No tasks created or finished in this range.</p>`;
+      <span class="chart-key">${keyButton('started', 'Tasks Created')}${keyButton('finished', 'Tasks Finished')}</span></figcaption>`;
+  const fullTop = list.reduce((m, d) => Math.max(m, Number(d.started) || 0, Number(d.finished) || 0), 0);
+  const shownTop = list.reduce((m, d) => Math.max(m, off.started ? 0 : Number(d.started) || 0, off.finished ? 0 : Number(d.finished) || 0), 0);
+  const top = shownTop || fullTop;
+  if (!list.length || fullTop === 0) return `${head}<p class="quiet chart-empty">No tasks created or finished in this range.</p>`;
   const W = 600;
   const H = 100;
   const D = 18;
@@ -482,7 +497,8 @@ function productivityChart(days, from) {
   const right = 8;
   const plotW = W - left - right;
   const slot = plotW / list.length;
-  const bar = Math.max(1, slot * 0.38);
+  const single = Math.max(1, slot * 0.38);
+  const bar = single;
   const start = localDay(from, 12, 0, 0, 0);
   const label = (i) => {
     if (!start) return '';
@@ -494,9 +510,10 @@ function productivityChart(days, from) {
   let counts = '';
   const bars = list.map((d, i) => {
     const x = left + i * slot + (slot - 2 * bar) / 2;
-    const one = (kind, at) => {
+    const one = (kind, at, wide) => {
       const count = Number(d[kind]) || 0;
-      if (!count) return '';
+      if (off[kind] || !count) return '';
+      const bar = wide ? 2 * single : single;
       const h = (count / top) * H;
       const title = `${escapeHtml(label(i))}: ${count} ${kind === 'started' ? 'created' : kind}`;
       // The count lives in a layer over the plot that is not stretched (see below),
@@ -507,7 +524,8 @@ function productivityChart(days, from) {
         + `<text class="bar-count" x="${px(at + bar / 2, W)}" y="${px(H - h, H)}" dy="-4" text-anchor="middle">${count}</text></g>`;
       return `<rect class="bar ${kind}" x="${fix(at)}" y="${fix(H - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${title}</title></rect>`;
     };
-    return one('started', x) + one('finished', x + bar);
+    const alone = off.started || off.finished;
+    return one('started', x, alone) + one('finished', alone ? x : x + bar, alone);
   }).join('');
   const dates = list.map((_, i) => {
     const last = i === list.length - 1;
