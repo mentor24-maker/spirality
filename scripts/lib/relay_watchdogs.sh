@@ -11,14 +11,15 @@
 #   node <repo>/scripts/stale_ready.mjs --check    a ticket stuck in Ready to launch
 #   node <repo>/scripts/stale_answer.mjs --check   an answer in Needs your input nothing acted on
 #   node <repo>/scripts/reconcile.mjs --check      an open ticket whose pull request GitHub merged or closed (SP-354)
+#   node <repo>/scripts/quiet_ticket.mjs --check   a ticket in Building, In review or Rework gone quiet (SP-631)
 # Each reads the tickets through the door and says what it finds on the bus,
 # once per ticket per reason every 6 hours. A dry run passes --dry-run too:
 # each reads and prints what it would post, and writes nothing.
 #
 # A project with no bus of its own (no busProject in its project config) has
-# its alarms go to the tracker home project's bus (SP-514), so all three run
+# its alarms go to the tracker home project's bus (SP-514), so all four run
 # for it as for a project with a bus. Only a project with nowhere at all to
-# post would exit 2 on each, as three FAILED lines on every pass (SP-386):
+# post would exit 2 on each, as four FAILED lines on every pass (SP-386):
 # with --no-bus none of them runs, and the relay says once per pass that they
 # were skipped, as a failure (relay_no_bus_line).
 #
@@ -46,7 +47,7 @@ run_relay_watchdogs() {
   [ -n "$nobus" ] && return 0
   local args=(--check)
   [ -n "$dry" ] && args+=(--dry-run)
-  for name in stale-ready stale-answer reconcile; do
+  for name in stale-ready stale-answer reconcile quiet-ticket; do
     file="$repo/scripts/${name//-/_}.mjs"
     # A project's own copy of the runners (the setup wizard's, until its
     # lanes run from Spirality's folder) may not carry the watchdog yet: one
@@ -141,7 +142,7 @@ relay_predates_line() {
 # of its own, and the home project's cannot be found): a failure to fix, not
 # a state to expect, and the ticket watchdogs do not run (SP-514).
 relay_no_bus_line() {
-  echo "[relay] FAILED: ${1:-this project} has no bus (no busProject in its project config) and the tracker home project's bus could not be found, so the heartbeat, stale-ready, stale-answer, reconcile, throughput and checkout-currency checks have nowhere to post and no alarm from this project will reach anyone. The heartbeat, throughput and checkout-currency readings still print here."
+  echo "[relay] FAILED: ${1:-this project} has no bus (no busProject in its project config) and the tracker home project's bus could not be found, so the heartbeat, stale-ready, stale-answer, reconcile, quiet-ticket, throughput and checkout-currency checks have nowhere to post and no alarm from this project will reach anyone. The heartbeat, throughput and checkout-currency readings still print here."
 }
 
 # The daily plist-drift check (SP-499). A change to a plist in
