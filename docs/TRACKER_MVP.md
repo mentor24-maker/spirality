@@ -777,6 +777,21 @@ updates instead of the relay's 10-minute poll, server-side contract rules.
 
 ## Running it
 
+**Which code is running.** `GET /running` (signed in, like every other read;
+a lane's token works) answers `{ "commit": "<40-character sha>", "startedAt":
+"<ISO time>" }`: the commit the server's own checkout was on when it started,
+read once at start, and when it started. A commit made or pulled afterwards
+does not change it, because it says what the server loaded, not what is on
+disk. A lane compares it with a merge to learn whether the tracker is yet
+running that merge. Where git cannot say (no git, not a checkout) the server
+still starts, logs one `running commit:` line, and the commit is `null`, never
+a guess.
+
+The commit is read first thing when the server starts, before Doppler is asked,
+so a pull landing during start-up cannot change it. It names the server code:
+the page files under `tracker/web` are read from disk on each request, so they
+can be newer than the commit it names.
+
 The tracker runs on the Mini as two launchd jobs (launchd is the Mac's own
 service manager: it starts a job at login, restarts it if it stops, and
 survives a reboot). `scripts/install_loop_runner.sh` installs them beside the
