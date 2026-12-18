@@ -517,8 +517,10 @@ async function drawReport({ slug, id }, back) {
   main.innerHTML = `
     ${back}
     <h1>${escapeHtml(heading)}</h1>
-    <section class="description doc">${renderMarkdown(body)}</section>
+    <section class="description doc progress-report">${renderMarkdown(body)}</section>
     ${back}`;
+  // A long title is cut to one line by the stylesheet; the whole title is its hover text.
+  for (const cell of main.querySelectorAll('.progress-report td:nth-child(2)')) cell.title = cell.textContent;
   putTrail([{ label: 'Docs', href: '/docs' }, { label: heading }]);
 }
 

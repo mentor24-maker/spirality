@@ -28,8 +28,8 @@ test('a report week is Monday to Sunday by Mountain time, dated the Monday after
 
 test('a report says what went Live in its week, what is waiting on Dane, and the tickets in each status', () => {
   const tickets = [
-    { id: 'P-1', number: 1, name: 'Ship the thing', status: 'live', outcome: 'done' },
-    { id: 'P-2', number: 2, name: 'Pick a colour', status: 'needs your input' },
+    { id: 'P-1', number: 1, name: 'Ship the thing | now [fast]', status: 'live', outcome: 'done', createdAt: '2026-11-20T18:00:00Z' },
+    { id: 'P-2', number: 2, name: 'Pick a colour', status: 'needs your input', createdAt: '2026-11-21T18:00:00Z' },
     { id: 'P-3', number: 3, name: 'Not needed', status: 'live', outcome: 'wont-do' },
     { id: 'P-4', number: 4, name: 'Shipped long ago', status: 'live', outcome: 'done' },
     { id: 'P-5', number: 5, name: 'Merge me', status: 'ready to launch' },
@@ -48,9 +48,10 @@ test('a report says what went Live in its week, what is waiting on Dane, and the
   assert.equal(title, 'Nov 23 to Nov 29, 2026');
   assert.match(body, /^# Dev Progress Report, Nov 23 to Nov 29, 2026\n/);
   assert.match(body, /Written Dec 1, 2026, 10:00 AM MST/, 'when it was written, in Mountain time');
-  assert.match(body, /## Went Live \(1\)\n\n- P-1 Ship the thing\n/, 'once, though it moved twice; never one shipped another week or since reopened');
-  assert.match(body, /## Closed Without Shipping \(1\)\n\n- P-3 Not needed\n/);
-  assert.match(body, /## Waiting on You \(2\)\n\n- P-5 Merge me \(Ready to launch\)\n- P-2 Pick a colour \(Needs your input\)\n/);
+  const head = '| Ticket ID | Title | Start Date | End Date |\n| --- | --- | --- | --- |\n';
+  assert.ok(body.includes(`## Went Live (1)\n\n${head}| [P-1](/tickets/P-1) | [Ship the thing \\| now (fast)](/tickets/P-1) | Nov 20, 2026 | Nov 29, 2026 |\n`), 'a table: once, though it moved twice (the later move is its end); ID and title link; | escaped, brackets softened');
+  assert.ok(body.includes(`## Closed Without Shipping (1)\n\n${head}| [P-3](/tickets/P-3) | [Not needed](/tickets/P-3) | — | Nov 26, 2026 |\n`));
+  assert.ok(body.includes(`## Waiting on You (2)\n\n### Ready to launch (1)\n\n${head}| [P-5](/tickets/P-5) | [Merge me](/tickets/P-5) | — | — |\n\n### Needs your input (1)\n\n${head}| [P-2](/tickets/P-2) | [Pick a colour](/tickets/P-2) | Nov 21, 2026 | — |\n`), 'one table per status, no end date');
   assert.match(body, /## Tickets by Status\n\n- Requested: 0\n- Rework: 1\n- Queued: 0\n- Building: 0\n- In review: 0\n- Needs your input: 1\n- Ready to launch: 1\n- Live: 3\n$/);
   const quiet = buildReport({ project: { name: 'Proj' }, ...dueWeek(new Date('2026-12-01T17:00:00Z')), tickets: [], liveMoves: [], at: '2026-12-01T17:00:00Z' }).body;
   assert.match(quiet, /## Went Live \(0\)\n\nNothing went Live this week\./);
