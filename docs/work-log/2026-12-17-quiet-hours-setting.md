@@ -1,4 +1,4 @@
-## 2026-12-17 — Let Dane set how long a working ticket may go quiet before the alarm, on the Settings page (#PR)
+## 2026-12-17 — Let Dane set how long a working ticket may go quiet before the alarm, on the Settings page (#551)
 
 The quiet-ticket alarm used to speak after a fixed two hours. There is now a
 "Quiet Ticket Alarm" group on every project's Settings page with one box,
