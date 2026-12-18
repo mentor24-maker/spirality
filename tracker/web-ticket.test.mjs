@@ -2048,6 +2048,7 @@ test('renderMarkdown leaves | lines with no separator as text (SP-621)', () => {
 test('a link to a tracker page opens in the same tab; // and other schemes are not links (SP-621)', () => {
   assert.equal(renderInline('[x](/tickets/SP-1)'), '<a href="/tickets/SP-1">x</a>');
   assert.doesNotMatch(renderInline('[x](//evil.example)'), /<a /);
+  assert.doesNotMatch(renderInline('[x](/\\evil.example)'), /<a /);
   assert.doesNotMatch(renderInline('[x](javascript:alert(1))'), /<a /);
   assert.match(renderInline('[x](https://a.example/p)'), /target="_blank"/);
 });
