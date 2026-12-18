@@ -589,8 +589,15 @@ sends a 1-hour reset link to it if it has an account, saying the same
 either way. The page shows a count of tickets waiting on him in the
 browser tab's title, so a pinned tab tells him at a glance.
 
+A weekly report's page is headed "Weekly Report, <week>" and has a menu of its
+sections under the heading (SP-624): Top Five Developments, then Dev Progress
+Report. One shows at a time, Top Five Developments first; the address keeps the
+pick (`#top-five`, `#dev-progress`). The sections are one list,
+`REPORT_SECTIONS` in `tracker/web/render-docs.mjs`; a report from before the
+Top Five existed says so in that section.
+
 Each project's newest weekly report also carries a **Top Five Developments**
-section above its text (`tracker/topDevelopments.mjs`): up to five developments
+section (`tracker/topDevelopments.mjs`): up to five developments
 of the week, each a headline, one paragraph on what changed and why it matters,
 and the tickets it groups. Claude writes it (`claude -p` with the
 `top-developments` skill, restricted, no tools, the week's Live tickets on

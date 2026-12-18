@@ -194,7 +194,7 @@ test('the report page shows the Top Five above the report, with ticket links, an
   assert.match(html, /<h2>Top Five Developments<\/h2>/);
   assert.match(html, /<h3>1\. A &lt;b&gt;<\/h3><p>Why &amp; how\.<\/p>/);
   assert.match(html, /<a href="\/tickets\/P-1">P-1<\/a>, <a href="\/tickets\/P-2">P-2<\/a>/);
-  assert.match(renderTopFive({ state: 'none' }), /No Top Five was written for this week\./);
+  assert.match(renderTopFive({ state: 'none' }), /written before the Top Five Developments section existed/);
   assert.doesNotMatch(renderTopFive({ state: 'none' }), /Being written/);
   assert.match(renderTopFive({ state: 'pending' }), /Being written; check back within the hour\./);
   assert.match(renderTopFive({ state: 'failed', problem: 'it <broke>' }), /It could not be written yet: it &lt;broke&gt;\./);
