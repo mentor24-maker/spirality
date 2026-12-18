@@ -1,7 +1,8 @@
 # The loop contract
 
 This is the one written statement of how a ticket moves through the
-development loop that builds StarCaster, WaveCenter and Spirality. Each
+development loop that builds StarCaster and Spirality. (WaveCenter keeps its
+own door and uses the tracker only through its API, WC-278.) Each
 project links here instead of restating it. If a project's own docs and this
 file disagree, this file is right and the project's docs are a bug.
 
