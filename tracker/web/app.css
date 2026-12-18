@@ -273,6 +273,13 @@ td.when, td.status, td.project { white-space: nowrap; }
 .meta span + span::before { content: " · "; }
 .description table, .docs-main table { margin: 0.5rem 0 1rem; }
 .description th, .docs-main th { font-weight: 700; }
+/* SP-622: a weekly report's tables are one line a row; the Title column takes the spare width and ends in an ellipsis. */
+.progress-report .table-wrap { overflow-x: auto; }
+.progress-report table { width: 100%; table-layout: fixed; }
+.progress-report th, .progress-report td { white-space: nowrap; }
+.progress-report th:nth-child(1), .progress-report td:nth-child(1) { width: 7rem; }
+.progress-report th:nth-child(3), .progress-report td:nth-child(3), .progress-report th:nth-child(4), .progress-report td:nth-child(4) { width: 9rem; }
+.progress-report td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
 .description { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.5rem 1.25rem; margin-bottom: 2rem; }
 /* SP-170: the files a ticket made, tinted so they stand out; ink set here so it reads on the tint. */
 .files-made { background: var(--brand-blue-tint); color: var(--ink-primary); border: 2px solid var(--brand-blue); border-radius: var(--radius-input); padding: 0.5rem 1.25rem; margin-bottom: 2rem; }
