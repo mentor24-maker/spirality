@@ -312,10 +312,10 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   release.quiet-days is above 0 to the newest release once that has run that
                                                   many days with no ALARM on this project's bus, and tells its bus (SP-277).
                                                   One line per ticket he holds. --dry-run prints what it would do, writes nothing
-  tickets --json [--include-closed] [--project <slug>] [--comments]
+  tickets --json [--include-closed] [--project <slug>] [--comments] [--waits]
                                                   read-only: the tickets as JSON for a scheduled check, one object each (id,
                                                   name, status, priority, tags, type, startedBy, outcome, created, updated, statusSince; --comments adds
-                                                  the top-level comments). Exit 1 naming what failed, printing nothing, on any failed read
+                                                  the top-level comments; --waits adds waitsOn, the ids its Waits on: line names). Exit 1 naming what failed, printing nothing, on any failed read
   replies --task <id> --comment <id> --json       read-only: one comment's replies as a JSON list, oldest first, in the
                                                   tickets --json comment shape (what stale-answer reads for the relay's
                                                   hand-back-done reply). Exit 1, printing nothing, on a failed read
@@ -3911,7 +3911,8 @@ if (cmd === 'whoami') {
   if (process.argv.includes('--project') && !slug) usage();
   const list = slug || LOOP_QUEUE_LIST;
   const withComments = flag('comments');
-  const listed = await fetchAllTasks(list, { includeClosed: flag('include-closed'), strict: true });
+  const withWaits = flag('waits');
+  const listed = await fetchAllTasks(list, { includeClosed: flag('include-closed'), strict: true, markdown: withWaits });
   const out = [];
   const problems = [];
   for (const t of listed) {
@@ -3926,7 +3927,7 @@ if (cmd === 'whoami') {
       if (read.problem) problems.push({ id: t.id, what: 'comments', problem: read.problem });
       else comments = read.comments;
     }
-    out.push(ticketsJson.ticketJson(t, { statusSince, comments, operatorId: OPERATOR_ID }));
+    out.push(ticketsJson.ticketJson(t, { statusSince, comments, operatorId: OPERATOR_ID, waits: withWaits ? waitsOn(waitsOnText(t)) : undefined }));
   }
   const failed = ticketsJson.failedReadsLine(problems);
   if (failed) {

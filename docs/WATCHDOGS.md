@@ -293,9 +293,8 @@ It names, by id and exact title:
 - every ticket that spent more than 3 times its stage's median in Requested,
   Queued, Building, In review or Rework, with the stage and how long. A ticket
   still sitting in the stage at the week's end counts ("still there at the week's end"), even if it moved minutes later, so one stuck in Building
-  or In review shows up weekly; nothing pages him within hours for it, and no
-  per-ticket alarm does either today (`throughput` watches the queue as a
-  whole). A stage's median needs 3 finished stretches, and a stretch under an
+  or In review shows up weekly; the quiet-ticket alarm (below) is what says
+  so within hours, and `throughput` watches the queue as a whole. A stage's median needs 3 finished stretches, and a stretch under an
   hour is never named, so a tiny median cannot make noise;
 - the send-back rate (reviews that ended in Rework, out of reviews that ended)
   and every ticket sent back more than once;
@@ -311,6 +310,40 @@ A week with none of that is one line saying so, plus the link to the Reporting
 page, so silence always means the digest itself broke. Dane's two stages are
 left out; `stale-answer` and `stale-ready` watch them. It reads what the
 tracker already holds and uses no Claude quota.
+
+## A ticket gone quiet (SP-631)
+
+`npm run quiet-ticket` (`lib/quietTicket.js`, `scripts/quiet_ticket.mjs`) is
+the per-ticket alarm for a ticket held in Building, In review or Rework with
+no comment and no status change for longer than the line. The relay runs it
+with `--check` on every wake, after the other three ticket watchdogs, under
+the same time limit; a failure is one `FAILED` line and never changes the
+relay's verdict. It reads at most every ten minutes.
+
+It was built for RS-14 on 2026-12-17: a hand-run session moved it to Building,
+nothing was said for about 4.5 hours, and 18 StarCaster tickets waited on it
+through `Waits on:` lines. `pass-reconcile` only hands back a ticket a lane
+claimed, and the weekly digest speaks on Mondays.
+
+- **The line** is Building's number in `lib/pulse.js` (`STAGE_THRESHOLDS`, 2
+  hours). One owner per number; SP-632 moves it to the Settings page.
+- **One post per ticket** when it goes quiet: its id and exact title, how long,
+  who holds it (the author of its newest non-human comment: `loop-build`,
+  `loop-review`, `hand-run`, or "cannot tell"), how many tickets wait on it,
+  and the `why-stuck` skill as the next step. Said again every 6 hours while
+  quiet, and one closing line when it moves.
+- **Hallmarks**, each named in the record: `quiet` (past the line),
+  `hand-run` (no lane will ever hand it back) and `holds-chain` (other open
+  tickets wait on it, counted across every project on the tracker). A chain
+  makes the post an `ALARM:` and so texted; the others are plain posts.
+  Add a hallmark in `lib/quietTicket.js` as a pattern shows up.
+- **The record**, `<log folder>/<project>-quiet-tickets.jsonl`: one JSON line
+  per stall (ticket, status, holder, hallmarks, quietSince, foundAt,
+  lastPostedAt, movedAt, and an empty `cause` for a person or a later ticket
+  to fill). It is also what says a stall was already announced.
+- A project it cannot read (for the waiter count) lowers the count, which the
+  report says; it never hides a stall. Requested, Queued, Needs your input and
+  Ready to launch have their own checks. It only speaks: it moves nothing.
 
 ## The calls for Dane
 

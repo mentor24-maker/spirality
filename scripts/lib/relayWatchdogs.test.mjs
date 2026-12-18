@@ -24,6 +24,7 @@ process.exit(Number(process.env.${name.toUpperCase()}_EXIT || 0));
   writeFileSync(join(repo, 'scripts', 'stale_ready.mjs'), stand('stale_ready'));
   if (answer) writeFileSync(join(repo, 'scripts', 'stale_answer.mjs'), stand('stale_answer'));
   writeFileSync(join(repo, 'scripts', 'reconcile.mjs'), stand('reconcile'));
+  writeFileSync(join(repo, 'scripts', 'quiet_ticket.mjs'), stand('quiet_ticket'));
   writeFileSync(join(repo, 'calls'), '');
   return { repo, calls: () => readFileSync(join(repo, 'calls'), 'utf8').split('\n').filter(Boolean) };
 }
@@ -37,10 +38,10 @@ function step(s, args = [], env = {}) {
   });
 }
 
-test('all three watchdogs run with --check, one after the other', () => {
+test('all four watchdogs run with --check, one after the other', () => {
   const s = scratch();
   const r = step(s);
-  assert.deepEqual(s.calls(), ['stale_ready --check', 'stale_answer --check', 'reconcile --check']);
+  assert.deepEqual(s.calls(), ['stale_ready --check', 'stale_answer --check', 'reconcile --check', 'quiet_ticket --check']);
   assert.match(r.stdout, /returned 0/);
   assert.doesNotMatch(r.stdout, /FAILED/);
 });
@@ -48,15 +49,23 @@ test('all three watchdogs run with --check, one after the other', () => {
 test('a dry run passes --dry-run to each', () => {
   const s = scratch();
   step(s, ['--dry-run']);
-  assert.deepEqual(s.calls(), ['stale_ready --check --dry-run', 'stale_answer --check --dry-run', 'reconcile --check --dry-run']);
+  assert.deepEqual(s.calls(), ['stale_ready --check --dry-run', 'stale_answer --check --dry-run', 'reconcile --check --dry-run', 'quiet_ticket --check --dry-run']);
 });
 
 test('a failing watchdog is named, the next still runs, and the relay is never failed', () => {
   const s = scratch();
   const r = step(s, [], { STALE_READY_EXIT: '1' });
   assert.match(r.stdout, /\[relay\] the stale-ready check FAILED \(exit 1;/);
-  assert.deepEqual(s.calls(), ['stale_ready --check', 'stale_answer --check', 'reconcile --check']);
+  assert.deepEqual(s.calls(), ['stale_ready --check', 'stale_answer --check', 'reconcile --check', 'quiet_ticket --check']);
   assert.match(r.stdout, /returned 0/);
+});
+
+test('a failing quiet-ticket check is one FAILED line and the relay\'s verdict is unchanged (SP-631)', () => {
+  const s = scratch();
+  const r = step(s, [], { QUIET_TICKET_EXIT: '2' });
+  assert.match(r.stdout, /\[relay\] the quiet-ticket check FAILED \(exit 2;/);
+  assert.match(r.stdout, /returned 0/);
+  assert.deepEqual(s.calls(), ['stale_ready --check', 'stale_answer --check', 'reconcile --check', 'quiet_ticket --check']);
 });
 
 test('a failing reconcile check is one FAILED line and the relay\'s verdict is unchanged (SP-354)', () => {
@@ -71,7 +80,7 @@ test('a checkout without a watchdog says so in one line and carries on', () => {
   const s = scratch({ answer: false });
   const r = step(s);
   assert.match(r.stdout, /stale-answer: not in this checkout \(no scripts\/stale_answer\.mjs\)/);
-  assert.deepEqual(s.calls(), ['stale_ready --check', 'reconcile --check']);
+  assert.deepEqual(s.calls(), ['stale_ready --check', 'reconcile --check', 'quiet_ticket --check']);
   assert.match(r.stdout, /returned 0/);
 });
 
@@ -92,7 +101,7 @@ if (process.env.${name.toUpperCase()}_EXIT) process.exit(Number(process.env.${na
 // With no bus a post is due and cannot land; a dry run, --no-post or a report posts nothing.
 process.exit(!(process.env.BUS || process.env.HOME_BUS) && args.includes('--check') && !args.includes('--dry-run') && !args.includes('--no-post') ? ${code} : 0);
 `;
-  for (const [name, code] of [['heartbeat', 2], ['stale_ready', 2], ['stale_answer', 2], ['reconcile', 2], ['loop_throughput', 3], ['checkout_currency', 1]]) {
+  for (const [name, code] of [['heartbeat', 2], ['stale_ready', 2], ['stale_answer', 2], ['reconcile', 2], ['quiet_ticket', 2], ['loop_throughput', 3], ['checkout_currency', 1]]) {
     writeFileSync(join(s.repo, 'scripts', `${name}.mjs`), nowhere(name, code));
   }
   // The config reader: BUS is the busProject; HOME_BUS the home project's bus
@@ -147,7 +156,7 @@ test('no bus of its own but a home bus: its alarms go there and every watchdog r
   const r = pass(s, { HOME_BUS: 'spirality' });
   assert.match(r.stdout, /\[relay\] example has no bus of its own, so its alarms go to spirality's bus/);
   assert.doesNotMatch(r.stdout, /skipped|expected, not a failure|FAILED/);
-  assert.deepEqual(s.calls(), ['heartbeat --check', 'stale_ready --check', 'stale_answer --check', 'reconcile --check', 'loop_throughput --check', 'checkout_currency --check --before abc123'],
+  assert.deepEqual(s.calls(), ['heartbeat --check', 'stale_ready --check', 'stale_answer --check', 'reconcile --check', 'quiet_ticket --check', 'loop_throughput --check', 'checkout_currency --check --before abc123'],
     'no --no-bus: the heartbeat and the ticket watchdogs run as for a project with a bus');
 });
 
@@ -166,7 +175,7 @@ test('a bus: no skip line, every watchdog runs with --check exactly as before', 
   const r = pass(s, { BUS: 'example-bus' });
   assert.doesNotMatch(r.stdout, /skipped/);
   assert.doesNotMatch(r.stdout, /FAILED/);
-  assert.deepEqual(s.calls(), ['heartbeat --check', 'stale_ready --check', 'stale_answer --check', 'reconcile --check', 'loop_throughput --check', 'checkout_currency --check --before abc123']);
+  assert.deepEqual(s.calls(), ['heartbeat --check', 'stale_ready --check', 'stale_answer --check', 'reconcile --check', 'quiet_ticket --check', 'loop_throughput --check', 'checkout_currency --check --before abc123']);
 });
 
 test('a bus whose posts fail still reads FAILED: the skip is only for a project with no bus', () => {
@@ -240,7 +249,7 @@ test('a failing funnel watchdog is one FAILED line, the ticket watchdogs still r
   const s = funnelScratch({ url: 'https://example.ts.net:8443' });
   const r = step(s, [], { FUNNEL_EXIT: '1' });
   assert.equal(r.stdout.split('\n').filter((l) => /\[relay\] the funnel check FAILED \(exit 1;/.test(l)).length, 1, r.stdout);
-  assert.deepEqual(s.calls().filter((c) => !c.startsWith('funnel')), ['stale_ready --check', 'stale_answer --check', 'reconcile --check']);
+  assert.deepEqual(s.calls().filter((c) => !c.startsWith('funnel')), ['stale_ready --check', 'stale_answer --check', 'reconcile --check', 'quiet_ticket --check']);
   assert.match(r.stdout, /returned 0/);
 });
 
