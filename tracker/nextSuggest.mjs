@@ -16,6 +16,8 @@
  *   it, and ignores the machine's own Claude settings files.
  *   `npm run check:suggest-confinement` proves it with the real `claude`
  *   against a file outside the folder (scripts/check_suggest_confinement.mjs).
+ *   The local-model path (which reads CLAUDE.md and docs/PLAN.md itself into
+ *   its prompt) keeps the same rule: a symlink is never read.
  *
  * - The copy is never the lanes' own checkout, and it is removed afterwards
  *   whatever happens (a good answer, a bad one, a crash, the time limit).
@@ -52,7 +54,7 @@
  * one run; `createSuggester` keeps at most one run per project going.
  */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import loopStatuses from '../lib/loopStatuses.js';
@@ -474,6 +476,7 @@ const SKIPPED_FOLDERS = new Set(['.git', 'node_modules', '.claude', 'dist', 'bui
 
 function readCapped(file, limit) {
   try {
+    if (!lstatSync(file).isFile()) return null; // a symlink (to anything) is never followed
     const text = readFileSync(file, 'utf8');
     return text.length > limit ? `${text.slice(0, limit)}\n[cut here: the file goes on]` : text;
   } catch {
@@ -484,7 +487,9 @@ function readCapped(file, limit) {
 /** The project's file paths (relative, `/`-separated, sorted), at most `limit` characters of them. */
 function pathListing(root, limit) {
   const paths = [];
+  let size = 0;
   const walk = (dir, prefix) => {
+    if (size > limit) return;
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
@@ -492,11 +497,13 @@ function pathListing(root, limit) {
       return;
     }
     for (const e of entries) {
+      if (size > limit) return;
       if (e.isSymbolicLink()) continue;
       if (e.isDirectory()) {
         if (!SKIPPED_FOLDERS.has(e.name)) walk(join(dir, e.name), `${prefix}${e.name}/`);
       } else {
         paths.push(`${prefix}${e.name}`);
+        size += prefix.length + e.name.length + 1;
       }
     }
   };
@@ -639,7 +646,7 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
       const files = localFilesText(copy, budget);
       const attempt = files === null
         ? { reason: 'too-big' }
-        : await localFirst({ system: prompt, input: `The project's files, read for you:\n\n${files}\n\nThe tickets, as JSON:\n${input}`, read }, { config: local, fetchImpl });
+        : await localFirst({ system: prompt, input: `You have no tools and cannot open files: cite only the files given here.\n\nThe project's files, read for you:\n\n${files}\n\nThe tickets, as JSON:\n${input}`, read }, { config: { ...local, timeoutMs: Math.max(1, Math.min(local.timeoutMs ?? Infinity, deadline - now())) }, fetchImpl });
       log(answeredLine('suggest-next', attempt));
       if (attempt.value !== undefined) return attempt.value;
     } else {

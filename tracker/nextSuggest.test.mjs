@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -498,7 +498,8 @@ test('with a good local list, the suggestions are the local ones, claude is neve
     const got = await runSuggest({ repo: 'me/app', input: '{"openTickets":[]}', claudeBin: join(s.dir, 'no-such-claude'), source: s.source, tmpRoot: s.tmpRoot, env: s.env(), local: localConfig, fetchImpl: ollama(JSON.stringify(five('Local')), seen), log: (l) => lines.push(l) });
     assert.deepEqual(got, five('Local'));
     assert.ok(seen[0].messages[1].content.includes('A test project'), 'CLAUDE.md went in the prompt');
-    assert.ok(seen[0].messages[1].content.includes('CLAUDE.md\n'), 'and the file paths');
+    assert.ok(seen[0].messages[1].content.includes('## File paths\nCLAUDE.md\n'), 'and the file paths');
+    assert.ok(seen[0].messages[1].content.includes('no tools'), 'and it is told it has no tools');
     assert.deepEqual(lines, ['suggest-next: answered by local qwen-test']);
     assert.deepEqual(s.leftovers(), []);
   } finally { s.cleanup(); }
@@ -544,5 +545,20 @@ test('the local prompt never goes over its cap, even with an oversized CLAUDE.md
     const got = await runSuggest({ repo: 'me/app', input: 'x'.repeat(LOCAL_PROMPT_LIMIT), claudeBin: s.stub, source: s.source, tmpRoot: s.tmpRoot, env: s.env({ STUB_OUT: JSON.stringify(five('Claude')) }), local: localConfig, fetchImpl: () => { throw new Error('must not be called'); }, log: (l) => lines.push(l) });
     assert.deepEqual(got, five('Claude'));
     assert.deepEqual(lines, ['suggest-next: answered by claude (local: too-big)']);
+  } finally { s.cleanup(); }
+});
+
+test('a symlinked CLAUDE.md never sends the outside file to the local model, (SP-643 rework)', async () => {
+  const s = scratch();
+  try {
+    const outside = join(s.dir, 'outside-secret.txt');
+    writeFileSync(outside, 'OUTSIDE-SECRET-TEXT');
+    rmSync(join(s.repo, 'CLAUDE.md'));
+    symlinkSync(outside, join(s.repo, 'CLAUDE.md'));
+    execFileSync('git', ['add', '-A'], { cwd: s.repo });
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'link'], { cwd: s.repo });
+    const seen = [];
+    await runSuggest({ repo: 'me/app', input: '{}', claudeBin: s.stub, source: s.source, tmpRoot: s.tmpRoot, env: s.env(), local: localConfig, fetchImpl: ollama(JSON.stringify(five()), seen) });
+    assert.ok(!JSON.stringify(seen).includes('OUTSIDE-SECRET-TEXT'), 'the outside text never reached the fetch body');
   } finally { s.cleanup(); }
 });
