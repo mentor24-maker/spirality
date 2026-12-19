@@ -232,6 +232,9 @@ CLAUDE_CODE_OAUTH_TOKEN from Doppler spirality/dev` or why it could not and
 that `this pass uses this machine's own Claude sign-in` (the old way, kept as
 the fallback). `npm run doctor` reports the key present or missing.
 
+The how-to for Dane, every switch in one place, is
+[SWITCHING_CLAUDE_ACCOUNTS.md](SWITCHING_CLAUDE_ACCOUNTS.md) (SP-649).
+
 **One token per account, and a switch (SP-581).** Each Claude account's token
 is stored once under its own name, `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>` (the
 name you give it, upper-cased; letters, digits and `_`), and one value,
