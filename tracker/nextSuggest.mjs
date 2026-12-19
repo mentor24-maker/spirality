@@ -17,7 +17,8 @@
  *   `npm run check:suggest-confinement` proves it with the real `claude`
  *   against a file outside the folder (scripts/check_suggest_confinement.mjs).
  *   The local-model path (which reads CLAUDE.md and docs/PLAN.md itself into
- *   its prompt) keeps the same rule: a symlink is never read.
+ *   its prompt) keeps the same rule: a file whose real path (every folder on
+ *   the way resolved) leaves the copy is never read.
  *
  * - The copy is never the lanes' own checkout, and it is removed afterwards
  *   whatever happens (a good answer, a bad one, a crash, the time limit).
@@ -54,9 +55,9 @@
  * one run; `createSuggester` keeps at most one run per project going.
  */
 import { spawn } from 'node:child_process';
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import loopStatuses from '../lib/loopStatuses.js';
 import { parseSkill, REPO_ROOT } from './commands.mjs';
 import { CLAUDE_COMMAND_VAR, claudeEnv, hideToken } from './titleSuggest.mjs';
@@ -474,10 +475,14 @@ const LOCAL_PLAN_LIMIT = 16000;
 const LOCAL_PATHS_LIMIT = 8000;
 const SKIPPED_FOLDERS = new Set(['.git', 'node_modules', '.claude', 'dist', 'build', 'coverage']);
 
-function readCapped(file, limit) {
+function readCapped(root, parts, limit) {
   try {
-    if (!lstatSync(file).isFile()) return null; // a symlink (to anything) is never followed
-    const text = readFileSync(file, 'utf8');
+    // Resolve every link on the way (a symlinked folder too) and read only what stays inside the copy.
+    const base = realpathSync(root);
+    const real = realpathSync(join(root, ...parts));
+    if (!real.startsWith(base + sep)) return null;
+    if (!statSync(real).isFile()) return null;
+    const text = readFileSync(real, 'utf8');
     return text.length > limit ? `${text.slice(0, limit)}\n[cut here: the file goes on]` : text;
   } catch {
     return null;
@@ -525,9 +530,9 @@ function pathListing(root, limit) {
 export function localFilesText(root, budget) {
   if (budget < LOCAL_FILES_MIN) return null;
   const parts = [];
-  const rules = readCapped(join(root, 'CLAUDE.md'), LOCAL_RULES_LIMIT);
+  const rules = readCapped(root, ['CLAUDE.md'], LOCAL_RULES_LIMIT);
   if (rules !== null) parts.push(`## CLAUDE.md\n${rules}`);
-  const plan = readCapped(join(root, 'docs', 'PLAN.md'), LOCAL_PLAN_LIMIT);
+  const plan = readCapped(root, ['docs', 'PLAN.md'], LOCAL_PLAN_LIMIT);
   if (plan !== null) parts.push(`## docs/PLAN.md\n${plan}`);
   parts.push(`## File paths\n${pathListing(root, LOCAL_PATHS_LIMIT)}`);
   const text = parts.join('\n\n');

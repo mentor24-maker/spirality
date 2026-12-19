@@ -562,3 +562,18 @@ test('a symlinked CLAUDE.md never sends the outside file to the local model, (SP
     assert.ok(!JSON.stringify(seen).includes('OUTSIDE-SECRET-TEXT'), 'the outside text never reached the fetch body');
   } finally { s.cleanup(); }
 });
+
+test('a symlinked docs folder never sends the outside PLAN.md to the local model, (SP-643 rework)', async () => {
+  const s = scratch();
+  try {
+    const outsideDir = join(s.dir, 'outside-docs');
+    mkdirSync(outsideDir);
+    writeFileSync(join(outsideDir, 'PLAN.md'), 'OUTSIDE-DIR-PLAN-TEXT');
+    symlinkSync(outsideDir, join(s.repo, 'docs'));
+    execFileSync('git', ['add', '-A'], { cwd: s.repo });
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'dirlink'], { cwd: s.repo });
+    const seen = [];
+    await runSuggest({ repo: 'me/app', input: '{}', claudeBin: s.stub, source: s.source, tmpRoot: s.tmpRoot, env: s.env(), local: localConfig, fetchImpl: ollama(JSON.stringify(five()), seen) });
+    assert.ok(!JSON.stringify(seen).includes('OUTSIDE-DIR-PLAN-TEXT'), 'the outside PLAN text never reached the fetch body');
+  } finally { s.cleanup(); }
+});
