@@ -1,4 +1,4 @@
-## 2026-12-19 — Every tracker suggestion (titles, next tasks, top developments) spends a Claude run: ask the local Qwen model on the MacBook first, and fall back to Claude when it can't answer (#PR)
+## 2026-12-19 — Every tracker suggestion (titles, next tasks, top developments) spends a Claude run: ask the local Qwen model on the MacBook first, and fall back to Claude when it can't answer (#565)
 
 Next-task suggestions now try the MacBook's local model before Claude. The
 tracker still copies the project's `main`, but a bare prompt to the local
