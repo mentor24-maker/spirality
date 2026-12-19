@@ -1683,6 +1683,27 @@ test('release name and back change the record and read it back; Spirality\'s own
   } finally { await f.cleanup(); }
 });
 
+test('release clear takes a project off the release list and reads it back; Spirality\'s own is refused (SP-638)', async () => {
+  const f = await fixture({ serverOptions: { ownProject: 'home' } });
+  try {
+    f.store.createProject({ slug: 'home', name: 'Home', prefix: 'HO', operator: f.human.id });
+    const env = { SPIRALITY_RELEASE_REMOTE: releaseRemoteWith(f.dir, 1) };
+    assert.equal((await f.door(['release', 'name', '--project', 'alpha', '--to', 'release-1'], { env })).code, 0);
+    const own = await f.door(['release', 'clear', '--project', 'home'], { env });
+    assert.equal(own.code, 2);
+    assert.match(own.err, /home is Spirality's own project/);
+    const cleared = await f.door(['release', 'clear', '--project', 'alpha'], { env });
+    assert.equal(cleared.code, 0, cleared.err);
+    assert.equal(cleared.out, 'alpha\tnone named\n');
+    assert.match(cleared.err, /alpha no longer names a release \(it ran release-1\), read back/);
+    assert.deepEqual(f.store.projectReleases('alpha'), []);
+    const again = await f.door(['release', 'clear', '--project', 'alpha'], { env });
+    assert.equal(again.code, 0);
+    assert.match(again.err, /already names no release; nothing written/);
+    assert.equal((await f.door(['release', 'clear', '--project', 'nope'], { env })).code, 2);
+  } finally { await f.cleanup(); }
+});
+
 test('release name on a tracker that cannot tell Spirality\'s own project fails with exit 1, writing nothing (SP-265)', async () => {
   const f = await fixture();
   try {

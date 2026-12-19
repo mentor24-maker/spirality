@@ -364,6 +364,8 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   and for Spirality's own project; exit 1 when the write did not stick
   release back --project <slug>                   roll a project back: name the release it ran before this one again, read back.
                                                   Exit 2 when there is none; 1 when the write did not stick
+  release clear --project <slug>                  take a project off the release list: it reads \`none named\`, read back. Refused (exit 2) for
+                                                  Spirality's own project; exit 1 when the write did not stick (SP-638)
                                                   (cut a release with \`npm run release -- cut\`)
   main-moved --pr <merged #> [--list <id>] [--dry-run]
                                                   tell every Building / In review / Rework ticket with an open PR whether
@@ -4277,7 +4279,7 @@ if (cmd === 'whoami') {
     if (!ownProject) console.error('  (the tracker could not say which project is Spirality\'s own: its project config was not usable when it started.)');
     reportLimits();
 
-  } else if (sub === 'name' || sub === 'back') {
+  } else if (sub === 'name' || sub === 'back' || sub === 'clear') {
     const slug = arg('project');
     const to = sub === 'name' ? arg('to') : null;
     if (!slug || (sub === 'name' && !to)) usage();
@@ -4289,7 +4291,7 @@ if (cmd === 'whoami') {
     // (SP-636). Its manifest sits in a sibling of Spirality's main checkout.
     const mainDir = (spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: SPIRALITY_ROOT, encoding: 'utf8' }).stdout || '').trim().replace(/\/\.git$/, '') || SPIRALITY_ROOT;
     const ownLanes = ownLanesDecision(slug, [process.env.SPIRALITY_PROJECTS_DIR || resolvePath(mainDir, '..')]);
-    if (ownLanes) refuse(`${slug} runs its own lanes (${ownLanes}): Spirality will not name a release for it.`);
+    if (ownLanes && sub !== 'clear') refuse(`${slug} runs its own lanes (${ownLanes}): Spirality will not name a release for it.`);
     if (sub === 'name') {
       if (!isReleaseName(to)) refuse(`"${to}" is not a release name; a release is named release-<n>, n a whole number from 1.`);
       const read = readReleaseTags({ git, remote });
@@ -4298,7 +4300,9 @@ if (cmd === 'whoami') {
         refuse(`${to} has no tag on ${remote}${read.tags.length ? `; the newest release is ${read.tags[0].name}` : '; no release has been cut yet (npm run release -- cut)'}.`);
       }
     }
-    const out = sub === 'name' ? await tracker.nameRelease(slug, to) : await tracker.rollBackRelease(slug);
+    const out = sub === 'name' ? await tracker.nameRelease(slug, to)
+      : sub === 'clear' ? await tracker.clearRelease(slug)
+      : await tracker.rollBackRelease(slug);
     if (!out.res.ok) {
       const why = out.json?.err || out.json?.message || String(out.text || '').slice(0, 300);
       if (out.res.status >= 400 && out.res.status < 500) refuse(why);
@@ -4307,9 +4311,12 @@ if (cmd === 'whoami') {
     const saved = out.json.saved;
     const back = await tracker.projectRelease(slug);
     if (!back.res.ok) fail(`the tracker answered, but the record could not be read back (HTTP ${back.res.status}); treat it as not saved.`);
-    if (back.json.release !== saved.to) fail(`${slug}'s release read back as ${back.json.release ?? 'none'}, not ${saved.to}; treat it as not saved.`);
-    console.log(`${slug}\t${back.json.release}`);
-    console.error(saved.changed
+    if ((back.json.release ?? null) !== (saved.to ?? null)) fail(`${slug}'s release read back as ${back.json.release ?? 'none'}, not ${saved.to ?? 'none'}; treat it as not saved.`);
+    console.log(`${slug}\t${back.json.release ?? 'none named'}`);
+    if (sub === 'clear') console.error(saved.changed
+      ? `release clear: ${slug} no longer names a release (it ran ${saved.from}), read back.`
+      : `release clear: ${slug} already names no release; nothing written.`);
+    else console.error(saved.changed
       ? `release ${sub}: ${slug} now runs ${saved.to} (it ran ${saved.from ?? 'none named'}), read back.`
       : `release ${sub}: ${slug} already runs ${saved.to}; nothing written.`);
     reportLimits();

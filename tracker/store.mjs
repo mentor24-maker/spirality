@@ -3171,6 +3171,26 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     },
 
     /**
+     * Take a project off the release list: forget every release named for
+     * it, so it reads `none named`. The same refusals as nameRelease. In one
+     * transaction the rows are deleted and read back empty. Answers
+     * `{ project, from, to: null, changed }`; `changed` is false, and nothing
+     * is written, when none was named.
+     */
+    clearRelease({ project, actor, ownProject }) {
+      return transaction(() => {
+        const p = releaseWriteCheck(this, { project, actor, ownProject });
+        const from = this.projectReleases(p.slug)[0]?.release ?? null;
+        if (from === null) return { project: p.slug, from, to: null, changed: false };
+        db.prepare('DELETE FROM project_releases WHERE project = ?').run(p.slug);
+        if (this.projectReleases(p.slug).length) {
+          throw new StoreError('write-failed', `${p.name}'s release is still named after clearing it.`);
+        }
+        return { project: p.slug, from, to: null, changed: true };
+      });
+    },
+
+    /**
      * Roll a project back: name again the release it ran before the
      * one it runs now (lib/releases.mjs rollBackTarget: the newest earlier
      * entry numbered lower). The same refusals as nameRelease, and

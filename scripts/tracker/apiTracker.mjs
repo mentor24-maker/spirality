@@ -365,6 +365,8 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
     running: () => call('GET', '/running'),
     /** One project's release record (`{ slug, own, release, history }`), for a read-back. */
     projectRelease: (slug) => call('GET', `/releases/${encodeURIComponent(slug)}`),
+    /** Take a project off the release list (SP-638); the answer is `{ saved, ...record }`. */
+    clearRelease: (slug) => call('DELETE', `/releases/${encodeURIComponent(slug)}`, {}),
     /** Name a release for a project; the answer is the record as stored. */
     nameRelease: (slug, release) => call('PUT', `/releases/${encodeURIComponent(slug)}`, { release }),
     /** Roll a project back to the release it ran before; the answer is the record as stored. */

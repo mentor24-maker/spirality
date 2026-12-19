@@ -1437,7 +1437,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const naming = method === 'PUT' && parts.length === 2;
       const rolling = method === 'POST' && parts.length === 3 && parts[2] === 'back';
       const newestly = method === 'POST' && parts.length === 3 && parts[2] === 'newest';
-      if (naming || rolling || newestly) {
+      const clearing = method === 'DELETE' && parts.length === 2;
+      if (naming || rolling || newestly || clearing) {
         if (!ownProject) throw new HttpError(503, 'no-own-project', 'this tracker cannot tell which project is its home (the project config was not usable when it started; its log says why), so no release can be named.');
         const body = await readJson(req);
         checkBody(body, me, naming ? ['release'] : []);
@@ -1455,7 +1456,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         }
         let saved;
         try {
-          saved = rolling
+          saved = clearing
+            ? store.clearRelease({ project: project.slug, actor: me.id, ownProject })
+            : rolling
             ? store.rollBackRelease({ project: project.slug, actor: me.id, ownProject })
             : store.nameRelease({ project: project.slug, release, actor: me.id, ownProject });
         } catch (err) {
@@ -1464,7 +1467,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         }
         const view = releasesOf(project);
         if (view.release !== saved.to) throw new HttpError(500, 'write-failed', `${project.name}'s release read back as ${view.release ?? 'none'}, not ${saved.to}; treat it as not saved.`);
-        log(`release ${project.slug} ${saved.changed ? `${saved.from ?? 'none'} -> ${saved.to}` : `unchanged (${saved.to})`}${rolling ? ' (roll-back)' : newestly ? ' (move to newest)' : ''} actor=${me.id}`);
+        log(`release ${project.slug} ${saved.changed ? `${saved.from ?? 'none'} -> ${saved.to}` : `unchanged (${saved.to})`}${clearing ? ' (cleared)' : rolling ? ' (roll-back)' : newestly ? ' (move to newest)' : ''} actor=${me.id}`);
         return [200, { saved, ...view }];
       }
     }
