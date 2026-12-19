@@ -50,3 +50,4 @@ CODE=$?
 
 echo "Switched: $CLAUDE_ACCOUNT_SWITCH_KEY is \"$ACCOUNT\" in Doppler $PROJECT/$CONFIG (read back)."
 echo "The lanes move to $KEY from their next pass; no restart. Each pass's START log line names the account."
+echo "A lane paused on another account's usage limit starts again at its next check, within 15 minutes. To start the lanes now, on the Mini: node scripts/lib/wakeLane.mjs <lane> (loop-build, loop-review, loop-intake)."

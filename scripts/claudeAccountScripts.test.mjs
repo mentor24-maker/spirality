@@ -96,6 +96,8 @@ test('the switch sets CLAUDE_ACCOUNT to an account that has a token, reads it ba
     assert.equal(r.status, 0, r.out);
     assert.equal(b.secret('CLAUDE_ACCOUNT'), 'beta');
     assert.match(r.out, /from their next pass; no restart/);
+    assert.match(r.out, /paused on another account's usage limit starts again at its next check, within 15 minutes/);
+    assert.match(r.out, /wakeLane\.mjs/);
     assert.ok(!r.out.includes('tok-b'));
   } finally { b.done(); }
 });

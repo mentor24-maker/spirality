@@ -1005,3 +1005,65 @@ test('the runner sources the scope alarm only when present and never lets it cha
   assert.match(RUNNER, /\[ -f "\$REPO\/scripts\/lib\/lane_doppler_scope\.sh" \] && source "\$REPO\/scripts\/lib\/lane_doppler_scope\.sh"/);
   assert.match(RUNNER, /report_lane_doppler_scope "\$RUN_DIR" "\$LANE_DOPPLER_SCOPE_STAMP" "\$SKILL" "\$LANE_DOPPLER_LINE" "\$SLUG" >> "\$LOG" 2>&1 \|\| true/);
 });
+
+// SP-640: a usage-limit pause set on one account is lifted when the switch names another.
+function policyBeat(switchValue, pause) {
+  const dir = mkdtempSync(join(tmpdir(), 'policy-beat-'));
+  try {
+    const logs = join(dir, 'logs');
+    mkdirSync(logs);
+    const log = join(logs, 'scratch-loop-build.log');
+    if (pause) writeFileSync(join(logs, 'scratch-standdown'), JSON.stringify({ until: new Date(Date.now() + 3600_000).toISOString(), setBy: 'scratch/loop-build', account: pause }));
+    const doppler = join(dir, 'doppler');
+    writeFileSync(doppler, `#!/bin/bash\n${STAND_IN_BEAT(switchValue)}\n`, { mode: 0o755 });
+    const cut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf('read_claude_token() {'));
+    const beatStart = RUNNER.indexOf('  read_usage_limit_sleep\n');
+    const beat = RUNNER.slice(beatStart, RUNNER.indexOf('  # This pass reads the queue afresh'));
+    const lib = join(REPO, 'scripts/lib/claude_account.sh');
+    const script = `source "${lib}"; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; SKILL=loop-build; REPO="${REPO}"; LOG_DIR="${logs}"; LOG="${log}"; DOPPLER_BIN="${doppler}"; WAKE="${dir}/wake"
+${cut}
+read_usage_limit_sleep() { USAGE_LIMIT_SLEEP=1; }
+lane_heartbeat() { :; }
+sleep_until_woken() { :; }
+for beat in 1; do
+${beat}
+echo STARTED
+done`;
+    const r = spawnSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir } });
+    return { out: r.stdout, log: existsSync(log) ? readFileSync(log, 'utf8') : '', left: existsSync(join(logs, 'scratch-standdown')) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const STAND_IN_BEAT = (v) => `case "$3" in CLAUDE_ACCOUNT) printf '%s' '${v}' ;; *) exit 1 ;; esac`;
+
+test('a runner beat starts the pass when the switch names a different account than the pause, and holds otherwise (SP-640)', () => {
+  const lifted = policyBeat('beta', 'alpha');
+  assert.match(lifted.out, /STARTED/);
+  assert.doesNotMatch(lifted.log, /SKIP/);
+  assert.equal(lifted.left, false, 'the pause is removed');
+  const same = policyBeat('alpha', 'alpha');
+  assert.doesNotMatch(same.out, /STARTED/);
+  assert.match(same.log, /SKIP \/loop-build \(standing down/);
+  assert.equal(same.left, true);
+  const none = policyBeat('beta', '');
+  assert.match(none.out, /STARTED/);
+});
+
+test('loop_policy.mjs check --account lifts a pause set on another account once, and logs it (SP-640)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'policy-cli-'));
+  try {
+    const file = join(dir, 'scratch-standdown');
+    writeFileSync(file, JSON.stringify({ until: new Date(Date.now() + 3600_000).toISOString(), setBy: 'scratch/loop-build', account: 'alpha' }));
+    const check = (account) => spawnSync('node', [join(REPO, 'scripts/loop_policy.mjs'), 'check', '--lane', 'scratch/loop-build', '--dir', dir, '--slug', 'scratch', '--account', account], { encoding: 'utf8' });
+    const first = check('beta');
+    assert.equal(first.stdout.trim(), 'run 0');
+    assert.match(first.stderr, /lifted the usage-limit stand-down set on account alpha .*: the switch now names account beta/);
+    assert.equal(existsSync(file), false);
+    const second = check('beta');
+    assert.equal(second.stdout.trim(), 'run 0');
+    assert.doesNotMatch(second.stderr, /lifted/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
