@@ -2032,9 +2032,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         // The answer asked for: tasks (as when left out) or one map, which has no type.
         const shape = body.shape ?? 'tasks';
         if (shape !== 'tasks' && shape !== 'map') throw new HttpError(400, 'bad-field', 'shape must be tasks or map, or left out.');
-        // One of the four type names, or none (any type).
+        // One of the four type names or UX (a kind of run, never a ticket type), or none (any type).
         const type = body.type ?? null;
-        const names = Object.values(TYPE_LABELS);
+        const names = [...Object.values(TYPE_LABELS), 'UX'];
         if (type !== null && !names.includes(type)) throw new HttpError(400, 'bad-field', `type must be one of ${names.join(', ')}, or left out.`);
         // The asker's own few lines: trimmed, and empty is the same as none.
         const given = body.guidance ?? '';

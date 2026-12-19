@@ -75,7 +75,7 @@ function suggestionFigures(runs) {
     total: suggestTally(runs),
     endings: SUGGEST_ENDINGS.map(({ key, label }) => ({ key, label })),
     byType: split([
-      ...Object.values(TYPE_LABELS).map((label) => [label, (r) => r.type === label]),
+      ...[...Object.values(TYPE_LABELS), 'UX'].map((label) => [label, (r) => r.type === label]),
       ['Any Type', (r) => r.type == null],
     ]),
     byGuidance: split([['With Guidance', (r) => r.guided], ['Without Guidance', (r) => !r.guided]]),

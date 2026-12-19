@@ -174,13 +174,16 @@ export function suggestRunLine(run) {
 
 /**
  * The types a next-tasks run may be asked for: the tracker's own four
- * (lib/ticketClass.js TYPE_LABELS), each with how a run's line names it.
+ * (lib/ticketClass.js TYPE_LABELS) and UX, which is only a kind of run, each
+ * with how a run's line names it.
  */
 export const SUGGEST_TYPES = Object.freeze([
   { name: 'Feature', heading: 'Features', running: 'features' },
   { name: 'Fix', heading: 'Fixes', running: 'fixes' },
   { name: 'Operational', heading: 'Operational Tasks', running: 'operational tasks' },
   { name: 'Documentation', heading: 'Documentation Tasks', running: 'documentation tasks' },
+  // Not a ticket type: only a run can be asked for it (SP-648).
+  { name: 'UX', heading: 'UX Improvements', running: 'UX improvements' },
 ]);
 
 /** The two answers a run may be asked for. */
