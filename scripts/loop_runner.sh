@@ -238,10 +238,28 @@ doppler_read() {
 read_account_switch() {
   doppler_read "$CLAUDE_ACCOUNT_SWITCH_KEY"
 }
+# Which account this pass signs in with (SP-641). Asks `loop_policy.mjs
+# account-pick` for the switch's account ($1), or the next stored account when
+# a usage limit closed it; the key NAMES Doppler holds (never a value) go in on
+# its stdin. Sets PICK_ACCOUNT and PICK_SENTENCE (why it moved, or every
+# account is out). Any failure leaves the switch's account, as before.
+pick_claude_account() {
+  PICK_ACCOUNT="$1"
+  PICK_SENTENCE=""
+  [ -n "$LOG_DIR" ] && [ -n "$LANE" ] && [ -f "$REPO/scripts/loop_policy.mjs" ] || return 0
+  local said kind who rest
+  said="$("$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>/dev/null \
+    | (cd "$REPO" && node "$REPO/scripts/loop_policy.mjs" account-pick --switch "$1" --dir "$LOG_DIR" --slug "$LANE") 2>>"${LOG:-/dev/null}")"
+  read -r kind who rest <<< "$said"
+  case "$kind" in
+    use|all-out) if claude_account_valid "$who"; then PICK_ACCOUNT="$who"; PICK_SENTENCE="$rest"; fi ;;
+  esac
+}
 read_claude_token() {
   CLAUDE_TOKEN=""
   CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
   CLAUDE_TOKEN_ACCOUNT=""
+  CLAUDE_SWITCH_ACCOUNT=""
   local where="$TOKEN_PROJECT/$TOKEN_CONFIG" got rc account acct_key note=""
   local fallback="this pass uses this machine's own Claude sign-in"
   if [ -z "$TOKEN_PROJECT" ] || [ -z "$TOKEN_CONFIG" ]; then
@@ -264,6 +282,9 @@ read_claude_token() {
     elif ! acct_key="$(claude_account_key "$account")"; then
       note="the account switch in Doppler $where is not a plain account name (letters, digits and _), so the plain key is used; "
     else
+      CLAUDE_SWITCH_ACCOUNT="$account"
+      pick_claude_account "$account"
+      if [ "$PICK_ACCOUNT" != "$account" ]; then account="$PICK_ACCOUNT"; acct_key="$(claude_account_key "$account")"; fi
       doppler_read "$acct_key"; rc=$?
       got="$DOPPLER_GOT"
       if [ "$rc" -ne 0 ]; then
@@ -276,7 +297,7 @@ read_claude_token() {
         CLAUDE_TOKEN="$got"
         CLAUDE_TOKEN_KEY="$acct_key"
         CLAUDE_TOKEN_ACCOUNT="$account"
-        TOKEN_LINE="this pass signs in to Claude with $acct_key (account $account) from Doppler $where"
+        TOKEN_LINE="this pass signs in to Claude with $acct_key (account $account) from Doppler $where${PICK_SENTENCE:+: $PICK_SENTENCE}"
         got=""
         DOPPLER_GOT=""
         return 0
@@ -1072,8 +1093,31 @@ while true; do
     esac
     case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
     if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
-      node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
-        --seconds "$GUARD_SECONDS" --reason "a usage limit closed a /$SKILL pass" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"} >> "$LOG" 2>&1 < /dev/null || true
+      # A limit on one account is not the project's (SP-641): record the
+      # account out, and pause the lanes only when every stored account is.
+      # Anything unclear stands down as before.
+      STAND_ACCOUNT="$CLAUDE_TOKEN_ACCOUNT"
+      WRITE_STAND_DOWN=1
+      if [ -n "$CLAUDE_TOKEN_ACCOUNT" ] && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ]; then
+        OUT_SAID="$("$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>/dev/null < /dev/null \
+          | node "$REPO/scripts/loop_policy.mjs" account-out --account "$CLAUDE_TOKEN_ACCOUNT" --seconds "$GUARD_SECONDS" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG")"
+        read -r OUT_KIND OUT_SECONDS OUT_REST <<< "$OUT_SAID"
+        case "$OUT_KIND" in
+          rolled)
+            echo "[loop-runner] $(date "+%H:%M:%S") $OUT_REST" >> "$LOG"
+            WRITE_STAND_DOWN=""
+            PASS_KIND=ran
+            GUARD_SECONDS=0 ;;
+          all-out)
+            case "$OUT_SECONDS" in ""|*[!0-9]*) ;; *) GUARD_SECONDS="$OUT_SECONDS" ;; esac
+            echo "[loop-runner] $(date "+%H:%M:%S") $OUT_REST" >> "$LOG"
+            STAND_ACCOUNT="${CLAUDE_SWITCH_ACCOUNT:-$CLAUDE_TOKEN_ACCOUNT}" ;;
+        esac
+      fi
+      if [ -n "$WRITE_STAND_DOWN" ]; then
+        node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
+          --seconds "$GUARD_SECONDS" --reason "a usage limit closed a /$SKILL pass" ${STAND_ACCOUNT:+--account "$STAND_ACCOUNT"} >> "$LOG" 2>&1 < /dev/null || true
+      fi
     fi
   fi
   # A pass that exited non-zero: one ALARM on the bus naming the lane and its
