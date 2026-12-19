@@ -1,4 +1,4 @@
-## 2026-12-19 — Ask the MacBook's local Qwen model for title suggestions and top developments first, and fall back to Claude (#PR)
+## 2026-12-19 — Ask the MacBook's local Qwen model for title suggestions and top developments first, and fall back to Claude (#562)
 
 The Add Task box's five title suggestions and each week's Top Five
 Developments now go first to a small AI model running on Dane's MacBook,
