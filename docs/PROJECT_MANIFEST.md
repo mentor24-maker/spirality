@@ -226,6 +226,22 @@ lanes are not scoped yet").
 - **Default**: none (`null`): passes use the machine's own Doppler login
 - **Example**: `"~/.config/spirality/spirality-lanes.doppler-token"`
 
+### `ownLanes`
+
+The decision that says this project runs its own lanes (SP-636), such as
+`"WC-278"` for WaveCenter, where Dane decided it stays separate from
+Spirality and reaches the tracker only through its API. With it set,
+`scripts/install_loop_runner.sh` refuses `--install`, `--uninstall` and
+`--rename-from` for the project (exit 2, with or without `--take-over`),
+`npm run clickup -- release name` refuses to name it a release (exit 2), and
+`scripts/scope_project_lanes.sh` leaves it out and makes no token. The key
+belongs in the project's own manifest, filed through its own queue.
+
+- **Kind**: text, the ticket id of the decision; `null` is the same as left out
+- **Required**: no
+- **Default**: none (`null`): Spirality's tools treat the project as before
+- **Example**: `"WC-278"`
+
 ### `launchdPrefix`
 
 The start of every launchd label (the name macOS gives a background job) the

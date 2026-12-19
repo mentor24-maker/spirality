@@ -1632,6 +1632,21 @@ test('release list shows every project, Spirality\'s own as main, and the newest
   } finally { await f.cleanup(); }
 });
 
+test('release name refuses a project whose manifest says ownLanes, exit 2, writing nothing (SP-636)', async () => {
+  const f = await fixture({ serverOptions: { ownProject: 'home' } });
+  try {
+    f.store.createProject({ slug: 'home', name: 'Home', prefix: 'HO', operator: f.human.id });
+    const sibs = join(f.dir, 'checkouts');
+    mkdirSync(join(sibs, 'alpha-checkout'), { recursive: true });
+    writeFileSync(join(sibs, 'alpha-checkout', 'spirality.project.json'), JSON.stringify({ projectSlug: 'alpha', ownLanes: 'WC-278' }));
+    const env = { SPIRALITY_RELEASE_REMOTE: releaseRemoteWith(f.dir, 1), SPIRALITY_PROJECTS_DIR: sibs };
+    const r = await f.door(['release', 'name', '--project', 'alpha', '--to', 'release-1'], { env });
+    assert.equal(r.code, 2);
+    assert.match(r.err, /alpha runs its own lanes \(WC-278\): Spirality will not name a release for it/);
+    assert.deepEqual(f.store.projectReleases('alpha'), []);
+  } finally { await f.cleanup(); }
+});
+
 test('release name and back change the record and read it back; Spirality\'s own, a missing tag and nowhere to roll back exit 2, writing nothing (SP-265)', async () => {
   const f = await fixture({ serverOptions: { ownProject: 'home' } });
   try {

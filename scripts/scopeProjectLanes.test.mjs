@@ -100,6 +100,18 @@ test('scope_project_lanes.sh scopes every project to its own config, owner-only,
   } finally { s.cleanup(); }
 });
 
+test('a project whose manifest says ownLanes is left out with one line naming the decision, and the others go on (SP-636)', () => {
+  const s = scratch({ projects: [{ slug: 'alpha', extra: { ownLanes: 'WC-278' } }, { slug: 'beta' }] });
+  try {
+    const r = s.run();
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /^ {2}proj-alpha: LEFT OUT: proj-alpha runs its own lanes \(WC-278\), so Spirality makes no lane token for it\. No token made$/m);
+    assert.ok(!existsSync(tokenPath(s, 'alpha')), 'no token file for the project that runs its own lanes');
+    assert.equal(Object.keys(r.vault.tokens).length, 1, 'only beta got a token');
+    assert.ok(existsSync(tokenPath(s, 'beta')));
+  } finally { s.cleanup(); }
+});
+
 test('a project whose manifest already names the file needs no manifest change, and the file is where the manifest says', () => {
   const s = scratch({ projects: [{ slug: 'alpha' }] });
   try {

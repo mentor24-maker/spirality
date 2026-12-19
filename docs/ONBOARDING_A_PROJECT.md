@@ -841,7 +841,8 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   it; each pass pulls the project's main and never Spirality's. It refuses
   to replace jobs that still run the project's own copy unless
   `--take-over` is given too, because that is switching the project over, a
-  step Dane approves. `--print-plists --project <checkout>` shows the files
+  step Dane approves. A manifest with `"ownLanes"` (docs/PROJECT_MANIFEST.md)
+  is refused even with `--take-over`. `--print-plists --project <checkout>` shows the files
   it would write, and writes nothing. The tracker and its backup are never
   installed for a project.
 - **Moving a project's lanes to new names (SP-510).** When a project's
