@@ -889,7 +889,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   const suggester = createSuggester({
     store,
     // Read at each run: the sign-in can arrive after the start (claudeToken as a function).
-    options: { claudeBin: claudeCommand, ...suggestOptions, get claudeToken() { return tokenNow() ?? null; } },
+    options: { claudeBin: claudeCommand, local: localModel, log, ...suggestOptions, get claudeToken() { return tokenNow() ?? null; } },
     ...(suggestRun ? { run: suggestRun } : {}),
     // The open tickets with their tags and topics, and the project's own
     // topic and tag names: the only ones an answer may name. Its context
@@ -2878,7 +2878,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     }
     // The Top Five Developments of each project's newest weekly report, written by that same claude.
     const localModel = localModelConfig();
-    log(localModel ? `local model: titles and Top Five ask ${localModel.model} at ${localModel.url} first (limit ${Math.round(localModel.timeoutMs / 1000)} seconds), then Claude.` : `local model: off (${LOCAL_URL_VAR} not set); titles and Top Five run Claude.`);
+    log(localModel ? `local model: titles, next tasks and Top Five ask ${localModel.model} at ${localModel.url} first (limit ${Math.round(localModel.timeoutMs / 1000)} seconds), then Claude.` : `local model: off (${LOCAL_URL_VAR} not set); titles, next tasks and Top Five run Claude.`);
     const topFive = createTopFive({ store, log, local: localModel, claude: () => ({ command: claudeCommand, token: claudeSignIn.token() ?? null }) });
     // The Reporting page's Switch Account control writes through its own Doppler token, never the lanes' read-only one.
     const writeAccess = dopplerWriteAccess();
