@@ -58,6 +58,7 @@ import { join } from 'node:path';
 import loopStatuses from '../lib/loopStatuses.js';
 import { parseSkill, REPO_ROOT } from './commands.mjs';
 import { CLAUDE_COMMAND_VAR, claudeEnv, hideToken } from './titleSuggest.mjs';
+import { localFirst, answeredLine } from './localModel.mjs';
 
 /** The time limit for one whole run: the copy and Claude together. */
 export const SUGGEST_TIME_LIMIT_MS = 10 * 60 * 1000;
@@ -462,6 +463,70 @@ export function githubSource(repo) {
   return `https://github.com/${repo}.git`;
 }
 
+/** The most characters the local model's whole prompt (steps, tickets and files) may hold. */
+export const LOCAL_PROMPT_LIMIT = 60000;
+/** The files part of the local prompt is not worth sending under this many characters. */
+const LOCAL_FILES_MIN = 2000;
+const LOCAL_RULES_LIMIT = 12000;
+const LOCAL_PLAN_LIMIT = 16000;
+const LOCAL_PATHS_LIMIT = 8000;
+const SKIPPED_FOLDERS = new Set(['.git', 'node_modules', '.claude', 'dist', 'build', 'coverage']);
+
+function readCapped(file, limit) {
+  try {
+    const text = readFileSync(file, 'utf8');
+    return text.length > limit ? `${text.slice(0, limit)}\n[cut here: the file goes on]` : text;
+  } catch {
+    return null;
+  }
+}
+
+/** The project's file paths (relative, `/`-separated, sorted), at most `limit` characters of them. */
+function pathListing(root, limit) {
+  const paths = [];
+  const walk = (dir, prefix) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.isSymbolicLink()) continue;
+      if (e.isDirectory()) {
+        if (!SKIPPED_FOLDERS.has(e.name)) walk(join(dir, e.name), `${prefix}${e.name}/`);
+      } else {
+        paths.push(`${prefix}${e.name}`);
+      }
+    }
+  };
+  walk(root, '');
+  let out = '';
+  for (const p of paths) {
+    if (out.length + p.length + 1 > limit) return `${out}[more files not listed]\n`;
+    out += `${p}\n`;
+  }
+  return out;
+}
+
+/**
+ * What the local model reads in place of exploring: the copy's `CLAUDE.md`,
+ * `docs/PLAN.md` when there is one, and the file paths, each capped, and the
+ * whole cut to `budget` characters. Null when `budget` is too small to be
+ * worth sending.
+ */
+export function localFilesText(root, budget) {
+  if (budget < LOCAL_FILES_MIN) return null;
+  const parts = [];
+  const rules = readCapped(join(root, 'CLAUDE.md'), LOCAL_RULES_LIMIT);
+  if (rules !== null) parts.push(`## CLAUDE.md\n${rules}`);
+  const plan = readCapped(join(root, 'docs', 'PLAN.md'), LOCAL_PLAN_LIMIT);
+  if (plan !== null) parts.push(`## docs/PLAN.md\n${plan}`);
+  parts.push(`## File paths\n${pathListing(root, LOCAL_PATHS_LIMIT)}`);
+  const text = parts.join('\n\n');
+  return text.length > budget ? text.slice(0, budget) : text;
+}
+
 /** A time limit in words: "10-minute", or "2-second" for a short one. */
 function limitText(ms) {
   return ms >= 60000 && ms % 60000 === 0 ? `${ms / 60000}-minute` : `${Math.max(1, Math.round(ms / 1000))}-second`;
@@ -554,7 +619,7 @@ export function sweepOldFolders({ tmpRoot = tmpdir(), olderThanMs = SUGGEST_TIME
  * (titleSuggest.mjs's CLAUDE_TOKEN_VAR) for Claude's environment only,
  * never the copy's; null runs Claude on the machine's own sign-in as before.
  */
-export async function runSuggest({ repo, input, known = null, claudeBin = 'claude', source = githubSource, timeLimitMs = SUGGEST_TIME_LIMIT_MS, skillFile = SKILL_FILE, tmpRoot = tmpdir(), env = process.env, claudeToken = null, type = null, shape = null, leaveOutOperator = false, now = Date.now, onFolder = () => {} }) {
+export async function runSuggest({ repo, input, known = null, claudeBin = 'claude', source = githubSource, timeLimitMs = SUGGEST_TIME_LIMIT_MS, skillFile = SKILL_FILE, tmpRoot = tmpdir(), env = process.env, claudeToken = null, type = null, shape = null, leaveOutOperator = false, now = Date.now, onFolder = () => {}, local = null, fetchImpl, log = () => {} }) {
   if (!repo) throw new SuggestError('no-repo', 'this project has no GitHub repository set, so there is nothing to read; set one on its Edit Project page.');
   const deadline = now() + timeLimitMs;
   const prompt = skillPrompt(skillFile);
@@ -567,13 +632,25 @@ export async function runSuggest({ repo, input, known = null, claudeBin = 'claud
     const gitEnv = { ...env, GIT_TERMINAL_PROMPT: '0' };
     const git = await runProcess('git', ['clone', '--quiet', '--depth', '1', '--single-branch', '--branch', 'main', source(repo), copy], { cwd: folder, deadline, limitMs: timeLimitMs, env: gitEnv, what: 'Copying the project', now });
     if (git.code !== 0) throw new SuggestError('copy-failed', `the project's main branch could not be copied from ${repo}${quote(git.stderr)}.`);
+    const read = (text) => (shape === 'map' ? readMap(text, known) : readSuggestions(text, known, type, { leaveOutOperator }));
+    if (local?.url) {
+      // The model cannot open files, so the reading goes into its prompt, whole prompt under the cap.
+      const budget = LOCAL_PROMPT_LIMIT - prompt.length - input.length - 200;
+      const files = localFilesText(copy, budget);
+      const attempt = files === null
+        ? { reason: 'too-big' }
+        : await localFirst({ system: prompt, input: `The project's files, read for you:\n\n${files}\n\nThe tickets, as JSON:\n${input}`, read }, { config: local, fetchImpl });
+      log(answeredLine('suggest-next', attempt));
+      if (attempt.value !== undefined) return attempt.value;
+    } else {
+      log(answeredLine('suggest-next', { reason: 'not-configured' }));
+    }
     const claude = await runProcess(claudeBin, claudeArgs(prompt), { cwd: copy, input, deadline, limitMs: timeLimitMs, env: claudeEnv(claudeToken, env), what: 'Claude', now }).catch((err) => {
       if (err.code === 'not-found') throw new SuggestError('not-found', `Claude was not found on this machine (no "${claudeBin}"); install Claude Code there, or set ${CLAUDE_BIN_SETTING} to where it is.`);
       throw err;
     });
     if (claude.code !== 0) throw new SuggestError('claude-failed', `Claude stopped with exit ${claude.code}${quote(hideToken(claude.stderr || claude.stdout, claudeToken))}.`);
-    const answer = hideToken(claude.stdout, claudeToken);
-    return shape === 'map' ? readMap(answer, known) : readSuggestions(answer, known, type, { leaveOutOperator });
+    return read(hideToken(claude.stdout, claudeToken));
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

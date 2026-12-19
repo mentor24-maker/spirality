@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { openStore } from './store.mjs';
-import { claudeArgs, createSuggester, FIELD_LIMITS, FOLDER_PREFIX, plainPath, readSuggestions, runSuggest, skillPrompt, stripNumbering, SuggestError, suggestKnown, sweepOldFolders, ticketsInput, recentlyClosedOf, RECENTLY_CLOSED_LIMIT, readMap, MAP_LIMITS, DOCUMENT_LIMIT, DOCUMENTS_TOTAL_LIMIT } from './nextSuggest.mjs';
+import { claudeArgs, createSuggester, FIELD_LIMITS, FOLDER_PREFIX, plainPath, readSuggestions, runSuggest, skillPrompt, stripNumbering, SuggestError, suggestKnown, sweepOldFolders, ticketsInput, recentlyClosedOf, RECENTLY_CLOSED_LIMIT, readMap, MAP_LIMITS, DOCUMENT_LIMIT, DOCUMENTS_TOTAL_LIMIT, LOCAL_PROMPT_LIMIT } from './nextSuggest.mjs';
 
 const five = (prefix = 'Add') => [1, 2, 3, 4, 5].map((n) => ({ title: `${prefix} thing ${n}`, description: `Do thing ${n}.`, why: `docs/PLAN.md says ${n}.` }));
 
@@ -480,4 +480,69 @@ test('readSuggestions drops the operator\'s rows when they are left out, keeps u
 
 test('the skill says what leaveOutOperator means (SP-563)', () => {
   assert.match(skillPrompt(), /`leaveOutOperator`/);
+});
+
+// ---- the local model first (SP-643) ----
+
+const localConfig = { url: 'http://macbook.invalid:11434', model: 'qwen-test', timeoutMs: 2000 };
+const ollama = (text, seen = []) => async (url, init) => {
+  seen.push(JSON.parse(init.body));
+  return { status: 200, json: async () => ({ message: { content: text } }) };
+};
+
+test('with a good local list, the suggestions are the local ones, claude is never started, and the log says who answered', async () => {
+  const s = scratch();
+  try {
+    const seen = [];
+    const lines = [];
+    const got = await runSuggest({ repo: 'me/app', input: '{"openTickets":[]}', claudeBin: join(s.dir, 'no-such-claude'), source: s.source, tmpRoot: s.tmpRoot, env: s.env(), local: localConfig, fetchImpl: ollama(JSON.stringify(five('Local')), seen), log: (l) => lines.push(l) });
+    assert.deepEqual(got, five('Local'));
+    assert.ok(seen[0].messages[1].content.includes('A test project'), 'CLAUDE.md went in the prompt');
+    assert.ok(seen[0].messages[1].content.includes('CLAUDE.md\n'), 'and the file paths');
+    assert.deepEqual(lines, ['suggest-next: answered by local qwen-test']);
+    assert.deepEqual(s.leftovers(), []);
+  } finally { s.cleanup(); }
+});
+
+test('a refusal, a time-out, and a list the reader rejects each fall back to the claude run', async () => {
+  const s = scratch();
+  try {
+    const refuse = async () => { throw Object.assign(new Error('x'), { cause: { code: 'ECONNREFUSED' } }); };
+    const hang = (url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    const cases = [['unreachable', refuse], ['too-slow', hang], ['bad-answer', ollama(JSON.stringify(five().slice(0, 2)))], ['bad-answer', ollama('{ not json')]];
+    for (const [reason, fetchImpl] of cases) {
+      const lines = [];
+      const got = await runSuggest({ repo: 'me/app', input: '{}', claudeBin: s.stub, source: s.source, tmpRoot: s.tmpRoot, env: s.env({ STUB_OUT: JSON.stringify(five()) }), local: { ...localConfig, timeoutMs: 100 }, fetchImpl, log: (l) => lines.push(l) });
+      assert.deepEqual(got, five(), reason);
+      assert.equal(s.recorded().sawRepo, true, `${reason}: claude ran`);
+      assert.deepEqual(lines, [`suggest-next: answered by claude (local: ${reason})`]);
+    }
+  } finally { s.cleanup(); }
+});
+
+test('with no local address set, the run is exactly as before and the fetch is never made', async () => {
+  const s = scratch();
+  try {
+    const got = await runSuggest({ repo: 'me/app', input: '{}', claudeBin: s.stub, source: s.source, tmpRoot: s.tmpRoot, env: s.env({ STUB_OUT: JSON.stringify(five()) }), local: null, fetchImpl: () => { throw new Error('must not be called'); } });
+    assert.deepEqual(got, five());
+  } finally { s.cleanup(); }
+});
+
+test('the local prompt never goes over its cap, even with an oversized CLAUDE.md, and tickets too big for it go to claude', async () => {
+  const s = scratch();
+  try {
+    writeFileSync(join(s.repo, 'CLAUDE.md'), 'rule '.repeat(100000));
+    mkdirSync(join(s.repo, 'docs'));
+    writeFileSync(join(s.repo, 'docs', 'PLAN.md'), 'plan '.repeat(100000));
+    execFileSync('git', ['add', '.'], { cwd: s.repo });
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'big'], { cwd: s.repo });
+    const seen = [];
+    await runSuggest({ repo: 'me/app', input: '{"openTickets":[]}', claudeBin: s.stub, source: s.source, tmpRoot: s.tmpRoot, env: s.env(), local: localConfig, fetchImpl: ollama(JSON.stringify(five()), seen) });
+    const total = seen[0].messages.reduce((n, m) => n + m.content.length, 0);
+    assert.ok(total <= LOCAL_PROMPT_LIMIT, `${total} is within ${LOCAL_PROMPT_LIMIT}`);
+    const lines = [];
+    const got = await runSuggest({ repo: 'me/app', input: 'x'.repeat(LOCAL_PROMPT_LIMIT), claudeBin: s.stub, source: s.source, tmpRoot: s.tmpRoot, env: s.env({ STUB_OUT: JSON.stringify(five('Claude')) }), local: localConfig, fetchImpl: () => { throw new Error('must not be called'); }, log: (l) => lines.push(l) });
+    assert.deepEqual(got, five('Claude'));
+    assert.deepEqual(lines, ['suggest-next: answered by claude (local: too-big)']);
+  } finally { s.cleanup(); }
 });
