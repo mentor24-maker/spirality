@@ -27,6 +27,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseSkill } from './commands.mjs';
+import { localFirst, answeredLine } from './localModel.mjs';
 import { claudeAccountChoice, claudeAccountsOutNow, claudeInstantText } from '../scripts/lib/claudeAccount.mjs';
 
 /** How many titles a good answer holds. */
@@ -269,10 +270,28 @@ export function skillPrompt(file = SKILL_FILE, read = (p) => readFileSync(p, 'ut
  * (CLAUDE_TOKEN_VAR) for the run's environment, or null to run on the
  * machine's own sign-in as before. Rejects with a TitleSuggestError.
  */
-export function suggestTitles({ description, title = null }, { command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
+export async function suggestTitles({ description, title = null }, { local = null, fetchImpl, log = () => {}, ...claudeOptions } = {}) {
   if (typeof description !== 'string' || !description.trim()) {
-    return Promise.reject(new TitleSuggestError('no-description', 'a description is needed to suggest titles from.'));
+    throw new TitleSuggestError('no-description', 'a description is needed to suggest titles from.');
   }
+  // The local model first, when one is set up (SP-646); any failure runs Claude.
+  if (local) {
+    let prompt;
+    try {
+      prompt = skillPrompt(claudeOptions.skillFile ?? SKILL_FILE);
+    } catch (err) {
+      throw new TitleSuggestError('failed', `the suggest-titles skill could not be read (${err.message}).`);
+    }
+    const attempt = await localFirst({ system: prompt, input: suggestInput({ description, title }), read: readTitles }, { config: local, fetchImpl });
+    log(answeredLine('suggest-titles', attempt));
+    if (attempt.value) return attempt.value;
+  } else {
+    log(answeredLine('suggest-titles', { reason: 'not-configured' }));
+  }
+  return suggestTitlesWithClaude({ description, title }, claudeOptions);
+}
+
+function suggestTitlesWithClaude({ description, title = null }, { command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
   let prompt;
   try {
     prompt = skillPrompt(skillFile);

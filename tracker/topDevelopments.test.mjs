@@ -229,3 +229,32 @@ test('an older report with no Top Five says none, never that it is being written
     assert.equal(now.body.topFive.state, 'pending');
   } finally { await f.cleanup(); }
 });
+
+test('the Top Five asks the local model first, runs Claude only when it fails, and logs who answered', async () => {
+  const good = JSON.stringify([{ headline: 'Local Story', paragraph: 'Told locally.', tickets: ['P-1'] }]);
+  const asked = [];
+  const answerWith = (content, status = 200) => async (url, init) => {
+    asked.push({ url, body: JSON.parse(init.body) });
+    return { status, json: async () => ({ message: { content } }) };
+  };
+  const stub = stubClaude(`process.stdout.write(JSON.stringify(${JSON.stringify([{ headline: 'Claude Story', paragraph: 'Told by Claude.', tickets: ['P-1'] }])}));`);
+  const local = { url: 'http://mbp:11434', model: 'qm', timeoutMs: 1000 };
+  try {
+    const a = storeWith([['Build the report', 'A report.']]);
+    const logsA = [];
+    await createTopFive({ store: a.store, log: (l) => logsA.push(l), local, fetchImpl: answerWith(good), claude: () => ({ command: stub.command }) }).writeMissing();
+    assert.equal(stub.runs(), 0, 'Claude never started');
+    assert.equal(a.store.topDevelopmentsFor('p', a.report.id).developments[0].headline, 'Local Story');
+    assert.ok(logsA.includes('top-developments p: answered by local qm'));
+    assert.match(asked[0].body.messages[1].content, /Ticket: P-1/);
+    a.cleanup();
+
+    const b = storeWith([['Build the report', 'A report.']]);
+    const logsB = [];
+    await createTopFive({ store: b.store, log: (l) => logsB.push(l), local, fetchImpl: answerWith('not a list'), claude: () => ({ command: stub.command }) }).writeMissing();
+    assert.equal(stub.runs(), 1);
+    assert.equal(b.store.topDevelopmentsFor('p', b.report.id).developments[0].headline, 'Claude Story');
+    assert.ok(logsB.includes('top-developments p: answered by claude (local: bad-answer)'));
+    b.cleanup();
+  } finally { stub.cleanup(); }
+});
