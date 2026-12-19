@@ -732,6 +732,23 @@ test('an old job running the project\'s own copy of the loop is refused without 
   } finally { s.done(); }
 });
 
+test('a project whose manifest says ownLanes is refused by install, uninstall and rename, even with --take-over, and no job is touched (SP-636)', () => {
+  const s = renameScratch();
+  try {
+    const cfg = join(s.proj, 'spirality.project.json');
+    writeFileSync(cfg, JSON.stringify({ ...JSON.parse(readFileSync(cfg, 'utf8')), ownLanes: 'WC-278' }));
+    for (const args of [['--install', '--take-over'], ['--install'], ['--uninstall', '--take-over'], [...RENAME, '--take-over']]) {
+      const r = s.run(args);
+      assert.equal(r.status, 2, `${args.join(' ')}\n${r.stdout}\n${r.stderr}`);
+      assert.match(r.stderr, /Refusing: older runs its own lanes \(WC-278\): Spirality's installer will not take them over\./);
+    }
+    for (const job of s.JOBS) assert.ok(s.loaded(`com.older.${job}`), `${job} untouched`);
+    assert.ok(!/bootout|bootstrap|load/.test(readFileSync(join(s.state, 'calls'), 'utf8')), 'launchd was not asked to change anything');
+    // Reading is still allowed.
+    assert.equal(s.run(['--print-plists']).status, 0);
+  } finally { s.done(); }
+});
+
 test('a new lane name that starts with the old one plus a dash is refused', () => {
   const s = renameScratch();
   try {

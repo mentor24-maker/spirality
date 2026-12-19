@@ -86,11 +86,16 @@ FAILED=0
 note() { SUMMARY+=("$1"); }
 
 scope_one() { # <folder>; prints steps; sets RESULT
-  local dir="$1" project config slug file other t prefix runner plist
+  local dir="$1" own_lanes project config slug file other t prefix runner plist
   RESULT=""
   [ -f "$dir/spirality.project.json" ] || { RESULT="NOT SCOPED: $dir has no spirality.project.json"; return 1; }
   project="$(field "$dir" dopplerProject)"
   [ ! -s "$FIELD_ERR_FILE" ] || { RESULT="NOT SCOPED: Spirality could not read its manifest: $(field_err)"; return 1; }
+  own_lanes="$(field "$dir" ownLanes)"
+  if [ -n "$own_lanes" ]; then
+    RESULT="LEFT OUT: $(basename "$dir") runs its own lanes ($own_lanes), so Spirality makes no lane token for it. No token made"
+    return 0
+  fi
   config="$(field "$dir" dopplerConfig)"
   slug="$(field "$dir" projectSlug)"
   file="$(field "$dir" dopplerLaneTokenFile)"

@@ -57,7 +57,7 @@ import { readLedgerFile, saveLedgerIfReadable } from '../lib/autoMergeLedgerFile
 import { readLeaseFile, saveLeaseIfReadable } from '../lib/mergeWindowLeaseFile.js';
 import { windowDecision } from '../lib/mergeWindowLease.js';
 
-import { loadProjectConfig, namedProjectFolder, ProjectConfigError } from '../lib/projectConfig.mjs';
+import { loadProjectConfig, namedProjectFolder, ProjectConfigError, ownLanesDecision } from '../lib/projectConfig.mjs';
 import { alarmBusOf } from '../lib/alarmBus.mjs';
 // Spirality's releases (SP-265): what one is, and reading the tags.
 import { isReleaseName, OWN_PROJECT_RELEASE, readReleaseTags, releaseRemote } from '../lib/releases.mjs';
@@ -4285,6 +4285,11 @@ if (cmd === 'whoami') {
     const target = all.json.projects.find((p) => p.slug === slug);
     if (!target) refuse(`no project "${slug}" that this sign-in can see.`);
     if (slug === ownProject) refuse(`${slug} is Spirality's own project: Spirality's own lanes always run main, so no release is named for it.`);
+    // A project that runs its own lanes is never put on a Spirality release
+    // (SP-636). Its manifest sits in a sibling of Spirality's main checkout.
+    const mainDir = (spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: SPIRALITY_ROOT, encoding: 'utf8' }).stdout || '').trim().replace(/\/\.git$/, '') || SPIRALITY_ROOT;
+    const ownLanes = ownLanesDecision(slug, [process.env.SPIRALITY_PROJECTS_DIR || resolvePath(mainDir, '..')]);
+    if (ownLanes) refuse(`${slug} runs its own lanes (${ownLanes}): Spirality will not name a release for it.`);
     if (sub === 'name') {
       if (!isReleaseName(to)) refuse(`"${to}" is not a release name; a release is named release-<n>, n a whole number from 1.`);
       const read = readReleaseTags({ git, remote });

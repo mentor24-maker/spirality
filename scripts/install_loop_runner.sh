@@ -218,6 +218,17 @@ PREFIX="$(config_value launchdPrefix)"
 LOG_DIR="$(config_value logDir)"
 SLUG="$(config_value projectSlug)"
 LANE="$(config_value laneName)"
+# A project whose manifest says it runs its own lanes is never taken over,
+# renamed or uninstalled by Spirality's installer, with or without --take-over
+# (SP-636): the value is the decision that set it, e.g. WC-278.
+case "$ACTION" in
+  install|uninstall|rename)
+    OWN_LANES_WHY="$(config_value ownLanes)"
+    if [ -n "$PROJECT_DIR" ] && [ -n "$OWN_LANES_WHY" ]; then
+      echo "Refusing: $SLUG runs its own lanes ($OWN_LANES_WHY): Spirality's installer will not take them over." >&2
+      exit 2
+    fi ;;
+esac
 # The tracker's settings. An empty port means this project runs no tracker
 # service here, and every tracker step below is skipped.
 TRACKER_PORT="$(config_value trackerPort)"
