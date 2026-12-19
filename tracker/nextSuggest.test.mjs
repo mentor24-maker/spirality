@@ -387,6 +387,9 @@ test('the skill shows the type field where it lists what to print (SP-544)', () 
 
 test('ticketsInput names the type asked for, and only then (SP-544)', () => {
   assert.equal(JSON.parse(ticketsInput([], () => [], { type: 'Fix' })).wantedType, 'Fix');
+  assert.equal(JSON.parse(ticketsInput([], () => [], { type: 'UX' })).wantedType, 'UX');
+  const ux = JSON.stringify([{ title: 'Tidy a', type: 'UX' }, { title: 'Mend b', type: 'Fix' }, { title: 'Tidy c', type: 'ux' }]);
+  assert.deepEqual(readSuggestions(ux, null, 'UX').map((s) => [s.title, s.type]), [['Tidy a', 'UX'], ['Tidy c', 'UX']]);
   assert.ok(!('wantedType' in JSON.parse(ticketsInput([]))));
 });
 

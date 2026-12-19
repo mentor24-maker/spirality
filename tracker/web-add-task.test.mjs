@@ -800,7 +800,16 @@ test('Suggest Next Tasks by type: the route takes only the four type names, the 
   try {
     const bad = await f.call('POST', '/projects/alpha/suggest-next', { body: { type: 'Banana' } });
     assert.equal(bad.status, 400, bad.text);
+    assert.match(bad.body.message, /type must be one of Feature, Fix, Operational, Documentation, UX, or left out/);
     assert.deepEqual(asked, [], 'nothing was run');
+    // UX is a kind of run, not a ticket type: the run starts, and the Reporting split counts it.
+    const ux = await f.call('POST', '/projects/alpha/suggest-next', { body: { type: 'UX' } });
+    assert.equal(ux.status, 202, ux.text);
+    await settledRun(f, 'alpha');
+    assert.deepEqual(asked, [['UX', 'UX']]);
+    asked.length = 0;
+    const split = (await f.call('GET', '/reports?project=alpha&range=all')).body.custom.suggestions.byType;
+    assert.deepEqual(split.map((x) => [x.label, x.runs]), [['UX', 1]]);
     const started = await f.call('POST', '/projects/alpha/suggest-next', { body: { type: 'Fix' } });
     assert.equal(started.body.run.type, 'Fix');
     const latest = await settledRun(f, 'alpha');
@@ -811,7 +820,10 @@ test('Suggest Next Tasks by type: the route takes only the four type names, the 
 });
 
 test('the Type picker offers Any Type and the tracker\'s own four types, with the picked one selected (SP-544)', () => {
-  assert.deepEqual(SUGGEST_TYPES.map((t) => t.name), Object.values(TYPE_LABELS));
+  assert.deepEqual(SUGGEST_TYPES.map((t) => t.name), [...Object.values(TYPE_LABELS), 'UX']);
+  assert.match(renderSuggestTypeOptions('UX'), /<option value="UX" selected>UX<\/option>$/);
+  assert.equal(suggestRunLine({ state: 'running', type: 'UX' }).split('…')[0], 'Reading the project for its next UX improvements');
+  assert.equal(suggestRunLine({ state: 'done', type: 'UX' }), 'Suggested UX Improvements');
   assert.match(renderSuggestTypeOptions(''), /^<option value="" selected>Any Type<\/option>/);
   assert.match(renderSuggestTypeOptions('Fix'), /<option value="Fix" selected>Fix<\/option>/);
 });
