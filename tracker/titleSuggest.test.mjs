@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  claudeArgs, claudeCommandOf, claudeEnv, hideToken, MAX_TITLE_LENGTH, readTitles, SKILL_FILE, skillPrompt, suggestInput, suggestTitles, TitleSuggestError,
+  claudeTokenFromDoppler, claudeArgs, claudeCommandOf, claudeEnv, hideToken, MAX_TITLE_LENGTH, readTitles, SKILL_FILE, skillPrompt, suggestInput, suggestTitles, TitleSuggestError,
 } from './titleSuggest.mjs';
 import { parseSkill } from './commands.mjs';
 
@@ -126,4 +126,52 @@ test('with no token the run spawns exactly as before; with one, only its environ
   assert.equal(claudeEnv(null, { A: '1' }).CLAUDE_CODE_OAUTH_TOKEN, undefined);
   assert.equal(hideToken('a tok-123 b tok-123', 'tok-123'), 'a [token] b [token]');
   assert.equal(hideToken('unchanged', null), 'unchanged');
+});
+
+test('claudeTokenFromDoppler skips an account the lanes found out of quota, and says so (SP-645)', async () => {
+  const now = Date.parse('2026-12-18T20:00:00Z');
+  const hour = 3600_000;
+  const held = {
+    CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'tok-a', CLAUDE_CODE_OAUTH_TOKEN_BETA: 'tok-b', CLAUDE_CODE_OAUTH_TOKEN: 'tok-plain',
+  };
+  const run = async (cmd, args) => {
+    if (args[0] === 'secrets' && args[1] === '--only-names') return { stdout: JSON.stringify(Object.fromEntries(Object.keys(held).map((k) => [k, {}]))) };
+    const key = args[2];
+    if (!(key in held)) throw Object.assign(new Error('x'), { stderr: `Could not find requested secret: ${key}` });
+    return { stdout: `${held[key]}\n` };
+  };
+  const record = (out, extra = {}) => JSON.stringify({ out, inUse: 'alpha', switchSeen: 'alpha', ...extra });
+  const ask = (text, over = {}) => claudeTokenFromDoppler({ project: 'p', config: 'c', run, recordFile: 'rec', readRecord: () => text, now: () => now, ...over });
+
+  // alpha out for an hour, beta stored: beta's token, and a note naming alpha and its reset.
+  const moved = await ask(record({ alpha: new Date(now + hour).toISOString() }));
+  assert.equal(moved.token, 'tok-b');
+  assert.equal(moved.account, 'beta');
+  assert.match(moved.note, /account alpha is out until .*so account beta is used/);
+
+  // alpha's reset has passed: alpha again, no note.
+  const back = await ask(record({ alpha: new Date(now - hour).toISOString() }));
+  assert.equal(back.token, 'tok-a');
+  assert.equal(back.note, undefined);
+
+  // No record, or one that is not JSON: as today.
+  for (const text of [null, 'not json {']) {
+    const r = await ask(text);
+    assert.equal(r.token, 'tok-a');
+    assert.equal(r.note, undefined);
+  }
+
+  // Every account out: the switch's account as today, the note saying when the first resets.
+  const all = await ask(record({ alpha: new Date(now + 2 * hour).toISOString(), beta: new Date(now + hour).toISOString() }));
+  assert.equal(all.token, 'tok-a');
+  assert.match(all.note, /every Claude account is out; the first, beta, resets .*switch's account is used as before/);
+
+  // A hand switch to the account that was marked out clears the mark.
+  const swapped = await ask(record({ alpha: new Date(now + hour).toISOString() }, { switchSeen: 'beta' }));
+  assert.equal(swapped.token, 'tok-a');
+
+  // Doppler cannot list names while an account is out: unreadable, so the caller keeps its last good token.
+  const bad = await ask(record({ alpha: new Date(now + hour).toISOString() }), { run: async (c, a) => { if (a[1] === '--only-names') throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' }); return run(c, a); } });
+  assert.equal(bad.token, null);
+  assert.equal(bad.unreadable, true);
 });

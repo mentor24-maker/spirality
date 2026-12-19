@@ -101,6 +101,7 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAX_ATTACHMENT, openStore, StoreError } from './store.mjs';
+import { claudeAccountRecordFile } from '../scripts/lib/claudeAccount.mjs';
 import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromDoppler, suggestTitles, TIME_LIMIT_MS as SUGGEST_TIME_LIMIT_MS, TitleSuggestError } from './titleSuggest.mjs';
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
@@ -2699,6 +2700,11 @@ export async function loadMailSettings({ host, port, log = () => {}, run = promi
   return { ...mail, account: accountMailOf(env, accountPageUrl({ host, port })) };
 }
 
+/** Where the lanes keep this project's account record, or null when the config cannot say. */
+function recordFileOf(config) {
+  try { return claudeAccountRecordFile(config); } catch { return null; }
+}
+
 /**
  * The long-lived Claude sign-in for the title and next-task suggestions
  * (CLAUDE_TOKEN_VAR, made by `claude setup-token`): read from the project's
@@ -2718,7 +2724,7 @@ export async function loadClaudeToken({ env = process.env, loadConfig = loadProj
   } catch (err) {
     return { token: null, line: `title and next-task suggestions: the project config is not usable (${err.message}), so no ${CLAUDE_TOKEN_VAR} was read; ${fallback}.` };
   }
-  const { token, why, unreadable, key, account, note } = await claudeTokenFromDoppler({ project: config.dopplerProject, config: config.dopplerConfig, run });
+  const { token, why, unreadable, key, account, note } = await claudeTokenFromDoppler({ project: config.dopplerProject, config: config.dopplerConfig, run, recordFile: recordFileOf(config) });
   const lead = note ? `${note}; ` : '';
   // `retry`: Doppler could not be read (no network yet, say), so it is worth asking again.
   if (!token) return { token: null, line: `title and next-task suggestions: ${lead}${why}; ${fallback}.`, retry: Boolean(unreadable), unreadable: Boolean(unreadable) };
