@@ -108,3 +108,22 @@ test('the report totals this week by account with an Unknown Account line, a loo
   assert.match(html, /id="usage-account" name="account"/);
   assert.equal(readUsageForm((n) => ({ action: 'a', model: 'm', at: '2026-11-19T11:05', account: ' acct_one ' })[n]).body.account, 'acct_one');
 });
+
+test('Account in Use (SP-642): drawn for the home project, a Switch Account picker only for the operator and only with other stored accounts, and nothing else leaks', () => {
+  const view = (account) => renderUsage({ projects, project: projects[0], usage: { rows: [], byModel: [], byAccount: [] }, account }, { timeOf });
+  const base = { available: true, switchAccount: 'alpha', inUse: { account: 'alpha', text: 'Account alpha' }, accounts: ['alpha', 'beta'], isOperator: true, canSwitch: true };
+  const op = view(base);
+  assert.match(op, /<h2>Account in Use<\/h2>/);
+  assert.match(op, /<button type="submit" class="btn btn-primary">Switch Account<\/button>/);
+  assert.match(op, /<option value="beta">beta<\/option>/);
+  assert.ok(!/id="switch-account-to" name="account"><option value="alpha"/.test(op), 'the account the switch names is not offered');
+  const moved = view({ ...base, inUse: { account: 'beta', text: 'Account beta' } });
+  assert.ok(/<option value="beta">/.test(moved) && !/<option value="alpha">/.test(moved), 'while a limit has moved the lanes, the picker still leaves out the switch\'s own account');
+  assert.match(op, /claude setup-token/);
+  const viewer = view({ ...base, isOperator: false, canSwitch: false });
+  assert.ok(!/Switch Account/.test(viewer) && !/<select id="switch-account-to"/.test(viewer), 'not shown to anyone but the operator');
+  assert.match(viewer, /Account alpha/);
+  assert.match(view({ ...base, canSwitch: false, why: 'there is no file at ~/x' }), /Switch Account is off: there is no file at ~\/x/);
+  assert.ok(!/Account in Use/.test(view({ available: false })), 'another project draws no account');
+  assert.ok(!/Account in Use/.test(view(null)));
+});

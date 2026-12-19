@@ -167,13 +167,39 @@ export function usageDeleteQuestion(r) {
 }
 
 /**
+ * The Account in Use block for the home project's report (`account` is the
+ * server's /claude-account answer): the account the loops sign in with, and
+ * for the operator a Switch Account picker with the stored accounts. Words
+ * only; no token is ever drawn. Nothing when the server has no account to say.
+ */
+export function renderAccountInUse(account) {
+  if (!account?.available) return '';
+  if (account.unreadable) return `<section class="account-in-use"><h2>Account in Use</h2><p class="quiet">${escapeHtml(account.unreadable)}</p></section>`;
+  // The picker leaves out the account the switch names (not the one the lanes use now, which differs while a limit has moved them).
+  const named = String(account.switchAccount ?? '').toLowerCase();
+  const others = (account.accounts ?? []).filter((a) => a.toLowerCase() !== named);
+  const control = account.canSwitch && others.length
+    ? `<form class="switch-account fields"><div class="beside"><label for="switch-account-to">Switch To</label><select id="switch-account-to" name="account">${others.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('')}</select></div>
+        <div class="row"><button type="submit" class="btn btn-primary">Switch Account</button></div></form>`
+    : '';
+  const why = !account.isOperator ? ''
+    : !account.canSwitch ? `<p class="quiet switch-off">Switch Account is off: ${escapeHtml(account.why ?? 'this server cannot write to Doppler')}.</p>`
+      : !others.length ? '<p class="quiet switch-off">No other account has a stored token to switch to.</p>' : '';
+  return `<section class="account-in-use"><h2>Account in Use</h2>
+    <p class="account-now">${escapeHtml(account.inUse?.text ?? 'Not known')}</p>
+    <p class="quiet">Stored accounts: ${(account.accounts ?? []).length ? (account.accounts).map(escapeHtml).join(', ') : 'none'}.</p>
+    ${control}${why}
+    <p class="quiet account-add-note">Adding a new account still takes <code>claude setup-token</code> and <code>bash scripts/claude_token_to_doppler.sh</code> on the Mini. Hand-run sessions keep their own sign-ins.</p></section>`;
+}
+
+/**
  * The whole report for `project`: the title row (the Project picker and
  * Add Usage, the one main action), one line on what it counts, the Add
  * Usage form (hidden until Add Usage opens it), the totals per model, then
  * the rows with a Model picker and a Find box, newest first. `usage` is the
  * server's answer (`{ rows, byModel }`); `now` fills the new row's time.
  */
-export function renderUsage({ projects, project, usage }, { timeOf, now = new Date().toISOString() }) {
+export function renderUsage({ projects, project, usage, account = null }, { timeOf, now = new Date().toISOString() }) {
   const rows = usage?.rows ?? [];
   const byModel = usage?.byModel ?? [];
   const models = byModel.map((m) => m.model).sort((a, b) => a.localeCompare(b));
@@ -208,6 +234,7 @@ export function renderUsage({ projects, project, usage }, { timeOf, now = new Da
         <div class="row"><button type="submit" class="btn btn-save">Save</button><button type="button" class="btn cancel-add">Cancel</button></div>
       </form>
     </section>
+    ${renderAccountInUse(account)}
     <h2>This Week by Account</h2>
     ${accountTable}
     <p class="quiet usage-account-note">Loop runs only, since Monday 12:00 AM Mountain. Your own use (the desktop app, hand-run threads) is not recorded. A pass on the plain key or the machine's own sign-in shows as Unknown Account.</p>

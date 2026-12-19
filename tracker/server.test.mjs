@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore, StoreError } from './store.mjs';
 import { mountainDate } from './progressReport.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
+import { createAccountSwitch } from './claudeAccountSwitch.mjs';
 import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken, usageWeekStart, usageByAccount } from './server.mjs';
 import { DANE_FIELDS, STEPS } from '../scripts/onboard/onboard.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
@@ -5685,4 +5686,53 @@ test('a server started where the commit cannot be read still starts, logs one li
     assert.ok(typeof got.body.startedAt === 'string');
     assert.equal(f.lines.filter((l) => l.startsWith('running commit:')).length, 1);
   } finally { await f.cleanup(); rmSync(nowhere, { recursive: true, force: true }); }
+});
+
+test('the Claude account switch route (SP-642): anyone reads it on the home project, only the operator switches, a failure keeps the old account, and no token text is in any answer or log', async () => {
+  const SECRET = 'sk-ant-oat01-NEVER-SHOWN';
+  const f = await fixture();
+  try {
+    let value = 'alpha';
+    let refuse = false;
+    const read = async (cmd, args) => {
+      if (args.includes('--only-names')) return { stdout: JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN_ALPHA: {}, CLAUDE_CODE_OAUTH_TOKEN_BETA: {} }) };
+      return { stdout: `${value}\n` };
+    };
+    const write = { run: async (cmd, args) => { if (refuse) { const e = new Error(SECRET); e.stderr = SECRET; throw e; } value = args.find((a) => a.startsWith('CLAUDE_ACCOUNT=')).slice(15); return { stdout: '' }; } };
+    const woken = [];
+    const accountSwitch = createAccountSwitch({ project: 'p', config: 'dev', read, write, wake: async (l) => { woken.push(l); return { code: 0, line: 'ok' }; }, log: (l) => f.lines.push(l) });
+    const base = await f.serve(f.store, { accountSwitch, ownProject: 'alpha' });
+    const call = (m, p, token, body) => f.call(m, p, { token, body, at: base });
+
+    const seen = await call('GET', '/projects/alpha/claude-account', f.humanToken);
+    assert.deepEqual([seen.status, seen.body.inUse.account, seen.body.accounts, seen.body.isOperator, seen.body.canSwitch], [200, 'alpha', ['alpha', 'beta'], true, true]);
+    const loop = await call('GET', '/projects/alpha/claude-account', f.machineToken);
+    assert.deepEqual([loop.body.isOperator, loop.body.canSwitch], [false, false]);
+    assert.ok(!('why' in loop.body), 'the reason (which can name a path) goes only to the operator');
+    assert.ok('why' in seen.body);
+
+    const denied = await call('POST', '/projects/alpha/claude-account', f.machineToken, { account: 'beta' });
+    assert.deepEqual([denied.status, denied.body.error], [403, 'not-operator']);
+    assert.equal(value, 'alpha', 'a refused switch changes nothing');
+
+    const missing = await call('POST', '/projects/alpha/claude-account', f.humanToken, { account: 'gamma' });
+    assert.deepEqual([missing.status, missing.body.error], [409, 'no-token']);
+    refuse = true;
+    const failed = await call('POST', '/projects/alpha/claude-account', f.humanToken, { account: 'beta' });
+    assert.deepEqual([failed.status, failed.body.error], [502, 'write-refused']);
+    assert.equal((await call('GET', '/projects/alpha/claude-account', f.humanToken)).body.inUse.account, 'alpha', 'the old account still shows');
+    refuse = false;
+
+    const noSwitch = await call('POST', '/projects/beta/claude-account', f.humanToken, { account: 'beta' });
+    assert.ok([404, 409].includes(noSwitch.status), 'a POST for a project with no switch is an error, not a 200');
+    if (noSwitch.status === 409) assert.equal(noSwitch.body.error, 'no-account-switch');
+    assert.equal(value, 'alpha');
+
+    const done = await call('POST', '/projects/alpha/claude-account', f.humanToken, { account: 'beta' });
+    assert.deepEqual([done.status, done.body.inUse.account, done.body.switched], [200, 'beta', 'beta']);
+    assert.deepEqual(woken, ['loop-build', 'loop-review', 'loop-intake']);
+    for (const text of [seen.text, denied.text, missing.text, failed.text, done.text, f.lines.join('\n')]) assert.ok(!text.includes(SECRET), 'no token text anywhere');
+  } finally {
+    await f.cleanup();
+  }
 });

@@ -323,6 +323,20 @@ that already have a token, with no new token and no browser:
 bash scripts/claude_account_switch.sh <account>   # refuses an account with no stored token; reads the switch back
 ```
 
+The same switch is a control on the tracker's Reporting > API Usage page
+(SP-642): **Account in Use** names the account the lanes will sign in with, and
+the project's operator picks another stored account under **Switch Account**.
+The tracker writes `CLAUDE_ACCOUNT` through its own Doppler token (the file the
+manifest's `dopplerWriteTokenFile` names; the lanes' token stays read-only),
+reads it back, wakes the three lanes so a usage-limit pause on the old account
+lifts at once (SP-640), and shows the new account only after the read-back. A
+refused account, write or read-back says why on the page and leaves the old
+account showing. When a usage limit has moved the lanes to the next stored
+account (SP-641), **Account in Use** shows that account and says the switch's
+account is out until when; the picker lists every stored account but the one the
+switch names. Without that file the page shows the account and says the
+control is off.
+
 Each lane's next pass reads the switch and token; nothing needs restarting for
 the lanes. A setup-token lasts
 about a year: make the next one before it ends, and whenever the account the

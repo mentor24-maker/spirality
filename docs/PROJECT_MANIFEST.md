@@ -226,6 +226,21 @@ lanes are not scoped yet").
 - **Default**: none (`null`): passes use the machine's own Doppler login
 - **Example**: `"~/.config/spirality/spirality-lanes.doppler-token"`
 
+### `dopplerWriteTokenFile`
+
+A file, outside the repository, holding a Doppler service token with **write**
+access to `dopplerConfig` (SP-642). Only the tracker server reads it, and only
+for the Reporting page's Switch Account control, which sets `CLAUDE_ACCOUNT`.
+The lanes' own token (`dopplerLaneTokenFile`) is read-only and stays that way.
+A leading `~/` is the home folder; the file is readable by its owner only and
+holds one word. When it is not named, missing or empty, the page shows the
+account in use and says the switch is not set up; nothing else changes.
+
+- **Kind**: text; `null` is the same as left out
+- **Required**: no
+- **Default**: none (`null`): the Switch Account control is off
+- **Example**: `"~/.config/spirality/spirality-switch.doppler-token"`
+
 ### `ownLanes`
 
 The decision that says this project runs its own lanes (SP-636), such as

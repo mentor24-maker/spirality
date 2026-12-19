@@ -116,13 +116,14 @@ import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
 import { createSuggester, recentlyClosedOf, suggestKnown, ticketsInput, GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
-import { dopplerAccess } from './dopplerAccess.mjs';
+import { dopplerAccess, dopplerWriteAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
 import { createClaudeSignIn, SIGN_IN_CACHE_MS } from './claudeSignIn.mjs';
+import { createAccountSwitch, SwitchError } from './claudeAccountSwitch.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
-import { createLaneWaker } from './wakeLanes.mjs';
+import { createLaneWaker, runWakeCommand } from './wakeLanes.mjs';
 import { listCommands, REPO_ROOT } from './commands.mjs';
 import { listDocs, readDoc } from './docsFolder.mjs';
 import { writeDueReports } from './progressReport.mjs';
@@ -816,6 +817,9 @@ function readReportType(text) {
  * TRACKER_CLAUDE when the server starts, else `claude` on the PATH; a test
  * names a stub. `suggestTimeoutMs` is how long one suggestion may take.
  * `titleRunCap` is how many title runs may go at once (TITLE_RUN_CAP).
+ * `accountSwitch` (tracker/claudeAccountSwitch.mjs) reads the Claude account
+ * the loops use and switches it from the Reporting page; null leaves the page
+ * without the control.
  * `claudeToken` is the long-lived Claude sign-in (loadClaudeToken) the
  * title and next-task suggestions run with, and nothing else is given; null
  * runs them on the machine's own sign-in, as before. It is never logged.
@@ -829,7 +833,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, running = { commit: null, startedAt: null } } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, running = { commit: null, startedAt: null } } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -1776,6 +1780,45 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [200, changed];
     }
 
+    // The Claude account the loops use, and the switch to another:
+    // on the tracker's home project only (its Doppler config is the lanes').
+    // Anyone who may see the project reads it; only the project's operator,
+    // signed in as a person, switches (403 not-operator, nothing changes),
+    // and the answer is the account as read back from Doppler. No token value
+    // is ever read or sent: key names and the account's own name only.
+    if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'claude-account' && (method === 'GET' || method === 'POST')) {
+      const project = requireProject(parts[1], me);
+      const isOperator = me.kind === 'human' && project.operator === me.id;
+      const noSwitch = !accountSwitch || project.slug !== ownProject;
+      if (noSwitch && method === 'POST') throw new HttpError(409, 'no-account-switch', `${project.name} has no Claude account switch set up on this tracker, so nothing changed.`);
+      if (noSwitch) return [200, { available: false }];
+      if (method === 'GET') {
+        try {
+          const view = await accountSwitch.state();
+          // `why` can hold a file path under the home folder: only the operator sees it.
+          const { why, ...open } = view;
+          return [200, { ...open, ...(isOperator ? { why } : {}), isOperator, canSwitch: isOperator && view.canSwitch }];
+        } catch (err) {
+          if (err instanceof SwitchError) return [200, { available: true, unreadable: err.message, isOperator, canSwitch: false, accounts: [], inUse: null }];
+          throw err;
+        }
+      }
+      if (!isOperator) {
+        throw new HttpError(403, 'not-operator', `only ${project.name}'s operator, signed in as a person, may switch the Claude account; ${me.kind === 'human' ? 'you are not its operator' : 'a loop sign-in may not'}. Nothing changed.`);
+      }
+      const body = await readJson(req);
+      checkBody(body, me, ['account']);
+      requireCanChange(me, project.slug);
+      try {
+        const done = await accountSwitch.switchTo(body.account);
+        log(`claude account switched to ${done.account} on ${project.slug} actor=${me.id}`);
+        return [200, { ...done.state, isOperator, canSwitch: done.state.canSwitch, switched: done.account, woke: done.woke }];
+      } catch (err) {
+        if (err instanceof SwitchError) throw new HttpError(err.status, err.code, err.message);
+        throw err;
+      }
+    }
+
     // A project's API usage rows (the API Usage report): what each action that used the
     // Claude plan's quota spent, per model. The list, newest first, with the
     // totals per model worked out here so the page only draws them; one
@@ -2605,10 +2648,10 @@ export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = e
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, localModel, running, runningFrom = REPO_ROOT }) {
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, localModel, accountSwitch, running, runningFrom = REPO_ROOT }) {
   // The server's own start passes `running`, read before Doppler is asked; this read is the fallback for tests and tools.
   const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
-  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, localModel });
+  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, localModel, accountSwitch });
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -2837,7 +2880,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const localModel = localModelConfig();
     log(localModel ? `local model: titles and Top Five ask ${localModel.model} at ${localModel.url} first (limit ${Math.round(localModel.timeoutMs / 1000)} seconds), then Claude.` : `local model: off (${LOCAL_URL_VAR} not set); titles and Top Five run Claude.`);
     const topFive = createTopFive({ store, log, local: localModel, claude: () => ({ command: claudeCommand, token: claudeSignIn.token() ?? null }) });
-    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
+    // The Reporting page's Switch Account control writes through its own Doppler token, never the lanes' read-only one.
+    const writeAccess = dopplerWriteAccess();
+    log(writeAccess.line);
+    let accountSwitch = null;
+    try {
+      const cfg = loadProjectConfig();
+      accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: writeAccess, wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg) });
+    } catch { /* no usable project config: the page shows no account */ }
+    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, accountSwitch, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),
