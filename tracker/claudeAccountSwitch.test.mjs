@@ -62,3 +62,31 @@ test('refusals change nothing: a bad name, no stored token, no write access, a r
   d = fakeDoppler({ sticks: false });
   await expectErr(mk(d).switchTo('beta'), 502, 'read-back-mismatch');
 });
+
+const NOW = Date.parse('2026-12-19T12:00:00Z');
+const record = (out, switchSeen = 'alpha') => JSON.stringify({ out, inUse: '', switchSeen });
+const withRecord = (text) => ({ recordFile: '/x/record', readRecord: () => text, now: () => NOW });
+
+test('state names the next stored account when the switch\'s account is out of quota, and says until when', async () => {
+  const d = fakeDoppler();
+  const s = await createAccountSwitch({ project: 'p', config: 'dev', read: d.read, ...withRecord(record({ alpha: '2026-12-21T07:00:00Z' })) }).state();
+  assert.equal(s.inUse.account, 'beta');
+  assert.match(s.inUse.text, /alpha is out until/);
+  assert.match(s.inUse.text, /Account beta/);
+});
+
+test('state says every account is out, and when the first resets', async () => {
+  const d = fakeDoppler();
+  const s = await createAccountSwitch({ project: 'p', config: 'dev', read: d.read, ...withRecord(record({ alpha: '2026-12-21T07:00:00Z', beta: '2026-12-20T07:00:00Z' })) }).state();
+  assert.match(s.inUse.text, /Every stored account is out/);
+  assert.match(s.inUse.text, /beta is out until/);
+  assert.equal(s.inUse.account, 'alpha');
+});
+
+test('state ignores an out mark in the past, a missing record and an unreadable one', async () => {
+  for (const text of [record({ alpha: '2026-12-18T07:00:00Z' }), null, 'not json']) {
+    const s = await createAccountSwitch({ project: 'p', config: 'dev', read: fakeDoppler().read, ...withRecord(text) }).state();
+    assert.equal(s.inUse.account, 'alpha');
+    assert.equal(s.inUse.text, 'Account alpha');
+  }
+});

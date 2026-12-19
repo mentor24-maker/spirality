@@ -16,8 +16,9 @@
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_TOKEN_KEY_PREFIX, CLAUDE_PLAIN_TOKEN_KEY, claudeAccountValid, claudeSignIn } from '../scripts/lib/claudeAccount.mjs';
+import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_TOKEN_KEY_PREFIX, CLAUDE_PLAIN_TOKEN_KEY, claudeAccountValid, claudeSignIn, claudeAccountChoice, claudeInstantText } from '../scripts/lib/claudeAccount.mjs';
 
 const require = createRequire(import.meta.url);
 const policy = require('../lib/loopPolicy.js');
@@ -26,6 +27,11 @@ const policy = require('../lib/loopPolicy.js');
 export const SWITCH_WAKES = Object.freeze(['loop-build', 'loop-review', 'loop-intake']);
 
 const TIME_LIMIT_MS = 20_000;
+
+/** The account record's text, or null when it is missing or cannot be read (nothing is out then). */
+function readRecordFile(file) {
+  try { return readFileSync(file, 'utf8'); } catch { return null; }
+}
 
 /** What the page shows when a read or write could not be made, never a value. */
 export class SwitchError extends Error {
@@ -40,8 +46,11 @@ export class SwitchError extends Error {
  * @param {{run: Function|null, why?: string}} o.write  the write access
  * @param {Function} [o.wake]  `(lane) => Promise<{code, line}>`
  * @param {Function} [o.log]
+ * @param {string|null} [o.recordFile]  the lanes' account record (SP-641), where an account found out of quota is marked
+ * @param {Function} [o.readRecord]  `(file) => text|null`
+ * @param {Function} [o.now]
  */
-export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {} }) {
+export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {}, recordFile = null, readRecord = readRecordFile, now = Date.now }) {
   const where = `Doppler ${project}/${config}`;
   const args = (...a) => [...a, '--project', project, '--config', config, '--no-check-version'];
 
@@ -79,7 +88,13 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     const [keys, current] = await Promise.all([names(), switchValue()]);
     const sign = claudeSignIn(keys, current.trim());
     const accounts = accountsOf(keys, current.trim());
-    const inUse = sign.via === 'account'
+    const choice = recordFile ? claudeAccountChoice({ keys: [...keys], switchValue: current.trim(), recordText: readRecord(recordFile), nowMs: now() }) : { kind: 'none' };
+    const said = (s) => `${s.account} is out until ${claudeInstantText(s.untilMs)}`;
+    const inUse = choice.kind === 'use'
+      ? { account: choice.inUse, text: `Account ${choice.inUse} (the switch names ${choice.skipped.map(said).join('; ')}, so the lanes use the next stored account)` }
+      : choice.kind === 'all-out'
+        ? { account: sign.account, text: `Every stored account is out of quota: ${choice.skipped.map(said).join('; ')}. The lanes wait for the first to reset, ${claudeInstantText(choice.first.untilMs)}` }
+      : sign.via === 'account'
       ? { account: sign.account, text: `Account ${sign.account}` }
       : sign.via === 'plain'
         ? { account: null, text: `The plain ${CLAUDE_PLAIN_TOKEN_KEY} (no account named)${sign.account ? `: the switch names ${sign.account}, which has no stored token` : ''}` }
@@ -104,7 +119,7 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
       await write.run('doppler', args('secrets', 'set', `${CLAUDE_ACCOUNT_SWITCH_KEY}=${account}`, '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
     } catch (err) {
       log(`account switch to ${account}: Doppler refused the write (${err?.code ?? 'failed'})`);
-      throw new SwitchError(502, 'write-refused', `Doppler refused the write to ${where} (${err?.code ?? 'failed'}); its token may be read-only. Nothing changed.`);
+      throw new SwitchError(502, 'write-refused', `${where} refused the write (${err?.code ?? 'failed'}); its token may be read-only. Nothing changed.`);
     }
     let back;
     try { back = (await switchValue()).trim(); } catch (err) {

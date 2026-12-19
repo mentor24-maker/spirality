@@ -11,3 +11,5 @@ account has no stored token, Doppler refuses, or the read-back differs, the
 page says so and keeps showing the old account. No token is ever shown. Anyone
 else gets a refusal. Until Dane saves a write token file, the page shows the
 account and says the control is off.
+
+Review round 1: the Account in Use line now reads the lanes' account record, so when the switch's account has hit its limit and the lanes have moved to the next stored account, the page names that account and says when the first one resets (or that every account is out). Two small wording and comment-placement fixes went in with it.

@@ -167,13 +167,6 @@ export function usageDeleteQuestion(r) {
 }
 
 /**
- * The whole report for `project`: the title row (the Project picker and
- * Add Usage, the one main action), one line on what it counts, the Add
- * Usage form (hidden until Add Usage opens it), the totals per model, then
- * the rows with a Model picker and a Find box, newest first. `usage` is the
- * server's answer (`{ rows, byModel }`); `now` fills the new row's time.
- */
-/**
  * The Account in Use block for the home project's report (`account` is the
  * server's /claude-account answer): the account the loops sign in with, and
  * for the operator a Switch Account picker with the stored accounts. Words
@@ -198,6 +191,13 @@ export function renderAccountInUse(account) {
     <p class="quiet account-add-note">Adding a new account still takes <code>claude setup-token</code> and <code>bash scripts/claude_token_to_doppler.sh</code> on the Mini. Hand-run sessions keep their own sign-ins.</p></section>`;
 }
 
+/**
+ * The whole report for `project`: the title row (the Project picker and
+ * Add Usage, the one main action), one line on what it counts, the Add
+ * Usage form (hidden until Add Usage opens it), the totals per model, then
+ * the rows with a Model picker and a Find box, newest first. `usage` is the
+ * server's answer (`{ rows, byModel }`); `now` fills the new row's time.
+ */
 export function renderUsage({ projects, project, usage, account = null }, { timeOf, now = new Date().toISOString() }) {
   const rows = usage?.rows ?? [];
   const byModel = usage?.byModel ?? [];
