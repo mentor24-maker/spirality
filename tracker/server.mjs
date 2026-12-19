@@ -1793,7 +1793,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       if (method === 'GET') {
         try {
           const view = await accountSwitch.state();
-          return [200, { ...view, isOperator, canSwitch: isOperator && view.canSwitch }];
+          // `why` can hold a file path under the home folder: only the operator sees it.
+          const { why, ...open } = view;
+          return [200, { ...open, ...(isOperator ? { why } : {}), isOperator, canSwitch: isOperator && view.canSwitch }];
         } catch (err) {
           if (err instanceof SwitchError) return [200, { available: true, unreadable: err.message, isOperator, canSwitch: false, accounts: [], inUse: null }];
           throw err;

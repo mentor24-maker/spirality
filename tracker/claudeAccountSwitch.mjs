@@ -81,8 +81,8 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
   };
 
   /**
-   * `{ available, inUse, accounts, canSwitch, why }`: the account the lanes
-   * sign in with now, the stored accounts, and whether this server can write.
+   * `{ available, switchAccount, inUse, accounts, canSwitch, why }`: the
+   * switch's own value, the account the lanes sign in with now, the stored accounts, and whether this server can write.
    */
   async function state() {
     const [keys, current] = await Promise.all([names(), switchValue()]);
@@ -91,15 +91,15 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     const choice = recordFile ? claudeAccountChoice({ keys: [...keys], switchValue: current.trim(), recordText: readRecord(recordFile), nowMs: now() }) : { kind: 'none' };
     const said = (s) => `${s.account} is out until ${claudeInstantText(s.untilMs)}`;
     const inUse = choice.kind === 'use'
-      ? { account: choice.inUse, text: `Account ${choice.inUse} (the switch names ${choice.skipped.map(said).join('; ')}, so the lanes use the next stored account)` }
+      ? { account: choice.inUse, text: `Account ${choice.inUse} (the switch names ${choice.skipped.map((x) => `${x.account}, which is out until ${claudeInstantText(x.untilMs)}`).join('; ')}, so the lanes use the next stored account)` }
       : choice.kind === 'all-out'
-        ? { account: sign.account, text: `Every stored account is out of quota: ${choice.skipped.map(said).join('; ')}. The lanes wait for the first to reset, ${claudeInstantText(choice.first.untilMs)}` }
+        ? { account: sign.account, text: `Every stored account is out of quota: ${choice.skipped.map(said).join('; ')}. The lanes wait for the first to reset, ${claudeInstantText(choice.first.untilMs)}.` }
       : sign.via === 'account'
       ? { account: sign.account, text: `Account ${sign.account}` }
       : sign.via === 'plain'
         ? { account: null, text: `The plain ${CLAUDE_PLAIN_TOKEN_KEY} (no account named)${sign.account ? `: the switch names ${sign.account}, which has no stored token` : ''}` }
         : { account: null, text: sign.account ? `No stored token for ${sign.account}; the lanes use this machine's own sign-in` : "No account switch is set; the lanes use this machine's own sign-in" };
-    return { available: true, inUse, accounts, canSwitch: Boolean(write.run), why: write.run ? null : (write.why ?? 'this server has no write access to Doppler') };
+    return { available: true, switchAccount: current.trim() || null, inUse, accounts, canSwitch: Boolean(write.run), why: write.run ? null : (write.why ?? 'this server has no write access to Doppler') };
   }
 
   /**

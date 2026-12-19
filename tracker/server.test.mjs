@@ -5708,6 +5708,8 @@ test('the Claude account switch route (SP-642): anyone reads it on the home proj
     assert.deepEqual([seen.status, seen.body.inUse.account, seen.body.accounts, seen.body.isOperator, seen.body.canSwitch], [200, 'alpha', ['alpha', 'beta'], true, true]);
     const loop = await call('GET', '/projects/alpha/claude-account', f.machineToken);
     assert.deepEqual([loop.body.isOperator, loop.body.canSwitch], [false, false]);
+    assert.ok(!('why' in loop.body), 'the reason (which can name a path) goes only to the operator');
+    assert.ok('why' in seen.body);
 
     const denied = await call('POST', '/projects/alpha/claude-account', f.machineToken, { account: 'beta' });
     assert.deepEqual([denied.status, denied.body.error], [403, 'not-operator']);

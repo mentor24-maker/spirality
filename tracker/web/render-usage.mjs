@@ -175,8 +175,9 @@ export function usageDeleteQuestion(r) {
 export function renderAccountInUse(account) {
   if (!account?.available) return '';
   if (account.unreadable) return `<section class="account-in-use"><h2>Account in Use</h2><p class="quiet">${escapeHtml(account.unreadable)}</p></section>`;
-  const current = account.inUse?.account ?? null;
-  const others = (account.accounts ?? []).filter((a) => a.toLowerCase() !== String(current ?? '').toLowerCase());
+  // The picker leaves out the account the switch names (not the one the lanes use now, which differs while a limit has moved them).
+  const named = String(account.switchAccount ?? '').toLowerCase();
+  const others = (account.accounts ?? []).filter((a) => a.toLowerCase() !== named);
   const control = account.canSwitch && others.length
     ? `<form class="switch-account fields"><div class="beside"><label for="switch-account-to">Switch To</label><select id="switch-account-to" name="account">${others.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('')}</select></div>
         <div class="row"><button type="submit" class="btn btn-primary">Switch Account</button></div></form>`

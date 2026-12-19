@@ -13,3 +13,5 @@ else gets a refusal. Until Dane saves a write token file, the page shows the
 account and says the control is off.
 
 Review round 1: the Account in Use line now reads the lanes' account record, so when the switch's account has hit its limit and the lanes have moved to the next stored account, the page names that account and says when the first one resets (or that every account is out). Two small wording and comment-placement fixes went in with it.
+
+Review round 2: the Switch Account picker now lists every stored account except the one the switch itself names (before, it left out the account in use, which differs from the switch while a limit has moved the lanes). A switch is judged by the value read back from Doppler, and when that account is out of quota the page says the lanes will still use the other one. If a lane could not be woken, the message names it and says it picks the switch up on its next timed pass. The reason text, which can hold a file path, now goes only to the operator.

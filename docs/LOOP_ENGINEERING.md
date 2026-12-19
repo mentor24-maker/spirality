@@ -331,7 +331,10 @@ manifest's `dopplerWriteTokenFile` names; the lanes' token stays read-only),
 reads it back, wakes the three lanes so a usage-limit pause on the old account
 lifts at once (SP-640), and shows the new account only after the read-back. A
 refused account, write or read-back says why on the page and leaves the old
-account showing. Without that file the page shows the account and says the
+account showing. When a usage limit has moved the lanes to the next stored
+account (SP-641), **Account in Use** shows that account and says the switch's
+account is out until when; the picker lists every stored account but the one the
+switch names. Without that file the page shows the account and says the
 control is off.
 
 Each lane's next pass reads the switch and token; nothing needs restarting for

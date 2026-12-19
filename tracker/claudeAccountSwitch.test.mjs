@@ -71,7 +71,7 @@ test('state names the next stored account when the switch\'s account is out of q
   const d = fakeDoppler();
   const s = await createAccountSwitch({ project: 'p', config: 'dev', read: d.read, ...withRecord(record({ alpha: '2026-12-21T07:00:00Z' })) }).state();
   assert.equal(s.inUse.account, 'beta');
-  assert.match(s.inUse.text, /alpha is out until/);
+  assert.match(s.inUse.text, /alpha, which is out until/);
   assert.match(s.inUse.text, /Account beta/);
 });
 
@@ -89,4 +89,37 @@ test('state ignores an out mark in the past, a missing record and an unreadable 
     assert.equal(s.inUse.account, 'alpha');
     assert.equal(s.inUse.text, 'Account alpha');
   }
+});
+
+test('state carries the switch\'s own value, apart from the account in use, and says "which is out until" in a full sentence', async () => {
+  const out = await createAccountSwitch({ project: 'p', config: 'dev', read: fakeDoppler().read, ...withRecord(record({ alpha: '2026-12-21T07:00:00Z' })) }).state();
+  assert.equal(out.switchAccount, 'alpha');
+  assert.equal(out.inUse.account, 'beta');
+  assert.match(out.inUse.text, /the switch names alpha, which is out until/);
+  const all = await createAccountSwitch({ project: 'p', config: 'dev', read: fakeDoppler().read, ...withRecord(record({ alpha: '2026-12-21T07:00:00Z', beta: '2026-12-20T07:00:00Z' })) }).state();
+  assert.match(all.inUse.text, /\.$/, 'the all-out sentence ends with a full stop');
+  const none = await createAccountSwitch({ project: 'p', config: 'dev', read: fakeDoppler({ value: '' }).read }).state();
+  assert.equal(none.switchAccount, null);
+});
+
+test('a switch to an account the record marks out still reads back as the switch\'s value, while the lanes use another', async () => {
+  const d = fakeDoppler({ value: 'beta' });
+  const sw = createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write: d.write, ...withRecord(record({ alpha: '2026-12-21T07:00:00Z' }, '')) });
+  const done = await sw.switchTo('alpha');
+  assert.equal(done.state.switchAccount, 'alpha');
+  assert.equal(done.state.inUse.account, 'beta');
+});
+
+test('a wake that fails is reported in the answer, not hidden', async () => {
+  const d = fakeDoppler();
+  const sw = createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write: d.write, wake: async (l) => (l === 'loop-review' ? { code: 1, line: 'no' } : { code: 0, line: 'ok' }) });
+  const done = await sw.switchTo('beta');
+  assert.deepEqual(done.woke.filter((w) => !w.ok).map((w) => w.lane), ['loop-review']);
+});
+
+test('the picker offers every stored account except the one the switch names, even while the lanes use another', async () => {
+  const { renderAccountInUse } = await import('./web/render-usage.mjs');
+  const html = renderAccountInUse({ available: true, isOperator: true, canSwitch: true, switchAccount: 'alpha', inUse: { account: 'beta', text: 'Account beta' }, accounts: ['alpha', 'beta'] });
+  const options = [...html.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(options, ['beta']);
 });

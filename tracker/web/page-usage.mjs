@@ -68,10 +68,15 @@ export async function drawUsage(said = null) {
       button.disabled = false;
       return fail(`Not switched: ${err.message}`);
     }
-    const now = done.inUse?.account;
-    again(now && now.toLowerCase() === wanted.toLowerCase()
-      ? { kind: 'success', text: `Switched: the loops now use account ${now}, read back from Doppler. A lane paused on the old account's limit starts again.`, afterSave: true }
-      : { kind: 'error', text: `The tracker said the account was switched, but the page reads ${now ?? 'no account'}, not ${wanted}.` });
+    const named = done.switchAccount ?? null;
+    if (!named || named.toLowerCase() !== wanted.toLowerCase()) {
+      return again({ kind: 'error', text: `The tracker said the account was switched, but the switch reads ${named ?? 'no account'}, not ${wanted}.` });
+    }
+    const lanes = Array.isArray(done.woke) ? done.woke : [];
+    const missed = lanes.filter((w) => !w.ok).map((w) => w.lane);
+    const woke = missed.length ? `${missed.join(', ')} could not be woken and pick the switch up on their next timed pass.` : 'A lane paused on the old account\'s limit starts again.';
+    const skipped = done.inUse?.account && done.inUse.account.toLowerCase() !== wanted.toLowerCase() ? ` The lanes will still use ${done.inUse.account} for now, because ${wanted} is out of quota.` : '';
+    again({ kind: missed.length ? 'info' : 'success', text: `Switched: the switch now names ${named}, read back from Doppler. ${woke}${skipped}`, afterSave: true });
   });
 
   // Add Usage opens the form under the title; Cancel closes it.
