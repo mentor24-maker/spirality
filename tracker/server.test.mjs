@@ -5723,6 +5723,11 @@ test('the Claude account switch route (SP-642): anyone reads it on the home proj
     assert.equal((await call('GET', '/projects/alpha/claude-account', f.humanToken)).body.inUse.account, 'alpha', 'the old account still shows');
     refuse = false;
 
+    const noSwitch = await call('POST', '/projects/beta/claude-account', f.humanToken, { account: 'beta' });
+    assert.ok([404, 409].includes(noSwitch.status), 'a POST for a project with no switch is an error, not a 200');
+    if (noSwitch.status === 409) assert.equal(noSwitch.body.error, 'no-account-switch');
+    assert.equal(value, 'alpha');
+
     const done = await call('POST', '/projects/alpha/claude-account', f.humanToken, { account: 'beta' });
     assert.deepEqual([done.status, done.body.inUse.account, done.body.switched], [200, 'beta', 'beta']);
     assert.deepEqual(woken, ['loop-build', 'loop-review', 'loop-intake']);

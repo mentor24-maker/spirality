@@ -123,3 +123,30 @@ test('the picker offers every stored account except the one the switch names, ev
   const options = [...html.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(options, ['beta']);
 });
+
+test('the text names the switch only when the switch\'s own account is out; other accounts that are out are listed apart', async () => {
+  const keys = ['CLAUDE_CODE_OAUTH_TOKEN_ALPHA', 'CLAUDE_CODE_OAUTH_TOKEN_BETA', 'CLAUDE_CODE_OAUTH_TOKEN_GAMMA'];
+  const at = async (value, out) => (await createAccountSwitch({ project: 'p', config: 'dev', read: fakeDoppler({ keys, value }).read, ...withRecord(record(out, value)) }).state()).inUse;
+  const a = await at('alpha', { beta: '2026-12-21T07:00:00Z' });
+  assert.equal(a.account, 'alpha');
+  assert.doesNotMatch(a.text, /the switch names/);
+  assert.match(a.text, /beta is out until/);
+  const b = await at('alpha', { alpha: '2026-12-21T07:00:00Z', beta: '2026-12-20T07:00:00Z' });
+  assert.equal(b.account, 'gamma');
+  assert.match(b.text, /the switch names alpha, which is out until/);
+  assert.doesNotMatch(b.text, /switch names[^;]*beta/);
+  assert.match(b.text, /beta is also out until/);
+  const c = await at('gamma', { alpha: '2026-12-21T07:00:00Z' });
+  assert.equal(c.account, 'gamma');
+  assert.doesNotMatch(c.text, /the switch names/);
+});
+
+test('a switch that read back still succeeds when the refreshed view cannot be read', async () => {
+  const d = fakeDoppler();
+  let reads = 0;
+  const read = async (cmd, args) => { if (args.includes('--only-names') && ++reads > 1) throw new Error('timeout'); return d.read(cmd, args); };
+  const done = await createAccountSwitch({ project: 'p', config: 'dev', read, write: d.write, log: () => {} }).switchTo('beta');
+  assert.equal(done.account, 'beta');
+  assert.equal(done.state.switchAccount, 'beta');
+  assert.match(done.state.note, /could not be refreshed/);
+});

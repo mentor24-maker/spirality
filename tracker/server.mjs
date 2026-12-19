@@ -1789,7 +1789,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'claude-account' && (method === 'GET' || method === 'POST')) {
       const project = requireProject(parts[1], me);
       const isOperator = me.kind === 'human' && project.operator === me.id;
-      if (!accountSwitch || project.slug !== ownProject) return [200, { available: false }];
+      const noSwitch = !accountSwitch || project.slug !== ownProject;
+      if (noSwitch && method === 'POST') throw new HttpError(409, 'no-account-switch', `${project.name} has no Claude account switch set up on this tracker, so nothing changed.`);
+      if (noSwitch) return [200, { available: false }];
       if (method === 'GET') {
         try {
           const view = await accountSwitch.state();

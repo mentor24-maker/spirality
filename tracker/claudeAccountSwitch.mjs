@@ -90,8 +90,17 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     const accounts = accountsOf(keys, current.trim());
     const choice = recordFile ? claudeAccountChoice({ keys: [...keys], switchValue: current.trim(), recordText: readRecord(recordFile), nowMs: now() }) : { kind: 'none' };
     const said = (s) => `${s.account} is out until ${claudeInstantText(s.untilMs)}`;
+    const sameAccount = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+    const useText = () => {
+      const own = choice.skipped.filter((x) => sameAccount(x.account, current.trim()));
+      const others = choice.skipped.filter((x) => !sameAccount(x.account, current.trim()));
+      const alsoOut = others.map((x) => `${x.account} is also out until ${claudeInstantText(x.untilMs)}`).join('; ');
+      if (!own.length) return `Account ${choice.inUse}${alsoOut ? ` (${alsoOut.replace(/ is also out/g, ' is out')})` : ''}`;
+      const named = `the switch names ${own[0].account}, which is out until ${claudeInstantText(own[0].untilMs)}, so the lanes use the next stored account`;
+      return `Account ${choice.inUse} (${named}${alsoOut ? `; ${alsoOut}` : ''})`;
+    };
     const inUse = choice.kind === 'use'
-      ? { account: choice.inUse, text: `Account ${choice.inUse} (the switch names ${choice.skipped.map((x) => `${x.account}, which is out until ${claudeInstantText(x.untilMs)}`).join('; ')}, so the lanes use the next stored account)` }
+      ? { account: choice.inUse, text: useText() }
       : choice.kind === 'all-out'
         ? { account: sign.account, text: `Every stored account is out of quota: ${choice.skipped.map(said).join('; ')}. The lanes wait for the first to reset, ${claudeInstantText(choice.first.untilMs)}.` }
       : sign.via === 'account'
@@ -136,7 +145,12 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
       }
     }
     log(`account switch: the lanes now use ${account} (read back from ${where}); woke ${woke.filter((w) => w.ok).map((w) => w.lane).join(', ') || 'no lane'}`);
-    return { account, state: await state(), woke };
+    let after;
+    try { after = await state(); } catch {
+      // The write read back: it worked. Only the refreshed view is missing.
+      after = { available: true, switchAccount: account, inUse: { account, text: `Account ${account}` }, accounts: have, canSwitch: true, why: null, note: 'The switch was made and read back, but the rest of the view could not be refreshed; reload the page to see it.' };
+    }
+    return { account, state: after, woke };
   }
 
   return { state, switchTo };

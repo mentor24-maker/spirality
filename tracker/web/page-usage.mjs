@@ -76,7 +76,7 @@ export async function drawUsage(said = null) {
     const missed = lanes.filter((w) => !w.ok).map((w) => w.lane);
     const woke = missed.length ? `${missed.join(', ')} could not be woken and pick the switch up on their next timed pass.` : 'A lane paused on the old account\'s limit starts again.';
     const skipped = done.inUse?.account && done.inUse.account.toLowerCase() !== wanted.toLowerCase() ? ` The lanes will still use ${done.inUse.account} for now, because ${wanted} is out of quota.` : '';
-    again({ kind: missed.length ? 'info' : 'success', text: `Switched: the switch now names ${named}, read back from Doppler. ${woke}${skipped}`, afterSave: true });
+    again({ kind: missed.length ? 'info' : 'success', text: `Switched: the switch now names ${named}, read back from Doppler. ${woke}${skipped}${done.note ? ` ${done.note}` : ''}`, afterSave: true });
   });
 
   // Add Usage opens the form under the title; Cancel closes it.
