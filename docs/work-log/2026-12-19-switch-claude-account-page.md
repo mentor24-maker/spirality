@@ -1,4 +1,4 @@
-## 2026-12-19 — Switching the loops' Claude account takes a Terminal command: show the account in use on the Reporting page and add a control to switch it (#PR)
+## 2026-12-19 — Switching the loops' Claude account takes a Terminal command: show the account in use on the Reporting page and add a control to switch it (#563)
 
 The Reporting > API Usage page now says which Claude account the loops are
 using, and Dane (the project's operator) can switch them to another account
