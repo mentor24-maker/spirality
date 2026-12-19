@@ -284,6 +284,26 @@ the plain key in use leaves the pass exactly as before; delete the record file
 to make the lanes forget what they marked out. Each project's lanes find an
 out account for themselves on their first pass.
 
+**A usage cutoff stops an account before the wall (SP-647).** With
+`usageLimitSleep` on, each pass is preceded by one tiny Claude run (Haiku, no
+tools, no MCP servers, in an empty folder) on the token the pass is about to
+use (`scripts/lib/usageProbe.mjs`). Claude prints the account's usage with it
+(`--output-format stream-json --verbose`: a `rate_limit_event` whose
+`unifiedWindows` hold `five_hour` and `seven_day`, each `utilization` 0 to 1
+and `resetsAt`), and `lib/usageCutoff.js` compares it with **Stop at Usage
+(%)** on the Settings page (`usage.stop-at`, 50 to 100, default 95; 100 turns
+it off). At or past the cutoff in either window, the lane writes a SKIP line
+(`the account's weekly usage is 96%, at or past the 95% cutoff set on the
+Settings page`) and marks the account out until that window resets, through
+the same path as a limit that closed a pass: another account with quota is
+used next, or every lane stands down (a stand-down is capped at 8 hours, so a
+weekly reset days away is checked again then). Under the cutoff, the line
+under START reads `usage check: usage five-hour 35%, weekly 92%, under the 95%
+cutoff`. A check that fails or reports nothing runs the pass as before, and
+four "over" answers in a row with no stand-down taking hold sleep the wake time
+so the check never runs back to back. To read an account's usage by hand:
+`node scripts/lib/usageProbe.mjs` (it signs in as `claude` does there).
+
 To make and store a new one (a **browser login** on the Mini, by whoever
 holds the Claude account the loops run on, then a **real secret value**):
 

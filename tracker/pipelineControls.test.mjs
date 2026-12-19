@@ -15,7 +15,7 @@ test('the defaults are today\'s behaviour, read from where it lives now (SP-224)
 });
 
 test('every group the lanes do not use yet names the ticket that wires it in (the wake times, SP-236, the pause switches, SP-237, the cap, SP-238, the models, SP-239, and Quiet Days Before Moving, SP-277, are all wired), and every control is in a group', () => {
-  assert.deepEqual(GROUPS.map((g) => [g.key, g.wiredBy]), [['wake', null], ['pause', null], ['cap', null], ['model', null], ['disk', null], ['memory', null], ['quiet', null], ['release-move', null]]);
+  assert.deepEqual(GROUPS.map((g) => [g.key, g.wiredBy]), [['wake', null], ['pause', null], ['cap', null], ['model', null], ['disk', null], ['memory', null], ['quiet', null], ['usage', null], ['release-move', null]]);
   assert.deepEqual(GROUPS.filter((g) => g.onlyOnOwnProject).map((g) => g.key), ['disk', 'memory'], 'one machine, one disk and memory watch: only the home project sets them (SP-447, SP-525)');
   assert.deepEqual(GROUPS.filter((g) => g.notOnOwnProject).map((g) => g.key), ['release-move'], 'only the release group is left out for the home project (SP-277)');
   assert.ok(CONTROLS.every((c) => GROUPS.some((g) => g.key === c.group)));
@@ -122,4 +122,11 @@ test('Quiet Ticket Alarm: one whole-hour control per project, 2 by default, 1 to
   for (const value of ['0', '49', '1.5', 'six', '']) {
     assert.throws(() => checkControl('quiet.hours', value), { code: 'bad-setting', message: /quiet ticket line must be a whole number from 1 to 48 hours/ }, String(value));
   }
+});
+
+test('Claude Usage holds the usage cutoff: 95 by default, 50 to 100, every project its own (SP-647)', () => {
+  assert.deepEqual(CONTROLS.filter((c) => c.group === 'usage').map((c) => [c.key, c.kind, c.default, c.title, c.min, c.max]),
+    [['usage.stop-at', 'percent', '95', 'Stop at Usage (%)', 50, 100]]);
+  assert.equal(GROUPS.find((g) => g.key === 'usage').title, 'Claude Usage');
+  assert.equal(GROUPS.find((g) => g.key === 'usage').onlyOnOwnProject, undefined);
 });
