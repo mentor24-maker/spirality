@@ -284,15 +284,15 @@ test('in Building and In review a tile drifts toward the exit the longer it sits
   assert.equal(new Set(crowd.tiles.map((t) => `${t.col},${t.row}`)).size, crowd.tiles.length);
 });
 
-test('a filling area shrinks its tiles, and past what it holds shows "+N More" with the rest; fifty tickets never spill out of the area (SP-333)', () => {
+test('a filling area shrinks its tiles, and past what it holds shows "+N More" with the rest; a crowd of tickets never spill out of the area (SP-333)', () => {
   const queued = MAP_AREAS.find((a) => a.status === 'Queued');
   const one = placeArea(queued, [consoleTicket()], CONSOLE_NOW);
   assert.equal(one.grid.size, TILE_MAX);
-  const many = Array.from({ length: 50 }, (_, i) => consoleTicket({ id: `AL-${i + 1}` }));
+  const many = Array.from({ length: 150 }, (_, i) => consoleTicket({ id: `AL-${i + 1}` }));
   const full = placeArea(queued, many, CONSOLE_NOW);
   assert.equal(full.grid.size, TILE_MIN);
   assert.ok(full.more, 'a "+N more" tile');
-  assert.equal(full.tiles.length + full.more.hidden.length, 50, 'every ticket is shown or in the more list');
+  assert.equal(full.tiles.length + full.more.hidden.length, 150, 'every ticket is shown or in the more list');
   assert.equal(full.tiles.length + 1, full.grid.cols * full.grid.rows);
   assert.equal(full.more.hidden[0].id, `AL-${full.tiles.length + 1}`, 'the last in build order go in it');
   for (const slot of [...full.tiles, full.more]) {
@@ -310,7 +310,7 @@ test('a filling area shrinks its tiles, and past what it holds shows "+N More" w
 });
 
 test('a "+N More" list opens toward the middle of the map, so Requested\'s, at the far left, and Live\'s, at the bottom, stay on screen (SP-333)', () => {
-  const many = (status) => Array.from({ length: 60 }, (_, i) => consoleTicket({ id: `AL-${i + 1}`, status, stageSince: new Date(CONSOLE_NOW - 3_600_000).toISOString() }));
+  const many = (status) => Array.from({ length: 200 }, (_, i) => consoleTicket({ id: `AL-${i + 1}`, status, stageSince: new Date(CONSOLE_NOW - 3_600_000).toISOString() }));
   const opens = {};
   for (const area of MAP_AREAS) {
     const placed = placeArea(area, many(area.status), CONSOLE_NOW);

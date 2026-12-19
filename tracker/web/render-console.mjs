@@ -210,8 +210,8 @@ const AREA_PAD = 1.5;
 const AREA_HEAD = 6;
 /** The largest and smallest tile, in map units: tiles shrink as an area fills. */
 export const TILE_MAX = 16;
-export const TILE_MIN = 6;
-/** Below this size a tile drops its facts strip; below TILE_TINY, its picture too. */
+export const TILE_MIN = 5;
+/** Below this size a tile drops its facts strip; below TILE_TINY, its number shrinks and the logo fills the tile. */
 export const TILE_COMPACT = 14;
 export const TILE_TINY = 9;
 /**
@@ -240,7 +240,7 @@ export function areaGrid(area, n) {
   const biggest = Math.max(TILE_MIN, Math.floor(Math.min(TILE_MAX, w, h) * 2) / 2);
   let fit = null;
   for (let size = biggest; size >= TILE_MIN; size -= 0.5) {
-    const gap = Math.max(0.8, size * 0.08);
+    const gap = Math.max(0.4, size * 0.05);
     const cols = Math.max(1, Math.floor((w + gap) / (size + gap)));
     const rows = Math.max(1, Math.floor((h + gap) / (size + gap)));
     fit = { size, gap: tidy(gap), cols, rows };
