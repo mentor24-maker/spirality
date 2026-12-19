@@ -35,3 +35,67 @@ export function claudeSignIn(names, switchValue) {
   if (has(key)) return { via: 'account', key, account: switchValue, line: `the lanes sign in as account ${switchValue} (${key})` };
   return { via: plain ? 'plain' : 'none', key: plain ? CLAUDE_PLAIN_TOKEN_KEY : null, account: switchValue, line: `${CLAUDE_ACCOUNT_SWITCH_KEY} names account ${switchValue}, but ${key} is not stored, so ${fallback}` };
 }
+
+// ---------------------------------------------------------------------------
+// The account record the runner keeps (SP-641) and the tracker reads (SP-645).
+// One reader here, over lib/loopPolicy.js's own parsing, so the lanes and the
+// tracker never disagree about which account is out and which is in use.
+// ---------------------------------------------------------------------------
+import { createRequire } from 'node:module';
+import { laneFile } from './laneFiles.mjs';
+
+const require = createRequire(import.meta.url);
+const policy = require('../../lib/loopPolicy.js');
+
+/** The account record's name after the project's slug: `<logDir>/<slug>-claude-accounts`. */
+export const CLAUDE_ACCOUNT_RECORD = 'claude-accounts';
+
+/** Where a project's account record lives, from its config (`logDir`, `projectSlug`, `laneName`). */
+export const claudeAccountRecordFile = (config, opts) => laneFile(config, CLAUDE_ACCOUNT_RECORD, opts);
+
+/**
+ * Which stored account do the tracker's runs sign in with, given the key
+ * names Doppler holds, the switch's value and the record's text (null when
+ * there is no record)?
+ *   kind 'none'     no answer: behave as before (no record, an unreadable one,
+ *                   nothing out, or a switch that names no stored account)
+ *   kind 'use'      `order`: the accounts with quota, the switch's first;
+ *                   `skipped`: [{ account, untilMs }] for those out, and `inUse`
+ *   kind 'all-out'  every stored account is out: `first` = { account, untilMs }
+ * A hand switch (the switch differs from the one the record last saw) clears
+ * the switch account's out mark, as the runner does. Never takes a token.
+ */
+export function claudeAccountChoice({ keys = [], switchValue = '', recordText = null, nowMs = Date.now() } = {}) {
+  const sw = String(switchValue || '').trim();
+  const accounts = policy.accountsFromKeys(keys);
+  if (recordText == null || !sw || !accounts.includes(sw.toLowerCase())) return { kind: 'none' };
+  const { record } = policy.readAccountRecord(recordText);
+  if (!record) return { kind: 'none' };
+  const swLower = sw.toLowerCase();
+  const out = {};
+  for (const [name, until] of Object.entries(record.out)) {
+    if (name === swLower && record.switchSeen && record.switchSeen.toLowerCase() !== swLower) continue;
+    if (accounts.includes(name) && Date.parse(until) > nowMs) out[name] = Date.parse(until);
+  }
+  const order = [...accounts].sort((a, b) => (a === swLower ? -1 : b === swLower ? 1 : a < b ? -1 : a > b ? 1 : 0));
+  const show = (a) => (a === swLower ? sw : a);
+  const skipped = order.filter((a) => out[a]).map((a) => ({ account: show(a), untilMs: out[a] }));
+  if (!skipped.length) return { kind: 'none' };
+  const free = order.filter((a) => !out[a]).map(show);
+  if (!free.length) {
+    const first = skipped.reduce((best, s) => (s.untilMs < best.untilMs ? s : best));
+    return { kind: 'all-out', first, skipped };
+  }
+  return { kind: 'use', order: free, skipped, inUse: free[0] };
+}
+
+/** A moment as Mountain time, the way the lanes' own lines write it. */
+export const claudeInstantText = (ms) => policy.instantText(ms);
+
+/** The names the record marks out until a time still to come (empty for a missing or unreadable record). */
+export function claudeAccountsOutNow(recordText, nowMs = Date.now()) {
+  if (recordText == null) return [];
+  const { record } = policy.readAccountRecord(recordText);
+  if (!record) return [];
+  return Object.entries(record.out).filter(([, until]) => Date.parse(until) > nowMs).map(([name]) => name);
+}

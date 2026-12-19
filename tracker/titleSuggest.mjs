@@ -27,6 +27,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseSkill } from './commands.mjs';
+import { claudeAccountChoice, claudeAccountsOutNow, claudeInstantText } from '../scripts/lib/claudeAccount.mjs';
 
 /** How many titles a good answer holds. */
 export const SUGGESTION_COUNT = 5;
@@ -119,7 +120,7 @@ function usableToken(key, value, project, config) {
  * it had). `run` is execFile, promised. A value with a space in it is a paste
  * gone wrong and is not used, as on the lanes.
  */
-export async function claudeTokenFromDoppler({ project, config, run }) {
+export async function claudeTokenFromDoppler({ project, config, run, recordFile = null, readRecord = readRecordFile, now = Date.now }) {
   if (!project || !config) return { token: null, why: `the project config names no Doppler project and config to read ${CLAUDE_TOKEN_VAR} from` };
   const where = `Doppler ${project}/${config}`;
   let note = '';
@@ -130,21 +131,76 @@ export async function claudeTokenFromDoppler({ project, config, run }) {
   else if (!/^[A-Za-z0-9][A-Za-z0-9_]*$/.test(sw.value.trim())) note = `the account switch in ${where} is not a plain account name (letters, digits and _), so the plain key is used`;
   else {
     const account = sw.value.trim();
+    const moved = await accountsWithQuota({ account, recordFile, readRecord, now, project, config, run });
+    if (moved.unreadable) return { token: null, why: moved.why, unreadable: true };
+    if (moved.note) note = moved.note;
+    // The switch's own account is out: try the accounts with quota, in order.
+    const elsewhere = moved.order && moved.order[0].toLowerCase() !== account.toLowerCase();
+    for (const candidate of elsewhere ? moved.order : []) {
+      const k = `${CLAUDE_TOKEN_PREFIX}${candidate.toUpperCase()}`;
+      const g = await readSecret({ key: k, project, config, run });
+      if (g.unreadable) return { token: null, why: g.why, unreadable: true };
+      const u = g.missing ? { why: g.why } : usableToken(k, g.value, project, config);
+      if (u.token) return { token: u.token, key: k, account: candidate, note: moved.note };
+      note = `${note}; account ${candidate}: ${u.why}`;
+    }
+    if (elsewhere) {
+      // None of the others had a usable token, so the plain key is next.
+      note = `${note}, so the plain key is used`;
+      return plainToken({ project, config, run, note });
+    }
     const key = `${CLAUDE_TOKEN_PREFIX}${account.toUpperCase()}`;
     const got = await readSecret({ key, project, config, run });
     if (got.unreadable) return { token: null, why: got.why, unreadable: true };
     if (got.missing) note = `account ${account}: ${got.why}, so the plain key is used`;
     else {
       const t = usableToken(key, got.value, project, config);
-      if (t.token) return { token: t.token, key, account };
+      if (t.token) return moved.note ? { token: t.token, key, account, note: moved.note } : { token: t.token, key, account };
       note = `account ${account}: ${t.why}, so the plain key is used`;
     }
   }
+  return plainToken({ project, config, run, note });
+}
+
+async function plainToken({ project, config, run, note }) {
   const got = await readSecret({ key: CLAUDE_TOKEN_VAR, project, config, run });
   if (got.unreadable) return { token: null, why: got.why, unreadable: true, note };
   if (got.missing) return { token: null, why: got.why, note };
   const t = usableToken(CLAUDE_TOKEN_VAR, got.value, project, config);
   return t.token ? { token: t.token, key: CLAUDE_TOKEN_VAR, note } : { token: null, why: t.why, note };
+}
+
+/** The account record's text, or null when it is missing or cannot be read (nothing is out then). */
+function readRecordFile(file) {
+  try { return readFileSync(file, 'utf8'); } catch { return null; }
+}
+
+/**
+ * Which accounts the lanes found out of quota (SP-645). Reads the project's
+ * account record first; Doppler's key names are listed only when the record
+ * marks an account out until a time still to come, so with nothing out the
+ * runs behave exactly as before. Answers `{ order, note }` (`order`: the
+ * accounts to try, the ones with quota; absent when nothing changes),
+ * or `{ unreadable, why }` when Doppler could not list the names.
+ */
+async function accountsWithQuota({ account, recordFile, readRecord, now, project, config, run }) {
+  if (!recordFile) return {};
+  const recordText = readRecord(recordFile);
+  if (recordText == null) return {};
+  if (!claudeAccountsOutNow(recordText, now()).length) return {};
+  let names;
+  try {
+    const { stdout } = await run('doppler', ['secrets', '--only-names', '--json', '--project', project, '--config', config, '--no-check-version'], { timeout: 20_000, maxBuffer: 256 * 1024 });
+    const parsed = JSON.parse(String(stdout ?? ''));
+    names = Array.isArray(parsed) ? parsed.map(String) : Object.keys(parsed ?? {});
+  } catch (err) {
+    return { unreadable: true, why: `Doppler ${project}/${config} could not list its keys to tell which Claude account is out (${err?.code ?? 'failed'})` };
+  }
+  const choice = claudeAccountChoice({ keys: names, switchValue: account, recordText, nowMs: now() });
+  const said = (s) => `account ${s.account} is out until ${claudeInstantText(s.untilMs)}`;
+  if (choice.kind === 'use') return { order: choice.order, note: `${choice.skipped.map(said).join('; ')}, so account ${choice.inUse} is used` };
+  if (choice.kind === 'all-out') return { note: `every Claude account is out; the first, ${choice.first.account}, resets ${claudeInstantText(choice.first.untilMs)}, so the switch's account is used as before` };
+  return {};
 }
 
 /**
