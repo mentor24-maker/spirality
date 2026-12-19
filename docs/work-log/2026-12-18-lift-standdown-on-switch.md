@@ -1,4 +1,4 @@
-## 2026-12-18 — Switching Claude accounts now lifts the old account's usage-limit pause (#PR)
+## 2026-12-18 — Switching Claude accounts now lifts the old account's usage-limit pause (#557)
 
 When one Claude account hit its usage limit, every lane paused until that
 limit's reset time, even after Dane switched the loops to an account that still
