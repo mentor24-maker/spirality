@@ -23,6 +23,7 @@ import {
   claudeEnv, hideToken, skillPrompt, TitleSuggestError, CLAUDE_COMMAND_VAR,
 } from './titleSuggest.mjs';
 import { fileURLToPath } from 'node:url';
+import { localFirst, answeredLine } from './localModel.mjs';
 import { addDays, wentLiveIn } from './progressReport.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import { TYPE_LABELS } from '../lib/ticketClass.js';
@@ -196,7 +197,7 @@ export function runClaude(input, { command = 'claude', timeoutMs = TIME_LIMIT_MS
  * at once. `problemFor(project, report)` is the last failure's plain words
  * for that report, or null.
  */
-export function createTopFive({ store, log = () => {}, claude = () => ({}), run = spawn, timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE }) {
+export function createTopFive({ store, log = () => {}, claude = () => ({}), local = null, fetchImpl, run = spawn, timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE }) {
   const running = new Set();
   const problems = new Map();
 
@@ -213,8 +214,18 @@ export function createTopFive({ store, log = () => {}, claude = () => ({}), run 
       return { project: slug, week: report.week, developments: 0 };
     }
     const { text: input, sent } = topInputCounted({ projectName: project.name, from, to, tickets: shipped });
-    const text = await runClaude(input, { ...claude(), timeoutMs, run, skillFile });
-    const developments = readDevelopments(text, sent);
+    // The local model first, when one is set up (SP-646); any failure runs Claude.
+    let developments = null;
+    if (local) {
+      let system = null;
+      try { system = skillPrompt(skillFile); } catch { /* runClaude says it */ }
+      const attempt = system ? await localFirst({ system, input, read: (t) => readDevelopments(t, sent) }, { config: local, fetchImpl }) : { reason: 'bad-answer' };
+      log(answeredLine(`top-developments ${slug}`, attempt));
+      developments = attempt.value ?? null;
+    } else {
+      log(answeredLine(`top-developments ${slug}`, { reason: 'not-configured' }));
+    }
+    if (!developments) developments = readDevelopments(await runClaude(input, { ...claude(), timeoutMs, run, skillFile }), sent);
     const left = shipped.length - sent.length;
     store.saveTopDevelopments({ project: slug, report: report.id, developments, summary: `${developments.length} development${developments.length === 1 ? '' : 's'} from ${sent.length} ticket${sent.length === 1 ? '' : 's'} that went Live${left ? ` (${left} more were left out for size)` : ''}.` });
     return { project: slug, week: report.week, developments: developments.length };
