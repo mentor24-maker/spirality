@@ -259,6 +259,31 @@ minutes at most). A pause with no account, one on the same account, a quiet
 window and an unreadable switch hold exactly as before. To start lanes at once
 on the Mini: `node scripts/lib/wakeLane.mjs <lane>`.
 
+**A limit on one account moves the lanes to the next (SP-641).** Every account
+with a stored token (the Doppler names `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>`,
+listed by name only) is a candidate. The account `CLAUDE_ACCOUNT` names comes
+first; the others follow in order of name. Each project keeps a record beside
+its stand-down file, `<logDir>/<projectSlug>-claude-accounts` (JSON: for each
+account a usage limit closed, when it resets; `inUse`, the account the last
+pass used; `switchSeen`, the switch as last read; names and times, never a
+token). When a limit closes a pass, the runner marks that account out until its
+reset and, if another account still has quota, writes no stand-down: the lane
+goes again at its usual wake time and the line under START says `... (account
+B) from Doppler spirality/dev: account A is out until Dec 18 5:22pm MT`. A
+rollover is housekeeping and asks nothing. Once the reset passes, the
+preferred account is used again. Only when every account is out does the
+runner write the stand-down (recorded against the switch's account, so only a
+hand switch lifts it), until the earliest reset, and log `every Claude account
+is out; the lanes pause until <time>, when account A resets`: that line is the
+alarm, a fact and not a move of Dane's. A hand switch always wins: when
+`CLAUDE_ACCOUNT` reads differently from `switchSeen`, that account's out mark
+is cleared and it is used from the next pass. A third account joins with
+`claude setup-token` and `bash scripts/claude_token_to_doppler.sh`, with no
+code change. A record that is not JSON, a name list Doppler will not give, or
+the plain key in use leaves the pass exactly as before; delete the record file
+to make the lanes forget what they marked out. Each project's lanes find an
+out account for themselves on their first pass.
+
 To make and store a new one (a **browser login** on the Mini, by whoever
 holds the Claude account the loops run on, then a **real secret value**):
 

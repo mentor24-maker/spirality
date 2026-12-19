@@ -13,6 +13,15 @@
  *       record a usage limit this lane just read, so the other lanes sleep
  *       until it resets instead of hitting it themselves. Never shortens a
  *       stand-down another lane already wrote.
+ *   <doppler secrets --only-names --json> | node scripts/loop_policy.mjs account-pick --switch <name>
+ *       which Claude account the next pass signs in with (SP-641): the
+ *       switch's, or the next stored account when a usage limit closed it.
+ *       prints `use <account> [sentence]`, `all-out <account> <sentence>` or
+ *       `none` (use the switch's account as before). Updates the record.
+ *   <doppler secrets --only-names --json> | node scripts/loop_policy.mjs account-out --account <name> --seconds <n>
+ *       a usage limit closed a pass on that account: mark it out until it
+ *       resets. prints `rolled 0 <sentence>` (another account has quota: write
+ *       no stand-down), `all-out <seconds> <sentence>` or `unknown 0`.
  *   node scripts/loop_policy.mjs status
  *       the `policy:` line install_loop_runner.sh --status shows.
  *
@@ -25,6 +34,8 @@
  *   <logDir>/<projectSlug>-loops.policy  {"quietWindow": {"days":"weekdays","start":"08:00","end":"18:00"}}
  *                                        ({"quietWindow": null} turns the window off; no file = no window)
  *   <logDir>/<projectSlug>-standdown     written by the lanes; delete it to lift a stand-down
+ *   <logDir>/<projectSlug>-claude-accounts  which accounts a limit closed, until when, and the one in use (SP-641);
+ *                                        names and times only, never a token; delete it to forget them
  *
  * `--dir <logDir> --slug <projectSlug>` name them (the runner passes its own
  * LOG_DIR and SLUG); without them both come from the project config, read the
@@ -54,6 +65,8 @@ function arg(name) {
 
 /** The policy file's name after the slug: `<projectSlug>-loops.policy`. */
 const POLICY = 'loops.policy';
+/** The account record's name after the slug (SP-641). */
+const ACCOUNTS = 'claude-accounts';
 
 /**
  * Where this project's two files are. Throws (caught below, failure-open)
@@ -69,7 +82,7 @@ function lanePaths() {
   }
   const where = { logDir, projectSlug };
   const markerFile = laneFile(where, STANDDOWN);
-  return { dir: path.dirname(markerFile), policyFile: laneFile(where, POLICY), markerFile };
+  return { dir: path.dirname(markerFile), policyFile: laneFile(where, POLICY), markerFile, accountsFile: laneFile(where, ACCOUNTS) };
 }
 
 /** File text, null when absent; an unreadable file is a note and null. */
@@ -91,7 +104,7 @@ function nowMs() {
 
 const cmd = process.argv[2] || '';
 try {
-  const { dir: DIR, policyFile: POLICY_FILE, markerFile: MARKER_FILE } = lanePaths();
+  const { dir: DIR, policyFile: POLICY_FILE, markerFile: MARKER_FILE, accountsFile: ACCOUNTS_FILE } = lanePaths();
   if (cmd === 'check') {
     const v = policy.policyVerdict({ policyText: readOrNull(POLICY_FILE), markerText: readOrNull(MARKER_FILE), nowMs: nowMs(), account: arg('account') });
     for (const n of v.notes) console.error(`[loop-policy] ${n}`);
@@ -126,13 +139,37 @@ try {
       const until = Date.parse(JSON.parse(text).until);
       console.error(`[loop-policy] recorded a stand-down for every lane until ${policy.instantText(until)} (set by ${lane})`);
     }
+  } else if (cmd === 'account-pick' || cmd === 'account-out') {
+    // The key NAMES Doppler holds arrive on stdin as its --only-names JSON.
+    let keys = [];
+    try { keys = Object.keys(JSON.parse(fs.readFileSync(0, 'utf8'))); } catch { keys = []; }
+    const before = readOrNull(ACCOUNTS_FILE);
+    const common = { keys, recordText: before, nowMs: nowMs() };
+    const r = cmd === 'account-pick'
+      ? policy.accountPick({ ...common, switchAccount: arg('switch') })
+      : policy.accountOut({ ...common, account: arg('account'), seconds: Number(arg('seconds')) });
+    if (r.note) console.error(`[loop-policy] ${r.note}`);
+    // Only when the text changed, so two lanes reading at once do not trade
+    // writes that lose an out mark.
+    if (r.recordText && r.recordText !== before) {
+      fs.mkdirSync(DIR, { recursive: true });
+      const tmp = `${ACCOUNTS_FILE}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, r.recordText);
+      fs.renameSync(tmp, ACCOUNTS_FILE);
+    }
+    if (cmd === 'account-pick') console.log(r.kind === 'none' ? 'none' : `${r.kind} ${r.account} ${r.sentence}`.trimEnd());
+    else console.log(`${r.kind} ${r.seconds || 0} ${r.sentence || ''}`.trimEnd());
   } else if (cmd === 'status') {
     console.log(policy.describePolicy({ policyText: readOrNull(POLICY_FILE), markerText: readOrNull(MARKER_FILE), nowMs: nowMs() }));
   } else {
     console.error('usage: loop_policy.mjs check --lane <name> | stand-down --lane <name> --seconds <n> [--reason ...] | status');
   }
 } catch (err) {
-  console.error(`[loop-policy] failed (${err?.message || err}) — answering "run 0": an unreadable rule runs the loops as before`);
+  const answer = cmd === 'account-pick' ? 'none' : cmd === 'account-out' ? 'unknown 0' : 'run 0';
+  const meaning = cmd === 'account-pick' || cmd === 'account-out' ? "the switch's account is used as before" : 'an unreadable rule runs the loops as before';
+  console.error(`[loop-policy] failed (${err?.message || err}) — answering "${answer}": ${meaning}`);
   if (cmd === 'check') console.log('run 0');
+  if (cmd === 'account-pick') console.log('none');
+  if (cmd === 'account-out') console.log('unknown 0');
 }
 process.exit(0);
