@@ -3,10 +3,13 @@
  * The IO half of scripts/builder/loopPolicy.js — one Claude limit shared by
  * every loop lane on this machine and by Dane (task 86bcgjbfk).
  *
- *   node scripts/loop_policy.mjs check --lane <name>
+ *   node scripts/loop_policy.mjs check --lane <name> [--account <name>]
+ *       (--account is the account the Claude switch names now: a usage-limit
+ *       stand-down written on a different account is removed and answered
+ *       `run 0`, SP-640)
  *       prints ONE line: `<run|quiet|stand-down> <seconds> <sentence>`.
  *       The runner reads it with `read -r action seconds line`.
- *   node scripts/loop_policy.mjs stand-down --lane <name> --seconds <n> [--reason "..."]
+ *   node scripts/loop_policy.mjs stand-down --lane <name> --seconds <n> [--reason "..."] [--account <name>]
  *       record a usage limit this lane just read, so the other lanes sleep
  *       until it resets instead of hitting it themselves. Never shortens a
  *       stand-down another lane already wrote.
@@ -90,13 +93,25 @@ const cmd = process.argv[2] || '';
 try {
   const { dir: DIR, policyFile: POLICY_FILE, markerFile: MARKER_FILE } = lanePaths();
   if (cmd === 'check') {
-    const v = policy.policyVerdict({ policyText: readOrNull(POLICY_FILE), markerText: readOrNull(MARKER_FILE), nowMs: nowMs() });
+    const v = policy.policyVerdict({ policyText: readOrNull(POLICY_FILE), markerText: readOrNull(MARKER_FILE), nowMs: nowMs(), account: arg('account') });
     for (const n of v.notes) console.error(`[loop-policy] ${n}`);
+    if (v.lift) {
+      // Rename away first, then delete: of two lanes that see it at once, one
+      // rename wins and logs; the other finds no file (SP-640).
+      const gone = `${MARKER_FILE}.${process.pid}.lifted`;
+      try {
+        fs.renameSync(MARKER_FILE, gone);
+        fs.rmSync(gone, { force: true });
+        console.error(`[loop-policy] ${v.liftLine}`);
+      } catch (err) {
+        if (err.code !== 'ENOENT') console.error(`[loop-policy] could not lift the stand-down (${err.message}) — answering "run 0" anyway`);
+      }
+    }
     console.log(v.line ? `${v.action} ${v.sleepSeconds} ${v.line}` : `${v.action} ${v.sleepSeconds}`);
   } else if (cmd === 'stand-down') {
     const lane = arg('lane') || 'an unnamed lane';
     const text = policy.standDownText({
-      lane, sleepSeconds: Number(arg('seconds')), reason: arg('reason'),
+      lane, sleepSeconds: Number(arg('seconds')), reason: arg('reason'), account: arg('account'),
       existingText: readOrNull(MARKER_FILE), nowMs: nowMs(),
     });
     if (!text) {

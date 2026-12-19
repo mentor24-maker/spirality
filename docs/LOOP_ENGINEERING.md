@@ -247,6 +247,18 @@ The plain key keeps working until it is retired. The names are written once,
 in `scripts/lib/claude_account.sh`; no account name is written in the
 repository.
 
+**A switch lifts the other account's usage-limit pause (SP-640).** When a usage
+limit stops a pass, the project's stand-down file now records `account`, the
+account that pass signed in with (none for the plain key or the machine's own
+sign-in). On each stood-down beat the runner reads the switch and passes it to
+`loop_policy.mjs check --account <name>`; if the pause names a different
+account, the file is removed, the log gets `lifted the usage-limit stand-down
+set on account A (until …): the switch now names account B`, and the pass
+starts. So a switch made on any machine frees every lane within one check (15
+minutes at most). A pause with no account, one on the same account, a quiet
+window and an unreadable switch hold exactly as before. To start lanes at once
+on the Mini: `node scripts/lib/wakeLane.mjs <lane>`.
+
 To make and store a new one (a **browser login** on the Mini, by whoever
 holds the Claude account the loops run on, then a **real secret value**):
 

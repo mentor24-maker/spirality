@@ -233,6 +233,11 @@ doppler_read() {
 # CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>. No switch, or a switch whose token cannot
 # be used, says so on the same line and falls back to the plain key, then to
 # the machine's own sign-in.
+# Reads the account switch (CLAUDE_ACCOUNT) into DOPPLER_GOT; the same read
+# read_claude_token and the stand-down check make (SP-640). Returns doppler_read's.
+read_account_switch() {
+  doppler_read "$CLAUDE_ACCOUNT_SWITCH_KEY"
+}
 read_claude_token() {
   CLAUDE_TOKEN=""
   CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
@@ -248,7 +253,7 @@ read_claude_token() {
     return 0
   fi
   if declare -F claude_account_key >/dev/null; then
-    doppler_read "$CLAUDE_ACCOUNT_SWITCH_KEY"; rc=$?
+    read_account_switch; rc=$?
     account="$DOPPLER_GOT"
     if [ "$rc" -eq 1 ]; then
       note="no account switch ($CLAUDE_ACCOUNT_SWITCH_KEY) in Doppler $where, so the plain key is used; "
@@ -874,7 +879,16 @@ while true; do
   #     other answer runs the pass, because the rule fails open.
   read_usage_limit_sleep
   if [ -n "$USAGE_LIMIT_SLEEP" ]; then
-    POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG" < /dev/null)"
+    # The account the switch names now, so a usage-limit pause set on another
+    # account is lifted (SP-640). Read only while a pause is on file: an
+    # unreadable switch passes no account and the pause holds as before.
+    SWITCH_ACCOUNT=""
+    if declare -F claude_account_key >/dev/null && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] \
+       && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ] && [ -e "$LOG_DIR/$LANE-standdown" ]; then
+      if read_account_switch && claude_account_valid "$DOPPLER_GOT"; then SWITCH_ACCOUNT="$DOPPLER_GOT"; fi
+      DOPPLER_GOT=""
+    fi
+    POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" ${SWITCH_ACCOUNT:+--account "$SWITCH_ACCOUNT"} 2>>"$LOG" < /dev/null)"
     read -r POLICY_ACTION POLICY_SECONDS POLICY_LINE <<< "$POLICY_SAID"
     # Its sentence ends "— not starting a pass…"; the SKIP line says that already.
     POLICY_LINE="${POLICY_LINE%% — not starting a pass*}"
@@ -1059,7 +1073,7 @@ while true; do
     case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
     if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
       node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
-        --seconds "$GUARD_SECONDS" --reason "a usage limit closed a /$SKILL pass" >> "$LOG" 2>&1 < /dev/null || true
+        --seconds "$GUARD_SECONDS" --reason "a usage limit closed a /$SKILL pass" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"} >> "$LOG" 2>&1 < /dev/null || true
     fi
   fi
   # A pass that exited non-zero: one ALARM on the bus naming the lane and its
