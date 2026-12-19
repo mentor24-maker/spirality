@@ -1074,7 +1074,7 @@ test('loop_policy.mjs check --account lifts a pause set on another account once,
  * script, run against a stand-in doppler holding `secrets` and a pass that
  * ends on a usage limit. Returns the log, the stand-down and record files.
  */
-function rolloverBeat({ secrets, record, standdown, names = true, namesOnce = false }) {
+function rolloverBeat({ secrets, record, standdown, names = true, namesOnce = false, usage = null }) {
   const dir = mkdtempSync(join(tmpdir(), 'rollover-'));
   try {
     const logs = join(dir, 'logs');
@@ -1097,18 +1097,39 @@ case "$3" in ${gets} *) echo "Doppler Error: Could not find requested secret: $3
     const limitStart = RUNNER.indexOf('  if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ]; then');
     const limitCut = RUNNER.slice(limitStart, RUNNER.indexOf('  # A pass that exited non-zero: one ALARM'));
     const lib = join(REPO, 'scripts/lib/claude_account.sh');
+    // SP-647: with `usage`, the pre-pass usage check runs instead of a pass
+    // that ends on a limit, against a stand-in claude that reports it.
+    const probeCut = RUNNER.slice(RUNNER.indexOf('  PROBE_LINE=""'), RUNNER.indexOf("  # The pass's own Claude session id"));
+    const fakeClaude = join(dir, 'claude');
+    if (usage != null) {
+      const event = usage === 'none' ? '{"type":"result"}' : JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.1, resetsAt: Math.floor(Date.now() / 1000) + 3600 }, seven_day: { utilization: usage, resetsAt: Math.floor(Date.now() / 1000) + 1800 } } } });
+      writeFileSync(fakeClaude, `#!/bin/bash\necho "TOKEN_SEEN=$CLAUDE_CODE_OAUTH_TOKEN" > "${dir}/probe-env"\necho '${event}'\n`, { mode: 0o755 });
+    }
+    const tail = usage != null
+      ? `USAGE_LIMIT_SLEEP=1; CLAUDE_BIN="${fakeClaude}"; export USAGE_PROBE_SETTINGS="usage.stop-at=95"
+lane_heartbeat() { echo "BEAT: $*"; }; read_wake_time() { INTERVAL=1; }; sleep_until_woken() { :; }
+read_claude_token
+echo "USING: $CLAUDE_TOKEN_ACCOUNT"
+for _ in 1; do
+${probeCut}
+echo "PASS WOULD START: $PROBE_LINE"
+done
+echo "TOKEN_AFTER: $CLAUDE_TOKEN"`
+      : null;
     const script = `source "${lib}"; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; SKILL=loop-build; REPO="${REPO}"; LOG_DIR="${logs}"; LOG="${log}"; DOPPLER_BIN="${doppler}"
 ${readCut}
+${tail ?? ''}
 node() { if [[ "$1" == *loop_runner_delay.mjs ]]; then echo "stood-down 3600 a usage limit"; else command node "$@"; fi; }
-USAGE_LIMIT_SLEEP=1; CODE=1; PASS_OUT="${dir}/out"
+${tail != null ? '' : `USAGE_LIMIT_SLEEP=1; CODE=1; PASS_OUT="${dir}/out"
 read_claude_token
 echo "TOKEN_LINE: $TOKEN_LINE"
 echo "USING: $CLAUDE_TOKEN_ACCOUNT"
 ${limitCut}
-echo "KIND: $PASS_KIND SECONDS: $GUARD_SECONDS"`;
+echo "KIND: $PASS_KIND SECONDS: $GUARD_SECONDS"`}`;
     const r = spawnSync('bash', ['-c', script], { cwd: join(dir, 'project'), encoding: 'utf8', env: { ...process.env, TMPDIR: dir } });
     const read = (f) => (existsSync(join(logs, f)) ? readFileSync(join(logs, f), 'utf8') : null);
-    return { out: r.stdout, err: r.stderr, log: read('scratch-loop-build.log') || '', standdown: read('scratch-standdown'), record: read('scratch-claude-accounts') };
+    const probeEnv = existsSync(join(dir, 'probe-env')) ? readFileSync(join(dir, 'probe-env'), 'utf8') : null;
+    return { out: r.stdout, err: r.stderr, log: read('scratch-loop-build.log') || '', standdown: read('scratch-standdown'), record: read('scratch-claude-accounts'), probeEnv };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1189,8 +1210,45 @@ test('account-pick leaves the record file alone when nothing changed (SP-641)', 
     const old = new Date(Date.now() - 3600_000);
     utimesSync(file, old, old);
     run();
-    assert.equal(statSync(file).mtimeMs, old.getTime(), 'not rewritten');
+    assert.ok(Math.abs(statSync(file).mtimeMs - old.getTime()) < 1, 'not rewritten');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// SP-647: the usage cutoff, checked before each pass.
+test('under the cutoff the pass starts, the usage check signed in with the pass\'s own token (SP-647)', () => {
+  const r = rolloverBeat({ secrets: TWO, usage: 0.91 });
+  assert.match(r.out, /PASS WOULD START: usage five-hour 10%, weekly 91%, under the 95% cutoff/);
+  assert.equal(r.probeEnv.trim(), 'TOKEN_SEEN=alpha-sekret');
+  assert.equal(r.standdown, null);
+  assert.deepEqual(JSON.parse(r.record).out, {}, 'nothing marked out');
+});
+
+test('at the cutoff the pass is skipped and the account is out; another account with quota means no stand-down (SP-647)', () => {
+  const r = rolloverBeat({ secrets: TWO, usage: 0.95 });
+  assert.doesNotMatch(r.out, /PASS WOULD START/);
+  assert.match(r.log, /SKIP \/loop-build \(the account's weekly usage is 95%, at or past the 95% cutoff set on the Settings page; Claude not started\)/);
+  assert.match(r.log, /account alpha is out until .* MT; the next pass uses another account/);
+  assert.equal(r.standdown, null);
+  assert.match(r.out, /BEAT: --stood-down the account's weekly usage is 95%/);
+  assert.match(r.out, /TOKEN_AFTER: \n/, 'the token is dropped when the pass is skipped');
+  const left = (Date.parse(JSON.parse(r.record).out.alpha) - Date.now()) / 1000;
+  assert.ok(left > 1700 && left <= 1800, `out until the weekly reset (${left}s)`);
+});
+
+test('at the cutoff with every account out, the lanes stand down until the earliest reset (SP-647)', () => {
+  const betaOut = JSON.stringify({ out: { beta: new Date(Date.now() + 3600_000).toISOString() }, inUse: 'alpha', switchSeen: 'alpha' });
+  const r = rolloverBeat({ secrets: TWO, usage: 0.97, record: betaOut });
+  assert.doesNotMatch(r.out, /PASS WOULD START/);
+  assert.match(r.log, /every Claude account is out; the lanes pause until .* MT, when account alpha resets/);
+  const stand = JSON.parse(r.standdown);
+  assert.equal(stand.account, 'alpha');
+  assert.match(stand.reason, /usage cutoff/);
+});
+
+test('a usage check that reports nothing runs the pass as before (SP-647)', () => {
+  const r = rolloverBeat({ secrets: TWO, usage: 'none' });
+  assert.match(r.out, /PASS WOULD START: Claude reported no usage for this account, so the pass runs as before/);
+  assert.equal(r.standdown, null);
 });

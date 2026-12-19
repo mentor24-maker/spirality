@@ -264,6 +264,42 @@ pick_claude_account() {
     use|all-out) if claude_account_valid "$who"; then PICK_ACCOUNT="$who"; PICK_SENTENCE="$rest"; fi ;;
   esac
 }
+# The account this pass signed in with is out for $1 seconds, for the reason
+# $2: a usage limit closed a pass, or the usage check found it past the cutoff
+# (SP-647). A limit on one account is not the project's (SP-641): record the
+# account out, and pause the lanes only when every stored account is. Anything
+# unclear stands down as before. Sets ACCOUNT_OUT_KIND (rolled: another
+# account has quota and no stand-down was written; stood-down otherwise) and
+# ACCOUNT_OUT_SECONDS (how long the lanes stand down).
+mark_account_out() {
+  local seconds="$1" reason="$2" stand_account write_stand_down=1
+  local out_nerr out_names out_said out_kind out_seconds out_rest
+  ACCOUNT_OUT_KIND=stood-down
+  ACCOUNT_OUT_SECONDS="$seconds"
+  stand_account="${CLAUDE_SWITCH_ACCOUNT:-$CLAUDE_TOKEN_ACCOUNT}"
+  if [ -n "$CLAUDE_TOKEN_ACCOUNT" ] && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ]; then
+    out_nerr="$(mktemp "${TMPDIR:-/tmp}/$LANE-names-err.XXXXXX")"
+    out_names="$(cd "$REPO" && "$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>"$out_nerr" < /dev/null)" \
+      || echo "[loop-runner] $(date "+%H:%M:%S") the Claude account names could not be listed ($(doppler_reason "$out_nerr")); standing down as before" >> "$LOG"
+    rm -f "$out_nerr"
+    out_said="$(printf '%s' "$out_names" | node "$REPO/scripts/loop_policy.mjs" account-out --account "$CLAUDE_TOKEN_ACCOUNT" --seconds "$seconds" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG")"
+    read -r out_kind out_seconds out_rest <<< "$out_said"
+    case "$out_kind" in
+      rolled)
+        echo "[loop-runner] $(date "+%H:%M:%S") $out_rest" >> "$LOG"
+        write_stand_down=""
+        ACCOUNT_OUT_KIND=rolled
+        ACCOUNT_OUT_SECONDS=0 ;;
+      all-out)
+        case "$out_seconds" in ""|*[!0-9]*) ;; *) ACCOUNT_OUT_SECONDS="$out_seconds" ;; esac
+        echo "[loop-runner] $(date "+%H:%M:%S") $out_rest" >> "$LOG" ;;
+    esac
+  fi
+  if [ -n "$write_stand_down" ]; then
+    node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
+      --seconds "$ACCOUNT_OUT_SECONDS" --reason "$reason" ${stand_account:+--account "$stand_account"} >> "$LOG" 2>&1 < /dev/null || true
+  fi
+}
 read_claude_token() {
   CLAUDE_TOKEN=""
   CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
@@ -1002,10 +1038,50 @@ while true; do
     pass_args "$REPO"
   fi
 
+  PREV_REAL_PASS="$LAST_REAL_PASS"
   LAST_REAL_PASS="$(date +%s)"
   read_model
   read_claude_token
   read_lane_doppler_token
+  # 5. The usage cutoff (SP-647, with usageLimitSleep on). One tiny Claude run
+  #    on the account this pass is about to use reads its usage
+  #    (scripts/lib/usageProbe.mjs); at or past the cutoff on the Settings
+  #    page (95% by default) the account is out until that window resets,
+  #    exactly as if a limit had closed a pass: the next turn signs in with
+  #    another account that has quota, or every lane stands down. The token
+  #    goes into the check's environment only, as it goes into the pass's.
+  #    Anything the check cannot tell runs the pass as before. A run of
+  #    "over" answers that never settles (a stand-down the policy check
+  #    cannot read) sleeps the wake time, so it never becomes a run of checks.
+  PROBE_LINE=""
+  if [ -n "$USAGE_LIMIT_SLEEP" ]; then
+    PROBE_SAID="$(
+      if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
+      CLAUDE_TOKEN=""
+      LANE_DOPPLER_TOKEN=""
+      CLAUDE_BIN="$CLAUDE_BIN" node "$REPO/scripts/lib/usageProbe.mjs" 2>>"$LOG" < /dev/null
+    )"
+    read -r PROBE_KIND PROBE_SECONDS PROBE_LINE <<< "$PROBE_SAID"
+    case "$PROBE_SECONDS" in ""|*[!0-9]*) PROBE_SECONDS=0 ;; esac
+    if [ "$PROBE_KIND" = "over" ] && [ "$PROBE_SECONDS" -gt 0 ]; then
+      CLAUDE_TOKEN=""
+      LANE_DOPPLER_TOKEN=""
+      LAST_REAL_PASS="$PREV_REAL_PASS"
+      PROBE_OVER_STREAK=$(( ${PROBE_OVER_STREAK:-0} + 1 ))
+      echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL ($PROBE_LINE; Claude not started) =====" >> "$LOG"
+      mark_account_out "$PROBE_SECONDS" "the account reached the usage cutoff before a /$SKILL pass"
+      lane_heartbeat --stood-down "$PROBE_LINE"
+      if [ "$PROBE_OVER_STREAK" -ge 4 ]; then
+        read_wake_time
+        echo "[loop-runner] $(date "+%H:%M:%S") the usage check has said over $PROBE_OVER_STREAK times in a row; sleeping ${INTERVAL}s before asking again (a wake ends it early)" >> "$LOG"
+        sleep_until_woken
+      fi
+      # Rolled: the next turn signs in with the next account. Stood down: the
+      # policy check at the top of the next turn sleeps until the reset.
+      continue
+    fi
+    PROBE_OVER_STREAK=0
+  fi
   # The pass's own Claude session id (SP-399), so what it spent can be read
   # from its transcript afterwards and put on the API Usage report. Lower
   # case, as Claude writes it; Node's when uuidgen is missing. With neither,
@@ -1024,6 +1100,7 @@ while true; do
   # and the time-in-status report can tell which pass ran on what.
   echo "===== $(date "+%Y-%m-%d %H:%M:%S") START /$SKILL (model: $PASS_MODEL$PASS_MODEL_NOTE) =====" >> "$LOG"
   echo "[loop-runner] $(date "+%H:%M:%S") $TOKEN_LINE" >> "$LOG"
+  if [ -n "$PROBE_LINE" ]; then echo "[loop-runner] $(date "+%H:%M:%S") usage check: $PROBE_LINE" >> "$LOG"; fi
   if [ -n "$LANE_DOPPLER_LINE" ]; then echo "[loop-runner] $(date "+%H:%M:%S") $LANE_DOPPLER_LINE" >> "$LOG"; fi
   if [ -n "$PASS_SESSION" ]; then
     echo "[loop-runner] $(date "+%H:%M:%S") Claude session $PASS_SESSION" >> "$LOG"
@@ -1102,34 +1179,8 @@ while true; do
     esac
     case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
     if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
-      # A limit on one account is not the project's (SP-641): record the
-      # account out, and pause the lanes only when every stored account is.
-      # Anything unclear stands down as before.
-      STAND_ACCOUNT="${CLAUDE_SWITCH_ACCOUNT:-$CLAUDE_TOKEN_ACCOUNT}"
-      WRITE_STAND_DOWN=1
-      if [ -n "$CLAUDE_TOKEN_ACCOUNT" ] && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ]; then
-        OUT_NERR="$(mktemp "${TMPDIR:-/tmp}/$LANE-names-err.XXXXXX")"
-        OUT_NAMES="$(cd "$REPO" && "$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>"$OUT_NERR" < /dev/null)" \
-          || echo "[loop-runner] $(date "+%H:%M:%S") the Claude account names could not be listed ($(doppler_reason "$OUT_NERR")); standing down as before" >> "$LOG"
-        rm -f "$OUT_NERR"
-        OUT_SAID="$(printf '%s' "$OUT_NAMES" | node "$REPO/scripts/loop_policy.mjs" account-out --account "$CLAUDE_TOKEN_ACCOUNT" --seconds "$GUARD_SECONDS" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG")"
-        read -r OUT_KIND OUT_SECONDS OUT_REST <<< "$OUT_SAID"
-        case "$OUT_KIND" in
-          rolled)
-            echo "[loop-runner] $(date "+%H:%M:%S") $OUT_REST" >> "$LOG"
-            WRITE_STAND_DOWN=""
-            PASS_KIND=ran
-            GUARD_SECONDS=0 ;;
-          all-out)
-            case "$OUT_SECONDS" in ""|*[!0-9]*) ;; *) GUARD_SECONDS="$OUT_SECONDS" ;; esac
-            echo "[loop-runner] $(date "+%H:%M:%S") $OUT_REST" >> "$LOG"
-            STAND_ACCOUNT="${CLAUDE_SWITCH_ACCOUNT:-$CLAUDE_TOKEN_ACCOUNT}" ;;
-        esac
-      fi
-      if [ -n "$WRITE_STAND_DOWN" ]; then
-        node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
-          --seconds "$GUARD_SECONDS" --reason "a usage limit closed a /$SKILL pass" ${STAND_ACCOUNT:+--account "$STAND_ACCOUNT"} >> "$LOG" 2>&1 < /dev/null || true
-      fi
+      mark_account_out "$GUARD_SECONDS" "a usage limit closed a /$SKILL pass"
+      if [ "$ACCOUNT_OUT_KIND" = "rolled" ]; then PASS_KIND=ran; GUARD_SECONDS=0; else GUARD_SECONDS="$ACCOUNT_OUT_SECONDS"; fi
     fi
   fi
   # A pass that exited non-zero: one ALARM on the bus naming the lane and its

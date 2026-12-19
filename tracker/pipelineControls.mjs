@@ -41,6 +41,10 @@
  *                  an ALARM; defaults 20 and 10 (lib/memoryPressure.js,
  *                  SP-525). The alarm limit must sit below the warning limit
  *                  (checkPair). Home project only, as for the disk.
+ *   usage.stop-at  the Claude usage, in whole percent (50 to 100), at which
+ *                  a lane stops starting passes on an account: it moves to
+ *                  another account or stands down until the reset; default
+ *                  95, and 100 turns it off (lib/usageCutoff.js, SP-647)
  *   quiet.hours    whole hours (1 to 48) a ticket in Building, In review or
  *                  Rework may go without a comment or a status change before
  *                  the quiet-ticket alarm speaks; default 2, Building's line
@@ -64,6 +68,7 @@ import { RELEASE_GROUP_TITLE } from '../lib/releases.mjs';
 import diskSpace from '../lib/diskSpace.js';
 import memoryPressure from '../lib/memoryPressure.js';
 import quietTicket from '../lib/quietTicket.js';
+import usageCutoff from '../lib/usageCutoff.js';
 
 /** The lanes that wake on a timer and can be paused. */
 export const LANES = Object.freeze(['loop-intake', 'loop-build', 'loop-review', 'relay']);
@@ -82,6 +87,7 @@ export const QUIET_DAYS_RANGE = Object.freeze({ min: 0, max: 30 });
 export const DISK_GB_RANGE = diskSpace.GB_RANGE;
 export const MEMORY_PCT_RANGE = memoryPressure.PCT_RANGE;
 export const QUIET_HOURS_RANGE = quietTicket.HOURS_RANGE;
+export const USAGE_PCT_RANGE = usageCutoff.PCT_RANGE;
 
 /** The groups the page shows, in order, each with the ticket that makes the lanes use it (null once they do). */
 export const GROUPS = Object.freeze([
@@ -92,6 +98,7 @@ export const GROUPS = Object.freeze([
   Object.freeze({ key: 'disk', title: 'Disk Space', wiredBy: null, onlyOnOwnProject: true }),
   Object.freeze({ key: 'memory', title: 'Memory', wiredBy: null, onlyOnOwnProject: true }),
   Object.freeze({ key: 'quiet', title: 'Quiet Ticket Alarm', wiredBy: null }),
+  Object.freeze({ key: 'usage', title: 'Claude Usage', wiredBy: null }),
   Object.freeze({ key: 'release-move', title: 'Quiet Days Before Moving', wiredBy: null, notOnOwnProject: true }),
 ]);
 
@@ -141,6 +148,10 @@ export const CONTROLS = Object.freeze([
   control({
     key: quietTicket.HOURS_KEY, group: 'quiet', kind: 'hours', label: 'quiet ticket line', title: 'Quiet After (Hours)',
     default: String(quietTicket.QUIET_AFTER_HOURS), ...QUIET_HOURS_RANGE,
+  }),
+  control({
+    key: usageCutoff.STOP_KEY, group: 'usage', kind: 'percent', label: 'usage cutoff', title: 'Stop at Usage (%)',
+    default: String(usageCutoff.DEFAULT_STOP_PCT), ...USAGE_PCT_RANGE,
   }),
   control({
     key: 'release.quiet-days', group: 'release-move', kind: 'days',
