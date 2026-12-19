@@ -1,0 +1,3 @@
+## 2026-12-18 — Add icons to tasks in the Queue (#PR)
+
+On the Console map, the Queued stage often holds so many tickets that its tiles shrink past the point where the project's icon was hidden, so Queued showed only ticket numbers while every other stage showed the icon. Small tiles now keep the project's icon behind the number, and the icon fills most of the tile instead of 70 percent of it. The gaps between tiles are tighter and the smallest tile is a little smaller, so a long queue shows more tickets before the "+N More" tile appears. The tests that used 50 tickets to force that overflow now use more.
