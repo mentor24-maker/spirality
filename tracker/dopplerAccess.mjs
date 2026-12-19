@@ -64,3 +64,37 @@ export function dopplerAccess({
     line: `Doppler: through the lanes' service token from ${file}, which reads ${config.dopplerProject}/${config.dopplerConfig} only and needs no login (the value is not shown).`,
   };
 }
+
+/**
+ * How the server writes to Doppler: only the Reporting page's Switch Account
+ * control does (SP-642), and only through its own token, the file the project
+ * config's `dopplerWriteTokenFile` names. That token can write the project's
+ * `dopplerConfig`; the lanes' token (above) stays read-only. There is no
+ * fallback to the machine's own login (locked at boot, and wider than this
+ * needs): a file that is not named, missing, unreadable, empty or not a
+ * single word answers `{ run: null, why }` and the control stays off.
+ * Answers `{ run, line }` or `{ run: null, why, line }`; never the value.
+ */
+export function dopplerWriteAccess({
+  env = process.env,
+  loadConfig = loadProjectConfig,
+  read = (file) => readFileSync(file, 'utf8'),
+  home = homedir(),
+  exec = promisify(execFile),
+} = {}) {
+  const off = (why) => ({ run: null, why, line: `account switch: off, because ${why}.` });
+  let config;
+  try { config = loadConfig(); } catch (err) { return off(`the project config is not usable (${err.message})`); }
+  const named = config.dopplerWriteTokenFile;
+  if (!named) return off('the project config names no dopplerWriteTokenFile');
+  const file = expandHome(named, home);
+  let text;
+  try { text = read(file); } catch (err) {
+    return off(err?.code === 'ENOENT' ? `there is no file at ${file} (dopplerWriteTokenFile)` : `${file} (dopplerWriteTokenFile) could not be read (${err?.code ?? 'failed'})`);
+  }
+  const token = String(text).replace(/\r?\n$/, '');
+  if (!token) return off(`${file} (dopplerWriteTokenFile) is empty`);
+  if (/\s/.test(token)) return off(`${file} (dopplerWriteTokenFile) does not hold a single word`);
+  const run = (cmd, args, opts = {}) => exec(cmd, args, { ...opts, env: { ...(opts.env ?? env), DOPPLER_TOKEN: token } });
+  return { run, line: `account switch: on, writing ${config.dopplerProject}/${config.dopplerConfig} through the token in ${file} (the value is not shown).` };
+}

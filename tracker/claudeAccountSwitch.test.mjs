@@ -1,0 +1,64 @@
+// The Claude account switch (tracker/claudeAccountSwitch.mjs, SP-642): reads the account in use and the stored accounts, and switches with a read-back.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createAccountSwitch, SwitchError, SWITCH_WAKES } from './claudeAccountSwitch.mjs';
+
+const SECRET = 'sk-ant-oat01-NEVER-SHOWN';
+
+/** A fake Doppler: `keys`, the switch `value`, and whether writes work / stick. */
+function fakeDoppler({ keys = ['CLAUDE_CODE_OAUTH_TOKEN_ALPHA', 'CLAUDE_CODE_OAUTH_TOKEN_BETA', 'OTHER'], value = 'alpha', writeFails = false, sticks = true } = {}) {
+  const state = { value, calls: [] };
+  const read = async (cmd, args) => {
+    state.calls.push(args.join(' '));
+    if (args.includes('--only-names')) return { stdout: JSON.stringify(Object.fromEntries(keys.map((k) => [k, {}]))) };
+    if (args[0] === 'secrets' && args[1] === 'get') return { stdout: `${state.value}\n` };
+    throw new Error('unexpected read');
+  };
+  const run = async (cmd, args) => {
+    state.calls.push(`WRITE ${args.join(' ')}`);
+    if (writeFails) { const e = new Error('no'); e.code = 1; e.stderr = `forbidden ${SECRET}`; throw e; }
+    if (sticks) state.value = args.find((a) => a.startsWith('CLAUDE_ACCOUNT=')).slice('CLAUDE_ACCOUNT='.length);
+    return { stdout: '' };
+  };
+  return { state, read, write: { run } };
+}
+
+test('state names the account the lanes use and the stored accounts, never a token', async () => {
+  const d = fakeDoppler();
+  const s = await createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write: d.write }).state();
+  assert.deepEqual(s.accounts, ['alpha', 'beta']);
+  assert.equal(s.inUse.account, 'alpha');
+  assert.equal(s.canSwitch, true);
+  assert.ok(!JSON.stringify(s).includes(SECRET));
+  const none = await createAccountSwitch({ project: 'p', config: 'dev', read: fakeDoppler({ value: 'gone' }).read }).state();
+  assert.equal(none.inUse.account, null, 'a switch naming an account with no token says so');
+  assert.match(none.inUse.text, /gone/);
+  assert.equal(none.canSwitch, false, 'no write access: the control is off');
+});
+
+test('a switch writes, reads back, wakes the lanes and answers the new account', async () => {
+  const d = fakeDoppler();
+  const woken = [];
+  const lines = [];
+  const sw = createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write: d.write, wake: async (l) => { woken.push(l); return { code: 0, line: `${l}: woken` }; }, log: (l) => lines.push(l) });
+  const done = await sw.switchTo('beta');
+  assert.equal(done.state.inUse.account, 'beta');
+  assert.deepEqual(woken, [...SWITCH_WAKES]);
+  assert.ok(d.state.calls.some((c) => c.startsWith('WRITE secrets set CLAUDE_ACCOUNT=beta')));
+  assert.ok(lines.some((l) => /now use beta/.test(l)));
+});
+
+test('refusals change nothing: a bad name, no stored token, no write access, a refused write, a read-back that differs', async () => {
+  const expectErr = async (p, status, code) => assert.rejects(p, (e) => e instanceof SwitchError && e.status === status && e.code === code && !e.message.includes(SECRET));
+  const mk = (d, write = d.write) => createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write, log: () => {} });
+  let d = fakeDoppler();
+  await expectErr(mk(d).switchTo('bad name'), 400, 'bad-account');
+  await expectErr(mk(d).switchTo('gamma'), 409, 'no-token');
+  await expectErr(mk(d, { run: null, why: 'no file' }).switchTo('beta'), 409, 'no-write-access');
+  assert.ok(!d.state.calls.some((c) => c.startsWith('WRITE')), 'nothing was written');
+  d = fakeDoppler({ writeFails: true });
+  await expectErr(mk(d).switchTo('beta'), 502, 'write-refused');
+  assert.equal(d.state.value, 'alpha');
+  d = fakeDoppler({ sticks: false });
+  await expectErr(mk(d).switchTo('beta'), 502, 'read-back-mismatch');
+});

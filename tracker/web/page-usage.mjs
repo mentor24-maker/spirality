@@ -32,7 +32,9 @@ export async function drawUsage(said = null) {
   const project = projectToDraw(projects);
   const path = `/projects/${encodeURIComponent(project.slug)}/usage`;
   const usage = await api('GET', path);
-  main.innerHTML = renderUsage({ projects, project, usage }, { timeOf: when });
+  // The account the loops use; a project that has none (or a server that cannot say) draws nothing.
+  const account = await api('GET', `/projects/${encodeURIComponent(project.slug)}/claude-account`, undefined, { unrecorded: true }).catch((err) => { if (err instanceof SignedOut) throw err; return null; });
+  main.innerHTML = renderUsage({ projects, project, usage, account }, { timeOf: when });
   putTrail([{ label: 'Reporting', href: '/reporting' }, { label: 'API Usage' }]);
   if (said) showMessage(said, { afterSave: Boolean(said.afterSave) });
   const again = (message) => drawAgain(() => drawUsage(message)).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
@@ -48,6 +50,28 @@ export async function drawUsage(said = null) {
     } catch { /* the page still works; it is only not remembered */ }
     showProject();
     again(null);
+  });
+
+  // Switch Account: the page says it worked only when the server read the switch back, and a failure keeps the old account on screen.
+  const switcher = main.querySelector('form.switch-account');
+  switcher?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const wanted = switcher.elements.account.value;
+    const button = switcher.querySelector('button[type="submit"]');
+    button.disabled = true;
+    showMessage({ kind: 'info', text: 'Switching…' });
+    let done;
+    try {
+      done = await api('POST', `/projects/${encodeURIComponent(project.slug)}/claude-account`, { account: wanted });
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the account was not switched.');
+      button.disabled = false;
+      return fail(`Not switched: ${err.message}`);
+    }
+    const now = done.inUse?.account;
+    again(now && now.toLowerCase() === wanted.toLowerCase()
+      ? { kind: 'success', text: `Switched: the loops now use account ${now}, read back from Doppler. A lane paused on the old account's limit starts again.`, afterSave: true }
+      : { kind: 'error', text: `The tracker said the account was switched, but the page reads ${now ?? 'no account'}, not ${wanted}.` });
   });
 
   // Add Usage opens the form under the title; Cancel closes it.

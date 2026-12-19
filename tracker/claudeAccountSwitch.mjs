@@ -1,0 +1,128 @@
+/**
+ * Which Claude account the loops use, and the switch to another (SP-642):
+ * what `scripts/claude_account_switch.sh` does, for the Reporting page.
+ *
+ * The switch is `CLAUDE_ACCOUNT` in the project's Doppler config; the stored
+ * accounts are the `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>` keys there. Reading
+ * goes through `read` (the lanes' read-only token); writing goes through
+ * `write` (its own token, `dopplerWriteTokenFile`), or is off when there is
+ * none. No token value is ever read here: only key names, and the switch's
+ * own value (an account name).
+ *
+ * A switch: refuse a bad name or one with no stored token, write, read the
+ * value back, and answer success only when it matches (engineering rules 5
+ * and 6). The usage-limit pause lifts itself on the lanes' next check
+ * (SP-640); the lanes are then woken so that is within seconds.
+ */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
+import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_TOKEN_KEY_PREFIX, CLAUDE_PLAIN_TOKEN_KEY, claudeAccountValid, claudeSignIn } from '../scripts/lib/claudeAccount.mjs';
+
+const require = createRequire(import.meta.url);
+const policy = require('../lib/loopPolicy.js');
+
+/** The lanes that pick the account up on a pass. */
+export const SWITCH_WAKES = Object.freeze(['loop-build', 'loop-review', 'loop-intake']);
+
+const TIME_LIMIT_MS = 20_000;
+
+/** What the page shows when a read or write could not be made, never a value. */
+export class SwitchError extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+
+/**
+ * @param {object} o
+ * @param {string} o.project   Doppler project
+ * @param {string} o.config    Doppler config
+ * @param {Function} o.read    execFile-like, promised, with the read token
+ * @param {{run: Function|null, why?: string}} o.write  the write access
+ * @param {Function} [o.wake]  `(lane) => Promise<{code, line}>`
+ * @param {Function} [o.log]
+ */
+export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {} }) {
+  const where = `Doppler ${project}/${config}`;
+  const args = (...a) => [...a, '--project', project, '--config', config, '--no-check-version'];
+
+  async function names() {
+    try {
+      const { stdout } = await read('doppler', args('secrets', '--only-names', '--json'), { timeout: TIME_LIMIT_MS, maxBuffer: 256 * 1024 });
+      const parsed = JSON.parse(String(stdout ?? ''));
+      return new Set((Array.isArray(parsed) ? parsed.map(String) : Object.keys(parsed ?? {})));
+    } catch (err) {
+      throw new SwitchError(502, 'doppler-unreadable', `${where} could not be read (${err?.code ?? 'failed'}), so the accounts are not known.`);
+    }
+  }
+
+  async function switchValue(run = read) {
+    try {
+      const { stdout } = await run('doppler', args('secrets', 'get', CLAUDE_ACCOUNT_SWITCH_KEY, '--plain'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
+      return String(stdout ?? '').replace(/\r?\n$/, '');
+    } catch (err) {
+      if (/could not find requested secret/i.test(String(err?.stderr ?? ''))) return '';
+      throw new SwitchError(502, 'doppler-unreadable', `${CLAUDE_ACCOUNT_SWITCH_KEY} could not be read from ${where} (${err?.code ?? 'failed'}).`);
+    }
+  }
+
+  /** Stored account names as typed in the switch, else as the token keys spell them (lower case). */
+  const accountsOf = (keys, current) => {
+    const stored = policy.accountsFromKeys([...keys]);
+    return stored.map((a) => (current && a === current.toLowerCase() ? current : a)).sort((a, b) => a.localeCompare(b));
+  };
+
+  /**
+   * `{ available, inUse, accounts, canSwitch, why }`: the account the lanes
+   * sign in with now, the stored accounts, and whether this server can write.
+   */
+  async function state() {
+    const [keys, current] = await Promise.all([names(), switchValue()]);
+    const sign = claudeSignIn(keys, current.trim());
+    const accounts = accountsOf(keys, current.trim());
+    const inUse = sign.via === 'account'
+      ? { account: sign.account, text: `Account ${sign.account}` }
+      : sign.via === 'plain'
+        ? { account: null, text: `The plain ${CLAUDE_PLAIN_TOKEN_KEY} (no account named)${sign.account ? `: the switch names ${sign.account}, which has no stored token` : ''}` }
+        : { account: null, text: sign.account ? `No stored token for ${sign.account}; the lanes use this machine's own sign-in` : "No account switch is set; the lanes use this machine's own sign-in" };
+    return { available: true, inUse, accounts, canSwitch: Boolean(write.run), why: write.run ? null : (write.why ?? 'this server has no write access to Doppler') };
+  }
+
+  /**
+   * Switch to `account`. Resolves `{ account, state, woke }` once the switch
+   * reads back; throws SwitchError (status, code, plain message) otherwise,
+   * having changed nothing the reader could see as success.
+   */
+  async function switchTo(account) {
+    if (!claudeAccountValid(account)) throw new SwitchError(400, 'bad-account', `"${String(account ?? '').slice(0, 40)}" is not an account name: use letters, digits and _ only. Nothing changed.`);
+    if (!write.run) throw new SwitchError(409, 'no-write-access', `This server cannot write to Doppler (${write.why ?? 'no write token'}), so nothing changed. Terminal: bash scripts/claude_account_switch.sh ${account}`);
+    const keys = await names();
+    const have = accountsOf(keys, null);
+    if (!have.includes(account.toLowerCase())) {
+      throw new SwitchError(409, 'no-token', `${CLAUDE_TOKEN_KEY_PREFIX}${account.toUpperCase()} is not stored in ${where}, so the lanes would have no token for ${account}. Nothing changed.`);
+    }
+    try {
+      await write.run('doppler', args('secrets', 'set', `${CLAUDE_ACCOUNT_SWITCH_KEY}=${account}`, '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
+    } catch (err) {
+      log(`account switch to ${account}: Doppler refused the write (${err?.code ?? 'failed'})`);
+      throw new SwitchError(502, 'write-refused', `Doppler refused the write to ${where} (${err?.code ?? 'failed'}); its token may be read-only. Nothing changed.`);
+    }
+    let back;
+    try { back = (await switchValue()).trim(); } catch (err) {
+      throw new SwitchError(502, 'read-back-failed', `The write was sent, but ${CLAUDE_ACCOUNT_SWITCH_KEY} could not be read back from ${where}; do not trust it. Try again.`);
+    }
+    if (back !== account) {
+      log(`account switch to ${account}: read back a different name`);
+      throw new SwitchError(502, 'read-back-mismatch', `${CLAUDE_ACCOUNT_SWITCH_KEY} in ${where} reads back "${back}", not "${account}". Try again.`);
+    }
+    const woke = [];
+    if (wake) {
+      for (const lane of SWITCH_WAKES) {
+        try { const r = await wake(lane); woke.push({ lane, ok: r?.code === 0, line: r?.line ?? '' }); } catch (err) { woke.push({ lane, ok: false, line: String(err?.message ?? err) }); }
+      }
+    }
+    log(`account switch: the lanes now use ${account} (read back from ${where}); woke ${woke.filter((w) => w.ok).map((w) => w.lane).join(', ') || 'no lane'}`);
+    return { account, state: await state(), woke };
+  }
+
+  return { state, switchTo };
+}
