@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1074,7 +1074,7 @@ test('loop_policy.mjs check --account lifts a pause set on another account once,
  * script, run against a stand-in doppler holding `secrets` and a pass that
  * ends on a usage limit. Returns the log, the stand-down and record files.
  */
-function rolloverBeat({ secrets, record, standdown, names = true }) {
+function rolloverBeat({ secrets, record, standdown, names = true, namesOnce = false }) {
   const dir = mkdtempSync(join(tmpdir(), 'rollover-'));
   try {
     const logs = join(dir, 'logs');
@@ -1087,7 +1087,10 @@ function rolloverBeat({ secrets, record, standdown, names = true }) {
     const gets = Object.entries(secrets).map(([k, v]) => `${k}) printf '%s' '${v}' ;;`).join(' ');
     const list = JSON.stringify(Object.fromEntries(Object.keys(secrets).map((k) => [k, { computed: null }])));
     writeFileSync(doppler, `#!/bin/bash
-if [ "$2" = "--project" ]; then ${names ? `echo '${list}'` : 'echo "Doppler Error: nope" >&2; exit 1'}; exit 0; fi
+if [ "$2" = "--project" ]; then
+  if [ "$(pwd -P)" != "${realpathSync(REPO)}" ]; then echo "Doppler Error: wrong folder $(pwd -P)" >&2; exit 1; fi
+  ${namesOnce ? `if [ -e "${dir}/listed" ]; then echo "Doppler Error: nope" >&2; exit 1; fi; touch "${dir}/listed"; ` : ''}${names ? `echo '${list}'` : 'echo "Doppler Error: nope" >&2; exit 1'}; exit 0
+fi
 case "$3" in ${gets} *) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac
 `, { mode: 0o755 });
     const readCut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf("# The pass's own Doppler access"));
@@ -1149,5 +1152,45 @@ test('no token value reaches the log or the record (SP-641)', () => {
   const r = rolloverBeat({ secrets: TWO });
   for (const sekret of ['plain-sekret', 'alpha-sekret', 'beta-sekret']) {
     assert.ok(!r.log.includes(sekret) && !r.out.includes(sekret) && !(r.record || '').includes(sekret), sekret);
+  }
+});
+
+test('the name listings run from the repository folder, not the project\'s, so a project-only Doppler sign-in still rolls over (SP-641)', () => {
+  // The stand-in doppler refuses a listing from any other folder; the beat runs from project/.
+  const first = rolloverBeat({ secrets: TWO });
+  assert.match(first.log, /account alpha is out until/);
+  assert.doesNotMatch(first.log, /could not be listed/);
+  assert.ok(first.record);
+});
+
+test('a limit on the rolled-to account whose listing then fails stands down against the switch, so it is not lifted at once (SP-641)', () => {
+  const alphaOut = JSON.stringify({ out: { alpha: new Date(Date.now() + 1800_000).toISOString() }, inUse: 'beta', switchSeen: 'alpha' });
+  const r = rolloverBeat({ secrets: TWO, record: alphaOut, namesOnce: true });
+  assert.match(r.out, /USING: beta/);
+  assert.match(r.log, /the Claude account names could not be listed \(Doppler Error: nope\); standing down as before/);
+  assert.equal(JSON.parse(r.standdown).account, 'alpha');
+});
+
+test('a failed name listing is said in the log, and an out-only record is not read as a hand switch (SP-641)', () => {
+  const noNames = rolloverBeat({ secrets: TWO, names: false });
+  assert.match(noNames.log, /the Claude account names could not be listed \(Doppler Error: nope\); this pass uses the switch's account/);
+  const outOnly = JSON.stringify({ out: { alpha: new Date(Date.now() + 1800_000).toISOString() }, inUse: '', switchSeen: '' });
+  const r = rolloverBeat({ secrets: TWO, record: outOnly });
+  assert.match(r.out, /USING: beta/, 'alpha stays out');
+});
+
+test('account-pick leaves the record file alone when nothing changed (SP-641)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pick-same-'));
+  try {
+    const keys = JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN_ALPHA: {}, CLAUDE_CODE_OAUTH_TOKEN_BETA: {} });
+    const run = () => spawnSync('node', [join(REPO, 'scripts/loop_policy.mjs'), 'account-pick', '--switch', 'alpha', '--dir', dir, '--slug', 'scratch'], { input: keys, encoding: 'utf8' });
+    run();
+    const file = join(dir, 'scratch-claude-accounts');
+    const old = new Date(Date.now() - 3600_000);
+    utimesSync(file, old, old);
+    run();
+    assert.equal(statSync(file).mtimeMs, old.getTime(), 'not rewritten');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

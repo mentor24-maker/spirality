@@ -248,8 +248,17 @@ pick_claude_account() {
   PICK_SENTENCE=""
   [ -n "$LOG_DIR" ] && [ -n "$LANE" ] && [ -f "$REPO/scripts/loop_policy.mjs" ] || return 0
   local said kind who rest
-  said="$("$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>/dev/null \
-    | (cd "$REPO" && node "$REPO/scripts/loop_policy.mjs" account-pick --switch "$1" --dir "$LOG_DIR" --slug "$LANE") 2>>"${LOG:-/dev/null}")"
+  local names nerr
+  nerr="$(mktemp "${TMPDIR:-/tmp}/$LANE-names-err.XXXXXX")"
+  # From $REPO, as doppler_read does: a project's folder may carry a Doppler
+  # sign-in that reads only that project (SP-554).
+  if ! names="$(cd "$REPO" && "$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>"$nerr" < /dev/null)"; then
+    echo "[loop-runner] $(date "+%H:%M:%S") the Claude account names could not be listed ($(doppler_reason "$nerr")); this pass uses the switch's account" >> "${LOG:-/dev/null}"
+    rm -f "$nerr"
+    return 0
+  fi
+  rm -f "$nerr"
+  said="$(printf '%s' "$names" | (cd "$REPO" && node "$REPO/scripts/loop_policy.mjs" account-pick --switch "$1" --dir "$LOG_DIR" --slug "$LANE") 2>>"${LOG:-/dev/null}")"
   read -r kind who rest <<< "$said"
   case "$kind" in
     use|all-out) if claude_account_valid "$who"; then PICK_ACCOUNT="$who"; PICK_SENTENCE="$rest"; fi ;;
@@ -1096,11 +1105,14 @@ while true; do
       # A limit on one account is not the project's (SP-641): record the
       # account out, and pause the lanes only when every stored account is.
       # Anything unclear stands down as before.
-      STAND_ACCOUNT="$CLAUDE_TOKEN_ACCOUNT"
+      STAND_ACCOUNT="${CLAUDE_SWITCH_ACCOUNT:-$CLAUDE_TOKEN_ACCOUNT}"
       WRITE_STAND_DOWN=1
       if [ -n "$CLAUDE_TOKEN_ACCOUNT" ] && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ]; then
-        OUT_SAID="$("$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>/dev/null < /dev/null \
-          | node "$REPO/scripts/loop_policy.mjs" account-out --account "$CLAUDE_TOKEN_ACCOUNT" --seconds "$GUARD_SECONDS" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG")"
+        OUT_NERR="$(mktemp "${TMPDIR:-/tmp}/$LANE-names-err.XXXXXX")"
+        OUT_NAMES="$(cd "$REPO" && "$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>"$OUT_NERR" < /dev/null)" \
+          || echo "[loop-runner] $(date "+%H:%M:%S") the Claude account names could not be listed ($(doppler_reason "$OUT_NERR")); standing down as before" >> "$LOG"
+        rm -f "$OUT_NERR"
+        OUT_SAID="$(printf '%s' "$OUT_NAMES" | node "$REPO/scripts/loop_policy.mjs" account-out --account "$CLAUDE_TOKEN_ACCOUNT" --seconds "$GUARD_SECONDS" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG")"
         read -r OUT_KIND OUT_SECONDS OUT_REST <<< "$OUT_SAID"
         case "$OUT_KIND" in
           rolled)

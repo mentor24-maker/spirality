@@ -143,12 +143,15 @@ try {
     // The key NAMES Doppler holds arrive on stdin as its --only-names JSON.
     let keys = [];
     try { keys = Object.keys(JSON.parse(fs.readFileSync(0, 'utf8'))); } catch { keys = []; }
-    const common = { keys, recordText: readOrNull(ACCOUNTS_FILE), nowMs: nowMs() };
+    const before = readOrNull(ACCOUNTS_FILE);
+    const common = { keys, recordText: before, nowMs: nowMs() };
     const r = cmd === 'account-pick'
       ? policy.accountPick({ ...common, switchAccount: arg('switch') })
       : policy.accountOut({ ...common, account: arg('account'), seconds: Number(arg('seconds')) });
     if (r.note) console.error(`[loop-policy] ${r.note}`);
-    if (r.recordText) {
+    // Only when the text changed, so two lanes reading at once do not trade
+    // writes that lose an out mark.
+    if (r.recordText && r.recordText !== before) {
       fs.mkdirSync(DIR, { recursive: true });
       const tmp = `${ACCOUNTS_FILE}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, r.recordText);
@@ -162,7 +165,9 @@ try {
     console.error('usage: loop_policy.mjs check --lane <name> | stand-down --lane <name> --seconds <n> [--reason ...] | status');
   }
 } catch (err) {
-  console.error(`[loop-policy] failed (${err?.message || err}) — answering "run 0": an unreadable rule runs the loops as before`);
+  const answer = cmd === 'account-pick' ? 'none' : cmd === 'account-out' ? 'unknown 0' : 'run 0';
+  const meaning = cmd === 'account-pick' || cmd === 'account-out' ? "the switch's account is used as before" : 'an unreadable rule runs the loops as before';
+  console.error(`[loop-policy] failed (${err?.message || err}) — answering "${answer}": ${meaning}`);
   if (cmd === 'check') console.log('run 0');
   if (cmd === 'account-pick') console.log('none');
   if (cmd === 'account-out') console.log('unknown 0');
