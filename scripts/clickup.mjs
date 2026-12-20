@@ -43,7 +43,7 @@ import {
   findPullRequest, newestFirst, ESCALATE_AT_ROUND,
 } from './lib/loopTrail.mjs';
 import { mergeChoiceStandsOnPass } from '../lib/loopTrail.js';
-import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, urlPath, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
+import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, databaseFiles, sqlBlockFor, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, urlPath, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
 import { isMachineAuthored, isOperatorAuthored, stripMachineMarker } from './lib/machineComment.mjs';
 import { parseHumanHours, findHumanHours } from '../lib/humanHours.js';
 import { createClickupTracker } from './tracker/clickupTracker.mjs';
@@ -75,7 +75,7 @@ import {
 import {
   PR_VIEW_FIELDS, markerBookkeeping, recordBookkeeping, emptyBooks, mergeDestination, relayLine,
   handbackAnswer, earlierAnswerIds, handbackPlan, closePlan, questionCardMove, newestQuestionCard, conflictFilingPlan, CATCH_UP_WORKED_STATUSES,
-  mergeWithPreMergeStep, relayTimeLeft, commandLine, mergedBusLine, conflictBusLine, busAnnouncer, stalledHandOffPlan, remindStalledHandOff,
+  mergeWithPreMergeStep, databaseUncheckedLines, relayTimeLeft, commandLine, mergedBusLine, conflictBusLine, busAnnouncer, stalledHandOffPlan, remindStalledHandOff,
 } from '../lib/relayLane.js';
 import cardCheck from '../lib/cardCheck.js';
 import { runSecretCheck } from './lib/cardCheckDoppler.mjs';
@@ -669,6 +669,17 @@ function readPrFiles(repo, number) {
     if (got.length < 100) return all;
   }
   return all;
+}
+
+/**
+ * The pull request's database files for the merge step (SP-655): `{ ok, files }`
+ * of paths, or `{ ok: false, why }` when GitHub's list cannot be read. Never
+ * "none" for a list that could not be read.
+ */
+function mergeDatabaseFiles(repo, number) {
+  const all = readPrFiles(repo, number);
+  if (!all) return { ok: false, why: `GitHub did not give PR #${number}'s file list` };
+  return { ok: true, files: databaseFiles(all, project.sqlPaths).map((f) => f.filename) };
 }
 
 /**
@@ -3438,6 +3449,8 @@ if (cmd === 'whoami') {
       runGh: gh,
       runGit: foreign ? null : relayGit,
       timeLeftMs,
+      readDatabaseFiles: foreign ? null : () => mergeDatabaseFiles(prRepo, pr.number),
+      blockFor: (file, commit) => sqlBlockFor(file, prRepo, commit),
     });
     if (outcome.stage === 'deferred') {
       // Nothing ran and nothing is written: his word stays unspent and the
@@ -3490,6 +3503,7 @@ if (cmd === 'whoami') {
           : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
       '',
       ...(outcome.step ? [`The project's pre-merge step (\`${commandLine(preMerge)}\`) passed first.${outcome.step.tail ? ' Its last lines of output:' : ' It printed nothing.'}`, ...(outcome.step.tail ? ['', '```', outcome.step.tail, '```'] : []), ''] : []),
+      ...(!outcome.step && outcome.database ? databaseUncheckedLines(outcome.database.files, (f, c) => sqlBlockFor(f, prRepo, c), String(prJson.headRefOid || '')) : []),
       ...(made.lines.length ? [...made.lines, ''] : []),
       '(Automatic — relay merge step.)',
     ].join('\n');
@@ -3755,6 +3769,8 @@ if (cmd === 'whoami') {
       runGh: gh,
       runGit: relayGit,
       timeLeftMs,
+      readDatabaseFiles: () => mergeDatabaseFiles(repo, pr.number),
+      blockFor: (file, commit) => sqlBlockFor(file, repo, commit),
     });
     if (outcome.stage === 'deferred') return { outcome: 'deferred', why: outcome.why };
     if (outcome.stage === 'pre-merge') return { outcome: 'refused', why: outcome.refusal.why };
