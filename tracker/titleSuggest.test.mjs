@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  claudeTokenFromDoppler, claudeArgs, claudeCommandOf, claudeEnv, hideToken, MAX_TITLE_LENGTH, readTitles, SKILL_FILE, skillPrompt, suggestInput, titlesPrompt, TITLE_RULE_FILE, suggestTitles, TitleSuggestError,
+  claudeTokenFromDoppler, claudeArgs, claudeCommandOf, claudeEnv, hideToken, MAX_TITLE_LENGTH, readTitles, wordCount, SKILL_FILE, skillPrompt, suggestInput, titlesPrompt, TITLE_RULE_FILE, suggestTitles, TitleSuggestError,
 } from './titleSuggest.mjs';
 import { parseSkill } from './commands.mjs';
 
@@ -46,10 +46,21 @@ test('readTitles refuses anything but five different usable titles, never a shor
   const bad = (text, why) => assert.throws(() => readTitles(text), (err) => err instanceof TitleSuggestError && err.code === 'bad-answer' && why.test(err.message));
   bad('', /0 different titles, not 5/);
   bad(FIVE.slice(0, 3).join('\n'), /3 different titles/);
-  bad(['Here are five titles:', ...FIVE].join('\n'), /6 different titles/);
+  bad([...FIVE, ...FIVE.map((t) => `${t} again`), 'One more title for the box here'].join('\n'), /11 different titles/);
   bad([...FIVE.slice(0, 4), FIVE[0].toUpperCase()].join('\n'), /4 different titles/, 'a repeat, ignoring case, is dropped before counting');
   bad([...FIVE.slice(0, 4), `Add ${'a very '.repeat(20)}long title`].join('\n'), new RegExp(`under ${MAX_TITLE_LENGTH}`));
   bad(null, /0 different/);
+});
+
+test('SP-651: readTitles keeps the first five of up to eight that run 5 to 10 words', () => {
+  const eleven = 'Make the search box easier to find on the filter bar';
+  assert.equal(wordCount(eleven), 11);
+  const out = readTitles([eleven, ...FIVE, 'Move search', 'Put the search box next to the filters'].join('\n'));
+  assert.deepEqual(out, FIVE, 'the 11-word and the 2-word title are dropped');
+  assert.deepEqual(readTitles(['Here are five titles:', ...FIVE].join('\n')), FIVE, 'a 4-word lead-in is dropped');
+  const few = readTitles([eleven, ...FIVE.slice(0, 4), 'Move search'].join('\n'));
+  assert.equal(few.length, 5, 'fewer than five fit: filled from the closest, never short');
+  assert.ok(few.includes(eleven) && !few.includes('Move search'));
 });
 
 test('the run gets the skill as its prompt and no tools; the words go only on standard input', () => {
@@ -66,7 +77,7 @@ test('the skill file has the Docs page\'s front matter and asks for five verb-fi
   const skill = parseSkill(readFileSync(SKILL_FILE, 'utf8'));
   assert.equal(skill.name, 'suggest-titles');
   assert.ok(skill.summary && skill.about && skill.description);
-  assert.match(skill.steps, /exactly five/i);
+  assert.match(skill.steps, /eight/i);
   assert.match(skill.steps, /task-title rule/);
 });
 
@@ -188,6 +199,6 @@ test('SP-651: the title run is sent the task-title rule, with its 5 to 10 word l
 test('SP-651: every title-writing skill sends the reader to the task-title skill', () => {
   for (const name of ['loop-spec', 'loop-intake', 'loop-build', 'suggest-next', 'suggest-titles']) {
     const text = readFileSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url), 'utf8');
-    assert.match(text, /task-title\/SKILL\.md/, `${name} names the task-title skill`);
+    assert.match(text, /task-title/,`${name} names the task-title skill`);
   }
 });

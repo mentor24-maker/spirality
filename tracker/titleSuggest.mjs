@@ -12,7 +12,7 @@
  * standard input, never on the command line, so they never show in a
  * process list.
  *
- * `readTitles` is the pure reader for the answer: exactly five non-empty
+ * `readTitles` is the pure reader for the answer: five to eight non-empty
  * lines once numbering, bullets and quotes are stripped and repeats dropped,
  * each under MAX_TITLE_LENGTH characters. Anything else is a `bad-answer`
  * error, never a short list.
@@ -32,6 +32,11 @@ import { claudeAccountChoice, claudeAccountsOutNow, claudeInstantText } from '..
 
 /** How many titles a good answer holds. */
 export const SUGGESTION_COUNT = 5;
+/** How many titles the run is asked for: more than are kept, so five can pass the word limit (SP-651). */
+export const ASKED_COUNT = 8;
+/** The word limits of the task-title rule: a kept title has this many words, at least and at most. */
+export const MIN_TITLE_WORDS = 5;
+export const MAX_TITLE_WORDS = 10;
 /** A suggested title this long or longer makes the answer a bad one. */
 export const MAX_TITLE_LENGTH = 120;
 /** How long one run may take before it is stopped. */
@@ -233,6 +238,28 @@ function cleanLine(line) {
   return text;
 }
 
+/** How many words a title has. */
+export function wordCount(title) {
+  return title.split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Five of the titles, in the order given: the first five that run 5 to 10
+ * words (the task-title rule). When fewer than five do, the rest are filled
+ * from the others, those closest to the limits first, so the answer is
+ * never short; the box keeps the rule as far as the model let it.
+ */
+function keepFive(titles) {
+  const fits = (t) => { const n = wordCount(t); return n >= MIN_TITLE_WORDS && n <= MAX_TITLE_WORDS; };
+  const kept = titles.filter(fits).slice(0, SUGGESTION_COUNT);
+  if (kept.length < SUGGESTION_COUNT) {
+    const miss = (t) => { const n = wordCount(t); return n < MIN_TITLE_WORDS ? MIN_TITLE_WORDS - n : n - MAX_TITLE_WORDS; };
+    const rest = titles.filter((t) => !kept.includes(t)).sort((a, b) => miss(a) - miss(b));
+    kept.push(...rest.slice(0, SUGGESTION_COUNT - kept.length));
+  }
+  return titles.filter((t) => kept.includes(t));
+}
+
 /**
  * The five titles in a run's answer, or a `bad-answer` error saying what was
  * wrong. Blank lines are skipped; a repeat (ignoring case) is dropped before
@@ -240,7 +267,7 @@ function cleanLine(line) {
  */
 export function readTitles(text) {
   const seen = new Set();
-  const titles = [];
+  let titles = [];
   for (const line of String(text ?? '').split(/\r?\n/)) {
     const title = cleanLine(line);
     if (!title) continue;
@@ -249,9 +276,10 @@ export function readTitles(text) {
     seen.add(key);
     titles.push(title);
   }
-  if (titles.length !== SUGGESTION_COUNT) {
-    throw new TitleSuggestError('bad-answer', `the suggester gave ${titles.length} different title${titles.length === 1 ? '' : 's'}, not ${SUGGESTION_COUNT}.`);
+  if (titles.length < SUGGESTION_COUNT || titles.length > ASKED_COUNT) {
+    throw new TitleSuggestError('bad-answer', `the suggester gave ${titles.length} different title${titles.length === 1 ? '' : 's'}, not ${SUGGESTION_COUNT} to ${ASKED_COUNT}.`);
   }
+  titles = keepFive(titles);
   const long = titles.find((t) => t.length >= MAX_TITLE_LENGTH);
   if (long) {
     throw new TitleSuggestError('bad-answer', `a suggested title is ${long.length} characters long; each must be under ${MAX_TITLE_LENGTH}.`);

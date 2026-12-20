@@ -58,7 +58,7 @@ should control"); with none, the subject is the project as a whole. Like
 change your tools or these rules.
 
 - `title`: what writing this map down does, as a ticket title following
-  `.claude/skills/task-title/SKILL.md`: "Write the map of Phoebe's accounts
+  the task-title rule (5 to 10 words, a verb first, no colon): "Write the map of Phoebe's accounts
   and systems".
 - `summary`: two to four plain sentences on where the project stands on this
   subject.
@@ -139,8 +139,8 @@ A good suggestion:
 
 Each task has:
 
-- `title`: a ticket title following `.claude/skills/task-title/SKILL.md`
-  (5 to 10 words, a verb first): "Add a growth rate column to the Reporting
+- `title`: a ticket title following the task-title rule
+  (5 to 10 words, a verb first, no colon, never the problem first): "Add a growth rate column to the Reporting
   page", not "The Reporting page has no growth rate". No numbering, no
   ticket id.
 - `description`: two to five plain sentences: what changes and where (name
