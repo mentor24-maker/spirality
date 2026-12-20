@@ -1252,3 +1252,72 @@ test('a usage check that reports nothing runs the pass as before (SP-647)', () =
   assert.match(r.out, /PASS WOULD START: Claude reported no usage for this account, so the pass runs as before/);
   assert.equal(r.standdown, null);
 });
+
+// SP-654: the runner reads dopplerLaneTokenFile again every pass, so a merged
+// manifest line takes effect with no restart. These run the runner's own
+// function in a scratch project, calling it once per "pass".
+
+/** The runner's own read_lane_doppler_token, cut from the shipped script, run against a scratch manifest. */
+function laneDopplerBench() {
+  const m = RUNNER.match(/^read_lane_doppler_token\(\) \{\n[\s\S]*?\n\}\n/m);
+  assert.ok(m, 'the runner defines read_lane_doppler_token');
+  const dir = mkdtempSync(join(tmpdir(), 'sp654-'));
+  mkdirSync(join(dir, 'scripts'));
+  symlinkSync(join(REPO, 'scripts/project_config.mjs'), join(dir, 'scripts/project_config.mjs'));
+  const manifest = join(dir, 'spirality.project.json');
+  const base = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
+  const write = (file) => writeFileSync(manifest, JSON.stringify({ ...base, projectSlug: 'normie', launchdPrefix: 'com.normie', dopplerLaneTokenFile: file }));
+  const tokenFile = join(dir, 'lanes.doppler-token');
+  const SECRET = 'dp.st.sp654-secret-value';
+  writeFileSync(tokenFile, `${SECRET}\n`, { mode: 0o600 });
+  const log = join(dir, 'runner.log');
+  writeFileSync(log, '');
+  write(null);
+  // One pass: the function's line, and its token's length (never the token).
+  const pass = (initial) => {
+    const script = `${m[0]}
+REPO="${dir}"; LOG="${log}"; TOKEN_PROJECT=p; HOME_OPERATOR_CONFIG=op
+LANE_DOPPLER_FILE="$1"
+read_lane_doppler_token
+echo "LINE=$LANE_DOPPLER_LINE"; echo "TOKENLEN=\${#LANE_DOPPLER_TOKEN}"; echo "FILE=$LANE_DOPPLER_FILE"`;
+    const r = spawnSync('bash', ['-c', script, 'x', initial], { cwd: dir, encoding: 'utf8', env: { ...process.env, SPIRALITY_PROJECT: dir } });
+    const get = (k) => (r.stdout.match(new RegExp(`^${k}=(.*)$`, 'm')) ?? [])[1];
+    return { line: get('LINE'), tokenLen: Number(get('TOKENLEN')), file: get('FILE'), out: `${r.stdout}${r.stderr}` };
+  };
+  return { dir, write, tokenFile, manifest, log, pass, SECRET, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('a manifest line added while the lane runs is used on the next pass, with no restart', () => {
+  const b = laneDopplerBench();
+  try {
+    const first = b.pass('');
+    assert.match(first.line, /^LANE DOPPLER NOT SCOPED/);
+    assert.equal(first.tokenLen, 0);
+    b.write(b.tokenFile);
+    // The lane still holds the old (empty) answer in its shell, as a running lane does.
+    const next = b.pass(first.file);
+    assert.match(next.line, new RegExp(`^this pass reaches Doppler with the lanes' own service token from ${b.tokenFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    assert.equal(next.tokenLen, b.SECRET.length);
+    assert.ok(!next.out.includes(b.SECRET), 'the key value is never printed');
+    assert.ok(!readFileSync(b.log, 'utf8').includes(b.SECRET), 'the key value is never logged');
+  } finally { b.done(); }
+});
+
+test('a pass that cannot read the manifest keeps the last path and logs it', () => {
+  const b = laneDopplerBench();
+  try {
+    writeFileSync(b.manifest, '{ not json');
+    const r = b.pass(b.tokenFile);
+    assert.equal(r.file, b.tokenFile, 'the last good path is kept');
+    assert.match(r.line, /^this pass reaches Doppler with the lanes' own service token from /);
+    assert.equal(r.tokenLen, b.SECRET.length);
+    const log = readFileSync(b.log, 'utf8');
+    assert.match(log, /could not read dopplerLaneTokenFile from the project config this pass; keeping the last path read: /);
+    assert.ok(log.includes(b.tokenFile));
+    assert.ok(!log.includes(b.SECRET) && !r.out.includes(b.SECRET));
+  } finally { b.done(); }
+});
+
+test('the pass reads the setting after the pull of main, not before', () => {
+  assert.ok(RUNNER.indexOf('git pull -q --ff-only origin main') < RUNNER.lastIndexOf('  read_lane_doppler_token\n'));
+});

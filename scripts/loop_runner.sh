@@ -377,8 +377,13 @@ read_claude_token() {
 # `doppler run`) reaches that config only. It is read from the manifest of
 # the project this runner works for, whose Doppler the door reads. The value
 # is never printed or put on a command line; only the claude process, and
-# what it starts, gets it. Read every pass, so the file takes effect on the
-# next pass after it is written. A file named but missing or empty leaves the
+# what it starts, gets it. The file is read every pass, so it takes effect on
+# the next pass after it is written; and so is the setting that names it
+# (SP-654): each pass reads dopplerLaneTokenFile again after step 1's pull of
+# main, so a merged manifest change needs no restart. The first read, at
+# start-up, stops the runner if it fails; a later one that fails logs a line
+# and keeps the path from the last good read, never dropping to the
+# machine's own login on its own. A file named but missing or empty leaves the
 # pass on the machine's own login, as before, said in a line starting
 # LANE DOPPLER NOT SCOPED: a lane never stops for it. So does a project
 # that names no file while Spirality's own manifest keeps the operator's
@@ -394,6 +399,12 @@ HOME_OPERATOR_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/p
 read_lane_doppler_token() {
   LANE_DOPPLER_TOKEN=""
   LANE_DOPPLER_LINE=""
+  local fresh=""
+  if fresh="$(node "$REPO/scripts/project_config.mjs" dopplerLaneTokenFile 2>/dev/null)"; then
+    LANE_DOPPLER_FILE="$fresh"
+  else
+    echo "[loop-runner] $(date "+%H:%M:%S") could not read dopplerLaneTokenFile from the project config this pass; keeping the last path read: ${LANE_DOPPLER_FILE:-(none)}" >> "$LOG"
+  fi
   if [ -z "$LANE_DOPPLER_FILE" ]; then
     if [ -n "$HOME_OPERATOR_CONFIG" ]; then
       LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: this project's config names no dopplerLaneTokenFile, so this pass runs on this machine's own Doppler login, which can read the operator's sign-in in $TOKEN_PROJECT/$HOME_OPERATOR_CONFIG"

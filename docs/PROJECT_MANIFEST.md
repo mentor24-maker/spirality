@@ -213,6 +213,12 @@ makes the token and writes the file; for every other project
 `~/.config/spirality/<projectSlug>-lanes.doppler-token`, and the project's
 manifest names that path. Either way the file is readable by its owner only.
 
+The setting is read again at the start of every pass, after the pass pulls
+`main` (SP-654), so a merged change to it, and the file's own contents, take
+effect on the next pass with no restart. If a pass cannot read the manifest,
+its log says so and the runner keeps the path from the last good read; it
+never falls back to the machine's own login on its own.
+
 When the file is named but missing or empty, the pass runs on the machine's
 own Doppler login, as before, and the log says so in a line starting
 `LANE DOPPLER NOT SCOPED`; a lane never stops for it. A project that names
