@@ -48,6 +48,9 @@ export const CLAUDE_TOKEN_VAR = 'CLAUDE_CODE_OAUTH_TOKEN';
 /** The skill whose steps are the run's prompt. */
 export const SKILL_FILE = fileURLToPath(new URL('../.claude/skills/suggest-titles/SKILL.md', import.meta.url));
 
+/** The one title rule (SP-651): every title-writing skill follows it, and this run is sent it. */
+export const TITLE_RULE_FILE = fileURLToPath(new URL('../.claude/skills/task-title/SKILL.md', import.meta.url));
+
 /** How much of the run's output is kept: far more than five titles need. */
 const MAX_OUTPUT = 64 * 1024;
 
@@ -264,6 +267,16 @@ export function skillPrompt(file = SKILL_FILE, read = (p) => readFileSync(p, 'ut
 }
 
 /**
+ * The prompt a title run is sent: the suggest-titles steps, then the
+ * task-title skill's rule read in from its own file, so the rule is written
+ * once. Claude and the local model get the same text.
+ */
+export function titlesPrompt(file = SKILL_FILE, read = (p) => readFileSync(p, 'utf8')) {
+  const rule = parseSkill(read(TITLE_RULE_FILE));
+  return `${skillPrompt(file, read)}\n\n${(rule ? rule.steps : read(TITLE_RULE_FILE)).trim()}`;
+}
+
+/**
  * Run `claude -p` with the skill and answer the five titles. `command` is
  * the `claude` to run (claudeCommandOf), `timeoutMs` the limit, `run` the
  * spawn to use (a test may watch it), `token` the long-lived sign-in
@@ -278,7 +291,7 @@ export async function suggestTitles({ description, title = null }, { local = nul
   if (local) {
     let prompt;
     try {
-      prompt = skillPrompt(claudeOptions.skillFile ?? SKILL_FILE);
+      prompt = titlesPrompt(claudeOptions.skillFile ?? SKILL_FILE);
     } catch (err) {
       throw new TitleSuggestError('failed', `the suggest-titles skill could not be read (${err.message}).`);
     }
@@ -294,7 +307,7 @@ export async function suggestTitles({ description, title = null }, { local = nul
 function suggestTitlesWithClaude({ description, title = null }, { command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
   let prompt;
   try {
-    prompt = skillPrompt(skillFile);
+    prompt = titlesPrompt(skillFile);
   } catch (err) {
     return Promise.reject(new TitleSuggestError('failed', `the suggest-titles skill could not be read (${err.message}).`));
   }

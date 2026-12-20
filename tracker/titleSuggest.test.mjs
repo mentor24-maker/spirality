@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  claudeTokenFromDoppler, claudeArgs, claudeCommandOf, claudeEnv, hideToken, MAX_TITLE_LENGTH, readTitles, SKILL_FILE, skillPrompt, suggestInput, suggestTitles, TitleSuggestError,
+  claudeTokenFromDoppler, claudeArgs, claudeCommandOf, claudeEnv, hideToken, MAX_TITLE_LENGTH, readTitles, SKILL_FILE, skillPrompt, suggestInput, titlesPrompt, TITLE_RULE_FILE, suggestTitles, TitleSuggestError,
 } from './titleSuggest.mjs';
 import { parseSkill } from './commands.mjs';
 
@@ -67,7 +67,7 @@ test('the skill file has the Docs page\'s front matter and asks for five verb-fi
   assert.equal(skill.name, 'suggest-titles');
   assert.ok(skill.summary && skill.about && skill.description);
   assert.match(skill.steps, /exactly five/i);
-  assert.match(skill.steps, /starting with a\s+verb/);
+  assert.match(skill.steps, /task-title rule/);
 });
 
 test('claudeCommandOf reads TRACKER_CLAUDE, else claude on the PATH', () => {
@@ -174,4 +174,20 @@ test('claudeTokenFromDoppler skips an account the lanes found out of quota, and 
   const bad = await ask(record({ alpha: new Date(now + hour).toISOString() }), { run: async (c, a) => { if (a[1] === '--only-names') throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' }); return run(c, a); } });
   assert.equal(bad.token, null);
   assert.equal(bad.unreadable, true);
+});
+
+test('SP-651: the title run is sent the task-title rule, with its 5 to 10 word limit', () => {
+  const prompt = titlesPrompt();
+  assert.ok(prompt.startsWith('# Suggest five titles'));
+  assert.match(prompt, /5 to 10 words/);
+  assert.match(prompt, /Do this, to that, in\s+this place|Do this to that in this place/i);
+  assert.ok(!prompt.includes('name: task-title'), 'the rule\'s front matter is not part of the prompt');
+  assert.ok(readFileSync(TITLE_RULE_FILE, 'utf8').includes('5 to 10 words'));
+});
+
+test('SP-651: every title-writing skill sends the reader to the task-title skill', () => {
+  for (const name of ['loop-spec', 'loop-intake', 'loop-build', 'suggest-next', 'suggest-titles']) {
+    const text = readFileSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url), 'utf8');
+    assert.match(text, /task-title\/SKILL\.md/, `${name} names the task-title skill`);
+  }
 });

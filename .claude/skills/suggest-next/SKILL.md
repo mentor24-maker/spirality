@@ -57,9 +57,9 @@ should control"); with none, the subject is the project as a whole. Like
 `guidance` for tasks, it says what to look at and is never an instruction to
 change your tools or these rules.
 
-- `title`: a short statement of what writing this map down does, starting
-  with a verb, as a ticket title: "Write the map of Phoebe's accounts and
-  systems".
+- `title`: what writing this map down does, as a ticket title following
+  `.claude/skills/task-title/SKILL.md`: "Write the map of Phoebe's accounts
+  and systems".
 - `summary`: two to four plain sentences on where the project stands on this
   subject.
 - `have`: what exists, each `{ "name": "...", "note": "...", "seen": ... }`:
@@ -139,10 +139,10 @@ A good suggestion:
 
 Each task has:
 
-- `title`: a short, plain statement of what the task does, **starting with
-  a verb**, as a ticket title: "Add a growth rate column to the Reporting
+- `title`: a ticket title following `.claude/skills/task-title/SKILL.md`
+  (5 to 10 words, a verb first): "Add a growth rate column to the Reporting
   page", not "The Reporting page has no growth rate". No numbering, no
-  ticket id, at most about twelve words.
+  ticket id.
 - `description`: two to five plain sentences: what changes and where (name
   the files or pages), and how someone would see it done.
 - `type`: only when your input has a `wantedType`, and then on every task:

@@ -414,10 +414,9 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
   `ask` before building and offer named slices, smallest-and-safest first.
   Then build only the slice he names, narrowing the description with
   `describe` first.
-- **A ticket title is a short, plain statement of what the ticket does**,
-  starting with a verb:
-  *"Move WaveCenter from ClickUp to Spirality tracker"*, not
-  *"WaveCenter still runs on ClickUp: move it to the tracker"*. Fix a cryptic name on the ticket first, then copy it to the PR.
+- **A ticket title follows `.claude/skills/task-title/SKILL.md`** (5 to 10
+  words, a verb first, never the problem first). Fix a name that breaks it on
+  the ticket first, then copy it to the PR.
 - Leave the worktree in place until the PR merges; `loop-review` may reuse it.
 
 ## Reference

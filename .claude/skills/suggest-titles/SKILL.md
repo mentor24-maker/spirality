@@ -23,14 +23,10 @@ Write **exactly five** titles for that task.
 
 ## Each title
 
-- Is a short, plain statement of what the task does, **starting with a
-  verb**: "Move WaveCenter from ClickUp to the tracker", not "WaveCenter
-  still runs on ClickUp: move it to the tracker" and not "ClickUp migration".
-- Is one line, under 100 characters, in sentence case (only the first word
-  and names take a capital), with no full stop at the end.
-- Uses the person's own words for things (the names of pages, buttons and
-  projects they used), and plain English a non-programmer reads at once.
-- Says what changes, not why: no "so that", no "in order to".
+- Follows the task-title rule (`.claude/skills/task-title/SKILL.md`), which
+  the tracker adds below these steps when it runs this skill: 5 to 10 words,
+  a verb first, never the problem first.
+- Is one line, with no numbering and no full stop at the end.
 
 When a title was typed, treat it as the person's starting point: make the
 first suggestion the closest to it (cleaned up to the rules above), and let
