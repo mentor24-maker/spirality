@@ -150,12 +150,10 @@ step to take.
    low | medium | high — and one line on the blast radius.
    ````
 
-   **The task NAME is a short, plain statement of what the ticket does.**
-   Start with a verb (Move, Add, Show, Remove, Fix), name the thing, and keep
-   it short: no colon, no sentence about who is stuck. He scans a list; the
-   why goes in the description.
-   Good: *"Move WaveCenter from ClickUp to Spirality tracker"*.
-   Not: *"WaveCenter still runs on ClickUp: move it to the tracker"*.
+   **The task NAME follows the task-title skill next to this one, `../task-title/SKILL.md`** (relative to this skill’s own base directory, the way `docs/LOOP_ENGINEERING.md` is, never a path from the current folder: a project’s checkout has no copy): read it
+   before any `task --name` (5 to 10 words, a verb first, "Do this to that in
+   this place", never the problem first, no colon). The why goes in the
+   description.
 
    Tag each task with the epic name so the queue stays legible.
 
