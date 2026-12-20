@@ -29,8 +29,8 @@ function rule(selector) {
  * SP-383), each with the title row it must sit directly under.
  */
 const TASKS_ROWS = {
-  'page-tasks.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*$/,
-  'page-console.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1>\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*$/,
+  'page-tasks.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*$/,
+  'page-console.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*$/,
 };
 
 /**
@@ -50,7 +50,7 @@ function looseToolbars(sources) {
         const row = source.lastIndexOf('<div class="tasks-head title-row"><h1>Tasks</h1>', m.index);
         const between = source.slice(row, m.index);
         assert.ok(row !== -1 && TASKS_ROWS[file].test(between),
-          `the Tasks toolbar in ${file} sits directly under a title row holding only the title, the Filed pod and the tabs`);
+          `the Tasks toolbar in ${file} sits directly under a title row holding only the title, the Pipeline Stages pod, the Filed pod and the tabs`);
         tasksBars += 1;
         continue;
       }
