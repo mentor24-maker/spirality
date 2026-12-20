@@ -598,7 +598,7 @@ test('the Tasks toolbar picks a project from a dropdown, "Project: ", the one in
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
   assert.match(draw, /api\('GET', '\/projects'\),\n  \]\);/);
-  assert.match(draw, /\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*pod: '<button type="button" class="pipeline-pod"[^>]*><\/button>',\s*\}\)\}<\/div>/, 'the tabs close the title row; the row under it is the one filter bar: Project, Topic and the class filters, search, then the pod (SP-362, SP-403)');
+  assert.match(draw, /\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\)\}<\/div>/, 'the tabs close the title row; the row under it is the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
   assert.doesNotMatch(app, /Change project/);
   assert.match(draw, /querySelector\('\.project-picker select'\)\.addEventListener\('change', \(e\) => \{\s*history\.pushState\(null, '', at\(view, e\.target\.value\)\);\s*route\(\);/);
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
@@ -810,16 +810,16 @@ test('the pod reads as a small table (SP-194, SP-326): a "Pipeline Stages" headi
     assert.notEqual(at, -1, `app.css has a ${selector} rule`);
     return css.slice(at, css.indexOf('}', at));
   };
-  const pod = rule('.toolbar .pipeline-pod');
+  const pod = rule('.title-row .pipeline-pod');
   assert.match(pod, /background: #cceeff;/, 'Dane\'s light blue (SP-222)');
   assert.match(pod, /flex-direction: column;/, 'the heading sits above the stages');
-  const stages = rule('.toolbar .pipeline-pod .stages');
+  const stages = rule('.title-row .pipeline-pod .stages');
   assert.match(stages, /display: grid; grid-template-rows: auto auto; grid-auto-flow: column;/, 'one column per stage, name above time (SP-326)');
   assert.doesNotMatch(stages, /grid-template-columns/, 'no fixed column count: however many stages there are');
-  assert.match(pod, /flex-grow: 1;/, 'the pod widens into the free space of its row (SP-326, SP-362)');
+  assert.match(pod, /margin-inline: auto;/, 'the pod is centred between the title and the tabs (SP-650)');
   assert.match(css, /\.tasks-bar, form\.report-scope \{ flex-wrap: wrap;/, 'the row under the title wraps on a narrow window (SP-362)');
-  assert.match(rule('.toolbar .pipeline-pod .stage'), /font-weight: 700;/, 'stage names are bold');
-  const green = rule('.toolbar .pipeline-pod .running').match(/color: (#[0-9a-fA-F]{6});/);
+  assert.match(rule('.title-row .pipeline-pod .stage'), /font-weight: 700;/, 'stage names are bold');
+  const green = rule('.title-row .pipeline-pod .running').match(/color: (#[0-9a-fA-F]{6});/);
   assert.ok(green, 'a running stage has its own colour');
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(green[1].slice(i, i + 2), 16));
   assert.ok(g > r * 2 && g > b * 2, `${green[1]} is a green`);
@@ -858,13 +858,13 @@ test('the pod restyled (SP-222): a larger heading, #cceeff with a #000077 border
     assert.notEqual(at, -1, `app.css has a ${selector} rule`);
     return css.slice(at, css.indexOf('}', at));
   };
-  const pod = rule('.toolbar .pipeline-pod');
+  const pod = rule('.title-row .pipeline-pod');
   assert.match(pod, /margin: 10px 20px;/, '10px top and bottom, 20px left and right');
   assert.match(pod, /border: 1px solid #000077;/);
   assert.match(pod, /background: #cceeff;/);
-  assert.match(rule('.toolbar .pipeline-pod:hover'), /background: #b8e4ff;/, 'hover still shows on the new blue');
-  assert.match(rule('.toolbar .pipeline-pod .heading'), /font-size: 1\.25rem;/, 'the heading larger (--text-xl, SP-320)');
-  assert.match(rule('.toolbar .pipeline-pod .soon'), /color: #B8860B;/, 'gold that reads on light blue');
+  assert.match(rule('.title-row .pipeline-pod:hover'), /background: #b8e4ff;/, 'hover still shows on the new blue');
+  assert.match(rule('.title-row .pipeline-pod .heading'), /font-size: 1\.25rem;/, 'the heading larger (--text-xl, SP-320)');
+  assert.match(rule('.title-row .pipeline-pod .soon'), /color: #B8860B;/, 'gold that reads on light blue');
   // The Files Made box keeps its light blue (non-goal).
   assert.match(rule('.files-made'), /background: #eaf5fe;/);
   // Lowercase am/pm, for the pod's times only.
@@ -886,8 +886,8 @@ test('the Tasks page puts the pod between the search field and Board/List, fills
   const pod = head.indexOf('class="pipeline-pod"');
   const views = head.indexOf('${viewSwitch(board.project, view)}');
   // SP-322: Board/List left the toolbar for a tab bar; SP-326 put it at the right end of the title row; SP-362 moved the toolbar, pod and all, to the row under it.
-  assert.ok(views !== -1 && views < search && search < pod, 'the Board/List tabs on the title row, then the search field, then the pod');
-  assert.match(head, /^<h1>Tasks<\/h1>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>/, 'the tabs are the title row\'s last item, and nothing else is on it (SP-362)');
+  assert.ok(pod !== -1 && pod < views && views < search, 'the pod and the Board/List tabs on the title row, then the search field in the bar (SP-650)');
+  assert.match(head, /^<h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>/, 'the tabs are the title row\'s last item, and nothing else is on it (SP-362)');
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('function wireListPickers('));
   assert.match(draw, /refreshPipeline\(\);/);
   assert.match(app, /const PIPELINE_REFRESH_EVERY_MS = 60_000;/);
@@ -1099,7 +1099,7 @@ test('the Pipeline Status pod, its label and its dialog show a paused stage as P
   assert.match(details, /<th scope="row">Relay<\/th><td>Paused \(the whole pipeline is paused\)<\/td>/);
   assert.match(details, /Running now, since 14:50 \(paused: this pass finishes, no new one starts\)/);
   const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, /\.toolbar \.pipeline-pod \.time\.paused \{/);
+  assert.match(css, /\.title-row \.pipeline-pod \.time\.paused \{/);
 });
 
 test('the List view\'s Add Tag dropdown also offers the project\'s saved tags, the board\'s `tags` (SP-309)', () => {

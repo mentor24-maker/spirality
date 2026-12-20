@@ -25,7 +25,6 @@ const PICKER_PAGES = Object.freeze({
 const ALL_PROJECT_PAGES = Object.freeze(['page-tasks.mjs', 'page-console.mjs', 'page-reporting.mjs']);
 
 const PROJECTS = [{ slug: 'alpha', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }];
-const POD = '<button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>';
 const SEARCH = '<form class="search" role="search"><input type="search" name="q"></form>';
 
 const source = (file) => readFileSync(WEB(file), 'utf8');
@@ -65,30 +64,30 @@ test('every project picker reads "Project:" and offers "All Projects", spelled t
   }
 });
 
-test('the filter bar comes in one order: Project, the other pickers, search, the pod, then what follows (SP-403)', () => {
+test('the filter bar comes in one order: Project, the other pickers, search, then what follows (SP-403, SP-650)', () => {
   const classes = [{ key: 'type', label: 'Type', options: [{ value: 'feature', label: 'Feature' }] }];
   // The parts handed over in a scrambled order still draw in the one order.
   const html = renderFilterBar({
     after: '<div class="feature-key"></div>',
-    pod: POD,
     search: SEARCH,
     pickers: [renderTopicPicker([{ id: 1, name: 'Board' }]), renderClassFilters(classes, {})],
     project: renderProjectPicker(PROJECTS, 'alpha', { all: true }),
   });
-  const at = ['class="project-picker"', 'class="topic-picker"', 'class="class-filters"', 'class="search"', 'class="pipeline-pod"', 'class="feature-key"'].map((c) => html.indexOf(c));
+  const at = ['class="project-picker"', 'class="topic-picker"', 'class="class-filters"', 'class="search"', 'class="feature-key"'].map((c) => html.indexOf(c));
   assert.ok(at.every((i) => i !== -1), 'every part is drawn');
-  assert.deepEqual(at.slice().sort((a, b) => a - b), at, 'Project first, then Topic and the class filters, search, the pod, the key');
+  assert.deepEqual(at.slice().sort((a, b) => a - b), at, 'Project first, then Topic and the class filters, search, the key');
   assert.ok(html.startsWith('<label class="project-picker">Project: '), 'the bar starts with "Project:"');
-  // The Console's bar: Project, the pod, the Features key; nothing missing leaves a gap.
-  assert.equal(renderFilterBar({ project: 'P', pod: 'D', after: 'K' }), 'PDK');
+  // The Console's bar: Project, the Features key; nothing missing leaves a gap.
+  assert.equal(renderFilterBar({ project: 'P', after: 'K' }), 'PK');
   assert.equal(renderFilterBar({ project: 'P', pickers: ['', 'T'], search: '' }), 'PT');
   // Board, List and Console all draw their bar through it.
   for (const file of ['page-tasks.mjs', 'page-console.mjs', 'page-reporting.mjs']) {
     assert.match(source(file), /renderFilterBar\(\{\s*project: renderProjectPicker\(/, `${file} draws its bar through renderFilterBar, Project first`);
   }
-  // On Board, List and Console the pod is handed in the same slot.
+  // SP-650: the pod is in the title row on Board, List and Console, never in the bar.
   for (const file of ['page-tasks.mjs', 'page-console.mjs']) {
-    assert.match(source(file), /pod: '<button type="button" class="pipeline-pod"/, `${file}: the pod in the pod slot`);
+    assert.match(source(file), /<h1>Tasks<\/h1><button type="button" class="pipeline-pod"/, `${file}: the pod in the title row`);
+    assert.doesNotMatch(source(file), /pod: '/, `${file}: no pod slot in the bar`);
   }
 });
 

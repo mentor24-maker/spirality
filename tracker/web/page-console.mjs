@@ -176,12 +176,11 @@ export async function drawConsole() {
   const shown = consoleForProject(answer, pickedProject);
   // Where each tile was, read the moment before the map is drawn again (SP-335).
   const before = mapTiles();
-  // SP-383: the row under the title holds only the Project picker, the Pipeline Stages pod and the Features key.
+  // SP-383: the row under the title holds only the Project picker and the Features key (SP-650: the pod is in the title row).
   main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Tasks</h1>${all || slug ? viewSwitch(slug, 'console') : ''}</div>
+    <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${all || slug ? viewSwitch(slug, 'console') : ''}</div>
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
-    pod: '<button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>',
     after: renderFeatureKey(shown.tickets),
   })}</div>
     <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">

@@ -357,19 +357,19 @@ button { font: inherit; padding: 0.4rem 1rem; }
 /* Every filter bar's labels look the same: bold, "Project:" then its dropdown (SP-403). */
 .project-picker, .topic-picker, .type-picker, .class-filters label, form.search label { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 /* The Pipeline Status pod (SP-168): when each loop stage runs next, between the search field and Board/List. */
-.toolbar .pipeline-pod { flex-grow: 1; display: flex; flex-direction: column; align-items: flex-start; margin: 10px 20px; padding: 0.3rem 0.75rem; border: 1px solid var(--navy); border-radius: var(--radius-input); background: var(--pod-bg); font-size: var(--text-sm); color: var(--ink-primary); white-space: nowrap; cursor: pointer; text-align: left; font-family: inherit; }
-.toolbar .pipeline-pod:hover { background: var(--pod-bg-hover); }
-.toolbar .pipeline-pod:empty { display: none; }
-.toolbar .pipeline-pod .heading { font-size: var(--text-xl); font-weight: 600; margin-bottom: 0.15rem; }
+.title-row .pipeline-pod { display: flex; flex-direction: column; align-items: flex-start; margin: 10px 20px; margin-inline: auto; padding: 0.3rem 0.75rem; border: 1px solid var(--navy); border-radius: var(--radius-input); background: var(--pod-bg); font-size: var(--text-sm); color: var(--ink-primary); white-space: nowrap; cursor: pointer; text-align: left; font-family: inherit; }
+.title-row .pipeline-pod:hover { background: var(--pod-bg-hover); }
+.title-row .pipeline-pod:empty { display: none; }
+.title-row .pipeline-pod .heading { font-size: var(--text-xl); font-weight: 600; margin-bottom: 0.15rem; }
 /* One column per stage, name above time (SP-326), for however many stages there are. */
-.toolbar .pipeline-pod .stages { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: 1fr; align-self: stretch; column-gap: var(--space-4); row-gap: 0; }
-.toolbar .pipeline-pod .stage { font-weight: 700; color: var(--ink-primary); }
-.toolbar .pipeline-pod .time { color: var(--ink-primary); }
-.toolbar .pipeline-pod .running { color: var(--pod-running); }
-.toolbar .pipeline-pod .soon { color: var(--pod-soon); }
+.title-row .pipeline-pod .stages { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: 1fr; align-self: stretch; column-gap: var(--space-4); row-gap: 0; }
+.title-row .pipeline-pod .stage { font-weight: 700; color: var(--ink-primary); }
+.title-row .pipeline-pod .time { color: var(--ink-primary); }
+.title-row .pipeline-pod .running { color: var(--pod-running); }
+.title-row .pipeline-pod .soon { color: var(--pod-soon); }
 /* A stage paused on the Settings page (SP-237): quiet, never gold, since nothing is due. */
-.toolbar .pipeline-pod .time.paused { color: var(--ink-secondary); font-style: italic; }
-.toolbar .pipeline-pod .unavailable { color: var(--ink-secondary); }
+.title-row .pipeline-pod .time.paused { color: var(--ink-secondary); font-style: italic; }
+.title-row .pipeline-pod .unavailable { color: var(--ink-secondary); }
 /* The Pipeline Status dialog (SP-173): the detail behind each stage's next time, opened from the pod. */
 /* Dialogs (UI_DOCTRINE 9, StarCaster's UI_RULES D7, SP-324): as wide as what is in them, above a floor each
    one sets and below three quarters of the screen; never a bare width. Text inside is at most 56ch wide. */
