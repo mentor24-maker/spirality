@@ -12,6 +12,7 @@
   --text-md: 1rem;
   --text-lg: 1.1rem;
   --text-xl: 1.25rem;
+  --text-pod-heading: 1.375rem;
   --text-2xl: 1.5rem;
   --text-3xl: 2rem;
   --text-4xl: 2.875rem;
@@ -355,12 +356,12 @@ button { font: inherit; padding: 0.4rem 1rem; }
 /* Every filter bar's labels look the same: bold, "Project:" then its dropdown (SP-403). */
 .project-picker, .topic-picker, .type-picker, .class-filters label, form.search label { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 /* The Pipeline Status pod (SP-168): when each loop stage runs next, between the search field and Board/List. */
-.title-row .pipeline-pod { display: flex; flex-direction: column; align-items: flex-start; margin: 10px 20px; margin-inline: auto; padding: 0.3rem 0.75rem; border: 1px solid var(--navy); border-radius: var(--radius-input); background: var(--pod-bg); font-size: var(--text-sm); color: var(--ink-primary); white-space: nowrap; cursor: pointer; text-align: left; font-family: inherit; }
+.title-row .pipeline-pod { display: flex; flex-direction: column; align-items: center; margin: 10px 20px; margin-inline: auto; padding: 0.5rem 1.25rem; border: 1px solid var(--navy); border-radius: var(--radius-input); background: var(--pod-bg); font-size: var(--text-sm); color: var(--ink-primary); white-space: nowrap; cursor: pointer; text-align: center; font-family: inherit; }
 .title-row .pipeline-pod:hover { background: var(--pod-bg-hover); }
 .title-row .pipeline-pod:empty { display: none; }
-.title-row .pipeline-pod .heading { font-size: var(--text-xl); font-weight: 600; margin-bottom: 0.15rem; }
+.title-row .pipeline-pod .heading { font-size: var(--text-pod-heading); font-weight: 600; margin-bottom: 0.15rem; }
 /* One column per stage, name above time (SP-326), for however many stages there are. */
-.title-row .pipeline-pod .stages { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: 1fr; align-self: stretch; column-gap: var(--space-4); row-gap: 0; }
+.title-row .pipeline-pod .stages { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: 1fr; align-self: stretch; column-gap: var(--space-6); justify-items: center; row-gap: 0; }
 .title-row .pipeline-pod .stage { font-weight: 700; color: var(--ink-primary); }
 .title-row .pipeline-pod .time { color: var(--ink-primary); }
 .title-row .pipeline-pod .running { color: var(--pod-running); }
