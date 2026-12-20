@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, renderConsole, renderDetours, renderFunnel, detourPathData, MAP_DETOURS, DETOURS_KEY, renderConsoleTile, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
+import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, renderConsoleTile, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss } from './webTestKit.mjs';
 
@@ -131,14 +131,14 @@ test('the Console map: an area per stage in the loop\'s order, each with its nam
   const order = [...html.matchAll(/<section class="map-area" data-stage="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(order, ['Requested', 'Needs your input', 'Queued', 'Building', 'In review', 'Rework', 'Ready to launch', 'Live']);
   assert.ok(!order.includes('Go'), '"Go" is the operator\'s answer, not a stage');
-  assert.match(html, /<div class="console"><a class="map-funnel" href="\/new"[^>]*>[\s\S]*?<\/a><div class="console-map" role="group" aria-label="The loop">/);
+  assert.match(html, /<div class="console"><div class="console-map" role="group" aria-label="The loop">/);
   assert.match(html, /data-area="Requested" data-x="0" data-y="0" data-w="0\.2" data-h="0\.8"><h2><span class="stage-name">Requested<\/span><span class="count quiet">0<\/span><\/h2><div class="tiles"><\/div>/);
   const area = (s) => html.slice(html.indexOf(`<section class="map-area" data-stage="${s}"`), html.indexOf('</section>', html.indexOf(`<section class="map-area" data-stage="${s}"`)));
   assert.match(area('Queued'), /<a class="tile" data-x="[\d.]+" data-y="[\d.]+" data-size="[\d.]+" href="\/t\/AL-1"/);
   assert.match(area('Needs your input'), /<a class="tile waiting" data-x=[^>]*href="\/t\/BE-1"/);
   assert.match(html, /<section class="console-other"><h2>Other Statuses<\/h2><div class="tiles"><a class="tile" href="\/t\/AL-2"/);
   assert.doesNotMatch(html, /style="/, 'places are data, never a style attribute');
-  assert.match(renderConsole(null, CONSOLE_NOW), /^<div class="console"><a class="map-funnel" href="\/new"[\s\S]*?<\/a><div class="console-map"[^>]*>(<section class="map-area"[\s\S]*?<\/section>){8}<svg class="map-detours"[\s\S]*?<\/svg><\/div><p class="map-detours-key quiet">[^<]+<\/p><\/div>$/);
+  assert.match(renderConsole(null, CONSOLE_NOW), /^<div class="console"><div class="console-map"[^>]*>(<section class="map-area"[\s\S]*?<\/section>){8}<svg class="map-detours"[\s\S]*?<\/svg><\/div><p class="map-detours-key quiet">[^<]+<\/p><\/div>$/);
 });
 
 test('the Console map\'s areas tile the map with no overlap, in the layout the operator drew (SP-333, SP-374)', () => {
@@ -844,21 +844,11 @@ test('the slide, fade in and fade out are short, and reduced motion turns each o
 
 // ── The layout the operator drew (SP-374) ────────────────────────────────────
 
-test('a "Task Submitted" funnel sits over Requested, as wide as it, outside the map\'s areas, and opens the Add Task page (SP-374)', () => {
-  const funnel = renderFunnel();
-  assert.match(funnel, /^<a class="map-funnel" href="\/new" title="[^"]+">/);
-  assert.match(funnel, /<span class="map-funnel-label">Task Submitted<\/span><\/a>$/);
-  assert.match(funnel, /<svg class="map-funnel-shape" [^>]*aria-hidden="true">/);
+test('the Console has no "Task Submitted" funnel and starts with the map (SP-652)', () => {
   const html = renderConsole(null, CONSOLE_NOW);
-  assert.ok(html.indexOf('class="map-funnel"') < html.indexOf('class="console-map"'), 'above the map, not one of its areas');
-  assert.doesNotMatch(funnel, /style="/);
-  // As wide as Requested: its share of the map, never under the map's 60rem floor.
-  const requested = MAP_AREAS.find((a) => a.status === 'Requested');
-  const pct = (100 * requested.w) / MAP_UNITS.width;
-  assert.equal(requested.x, 0, 'Requested is the left-hand area the funnel sits over');
-  const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, new RegExp(`\\.map-funnel \\{[^}]*width: max\\(${pct}%, ${(60 * pct) / 100}rem\\);`));
-  assert.match(css, /\.map-funnel-shape polygon \{ fill: var\(--map-funnel-bg\); stroke: var\(--map-funnel-line\);/);
+  assert.doesNotMatch(html, /map-funnel|Task Submitted/);
+  assert.ok(html.startsWith('<div class="console"><div class="console-map"'));
+  assert.doesNotMatch(readFileSync(WEB('app.css'), 'utf8'), /map-funnel/);
 });
 
 test('no tile is drawn taller than its area\'s room, so Live\'s short strip keeps its tiles inside it (SP-374)', () => {
