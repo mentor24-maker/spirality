@@ -7,8 +7,9 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar } from './render.mjs';
-import { api, savedProject, setTitle, main, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
+import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
+import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
+import { api, setTitle, main, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -27,35 +28,56 @@ export function spanOf(ms) {
  * Quarter, All Time, Custom Range) beside the Start Date and End Date
  * pickers, Last 30 Days on arrival. A preset fills the dates (All Time empties
  * them); changing a date switches the dropdown to Custom Range, and the dates
- * picked are the ones asked for. Every table draws one column per figure
- * from the `custom` part of the server's answer (the picked dates, or `all`
+ * picked are the ones asked for. The figures come from the `custom` part of the server's answer (the picked dates, or `all`
  * for All Time): Task Productivity (the Key Performance Indicators pod, with the
  * Tasks by Day chart beside it), By Type, Efficiency, Who Started the Finished Tasks, Closed
- * Without Finishing, Human Hours of Work Done, Time to Finish, Sent Back,
+ * Without Finishing, Suggestions (SP-568), Human Hours of Work Done, Time to Finish, Sent Back,
  * Waiting on You and Where the Time Goes with the tasks that took the most
  * time. Any change to the timeframe, the project or Type asks the server
  * again and redraws the page, keeping the others. A range the server would
  * refuse (a date missing, start after end, over two years) shows its message
- * and leaves the figures empty. Every figure is worked out by the server
+ * and leaves the figures empty. It opens on All Projects every time, never on
+ * the project the other pages remember (SP-573). Every figure is worked out by the server
  * (pageData.mjs reportsOf); the page only draws them. A stage wears its
  * Settings colour as properties, never as markup. Merge Conflicts (SP-295,
  * conflictSection) is all time, by the pipeline settings in force, and Open
  * Now is right now; neither follows the timeframe.
  *
+ * How each section is counted is said in its own popup (SECTION_INFO,
+ * SP-557), opened by the "i" button beside the section's heading
+ * (sectionHead); on the page a section keeps only its heading, that button
+ * and its figures, with the lines that change with the data (counts, Show All
+ * buttons, empty-table lines).
+ *
+ * A side panel holds Weekly Reports (weeklySection), with its own Project picker.
+ *
+ * The six small reports (By Type, Efficiency, Who Started, Human Hours,
+ * Where the Time Goes and Open Now) are cards in a grid at the top of the
+ * left column; a report with only one row of figures is a label/value list.
+ *
+ * The three long lists under the grid (Outcomes, Tasks with the Most Time and
+ * Merge Conflicts) are drawn shut to a summary, each with its own Show All
+ * button (foldButton); every redraw starts them shut.
+ *
  * By type (SP-347): a Type picker beside the project (`type`, '' for every
  * type) asks the server again for that type's figures; By Type,
  * Efficiency (operational tasks per feature finished, and the share of task
  * time on operational ones) and the merge conflicts are always over every
- * type, and say so. Who Started counts the finished tasks by who started
+ * type; the type-scope line says so when one is picked. Who Started counts the finished tasks by who started
  * them, and Closed Without Finishing the ones that ended Won't Do,
  * Duplicate or Test, which no other figure counts as finished. The types,
  * starters and endings, with their labels, come from the server's answer.
  */
 let drawn = 0;
+/** What the Weekly Reports panel's picker says, kept while the page redraws itself; null until it is first drawn. */
+let weeklyPick = null;
 export async function drawReporting(chosen, range = timeframeOf('month'), type = '') {
   const mine = ++drawn;
+  // Arriving on the page (no project handed in) starts the Weekly Reports panel afresh.
+  if (chosen === undefined) weeklyPick = null;
   const { projects } = await api('GET', '/projects');
-  const slug = chosen !== undefined ? chosen : (projects.some((p) => p.slug === savedProject()) ? savedProject() : '');
+  // Arriving or reloading is always All Projects, whatever the other pages remember (SP-573).
+  const slug = chosen ?? '';
   const r = await api('GET', reportsPath(slug, range, type));
   if (mine !== drawn) return;
   setTitle('Reporting · Tracker');
@@ -65,56 +87,76 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const cell = (draw) => `<td class="count">${f ? draw(f) : ''}</td>`;
   const quiet = (text) => `<span class="quiet">${text}</span>`;
   const table = (cls, headers, rows) => `<div class="table-wrap"><table class="counts report ${cls}"><thead><tr>${headers.map((h, i) => `<th${i === 0 && cls.includes('named') ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  const noneFinished = quiet('none finished in this timeframe');
+  // A one-row report in a card is a label/value list: [label, what to draw from the timeframe's figures].
+  const figures = (cls, pairs) => `<dl class="report-figures ${cls}">${pairs.map(([label, draw]) => `<div><dt>${label}</dt><dd>${f ? draw(f) : ''}</dd></div>`).join('')}</dl>`;
+  const noneFinished = none('none finished in this timeframe');
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
+  // A figure with commas for the thousands; decimals stay as they are (SP-558).
+  const commas = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 20 });
   // Where the Time Goes (SP-220): the four buckets for the timeframe, then the tasks with the most time in it.
   const BUCKET_LABELS = [['working', 'Working'], ['lane', 'Waiting for a Lane'], ['operator', 'Waiting on You'], ['broken', 'Broken']];
   const bucketSpan = (ms) => (Number(ms) > 0 ? spanOf(Number(ms)) : 'none');
-  const splitCells = BUCKET_LABELS.map(([key]) => cell((x) => {
+  const splitFigures = BUCKET_LABELS.map(([key, label]) => [label, (x) => {
     const t = x.timeSplit;
-    if (!t.total) return quiet('none in this timeframe');
+    if (!t.total) return none('none in this timeframe');
     const b = t.buckets[key];
     return `${escapeHtml(bucketSpan(b.ms))} (${Math.round(Number(b.share) * 100)}%)`;
-  })).join('');
+  }]);
   const splitTickets = () => {
     const t = f?.timeSplit;
     if (!t || !t.tickets.length) return '<p class="quiet">No task was open in this timeframe.</p>';
-    const rows = t.tickets.map((x) => `<tr><td><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a></td><td class="name">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(bucketSpan(x.total))}</td>${BUCKET_LABELS.map(([key]) => `<td class="count">${escapeHtml(bucketSpan(x[key]))}</td>`).join('')}</tr>`).join('');
-    return `<div class="table-wrap"><table class="counts report time-split-tickets"><thead><tr><th>Task</th><th>Name</th><th class="count">Total</th>${BUCKET_LABELS.map(([, label]) => `<th class="count">${label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    const rows = t.tickets.map((x) => `<tr class="fold-more"><td><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a></td><td class="name task" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(bucketSpan(x.total))}</td>${BUCKET_LABELS.map(([key]) => `<td class="count">${escapeHtml(bucketSpan(x[key]))}</td>`).join('')}</tr>`).join('');
+    const totals = `<tr class="total"><td>Totals</td><td class="name">${t.tickets.length} task${t.tickets.length === 1 ? '' : 's'}</td>${['total', ...BUCKET_LABELS.map(([key]) => key)].map((key) => `<td class="count">${escapeHtml(bucketSpan(t.tickets.reduce((n, x) => n + Number(x[key]), 0)))}</td>`).join('')}</tr>`;
+    return `${foldButton()}<div class="table-wrap"><table class="counts report time-split-tickets"><thead><tr><th>Task</th><th>Name</th><th class="count">Total</th>${BUCKET_LABELS.map(([, label]) => `<th class="count">${label}</th>`).join('')}</tr></thead><tbody>${totals}${rows}</tbody></table></div>`;
   };
   const conflictsHtml = conflictSection(r.conflicts);
-  // By type (SP-347): one row per type, started and finished in the timeframe, over every type.
-  const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x.byType[k.key].started))}${cell((x) => Number(x.byType[k.key].finished))}</tr>`).join('');
-  const perFeatureCell = cell((x) => {
+  // By type (SP-347): one row per type, finished in the timeframe and its share of everything finished, over every type.
+  const typedTotal = f ? r.types.reduce((n, k) => n + Number(f.byType[k.key].finished), 0) : 0;
+  const share = (n) => (typedTotal ? `${Math.round((n / typedTotal) * 100)}%` : noneFinished);
+  const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x.byType[k.key].finished))}${cell((x) => share(Number(x.byType[k.key].finished)))}</tr>`).join('');
+  const perFeature = (x) => {
     const e = x.efficiency;
-    return e.operationalPerFeature == null ? quiet('no feature finished in this timeframe') : `${escapeHtml(Number(e.operationalPerFeature).toFixed(2))} (${Number(e.operational)} to ${Number(e.features)})`;
-  });
-  const opTimeCell = cell((x) => {
+    return e.operationalPerFeature == null ? none('no feature finished in this timeframe') : `${escapeHtml(Number(e.operationalPerFeature).toFixed(2))} (${Number(e.operational)} to ${Number(e.features)})`;
+  };
+  const opTime = (x) => {
     const t = x.efficiency.operationalTime;
-    return t.share == null ? quiet('none in this timeframe') : `${escapeHtml(bucketSpan(t.ms))} (${Math.round(Number(t.share) * 100)}%)`;
-  });
+    return t.share == null ? none('none in this timeframe') : `${escapeHtml(bucketSpan(t.ms))} (${Math.round(Number(t.share) * 100)}%)`;
+  };
   const countRows = (rows, key) => rows.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x[key][k.key]))}</tr>`).join('');
-  const hoursCells = cell((x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : quiet('no estimates yet in this timeframe')))
-    + cell((x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)} estimated` : noneFinished))
-    + cell((x) => (x.humanHours.estimated ? `about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day` : quiet('no estimates yet in this timeframe')));
-  // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, in a 2x2 grid.
+  const hoursFigures = [
+    ['Total', (x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : none('no estimates yet in this timeframe'))],
+    ['Tasks with an Estimate', (x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)} estimated` : noneFinished)],
+    ['Per Day', (x) => (x.humanHours.estimated ? `<span title="about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day">${Number(x.humanHours.perDay)} h/day</span>` : none('no estimates yet in this timeframe'))],
+  ];
+  // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, as four tiles in one row.
   const kpiFigures = f ? [
-    ['Tasks Completed', String(Number(f.finished))],
-    ['Features Completed', String(Number(f.byType.feature.finished))],
-    ['Human Hours', f.humanHours.estimated ? escapeHtml(hoursOf(f.humanHours.hours)) : quiet('no estimates yet')],
-    ['Full-time Coders', f.humanHours.estimated ? String(Math.round((Number(f.humanHours.hours) / Number(f.humanHours.days) / 8) * 10) / 10) : quiet('no estimates yet')],
+    ['Tasks<br>Completed', commas(f.finished)],
+    ['Features<br>Completed', commas(f.byType.feature.finished)],
+    ['Human Hours', f.humanHours.estimated ? commas(Math.round(Number(f.humanHours.hours))) : quiet('no estimates yet')],
+    ['FT Coders', f.humanHours.estimated ? commas(Math.round((Number(f.humanHours.hours) / (Number(f.humanHours.days) * 5 / 7) / 8) * 10) / 10) : quiet('no estimates yet')],
   ] : [];
-  const kpiKeys = ['tasks', 'features', 'hours', 'coders'];
-  const kpiPod = `<section class="kpi-pod"><h3>Key Performance Indicators</h3><dl class="kpi-grid">${kpiFigures.map(([label, figure], i) => `<div class="kpi"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button></dt><dd>${figure}</dd></div>`).join('')}</dl><dialog class="kpi-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
+  // The second row (SP-556): three figures worked out from the four above, each sitting in the gap between the two it comes from. A divide by zero is a quiet note, never NaN or Infinity.
+  const kpiDerived = f ? [
+    ['% Features', r.type ? quiet('every type only') : f.finished > 0 ? `${Math.round((Number(f.byType.feature.finished) / Number(f.finished)) * 100)}%` : quiet('no task finished')],
+    ['Human Hours / Feature', r.type ? quiet('every type only') : !f.byType.feature.finished ? quiet('no feature finished') : (f.humanHours.estimated ? commas(Math.round((Number(f.humanHours.hours) / Number(f.byType.feature.finished)) * 10) / 10) : quiet('no estimates yet'))],
+    ['Weekly Hours / FT Coder', commas(WEEKLY_CODER_HOURS)],
+  ] : [];
+  const kpiKeys = ['tasks', 'features', 'hours', 'coders', 'featurePct', 'hoursPerFeature', 'weekHours', 'monthlyCost', 'costPerHour'];
+  // The third row: the cost of running the system, each tile sitting in a gap of the second row. Cost / Hour is per day on both sides; no hours is a quiet note, never NaN or Infinity.
+  const kpiCost = f ? [
+    ['Monthly Cost', `$${MONTHLY_COST}`],
+    ['Cost / Hour', r.type ? quiet('every type only') : costPerHour(f.humanHours) == null ? quiet('no estimates yet') : `$${costPerHour(f.humanHours).toFixed(4)}`],
+  ] : [];
+  const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button>${kpiKeys[i] === 'hours' ? HOURS_METHOD_INFO : ''}</dt><dd>${figure}</dd></div>`;
+  const kpiPod = `<section class="kpi-pod">${sectionHead(3, 'Key Performance Indicators')}<dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}${kpiCost.map((x, i) => kpiTile(x, i + 7, ' kpi-cost')).join('')}</dl><dialog class="kpi-details kpi-figure-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
   const typePicked = r.types.find((k) => k.key === r.type);
-  const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency and Merge Conflicts, which count every type.</p>` : '';
+  const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
   // The chart names its days from the first day's date: the Start Date picked, or, for All Time, the Mountain-time day the answer's days begin on.
   const chartFrom = f && range.preset === 'all' ? new Date(f.from).toLocaleDateString('en-CA', { timeZone: 'America/Denver' }) : range.from;
   const frames = TIMEFRAMES.map((t) => `<option value="${t.key}"${t.key === range.preset ? ' selected' : ''}>${t.label}</option>`).join('');
   main.innerHTML = `
-    <h1>Reporting</h1>
-    <p class="page-desc">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
+    <div class="report-head"><div class="report-title"><h1>Reporting</h1></div>
     <form class="report-scope">${renderFilterBar({
     project: renderProjectPicker(projects, r.project, { all: true }),
     pickers: [
@@ -123,38 +165,53 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
       `<label class="date-picker">Start Date: <input type="date" id="report-from" value="${escapeHtml(range.from)}"></label>`,
       `<label class="date-picker">End Date: <input type="date" id="report-to" value="${escapeHtml(range.to)}"></label>`,
     ],
-  })}</form>
+  })}</form></div>
     ${scopeNote}
     <p class="quiet custom-range-note"${problem ? '' : ' hidden'}>${escapeHtml(problem ?? '')}</p>
     <h2>Task Productivity</h2>
-    <p class="quiet">Tasks Completed: moved to Live in the timeframe picked and still Live, and not closed as Won't Do, Duplicate or Test. Features Completed: those of the Feature type. Human Hours: the build loop's estimate for them, as under Human Hours of Work Done. Full-time Coders: the human hours divided by the days in the timeframe and by an 8-hour day.</p>
     <div class="productivity-row">
       ${kpiPod}
       <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom) : ''}</figure>
     </div>
-    <h2>By Type</h2>
-    <p class="quiet">Every type, whichever type is picked above, counted the same way as Task Productivity. A task not given a type yet is counted as No Type Yet, never guessed.</p>
-    ${table('by-type named', ['Type', 'Started', 'Finished'], typeRows)}
-    <h2>Efficiency</h2>
-    <p class="quiet">Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished: operational tasks finished for each feature finished in the timeframe picked. Time on Operational Tasks: their share of all task time in it, counted as in Where the Time Goes.</p>
-    ${table('efficiency', ['Operational per Feature Finished', 'Time on Operational Tasks'], `<tr>${perFeatureCell}${opTimeCell}</tr>`)}
-    <h2>Who Started the Finished Tasks</h2>
-    <p class="quiet">Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.</p>
+    <div class="reporting-columns">
+    <div class="reporting-main">
+    <div class="report-cards">
+    <section class="report-card">
+    ${sectionHead(2, 'By Type')}
+    ${table('by-type named', ['Type', 'Finished', 'Percent'], typeRows)}
+    </section>
+    <section class="report-card">
+    ${sectionHead(2, 'Efficiency')}
+    ${figures('efficiency', [['Operational per Feature Finished', perFeature], ['Time on Operational Tasks', opTime]])}
+    </section>
+    <section class="report-card">
+    ${sectionHead(2, 'Who Started')}
     ${table('started-by named', ['Started By', 'Tasks'], countRows(r.starters, 'startedBy'))}
-    <h2>Human Hours of Work Done</h2>
-    <p class="quiet">For tasks finished in the timeframe picked: the build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work. An estimate, not a measurement; tasks with none are left out of the total, and counted here.</p>
-    ${table('human-hours', ['Total', 'Tasks with an Estimate', 'Per Day'], `<tr>${hoursCells}</tr>`)}
-    ${outcomesHtml(f?.outcomes, r.endings)}
+    </section>
+    <section class="report-card">
+    ${sectionHead(2, 'Human Hours')}
+    ${figures('human-hours', hoursFigures)}
+    </section>
+    <section class="report-card">
+    ${sectionHead(2, 'Where the Time Goes')}
+    ${figures('time-split', splitFigures)}
+    </section>
+    <section class="report-card">
+    ${sectionHead(2, 'Open Now')}
+    <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>
     <p class="waiting-now">Waiting on you right now: <strong>${Number(r.waitingNow)}</strong> task${Number(r.waitingNow) === 1 ? '' : 's'} in Needs your input or Ready to launch.</p>
-    <h2>Where the Time Goes</h2>
-    <p class="quiet">Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building. Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing. Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts. A loop that failed without writing on the task shows as waiting, not broken.</p>
-    ${table('time-split', BUCKET_LABELS.map(([, label]) => label), `<tr>${splitCells}</tr>`)}
-    <h3>Tasks with the Most Time</h3>
-    <div class="time-split-list">${splitTickets()}</div>
+    </section>
+    </div>
+    ${outcomesHtml(f?.outcomes, r.endings)}
+    ${suggestionsHtml(f?.suggestions)}
+    ${sectionHead(2, 'Tasks with the Most Time')}
+    <div class="time-split-list report-fold collapsed">${splitTickets()}</div>
     ${conflictsHtml}
-    <h2>Open Now</h2>
-    <p class="quiet">Tasks in each stage that is not Live.</p>
-    <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>`;
+    <p class="quiet">Also here: <a href="/reporting/usage">API Usage</a>, the tokens each Claude run spent, by model and ticket.</p>
+    </div>
+    <aside class="reporting-aside">${weeklySection(projects, weeklyPick ??= { project: '' })}</aside>
+    </div>
+    `;
   const looks = stageLooks({ stages: r.open });
   for (const el of main.querySelectorAll('[data-stage]')) {
     const look = looks[el.dataset.stage];
@@ -179,43 +236,269 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     picker.addEventListener('change', () => redraw(r.project ?? '', { ...picked(), preset: 'custom' }, r.type ?? ''));
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
-  wireKpiPopups(main.querySelector('.kpi-pod'), f, range);
-  const outcomes = main.querySelector('.outcomes-toggle');
-  outcomes?.addEventListener('click', () => {
-    const shut = main.querySelector('table.outcomes').classList.toggle('collapsed');
-    outcomes.textContent = shut ? 'Show All Tasks' : 'Show Totals Only';
+  wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type);
+  wireSectionInfo(main);
+  wireWeekly(main.querySelector('.weekly-reports'));
+  const chart = main.querySelector('.productivity-chart');
+  if (f && chart) {
+    const off = {};
+    chart.addEventListener('click', (e) => {
+      const button = e.target.closest?.('button[data-series]');
+      if (!button) return;
+      const kind = button.dataset.series === 'created' ? 'started' : button.dataset.series;
+      off[kind] = !off[kind];
+      chart.innerHTML = productivityChart(f.days, chartFrom, off);
+      chart.querySelector(`button[data-series="${kind === 'started' ? 'created' : kind}"]`)?.focus();
+    });
+  }
+  for (const button of main.querySelectorAll('.fold-toggle')) {
+    button.addEventListener('click', () => {
+      const shut = button.closest('.report-fold').classList.toggle('collapsed');
+      button.setAttribute('aria-expanded', String(!shut));
+      button.textContent = shut ? 'Show All' : button.dataset.open;
+    });
+  }
+  const checks = main.querySelector('.health-toggle');
+  checks?.addEventListener('click', () => {
+    const list = main.querySelector('.health-all');
+    list.hidden = !list.hidden;
+    checks.setAttribute('aria-expanded', String(!list.hidden));
+    checks.textContent = list.hidden ? 'Show All Checks' : 'Hide All Checks';
   });
   main.querySelector('#report-type').addEventListener('change', (e) => redraw(r.project ?? '', picked(), e.target.value));
   putTrail([{ label: 'Reporting' }]);
 }
 
+/** The side panel: its heading, its Project picker, and the box wireWeekly fills with the list. */
+function weeklySection(projects, pick) {
+  const options = [['', 'All Projects'], ...projects.map((p) => [p.slug, p.name])]
+    .map(([value, label]) => `<option value="${escapeHtml(value)}"${value === pick.project ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
+  return `<section class="weekly-reports"><div class="weekly-head">${sectionHead(2, 'Weekly Reports')}
+    <select data-weekly="project" aria-label="Project">${options}</select></div>
+    <div class="weekly-list"></div></section>`;
+}
+
+/**
+ * The panel's list from `rows` (`{ slug, id, title, projectName }`, newest
+ * first), or null when it could not be read: the first REPORTS_SHOWN, then
+ * the rest hidden until Show More Reports opens them in a box with its own
+ * scrollbar. Each row names its project only when every project is asked for.
+ */
+export function weeklyList(rows, everyProject, problem = null) {
+  const trouble = problem ? `<p class="error">${escapeHtml(problem)}</p>` : '';
+  if (rows == null) return '<p class="quiet">The weekly reports could not be read.</p>';
+  if (!rows.length) return `<p class="quiet">No weekly reports yet. One is written each Monday.</p>${trouble}`;
+  const item = (x) => `<tr>${everyProject ? `<td>${escapeHtml(x.projectName)}</td>` : ''}<td><a href="${reportHref(x.slug, x.id)}">${escapeHtml(x.title)}</a></td></tr>`;
+  const table = (part) => `<div class="table-wrap"><table class="weekly-rows"><thead><tr>${everyProject ? '<th scope="col">Project</th>' : ''}<th scope="col">Time Frame</th></tr></thead><tbody>${part.map(item).join('')}</tbody></table></div>`;
+  const more = rows.slice(REPORTS_SHOWN);
+  return `${table(rows.slice(0, REPORTS_SHOWN))}${more.length
+    ? `<div class="weekly-more" id="weekly-more" hidden>${table(more)}</div>
+    <button type="button" class="btn btn-sm weekly-more-button" aria-expanded="false" aria-controls="weekly-more">Show More Reports</button>`
+    : ''}${trouble}`;
+}
+
+/** Fill the list, and again when the Project picker changes; only the list is redrawn, and the newest ask wins. */
+function wireWeekly(panel) {
+  const list = panel.querySelector('.weekly-list');
+  let asked = 0;
+  const load = async () => {
+    const mine = ++asked;
+    const slug = weeklyPick.project;
+    let rows = null;
+    let problem = null;
+    try {
+      if (slug) {
+        const read = await api('GET', `/projects/${encodeURIComponent(slug)}/progress-reports`);
+        const name = panel.querySelector(`select option[value="${CSS.escape(slug)}"]`)?.textContent ?? slug;
+        rows = read.reports.map((x) => ({ slug, id: x.id, title: x.title, projectName: name }));
+        problem = read.problem;
+      } else {
+        const read = await api('GET', '/reports/weekly');
+        rows = read.reports;
+        problem = read.problem;
+      }
+    } catch (err) {
+      if (err instanceof SignedOut) throw err;
+      rows = null;
+    }
+    if (mine !== asked) return;
+    list.innerHTML = weeklyList(rows, !slug, problem);
+    const button = list.querySelector('.weekly-more-button');
+    button?.addEventListener('click', () => {
+      const extra = list.querySelector('.weekly-more');
+      extra.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      button.hidden = true;
+      extra.querySelector('a')?.focus();
+    });
+  };
+  const run = () => load().catch((err) => {
+    if (err instanceof SignedOut) return drawSignIn();
+    list.innerHTML = '';
+    return showError(err);
+  });
+  panel.querySelector('select[data-weekly]').addEventListener('change', (e) => {
+    weeklyPick = { ...weeklyPick, project: e.target.value };
+    run();
+  });
+  run();
+}
+
+/** The button that opens and shuts the `.report-fold` it sits in; `open` is its label while open. */
+function foldButton(open = 'Show Less', extra = '') {
+  return `<p><button type="button" class="btn btn-sm fold-toggle${extra}" data-open="${open}" aria-expanded="false">Show All</button></p>`;
+}
+
+/** The work week FT Coders assumes: 8 hours a day, 5 days. */
+const WEEKLY_CODER_HOURS = 40;
+
+/** What the system costs a month, in dollars: fixed for now, so a later ticket can make it a setting. */
+const MONTHLY_COST = 100;
+
+/** Dollars per human hour for a timeframe: (monthly cost ÷ 30) ÷ (hours ÷ days); null when no estimates. */
+function costPerHour(h) {
+  if (!h.estimated || !(Number(h.hours) > 0) || !(Number(h.days) > 0)) return null;
+  return (MONTHLY_COST / 30) / (Number(h.hours) / Number(h.days));
+}
+
+/** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
+const SECTION_INFO = {
+  'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. Percent is the share each type has of all the tasks finished in the timeframe, as a whole number, so the column adds up to about 100%. A task not given a type yet is counted as No Type Yet, never guessed.',
+  'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
+  'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
+  'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks. The third row is the cost: Monthly Cost is a fixed $100 for now, and Cost / Hour is that cost per day divided by the Human Hours done per day.',
+  'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
+  'Where the Time Goes': "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken.",
+  'Weekly Reports': "The weekly Dev Progress Reports the Docs page lists, written each Monday. With a project picked, its 10 newest, newest first; with All Projects, the newest report of each project you can see. Show More Reports adds the rest in a box that scrolls. This panel follows only its own Project picker.",
+  'Open Now': 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.',
+  'Outcomes': 'Every task finished in the timeframe picked, and every task closed without finishing in it (Won\'t Do, Duplicate or Test), one row each, newest first; Not Finished is how the task ended, counted in the totals. Sent Back is the times review sent the task to Rework, added up in the totals; Waiting is time in Needs your input or Ready to launch before going Live. To Finish runs from first entering Queued to entering Live, leaving out tasks never Queued; the totals show the middle (median) task for both times.',
+  'Merge Conflicts': "All time. A conflict is a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed), counted once until it merges cleanly again; all time, per pull request, so the Type picker does not apply. Conflicts and merges are both counted under the wake times and work-in-progress cap in force at the time, so Per Merge compares settings fairly. Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says \"probably\" where no note named the merge and it is the newest one before; Siblings is whether the two tickets were split from one request.",
+  'Suggestions': "The Suggest Next Tasks runs finished in the timeframe picked, whatever type is picked above. Shown is the suggestions those runs listed, Filed how many of them became tickets, and the columns after it how those tickets stand now; a ticket filed for several suggestions counts once for each. Run Type is the type the run was asked for, and Guidance whether a line was typed with it. Map runs are not counted. Only runs the tracker kept are here (the newest 50 per project), and runs from before it began keeping them were never saved.",
+  // The longest list under Where the Time Goes: the same counting.
+  'Tasks with the Most Time': null,
+};
+SECTION_INFO['Tasks with the Most Time'] = SECTION_INFO['Where the Time Goes'];
+
+/**
+ * The "i" beside the Human Hours tile's label (SP-607) and the dialog it opens:
+ * how the figure is made and that it is not validated. The words follow
+ * docs/HUMAN_HOURS.md, which the dialog links to.
+ */
+const HOURS_METHOD_INFO = `<button type="button" class="section-info kpi-method-info" aria-haspopup="dialog" aria-label="About How Human Hours Are Estimated" title="About How Human Hours Are Estimated">${INFO_ICON}</button>`
+  + '<dialog class="kpi-details section-info-dialog kpi-method-dialog" aria-labelledby="info-human-hours-method"><button type="button" class="close" aria-label="Close">×</button><h2 id="info-human-hours-method">How Human Hours Are Estimated</h2><div class="kpi-details-body">'
+  + '<p>When the build loop opens a pull request, it writes one number on the ticket: the hours an experienced programmer new to this code would take to read the ticket, find their way around the files, make the change, write the tests and get it through review. It is whole or half hours, more than 0 and at most 200, with a one-line reason. It is not how long the AI took.</p>'
+  + '<p>On a reworked ticket only the newest pull request\'s estimate counts. Tasks with no estimate (everything finished before 2026-11-01) are left out of the total and counted separately. FT Coders, Human Hours / Feature and Cost / Hour are all built on this number.</p>'
+  + '<p><strong>It has not been validated.</strong> It is one AI judgment, made by the same session that did the work, and has never been compared with a real programmer\'s time or estimate. It could be off because nothing calibrates it, the builder judges its own work, and nobody checks the reasons.</p>'
+  + '<p>To validate it: first read a sample of the reasons against their pull requests; then have a human estimate about ten finished tasks of mixed size, without seeing the number, and compare. This is proposed, not done.</p>'
+  + '<p><a href="/docs/spirality/HUMAN_HOURS.md">Read the Full Explanation</a></p>'
+  + '</div><div class="row"><button type="button" class="btn">Close</button></div></dialog>';
+
+const infoId = (name) => `info-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
+/**
+ * A section's heading with its "i" button and the popup the button opens
+ * (SP-557), built like the Key Performance Indicators' own dialog and titled
+ * with the section's name. The button is icon-only, so it carries a label.
+ */
+function sectionHead(level, name) {
+  const id = infoId(name);
+  return `<div class="section-head"><h${level}>${escapeHtml(name)}</h${level}><button type="button" class="section-info" aria-haspopup="dialog" aria-label="About ${escapeHtml(name)}" title="About ${escapeHtml(name)}">${INFO_ICON}</button>`
+    + `<dialog class="kpi-details section-info-dialog" aria-labelledby="${id}"><button type="button" class="close" aria-label="Close">×</button><h2 id="${id}">${escapeHtml(name)}</h2><div class="kpi-details-body"><p>${escapeHtml(SECTION_INFO[name])}</p></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></div>`;
+}
+
+/** Open each section's popup from its "i" button; × and Close shut it. */
+function wireSectionInfo(root) {
+  const method = root.querySelector('.kpi-method-info');
+  if (method) {
+    const dialog = method.parentElement.querySelector('dialog');
+    for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
+    method.addEventListener('click', () => dialog.showModal());
+  }
+  for (const head of root.querySelectorAll('.section-head')) {
+    const dialog = head.querySelector('dialog.section-info-dialog');
+    for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
+    head.querySelector('button.section-info').addEventListener('click', () => dialog.showModal());
+  }
+}
+
+/**
+ * Not drawn on any page for now (the operator asked for it to be hidden and
+ * placed elsewhere later). The Diagnostics panel, from the server's
+ * `diagnostics` (tracker/diagnostics.mjs): only what needs attention, over every project
+ * the reader can see, whatever the pickers say. A count and one line per
+ * alert, then one line per check that is not Green (healthSection). The
+ * all-green line is said only when every source was read and found nothing.
+ */
+export function diagnosticsSection(d, now = Date.now()) {
+  const rows = d?.rows ?? [];
+  const unread = d ? d.unread : ['alerts'];
+  const health = healthSection(d?.health);
+  const clear = !rows.length && !unread.length && health.clear;
+  const cannot = (source) => `<p class="diagnostics-unread">Cannot tell: ${escapeHtml(source)} could not be read.</p>`;
+  const lines = rows.map((x) => `<li>${escapeHtml(x.project)}: <a href="${escapeHtml(x.link)}">${escapeHtml(x.what)}</a> <span class="quiet">${escapeHtml(spanOf(now - Date.parse(x.since)))} ago</span></li>`).join('');
+  // No "0" over a source that was not read: it would pass for all clear.
+  const alerts = rows.length || (!unread.length && !clear)
+    ? `<p class="diagnostics-count">Alerts Needing You: <strong>${rows.length}</strong></p>${lines ? `<ul class="diagnostics-list">${lines}</ul>` : ''}`
+    : '';
+  return `<h2>Diagnostics</h2>
+    ${unread.map(cannot).join('')}${health.unread.map(cannot).join('')}
+    ${clear ? `<p class="diagnostics-clear">All ${health.count} checks green.</p>` : `${alerts}${health.attention}`}
+    ${health.all}`;
+}
+
+/**
+ * The checks in `diagnostics.health`: `attention` lists those that are not
+ * Green, `all` is every check behind the Show All Checks button, grouped by
+ * project in the order given (the Mini first). A state is always a word as
+ * well as a colour.
+ */
+function healthSection(h) {
+  const words = { green: 'Green', amber: 'Amber', red: 'Red', 'cannot-tell': 'Cannot Tell' };
+  const checks = (h?.rows ?? []).map((x) => ({ ...x, state: words[x.state] ? x.state : 'cannot-tell' }));
+  const unread = h ? h.unread : ['overall health'];
+  const mark = (x) => `<span class="health-state ${x.state}">${words[x.state]}</span>`;
+  const bad = checks.filter((x) => x.state !== 'green');
+  const attention = bad.length
+    ? `<ul class="diagnostics-list diagnostics-attention">${bad.map((x) => `<li>${mark(x)} ${escapeHtml(x.project)}: ${escapeHtml(x.what)}</li>`).join('')}</ul>`
+    : '';
+  const groups = new Map();
+  for (const x of checks) groups.set(x.project, [...(groups.get(x.project) ?? []), x]);
+  const full = [...groups].map(([project, list]) => `<h3>${escapeHtml(project)}</h3><ul class="diagnostics-list">${list.map((x) => `<li>${mark(x)} ${escapeHtml(x.what)}: ${escapeHtml(x.reading)}${(x.links ?? []).map((l) => ` <a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a>`).join('')}</li>`).join('')}</ul>`).join('');
+  const all = checks.length
+    ? `<button type="button" class="btn health-toggle" aria-expanded="false">Show All Checks</button><div class="health-all" hidden>${full}</div>`
+    : '';
+  return { unread, attention, all, count: checks.length, clear: !unread.length && !bad.length };
+}
+
 /**
  * The Task Productivity chart (SP-368): the server's `custom.days`, two
- * bars a day, Tasks Started then Tasks Finished, as SVG in a viewBox so it
+ * bars a day, Tasks Created then Tasks Finished, as SVG in a viewBox so it
  * scales to its box, coloured by classes in app.css (the page's CSP drops
  * inline styles). Each bar's title is its hover text ("Nov 14: 3
- * started"); dates go under the first and last day and enough between to
+ * created"); dates go under the first and last day and enough between to
  * read; the tallest bar's figure tops the scale on the left. Days are
  * named from the Start Date picker's value, one calendar day each, so a
  * clock change never shifts a label. A range with nothing in it keeps the
  * frame and says so.
  */
-function productivityChart(days, from) {
+function productivityChart(days, from, off = {}) {
   const list = Array.isArray(days) ? days : [];
+  const keyButton = (kind, name) => `<button type="button" class="key ${kind}${off[kind] ? ' off' : ''}" data-series="${kind === 'started' ? 'created' : kind}" aria-pressed="${off[kind] ? 'false' : 'true'}">${name}</button>`;
   const head = `<figcaption><span class="chart-title">Tasks by Day</span>
-      <span class="chart-key"><span class="key started">Tasks Started</span><span class="key finished">Tasks Finished</span></span></figcaption>`;
-  const top = list.reduce((m, d) => Math.max(m, Number(d.started) || 0, Number(d.finished) || 0), 0);
-  if (!list.length || top === 0) return `${head}<p class="quiet chart-empty">No tasks started or finished in this range.</p>`;
+      <span class="chart-key">${keyButton('started', 'Tasks Created')}${keyButton('finished', 'Tasks Finished')}</span></figcaption>`;
+  const fullTop = list.reduce((m, d) => Math.max(m, Number(d.started) || 0, Number(d.finished) || 0), 0);
+  const shownTop = list.reduce((m, d) => Math.max(m, off.started ? 0 : Number(d.started) || 0, off.finished ? 0 : Number(d.finished) || 0), 0);
+  const top = shownTop || fullTop;
+  if (!list.length || fullTop === 0) return `${head}<p class="quiet chart-empty">No tasks created or finished in this range.</p>`;
   const W = 600;
-  const H = 220;
-  const left = 32;
+  const H = 100;
+  const D = 18;
+  const left = 0;
   const right = 8;
-  const topPad = 10;
-  const bottom = 22;
   const plotW = W - left - right;
-  const plotH = H - topPad - bottom;
   const slot = plotW / list.length;
-  const bar = Math.max(1, slot * 0.38);
+  const single = Math.max(1, slot * 0.38);
+  const bar = single;
   const start = localDay(from, 12, 0, 0, 0);
   const label = (i) => {
     if (!start) return '';
@@ -224,15 +507,25 @@ function productivityChart(days, from) {
   };
   const fix = (n) => Number(n.toFixed(2));
   const step = Math.max(1, Math.ceil(list.length / 6));
+  let counts = '';
   const bars = list.map((d, i) => {
     const x = left + i * slot + (slot - 2 * bar) / 2;
-    const one = (kind, at) => {
+    const one = (kind, at, wide) => {
       const count = Number(d[kind]) || 0;
-      if (!count) return '';
-      const h = (count / top) * plotH;
-      return `<rect class="bar ${kind}" x="${fix(at)}" y="${fix(topPad + plotH - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${escapeHtml(label(i))}: ${count} ${kind}</title></rect>`;
+      if (off[kind] || !count) return '';
+      const bar = wide ? 2 * single : single;
+      const h = (count / top) * H;
+      const title = `${escapeHtml(label(i))}: ${count} ${kind === 'started' ? 'created' : kind}`;
+      // The count lives in a layer over the plot that is not stretched (see below),
+      // placed by percentage of the plot, so it keeps its own size and shape.
+      const px = (n, of) => `${fix((n / of) * 100)}%`;
+      counts += `<g class="bar-hit ${kind}"><rect class="hit" x="${px(at, W)}" y="0" width="${px(bar, W)}" height="100%"><title>${title}</title></rect>`
+        + `<rect class="glow" x="${px(at, W)}" y="${px(H - h, H)}" width="${px(bar, W)}" height="${px(h, H)}"></rect>`
+        + `<text class="bar-count" x="${px(at + bar / 2, W)}" y="${px(H - h, H)}" dy="-4" text-anchor="middle">${count}</text></g>`;
+      return `<rect class="bar ${kind}" x="${fix(at)}" y="${fix(H - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${title}</title></rect>`;
     };
-    return one('started', x) + one('finished', x + bar);
+    const alone = off.started || off.finished;
+    return one('started', x, alone) + one('finished', alone ? x : x + bar, alone);
   }).join('');
   const dates = list.map((_, i) => {
     const last = i === list.length - 1;
@@ -240,40 +533,69 @@ function productivityChart(days, from) {
     if (!last && i > 0 && list.length - 1 - i <= step / 2) return '';
     const anchor = i === 0 ? 'start' : last ? 'end' : 'middle';
     const x = i === 0 ? left : last ? W - right : left + (i + 0.5) * slot;
-    return `<text class="chart-label" x="${fix(x)}" y="${H - 6}" text-anchor="${anchor}">${escapeHtml(label(i))}</text>`;
+    return `<text class="chart-label" x="${fix(x)}" y="${D - 5}" text-anchor="${anchor}">${escapeHtml(label(i))}</text>`;
   }).join('');
-  const scale = `<text class="chart-label" x="${left - 4}" y="${topPad + 4}" text-anchor="end">${top}</text>`
-    + `<text class="chart-label" x="${left - 4}" y="${topPad + plotH}" text-anchor="end">0</text>`
-    + `<line class="chart-axis" x1="${left}" y1="${topPad + plotH}" x2="${W - right}" y2="${topPad + plotH}"></line>`
-    + `<line class="chart-grid" x1="${left}" y1="${topPad}" x2="${W - right}" y2="${topPad}"></line>`;
-  return `${head}<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tasks started and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">${scale}${bars}${dates}</svg>`;
+  // The plot is the one part that stretches (rectangles and lines only, so nothing
+  // is squashed); the scale figures and dates are text outside it, at their own size.
+  const plot = `<svg class="chart chart-plot" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tasks created and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">`
+    + `<line class="chart-grid" x1="0" y1="0" x2="${W - right}" y2="0"></line>`
+    + `<line class="chart-axis" x1="0" y1="${H}" x2="${W - right}" y2="${H}"></line>${bars}</svg>`;
+  // Over the plot, one unstretched layer: each bar's count (above it, shown on hover) and glow.
+  const layer = `<svg class="chart chart-counts">${counts}</svg>`;
+  return `${head}<div class="chart-body"><div class="chart-scale"><span class="chart-label">${top}</span><span class="chart-label">0</span></div>${plot}${layer}<svg class="chart chart-dates" viewBox="0 0 ${W} ${D}" aria-hidden="true">${dates}</svg></div>`;
 }
 
 /**
  * The Outcomes table (SP-502): Sent Back, Waiting on You, Closed (Not
  * Finished) and Time to Finish for the timeframe in one table, from the
  * server's `custom.outcomes`. A Totals row first, then one row per task that
- * finished or was closed without finishing in it; a button folds the table
- * down to the Totals row. Sent Back is the times review sent a task to Rework
+ * finished or was closed without finishing in it, shown only once its Show
+ * All button is pressed. Sent Back is the times review sent a task to Rework
  * (the total adds them up), Waiting on You and Time to Finish are medians.
  */
 function outcomesHtml(o, endings) {
-  const how = `<p class="quiet">Every task finished in the timeframe picked, and every task closed without finishing in it (Won't Do, Duplicate or Test), one row each, newest first. Sent Back: times review sent the task to Rework, added up in the totals. Waiting on You: time in Needs your input or Ready to launch before going Live; the totals show the middle (median) task. Closed (Not Finished): how the task ended, counted in the totals. Time to Finish: first entering Queued to entering Live, the middle (median) in the totals; tasks never Queued are left out of it.</p>`;
-  if (!o) return `<h2>Outcomes</h2>${how}`;
-  const span = (ms) => (ms == null ? '<span class="quiet">none counted</span>' : escapeHtml(spanOf(ms)));
+  if (!o) return sectionHead(2, 'Outcomes');
+  const span = (ms) => (ms == null ? none('none counted') : escapeHtml(spanOf(ms)));
   const ended = (key) => escapeHtml(endings.find((k) => k.key === key)?.label ?? key);
-  const totals = `<tr class="total"><td class="name">Totals</td><td class="count">${Number(o.sentBack)}</td><td class="count">${o.finished ? span(o.waitingMedian) : '<span class="quiet">none finished</span>'}</td><td class="count">${Number(o.closed)}</td><td class="count">${o.finished ? span(o.toFinishMedian) : '<span class="quiet">none finished</span>'}</td></tr>`;
-  const rows = o.tasks.map((x) => `<tr class="task-row"><td class="name"><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a> ${escapeHtml(x.name)}</td><td class="count">${x.sentBack == null ? '' : Number(x.sentBack)}</td><td class="count">${x.waited == null ? '' : span(x.waited)}</td><td class="count">${x.closed ? ended(x.closed) : ''}</td><td class="count">${x.closed ? '' : span(x.toFinish)}</td></tr>`).join('');
-  const more = o.total > o.listed ? `<p class="quiet">The newest ${Number(o.listed)} of ${Number(o.total)} tasks are listed; the totals count every one.</p>` : '';
-  return `<h2>Outcomes</h2>
-    ${how}
-    <p><button type="button" class="btn btn-sm outcomes-toggle">Show Totals Only</button></p>
-    <div class="table-wrap"><table class="counts report outcomes"><thead><tr><th>Task</th><th class="count">Sent Back (#)</th><th class="count">Waiting on You (Median)</th><th class="count">Closed (Not Finished) (#)</th><th class="count">Time to Finish (Median)</th></tr></thead><tbody>${totals}${rows}</tbody></table></div>
-    ${more}`;
+  const totals = `<tr class="total"><td class="name">Totals</td><td class="count">${Number(o.sentBack)}</td><td class="count">${o.finished ? span(o.waitingMedian) : none('none finished')}</td><td class="count">${Number(o.closed)}</td><td class="count">${o.finished ? span(o.toFinishMedian) : none('none finished')}</td></tr>`;
+  const rows = o.tasks.map((x) => `<tr class="fold-more"><td class="name task" title="${escapeHtml(x.name)}"><a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a> ${escapeHtml(x.name)}</td><td class="count">${x.sentBack == null ? '' : Number(x.sentBack)}</td><td class="count">${x.waited == null ? '' : span(x.waited)}</td><td class="count">${x.closed ? ended(x.closed) : ''}</td><td class="count">${x.closed ? '' : span(x.toFinish)}</td></tr>`).join('');
+  const more = o.total > o.listed ? `<p class="quiet fold-more">The newest ${Number(o.listed)} of ${Number(o.total)} tasks are listed; the totals count every one.</p>` : '';
+  return `${sectionHead(2, 'Outcomes')}
+    <div class="report-fold collapsed">
+    ${foldButton('Show Totals Only', ' outcomes-toggle')}
+    <div class="table-wrap"><table class="counts report outcomes"><thead><tr><th>Task</th><th class="count">Sent Back (#)</th><th class="count" title="Waiting on You (Median)">Waiting (Median)</th><th class="count" title="Closed (Not Finished) (#)">Not Finished (#)</th><th class="count" title="Time to Finish (Median)">To Finish (Median)</th></tr></thead><tbody>${totals}${rows}</tbody></table></div>
+    ${more}
+    </div>`;
 }
 
-/** A share as a figure to two places: "0.29", or a quiet phrase when nothing merged. */
-const perMerge = (rate) => (rate == null ? '<span class="quiet">nothing merged</span>' : escapeHtml(Number(rate).toFixed(2)));
+/**
+ * The Suggestions section (SP-568): how the timeframe's Suggest Next Tasks
+ * runs were used, from the server's `custom.suggestions`. One row of totals,
+ * then the same columns split by the run's type and by whether guidance was
+ * given.
+ */
+export function suggestionsHtml(s) {
+  const head = sectionHead(2, 'Suggestions');
+  if (!s) return head;
+  if (!s.total.runs) return `${head}<p class="quiet">No suggestion runs in this timeframe</p>`;
+  const share = (x) => (x.share == null ? none('none shown') : `${Math.round(Number(x.share) * 100)}%`);
+  const cells = (x) => [Number(x.runs), Number(x.shown), Number(x.filed), share(x), ...s.endings.map((e) => Number(x.endings[e.key]))]
+    .map((v) => `<td class="count">${v}</td>`).join('');
+  const table = (cls, name, rows) => `<div class="table-wrap"><table class="counts report ${cls}"><thead><tr><th>${name}</th>${['Runs', 'Shown', 'Filed', 'Percent Filed', ...s.endings.map((e) => escapeHtml(e.label))].map((h) => `<th class="count">${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  const total = `<tr class="total"><td class="name">Totals</td>${cells(s.total)}</tr>`;
+  const split = (rows) => total + rows.map((x) => `<tr><td class="name">${escapeHtml(x.label)}</td>${cells(x)}</tr>`).join('');
+  return `${head}
+    ${table('suggest-by-type', 'Run Type', split(s.byType))}
+    ${table('suggest-by-guidance', 'Guidance', split(s.byGuidance))}`;
+}
+
+/** A cell with nothing to show: a grey dash whose hover text says why. */
+function none(text) {
+  return `<span class="quiet" title="${text}">–</span>`;
+}
+
+/** A share as a figure to two places: "0.29", or a dash when nothing merged. */
+const perMerge = (rate) => (rate == null ? none('nothing merged') : escapeHtml(Number(rate).toFixed(2)));
 
 /** What each note kind is called on the page. */
 const CONFLICT_KINDS = { 'main-moved': 'after a merge', 'merge-refused': 'merge refused', 'catch-up': 'catch-up filed' };
@@ -284,22 +606,22 @@ const CONFLICT_KINDS = { 'main-moved': 'after a merge', 'merge-refused': 'merge 
  * conflicts per merged pull request by the settings in force, the files
  * that conflict most, how many were between tickets split from one
  * request, and every conflict, newest first, each linking to its ticket.
+ * Shut, it is the All Settings figure and the top three files.
  */
 function conflictSection(c) {
   if (!c) return '';
-  const intro = `<h2>Merge Conflicts</h2>
-    <p class="quiet">A conflict: a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed). Notes on one pull request count once until it merges cleanly again. Each is counted under the wake times and work-in-progress cap in force when it happened; merges are counted the same way, so the last column compares settings fairly. All time. Counted per pull request, so the Type picker above does not apply here: every type is counted.</p>`;
+  const intro = sectionHead(2, 'Merge Conflicts');
   if (!c.merged && !c.total) return `${intro}<p class="quiet">No merges or conflicts recorded yet.</p>`;
   const range = (g) => (g.since ? `${escapeHtml(when(g.since))} to ${escapeHtml(when(g.until))}` : '');
   const settingRows = c.bySetting.map((g) => `<tr><td class="name">${escapeHtml(g.setting)}</td><td>${range(g)}</td><td class="count">${Number(g.merged)}</td><td class="count">${Number(g.conflicts)}</td><td class="count">${perMerge(g.rate)}</td></tr>`).join('');
   const total = `<tr class="total"><td class="name">All settings</td><td></td><td class="count">${Number(c.merged)}</td><td class="count">${Number(c.total)}</td><td class="count">${perMerge(c.rate)}</td></tr>`;
   const files = c.topFiles.length
-    ? `<div class="table-wrap"><table class="counts report conflict-files"><thead><tr><th>File</th><th class="count">Conflicts</th></tr></thead><tbody>${c.topFiles.map((f) => `<tr><td class="name"><code>${escapeHtml(f.file)}</code></td><td class="count">${Number(f.count)}</td></tr>`).join('')}</tbody></table></div>
-      <p class="quiet">From the ${Number(c.withFiles)} of ${Number(c.total)} conflicts whose note names its files.</p>`
+    ? `<div class="table-wrap"><table class="counts report conflict-files"><thead><tr><th>File</th><th class="count">Conflicts</th></tr></thead><tbody>${c.topFiles.map((f, i) => `<tr${i < 3 ? '' : ' class="fold-more"'}><td class="name"><code>${escapeHtml(f.file)}</code></td><td class="count">${Number(f.count)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="quiet fold-more">From the ${Number(c.withFiles)} of ${Number(c.total)} conflicts whose note names its files.</p>`
     : '<p class="quiet">No conflict note names its files yet.</p>';
   const siblings = `<p class="conflict-siblings">Between tickets split from one request: <strong>${Number(c.siblings.count)}</strong> of the ${Number(c.siblings.known)} conflicts whose cause is known.</p>`;
   const cause = (x) => {
-    if (!x.causedBy) return '<span class="quiet">not known</span>';
+    if (!x.causedBy) return none('not known');
     const pr = `PR #${Number(x.causedBy.pr)}`;
     const ticket = x.causedBy.ticket ? ` (<a href="/t/${encodeURIComponent(x.causedBy.ticket)}">${escapeHtml(x.causedBy.ticket)}</a>)` : '';
     return `${x.causedBy.inferred ? '<span class="quiet">probably</span> ' : ''}${pr}${ticket}`;
@@ -307,29 +629,37 @@ function conflictSection(c) {
   const rows = c.conflicts.map((x) => `<tr>
       <td class="when">${escapeHtml(when(x.at))}</td>
       <td class="ticket"><a href="/t/${encodeURIComponent(x.ticket)}">${escapeHtml(x.ticket)}</a></td>
-      <td class="name">${escapeHtml(x.name)}</td>
+      <td class="name task" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</td>
       <td class="count">${x.pr == null ? '' : `#${Number(x.pr)}`}</td>
       <td>${x.kinds.map((k) => escapeHtml(CONFLICT_KINDS[k] ?? k)).join(', ')}</td>
       <td>${cause(x)}</td>
       <td>${escapeHtml(statusName(x.status))}</td>
-      <td class="count">${x.prOpenMs == null ? '<span class="quiet">not known</span>' : escapeHtml(spanOf(x.prOpenMs))}</td>
+      <td class="count">${x.prOpenMs == null ? none('not known') : escapeHtml(spanOf(x.prOpenMs))}</td>
       <td class="count">${Number(x.openPrs)}</td>
       <td>${x.sibling == null ? '' : x.sibling ? 'yes' : 'no'}</td>
       <td class="settings">${escapeHtml(x.setting)}</td>
-      <td class="files">${x.files.length ? x.files.map((f) => `<code>${escapeHtml(f)}</code>`).join(' ') : '<span class="quiet">not named</span>'}</td>
+      <td class="files">${x.files.length ? x.files.map((f) => `<code>${escapeHtml(f)}</code>`).join(' ') : none('not named')}</td>
     </tr>`).join('');
   const list = c.conflicts.length
     ? `<div class="table-wrap"><table class="counts report conflict-list"><thead><tr><th>When</th><th>Task</th><th>Name</th><th class="count">Pull Request</th><th>Seen As</th><th>Caused By</th><th>Stage Then</th><th class="count">Open For</th><th class="count">Open Pull Requests</th><th>Siblings</th><th>Settings Then</th><th>Files</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${c.total > c.listed ? `<p class="quiet">The newest ${Number(c.listed)} of ${Number(c.total)} are listed; the counts above cover every one.</p>` : ''}`
     : '<p class="quiet">No conflict recorded yet.</p>';
+  const summary = `<p class="conflict-summary">Conflicts per merge: <strong>${perMerge(c.rate)}</strong> (${Number(c.total)} conflict${Number(c.total) === 1 ? '' : 's'}, ${Number(c.merged)} merged)</p>`;
   return `${intro}
-    <div class="table-wrap"><table class="counts report conflict-settings"><thead><tr><th>Settings in Force</th><th>Dates</th><th class="count">Merged</th><th class="count">Conflicts</th><th class="count">Per Merged Pull Request</th></tr></thead><tbody>${settingRows}${total}</tbody></table></div>
-    <p class="quiet">Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says "probably" where no note named the merge and it is the newest one before. Siblings: whether the two tickets were split from one request.</p>
+    <div class="report-fold collapsed">
+    ${summary}
+    ${foldButton()}
+    <div class="fold-more">
+    <div class="table-wrap"><table class="counts report conflict-settings"><thead><tr><th>Settings in Force</th><th>Dates</th><th class="count">Merged</th><th class="count">Conflicts</th><th class="count" title="Per Merged Pull Request">Per Merge</th></tr></thead><tbody>${settingRows}${total}</tbody></table></div>
     ${siblings}
+    </div>
     <h3>Files That Conflict Most</h3>
     ${files}
+    <div class="fold-more">
     <h3>Every Conflict</h3>
-    ${list}`;
+    ${list}
+    </div>
+    </div>`;
 }
 
 /** A date picker's value (YYYY-MM-DD) for a local calendar day. */
@@ -416,16 +746,16 @@ function reportsPath(slug, range, type = '') {
  * button opens the tasks it counts, from the answer's `lists` (so a list
  * adds up to its figure), under a title naming the figure and the timeframe.
  * Human Hours lists the finished tasks with an estimate and counts the rest;
- * Full-time Coders shows its sum as plain arithmetic.
+ * FT Coders shows its sum as plain arithmetic.
  */
-export function kpiPopup(key, f, range) {
+export function kpiPopup(key, f, range, type = '') {
   const lists = f.lists;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   const link = (x) => `<a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a>`;
   const finishedOn = (x) => escapeHtml(new Date(x.at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' }));
   const typeName = (x) => escapeHtml(x.type === 'none' ? 'No Type Yet' : x.type.charAt(0).toUpperCase() + x.type.slice(1));
   const grid = (headers, rows, foot = '') => `<div class="table-wrap"><table class="counts report kpi-list"><thead><tr>${headers.map((h, i) => `<th${i === 1 ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
-  const taskRows = (list) => list.map((x) => `<tr><td class="count">${link(x)}</td><td class="name">${escapeHtml(x.name)}</td><td class="count">${typeName(x)}</td><td class="count">${finishedOn(x)}</td></tr>`).join('');
+  const taskRows = (list) => list.map((x) => `<tr><td class="count">${link(x)}</td><td class="name task" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</td><td class="count">${typeName(x)}</td><td class="count">${finishedOn(x)}</td></tr>`).join('');
   const timeframe = range.preset === 'all' ? 'All Time' : (range.preset === 'custom' ? null : TIMEFRAMES.find((t) => t.key === range.preset)?.label) ?? `${range.from} to ${range.to}`;
   const empty = '<p class="quiet">No task finished in this timeframe.</p>';
   if (key === 'tasks' || key === 'features') {
@@ -436,33 +766,79 @@ export function kpiPopup(key, f, range) {
     };
   }
   const hours = f.humanHours;
+  // Features Completed counts every type while Tasks Completed and Human Hours count the picked one, so a ratio of them means nothing (SP-556).
+  if (type && (key === 'featurePct' || key === 'hoursPerFeature')) {
+    return {
+      title: `${key === 'featurePct' ? '% Features' : 'Human Hours / Feature'}: every type only, ${timeframe}`,
+      body: '<p class="quiet">Features Completed counts every type, but the other figures count only the Type picked, so this figure is shown only when Type is Any.</p>',
+    };
+  }
+  if (key === 'featurePct') {
+    const n = Number(f.byType.feature.finished);
+    const total = Number(f.finished);
+    return {
+      title: `% Features: ${total > 0 ? `${Math.round((n / total) * 100)}%` : 'no task finished'}, ${timeframe}`,
+      body: total > 0 ? `<p class="kpi-sum">${n} feature${n === 1 ? '' : 's'} ÷ ${total} task${total === 1 ? '' : 's'} = <strong>${Math.round((n / total) * 100)}%</strong></p>` : empty,
+    };
+  }
+  if (key === 'hoursPerFeature') {
+    const n = Number(f.byType.feature.finished);
+    const per = n > 0 && hours.estimated ? Math.round((Number(hours.hours) / n) * 10) / 10 : null;
+    return {
+      title: `Human Hours / Feature: ${per ?? (n > 0 ? 'no estimates yet' : 'no feature finished')}, ${timeframe}`,
+      body: per != null ? `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ ${n} feature${n === 1 ? '' : 's'} = <strong>${per}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`
+        : (n > 0 ? '<p class="quiet">No estimates yet in this timeframe.</p>' : '<p class="quiet">No feature finished in this timeframe.</p>'),
+    };
+  }
+  if (key === 'monthlyCost') {
+    return {
+      title: `Monthly Cost: $${MONTHLY_COST}, ${timeframe}`,
+      body: `<p class="kpi-sum"><strong>$${MONTHLY_COST}</strong> a month</p><p class="quiet">A fixed figure for now, not worked out from anything.</p>`,
+    };
+  }
+  if (key === 'costPerHour') {
+    if (type) return { title: `Cost / Hour: Every Type Only, ${timeframe}`, body: '<p class="quiet">The cost is not split by type, so this figure is shown only when Type is Any.</p>' };
+    const cph = costPerHour(hours);
+    const days = Number(hours.days);
+    return {
+      title: `Cost / Hour: ${cph == null ? 'no estimates yet' : `$${cph.toFixed(4)}`}, ${timeframe}`,
+      body: cph == null ? '<p class="quiet">No estimates yet in this timeframe.</p>'
+        : `<p class="kpi-sum">($${MONTHLY_COST} ÷ 30) ÷ (${escapeHtml(hoursOf(hours.hours))} ÷ ${days} day${days === 1 ? '' : 's'}) = <strong>$${cph.toFixed(4)}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
+    };
+  }
+  if (key === 'weekHours') {
+    return {
+      title: `Weekly Hours / FT Coder: ${WEEKLY_CODER_HOURS}, ${timeframe}`,
+      body: `<p class="kpi-sum">8 hours a day × 5 days = <strong>${WEEKLY_CODER_HOURS}</strong></p><p class="quiet">Not worked out from the tasks: it is the work week that FT Coders assumes.</p>`,
+    };
+  }
   if (key === 'hours') {
     const counted = lists.tasks.filter((x) => x.hours != null);
-    const rows = counted.map((x) => `<tr><td class="count">${link(x)}</td><td class="name">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(hoursOf(x.hours))}</td></tr>`).join('');
+    const rows = counted.map((x) => `<tr><td class="count">${link(x)}</td><td class="name task" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</td><td class="count">${escapeHtml(hoursOf(x.hours))}</td></tr>`).join('');
     const foot = `<tfoot><tr><th scope="row" colspan="2">Total</th><td class="count">${escapeHtml(hoursOf(hours.hours ?? 0))}</td></tr></tfoot>`;
     const left = lists.tasks.length - counted.length;
     return {
-      title: `Human Hours: ${hoursOf(hours.hours ?? 0)}, ${timeframe}`,
+      title: `Human Hours: ${hoursOf(Math.round(Number(hours.hours ?? 0)))}, ${timeframe}`,
       body: (counted.length ? grid(['Task', 'Name', 'Estimated Hours'], rows, foot) : '<p class="quiet">No estimates yet in this timeframe.</p>')
         + (left > 0 ? `<p class="quiet">${left} finished task${left === 1 ? '' : 's'} with no estimate, left out of the total.</p>` : ''),
     };
   }
-  const coders = hours.estimated ? Math.round((Number(hours.hours) / Number(hours.days) / 8) * 10) / 10 : null;
+  const coders = hours.estimated ? Math.round((Number(hours.hours) / (Number(hours.days) * 5 / 7) / 8) * 10) / 10 : null;
   return {
-    title: `Full-time Coders: ${coders ?? 'no estimates yet'}, ${timeframe}`,
+    title: `FT Coders: ${coders ?? 'no estimates yet'}, ${timeframe}`,
     body: coders == null ? '<p class="quiet">No estimates yet in this timeframe.</p>'
-      : `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ ${Number(hours.days)} day${Number(hours.days) === 1 ? '' : 's'} ÷ 8 hours a day = <strong>${coders}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
+      : `<p class="kpi-sum">${escapeHtml(hoursOf(hours.hours))} ÷ (${Number(hours.days)} day${Number(hours.days) === 1 ? '' : 's'} × 5/7) ÷ 8 hours a day = <strong>${coders}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
   };
 }
 
 /** Open a figure's popup on a click or Enter, and fill it from the timeframe's answer each time. */
-function wireKpiPopups(pod, f, range) {
+function wireKpiPopups(pod, f, range, type = '') {
   if (!pod || !f) return;
-  const dialog = pod.querySelector('dialog.kpi-details');
+  const dialog = pod.querySelector('dialog.kpi-figure-details');
   for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
   for (const b of pod.querySelectorAll('button.kpi-open')) {
     b.addEventListener('click', () => {
-      const shown = kpiPopup(b.dataset.kpi, f, range);
+      const shown = kpiPopup(b.dataset.kpi, f, range, type);
       dialog.querySelector('#kpi-details-title').textContent = shown.title;
       dialog.querySelector('.kpi-details-body').innerHTML = shown.body;
       dialog.showModal();

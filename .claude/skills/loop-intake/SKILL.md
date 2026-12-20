@@ -148,6 +148,9 @@ step to take.
    ```
    Attached: <each file's name as `get` lists it, comma-separated; only when there are files>
 
+   ## Brief
+   <one line, 10 to 20 words, plain English, the most important words first, saying what the ticket does>
+
    ## Type
    <Feature | Fix | Operational | Documentation>: <one line on why>
    ## Goal
@@ -209,10 +212,9 @@ step to take.
    a GitHub file link names a commit (`.../blob/<commit>/<path>`, the commit from `git rev-parse HEAD` on the pushed branch), `main` for a file already on `main`, or the pull request's files tab (`.../pull/<n>/files`), never a branch: the branch is deleted when Dane merges and the link 404s. `comment`, `ask`, `describe` and `task` refuse a branch link (exit 2).
 
    **One pull request's worth:** `describe` the request's own ticket with the
-   spec. Keep its name unless it fails `loop-spec`'s naming rule (a short,
-   plain statement of what the ticket does, starting with a verb:
-   *"Move WaveCenter from ClickUp to Spirality tracker"*, not
-   *"WaveCenter still runs on ClickUp: move it to the tracker"*); a name you cannot improve
+   spec. Keep its name unless it fails the task-title skill next to this one, `../task-title/SKILL.md` (relative to this skill’s own base directory, the way `docs/LOOP_ENGINEERING.md` is, never a path from the current folder: a project’s checkout has no copy)
+   (read it before any name is kept or changed: 5 to 10 words, a verb first,
+   never the problem first); a name you cannot improve
    without changing his meaning stays as he wrote it.
 
    **More than one:** this ticket becomes the **first** slice (smallest and
@@ -232,6 +234,8 @@ step to take.
    Sliced from <original id> ("<original name>"), slice <n> of <total>.
    Waits on: <id of the slice it needs merged first>
    ```
+
+   and then a `## Brief` heading (see the shape above).
 
    (Leave out the `Waits on:` line for a slice that needs nothing first.)
    **A slice that shares a likely file with an earlier slice waits on the
@@ -270,7 +274,10 @@ step to take.
    ````
 
    The last line of `@@NEEDED` is always his move, `Your move: Reply` here
-   (`ask` refuses a card without one).
+   (`ask` refuses a card without one). Keep the "go" in quotes: the page draws
+   its Go button from it. When you have a question of your own, write it as
+   lettered options (`A) **Headline.** …`) and end `Your move: Reply A or B.`;
+   `ask` refuses a card whose answer he would have to type (SP-626).
 
    His words go into `@@ASKED` bare. The card puts that section in a code
    block of its own, with a fence longer than any backtick run in his text,
@@ -376,3 +383,8 @@ npm run clickup -- comment --task <id> --body-file -            # a plain note (
 
 Every one of those reads its own write back and exits non-zero when it did not
 stick. **A non-zero exit is a failure you report**, never one you talk past.
+
+**Choices on a card (SP-588).** Write each lettered or numbered option as one
+line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
+`ask` refuses an option without the bold headline. Example:
+`A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`

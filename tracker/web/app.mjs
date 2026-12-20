@@ -35,7 +35,7 @@
  * an emailed link's own page. The link's token is sent only in a JSON body,
  * never in an address.
  */
-import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
+import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -69,6 +69,14 @@ export const DRAFT_KEY = 'tracker-request-draft';
 export const TITLE_MODE_KEY = 'tracker-request-title-mode';
 /** The Suggest Next Tasks box's order, ticks and filed tickets, per project (SP-251), so a redraw or a retry keeps them. */
 export const SUGGEST_STATE_KEY = 'tracker-suggest-next';
+/** The Suggest Next Tasks box's picked type, per project. */
+export const SUGGEST_TYPE_KEY = 'tracker-suggest-next-type';
+/** The Suggest Next Tasks box's picked answer, Tasks or Map, per project. */
+export const SUGGEST_SHAPE_KEY = 'tracker-suggest-next-shape';
+/** The Suggest Next Tasks box's typed guidance, per project. */
+export const SUGGEST_GUIDANCE_KEY = 'tracker-suggest-next-guidance';
+/** Whether a project's next-tasks runs leave out the operator's own steps. */
+export const SUGGEST_LEAVE_KEY = 'tracker-suggest-next-leave-out';
 /** The Add Task bar's Suggest checkbox (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
 export const SUGGEST_SWITCH_KEY = 'tracker-add-task-suggest';
 export const main = document.getElementById('main');
@@ -76,6 +84,7 @@ const who = document.getElementById('who');
 const headerProject = document.getElementById('project');
 const signOut = document.getElementById('sign-out');
 const bell = document.getElementById('bell');
+const bellNumber = document.getElementById('bell-count');
 const busCount = document.getElementById('bus');
 const health = document.getElementById('health');
 const siteNav = document.querySelector('header nav.site');
@@ -113,9 +122,14 @@ export function setTitle(title) {
   document.title = tabTitle(waitingCount, pageTitle);
 }
 
-/** Colour the header bell from the last count read; before any read it stays grey. */
+/** Colour the header bell and show the count beside it, from the last count read; before any read it stays grey with no number. */
 function showBell() {
   bell.dataset.colour = bellColour(waitingCount);
+  bellNumber.textContent = bellCount(waitingCount);
+  bellNumber.hidden = !bellNumber.textContent;
+  const label = waitingCount > 0 ? `${waitingCount} Waiting on You` : 'Waiting on You';
+  bell.title = label;
+  bell.setAttribute('aria-label', label);
 }
 
 /** The plain icon's address, and the page's icon link. */
@@ -602,7 +616,7 @@ export function actionButton(label, icon, data) {
 
 /**
  * A list row's status icon, first in its Actions cell (SP-201): a green
- * check when his answer is in, a clock (a link to the reply box) when the
+ * check when his answer is in, a clock (a link to the ticket) when the
  * ticket waits on the person signed in, else an empty slot the same width,
  * so the icons after it line up down the column. Never both: an answered
  * ticket is not on Waiting on You.
@@ -615,7 +629,7 @@ export function statusIcon(t) {
     return `<span class="action status-icon answer-in-icon" role="img" title="${said}" aria-label="${said}">`
       + `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS.answerIn}</svg></span>`;
   }
-  if (t.waiting) return action(`${at}#reply`, 'Waiting on Your Response', ICONS.waiting);
+  if (t.waiting) return action(at, 'Waiting on Your Response', ICONS.waiting);
   return '<span class="action status-icon empty" aria-hidden="true"></span>';
 }
 

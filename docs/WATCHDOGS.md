@@ -219,6 +219,24 @@ not back, or `all jobs back`) and posts nothing. This only tells: it restarts
 nothing, and fixing Colima's own start is StarCaster's. The decisions are
 `lib/bootRecovery.js`; the IO is `scripts/heartbeat.mjs`.
 
+**A damaged launch file is named (SP-572).** A job that is not loaded is
+judged from its launch file, which is first checked with `plutil -lint` and
+then read as XML with `plutil -convert xml1 -o -`, so a binary one reads too.
+A file that is not a valid property list, or is not a dictionary with a
+`Label`, is named as not back: `not loaded, and its launch file is damaged:
+<what plutil said>`. A file that cannot be read, or that `plutil` could not
+check, is `cannot tell`. A good launch file without `RunAtLoad` set to true is
+a scheduled job and is not judged. Both calls only read (`DOCTRINE 6.27`).
+Why: on 2026-12-08 WaveCenter's review lane was not loaded after the 8:42 AM
+restart, because its launch file had been overwritten with one line of JSON,
+and the check, which then only searched the file's text for `RunAtLoad`,
+printed `all jobs back` on both of its looks.
+
+**It does not look when the desktop session ends without a restart.** Then
+the boot time has not changed, and the relay that runs the heartbeat has
+stopped with every other lane. Only the outside check-in above covers that
+case.
+
 ## The memory recorder (SP-523)
 
 Not a watchdog (it posts nothing): a flight recorder for the Mini's freezes
@@ -236,7 +254,104 @@ survives the restart. A second run over a stuck first does nothing. Read it
 with `tail -n 400 ~/loop-logs/spirality-memory-readings.txt`. The installer's
 `--status` lists the job and its newest reading; boot recovery judges it like
 any `RunAtLoad` job (finished, last exit 0, between minutes is back). The alarm
-on low memory is SP-525.
+on low memory is the next section.
+
+## The low-memory alarm (SP-525)
+
+The heartbeat (`scripts/heartbeat.mjs`, run by every relay pass) watches memory
+the way it watches the disk. Every run prints one line, e.g. `memory: 34%
+available (warning below 20%, alarm below 10%), swap 1.2 GB used: ok`. The
+number is the share of memory the system counts as available
+(`sysctl -n kern.memorystatus_level`, the "System-wide memory free percentage"
+that `memory_pressure` prints); raw free pages are not used, because macOS keeps
+them near zero on purpose. With `--check` it posts one warning below the
+Settings page's Memory "Warning Below (%)" (default 20), one post starting
+`ALARM:` below "Alarm Below (%)" (default 10, which the tracker texts), each
+level at most once every 6 hours, and one closing line when memory is back
+above the warning limit. A post that fails is not marked as said, so the next
+wake tries again. A failed read prints `memory: cannot tell (...)`, posts
+nothing and changes no record. Only the tracker's home project's relay watches
+it (the disk check's own rule); the others print one line saying who does. It
+only tells: no job is stopped or restarted. The recorder's log above holds the
+picture of what was using the memory. The defaults are 20 and 10 because the
+recorder's log had under a day of readings when this was built; once it has
+a few days, set the limits from it on the Settings page, no code change needed.
+
+## The weekly digest of outliers (SP-524)
+
+Not an alarm: a plain post, never starting `ALARM:`, so it is never texted. The
+tracker server (`tracker/weeklyDigest.mjs`) posts it once a week, on Monday by
+Mountain time, as a comment on each project's "Team chat" ticket (a project
+with none has no bus and gets none), covering the Monday to Sunday before. It
+runs when the server starts and every hour after, in the Dev Progress
+Reports' pattern, and records the week (`weekly_digests`) only after the
+comment is read back: a restart never posts it twice, and a post that did not
+land is tried again the next hour and says it was posted late.
+
+It names, by id and exact title:
+
+- every ticket that spent more than 3 times its stage's median in Requested,
+  Queued, Building, In review or Rework, with the stage and how long. A ticket
+  still sitting in the stage at the week's end counts ("still there at the week's end"), even if it moved minutes later, so one stuck in Building
+  or In review shows up weekly; the quiet-ticket alarm (below) is what says
+  so within hours, and `throughput` watches the queue as a whole. A stage's median needs 3 finished stretches, and a stretch under an
+  hour is never named, so a tiny median cannot make noise;
+- the send-back rate (reviews that ended in Rework, out of reviews that ended)
+  and every ticket sent back more than once;
+- per lane, the failed passes and time-limit stops on record (SP-526): lane
+  failure notes and "Time limit" notes on tickets, and failed-pass ALARMs on
+  the bus. They are minimums and can overlap, and the post says so;
+- the five tickets that used the most Claude tokens, with their models, and
+  one line summing the usage that named no ticket. Tokens only, no dollars.
+  High usage alone makes a week unusual only when a ticket used over 3 times
+  the median ticket (3 tickets or more).
+
+A week with none of that is one line saying so, plus the link to the Reporting
+page, so silence always means the digest itself broke. Dane's two stages are
+left out; `stale-answer` and `stale-ready` watch them. It reads what the
+tracker already holds and uses no Claude quota.
+
+## A ticket gone quiet (SP-631)
+
+`npm run quiet-ticket` (`lib/quietTicket.js`, `scripts/quiet_ticket.mjs`) is
+the per-ticket alarm for a ticket held in Building, In review or Rework with
+no comment and no status change for longer than the line. The relay runs it
+with `--check` on every wake, after the other three ticket watchdogs, under
+the same time limit; a failure is one `FAILED` line and never changes the
+relay's verdict. It reads at most every ten minutes.
+
+It was built for RS-14 on 2026-12-17: a hand-run session moved it to Building,
+nothing was said for about 4.5 hours, and 18 StarCaster tickets waited on it
+through `Waits on:` lines. `pass-reconcile` only hands back a ticket a lane
+claimed, and the weekly digest speaks on Mondays.
+
+- **The line** is the Settings page's **Quiet After (Hours)** under "Quiet
+  Ticket Alarm" (`quiet.hours`, SP-632): whole hours, 1 to 48, one per project.
+  The default is Building's number in `lib/pulse.js` (`STAGE_THRESHOLDS`, 2
+  hours), so nothing changes until he moves it. The check reads it through
+  `npm run clickup -- settings` on every run and prints it on its first line
+  (`quiet-ticket: using quiet.hours=6 (from the Settings page).`). A settings
+  read that fails uses the default and says so on that line; it never silences
+  the check. One number for every status and lane until a stall shows it needs
+  more.
+- **One post per ticket** when it goes quiet: its id and exact title, how long,
+  who holds it (the author of its newest non-human comment: `loop-build`,
+  `loop-review`, `hand-run`, or "cannot tell"), how many tickets wait on it,
+  and the `why-stuck` skill as the next step. Said again every 6 hours while
+  quiet, and one closing line when it moves.
+- **Hallmarks**, each named in the record: `quiet` (past the line),
+  `hand-run` (no lane will ever hand it back) and `holds-chain` (other open
+  tickets wait on it, directly or through a chain of `Waits on:` lines,
+  counted across every project on the tracker). A chain
+  makes the post an `ALARM:` and so texted; the others are plain posts.
+  Add a hallmark in `lib/quietTicket.js` as a pattern shows up.
+- **The record**, `<log folder>/<project>-quiet-tickets.jsonl`: one JSON line
+  per stall (ticket, status, holder, hallmarks, quietSince, foundAt,
+  lastPostedAt, movedAt, and an empty `cause` for a person or a later ticket
+  to fill). It is also what says a stall was already announced.
+- A project it cannot read (for the waiter count) lowers the count, which the
+  report says; it never hides a stall. Requested, Queued, Needs your input and
+  Ready to launch have their own checks. It only speaks: it moves nothing.
 
 ## The calls for Dane
 

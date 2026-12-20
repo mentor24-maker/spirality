@@ -1,0 +1,3 @@
+## 2026-12-11 — Make the doctor and the setup check report which Claude account the lanes' switch picks (#505)
+
+The lanes can now sign in to Claude as one of several accounts, chosen by a single switch value in Doppler. The health check (`npm run doctor`) and the new-project setup check only knew about the old single key, so they could call a working setup "missing". Now they show whether the switch is set, name the account it picks, say plainly when that account has no stored token and what the lanes fall back to, and no longer complain about the old key when the switch's account is covered. They only ever look at key names, never the secret values.

@@ -33,12 +33,12 @@ export function renderProjectPicker(projects, current, { all = false } = {}) {
 /**
  * A filter bar's controls in the one order every bar uses (SP-403): the
  * project picker first, then the page's other pickers (Topic, Type, Started
- * By, How It Ended), then the search, then the Pipeline Status pod, then
+ * By, How It Ended), then the search, then
  * anything the page keeps after them (the Console's Features key). Each part
- * is already-drawn HTML; a part a page does not have is left out.
+ * is already-drawn HTML (the Pipeline Status pod is in the title row, SP-650); a part a page does not have is left out.
  */
-export function renderFilterBar({ project = '', pickers = [], search = '', pod = '', after = '' } = {}) {
-  return [project, ...[].concat(pickers), search, pod, after].filter(Boolean).join('');
+export function renderFilterBar({ project = '', pickers = [], search = '', after = '' } = {}) {
+  return [project, ...[].concat(pickers), search, after].filter(Boolean).join('');
 }
 
 /**
@@ -210,7 +210,7 @@ export function renderSearchResults({ query, filters = [], results = [] }) {
   }
   const item = (r) => `
     <li>
-      <p class="result-head"><span class="quiet">${escapeHtml(r.id)}</span> <a href="/t/${encodeURIComponent(r.id)}">${boldMatches(r.name, term)}</a></p>
+      <p class="result-head"><a class="result-id" href="/t/${encodeURIComponent(r.id)}">${escapeHtml(r.id)}</a> <a href="/t/${encodeURIComponent(r.id)}">${boldMatches(r.name, term)}</a></p>
       <p class="quiet">${escapeHtml(r.projectName)} · ${escapeHtml(r.status)}</p>
       ${r.excerpt ? `<p class="excerpt">${boldMatches(r.excerpt, term)} <span class="quiet">${escapeHtml(PLACE_WORDS[r.place] ?? '')}</span></p>` : ''}
     </li>`;

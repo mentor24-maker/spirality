@@ -210,3 +210,65 @@ restart_server_if_changed() {
     "the project's server watches" "the server's own log" _server_watched_paths \
     _kick_launchd "launchctl kickstart -k gui/$(id -u)/$prefix.$job"
 }
+
+# restart_server_now PREFIX JOB PORT [--dry-run]   (SP-628)
+# A project's own server restarted on request, not after a pull: a new key in
+# Doppler changes no file, so nothing else restarts it (CAS-262, 2026-12-17: a
+# lane put the restart on Dane's card). Only the job the manifest names is
+# ever restarted: the caller passes the manifest's server.job and server.port
+# and there is no other way in. Proof is a new process on the port that
+# answers; the line printed names when it started, in Mountain time.
+# Returns 0 restarted and proven (or dry run), 1 any failure (the line says
+# what), 2 the project names no server (nothing done). Never exits.
+# SERVER_RESTART_WAIT (seconds, default 20) bounds the wait.
+_port_pid() { _lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -n 1; }
+
+# A process's start time as Mountain time, or "unknown".
+_started_at() {
+  local out
+  out="$(TZ=America/Denver ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//')"
+  [ -n "$out" ] && printf '%s MT' "$out" || printf 'unknown'
+}
+
+restart_server_now() {
+  local prefix="$1" job="$2" port="$3" mode="${4:-}" old new waited=0 limit="${SERVER_RESTART_WAIT:-20}" answer
+  if [ -z "$job" ] || [ -z "$port" ]; then
+    echo "server NOT RESTARTED: the project config names no server (no server job and port), so there is nothing to restart"
+    return 2
+  fi
+  if [ -z "$prefix" ]; then
+    echo "SERVER NOT RESTARTED: the project config names no launchdPrefix"
+    return 1
+  fi
+  old="$(_port_pid "$port")"
+  if [ "$mode" = "--dry-run" ]; then
+    if [ -n "$old" ]; then
+      echo "dry run: would restart $prefix.$job (port $port, pid $old, running since $(_started_at "$old")); nothing was restarted"
+    else
+      echo "dry run: would restart $prefix.$job (port $port); nothing is listening on the port now; nothing was restarted"
+    fi
+    return 0
+  fi
+  if ! _kick_launchd "$prefix" "$job" "$port"; then
+    echo "SERVER RESTART FAILED: ${_RESTART_WHY}"
+    return 1
+  fi
+  while :; do
+    new="$(_port_pid "$port")"
+    if [ -n "$new" ] && [ "$new" != "$old" ]; then
+      answer="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$port/" 2>/dev/null || true)"
+      if [ -n "$answer" ] && [ "$answer" != "000" ]; then
+        echo "server restarted: $prefix.$job is a new process (pid $new) on port $port, started $(_started_at "$new")"
+        return 0
+      fi
+    fi
+    [ "$waited" -ge "$limit" ] && break
+    sleep 1; waited=$((waited + 1))
+  done
+  if [ -n "$new" ] && [ "$new" = "$old" ]; then
+    echo "SERVER RESTART DID NOT TAKE: pid $old is still the process on port $port after ${limit}s, so it is still running the old code"
+  else
+    echo "SERVER RESTART DID NOT COME BACK: nothing answered on port $port within ${limit}s of the restart of $prefix.$job; check the server's own log"
+  fi
+  return 1
+}

@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  claudeArgs, claudeCommandOf, claudeEnv, hideToken, MAX_TITLE_LENGTH, readTitles, SKILL_FILE, skillPrompt, suggestInput, suggestTitles, TitleSuggestError,
+  claudeTokenFromDoppler, claudeArgs, claudeCommandOf, claudeEnv, hideToken, MAX_TITLE_LENGTH, readTitles, wordCount, SKILL_FILE, skillPrompt, suggestInput, titlesPrompt, TITLE_RULE_FILE, suggestTitles, TitleSuggestError,
 } from './titleSuggest.mjs';
 import { parseSkill } from './commands.mjs';
 
@@ -46,10 +46,21 @@ test('readTitles refuses anything but five different usable titles, never a shor
   const bad = (text, why) => assert.throws(() => readTitles(text), (err) => err instanceof TitleSuggestError && err.code === 'bad-answer' && why.test(err.message));
   bad('', /0 different titles, not 5/);
   bad(FIVE.slice(0, 3).join('\n'), /3 different titles/);
-  bad(['Here are five titles:', ...FIVE].join('\n'), /6 different titles/);
+  bad([...FIVE, ...FIVE.map((t) => `${t} again`), 'One more title for the box here'].join('\n'), /11 different titles/);
   bad([...FIVE.slice(0, 4), FIVE[0].toUpperCase()].join('\n'), /4 different titles/, 'a repeat, ignoring case, is dropped before counting');
   bad([...FIVE.slice(0, 4), `Add ${'a very '.repeat(20)}long title`].join('\n'), new RegExp(`under ${MAX_TITLE_LENGTH}`));
   bad(null, /0 different/);
+});
+
+test('SP-651: readTitles keeps the first five of up to eight that run 5 to 10 words', () => {
+  const eleven = 'Make the search box easier to find on the filter bar';
+  assert.equal(wordCount(eleven), 11);
+  const out = readTitles([eleven, ...FIVE, 'Move search', 'Put the search box next to the filters'].join('\n'));
+  assert.deepEqual(out, FIVE, 'the 11-word and the 2-word title are dropped');
+  assert.deepEqual(readTitles(['Here are five titles:', ...FIVE].join('\n')), FIVE, 'a 4-word lead-in is dropped');
+  const few = readTitles([eleven, ...FIVE.slice(0, 4), 'Move search'].join('\n'));
+  assert.equal(few.length, 5, 'fewer than five fit: filled from the closest, never short');
+  assert.ok(few.includes(eleven) && !few.includes('Move search'));
 });
 
 test('the run gets the skill as its prompt and no tools; the words go only on standard input', () => {
@@ -66,8 +77,8 @@ test('the skill file has the Docs page\'s front matter and asks for five verb-fi
   const skill = parseSkill(readFileSync(SKILL_FILE, 'utf8'));
   assert.equal(skill.name, 'suggest-titles');
   assert.ok(skill.summary && skill.about && skill.description);
-  assert.match(skill.steps, /exactly five/i);
-  assert.match(skill.steps, /starting with a\s+verb/);
+  assert.match(skill.steps, /eight/i);
+  assert.match(skill.steps, /task-title rule/);
 });
 
 test('claudeCommandOf reads TRACKER_CLAUDE, else claude on the PATH', () => {
@@ -126,4 +137,68 @@ test('with no token the run spawns exactly as before; with one, only its environ
   assert.equal(claudeEnv(null, { A: '1' }).CLAUDE_CODE_OAUTH_TOKEN, undefined);
   assert.equal(hideToken('a tok-123 b tok-123', 'tok-123'), 'a [token] b [token]');
   assert.equal(hideToken('unchanged', null), 'unchanged');
+});
+
+test('claudeTokenFromDoppler skips an account the lanes found out of quota, and says so (SP-645)', async () => {
+  const now = Date.parse('2026-12-18T20:00:00Z');
+  const hour = 3600_000;
+  const held = {
+    CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'tok-a', CLAUDE_CODE_OAUTH_TOKEN_BETA: 'tok-b', CLAUDE_CODE_OAUTH_TOKEN: 'tok-plain',
+  };
+  const run = async (cmd, args) => {
+    if (args[0] === 'secrets' && args[1] === '--only-names') return { stdout: JSON.stringify(Object.fromEntries(Object.keys(held).map((k) => [k, {}]))) };
+    const key = args[2];
+    if (!(key in held)) throw Object.assign(new Error('x'), { stderr: `Could not find requested secret: ${key}` });
+    return { stdout: `${held[key]}\n` };
+  };
+  const record = (out, extra = {}) => JSON.stringify({ out, inUse: 'alpha', switchSeen: 'alpha', ...extra });
+  const ask = (text, over = {}) => claudeTokenFromDoppler({ project: 'p', config: 'c', run, recordFile: 'rec', readRecord: () => text, now: () => now, ...over });
+
+  // alpha out for an hour, beta stored: beta's token, and a note naming alpha and its reset.
+  const moved = await ask(record({ alpha: new Date(now + hour).toISOString() }));
+  assert.equal(moved.token, 'tok-b');
+  assert.equal(moved.account, 'beta');
+  assert.match(moved.note, /account alpha is out until .*so account beta is used/);
+
+  // alpha's reset has passed: alpha again, no note.
+  const back = await ask(record({ alpha: new Date(now - hour).toISOString() }));
+  assert.equal(back.token, 'tok-a');
+  assert.equal(back.note, undefined);
+
+  // No record, or one that is not JSON: as today.
+  for (const text of [null, 'not json {']) {
+    const r = await ask(text);
+    assert.equal(r.token, 'tok-a');
+    assert.equal(r.note, undefined);
+  }
+
+  // Every account out: the switch's account as today, the note saying when the first resets.
+  const all = await ask(record({ alpha: new Date(now + 2 * hour).toISOString(), beta: new Date(now + hour).toISOString() }));
+  assert.equal(all.token, 'tok-a');
+  assert.match(all.note, /every Claude account is out; the first, beta, resets .*switch's account is used as before/);
+
+  // A hand switch to the account that was marked out clears the mark.
+  const swapped = await ask(record({ alpha: new Date(now + hour).toISOString() }, { switchSeen: 'beta' }));
+  assert.equal(swapped.token, 'tok-a');
+
+  // Doppler cannot list names while an account is out: unreadable, so the caller keeps its last good token.
+  const bad = await ask(record({ alpha: new Date(now + hour).toISOString() }), { run: async (c, a) => { if (a[1] === '--only-names') throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' }); return run(c, a); } });
+  assert.equal(bad.token, null);
+  assert.equal(bad.unreadable, true);
+});
+
+test('SP-651: the title run is sent the task-title rule, with its 5 to 10 word limit', () => {
+  const prompt = titlesPrompt();
+  assert.ok(prompt.startsWith('# Suggest five titles'));
+  assert.match(prompt, /5 to 10 words/);
+  assert.match(prompt, /Do this, to that, in\s+this place|Do this to that in this place/i);
+  assert.ok(!prompt.includes('name: task-title'), 'the rule\'s front matter is not part of the prompt');
+  assert.ok(readFileSync(TITLE_RULE_FILE, 'utf8').includes('5 to 10 words'));
+});
+
+test('SP-651: every title-writing skill sends the reader to the task-title skill', () => {
+  for (const name of ['loop-spec', 'loop-intake', 'loop-build', 'suggest-next', 'suggest-titles']) {
+    const text = readFileSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url), 'utf8');
+    assert.match(text, /task-title/,`${name} names the task-title skill`);
+  }
 });

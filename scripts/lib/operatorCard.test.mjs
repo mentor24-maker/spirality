@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCard, validateCard, buildCard, renderCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, findSqlFiles, sqlBlockFiles, sqlFilesWithoutBlock, sqlBlockFor, sqlHandoffRefusal, SQL_BLOCK_HEAD, countWords, fenceFor, fenceLines, splitFences, renderCardComment } from './operatorCard.mjs';
+import { parseCard, validateCard, buildCard, renderCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, findSqlFiles, sqlBlockFiles, sqlFilesWithoutBlock, sqlBlockFor, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, SQL_BLOCK_HEAD, countWords, fenceFor, fenceLines, splitFences, renderCardComment, choiceFormProblems } from './operatorCard.mjs';
 
 const sixty = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
 
@@ -205,4 +205,198 @@ test('MERGE CHOICE: buildCard refuses a "Merge choice:" line outside @@NEEDED', 
   assert.throws(() => buildCard(inContext), /Merge choice:" line is in @@CONTEXT/);
   const noOption = `@@ASKED\nfix it\n@@CONTEXT\n${sixty}\nMerge choice: A\n@@NEEDED\nA. Rename it.\nB. Keep it.\nYour move: Reply — A or B.`;
   assert.throws(() => buildCard(noOption), /Merge choice:" line is in @@CONTEXT/);
+});
+
+test('databaseFiles: added or changed .sql only, inside sqlPaths when set (SP-534)', () => {
+  const files = [
+    { filename: 'db/a.sql', status: 'added', changes: 3 },
+    { filename: 'other/b.sql', status: 'modified', changes: 1 },
+    { filename: 'db/gone.sql', status: 'removed', changes: 4 },
+    { filename: 'db/moved.sql', status: 'renamed', changes: 0 },
+    { filename: 'db-old/c.sql', status: 'added', changes: 1 },
+    { filename: 'db/readme.md', status: 'added', changes: 1 },
+  ];
+  const names = (paths) => databaseFiles(files, paths).map((f) => f.filename);
+  assert.deepEqual(names([]), ['db/a.sql', 'other/b.sql', 'db-old/c.sql']);
+  assert.deepEqual(names(['./db/']), ['db/a.sql']);
+});
+
+test('sqlHeaderSentence reads FEATURE and RUN AFTER, and never names a second .sql file (SP-534)', () => {
+  const sentence = sqlHeaderSentence('-- RUN AFTER db/first.sql — columns on it\n-- FEATURE: reminders never send until this runs.\ncreate table x();');
+  assert.equal(sentence, 'Reminders never send until this runs; run after first.');
+  assert.equal(sqlHeaderSentence('create table x();'), 'No description in the file.');
+});
+
+test('sqlFilesMissingFromNeeded: a block counts unless it opens @@NEEDED; a spaced name matches its link (SP-534)', () => {
+  const block = sqlBlockFor('db/my file.sql', 'o/r', 'abcdef1');
+  assert.deepEqual(sqlFilesMissingFromNeeded(['db/my file.sql'], `Run this before you test.\n\n\n${block}`), []);
+  assert.deepEqual(sqlFilesMissingFromNeeded(['db/my file.sql'], block), ['db/my file.sql']);
+  const text = launchSqlRefusal([{ path: 'db/a.sql', commit: 'abcdef1', sentence: 'Adds a.' }], 'Nothing was posted.', 'o/r');
+  assert.match(text, /Run this before you test\./);
+  assert.deepEqual(sqlBlockFiles(text), ['db/a.sql']);
+});
+
+const optionCard = (opts) => ({ asked: 'x', context: Array(60).fill('word').join(' '), needed: `Pick one.\n${opts}\nYour move: Reply — A or B.` });
+
+test('choices with a bold headline and a short description pass (SP-588)', () => {
+  const opts = 'A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.\nB) **Move it to a hosted server.** It costs money each month.';
+  assert.deepEqual(validateCard(optionCard(opts)), []);
+});
+
+test('a choice with no bold headline is refused, naming the option and the form (SP-588)', () => {
+  const p = choiceFormProblems('A) Keep it on the Mini\nB) **Move it.** Costs money.\nYour move: Reply — A or B.');
+  assert.equal(p.length, 1);
+  assert.match(p[0], /option A has no bold headline/);
+  assert.match(p[0], /\*\*Headline under 10 words\.\*\*/);
+  assert.ok(validateCard(optionCard('A) Keep it\nB) **Move it.** ok')).length > 0);
+});
+
+test('a headline of 10 words or a description of 50 words is refused (SP-588)', () => {
+  const ten = Array(10).fill('w').join(' ');
+  const fifty = Array(50).fill('w').join(' ');
+  assert.match(choiceFormProblems(`A) **${ten}.** ok\nB) **Fine.** ok`)[0], /option A's headline is 10 words/);
+  assert.match(choiceFormProblems(`A) **Fine.** ${fifty}\nB) **Fine.** ok`)[0], /option A's description is 50 words/);
+  assert.deepEqual(choiceFormProblems(`A) **${Array(9).fill('w').join(' ')}.** ${Array(49).fill('w').join(' ')}\nB) **Fine.** ok`), []);
+});
+
+test('numbered choices are checked, inline choices and a card with none are not (SP-588)', () => {
+  assert.equal(choiceFormProblems('1. Keep it\n2. **Move it.** ok\nYour move: Reply — 1 or 2.').length, 1);
+  assert.deepEqual(choiceFormProblems('Reply A (the Mini) or B (a hosted server).\nYour move: Reply — A or B.'), []);
+  assert.deepEqual(choiceFormProblems('1. check this\n2. check that\nYour move: Reply — go.'), []);
+  assert.deepEqual(choiceFormProblems('Pick option A or B.\nYour move: Reply — A or B.'), []);
+});
+
+test('SP-615: buildCard (the validator ask runs) refuses SP-609\'s card; the corrected card reads Close for relay and page', async () => {
+  const sixty = Array.from({ length: 60 }, (_, i) => `w${i}`).join(' ');
+  const make = (needed) => `@@ASKED\nx\n@@CONTEXT\n${sixty}\n@@NEEDED\n${needed}\nYour move: Close — nothing left to do.`;
+  assert.throws(() => buildCard(make(`Close it.\n${'#'.repeat(29)}`)), /line 2 is a row of # marks/);
+  const { rendered } = buildCard(make('Close it.'));
+  const { postedCardMove } = await import('../../lib/relayLane.js');
+  const { cardMove } = await import('../../tracker/web/render-ticket.mjs');
+  assert.equal(postedCardMove(rendered), 'Close');
+  assert.equal(cardMove(rendered), 'Close');
+});
+
+// ── Every Reply card gives him an answer to click (SP-626) ───────────────────
+
+const asks = (needed) => `@@ASKED\nx\n@@CONTEXT\n${sixty}\n@@NEEDED\n${needed}`;
+
+test('buildCard refuses a Reply card the ticket page would draw no button for (SP-626)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  for (const move of ['with the domain name.', 'once the key is in Doppler.', '\u2014 your three choices.', 'with your number and letter, for example "ii, a".']) {
+    assert.throws(() => mjs.buildCard(asks(`Do it.\nYour move: Reply ${move}`)), /no answer to click/, move);
+  }
+  for (const move of ['"A" or "B", and whether it now reads Working.', '\u2014 "A" or "B", and "one list" or "two".', '"A" or "B" (and when), so it is done.']) {
+    assert.throws(() => mjs.buildCard(asks(`Do it.\nYour move: Reply ${move}`)), /asks two things/, move);
+  }
+});
+
+test('buildCard takes every form the page draws, an SQL block in the ask included (SP-626)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const sql = `Run this.\n\n\n${mjs.sqlBlockFor('docs/SQL/a.sql', 'o/r', 'main')}\n\n\nYour move: Reply "ran it" once it has run.`;
+  for (const needed of [
+    'Run it.\nYour move: Reply "restarted" once the command has run.',
+    'Look.\nYour move: Reply "set" or "missing" after checking.',
+    'Pick.\nA) **Keep it.** Nothing changes.\nB) **Move it.** Takes a day.\nYour move: Reply A or B.',
+    'Reply "go" to queue it as written.\nYour move: Reply \u2014 "go", or what to change.',
+    'It is an open question.\nYour move: Reply in VS Code \u2014 it needs talking through.',
+    'It is done.\nYour move: Close \u2014 nothing to merge.',
+    sql,
+  ]) assert.doesNotThrow(() => mjs.buildCard(asks(needed)), needed);
+});
+
+test('buildCard: steps then one quoted word, a word only mentioned, and Ready to launch (SP-626 round 2)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const { answerControl } = await import('../../tracker/web/render-ticket.mjs');
+  const steps = 'Do these.\n1) **Make the widget.** In the console.\n2) **Add the site key.** In Doppler.\nYour move: Reply "site key is in" once steps 1 and 2 are done.';
+  const body = mjs.renderCard(mjs.parseCard(asks(steps)));
+  const control = answerControl({ status: 'needs your input', goPhrase: 'go', comments: [{ body }] });
+  assert.equal(control.kind, 'words');
+  assert.deepEqual(control.options.map((o) => o.letter), ['site key is in']);
+  const only = (move) => answerControl({ status: 'needs your input', goPhrase: 'go', comments: [{ body: mjs.renderCard(mjs.parseCard(asks(`Look.\nYour move: Reply ${move}`))) }] }).options.map((o) => o.letter);
+  assert.deepEqual(only('"done" once you see "Connected" or "Active".'), ['done']);
+  assert.deepEqual(only('"done", "Saved" will show.'), ['done']);
+  assert.deepEqual(only('"set", "missing" or "other".'), ['set', 'missing', 'other']);
+  assert.doesNotThrow(() => mjs.buildCard(asks('Look.\nYour move: Reply "done" once it runs and what you see matches.')));
+  for (const move of ['"go"', '"restarted"']) assert.throws(() => mjs.buildCard(asks(`Look.\nYour move: Reply ${move} once done.`), 'Ready to launch'), /Ready to launch/, move);
+  assert.throws(() => mjs.buildCard(asks('Look.\nYour move: Reply "merge" or "hold".'), 'Ready to launch'));
+  assert.throws(() => mjs.buildCard(asks('Look.\nYour move: Reply "merge" or "hold".')), /merge or close word/);
+});
+
+test('the card the timeout hand-off writes itself passes the same check (SP-626)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  assert.deepEqual(mjs.answerProblems({ asked: 'x', context: sixty, needed: 'Pick one: (A) try again, (B) finish by hand, or (C) narrow it.\nYour move: Reply \u2014 A, B or C.' }), []);
+});
+
+test('buildCard: every named answer needs a button, and a chat card draws no Go (SP-626 round 3)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const { answerControl } = await import('../../tracker/web/render-ticket.mjs');
+  const opts = 'Pick.\nA) **Keep it.** Nothing changes.\nB) **Move it.** Takes a day.\n';
+  for (const move of ['Reply "done" once you see "Connected", or "failed".', 'Reply "go" to queue it as written, or A or B.', 'Reply "added" once the key is in, and tell me the name.']) {
+    assert.throws(() => mjs.buildCard(asks(`${opts}Your move: ${move}`)), /./, move);
+  }
+  assert.doesNotThrow(() => mjs.buildCard(asks('Look.\nYour move: Reply "done" once you see "Connected" and "Active".')));
+  const chat = mjs.renderCard(mjs.parseCard(asks('The "go" button is broken.\nYour move: Reply in VS Code — it needs talking through.')));
+  assert.equal(answerControl({ status: 'needs your input', goPhrase: 'go', comments: [{ body: chat }] }).kind, 'other');
+});
+
+test('buildCard: any quoted phrase with no button is refused, a look-for phrase is not (SP-626 round 4)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const opts = 'Pick.\nA) **Keep it.** Nothing changes.\nB) **Move it.** Takes a day.\n';
+  for (const needed of [
+    'Do it.\nYour move: Reply "yes" to go and "no" to stop.',
+    'Do it.\nYour move: Reply "done" once you see "Connected" on the page, or "failed" if not.',
+    `${opts}Your move: Reply A or B, or "neither".`,
+  ]) assert.throws(() => mjs.buildCard(asks(needed)), /would get no button|names both|asks two/, needed);
+  for (const needed of [
+    'Look.\nYour move: Reply "done" once you see "Connected" and "Active".',
+    'Look.\nYour move: Reply "done" once the page shows "Connected".',
+  ]) assert.doesNotThrow(() => mjs.buildCard(asks(needed)), needed);
+});
+
+test('buildCard: a chat card is refused in Ready to launch, where nothing acts on a reply (SP-626 round 4)', async () => {
+  const mjs = await import('./operatorCard.mjs');
+  const card = mjs.parseCard(asks('Talk.\nYour move: Reply in VS Code \u2014 it needs talking through.'));
+  assert.deepEqual(mjs.answerProblems(card, 'needs your input'), []);
+  assert.match(mjs.answerProblems(card, 'ready to launch')[0], /Ready to launch/);
+});
+
+// ── SP-627: the card's "Check:" line ────────────────────────────────────────
+import { checkLineProblems } from './operatorCard.mjs';
+
+const checkCard = (needed, extra = {}) => ({ asked: 'a', context: 'c', needed, evidence: '', ...extra });
+const REPLY = 'Your move: Reply "saved" once the keys are in Doppler.';
+
+test('a plain "Check: secret" card is accepted', () => {
+  assert.deepEqual(checkLineProblems(checkCard(`Save A.\nCheck: secret A\n${REPLY}`)), []);
+});
+
+test('a "Check: project" card is accepted, and refused beside the same things a secret check is', () => {
+  assert.deepEqual(checkLineProblems(checkCard('Run the file.\nCheck: project db-file-run\nYour move: Reply "ran it" once it has run.')), []);
+  assert.equal(checkLineProblems(checkCard('Check: project db-file-run\nYour move: Merge, it passed.')).length, 1);
+  assert.equal(checkLineProblems(checkCard('Check: project db-file-run\nYour move: Reply "ran it".', { evidence: 'x' })).length, 1);
+  assert.equal(checkLineProblems(checkCard('Check: project db-file-run --force\nYour move: Reply "ran it".')).length, 1);
+});
+
+test('a check is refused beside lettered choices, a merge choice, Merge or Close, two answers, or evidence', () => {
+  const choices = 'A) **Keep it.** Stays.\nB) **Drop it.** Goes.';
+  assert.equal(checkLineProblems(checkCard(`Pick.\n${choices}\nCheck: secret A\nYour move: Reply A or B.`)).some((p) => p.includes('choices')), true);
+  assert.equal(checkLineProblems(checkCard(`Check: secret A\nMerge choice: A\n${REPLY}`)).length >= 1, true);
+  assert.equal(checkLineProblems(checkCard('Check: secret A\nYour move: Merge, it passed.')).length, 1);
+  assert.equal(checkLineProblems(checkCard('Check: secret A\nYour move: Close, done.')).length, 1);
+  assert.equal(checkLineProblems(checkCard('Check: secret A\nYour move: Reply "saved" or "skip".')).length, 1);
+  assert.equal(checkLineProblems(checkCard(`Check: secret A\n${REPLY}`, { evidence: 'x' })).length, 1);
+});
+
+test('a card linking the Doppler dashboard needs a Check line, or "Check: none" and a reason', () => {
+  const link = 'Open https://dashboard.doppler.com/workplace/w/projects/p/configs/dev';
+  assert.equal(checkLineProblems(checkCard(`${link}\n${REPLY}`)).length, 1);
+  assert.deepEqual(checkLineProblems(checkCard(`${link}\nCheck: none the key is replaced, its name is there already\n${REPLY}`)), []);
+  assert.equal(checkLineProblems(checkCard(`${link}\nCheck: none\n${REPLY}`)).length, 1);
+  assert.deepEqual(checkLineProblems(checkCard(`${link}\nCheck: secret A\n${REPLY}`)), []);
+});
+
+test('validateCard carries the check rules', () => {
+  const card = checkCard(`Check: secret A\nYour move: Close, done.`, { context: sixty });
+  assert.ok(validateCard(card).some((p) => p.includes('"Check:" line is never allowed')));
 });

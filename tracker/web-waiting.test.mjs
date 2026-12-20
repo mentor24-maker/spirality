@@ -82,13 +82,14 @@ test('the tab icon badge says the count (9+ from ten) in the bell\'s colour, and
   assert.equal(faviconBadge(0), null);
   assert.equal(faviconBadge(null), null);
   assert.equal(faviconBadge(undefined), null);
-  assert.deepEqual(faviconBadge(1), { text: '1', colour: BADGE_COLOURS.yellow });
-  assert.deepEqual(faviconBadge(2), { text: '2', colour: BADGE_COLOURS.yellow });
-  assert.deepEqual(faviconBadge(3), { text: '3', colour: BADGE_COLOURS.yellow });
+  assert.deepEqual(faviconBadge(1), { text: '1', colour: BADGE_COLOURS.red });
+  assert.deepEqual(faviconBadge(2), { text: '2', colour: BADGE_COLOURS.red });
+  assert.deepEqual(faviconBadge(3), { text: '3', colour: BADGE_COLOURS.red });
+  assert.equal(BADGE_COLOURS.yellow, undefined);
   assert.deepEqual(faviconBadge(5), { text: '5', colour: BADGE_COLOURS.red });
   assert.equal(faviconBadge(9).text, '9');
   assert.equal(faviconBadge(10).text, '9+');
   assert.equal(faviconBadge(12).text, '9+');
-  assert.equal(bellColour(2), 'yellow');
+  assert.equal(bellColour(2), 'red');
   assert.equal(bellColour(5), 'red');
 });

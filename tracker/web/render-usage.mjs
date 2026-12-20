@@ -24,6 +24,7 @@ export const USAGE_COLUMNS = Object.freeze([
   { key: 'action', label: 'Action' },
   { key: 'ticket', label: 'Ticket' },
   { key: 'model', label: 'Model' },
+  { key: 'account', label: 'Account' },
   ...USAGE_COUNT_COLUMNS,
   { key: 'total', label: 'Total Tokens' },
 ]);
@@ -48,14 +49,14 @@ export function localInputValue(iso) {
 export function filterUsage(rows, { model = '', text = '' } = {}) {
   const needle = String(text).trim().toLowerCase();
   return rows.filter((r) => (!model || r.model === model)
-    && (!needle || [r.action, r.ticket, r.model].some((v) => String(v ?? '').toLowerCase().includes(needle))));
+    && (!needle || [r.action, r.ticket, r.model, r.account].some((v) => String(v ?? '').toLowerCase().includes(needle))));
 }
 
 /** `rows` sorted by `sort` (`{ column, direction }`), ties kept in the order given; as given when there is no sort. */
 export function sortUsage(rows, sort) {
   if (!sort || !USAGE_COLUMNS.some((c) => c.key === sort.column)) return rows.slice();
   const flip = sort.direction === 'descending' ? -1 : 1;
-  const numeric = sort.column !== 'action' && sort.column !== 'ticket' && sort.column !== 'model' && sort.column !== 'at';
+  const numeric = sort.column !== 'action' && sort.column !== 'ticket' && sort.column !== 'model' && sort.column !== 'account' && sort.column !== 'at';
   const value = (r) => (sort.column === 'at' ? Date.parse(r.at) : r[sort.column]);
   const compare = (a, b) => {
     const x = value(a);
@@ -88,6 +89,7 @@ function usageRow(r, timeOf) {
       <td class="action">${escapeHtml(r.action)}</td>
       <td class="ticket">${ticket}</td>
       <td class="model">${escapeHtml(r.model)}</td>
+      <td class="account">${escapeHtml(r.account ?? '')}</td>
       ${USAGE_COUNT_COLUMNS.map((c) => `<td class="count">${tokens(r[c.key])}</td>`).join('')}
       <td class="count total">${tokens(r.total)}</td>
       <td class="actions"><button type="button" class="btn btn-sm" data-edit-usage="${id}" aria-label="Edit This Row">Edit</button>
@@ -120,6 +122,8 @@ function usageFields(r, suffix, { now }) {
     <input id="usage-action${suffix}" name="action" maxlength="200" autocomplete="off" placeholder="Hand-run session" value="${value(r?.action)}">
     <label for="usage-model${suffix}">Model</label>
     <input id="usage-model${suffix}" name="model" maxlength="200" autocomplete="off" placeholder="claude-opus-5-5" value="${value(r?.model)}">
+    <label for="usage-account${suffix}">Account</label>
+    <input id="usage-account${suffix}" name="account" maxlength="200" autocomplete="off" value="${value(r?.account)}">
     <label for="usage-ticket${suffix}">Ticket</label>
     <input id="usage-ticket${suffix}" name="ticket" maxlength="200" autocomplete="off" placeholder="SP-12" value="${value(r?.ticket)}">
     ${USAGE_COUNT_COLUMNS.map((c) => count(c.key, `${c.label} Tokens`)).join('')}`;
@@ -138,7 +142,7 @@ export function readUsageForm(get) {
   if (!model) return { problem: 'Not saved: say which model it ran on (for example, claude-opus-5-5).' };
   const when = new Date(String(get('at') ?? ''));
   if (Number.isNaN(when.getTime())) return { problem: 'Not saved: give the date and time it happened.' };
-  const body = { at: when.toISOString(), action, model, ticket: String(get('ticket') ?? '').trim() || null };
+  const body = { at: when.toISOString(), action, model, ticket: String(get('ticket') ?? '').trim() || null, account: String(get('account') ?? '').trim() || null };
   for (const c of USAGE_COUNT_COLUMNS) {
     const raw = String(get(c.key) ?? '').trim();
     const n = raw === '' ? 0 : Number(raw);
@@ -163,13 +167,39 @@ export function usageDeleteQuestion(r) {
 }
 
 /**
+ * The Account in Use block for the home project's report (`account` is the
+ * server's /claude-account answer): the account the loops sign in with, and
+ * for the operator a Switch Account picker with the stored accounts. Words
+ * only; no token is ever drawn. Nothing when the server has no account to say.
+ */
+export function renderAccountInUse(account) {
+  if (!account?.available) return '';
+  if (account.unreadable) return `<section class="account-in-use"><h2>Account in Use</h2><p class="quiet">${escapeHtml(account.unreadable)}</p></section>`;
+  // The picker leaves out the account the switch names (not the one the lanes use now, which differs while a limit has moved them).
+  const named = String(account.switchAccount ?? '').toLowerCase();
+  const others = (account.accounts ?? []).filter((a) => a.toLowerCase() !== named);
+  const control = account.canSwitch && others.length
+    ? `<form class="switch-account fields"><div class="beside"><label for="switch-account-to">Switch To</label><select id="switch-account-to" name="account">${others.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('')}</select></div>
+        <div class="row"><button type="submit" class="btn btn-primary">Switch Account</button></div></form>`
+    : '';
+  const why = !account.isOperator ? ''
+    : !account.canSwitch ? `<p class="quiet switch-off">Switch Account is off: ${escapeHtml(account.why ?? 'this server cannot write to Doppler')}.</p>`
+      : !others.length ? '<p class="quiet switch-off">No other account has a stored token to switch to.</p>' : '';
+  return `<section class="account-in-use"><h2>Account in Use</h2>
+    <p class="account-now">${escapeHtml(account.inUse?.text ?? 'Not known')}</p>
+    <p class="quiet">Stored accounts: ${(account.accounts ?? []).length ? (account.accounts).map(escapeHtml).join(', ') : 'none'}.</p>
+    ${control}${why}
+    <p class="quiet account-add-note">Adding a new account still takes <code>claude setup-token</code> and <code>bash scripts/claude_token_to_doppler.sh</code> on the Mini. Hand-run sessions keep their own sign-ins.</p></section>`;
+}
+
+/**
  * The whole report for `project`: the title row (the Project picker and
  * Add Usage, the one main action), one line on what it counts, the Add
  * Usage form (hidden until Add Usage opens it), the totals per model, then
  * the rows with a Model picker and a Find box, newest first. `usage` is the
  * server's answer (`{ rows, byModel }`); `now` fills the new row's time.
  */
-export function renderUsage({ projects, project, usage }, { timeOf, now = new Date().toISOString() }) {
+export function renderUsage({ projects, project, usage, account = null }, { timeOf, now = new Date().toISOString() }) {
   const rows = usage?.rows ?? [];
   const byModel = usage?.byModel ?? [];
   const models = byModel.map((m) => m.model).sort((a, b) => a.localeCompare(b));
@@ -179,6 +209,11 @@ export function renderUsage({ projects, project, usage }, { timeOf, now = new Da
       <tbody>${byModel.map((m) => `<tr><td class="name">${escapeHtml(m.model)}</td><td class="count">${tokens(m.actions)}</td>${USAGE_COUNT_COLUMNS.map((c) => `<td class="count">${tokens(m[c.key])}</td>`).join('')}<td class="count total">${tokens(m.total)}</td></tr>`).join('')}
       <tr class="all"><td class="name">All Models</td><td class="count">${tokens(sum('actions'))}</td>${USAGE_COUNT_COLUMNS.map((c) => `<td class="count">${tokens(sum(c.key))}</td>`).join('')}<td class="count total">${tokens(sum('total'))}</td></tr></tbody></table></div>`
     : '';
+  const byAccount = usage?.byAccount ?? [];
+  const accountTable = byAccount.length
+    ? `<div class="table-wrap"><table class="counts report usage-by-account"><thead><tr><th>Account</th><th class="count">Actions</th><th class="count">Total Tokens</th></tr></thead>
+      <tbody>${byAccount.map((a) => `<tr><td class="name">${a.account ? escapeHtml(a.account) : 'Unknown Account'}</td><td class="count">${tokens(a.actions)}</td><td class="count total">${tokens(a.total)}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="quiet">Nothing recorded this week.</p>';
   const list = rows.length
     ? `<form class="usage-filter" role="search">
         <label for="usage-model-filter">Model</label>
@@ -199,6 +234,10 @@ export function renderUsage({ projects, project, usage }, { timeOf, now = new Da
         <div class="row"><button type="submit" class="btn btn-save">Save</button><button type="button" class="btn cancel-add">Cancel</button></div>
       </form>
     </section>
+    ${renderAccountInUse(account)}
+    <h2>This Week by Account</h2>
+    ${accountTable}
+    <p class="quiet usage-account-note">Loop runs only, since Monday 12:00 AM Mountain. Your own use (the desktop app, hand-run threads) is not recorded. A pass on the plain key or the machine's own sign-in shows as Unknown Account.</p>
     <h2>By Model</h2>
     ${summary || '<p class="quiet">No tokens recorded yet.</p>'}
     <h2>Every Action</h2>

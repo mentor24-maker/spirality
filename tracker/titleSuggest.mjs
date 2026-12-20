@@ -12,7 +12,7 @@
  * standard input, never on the command line, so they never show in a
  * process list.
  *
- * `readTitles` is the pure reader for the answer: exactly five non-empty
+ * `readTitles` is the pure reader for the answer: five to eight non-empty
  * lines once numbering, bullets and quotes are stripped and repeats dropped,
  * each under MAX_TITLE_LENGTH characters. Anything else is a `bad-answer`
  * error, never a short list.
@@ -27,9 +27,16 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseSkill } from './commands.mjs';
+import { localFirst, answeredLine } from './localModel.mjs';
+import { claudeAccountChoice, claudeAccountsOutNow, claudeInstantText } from '../scripts/lib/claudeAccount.mjs';
 
 /** How many titles a good answer holds. */
 export const SUGGESTION_COUNT = 5;
+/** How many titles the run is asked for: more than are kept, so five can pass the word limit (SP-651). */
+export const ASKED_COUNT = 8;
+/** The word limits of the task-title rule: a kept title has this many words, at least and at most. */
+export const MIN_TITLE_WORDS = 5;
+export const MAX_TITLE_WORDS = 10;
 /** A suggested title this long or longer makes the answer a bad one. */
 export const MAX_TITLE_LENGTH = 120;
 /** How long one run may take before it is stopped. */
@@ -39,12 +46,15 @@ export const CLAUDE_COMMAND_VAR = 'TRACKER_CLAUDE';
 /**
  * The long-lived Claude sign-in made for unattended jobs (`claude setup-token`),
  * the one the lanes read from Doppler (scripts/loop_runner.sh). The tracker
- * reads it from its own project's Doppler at start and hands it to the
- * suggestion runs only, so they outlive the machine's browser sign-in.
+ * reads it from its own project's Doppler, by the account switch, and hands it
+ * to the suggestion runs only, so they outlive the machine's browser sign-in.
  */
 export const CLAUDE_TOKEN_VAR = 'CLAUDE_CODE_OAUTH_TOKEN';
 /** The skill whose steps are the run's prompt. */
 export const SKILL_FILE = fileURLToPath(new URL('../.claude/skills/suggest-titles/SKILL.md', import.meta.url));
+
+/** The one title rule (SP-651): every title-writing skill follows it, and this run is sent it. */
+export const TITLE_RULE_FILE = fileURLToPath(new URL('../.claude/skills/task-title/SKILL.md', import.meta.url));
 
 /** How much of the run's output is kept: far more than five titles need. */
 const MAX_OUTPUT = 64 * 1024;
@@ -78,29 +88,128 @@ export function hideToken(text, token) {
   return token ? s.split(token).join('[token]') : s;
 }
 
+/** The Doppler key naming the account the lanes (and these runs) use; the lanes' switch, scripts/lib/claude_account.sh. */
+export const CLAUDE_ACCOUNT_SWITCH_VAR = 'CLAUDE_ACCOUNT';
+/** An account's token key is this plus the account name upper-cased (scripts/lib/claude_account.sh). */
+export const CLAUDE_TOKEN_PREFIX = 'CLAUDE_CODE_OAUTH_TOKEN_';
+
 /**
- * The token from Doppler `project`/`config`: `{ token }`, or `{ token: null,
- * why }` saying in plain words why there is none (never the value). `run`
- * is execFile, promised. A value with a space in it is a paste gone wrong
- * and is not used, as on the lanes.
+ * One Doppler value: `{ value }`, `{ missing, why }` for no such secret, or
+ * `{ unreadable, why }` when Doppler could not be asked (worth asking again).
  */
-export async function claudeTokenFromDoppler({ project, config, run }) {
-  if (!project || !config) return { token: null, why: `the project config names no Doppler project and config to read ${CLAUDE_TOKEN_VAR} from` };
+async function readSecret({ key, project, config, run }) {
   let out;
   try {
     ({ stdout: out } = await run('doppler', [
-      'secrets', 'get', CLAUDE_TOKEN_VAR, '--plain',
+      'secrets', 'get', key, '--plain',
       '--project', project, '--config', config, '--no-check-version',
     ], { timeout: 20_000, maxBuffer: 64 * 1024 }));
   } catch (err) {
-    if (/could not find requested secret/i.test(String(err?.stderr ?? ''))) return { token: null, why: `no ${CLAUDE_TOKEN_VAR} in Doppler ${project}/${config}` };
-    // Unreadable (no network yet, say), not missing: worth asking again.
-    return { token: null, why: `Doppler ${project}/${config} could not be read for ${CLAUDE_TOKEN_VAR} (${err?.code ?? 'failed'})`, unreadable: true };
+    if (/could not find requested secret/i.test(String(err?.stderr ?? ''))) return { missing: true, why: `no ${key} in Doppler ${project}/${config}` };
+    return { unreadable: true, why: `Doppler ${project}/${config} could not be read for ${key} (${err?.code ?? 'failed'})` };
   }
-  const token = String(out ?? '').replace(/\r?\n$/, '');
-  if (!token) return { token: null, why: `${CLAUDE_TOKEN_VAR} in Doppler ${project}/${config} is empty` };
-  if (/\s/.test(token)) return { token: null, why: `${CLAUDE_TOKEN_VAR} in Doppler ${project}/${config} has a space or line break in it, so it is not used` };
-  return { token };
+  return { value: String(out ?? '').replace(/\r?\n$/, '') };
+}
+
+/** `{ token }` for a usable token value, else `{ why }` saying what is wrong with it. */
+function usableToken(key, value, project, config) {
+  if (!value) return { why: `${key} in Doppler ${project}/${config} is empty` };
+  if (/\s/.test(value)) return { why: `${key} in Doppler ${project}/${config} has a space or line break in it, so it is not used` };
+  return { token: value };
+}
+
+/**
+ * The token from Doppler `project`/`config`, by the lanes' own order
+ * (scripts/loop_runner.sh): the account the switch (CLAUDE_ACCOUNT) names and
+ * that account's CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>, else the plain
+ * CLAUDE_CODE_OAUTH_TOKEN. Answers `{ token, key, account, note }`, or
+ * `{ token: null, why, note }` saying in plain words why there is none (never
+ * the value). `note` says why the switch was not used, when it was not.
+ * `unreadable` marks Doppler that could not be asked (the caller keeps what
+ * it had). `run` is execFile, promised. A value with a space in it is a paste
+ * gone wrong and is not used, as on the lanes.
+ */
+export async function claudeTokenFromDoppler({ project, config, run, recordFile = null, readRecord = readRecordFile, now = Date.now }) {
+  if (!project || !config) return { token: null, why: `the project config names no Doppler project and config to read ${CLAUDE_TOKEN_VAR} from` };
+  const where = `Doppler ${project}/${config}`;
+  let note = '';
+  const sw = await readSecret({ key: CLAUDE_ACCOUNT_SWITCH_VAR, project, config, run });
+  if (sw.unreadable) return { token: null, why: sw.why, unreadable: true };
+  if (sw.missing) note = `no account switch (${CLAUDE_ACCOUNT_SWITCH_VAR}) in ${where}, so the plain key is used`;
+  else if (!sw.value.trim()) note = `the account switch in ${where} is empty, so the plain key is used`;
+  else if (!/^[A-Za-z0-9][A-Za-z0-9_]*$/.test(sw.value.trim())) note = `the account switch in ${where} is not a plain account name (letters, digits and _), so the plain key is used`;
+  else {
+    const account = sw.value.trim();
+    const moved = await accountsWithQuota({ account, recordFile, readRecord, now, project, config, run });
+    if (moved.unreadable) return { token: null, why: moved.why, unreadable: true };
+    if (moved.note) note = moved.note;
+    // The switch's own account is out: try the accounts with quota, in order.
+    const elsewhere = moved.order && moved.order[0].toLowerCase() !== account.toLowerCase();
+    for (const candidate of elsewhere ? moved.order : []) {
+      const k = `${CLAUDE_TOKEN_PREFIX}${candidate.toUpperCase()}`;
+      const g = await readSecret({ key: k, project, config, run });
+      if (g.unreadable) return { token: null, why: g.why, unreadable: true };
+      const u = g.missing ? { why: g.why } : usableToken(k, g.value, project, config);
+      if (u.token) return { token: u.token, key: k, account: candidate, note: moved.note };
+      note = `${note}; account ${candidate}: ${u.why}`;
+    }
+    if (elsewhere) {
+      // None of the others had a usable token, so the plain key is next.
+      note = `${note}, so the plain key is used`;
+      return plainToken({ project, config, run, note });
+    }
+    const key = `${CLAUDE_TOKEN_PREFIX}${account.toUpperCase()}`;
+    const got = await readSecret({ key, project, config, run });
+    if (got.unreadable) return { token: null, why: got.why, unreadable: true };
+    if (got.missing) note = `account ${account}: ${got.why}, so the plain key is used`;
+    else {
+      const t = usableToken(key, got.value, project, config);
+      if (t.token) return moved.note ? { token: t.token, key, account, note: moved.note } : { token: t.token, key, account };
+      note = `account ${account}: ${t.why}, so the plain key is used`;
+    }
+  }
+  return plainToken({ project, config, run, note });
+}
+
+async function plainToken({ project, config, run, note }) {
+  const got = await readSecret({ key: CLAUDE_TOKEN_VAR, project, config, run });
+  if (got.unreadable) return { token: null, why: got.why, unreadable: true, note };
+  if (got.missing) return { token: null, why: got.why, note };
+  const t = usableToken(CLAUDE_TOKEN_VAR, got.value, project, config);
+  return t.token ? { token: t.token, key: CLAUDE_TOKEN_VAR, note } : { token: null, why: t.why, note };
+}
+
+/** The account record's text, or null when it is missing or cannot be read (nothing is out then). */
+function readRecordFile(file) {
+  try { return readFileSync(file, 'utf8'); } catch { return null; }
+}
+
+/**
+ * Which accounts the lanes found out of quota (SP-645). Reads the project's
+ * account record first; Doppler's key names are listed only when the record
+ * marks an account out until a time still to come, so with nothing out the
+ * runs behave exactly as before. Answers `{ order, note }` (`order`: the
+ * accounts to try, the ones with quota; absent when nothing changes),
+ * or `{ unreadable, why }` when Doppler could not list the names.
+ */
+async function accountsWithQuota({ account, recordFile, readRecord, now, project, config, run }) {
+  if (!recordFile) return {};
+  const recordText = readRecord(recordFile);
+  if (recordText == null) return {};
+  if (!claudeAccountsOutNow(recordText, now()).length) return {};
+  let names;
+  try {
+    const { stdout } = await run('doppler', ['secrets', '--only-names', '--json', '--project', project, '--config', config, '--no-check-version'], { timeout: 20_000, maxBuffer: 256 * 1024 });
+    const parsed = JSON.parse(String(stdout ?? ''));
+    names = Array.isArray(parsed) ? parsed.map(String) : Object.keys(parsed ?? {});
+  } catch (err) {
+    return { unreadable: true, why: `Doppler ${project}/${config} could not list its keys to tell which Claude account is out (${err?.code ?? 'failed'})` };
+  }
+  const choice = claudeAccountChoice({ keys: names, switchValue: account, recordText, nowMs: now() });
+  const said = (s) => `account ${s.account} is out until ${claudeInstantText(s.untilMs)}`;
+  if (choice.kind === 'use') return { order: choice.order, note: `${choice.skipped.map(said).join('; ')}, so account ${choice.inUse} is used` };
+  if (choice.kind === 'all-out') return { note: `every Claude account is out; the first, ${choice.first.account}, resets ${claudeInstantText(choice.first.untilMs)}, so the switch's account is used as before` };
+  return {};
 }
 
 /**
@@ -129,6 +238,28 @@ function cleanLine(line) {
   return text;
 }
 
+/** How many words a title has. */
+export function wordCount(title) {
+  return title.split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Five of the titles, in the order given: the first five that run 5 to 10
+ * words (the task-title rule). When fewer than five do, the rest are filled
+ * from the others, those closest to the limits first, so the answer is
+ * never short; the box keeps the rule as far as the model let it.
+ */
+function keepFive(titles) {
+  const fits = (t) => { const n = wordCount(t); return n >= MIN_TITLE_WORDS && n <= MAX_TITLE_WORDS; };
+  const kept = titles.filter(fits).slice(0, SUGGESTION_COUNT);
+  if (kept.length < SUGGESTION_COUNT) {
+    const miss = (t) => { const n = wordCount(t); return n < MIN_TITLE_WORDS ? MIN_TITLE_WORDS - n : n - MAX_TITLE_WORDS; };
+    const rest = titles.filter((t) => !kept.includes(t)).sort((a, b) => miss(a) - miss(b));
+    kept.push(...rest.slice(0, SUGGESTION_COUNT - kept.length));
+  }
+  return titles.filter((t) => kept.includes(t));
+}
+
 /**
  * The five titles in a run's answer, or a `bad-answer` error saying what was
  * wrong. Blank lines are skipped; a repeat (ignoring case) is dropped before
@@ -136,7 +267,7 @@ function cleanLine(line) {
  */
 export function readTitles(text) {
   const seen = new Set();
-  const titles = [];
+  let titles = [];
   for (const line of String(text ?? '').split(/\r?\n/)) {
     const title = cleanLine(line);
     if (!title) continue;
@@ -145,9 +276,10 @@ export function readTitles(text) {
     seen.add(key);
     titles.push(title);
   }
-  if (titles.length !== SUGGESTION_COUNT) {
-    throw new TitleSuggestError('bad-answer', `the suggester gave ${titles.length} different title${titles.length === 1 ? '' : 's'}, not ${SUGGESTION_COUNT}.`);
+  if (titles.length < SUGGESTION_COUNT || titles.length > ASKED_COUNT) {
+    throw new TitleSuggestError('bad-answer', `the suggester gave ${titles.length} different title${titles.length === 1 ? '' : 's'}, not ${SUGGESTION_COUNT} to ${ASKED_COUNT}.`);
   }
+  titles = keepFive(titles);
   const long = titles.find((t) => t.length >= MAX_TITLE_LENGTH);
   if (long) {
     throw new TitleSuggestError('bad-answer', `a suggested title is ${long.length} characters long; each must be under ${MAX_TITLE_LENGTH}.`);
@@ -163,19 +295,47 @@ export function skillPrompt(file = SKILL_FILE, read = (p) => readFileSync(p, 'ut
 }
 
 /**
+ * The prompt a title run is sent: the suggest-titles steps, then the
+ * task-title skill's rule read in from its own file, so the rule is written
+ * once. Claude and the local model get the same text.
+ */
+export function titlesPrompt(file = SKILL_FILE, read = (p) => readFileSync(p, 'utf8')) {
+  const rule = parseSkill(read(TITLE_RULE_FILE));
+  return `${skillPrompt(file, read)}\n\n${(rule ? rule.steps : read(TITLE_RULE_FILE)).trim()}`;
+}
+
+/**
  * Run `claude -p` with the skill and answer the five titles. `command` is
  * the `claude` to run (claudeCommandOf), `timeoutMs` the limit, `run` the
  * spawn to use (a test may watch it), `token` the long-lived sign-in
  * (CLAUDE_TOKEN_VAR) for the run's environment, or null to run on the
  * machine's own sign-in as before. Rejects with a TitleSuggestError.
  */
-export function suggestTitles({ description, title = null }, { command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
+export async function suggestTitles({ description, title = null }, { local = null, fetchImpl, log = () => {}, ...claudeOptions } = {}) {
   if (typeof description !== 'string' || !description.trim()) {
-    return Promise.reject(new TitleSuggestError('no-description', 'a description is needed to suggest titles from.'));
+    throw new TitleSuggestError('no-description', 'a description is needed to suggest titles from.');
   }
+  // The local model first, when one is set up (SP-646); any failure runs Claude.
+  if (local) {
+    let prompt;
+    try {
+      prompt = titlesPrompt(claudeOptions.skillFile ?? SKILL_FILE);
+    } catch (err) {
+      throw new TitleSuggestError('failed', `the suggest-titles skill could not be read (${err.message}).`);
+    }
+    const attempt = await localFirst({ system: prompt, input: suggestInput({ description, title }), read: readTitles }, { config: local, fetchImpl });
+    log(answeredLine('suggest-titles', attempt));
+    if (attempt.value) return attempt.value;
+  } else {
+    log(answeredLine('suggest-titles', { reason: 'not-configured' }));
+  }
+  return suggestTitlesWithClaude({ description, title }, claudeOptions);
+}
+
+function suggestTitlesWithClaude({ description, title = null }, { command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
   let prompt;
   try {
-    prompt = skillPrompt(skillFile);
+    prompt = titlesPrompt(skillFile);
   } catch (err) {
     return Promise.reject(new TitleSuggestError('failed', `the suggest-titles skill could not be read (${err.message}).`));
   }

@@ -29,6 +29,10 @@
  */
 
 import sharedCard from '../../lib/operatorCard.js';
+import busRelayPlan from '../../lib/busRelayPlan.js';
+import mergeOnComment from '../../lib/mergeOnComment.js';
+import cardCheck from '../../lib/cardCheck.js';
+import { answerControl, cardMove, replyAnswers, replyLetters, replyUnbuttoned } from '../../tracker/web/render-ticket.mjs';
 
 // The one-line move ("Your move: Close — …") is the shared module's rule, read
 // from there so the card `ask` posts and the card the page reads agree (SP-68).
@@ -177,10 +181,77 @@ export function sqlFilesWithoutBlock(text) {
   return findSqlFiles(text).filter((file) => !covered.some((c) => c === file || c.endsWith(`/${file}`)));
 }
 
+/** A repository path as it goes in an address: a space or bracket would end the link. */
+export function urlPath(file) {
+  return String(file).split('/')
+    .map((part) => encodeURIComponent(part).replace(/[()'*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`))
+    .join('/');
+}
+
 /** The run block for one file, ready to paste, with `<commit>` for what cannot be known. */
-export function sqlBlockFor(file, repo) {
+export function sqlBlockFor(file, repo, commit = '<commit>') {
   const slug = repo && /^[^\s/]+\/[^\s/]+$/.test(repo) ? repo : '<owner>/<repo>';
-  return [SQL_BLOCK_HEAD, '', `https://github.com/${slug}/blob/<commit>/${file}`, '', SQL_BLOCK_FOOT].join('\n');
+  return [SQL_BLOCK_HEAD, '', `https://github.com/${slug}/blob/${commit}/${urlPath(file)}`, '', SQL_BLOCK_FOOT].join('\n');
+}
+
+/**
+ * The database files among a pull request's files, as GitHub lists them
+ * (`{ filename, status, changes }`): every `.sql` file added or changed. With
+ * `sqlPaths` (the project's folders for SQL run by hand) only those inside one
+ * count. A removed file, or one only renamed, has nothing new to run.
+ */
+export function databaseFiles(files, sqlPaths = []) {
+  const folders = (sqlPaths || []).map((p) => `${p.replace(/^(\.?\/)+/, '').replace(/\/+$/, '')}/`);
+  return (files || []).filter((f) => /\.sql$/i.test(f?.filename || '')
+    && f.status !== 'removed' && !(f.status === 'renamed' && !f.changes)
+    && (!folders.length || folders.some((dir) => f.filename.startsWith(dir))));
+}
+
+export const NO_SQL_DESCRIPTION = 'No description in the file';
+
+/**
+ * A database file's `-- FEATURE:` and `-- RUN AFTER` header lines as one plain
+ * sentence. Another file is named without its folder or `.sql`, so the
+ * sentence is never read as a second file handed over to run.
+ */
+export function sqlHeaderSentence(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const plain = (s) => s.replace(/(?:[\w.-]+\/)*([\w.-]+)\.sql\b/gi, '$1').trim().replace(/[\s.;,]+$/, '');
+  const header = (re) => lines.map((l) => re.exec(l)?.[1]).filter(Boolean);
+  const feature = plain(header(/^\s*--\s*FEATURE\s*:\s*(.+)$/i)[0] || '');
+  const after = header(/^\s*--\s*RUN AFTER\b\s*:?\s*(.+)$/i)
+    .map((l) => plain(l.split(/\s+(?:—|–|--)\s+|\s+\(/)[0])).filter(Boolean);
+  const what = feature ? feature[0].toUpperCase() + feature.slice(1) : NO_SQL_DESCRIPTION;
+  return `${what}${after.length ? `; run after ${after.join(' and ')}` : ''}.`;
+}
+
+/**
+ * Which of `paths` have no run block in a card's `@@NEEDED`. Read as the card
+ * will show it: the banner's label joins the first line, so a block that opens
+ * `@@NEEDED` is broken on the page and does not count.
+ */
+export function sqlFilesMissingFromNeeded(paths, needed) {
+  const covered = sqlBlockFiles(`${BANNER_LABEL}${needed || ''}`).map((p) => {
+    try { return decodeURIComponent(p); } catch { return p; }
+  });
+  return paths.filter((p) => !covered.includes(p));
+}
+
+/**
+ * The refusal for a Ready to launch card whose pull request has database files
+ * and no run block for them. `missing` is `[{ path, commit, sentence }]`.
+ */
+export function launchSqlRefusal(missing, nothing, repo) {
+  const blocks = missing.map((m) => `${m.path.split('/').pop().replace(/\.sql$/i, '')}: ${m.sentence}\n\n\n${sqlBlockFor(m.path, repo, m.commit)}\n\n`).join('\n');
+  return [
+    `This pull request adds or changes a database file, and the card does not hand it to Dane to run (DOCTRINE 6.5). ${nothing}`,
+    ...missing.map((m) => `  no block for: ${m.path}`),
+    'Put this at the TOP of @@NEEDED, above the merge instructions, one block per file in the order they run:',
+    '',
+    'Run this before you test.',
+    '',
+    blocks,
+  ].join('\n');
 }
 
 /** The refusal for a body handing over SQL files without their run blocks. */
@@ -292,8 +363,148 @@ function evidenceProblems(card) {
   return problems;
 }
 
+export const CHOICE_HEADLINE_MAX_WORDS = 10;
+export const CHOICE_DESCRIPTION_MAX_WORDS = 50;
+
+/**
+ * The lettered (`A) …`) or numbered (`1) …`, `1. …`) choice lines of a card's
+ * `@@NEEDED`, outside fences, as `[{ label, text }]`. Only a run in order
+ * counts (A, B, C… or 1, 2, 3…), of at least two; a numbered run only when the
+ * `Your move:` line names two of its numbers, so a numbered checking list is
+ * never taken for a choice. Choices written inline in a sentence are not read.
+ */
+export function choiceLines(needed) {
+  const prose = fenceLines(needed).filter(({ role }) => role === 'prose').map(({ line }) => line.trim());
+  const lettered = [];
+  const numbered = [];
+  let move = '';
+  for (const line of prose) {
+    if (/^Your move:/i.test(line)) { move = line; continue; }
+    const l = /^([A-Z])\)\s+(.*)$/.exec(line);
+    if (l) {
+      if (l[1] === String.fromCharCode(65 + lettered.length)) lettered.push({ label: l[1], text: l[2] });
+      else if (l[1] === 'A') lettered.splice(0, lettered.length, { label: 'A', text: l[2] });
+      continue;
+    }
+    const n = /^(\d+)[.)]\s+(.*)$/.exec(line);
+    if (n) {
+      if (Number(n[1]) === numbered.length + 1) numbered.push({ label: n[1], text: n[2] });
+      else if (n[1] === '1') numbered.splice(0, numbered.length, { label: '1', text: n[2] });
+    }
+  }
+  if (lettered.length > 1) return lettered;
+  const named = new Set(move.match(/\d+/g) ?? []);
+  return numbered.length > 1 && numbered.filter((o) => named.has(o.label)).length > 1 ? numbered : [];
+}
+
+/**
+ * Problems with the written form of the choices in `@@NEEDED` (SP-588):
+ * `A) **Headline under 10 words.** Fuller description, under 50 words.` A card
+ * with no choices has none.
+ */
+export function choiceFormProblems(needed) {
+  const problems = [];
+  for (const { label, text } of choiceLines(needed)) {
+    const form = `Write option ${label} as: ${label}) **Headline under ${CHOICE_HEADLINE_MAX_WORDS} words.** Fuller description, under ${CHOICE_DESCRIPTION_MAX_WORDS} words.`;
+    const m = /^\*\*(.+?)\*\*\s*(.*)$/.exec(text);
+    if (!m) { problems.push(`@@NEEDED option ${label} has no bold headline. ${form}`); continue; }
+    const headline = countWords(m[1]);
+    const description = countWords(m[2]);
+    if (headline >= CHOICE_HEADLINE_MAX_WORDS) problems.push(`@@NEEDED option ${label}'s headline is ${headline} words; it must be under ${CHOICE_HEADLINE_MAX_WORDS}. ${form}`);
+    if (description >= CHOICE_DESCRIPTION_MAX_WORDS) problems.push(`@@NEEDED option ${label}'s description is ${description} words; it must be under ${CHOICE_DESCRIPTION_MAX_WORDS}. ${form}`);
+  }
+  return problems;
+}
+
+/** The sanctioned way to ask something no button can answer: the ticket page opens a chat for it. */
+const CHAT_MOVE = /^\**\s*Your move:\s*\**\s*Reply in VS Code\b/i;
+/** A second question on the move line: `"A" or "B", and whether …`, `(and when)`. */
+const SECOND_QUESTION = /\band\s+(?:(?:say|tell me)\b|whether\b|when\s*\)|["\u201c][^"\u201d]+["\u201d]\s*,?\s*or\b)/i;
+
+const READY_REPLY_REFUSED = 'In Ready to launch nothing acts on a reply except Merge, Close or a "Merge choice:" letter, so a Reply card there would be a button that does nothing. Use `Your move: Merge` or `Your move: Close`, or ask in Needs your input.';
+
+/**
+ * A Reply card must give Dane an answer to CLICK (SP-626). The card is
+ * rendered and put through the ticket page's own rule, answerControl, so the
+ * door and the page cannot disagree: whatever the page would draw no button
+ * for is refused here, however it is worded. Measured 2026-12-17: 89 of the
+ * 118 cards since Dec 1 that asked for anything but merge, close or go had
+ * no button, each one a wording the page had not been taught.
+ */
+export function answerProblems(card, status = 'needs your input') {
+  if (readYourMove(card.needed) !== 'Reply') return [];
+  const move = String(card.needed).split('\n').map((l) => l.trim()).filter(Boolean).at(-1);
+  const real = String(status || 'needs your input').trim().toLowerCase();
+  if (CHAT_MOVE.test(move)) {
+    // Nothing acts on a reply in Ready to launch, so a chat there ends with no way to hand the answer back.
+    return real === 'ready to launch' ? [READY_REPLY_REFUSED] : [];
+  }
+  const body = renderCard(card);
+  if (cardMove(body) !== 'Reply') {
+    return ['The ticket page cannot read "Your move" off this card as posted, so it would draw no button. Remove any line of # marks from @@NEEDED; the card draws its own.'];
+  }
+  if (SECOND_QUESTION.test(move)) {
+    return [`"${move}" asks two things, and one click answers one. Ask one question, or make each combination its own lettered option.`];
+  }
+  const loose = replyUnbuttoned(move);
+  if (loose) {
+    return [`"${move}" quotes "${loose}", which would get no button. Quote only the answers he can click, and say what to look for without quotes, or after "see" (once you see "Connected").`];
+  }
+  const named = replyAnswers(move), letters = replyLetters(move);
+  if (named.length && letters.length && !named.every((a) => letters.includes(a))) {
+    return [`"${move}" names both quoted words and letters, and the page draws only one kind, so some answer would have no button. Name letters only, or one quoted word only.`];
+  }
+  const control = answerControl({ status: real, goPhrase: busRelayPlan.GO_PHRASE, comments: [{ body }] });
+  if (control?.kind === 'words') {
+    // A merge or close word in quotes would post with none of the "are you sure" questions the real buttons ask.
+    const risky = control.options.find((o) => mergeOnComment.isMergeCommand(o.letter) || busRelayPlan.isCloseCommand(o.letter));
+    if (risky) return [`"${risky.letter}" is a merge or close word. Posting it would act with no "are you sure" question. Use \`Your move: Merge\` or \`Your move: Close\` instead, which draw the buttons that ask first.`];
+  }
+  if (real === 'ready to launch') {
+    // The relay's hand-back skips Ready to launch (HANDBACK_WATCH), so only a merge choice's letter is acted on there.
+    if (control?.kind === 'pick' && readMergeChoice(card.needed)) return [];
+    return [READY_REPLY_REFUSED];
+  }
+  if (control && control.kind !== 'other') return [];
+  return [
+    'This card gives Dane no answer to click; he does not type replies (SP-626). Do one of these:\n' +
+    '  - one thing to report: name it in quotes, `Your move: Reply "restarted" once the command has run.`\n' +
+    '    First ask whether you can check it yourself; if you can, do not ask him.\n' +
+    '  - a choice: `A) **Headline.** Description` lines, your best guesses included, then `Your move: Reply A or B.`\n' +
+    '  - a question only a conversation can settle: `Your move: Reply in VS Code \u2014 a short reason.`',
+  ];
+}
+
+/**
+ * The card's "Check:" line (SP-627): what is allowed, and what a card that links
+ * the Doppler dashboard must carry. A card that names a check is a plain
+ * report-back ask a machine can settle; it never carries a decision, a merge or
+ * money, so each of those is refused with the check on it. Whether the check
+ * already passes, or can be read, is `ask`'s own step (it needs Doppler).
+ */
+export function checkLineProblems(card) {
+  const problems = [];
+  const check = cardCheck.readCheck(card.needed);
+  const links = cardCheck.linksDopplerDashboard(card.context, card.needed, card.evidence);
+  if (!check.found) {
+    if (links) problems.push('The card links the Doppler dashboard, so it asks him to save a key, and a machine can see when it is saved. Add a "Check: secret NAME[, NAME]" line above "Your move:" (the ticket then moves on by itself), or "Check: none <short reason>" when no check applies (a key being replaced, whose name is there already).');
+    return problems;
+  }
+  if (check.kind === 'error') { problems.push(`The card's check line is not usable: ${check.why}.`); return problems; }
+  if (check.kind !== 'secret' && check.kind !== 'project') return problems;
+  const why = (what) => `A "Check:" line is never allowed on a card with ${what}: a check moves a ticket without his word, and those stay his click. Drop the line.`;
+  if (choiceLines(card.needed).length) problems.push(why('lettered or numbered choices'));
+  if (readMergeChoice(card.needed)) problems.push(why('a "Merge choice:" line'));
+  const move = readYourMove(card.needed);
+  if (move && move !== 'Reply') problems.push(why(`a "Your move: ${move}"`));
+  const last = String(card.needed).split('\n').map((l) => l.trim()).filter(Boolean).at(-1) || '';
+  if (replyAnswers(last).length + replyLetters(last).length > 1) problems.push(why('more than one answer on its "Your move:" line'));
+  if (costlyTriggers(card.needed).length || String(card.evidence || '').trim()) problems.push(why('money or something that cannot be undone (@@EVIDENCE)'));
+  return problems;
+}
+
 /** Every problem with a card, as plain sentences. Empty when the card is good. */
-export function validateCard(card) {
+export function validateCard(card, status) {
   const problems = [];
   const words = countWords(card.context);
   if (!card.asked) {
@@ -304,10 +515,13 @@ export function validateCard(card) {
   else if (words > CONTEXT_MAX_WORDS) problems.push(`@@CONTEXT is ${words} words; the ceiling is ${CONTEXT_MAX_WORDS}. The long version belongs in the description (use describe).`);
   if (!card.needed) problems.push('@@NEEDED is empty. State the specific ask. "Nothing right now" is a fine answer, but write it down.');
   problems.push(...yourMoveProblems(card.needed));
+  problems.push(...choiceFormProblems(card.needed));
+  problems.push(...answerProblems(card, status));
   problems.push(...mergeChoiceProblems(card.needed));
   problems.push(...mergeChoiceOutsideNeededProblems(card));
   problems.push(...dopplerWriteProblems(card));
   problems.push(...evidenceProblems(card));
+  problems.push(...checkLineProblems(card));
   // @@ASKED is exempt: the card puts his words in a fence of its own, where a
   // "> " line of his is literal text and survives.
   for (const name of ['context', 'needed', 'evidence']) {
@@ -430,9 +644,9 @@ export function cardSurvived(card, savedText) {
 }
 
 /** Parse + validate + render. Throws with every problem listed. */
-export function buildCard(text) {
+export function buildCard(text, status) {
   const card = parseCard(text);
-  const problems = validateCard(card);
+  const problems = validateCard(card, status);
   if (problems.length) {
     throw new Error(`The card is not in the required shape:\n\n- ${problems.join('\n- ')}\n\nNothing was posted and no status was moved.`);
   }

@@ -232,33 +232,158 @@ CLAUDE_CODE_OAUTH_TOKEN from Doppler spirality/dev` or why it could not and
 that `this pass uses this machine's own Claude sign-in` (the old way, kept as
 the fallback). `npm run doctor` reports the key present or missing.
 
+The how-to for Dane, every switch in one place, is
+[SWITCHING_CLAUDE_ACCOUNTS.md](SWITCHING_CLAUDE_ACCOUNTS.md) (SP-649).
+
+**One token per account, and a switch (SP-581).** Each Claude account's token
+is stored once under its own name, `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>` (the
+name you give it, upper-cased; letters, digits and `_`), and one value,
+`CLAUDE_ACCOUNT=<account>`, in the same Doppler project and config says which
+account the lanes use. Before each pass the runner reads the switch, then that
+account's token, so a change of the switch moves every lane from its next pass
+with no restart. The line under START then reads `this pass signs in to Claude
+with CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT> (account <account>) from Doppler
+spirality/dev`. With no switch, or a switch whose token is missing, empty or
+not one word, the same line says so first and the pass uses the plain
+`CLAUDE_CODE_OAUTH_TOKEN`, then the machine's own sign-in, exactly as before.
+The plain key keeps working until it is retired. The names are written once,
+in `scripts/lib/claude_account.sh`; no account name is written in the
+repository.
+
+**A switch lifts the other account's usage-limit pause (SP-640).** When a usage
+limit stops a pass, the project's stand-down file now records `account`, the
+account that pass signed in with (none for the plain key or the machine's own
+sign-in). On each stood-down beat the runner reads the switch and passes it to
+`loop_policy.mjs check --account <name>`; if the pause names a different
+account, the file is removed, the log gets `lifted the usage-limit stand-down
+set on account A (until …): the switch now names account B`, and the pass
+starts. So a switch made on any machine frees every lane within one check (15
+minutes at most). A pause with no account, one on the same account, a quiet
+window and an unreadable switch hold exactly as before. To start lanes at once
+on the Mini: `node scripts/lib/wakeLane.mjs <lane>`.
+
+**A limit on one account moves the lanes to the next (SP-641).** Every account
+with a stored token (the Doppler names `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>`,
+listed by name only) is a candidate. The account `CLAUDE_ACCOUNT` names comes
+first; the others follow in order of name. Each project keeps a record beside
+its stand-down file, `<logDir>/<projectSlug>-claude-accounts` (JSON: for each
+account a usage limit closed, when it resets; `inUse`, the account the last
+pass used; `switchSeen`, the switch as last read; names and times, never a
+token). When a limit closes a pass, the runner marks that account out until its
+reset and, if another account still has quota, writes no stand-down: the lane
+goes again at its usual wake time and the line under START says `... (account
+B) from Doppler spirality/dev: account A is out until Dec 18 5:22pm MT`. A
+rollover is housekeeping and asks nothing. Once the reset passes, the
+preferred account is used again. Only when every account is out does the
+runner write the stand-down (recorded against the switch's account, so only a
+hand switch lifts it), until the earliest reset, and log `every Claude account
+is out; the lanes pause until <time>, when account A resets`: that line is the
+alarm, a fact and not a move of Dane's. A hand switch always wins: when
+`CLAUDE_ACCOUNT` reads differently from `switchSeen`, that account's out mark
+is cleared and it is used from the next pass. A third account joins with
+`claude setup-token` and `bash scripts/claude_token_to_doppler.sh`, with no
+code change. A record that is not JSON, a name list Doppler will not give, or
+the plain key in use leaves the pass exactly as before; delete the record file
+to make the lanes forget what they marked out. Each project's lanes find an
+out account for themselves on their first pass.
+
+**A usage cutoff stops an account before the wall (SP-647).** With
+`usageLimitSleep` on, each pass is preceded by one tiny Claude run (Haiku, no
+tools, no MCP servers, in an empty folder) on the token the pass is about to
+use (`scripts/lib/usageProbe.mjs`). Claude prints the account's usage with it
+(`--output-format stream-json --verbose`: a `rate_limit_event` whose
+`unifiedWindows` hold `five_hour` and `seven_day`, each `utilization` 0 to 1
+and `resetsAt`), and `lib/usageCutoff.js` compares it with **Stop at Usage
+(%)** on the Settings page (`usage.stop-at`, 50 to 100, default 95; 100 turns
+it off). At or past the cutoff in either window, the lane writes a SKIP line
+(`the account's weekly usage is 96%, at or past the 95% cutoff set on the
+Settings page`) and marks the account out until that window resets, through
+the same path as a limit that closed a pass: another account with quota is
+used next, or every lane stands down (a stand-down is capped at 8 hours, so a
+weekly reset days away is checked again then). Under the cutoff, the line
+under START reads `usage check: usage five-hour 35%, weekly 92%, under the 95%
+cutoff`. A check that fails or reports nothing runs the pass as before, and
+four "over" answers in a row with no stand-down taking hold sleep the wake time
+so the check never runs back to back. To read an account's usage by hand:
+`node scripts/lib/usageProbe.mjs` (it signs in as `claude` does there).
+
 To make and store a new one (a **browser login** on the Mini, by whoever
 holds the Claude account the loops run on, then a **real secret value**):
 
 ```bash
 claude setup-token                          # opens the browser; prints the token
-bash scripts/claude_token_to_doppler.sh     # paste it when asked; it is not shown
+bash scripts/claude_token_to_doppler.sh     # asks which account, then the token; it is not shown
 ```
 
-The second prints `Stored: CLAUDE_CODE_OAUTH_TOKEN is set in Doppler
-spirality/dev and reads back the same`, never the value, and exits non-zero
-saying why if the write or the read-back fails. Each lane's next pass reads
-the new token; nothing needs restarting for the lanes. A setup-token lasts
+The second asks which account the token is for (the token cannot say, so your
+answer is the only record), prints `Stored: CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>
+is set in Doppler spirality/dev and reads back the same`, never the value, and
+exits non-zero saying why if the write or the read-back fails. It then offers
+to make that account the one the lanes use. To move the lanes between accounts
+that already have a token, with no new token and no browser:
+
+```bash
+bash scripts/claude_account_switch.sh <account>   # refuses an account with no stored token; reads the switch back
+```
+
+The same switch is a control on the tracker's Reporting > API Usage page
+(SP-642): **Account in Use** names the account the lanes will sign in with, and
+the project's operator picks another stored account under **Switch Account**.
+The tracker writes `CLAUDE_ACCOUNT` through its own Doppler token (the file the
+manifest's `dopplerWriteTokenFile` names; the lanes' token stays read-only),
+reads it back, wakes the three lanes so a usage-limit pause on the old account
+lifts at once (SP-640), and shows the new account only after the read-back. A
+refused account, write or read-back says why on the page and leaves the old
+account showing. When a usage limit has moved the lanes to the next stored
+account (SP-641), **Account in Use** shows that account and says the switch's
+account is out until when; the picker lists every stored account but the one the
+switch names. Without that file the page shows the account and says the
+control is off.
+
+Each lane's next pass reads the switch and token; nothing needs restarting for
+the lanes. A setup-token lasts
 about a year: make the next one before it ends, and whenever the account the
 loops run on changes.
 
+**Which Claude account the lanes bill.** A pass that signs in with the
+token bills the account that made the token. `claude setup-token` takes that
+account from whoever is signed in to claude.ai in the browser it opens, not
+from the Mini's Claude Code sign-in. So signing the Mini in to another
+account (`claude auth logout`, then `claude auth login`) moves only the
+passes that fall back to the machine's own sign-in, and each lane's log says
+under every START line which one a pass used. To move the loops to another
+account whose token is already stored, run `claude_account_switch.sh` with its
+name. To add an account, sign the Mini's browser in to claude.ai as that account first, then
+make and store its token as above. The tracker's suggestions still read the
+plain key, once at start, until SP-582. The token cannot say whose it is: it may only run
+requests, so neither `claude auth status` with it set nor the account
+profile names an email. Check the browser before you run `claude setup-token`;
+that is the only record of the account.
+
+On 2026-12-10 Dane switched the Mini and the MacBook from one of his
+Claude accounts to the other. He found the account he was switching to was
+already at 65 percent of its week, while he believed the loops had been on
+the other one since the weekend. The Mini's own sign-in had been on the
+other account on 2026-12-06. But that night at 10:46 PM a token made on the
+Mini went into Doppler, and from 2026-12-07 on about 85 percent of lane
+passes used it. Switching the Mini's sign-in had not moved them.
+
 The tracker's own Claude runs, the Add Task box's title suggestions and the
 next-task suggestions (`tracker/titleSuggest.mjs`, `tracker/nextSuggest.mjs`),
-use the same token (SP-390). The tracker reads it from the same Doppler
-project and config **once, when it starts** (`loadClaudeToken` in
-`tracker/server.mjs`), and hands it to those runs only. Its log says
-`title and next-task suggestions: signed in with the long-lived
-CLAUDE_CODE_OAUTH_TOKEN from Doppler spirality/dev (the value is not shown).`
-or why not, and then they use the machine's own sign-in as before. A token
-stored after the tracker started reaches it at its next restart (any merge
-that changes the tracker restarts it; by hand,
-`kill $(lsof -nP -t -iTCP:4180 -sTCP:LISTEN)`, and launchd starts it again;
-see `docs/TRACKER_MVP.md`).
+use the same token (SP-390) and follow the same account switch as the lanes
+(SP-582): the account `CLAUDE_ACCOUNT` names, whose token is
+`CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>`, else the plain `CLAUDE_CODE_OAUTH_TOKEN`,
+else the machine's own sign-in. The tracker reads them from the same Doppler
+project and config when it starts and again at most every three minutes
+(`loadClaudeToken` in `tracker/server.mjs`, kept by
+`tracker/claudeSignIn.mjs`), and hands the token to those runs only, so a
+switch changed in Doppler reaches the suggestions within a few minutes with
+no restart. Its log says `title and next-task suggestions: signed in with the
+long-lived CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT> (account <name>) from Doppler
+spirality/dev (the value is not shown).` or why not, and then they use the
+plain key or the machine's own sign-in as before. It writes a line only when
+that changes. A read that fails after a good one keeps the good token and
+says so once.
 
 So the question is never "shall I start one", it is "what is it doing":
 
@@ -285,10 +410,18 @@ Three things the log can say that need a person:
   sign-in has an end date, and that date is a week away or less. Same fix as
   above, before the date: `claude setup-token`, then
   `bash scripts/claude_token_to_doppler.sh`. Said at most once a day.
+- **"ALARM: the lanes of … reach Doppler unscoped"**, on the bus once per
+  project (SP-610), then a `Fixed:` line when a later pass is scoped. The
+  runner's `LANE DOPPLER NOT SCOPED` log line, said where Dane sees it. Fix:
+  `docs/ONBOARDING_A_PROJECT.md`, "Gap: another project's lanes are not scoped
+  yet". A stamp in the lane's watchdog folder keeps it to one post.
 - **"hit the time limit"** twice on one ticket: a gate that will not go green.
   Read the ticket and hand it back or `ask`.
 - **Nothing written for hours** while the queue has work: `--status` says
   whether the runner is alive. A stale lock clears itself on the next start.
+  When every lane's log stopped in the same minute, the Mini's desktop
+  session ended and nothing starts until Dane is logged in again:
+  [MINI_CRASHES.md](MINI_CRASHES.md#when-the-desktop-session-ends-and-the-mini-keeps-running).
 - **`SKIP /loop-build (no work: …; Claude not started)`** is normal (SP-292).
   Before each pass the runner asks the tracker, with no AI, whether the lane
   has anything to do (`scripts/work_check.sh`: claimable tickets for build,
@@ -328,13 +461,13 @@ project's relay runs on the same Mini, so only the tracker's home project
 watches the disk and only it has the two limits. A read that fails says
 `disk: cannot tell (<why>)`, never fine.
 
-A project whose config lists `autoMergeLanes` (StarCaster's Lanes A and B;
-Spirality and WaveCenter list none) also gets the auto-merge lanes from the
+A project whose config lists `autoMergeLanes` (StarCaster's Lanes A and B,
+Spirality's Lane A for tests and documents; WaveCenter lists none) also gets the auto-merge lanes from the
 same pass: an eligible ticket is announced, and when its hour ends with no
 comment from you the relay merges it through those same gates, one pull
 request at a time (the merge window), and moves it on exactly as above.
 "stop auto-merging" on any ticket or the bus stops them until "resume
-auto-merging". The rules are in `docs/LOOP_CONTRACT.md`, "StarCaster's
+auto-merging". The rules, and what is texted to you, are in `docs/LOOP_CONTRACT.md`, "The
 auto-merge lanes".
 
 ```bash
@@ -372,6 +505,33 @@ loop makes its own worktree per task):
 /loop 30m loop-build
 /loop 30m loop-review
 ```
+
+### Working on the Mini from the MacBook's VS Code
+
+Dane's VS Code on the MacBook opens folders that live on the Mini, over SSH
+(set up 2026-12-16, SP-605). A Claude session in that window runs on the Mini,
+as `daneofearth`. From the MacBook Terminal, for any project's folder:
+
+```bash
+"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --remote ssh-remote+mac-mini /Users/daneofearth/WebApps/<project>
+```
+
+- **Use the full path above.** On the MacBook the short command `code` opens
+  Cursor, a different editor.
+- **It is the Mini when** the window's bottom-left corner says
+  `SSH: mac-mini`. In a Claude session, `pwd` starts with
+  `/Users/daneofearth`; on the MacBook it starts with `/Users/mentor`.
+- **To open Claude,** press Cmd+Shift+P, keep the `>` already in the box, and
+  run `Claude Code: Open in New Tab`. The Claude icon at the editor's top
+  right shows only while a file is open.
+- **That folder is the lanes' folder too.** Each lane pass starts from it and
+  pulls `main`, so leave it on `main` and make changes in a worktree
+  ([DOCTRINE.md](DOCTRINE.md) 6.1).
+
+Two extensions make it work: Remote - SSH (`ms-vscode-remote.remote-ssh`) in
+VS Code on the MacBook, and Claude Code (`anthropic.claude-code`) on the
+Mini's side. If the Mini is rebuilt, the second has to be installed again: in
+the connected window's Extensions list, choose "Install in SSH: mac-mini".
 
 ### Which leftover worktrees can go
 

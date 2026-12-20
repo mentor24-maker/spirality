@@ -1,0 +1,3 @@
+## 2026-12-08 — Additional metrics for KPIs pod on Reporting, second send-back (#480)
+
+Review found that when a Type is picked on the Reporting page, % Features and Human Hours / Feature mixed two sets of tasks: Features Completed counts every type, while Tasks Completed and Human Hours count only the picked one, so Type = Fix could read 200%. With a Type picked, those two figures now show the quiet note "every type only" (in the tile and in its popup), and they come back when Type is Any. The second row's labels were meant to be smaller than the top row but an older style rule won; that is fixed. The tests now use numbers that tell the two ratios apart from the fixed 40, and cover a picked Type.

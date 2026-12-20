@@ -10,9 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { openStore, StoreError } from './store.mjs';
 import { mountainDate } from './progressReport.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken } from './server.mjs';
+import { createAccountSwitch } from './claudeAccountSwitch.mjs';
+import { startServer, keepServing, settingsFromEnv, setupSettingsOf, viaPublicAddress, failureCounter, outsidePageUrl, loadClaudeToken, usageWeekStart, usageByAccount } from './server.mjs';
 import { DANE_FIELDS, STEPS } from '../scripts/onboard/onboard.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
+import scratchGit from '../lib/scratchGit.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 
 /**
@@ -543,6 +545,73 @@ test('POST then GET /projects/:slug/suggest-next runs claude on a fresh copy and
   } finally { await f.cleanup(); }
 });
 
+test('suggest-next with shape map sends wantedShape map, answers the map after a restart, and refuses any other shape', async () => {
+  const f = await fixture();
+  try {
+    const map = { title: 'Write the map', have: [], missing: [{ name: 'Backups', why: 'one disk', from: 'the plan' }] };
+    const x = suggestScratch(f.dir, JSON.stringify(map));
+    f.store.updateProject('alpha', { repo: 'me/app' });
+    const at = await f.serve(f.store, { suggest: { claudeBin: x.stub, source: () => x.repo, tmpRoot: x.tmpRoot } });
+    const bad = await f.call('POST', '/projects/alpha/suggest-next', { at, body: { shape: 'list' } });
+    assert.equal(bad.status, 400, bad.text);
+    assert.match(bad.text, /bad-field/);
+    const started = await f.call('POST', '/projects/alpha/suggest-next', { at, body: { shape: 'map', type: 'Fix', guidance: 'accounts' } });
+    assert.equal(started.status, 202, started.text);
+    assert.equal(started.body.run.shape, 'map');
+    const done = await settledSuggest(f, at, 'alpha');
+    assert.equal(done.body.state, 'done', done.text);
+    assert.deepEqual([done.body.shape, done.body.map.title, done.body.map.order, done.body.suggestions], ['map', 'Write the map', ['Backups'], undefined]);
+    const input = JSON.parse(x.recorded().input);
+    assert.equal(input.wantedShape, 'map');
+    assert.ok(!('wantedType' in input), 'a map has no type');
+    const again = await f.serve(f.store);
+    assert.deepEqual((await f.call('GET', '/projects/alpha/suggest-next', { at: again })).body.map, done.body.map);
+  } finally { await f.cleanup(); }
+});
+
+test('suggest-next gives claude the recently closed tickets, and an answer naming one in related or a link loses it', async () => {
+  const f = await fixture();
+  try {
+    const three = [1, 2, 3].map((n) => ({ title: `Add thing ${n}`, description: '', why: '' }));
+    const old = new Date(Date.now() - 31 * 86400000).toISOString();
+    const stale = f.store.importTicket({ source: 'test', sourceId: '1', createdAt: old, updatedAt: old, project: 'alpha', name: 'Closed long ago', status: 'live', actor: f.machine.id });
+    const done = f.store.fileTicket({ project: 'alpha', name: 'Just finished', status: 'queued', actor: f.machine.id });
+    f.store.changeTicket(done.id, { actor: f.human.id, status: 'live', outcome: 'duplicate' });
+    f.store.fileTicket({ project: 'alpha', name: 'Still open', status: 'queued', actor: f.machine.id });
+    three[0] = { ...three[0], related: [done.id], links: [{ label: 'x', ticket: done.id }] };
+    const x = suggestScratch(f.dir, JSON.stringify(three));
+    f.store.updateProject('alpha', { repo: 'me/app' });
+    const at = await f.serve(f.store, { suggest: { claudeBin: x.stub, source: () => x.repo, tmpRoot: x.tmpRoot } });
+    await f.call('POST', '/projects/alpha/suggest-next', { at });
+    const result = await settledSuggest(f, at, 'alpha');
+    assert.equal(result.body.state, 'done', result.text);
+    assert.ok(!('related' in result.body.suggestions[0]) && !('links' in result.body.suggestions[0]), result.text);
+    const input = JSON.parse(x.recorded().input);
+    assert.deepEqual(input.recentlyClosed, [{ id: done.id, name: 'Just finished', endedAs: 'duplicate' }]);
+    assert.ok(!input.openTickets.some((t) => t.id === done.id || t.id === stale.id));
+  } finally { await f.cleanup(); }
+});
+
+test('suggest-next gives claude the project\'s context documents, and an empty list when it has none', async () => {
+  const f = await fixture();
+  try {
+    const three = [1, 2, 3].map((n) => ({ title: `Add thing ${n}`, description: '', why: '' }));
+    const x = suggestScratch(f.dir, JSON.stringify(three));
+    f.store.updateProject('alpha', { repo: 'me/app' });
+    const at = await f.serve(f.store, { suggest: { claudeBin: x.stub, source: () => x.repo, tmpRoot: x.tmpRoot } });
+    const run = async () => {
+      await f.call('POST', '/projects/alpha/suggest-next', { at });
+      assert.equal((await settledSuggest(f, at, 'alpha')).body.state, 'done');
+      return JSON.parse(x.recorded().input).contextDocuments;
+    };
+    assert.deepEqual(await run(), []);
+
+    const words = 'Next we want a weekly email summary.';
+    f.store.addProjectDoc({ project: 'alpha', name: 'aims.md', type: 'text/markdown', bytes: Buffer.from(words), actor: f.human.id });
+    assert.deepEqual(await run(), [{ name: 'aims.md', type: 'text/markdown', size: words.length, text: words }]);
+  } finally { await f.cleanup(); }
+});
+
 test('suggest-next fails with a plain message for a project with no repository, a bad answer, or no claude', async () => {
   const f = await fixture();
   try {
@@ -663,39 +732,78 @@ test('with the long-lived sign-in given, both suggestion runs hand CLAUDE_CODE_O
   } finally { await f.cleanup(); }
 });
 
-test('loadClaudeToken reads CLAUDE_CODE_OAUTH_TOKEN from the project\'s Doppler, and every way there is none says why in one line without the value', async () => {
+test('loadClaudeToken follows the account switch, then the plain CLAUDE_CODE_OAUTH_TOKEN, and every way there is none says why in one line without the value', async () => {
   const config = () => ({ dopplerProject: 'proj', dopplerConfig: 'prd' });
   const calls = [];
-  const answering = (fn) => async (cmd, args) => { calls.push([cmd, ...args].join(' ')); return fn(); };
-  const got = await loadClaudeToken({ env: {}, loadConfig: config, run: answering(() => ({ stdout: `${SIGN_IN}\n` })) });
-  assert.equal(got.token, SIGN_IN);
-  assert.equal(got.line, 'title and next-task suggestions: signed in with the long-lived CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/prd (the value is not shown).');
-  assert.equal(calls[0], 'doppler secrets get CLAUDE_CODE_OAUTH_TOKEN --plain --project proj --config prd --no-check-version');
+  const fail = (stderr, code = 1) => Object.assign(new Error('failed'), { stderr, code });
+  // A store holding `held`: a key not in it is "could not find requested secret"; an Error value is thrown.
+  const holding = (held) => async (cmd, args) => {
+    calls.push([cmd, ...args].join(' '));
+    const key = args[2];
+    if (!(key in held)) throw fail(`Error: Could not find requested secret: ${key}`);
+    if (held[key] instanceof Error) throw held[key];
+    return { stdout: `${held[key]}\n` };
+  };
+  const load = (held, over = {}) => loadClaudeToken({ env: {}, loadConfig: config, run: holding(held), ...over });
 
-  const fail = (stderr, code = 1) => async () => { throw Object.assign(new Error('doppler failed'), { stderr, code }); };
+  // No switch: the plain key, with the switch's absence said in the line.
+  const plain = await load({ CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN });
+  assert.equal(plain.token, SIGN_IN);
+  assert.equal(plain.line, 'title and next-task suggestions: no account switch (CLAUDE_ACCOUNT) in Doppler proj/prd, so the plain key is used; signed in with the long-lived CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/prd (the value is not shown).');
+  assert.match(calls[0], /^\S+ \S+ get CLAUDE_ACCOUNT --plain --project proj --config prd --no-check-version$/);
+
+  // A switch naming an account whose token is stored: that account's token, the account named in the line.
+  const picked = await load({ CLAUDE_ACCOUNT: 'mentor24', CLAUDE_CODE_OAUTH_TOKEN_MENTOR24: 'tok-mentor', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN });
+  assert.equal(picked.token, 'tok-mentor');
+  assert.equal(picked.line, 'title and next-task suggestions: signed in with the long-lived CLAUDE_CODE_OAUTH_TOKEN_MENTOR24 (account mentor24) from Doppler proj/prd (the value is not shown).');
+  assert.ok(calls.some((c) => c.includes(' get CLAUDE_CODE_OAUTH_TOKEN_MENTOR24 ')));
+
+  // A switch whose token is missing, empty or pasted wrong: said, then the plain key.
+  for (const [held, why] of [
+    [{ CLAUDE_ACCOUNT: 'gone', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /account gone: no CLAUDE_CODE_OAUTH_TOKEN_GONE in Doppler proj\/prd, so the plain key is used; signed in/],
+    [{ CLAUDE_ACCOUNT: 'a', CLAUDE_CODE_OAUTH_TOKEN_A: '', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /account a: CLAUDE_CODE_OAUTH_TOKEN_A in Doppler proj\/prd is empty, so the plain key is used/],
+    [{ CLAUDE_ACCOUNT: 'a', CLAUDE_CODE_OAUTH_TOKEN_A: 'two words', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /account a: .*has a space or line break in it, so it is not used, so the plain key is used/],
+    [{ CLAUDE_ACCOUNT: 'bad name!', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /not a plain account name .*so the plain key is used/],
+    [{ CLAUDE_ACCOUNT: '', CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, /the account switch in Doppler proj\/prd is empty, so the plain key is used/],
+  ]) {
+    const r = await load(held);
+    assert.equal(r.token, SIGN_IN, r.line);
+    assert.match(r.line, why);
+    assert.ok(!r.line.includes(SIGN_IN) && !r.line.includes('tok-mentor'), r.line);
+  }
+
+  const unreachable = fail('Unable to reach Doppler', 'ETIMEDOUT');
   const cases = [
-    [{ run: fail('Doppler Error: Could not find requested secret: CLAUDE_CODE_OAUTH_TOKEN') }, /no CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/prd; they use this machine's own Claude sign-in\.$/],
-    [{ run: fail('Unable to reach Doppler', 'ETIMEDOUT') }, /Doppler proj\/prd could not be read for CLAUDE_CODE_OAUTH_TOKEN \(ETIMEDOUT\); they use/],
-    [{ run: answering(() => ({ stdout: '' })) }, /CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/prd is empty; they use/],
-    [{ run: answering(() => ({ stdout: `${SIGN_IN} oops\n` })) }, /has a space or line break in it, so it is not used; they use/],
-    [{ loadConfig: () => { throw new Error('no manifest'); } }, /the project config is not usable \(no manifest\), so no CLAUDE_CODE_OAUTH_TOKEN was read/],
-    [{ loadConfig: () => ({}) }, /names no Doppler project and config/],
+    [{}, /no account switch .*so the plain key is used; no CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/prd; they use this machine's own Claude sign-in\.$/],
+    [{ CLAUDE_ACCOUNT: unreachable }, /Doppler proj\/prd could not be read for CLAUDE_ACCOUNT \(ETIMEDOUT\); they use/],
+    [{ CLAUDE_ACCOUNT: 'a', CLAUDE_CODE_OAUTH_TOKEN_A: unreachable }, /could not be read for CLAUDE_CODE_OAUTH_TOKEN_A \(ETIMEDOUT\); they use/],
+    [{ CLAUDE_CODE_OAUTH_TOKEN: '' }, /CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/prd is empty; they use/],
+    [{ CLAUDE_CODE_OAUTH_TOKEN: `${SIGN_IN} oops` }, /has a space or line break in it, so it is not used; they use/],
   ];
-  for (const [over, line] of cases) {
-    const r = await loadClaudeToken({ env: {}, loadConfig: config, run: answering(() => { throw new Error('not asked'); }), ...over });
+  for (const [held, line] of cases) {
+    const r = await load(held);
     assert.equal(r.token, null);
     assert.match(r.line, line);
     assert.ok(!r.line.includes(SIGN_IN), r.line);
   }
+  const noConfig = [
+    [{ loadConfig: () => { throw new Error('no manifest'); } }, /the project config is not usable \(no manifest\), so no CLAUDE_CODE_OAUTH_TOKEN was read/],
+    [{ loadConfig: () => ({}) }, /names no Doppler project and config/],
+  ];
+  for (const [over, line] of noConfig) {
+    const r = await load({}, over);
+    assert.equal(r.token, null);
+    assert.match(r.line, line);
+  }
   // Only Doppler that could not be read is worth asking again (SP-491: a boot before the network is up).
-  for (const [over, retry] of [[{ run: fail('Unable to reach Doppler', 'ETIMEDOUT') }, true], [{ run: fail('Doppler Error: Could not find requested secret: CLAUDE_CODE_OAUTH_TOKEN') }, false], [{ run: answering(() => ({ stdout: '' })) }, false]]) {
-    const r = await loadClaudeToken({ env: {}, loadConfig: config, ...over });
-    assert.equal(r.retry, retry, r.line);
+  for (const [held, retry] of [[{ CLAUDE_ACCOUNT: unreachable }, true], [{}, false], [{ CLAUDE_CODE_OAUTH_TOKEN: '' }, false]]) {
+    const r = await load(held);
+    assert.equal(Boolean(r.retry), retry, r.line);
   }
 
   // A token already in the server's environment: nothing is read, and its children inherit it as always.
   const before = calls.length;
-  const own = await loadClaudeToken({ env: { CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }, loadConfig: config, run: answering(() => ({ stdout: 'other' })) });
+  const own = await load({ CLAUDE_CODE_OAUTH_TOKEN: 'other' }, { env: { CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN } });
   assert.equal(own.token, null);
   assert.match(own.line, /from the server's own environment/);
   assert.ok(!own.line.includes(SIGN_IN));
@@ -3262,6 +3370,40 @@ test('GET /reports with type narrows the figures to that type, none for no type 
   } finally { await f.cleanup(); }
 });
 
+test('GET /reports counts the Suggest Next Tasks runs in the range: shown, filed and how the filed ones ended, split by run type and guidance (SP-568)', async () => {
+  const f = await fixture();
+  try {
+    const titles = (...names) => names.map((title) => ({ title }));
+    const keep = (days, extra) => f.store.saveNextSuggestions({ project: 'alpha', state: 'done', at: new Date(Date.now() - days * 24 * 60 * 60_000).toISOString(), ...extra }).id;
+    const a = keep(3, { suggestions: titles('a1', 'a2', 'a3'), type: 'Fix', guidance: 'sign-in' });
+    const b = keep(2, { suggestions: titles('b1', 'b2'), type: 'Feature' });
+    keep(1, { suggestions: titles('c1', 'c2') });
+    // A map lists nothing to file, so it is not a suggestion run.
+    keep(1, { shape: 'map', map: { areas: [] } });
+    const file = (run, place) => f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: `from ${run} ${place}`, status: 'requested', suggestion: { run, places: [place] } }).id;
+    const done = file(a, 1);
+    const dup = file(a, 2);
+    file(b, 1);
+    f.store.changeTicket(done, { actor: f.machine.id, status: 'live' });
+    f.store.changeTicket(dup, { actor: f.machine.id, status: 'live', outcome: 'duplicate' });
+
+    const read = async (query) => (await f.call('GET', `/reports?${query}`)).body.custom.suggestions;
+    const all = await read('project=alpha&range=all');
+    assert.deepEqual(all.total, { runs: 3, shown: 7, filed: 3, share: 3 / 7, endings: { open: 1, done: 1, duplicate: 1, 'wont-do': 0, other: 0 } });
+    assert.deepEqual(all.byType.map((x) => [x.label, x.runs, x.shown, x.filed]), [['Feature', 1, 2, 1], ['Fix', 1, 3, 2], ['Any Type', 1, 2, 0]]);
+    assert.deepEqual(all.byGuidance.map((x) => [x.label, x.runs, x.shown, x.filed]), [['With Guidance', 1, 3, 2], ['Without Guidance', 2, 4, 1]]);
+    // The ticket Type picker does not narrow them.
+    assert.deepEqual((await read('project=alpha&range=all&type=fix')).total, all.total);
+
+    const from = new Date(Date.now() - 2.5 * 24 * 60 * 60_000).toISOString();
+    const recent = await read(`project=alpha&from=${encodeURIComponent(from)}&to=${encodeURIComponent(new Date().toISOString())}`);
+    assert.deepEqual([recent.total.runs, recent.total.shown, recent.total.filed], [2, 4, 1]);
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE' });
+    const other = await read('project=beta&range=all');
+    assert.deepEqual([other.total.runs, other.total.share, other.byType, other.byGuidance], [0, null, [], []]);
+  } finally { await f.cleanup(); }
+});
+
 test('GET /reports answers Where the Time Goes: the four buckets per range and the open ticket by its exact name (SP-220)', async () => {
   const f = await fixture();
   try {
@@ -4803,7 +4945,7 @@ test('pipeline controls: anyone signed in reads them, defaults marked; the opera
     assert.equal(read.status, 200);
     assert.deepEqual(control(read.body, 'wake.loop-build'), { ...control(read.body, 'wake.loop-build'), value: '1800', isDefault: true });
     assert.equal(read.body.canChange, false, 'a loop may never change its own controls');
-    assert.deepEqual(read.body.groups.map((g) => g.wiredBy), [null, null, null, null, null, null]);
+    assert.deepEqual(read.body.groups.map((g) => g.wiredBy), [null, null, null, null, null, null, null, null, null]);
     // This tracker reads no loop logs, so no wake time claims what its lane used (SP-236).
     assert.deepEqual([control(read.body, 'wake.loop-build').used, control(read.body, 'wake.loop-build').inEffect], [null, null]);
     assert.equal(control(read.body, 'wip-cap').used, undefined, 'only a wake time has a value last used');
@@ -5338,14 +5480,34 @@ test('the API usage rows (SP-398): a loop records one, a session recorded twice 
     assert.equal((await f.call('POST', '/projects/alpha/usage', { body: { ...row, session: 's3', output: -1 } })).status, 400);
     assert.equal((await f.call('POST', '/projects/alpha/usage', { body: [] })).status, 400);
 
+    // SP-602: an account name is kept when sent, null when not, and a malformed one is a 400.
+    const acct = await f.call('POST', '/projects/alpha/usage', { body: { ...row, session: 's9', model: 'claude-sonnet-5-5', account: 'acct_one' } });
+    assert.deepEqual([acct.status, acct.body.account], [201, 'acct_one']);
+    assert.equal(made.body.account, null);
+    assert.equal((await f.call('POST', '/projects/alpha/usage', { body: { ...row, session: 's8', account: 'bad name' } })).status, 400);
+    assert.equal((await f.call('PATCH', `/projects/alpha/usage/${acct.body.id}`, { token: f.humanToken, body: { account: 'bad name' } })).status, 400);
+    assert.equal((await f.call('PATCH', `/projects/alpha/usage/${acct.body.id}`, { token: f.humanToken, body: { account: 'acct_two' } })).body.account, 'acct_two');
+    await f.call('DELETE', `/projects/alpha/usage/${acct.body.id}`, { token: f.humanToken });
+
     const list = await f.call('GET', '/projects/alpha/usage', { token: f.humanToken });
     assert.equal(list.status, 200);
+    assert.ok(list.body.rows.every((r) => r.account === null));
     assert.deepEqual(list.body.rows.map((r) => [r.action, r.model]), [['Hand-run session', 'claude-opus-5-5'], ['/loop-build', 'claude-haiku-5-5'], ['/loop-build', 'claude-opus-5-5']], 'newest first; at the same time, the later recorded first');
     assert.deepEqual(list.body.byModel, [
       { model: 'claude-opus-5-5', actions: 2, input: 10, output: 25, cacheWrite: 30, cacheRead: 40, total: 105 },
       { model: 'claude-haiku-5-5', actions: 1, input: 1, output: 0, cacheWrite: 0, cacheRead: 0, total: 1 },
     ]);
     assert.deepEqual((await f.call('GET', '/projects/beta/usage')).body.rows, []);
+    assert.ok(Array.isArray(list.body.byAccount));
+
+    // This week by account: Monday 00:00 Mountain starts the week; a row before it is left out.
+    const wk = (iso) => usageWeekStart(Date.parse(iso));
+    assert.equal(new Date(wk('2026-12-16T18:00:00Z')).toISOString(), '2026-12-14T07:00:00.000Z', 'winter: Mountain is 7 hours behind');
+    assert.equal(new Date(wk('2026-12-14T06:59:00Z')).toISOString(), '2026-12-07T07:00:00.000Z', 'Sunday night is still last week');
+    assert.equal(new Date(wk('2026-07-01T12:00:00Z')).toISOString(), '2026-06-29T06:00:00.000Z', 'summer: 6 hours behind');
+    const mk = (at, account, total) => ({ at, account, input: total, output: 0, cacheWrite: 0, cacheRead: 0, total });
+    assert.deepEqual(usageByAccount([mk('2026-12-15T10:00:00Z', 'acct_a', 10), mk('2026-12-15T11:00:00Z', 'acct_a', 5), mk('2026-12-15T12:00:00Z', null, 30),
+      mk('2026-12-14T06:00:00Z', 'acct_b', 99)], Date.parse('2026-12-16T18:00:00Z')).map((a) => [a.account, a.actions, a.total]), [[null, 1, 30], ['acct_a', 2, 15]]);
 
     const id = made.body.id;
     const changed = await f.call('PATCH', `/projects/alpha/usage/${id}`, { token: f.humanToken, body: { ticket: 'AL-5', output: 200 } });
@@ -5436,4 +5598,141 @@ test('delegate: the thread, the events and the people list name the person a del
     assert.deepEqual(people.delegates, [{ id: delegate.id, name: delegate.name, actsFor: { id: f.human.id, name: f.human.name } }]);
     assert.ok(people.people.every((p) => p.id !== delegate.id), 'a delegate is not listed as a person');
   } finally { await f.cleanup(); }
+});
+
+test('a browser opening an address with no page, or a data address while signed out, is sent to the front page; callers with a token or no HTML ask keep their JSON', async () => {
+  const f = await fixture();
+  const s = await signInServer(f);
+  try {
+    const html = { accept: 'text/html' };
+    const get = (path, headers = {}, method = 'GET') => fetch(`${s.base}${path}`, { method, headers, redirect: 'manual' });
+    const goesHome = (r, what) => {
+      assert.equal(r.status, 302, what);
+      assert.equal(r.headers.get('location'), '/', what);
+      assert.equal(r.headers.get('cache-control'), 'no-store', what);
+      assert.equal(r.headers.get('vary'), 'accept', what);
+    };
+    // Signed out: old bookmarks, guesses and a real data address all go home.
+    for (const path of ['/app-home', '/spirality', '/login', '/no/such/place', '/tickets']) {
+      goesHome(await get(path, html), `${path} signed out`);
+    }
+    goesHome(await get('/app-home', html, 'HEAD'), 'HEAD signed out');
+    const front = await get('/', html);
+    assert.equal(front.status, 200);
+    assert.match(front.headers.get('content-type'), /text\/html/);
+
+    // Signed in with a cookie: a made-up address goes home too; a real one answers as before.
+    const cookie = cookieOf((await s.signIn({ email: s.email, password: s.password })).cookie);
+    goesHome(await get('/no/such/place', { ...html, cookie }), 'made-up address signed in');
+    assert.equal((await get('/me', { cookie })).status, 200);
+
+    // No HTML asked for, or a bearer token: the JSON answers are unchanged.
+    for (const path of ['/app-home', '/spirality', '/login']) {
+      const r = await get(path);
+      assert.equal(r.status, 401, `${path} without text/html`);
+      assert.equal((await r.json()).error, 'unauthorized');
+    }
+    const missing = await get('/no/such/place', { cookie });
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).error, 'no-such-call');
+    const withToken = await get('/app-home', { ...html, authorization: `Bearer ${f.machineToken}` });
+    assert.equal(withToken.status, 404);
+    const badToken = await get('/app-home', { ...html, authorization: 'Bearer nope' });
+    assert.equal(badToken.status, 401);
+
+    // Writes are never sent anywhere.
+    const post = await fetch(`${s.base}/app-home`, { method: 'POST', headers: { ...html, ...s.json }, body: '{}', redirect: 'manual' });
+    assert.equal(post.status, 401);
+  } finally { await s.close(); await f.cleanup(); }
+});
+
+test('GET /running names the commit the server started on and keeps it after a later commit', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'tracker-running-'));
+  // scratchGit's git() runs in `repo` alone and throws on a refused command (SP-104).
+  const git = (...args) => scratchGit.git(repo, ...args);
+  git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'first');
+  const first = git('rev-parse', 'HEAD');
+  const f = await fixture();
+  try {
+    const at = await f.serve(f.store, { runningFrom: repo });
+    const before = Date.now();
+    const got = await f.call('GET', '/running', { at });
+    assert.equal(got.status, 200);
+    assert.equal(got.body.commit, first);
+    assert.match(got.body.commit, /^[0-9a-f]{40}$/);
+    assert.ok(!Number.isNaN(Date.parse(got.body.startedAt)) && Date.parse(got.body.startedAt) <= before);
+    git('commit', '-q', '--allow-empty', '-m', 'second');
+    assert.notEqual(git('rev-parse', 'HEAD'), first);
+    assert.deepEqual((await f.call('GET', '/running', { at })).body, got.body);
+  } finally { await f.cleanup(); rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('GET /running is refused without a sign-in', async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.call('GET', '/running', { token: null })).status, 401);
+    assert.equal((await f.call('GET', '/running', { token: 'wrong' })).status, 401);
+  } finally { await f.cleanup(); }
+});
+
+test('a server started where the commit cannot be read still starts, logs one line and answers commit null', async () => {
+  const nowhere = mkdtempSync(join(tmpdir(), 'tracker-nogit-'));
+  const f = await fixture();
+  try {
+    const at = await f.serve(f.store, { runningFrom: nowhere });
+    const got = await f.call('GET', '/running', { at });
+    assert.equal(got.status, 200);
+    assert.equal(got.body.commit, null);
+    assert.ok(typeof got.body.startedAt === 'string');
+    assert.equal(f.lines.filter((l) => l.startsWith('running commit:')).length, 1);
+  } finally { await f.cleanup(); rmSync(nowhere, { recursive: true, force: true }); }
+});
+
+test('the Claude account switch route (SP-642): anyone reads it on the home project, only the operator switches, a failure keeps the old account, and no token text is in any answer or log', async () => {
+  const SECRET = 'sk-ant-oat01-NEVER-SHOWN';
+  const f = await fixture();
+  try {
+    let value = 'alpha';
+    let refuse = false;
+    const read = async (cmd, args) => {
+      if (args.includes('--only-names')) return { stdout: JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN_ALPHA: {}, CLAUDE_CODE_OAUTH_TOKEN_BETA: {} }) };
+      return { stdout: `${value}\n` };
+    };
+    const write = { run: async (cmd, args) => { if (refuse) { const e = new Error(SECRET); e.stderr = SECRET; throw e; } value = args.find((a) => a.startsWith('CLAUDE_ACCOUNT=')).slice(15); return { stdout: '' }; } };
+    const woken = [];
+    const accountSwitch = createAccountSwitch({ project: 'p', config: 'dev', read, write, wake: async (l) => { woken.push(l); return { code: 0, line: 'ok' }; }, log: (l) => f.lines.push(l) });
+    const base = await f.serve(f.store, { accountSwitch, ownProject: 'alpha' });
+    const call = (m, p, token, body) => f.call(m, p, { token, body, at: base });
+
+    const seen = await call('GET', '/projects/alpha/claude-account', f.humanToken);
+    assert.deepEqual([seen.status, seen.body.inUse.account, seen.body.accounts, seen.body.isOperator, seen.body.canSwitch], [200, 'alpha', ['alpha', 'beta'], true, true]);
+    const loop = await call('GET', '/projects/alpha/claude-account', f.machineToken);
+    assert.deepEqual([loop.body.isOperator, loop.body.canSwitch], [false, false]);
+    assert.ok(!('why' in loop.body), 'the reason (which can name a path) goes only to the operator');
+    assert.ok('why' in seen.body);
+
+    const denied = await call('POST', '/projects/alpha/claude-account', f.machineToken, { account: 'beta' });
+    assert.deepEqual([denied.status, denied.body.error], [403, 'not-operator']);
+    assert.equal(value, 'alpha', 'a refused switch changes nothing');
+
+    const missing = await call('POST', '/projects/alpha/claude-account', f.humanToken, { account: 'gamma' });
+    assert.deepEqual([missing.status, missing.body.error], [409, 'no-token']);
+    refuse = true;
+    const failed = await call('POST', '/projects/alpha/claude-account', f.humanToken, { account: 'beta' });
+    assert.deepEqual([failed.status, failed.body.error], [502, 'write-refused']);
+    assert.equal((await call('GET', '/projects/alpha/claude-account', f.humanToken)).body.inUse.account, 'alpha', 'the old account still shows');
+    refuse = false;
+
+    const noSwitch = await call('POST', '/projects/beta/claude-account', f.humanToken, { account: 'beta' });
+    assert.ok([404, 409].includes(noSwitch.status), 'a POST for a project with no switch is an error, not a 200');
+    if (noSwitch.status === 409) assert.equal(noSwitch.body.error, 'no-account-switch');
+    assert.equal(value, 'alpha');
+
+    const done = await call('POST', '/projects/alpha/claude-account', f.humanToken, { account: 'beta' });
+    assert.deepEqual([done.status, done.body.inUse.account, done.body.switched], [200, 'beta', 'beta']);
+    assert.deepEqual(woken, ['loop-build', 'loop-review', 'loop-intake']);
+    for (const text of [seen.text, denied.text, missing.text, failed.text, done.text, f.lines.join('\n')]) assert.ok(!text.includes(SECRET), 'no token text anywhere');
+  } finally {
+    await f.cleanup();
+  }
 });

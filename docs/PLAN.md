@@ -2,6 +2,8 @@
 
 Filed as WaveCenter ticket 86bcgm97x on 2026-10-11 and decided by Dane the same day: the substrate is Alphire Spirality, in this repository. The text below is the ticket's analysis and plan, kept here so the repository carries its own reason for existing.
 
+**WaveCenter left this plan (2026-11-28).** Every place below that has WaveCenter import the package, install the relay lane or get the watchdogs was overtaken by Dane's WC-278 decision: WaveCenter stays separate from Spirality and uses the tracker only through its API. Its lanes were moved onto Spirality's code by SP-575 against that decision and are being moved back by WC-357. See [INTEGRATION.md](INTEGRATION.md), "WaveCenter is separate".
+
 **Where it ends up changed (2026-11-12).** The plan below has projects import a shared package and pin its version (phases 1, 2 and 5). Dane decided instead that loop code lives only in Spirality: a project provides a manifest, `npm run verify`, optional application checks and its rules for agents, Spirality's lanes run against it from this repository, and a staged rollout replaces the pinned version. That is [INTEGRATION.md](INTEGRATION.md) (SP-261). The analysis, the gaps and phase 3's list of watchdogs below still hold.
 
 ## Goal

@@ -93,7 +93,7 @@
  * address it listens on: 127.0.0.1 (this machine only) unless set, and
  * 0.0.0.0 for every machine on the home network.
  */
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { hostname } from 'node:os';
@@ -101,29 +101,37 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAX_ATTACHMENT, openStore, StoreError } from './store.mjs';
+import { claudeAccountRecordFile } from '../scripts/lib/claudeAccount.mjs';
 import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromDoppler, suggestTitles, TIME_LIMIT_MS as SUGGEST_TIME_LIMIT_MS, TitleSuggestError } from './titleSuggest.mjs';
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
+import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
+import { ghMainRuns, mainRunsCache } from './ciState.mjs';
+import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
-import { createSuggester, suggestKnown, ticketsInput } from './nextSuggest.mjs';
+import { createSuggester, recentlyClosedOf, suggestKnown, ticketsInput, GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
-import { dopplerAccess } from './dopplerAccess.mjs';
+import { dopplerAccess, dopplerWriteAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
+import { createClaudeSignIn, SIGN_IN_CACHE_MS } from './claudeSignIn.mjs';
+import { createAccountSwitch, SwitchError } from './claudeAccountSwitch.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
-import { createLaneWaker } from './wakeLanes.mjs';
+import { createLaneWaker, runWakeCommand } from './wakeLanes.mjs';
 import { listCommands, REPO_ROOT } from './commands.mjs';
 import { listDocs, readDoc } from './docsFolder.mjs';
 import { writeDueReports } from './progressReport.mjs';
+import { createTopFive } from './topDevelopments.mjs';
+import { localModelConfig, LOCAL_URL_VAR } from './localModel.mjs';
+import { postDueDigests } from './weeklyDigest.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
-import { CLASS_FIELDS, filedClass } from '../lib/ticketClass.js';
+import { CLASS_FIELDS, TYPE_LABELS, filedClass } from '../lib/ticketClass.js';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
 
 /**
@@ -211,7 +219,7 @@ const INVITE_REFUSALS = Object.freeze({ 'duplicate-email': 409, 'duplicate-invit
 /** The fields a new ticket may carry. */
 const FILE_FIELDS = Object.freeze(['name', 'description', 'status', 'priority', 'tags', 'assignee', 'loopNote', 'type', 'startedBy', 'outcome']);
 /** The fields an API usage row may carry; `session` only when it is recorded. */
-const USAGE_FIELDS = Object.freeze(['at', 'action', 'model', 'ticket', 'input', 'output', 'cacheWrite', 'cacheRead', 'session']);
+const USAGE_FIELDS = Object.freeze(['at', 'action', 'model', 'ticket', 'input', 'output', 'cacheWrite', 'cacheRead', 'session', 'account']);
 
 /** An API usage write's body: a JSON object, else refused (`bad-body`). */
 function usageBody(body) {
@@ -233,6 +241,43 @@ export function usageByModel(rows) {
     by.set(r.model, m);
   }
   return [...by.values()].sort((a, b) => b.total - a.total || a.model.localeCompare(b.model));
+}
+
+/**
+ * When this week began, as milliseconds: Monday 00:00 in Mountain time
+ * (the zone the weekly limit resets in), for the moment `at`.
+ */
+export function usageWeekStart(at) {
+  const zone = { timeZone: 'America/Denver' };
+  const day = new Date(at).toLocaleDateString('en-CA', zone).split('-').map(Number);
+  const weekday = new Date(Date.UTC(day[0], day[1] - 1, day[2])).getUTCDay();
+  const monday = Date.UTC(day[0], day[1] - 1, day[2] - ((weekday + 6) % 7));
+  // Denver is 7 hours behind UTC in winter and 6 in summer; the one whose local hour is 0 is midnight.
+  for (const hours of [7, 6]) {
+    const t = monday + hours * 3600000;
+    if (Number(new Date(t).toLocaleString('en-US', { ...zone, hour: 'numeric', hourCycle: 'h23' })) === 0) return t;
+  }
+  return monday + 7 * 3600000;
+}
+
+/**
+ * This week's API usage totals per Claude account, most tokens first, from
+ * the rows at or after Monday 00:00 Mountain: `{ account, actions, input,
+ * output, cacheWrite, cacheRead, total }`. A row naming no account is
+ * counted under `account: null` (the page says Unknown Account).
+ */
+export function usageByAccount(rows, at) {
+  const from = usageWeekStart(at);
+  const by = new Map();
+  for (const r of rows) {
+    if (!(Date.parse(r.at) >= from)) continue;
+    const key = r.account || null;
+    const m = by.get(key) ?? { account: key, actions: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0 };
+    m.actions += 1;
+    for (const k of ['input', 'output', 'cacheWrite', 'cacheRead', 'total']) m[k] += r[k];
+    by.set(key, m);
+  }
+  return [...by.values()].sort((a, b) => b.total - a.total || String(a.account ?? '~').localeCompare(String(b.account ?? '~')));
 }
 
 /** What the Add Task box's project check reads: the words about to be filed. */
@@ -376,6 +421,19 @@ function pageFile(pathname, accept = '') {
 function pageRedirect(pathname, accept = '') {
   if (pathname === '/people' && /\btext\/html\b/.test(accept)) return '/users';
   return null;
+}
+
+/**
+ * True for a browser read (GET or HEAD, asking for HTML, no Authorization
+ * header) that failed with the sign-in refusal or with "no such call": those
+ * go on to the front page. A bearer-token call, or one that does not ask for
+ * HTML (every call the page and the loops make), keeps its JSON answer.
+ */
+function browserAsksForPage(req, err) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  if (req.headers.authorization != null) return false;
+  if (!/\btext\/html\b/.test(req.headers.accept ?? '')) return false;
+  return (err.status === 401 && err.code === 'unauthorized') || (err.status === 404 && err.code === 'no-such-call');
 }
 
 function sendPage(res, name) {
@@ -759,6 +817,9 @@ function readReportType(text) {
  * TRACKER_CLAUDE when the server starts, else `claude` on the PATH; a test
  * names a stub. `suggestTimeoutMs` is how long one suggestion may take.
  * `titleRunCap` is how many title runs may go at once (TITLE_RUN_CAP).
+ * `accountSwitch` (tracker/claudeAccountSwitch.mjs) reads the Claude account
+ * the loops use and switches it from the Reporting page; null leaves the page
+ * without the control.
  * `claudeToken` is the long-lived Claude sign-in (loadClaudeToken) the
  * title and next-task suggestions run with, and nothing else is given; null
  * runs them on the machine's own sign-in, as before. It is never logged.
@@ -772,7 +833,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, running = { commit: null, startedAt: null } } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -828,17 +889,22 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   const suggester = createSuggester({
     store,
     // Read at each run: the sign-in can arrive after the start (claudeToken as a function).
-    options: { claudeBin: claudeCommand, ...suggestOptions, get claudeToken() { return tokenNow() ?? null; } },
+    options: { claudeBin: claudeCommand, local: localModel, log, ...suggestOptions, get claudeToken() { return tokenNow() ?? null; } },
     ...(suggestRun ? { run: suggestRun } : {}),
     // The open tickets with their tags and topics, and the project's own
-    // topic and tag names: the only ones an answer may name.
-    inputOf: (project) => {
+    // topic and tag names: the only ones an answer may name. Its context
+    // documents go in too, newest first, as its Docs page lists them, and the
+    // tickets closed lately, so finished or turned-down work is not offered again.
+    inputOf: (project, type, guidance, shape, leaveOutOperator) => {
       const open = store.listTickets(project.slug, { open: true });
       const topicsByTicket = store.ticketTopicsOf(project.slug);
       const topics = [...new Set(store.listTopics(project.slug).map((t) => t.name))].sort((a, b) => a.localeCompare(b));
-      const tags = [...new Set(store.listTickets(project.slug).flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
+      const all = store.listTickets(project.slug);
+      const tags = [...new Set(all.flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
+      const recentlyClosed = recentlyClosedOf(all, now());
+      const docs = store.listProjectDocs(project.slug).map((d) => store.getProjectDoc(project.slug, d.id)).filter(Boolean);
       return {
-        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags }),
+        input: ticketsInput(open, (id) => store.listComments(id), { topicsOf: (id) => (topicsByTicket.get(id) ?? []).map((t) => t.name), topics, tags, type, guidance, docs, shape, recentlyClosed, leaveOutOperator }),
         known: suggestKnown(open, { topics, tags }),
       };
     },
@@ -853,6 +919,14 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
   // Each pull request's live state on GitHub, kept a minute. With no
   // reader (tests, the switch check) the page goes by status alone, as before.
   const prCache = readPrState ? prStateCache({ read: readPrState, now }) : null;
+  // The runs on each repository's main, kept a minute; with no reader, Cannot Tell.
+  const runsCache = readMainRuns ? mainRunsCache({ read: readMainRuns, now }) : null;
+  /** Each visible project's runs on main: slug to runs, or null where they could not be read. */
+  async function mainRunsOf(only) {
+    if (!runsCache) return null;
+    const projects = store.listProjects().filter((p) => p.repo && (only == null || only.has(p.slug)));
+    return new Map(await Promise.all(projects.map(async (p) => [p.slug, await runsCache.runsOf(p.repo)])));
+  }
   // Each repository's size on GitHub (tracker/codeSize.mjs), kept an hour.
   // With no reader (tests, the switch check) a project with a repository
   // reads as not read, never as a zero.
@@ -1111,6 +1185,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const actor = /^[0-9]+$/.test(parts[1]) ? commentAuthorOf(store, Number(parts[1])) : null;
       if (!actor) throw new HttpError(404, 'unknown-actor', `no actor ${parts[1]}.`);
       return [200, actor];
+    }
+
+    // Which code this server loaded: the commit its checkout was on at the
+    // start and the time it started, read once (readRunningCommit). A lane
+    // asks this to learn whether a merge has reached the running tracker.
+    if (parts.length === 1 && parts[0] === 'running' && method === 'GET') {
+      return [200, { commit: running.commit, startedAt: running.startedAt }];
     }
 
     // Dane's page: what waits on the caller, across every project, by the
@@ -1425,6 +1506,29 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
     }
 
+    // A project's own checks report their health here (`npm run clickup --
+    // health-report`), shown under it on the Reporting page. Anyone signed in
+    // reads a project's reports; only a loop sign-in writes one. A report
+    // only ever changes its own check's row.
+    if (parts[0] === 'health-reports' && parts.length === 2 && method === 'GET') {
+      const project = requireProject(parts[1], me);
+      return [200, { project: project.slug, reports: store.healthReports(project.slug) }];
+    }
+    if (parts[0] === 'health-reports' && parts.length === 2 && method === 'PUT') {
+      const body = await readJson(req);
+      checkBody(body, me, ['check', 'state', 'note', 'every']);
+      const project = requireProject(parts[1], me);
+      if (me.kind !== 'machine') throw new HttpError(403, 'machines-only', 'only a loop sign-in reports a check; a person may not.');
+      try {
+        const saved = store.recordHealthReport({ project: project.slug, check: body.check, state: body.state, note: body.note, every: body.every, actor: me.id });
+        log(`health report ${project.slug} "${saved.check}": ${saved.state} actor=${me.id}`);
+        return [200, saved];
+      } catch (err) {
+        if (err instanceof StoreError && err.code === 'write-failed') throw new HttpError(500, err.code, err.message);
+        throw err;
+      }
+    }
+
     // Dane's page: the Reporting page's figures, for one project
     // (`?project=<slug>`) or, with none named, every project. Read-only.
     // `from` and `to` (ISO date-times, both or neither) add the Task
@@ -1439,7 +1543,52 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const type = readReportType(url.searchParams.get('type'));
       const reports = reportsOf(store, { project: slug == null || slug === '' ? null : slug, only: scope, custom, type });
       if (!reports) throw notFound('unknown-project', `project "${slug}"`, scope);
-      return [200, reports];
+      // The Diagnostics section's alerts: every project the reader can see,
+      // whichever one the page's pickers name, judged as the bell judges.
+      const prStates = await (async () => prStatesOf(prsToCheck(store, { only: scope })))()
+        .catch((err) => { log(`diagnostics: pull request states could not be read (${err.message}).`); return null; });
+      const diagnostics = alertsOf(store, { viewerId: me.id, only: scope, pipeline: lanesNow('reports'), prStates, now: now(), log });
+      // Overall Health, from this machine's own records and GitHub; with no list of lane projects, the one whose logs are read.
+      const sources = healthSources ? healthSources() : pipeline && { projects: [pipeline], unread: [] };
+      const mainRuns = await (async () => mainRunsOf(scope))()
+        .catch((err) => { log(`diagnostics: the runs on main could not be read (${err.message}).`); return null; });
+      const health = healthOf(store, { sources, only: scope, now: now(), mainRuns, prStates, log });
+      return [200, { ...reports, diagnostics: { ...diagnostics, health } }];
+    }
+
+    // Dane's page: the Reporting page's Recent Tasks panel, the latest
+    // finished tasks of one project (`?project=<slug>`) or, with none named,
+    // every project the reader can see. `range` and `limit` are both needed;
+    // a value that is none of the choices is refused. Read-only.
+    if (parts.length === 2 && parts[0] === 'reports' && parts[1] === 'recent' && method === 'GET') {
+      const slug = url.searchParams.get('project');
+      const scope = scopeOf(me);
+      const range = url.searchParams.get('range') ?? '';
+      const limit = url.searchParams.get('limit') ?? '';
+      if (!Object.hasOwn(RECENT_RANGES, range)) throw new HttpError(400, 'bad-field', `range must be one of ${Object.keys(RECENT_RANGES).join(', ')}, not "${range}".`);
+      if (!RECENT_LIMITS.map(String).includes(limit)) throw new HttpError(400, 'bad-field', `limit must be one of ${RECENT_LIMITS.join(', ')}, not "${limit}".`);
+      const tasks = recentTasksOf(store, { project: slug == null || slug === '' ? null : slug, range, limit: Number(limit), now: now(), only: scope });
+      if (!tasks) throw notFound('unknown-project', `project "${slug}"`, scope);
+      return [200, { tasks }];
+    }
+
+    // Dane's page: the Reporting page's Weekly Reports panel with All
+    // Projects picked: the newest Dev Progress Report of each project the
+    // reader can see, one row per project (a project with none is left
+    // out). Like the Docs route, it first writes any report that is due
+    // and missing, and says a write that failed in `problem`. Read-only.
+    if (parts.length === 2 && parts[0] === 'reports' && parts[1] === 'weekly' && method === 'GET') {
+      const scope = scopeOf(me);
+      const projects = store.listProjects().filter((p) => !scope || scope.has(p.slug));
+      const { written, failed } = writeDueReports(store, { now: new Date(now()), projects: projects.map((p) => p.slug) });
+      for (const w of written) log(`wrote the progress report for ${w.project}, week of ${w.week}`);
+      for (const f of failed) log(`progress report for ${f.project} not written: ${f.message}`);
+      const reports = [];
+      for (const p of projects) {
+        const newest = store.progressReports(p.slug)[0];
+        if (newest) reports.push({ slug: p.slug, projectName: p.name, id: newest.id, week: newest.week, title: newest.title });
+      }
+      return [200, { reports, problem: failed[0] ? `This week's report could not be written: ${failed[0].message}` : null }];
     }
 
     // Dane's page: the search results page's tickets, across every project,
@@ -1631,6 +1780,45 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [200, changed];
     }
 
+    // The Claude account the loops use, and the switch to another:
+    // on the tracker's home project only (its Doppler config is the lanes').
+    // Anyone who may see the project reads it; only the project's operator,
+    // signed in as a person, switches (403 not-operator, nothing changes),
+    // and the answer is the account as read back from Doppler. No token value
+    // is ever read or sent: key names and the account's own name only.
+    if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'claude-account' && (method === 'GET' || method === 'POST')) {
+      const project = requireProject(parts[1], me);
+      const isOperator = me.kind === 'human' && project.operator === me.id;
+      const noSwitch = !accountSwitch || project.slug !== ownProject;
+      if (noSwitch && method === 'POST') throw new HttpError(409, 'no-account-switch', `${project.name} has no Claude account switch set up on this tracker, so nothing changed.`);
+      if (noSwitch) return [200, { available: false }];
+      if (method === 'GET') {
+        try {
+          const view = await accountSwitch.state();
+          // `why` can hold a file path under the home folder: only the operator sees it.
+          const { why, ...open } = view;
+          return [200, { ...open, ...(isOperator ? { why } : {}), isOperator, canSwitch: isOperator && view.canSwitch }];
+        } catch (err) {
+          if (err instanceof SwitchError) return [200, { available: true, unreadable: err.message, isOperator, canSwitch: false, accounts: [], inUse: null }];
+          throw err;
+        }
+      }
+      if (!isOperator) {
+        throw new HttpError(403, 'not-operator', `only ${project.name}'s operator, signed in as a person, may switch the Claude account; ${me.kind === 'human' ? 'you are not its operator' : 'a loop sign-in may not'}. Nothing changed.`);
+      }
+      const body = await readJson(req);
+      checkBody(body, me, ['account']);
+      requireCanChange(me, project.slug);
+      try {
+        const done = await accountSwitch.switchTo(body.account);
+        log(`claude account switched to ${done.account} on ${project.slug} actor=${me.id}`);
+        return [200, { ...done.state, isOperator, canSwitch: done.state.canSwitch, switched: done.account, woke: done.woke }];
+      } catch (err) {
+        if (err instanceof SwitchError) throw new HttpError(err.status, err.code, err.message);
+        throw err;
+      }
+    }
+
     // A project's API usage rows (the API Usage report): what each action that used the
     // Claude plan's quota spent, per model. The list, newest first, with the
     // totals per model worked out here so the page only draws them; one
@@ -1641,7 +1829,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const project = requireProject(parts[1], me);
       if (method === 'GET') {
         const rows = store.listUsage(project.slug);
-        return [200, { project: project.slug, projectName: project.name, rows, byModel: usageByModel(rows) }];
+        return [200, { project: project.slug, projectName: project.name, rows, byModel: usageByModel(rows), byAccount: usageByAccount(rows, now()) }];
       }
       requireCanChange(me, project.slug);
       const body = usageBody(await readJson(req));
@@ -1736,7 +1924,19 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const project = requireProject(parts[1], me);
       const report = /^[0-9]+$/.test(parts[3]) ? store.progressReport(project.slug, Number(parts[3])) : null;
       if (!report) throw new HttpError(404, 'unknown-report', `${project.name} has no progress report ${parts[3]}.`);
-      return [200, { ...report, projectName: project.name }];
+      // The report's Top Five Developments (tracker/topDevelopments.mjs):
+      // `written` with its developments, `failed` with why the last try did
+      // not write it (it is tried again within the hour), `none` for an older
+      // report that has none, else `pending`.
+      const kept = store.topDevelopmentsFor(project.slug, report.id);
+      const problem = kept ? null : topFive?.problemFor(project.slug, report.id) ?? null;
+      // Only a project's newest report is ever written, so an older one with
+      // none kept is `none`, never "being written".
+      const isNewest = store.progressReports(project.slug)[0]?.id === report.id;
+      const topFiveState = kept
+        ? { state: 'written', developments: kept.developments, summary: kept.summary }
+        : { state: !isNewest ? 'none' : problem ? 'failed' : 'pending', developments: [], summary: '', problem };
+      return [200, { ...report, projectName: project.name, topFive: topFiveState }];
     }
     if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'docs' && (method === 'GET' || method === 'DELETE')) {
       const project = requireProject(parts[1], me);
@@ -1827,13 +2027,35 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'suggest-next' && (method === 'POST' || method === 'GET')) {
       const project = requireProject(parts[1], me);
       if (method === 'POST') {
-        checkBody(await readJson(req), me, []);
-        return [202, { run: suggester.start(project) }];
+        const body = await readJson(req);
+        checkBody(body, me, ['type', 'guidance', 'shape', 'leaveOutOperator']);
+        // The answer asked for: tasks (as when left out) or one map, which has no type.
+        const shape = body.shape ?? 'tasks';
+        if (shape !== 'tasks' && shape !== 'map') throw new HttpError(400, 'bad-field', 'shape must be tasks or map, or left out.');
+        // One of the four type names or UX (a kind of run, never a ticket type), or none (any type).
+        const type = body.type ?? null;
+        const names = [...Object.values(TYPE_LABELS), 'UX'];
+        if (type !== null && !names.includes(type)) throw new HttpError(400, 'bad-field', `type must be one of ${names.join(', ')}, or left out.`);
+        // The asker's own few lines: trimmed, and empty is the same as none.
+        const given = body.guidance ?? '';
+        if (typeof given !== 'string') throw new HttpError(400, 'bad-field', 'guidance must be text, or left out.');
+        const guidance = given.trim();
+        if (guidance.length > GUIDANCE_LIMIT) throw new HttpError(400, 'bad-field', `guidance must be at most ${GUIDANCE_LIMIT} characters; this is ${guidance.length}.`);
+        // Whether the operator's own steps are left out of the run; a map has none to leave out.
+        const leaveOut = body.leaveOutOperator ?? false;
+        if (typeof leaveOut !== 'boolean') throw new HttpError(400, 'bad-field', 'leaveOutOperator must be true or false, or left out.');
+        return [202, { run: suggester.start(project, shape === 'map' ? null : type, guidance, shape === 'map' ? shape : null, shape === 'map' ? false : leaveOut) }];
       }
       const latest = suggester.latest(project.slug);
       if (!latest) throw new HttpError(404, 'no-run', `nobody has asked for ${project.name}'s next tasks yet.`);
       // The project's repository, so the page links a suggestion's files on GitHub.
       return [200, { ...latest, repo: project.repo ?? null }];
+    }
+
+    // Every kept run, newest first, with the ticket each suggestion became.
+    if (parts.length === 4 && parts[0] === 'projects' && parts[2] === 'suggest-next' && parts[3] === 'runs' && method === 'GET') {
+      const project = requireProject(parts[1], me);
+      return [200, { project: project.slug, runs: store.suggestRuns(project.slug) }];
     }
 
     // The Add Task box's title suggester: five titles from the
@@ -1861,7 +2083,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
       titleRuns.add(me.id);
       try {
-        const titles = await suggestTitles({ description: body.description, title: body.title ?? null }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: tokenNow() });
+        const titles = await suggestTitles({ description: body.description, title: body.title ?? null }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: tokenNow(), local: localModel, log });
         return [200, { titles }];
       } catch (err) {
         if (!(err instanceof TitleSuggestError)) throw err;
@@ -1885,8 +2107,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
       if (method === 'POST') {
         const body = await readJson(req);
-        checkBody(body, me, FILE_FIELDS);
+        checkBody(body, me, [...FILE_FIELDS, 'suggestion']);
         requireCanFile(me, project.slug);
+        // The Suggest Next Tasks run a ticket is filed from may be another
+        // project's (the project check moved it), so the caller must be able
+        // to see that one too. A run that is not kept is left to the store.
+        const from = store.suggestRunProject(body.suggestion?.run);
+        if (from != null) requireProject(from, me);
         // Who started it, read from who filed it when the filing does not
         // say (lib/ticketClass.js filedClass), so a new ticket never arrives
         // blank: a loop as an agent session, the operator as operator, any
@@ -1900,7 +2127,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         const ticket = store.fileTicket({
           ...fields,
           ...filedClass({ actorKind: me.kind, isOperator, given: fields }),
-          project: project.slug, actor: me.id,
+          project: project.slug, actor: me.id, suggestion: body.suggestion ?? null,
         });
         return [201, ticket, { ticket, changed: ['status'] }];
       }
@@ -2311,7 +2538,15 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
       wrote = write ?? null;
     } catch (err) {
-      if (err instanceof HttpError) {
+      if (err instanceof HttpError && browserAsksForPage(req, err)) {
+        // A person's browser opened an address that has no page and no call
+        // (an old bookmark, a typo) or a data address while signed out: the
+        // front page shows the sign-in screen or the home page, never the
+        // loops' JSON error. Temporary and never cached, as for pageRedirect.
+        status = 302;
+        res.writeHead(status, { location: '/', 'cache-control': 'no-store', vary: 'accept', 'content-length': 0 });
+        res.end();
+      } else if (err instanceof HttpError) {
         status = err.status;
         send(res, status, { error: err.code, message: err.message, ...err.extra });
       } else if (err instanceof StoreError) {
@@ -2395,9 +2630,28 @@ export function keepServing(handle, log = () => {}) {
   };
 }
 
+/**
+ * The commit the checkout in `cwd` is on and the time this server started,
+ * `{ commit, startedAt }`, read once at start. Where git cannot say (no git,
+ * not a checkout) the commit is null, never a guess, and one line says so.
+ */
+export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = execFileSync } = {}) {
+  const startedAt = new Date(now()).toISOString();
+  try {
+    const commit = String(run('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+    if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`git answered "${commit.slice(0, 60)}"`);
+    return { commit, startedAt };
+  } catch (err) {
+    log(`running commit: could not be read in ${cwd} (${err.message}); GET /running answers commit null.`);
+    return { commit: null, startedAt };
+  }
+}
+
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap }) {
-  const handle = createHandler(store, { log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readCodeSize, ownProject, newestRelease, waker, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap });
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, localModel, accountSwitch, running, runningFrom = REPO_ROOT }) {
+  // The server's own start passes `running`, read before Doppler is asked; this read is the fallback for tests and tools.
+  const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
+  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, localModel, accountSwitch });
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -2490,6 +2744,11 @@ export async function loadMailSettings({ host, port, log = () => {}, run = promi
   return { ...mail, account: accountMailOf(env, accountPageUrl({ host, port })) };
 }
 
+/** Where the lanes keep this project's account record, or null when the config cannot say. */
+function recordFileOf(config) {
+  try { return claudeAccountRecordFile(config); } catch { return null; }
+}
+
 /**
  * The long-lived Claude sign-in for the title and next-task suggestions
  * (CLAUDE_TOKEN_VAR, made by `claude setup-token`): read from the project's
@@ -2509,10 +2768,12 @@ export async function loadClaudeToken({ env = process.env, loadConfig = loadProj
   } catch (err) {
     return { token: null, line: `title and next-task suggestions: the project config is not usable (${err.message}), so no ${CLAUDE_TOKEN_VAR} was read; ${fallback}.` };
   }
-  const { token, why, unreadable } = await claudeTokenFromDoppler({ project: config.dopplerProject, config: config.dopplerConfig, run });
+  const { token, why, unreadable, key, account, note } = await claudeTokenFromDoppler({ project: config.dopplerProject, config: config.dopplerConfig, run, recordFile: recordFileOf(config) });
+  const lead = note ? `${note}; ` : '';
   // `retry`: Doppler could not be read (no network yet, say), so it is worth asking again.
-  if (!token) return { token: null, line: `title and next-task suggestions: ${why}; ${fallback}.`, retry: Boolean(unreadable) };
-  return { token, line: `title and next-task suggestions: signed in with the long-lived ${CLAUDE_TOKEN_VAR} from Doppler ${config.dopplerProject}/${config.dopplerConfig} (the value is not shown).` };
+  if (!token) return { token: null, line: `title and next-task suggestions: ${lead}${why}; ${fallback}.`, retry: Boolean(unreadable), unreadable: Boolean(unreadable) };
+  const which = account ? `${key} (account ${account})` : key;
+  return { token, line: `title and next-task suggestions: ${lead}signed in with the long-lived ${which} from Doppler ${config.dopplerProject}/${config.dopplerConfig} (the value is not shown).` };
 }
 
 /**
@@ -2536,9 +2797,11 @@ export function setupSettingsOf({ db, folder = fileURLToPath(new URL('..', impor
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
+    const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
+    // The very first thing: the modules are loaded, so the commit on disk now is the code this process runs. Doppler and the sign-in check below take seconds, and a pull landing in them must not change the answer.
+    const running = readRunningCommit({ cwd: REPO_ROOT, log });
     const { db, port, host } = settingsFromEnv();
     const store = openStore(db);
-    const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
     // How Doppler is reached: the lanes' scoped token when there is one, so a
     // server started at boot with nobody logged in still reads its keys.
     const doppler = dopplerAccess();
@@ -2562,6 +2825,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     let publicUrl = null;
     let pipeline = null;
     let ownProject = null;
+    let healthSources = null;
     try {
       const config = loadProjectConfig();
       defaultProject = config.projectSlug;
@@ -2573,6 +2837,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       // The Pipeline Status pod reads this project's loop logs, named as the installer names them.
       // `slug` is the tracker project; `lane` names the files (laneName, else the slug).
       pipeline = { logDir: config.logDir, slug: config.projectSlug, lane: config.laneName ?? config.projectSlug };
+      // Overall Health shows every project whose lanes run on this machine.
+      const home = { ...pipeline, launchdPrefix: config.launchdPrefix, projectLanes: config.projectLanes ?? [] };
+      healthSources = () => laneProjectsOf(home);
     } catch (err) {
       log(`the New request form starts on the first project, the ticket page has no Merge button and no release can be named: the project config is not usable (${err.message}).`);
     }
@@ -2588,9 +2855,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     // The Add Task box's title suggester and the next-task suggestions run this claude.
     const claudeCommand = claudeCommandOf();
     log(`title and next-task suggestions: through "${claudeCommand}" on this machine${process.env[CLAUDE_COMMAND_VAR] ? ` (${CLAUDE_COMMAND_VAR})` : `; set ${CLAUDE_COMMAND_VAR} to name another`}.`);
-    const claudeSignIn = await loadClaudeToken({ run: doppler.run });
-    log(claudeSignIn.line);
-    let claudeToken = claudeSignIn.token;
+    // Read again every few minutes, so the account switch in Doppler reaches the suggestions with no restart.
+    const claudeSignIn = createClaudeSignIn({ load: () => loadClaudeToken({ run: doppler.run }), log });
+    const firstSignIn = await claudeSignIn.refresh();
+    setInterval(() => { claudeSignIn.refresh(); }, SIGN_IN_CACHE_MS).unref();
     // Started at boot as a system service, the server can ask Doppler before
     // the network is up. It starts anyway, and asks again in the background
     // for a bounded time, filling the keys in the moment Doppler answers.
@@ -2605,17 +2873,25 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         return true;
       } });
     }
-    if (claudeSignIn.retry) {
-      retryInBackground({ what: 'the Claude sign-in from Doppler', log, attempt: async () => {
-        const again = await loadClaudeToken({ run: doppler.run });
-        if (again.retry) return false;
-        claudeToken = again.token;
-        log(again.line);
-        return true;
-      } });
+    if (firstSignIn.retry) {
+      retryInBackground({ what: 'the Claude sign-in from Doppler', log, attempt: async () => !(await claudeSignIn.refresh()).retry });
     }
-    const server = await startServer({ store, port, host, log, claudeCommand, claudeToken: () => claudeToken, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject,
+    // The Top Five Developments of each project's newest weekly report, written by that same claude.
+    const localModel = localModelConfig();
+    log(localModel ? `local model: titles, next tasks and Top Five ask ${localModel.model} at ${localModel.url} first (limit ${Math.round(localModel.timeoutMs / 1000)} seconds), then Claude.` : `local model: off (${LOCAL_URL_VAR} not set); titles, next tasks and Top Five run Claude.`);
+    const topFive = createTopFive({ store, log, local: localModel, claude: () => ({ command: claudeCommand, token: claudeSignIn.token() ?? null }) });
+    // The Reporting page's Switch Account control writes through its own Doppler token, never the lanes' read-only one.
+    const writeAccess = dopplerWriteAccess();
+    log(writeAccess.line);
+    let accountSwitch = null;
+    try {
+      const cfg = loadProjectConfig();
+      accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: writeAccess, wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg) });
+    } catch { /* no usable project config: the page shows no account */ }
+    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, accountSwitch, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
+      healthSources,
+      readMainRuns: ghMainRuns(),
       newestRelease: newestReleaseReader({ run: promisify(execFile), cwd: REPO_ROOT, remote: releaseRemote() }),
       waker,
       // Next-task suggestions run the same `claude` (TRACKER_CLAUDE, else the one on the PATH).
@@ -2627,8 +2903,21 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       for (const w of written) log(`wrote the progress report for ${w.project}, week of ${w.week}`);
       for (const f of failed) log(`progress report for ${f.project} not written: ${f.message}`);
     };
+    // Then each project's newest report gets its Top Five if it has none: a
+    // run that fails is said in the log and tried again at the next check.
+    const writeTopFives = () => { topFive.writeMissing().catch((err) => log(`Top Five Developments check failed: ${err.message}`)); };
     writeReports();
-    setInterval(writeReports, 60 * 60 * 1000).unref();
+    writeTopFives();
+    setInterval(() => { writeReports(); writeTopFives(); }, 60 * 60 * 1000).unref();
+    // The weekly digest of outliers (tracker/weeklyDigest.mjs): posted on each
+    // project's bus the same Mondays, retried every hour until it lands.
+    const postDigests = () => {
+      const { posted, failed } = postDueDigests(store, { ownProject, reportingUrlOf: () => `${sharedUrl.replace(/\/$/, '')}/reporting` });
+      for (const p of posted) log(`posted the weekly digest for ${p.project}, week of ${p.week}`);
+      for (const f of failed) log(`weekly digest for ${f.project} not posted: ${f.message}`);
+    };
+    postDigests();
+    setInterval(postDigests, 60 * 60 * 1000).unref();
     console.log(`tracker listening on http://${host}:${server.address().port}/`);
   } catch (err) {
     console.error(`tracker server did not start: ${err.message}`);

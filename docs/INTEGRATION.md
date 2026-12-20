@@ -2,8 +2,9 @@
 
 Spirality is the development pipeline: the tracker, the loops that build,
 review and merge, the bus, and the watchdogs. A **project** is an application
-the pipeline builds: StarCaster, WaveCenter, Normie, PressPlay, and Spirality
-itself. This document says where one ends and the other begins.
+the pipeline builds: StarCaster, Normie, PressPlay, and Spirality itself.
+WaveCenter is not one (below): it is a separate project that uses the tracker
+through its API only. This document says where one ends and the other begins.
 
 ## The decision
 
@@ -147,7 +148,8 @@ manifest:
 - **The skills and hooks** a lane's Claude session works under. Spirality
   supplies them to each session instead of copying them into the project's
   `.claude/` folder.
-- **Auto-merge** (Lanes A and B), turned on per project by the manifest.
+- **Auto-merge** (Lanes A and B), turned on per project by the manifest
+  (StarCaster runs both, Spirality Lane A only).
 - **The bus**: one per project, the Team chat ticket, alarms texted to Dane,
   the "New on the Bus" count, and Dane's switch words
   (`docs/TRACKER_MVP.md`, "The bus").
@@ -364,9 +366,27 @@ is a ticket in that project's own queue, filed once Spirality's side is Live:
    Slice 3 (SP-276): each project's lanes run on the release named for it.
    Slice 4 done (SP-277): Quiet Days Before Moving, a project moving to the
    newest release by itself after a quiet period (above).
+   WaveCenter's lanes were moved onto release-4 on 2026-12-11 (SP-575),
+   against Dane's decision in WC-278 (below); WC-357, in WaveCenter's queue,
+   moves them back. PressPlay's lanes moved onto release-4 on 2026-12-13
+   (SP-584), so none of them runs its copy.
+   StarCaster was named onto release-4 on 2026-12-13 (SP-589).
 6. In each project's queue: remove the copied loop (`loop/`, the copied
    `.claude/` skills and hooks) and, in StarCaster, the tracker posting in
    `scripts/lib/clickup.cjs` and the watchdogs in `run_bus_relay.sh`.
+
+## WaveCenter is separate
+
+WaveCenter is outside move 6 and every other move onto Spirality's code. Dane
+decided this on WC-278 (2026-11-28), in these words: "WaveCenter and Spirality
+stay clearly separate: Spirality is Alphire's [project], WaveCenter is the DEO.
+WaveCenter gets its own door, written for WaveCenter and talking to the
+tracker only through its API, not a copy of Spirality's code." (One word is
+bracketed because `npm run check:wording` bans the one Dane wrote there
+outside the work log; his exact sentence is in WC-278 and in this ticket's
+work log entry.) SP-575
+moved its lanes onto release-4 against that decision; SP-636 and WC-357
+undo it. Nothing here plans a move of WaveCenter onto Spirality's code.
 
 ## Bringing a new application in
 

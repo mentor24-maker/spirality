@@ -50,24 +50,29 @@ export function drawnChoice(options) {
 
 /**
  * The header bell's colour for the same count: grey while nothing waits (or
- * the count is missing), yellow for one to three, red for more than three.
+ * the count is missing), red for one or more, whatever the count.
  */
 export function bellColour(waitingCount) {
   if (!Number.isInteger(waitingCount) || waitingCount <= 0) return 'grey';
-  return waitingCount <= 3 ? 'yellow' : 'red';
+  return 'red';
 }
 
 /**
  * The favicon badge for the same count (SP-497): `{ text, colour }`, or null
  * when nothing waits (or the count is missing), which means the plain icon.
  * Ten or more reads `9+`; the colour is the bell's, as a hex the canvas can use
- * (yellow for one to three, red for more).
+ * (always red).
  */
-export const BADGE_COLOURS = { yellow: '#f5b301', red: '#d92d20' };
+export const BADGE_COLOURS = { red: '#d92d20' };
 export function faviconBadge(waitingCount) {
   const colour = bellColour(waitingCount);
   if (colour === 'grey') return null;
   return { text: waitingCount > 9 ? '9+' : String(waitingCount), colour: BADGE_COLOURS[colour] };
+}
+
+/** The count beside the header bell: `9+` from ten, empty while nothing waits. */
+export function bellCount(waitingCount) {
+  return faviconBadge(waitingCount)?.text ?? '';
 }
 
 /**
@@ -163,6 +168,8 @@ export function renderPipelinePod(answer, timeOf, now = Date.now()) {
  * per failing stage, "Relay can't reach the internet since 9:00 PM", in the
  * stages' order. The reason is the answer's own fixed words (tracker/
  * pipeline.mjs FAILING_REASONS); one that is missing says "keeps failing".
+ * A spent Claude usage limit adds when it resets: "Intake is out of its
+ * Claude usage limit since 4:56 PM (resets 4pm)" (SP-580).
  * `timeOf` turns the ISO start of the failures into the page's own time. No
  * failing stage, or a missing or malformed answer, gives no lines: the line
  * is gone at the first passing pass.
@@ -173,7 +180,9 @@ export function healthLines(answer, timeOf) {
     .filter((s) => s?.failing === true)
     .map((s) => {
       const reason = typeof s.failingReason === 'string' && s.failingReason ? s.failingReason : 'keeps failing';
-      return s.failingSince ? `${s.name} ${reason} since ${timeOf(s.failingSince)}` : `${s.name} ${reason}`;
+      const line = s.failingSince ? `${s.name} ${reason} since ${timeOf(s.failingSince)}` : `${s.name} ${reason}`;
+      // When the limit comes back, as Claude said it (SP-580).
+      return typeof s.limitResets === 'string' && s.limitResets ? `${line} (resets ${s.limitResets})` : line;
     });
 }
 

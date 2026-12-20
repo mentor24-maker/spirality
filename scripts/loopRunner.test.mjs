@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -732,6 +732,23 @@ test('an old job running the project\'s own copy of the loop is refused without 
   } finally { s.done(); }
 });
 
+test('a project whose manifest says ownLanes is refused by install, uninstall and rename, even with --take-over, and no job is touched (SP-636)', () => {
+  const s = renameScratch();
+  try {
+    const cfg = join(s.proj, 'spirality.project.json');
+    writeFileSync(cfg, JSON.stringify({ ...JSON.parse(readFileSync(cfg, 'utf8')), ownLanes: 'WC-278' }));
+    for (const args of [['--install', '--take-over'], ['--install'], ['--uninstall', '--take-over'], [...RENAME, '--take-over']]) {
+      const r = s.run(args);
+      assert.equal(r.status, 2, `${args.join(' ')}\n${r.stdout}\n${r.stderr}`);
+      assert.match(r.stderr, /Refusing: older runs its own lanes \(WC-278\): Spirality's installer will not take them over\./);
+    }
+    for (const job of s.JOBS) assert.ok(s.loaded(`com.older.${job}`), `${job} untouched`);
+    assert.ok(!/bootout|bootstrap|load/.test(readFileSync(join(s.state, 'calls'), 'utf8')), 'launchd was not asked to change anything');
+    // Reading is still allowed.
+    assert.equal(s.run(['--print-plists']).status, 0);
+  } finally { s.done(); }
+});
+
 test('a new lane name that starts with the old one plus a dash is refused', () => {
   const s = renameScratch();
   try {
@@ -757,4 +774,481 @@ test('the rename needs --project, refuses names it was not given, and carries no
     assert.match(lone.stderr, /only goes with --rename-from/);
     assert.doesNotMatch(readFileSync(join(REPO, 'scripts/install_loop_runner.sh'), 'utf8'), /cassidy|phoebe/i, 'engineering rule 2');
   } finally { s.done(); }
+});
+
+// The Claude sign-in a pass falls back to is said on the bus, with why.
+
+/** The runner's own token reader, cut from the shipped script, run against a stand-in doppler. */
+function tokenLine(dopplerBody, after = '') {
+  const dir = mkdtempSync(join(tmpdir(), 'token-line-'));
+  try {
+    const doppler = join(dir, 'doppler');
+    mkdirSync(join(dir, 'home'));
+    mkdirSync(join(dir, 'project'));
+    writeFileSync(doppler, `#!/bin/bash\n${dopplerBody}\n`, { mode: 0o755 });
+    const cut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf("# The pass's own Doppler access"));
+    const lib = join(REPO, 'scripts/lib/claude_account.sh');
+    const script = `source "${lib}"; CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; REPO="${dir}/home"; DOPPLER_BIN="${doppler}"\n${cut}\nread_claude_token\nprintf '%s\\n' "$TOKEN_LINE"\n${after}`;
+    return spawnSync('bash', ['-c', script], { cwd: join(dir, 'project'), encoding: 'utf8', env: { ...process.env, TMPDIR: dir } }).stdout;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("a failed Doppler read keeps Doppler's own reason on the line, cut to one line, with nothing token-shaped", () => {
+  assert.equal(
+    tokenLine('printf "Unable to fetch secrets\\nDoppler Error: Invalid Auth token dp.st.dev.abc123\\nmore\\n" >&2; exit 1'),
+    "the account switch could not be read (Doppler proj/cfg could not be read for CLAUDE_ACCOUNT (doppler exited 1: Doppler Error: Invalid Auth token [hidden])), so the plain key is used; Doppler proj/cfg could not be read for CLAUDE_CODE_OAUTH_TOKEN (doppler exited 1: Doppler Error: Invalid Auth token [hidden]); this pass uses this machine's own Claude sign-in\n",
+  );
+  assert.match(tokenLine('echo "dial tcp: no such host" >&2; exit 2'), /\(doppler exited 2: dial tcp: no such host\)\), so .*\(doppler exited 2: dial tcp: no such host\); /);
+  assert.match(tokenLine('exit 1'), /\(doppler exited 1\); this pass uses/);
+  const long = tokenLine(`echo "Doppler Error: ${'x'.repeat(500)}" >&2; exit 1`);
+  assert.ok(long.length < 700, long);
+});
+
+test("the sign-in is read from Spirality's folder, and the runner stays in the project's", () => {
+  const out = tokenLine(
+    'case "$3" in CLAUDE_ACCOUNT) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac; case "$(pwd -P)" in */home) echo stand-in-value ;; *) echo "Doppler Error: This token does not have access" >&2; exit 1 ;; esac',
+    'basename "$PWD"',
+  );
+  assert.equal(out, 'no account switch (CLAUDE_ACCOUNT) in Doppler proj/cfg, so the plain key is used; this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/cfg\nproject\n');
+});
+
+// SP-581: one token per account, and a switch naming the account.
+const STAND_IN = (secrets) => `case "$3" in ${Object.entries(secrets).map(([k, v]) => `${k}) printf '%s' '${v}' ;;`).join(' ')} *) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac`;
+const plainOnly = { CLAUDE_CODE_OAUTH_TOKEN: 'plain-value' };
+
+test('a switch naming an account with a stored token signs in with that account\'s key, and the line names both', () => {
+  assert.equal(
+    tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'alpha-value', ...plainOnly }), 'echo "$CLAUDE_TOKEN"'),
+    'this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN_ALPHA (account alpha) from Doppler proj/cfg\nalpha-value\n',
+  );
+});
+
+test('SP-602: the account is kept for the usage rows only when the pass signed in with an account\'s token', () => {
+  const acct = (secrets) => tokenLine(STAND_IN(secrets), 'echo "[$CLAUDE_TOKEN_ACCOUNT]"');
+  assert.match(acct({ CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'alpha-value', ...plainOnly }), /\n\[alpha\]\n$/);
+  assert.match(acct(plainOnly), /\n\[\]\n$/, 'the plain key names no account');
+  assert.match(acct({ CLAUDE_ACCOUNT: 'ghost', ...plainOnly }), /\n\[\]\n$/, 'a switch without its token names no account');
+  assert.match(acct({}), /\n\[\]\n$/, 'the machine sign-in names no account');
+  assert.match(RUNNER, /usage-record --session "\$PASS_SESSION" --action "\/\$SKILL" \$\{CLAUDE_TOKEN_ACCOUNT:\+--account "\$CLAUDE_TOKEN_ACCOUNT"\}/);
+});
+
+test('changing the switch changes the next read, with no restart', () => {
+  const out = (account) => tokenLine(STAND_IN({ CLAUDE_ACCOUNT: account, CLAUDE_CODE_OAUTH_TOKEN_A: 'a-value', CLAUDE_CODE_OAUTH_TOKEN_B: 'b-value' }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(out('a'), /TOKEN_A \(account a\).*\na-value\n$/);
+  assert.match(out('b'), /TOKEN_B \(account b\).*\nb-value\n$/);
+});
+
+test('no switch: one line says so, then the plain key is used as before', () => {
+  const out = tokenLine(STAND_IN(plainOnly), 'echo "$CLAUDE_TOKEN"');
+  assert.equal(out, 'no account switch (CLAUDE_ACCOUNT) in Doppler proj/cfg, so the plain key is used; this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN from Doppler proj/cfg\nplain-value\n');
+});
+
+test('a switch with no token, an empty one, or one with spaces says why, then uses the plain key; with no plain key, the machine\'s own sign-in', () => {
+  const missing = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'ghost', ...plainOnly }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(missing, /^account ghost: no CLAUDE_CODE_OAUTH_TOKEN_GHOST in Doppler proj\/cfg, so the plain key is used; this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN from/);
+  assert.match(missing, /\nplain-value\n$/);
+  const empty = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'e', CLAUDE_CODE_OAUTH_TOKEN_E: '', ...plainOnly }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(empty, /^account e: CLAUDE_CODE_OAUTH_TOKEN_E in Doppler proj\/cfg is empty, so the plain key is used; /);
+  const spaced = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 's', CLAUDE_CODE_OAUTH_TOKEN_S: 'two words', ...plainOnly }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(spaced, /^account s: CLAUDE_CODE_OAUTH_TOKEN_S .*not a single word.*plain key is used; /);
+  assert.ok(!spaced.includes('two words'));
+  const bad = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'a b', ...plainOnly }), 'echo "$CLAUDE_TOKEN"');
+  assert.match(bad, /^the account switch in Doppler proj\/cfg is not a plain account name/);
+  const none = tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'ghost' }), 'echo "[$CLAUDE_TOKEN]"');
+  assert.match(none, /no CLAUDE_CODE_OAUTH_TOKEN_GHOST.*no CLAUDE_CODE_OAUTH_TOKEN in Doppler proj\/cfg; this pass uses this machine's own Claude sign-in\n\[\]\n$/);
+});
+
+test('the token value never reaches the line', () => {
+  assert.ok(!tokenLine(STAND_IN({ CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'sekret-xyz' })).includes('sekret-xyz'));
+});
+
+test('the account names are written once, in the shared library', () => {
+  const lib = join(REPO, 'scripts/lib/claude_account.sh');
+  const run = (cmd) => spawnSync('bash', ['-c', `source "${lib}"; ${cmd}`], { encoding: 'utf8' });
+  assert.equal(run('claude_account_key mentor_1').stdout, 'CLAUDE_CODE_OAUTH_TOKEN_MENTOR_1\n');
+  for (const bad of ['', 'a b', 'a@b.c', '_x', 'a-b']) assert.notEqual(run(`claude_account_key '${bad}'`).status, 0, bad);
+});
+
+/** The alarm hook, run against a scratch repo whose `npm` records each bus post. */
+function fallbackBench() {
+  const dir = mkdtempSync(join(tmpdir(), 'token-fallback-'));
+  mkdirSync(join(dir, 'scripts'));
+  mkdirSync(join(dir, 'bin'));
+  symlinkSync(join(REPO, 'scripts/run_with_time_limit.sh'), join(dir, 'scripts/run_with_time_limit.sh'));
+  const posts = join(dir, 'posts');
+  writeFileSync(join(dir, 'bin/npm'), `#!/bin/bash\nfor a; do last="$a"; done\ncat "$last" >> "${posts}"\nexit "\${POST_EXIT:-0}"\n`, { mode: 0o755 });
+  const stamp = join(dir, 'watchdogs/claude-token-fallback.stamp');
+  const run = ({ used = '', today = '2026-12-07', postExit = 0 } = {}) => spawnSync('bash', ['-c',
+    `source "${join(REPO, 'scripts/lib/token_fallback.sh')}"; report_token_fallback "${dir}" "${stamp}" loop-build "${used}" "Doppler p/c could not be read (doppler exited 1: nope)"; echo "returned $?"`],
+  { encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, TOKEN_FALLBACK_TODAY: today, POST_EXIT: String(postExit), RUN_WITH_TIME_LIMIT_POLL: '1' } });
+  const sent = () => (existsSync(posts) ? readFileSync(posts, 'utf8').split('\n').filter(Boolean) : []);
+  return { run, sent, stamp, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('a pass that fell back posts one ALARM a day naming the lane, the reason and the fix', () => {
+  const b = fallbackBench();
+  try {
+    assert.match(b.run().stdout, /returned 0/);
+    assert.equal(b.sent().length, 1);
+    assert.match(b.sent()[0], /^ALARM: the \/loop-build lane on .*Why: Doppler p\/c could not be read \(doppler exited 1: nope\)\. Fix: .*claude setup-token, then bash scripts\/claude_token_to_doppler\.sh/);
+    b.run();
+    assert.equal(b.sent().length, 1, 'a second fallback pass the same day posts nothing');
+    b.run({ today: '2026-12-08' });
+    assert.equal(b.sent().length, 2);
+  } finally { b.done(); }
+});
+
+test('a pass that used the token posts nothing and clears the stamp', () => {
+  const b = fallbackBench();
+  try {
+    b.run();
+    assert.ok(existsSync(b.stamp));
+    assert.match(b.run({ used: 'yes' }).stdout, /returned 0/);
+    assert.equal(b.sent().length, 1);
+    assert.ok(!existsSync(b.stamp));
+  } finally { b.done(); }
+});
+
+test('a bus post that fails leaves no stamp, says so, and never fails the runner', () => {
+  const b = fallbackBench();
+  try {
+    const r = b.run({ postExit: 1 });
+    assert.match(r.stdout, /did NOT reach the bus \(exit 1;[^]*returned 0/);
+    assert.ok(!existsSync(b.stamp));
+    b.run();
+    assert.equal(b.sent().length, 2, 'the next pass tries again');
+  } finally { b.done(); }
+});
+
+test('the runner sources the fallback alarm only when present and never lets it change an exit', () => {
+  assert.match(RUNNER, /\[ -f "\$REPO\/scripts\/lib\/token_fallback\.sh" \] && source "\$REPO\/scripts\/lib\/token_fallback\.sh"/);
+  assert.match(RUNNER, /report_token_fallback "\$RUN_DIR" "\$TOKEN_FALLBACK_STAMP" "\$SKILL" "\$USED_TOKEN" "\$TOKEN_LINE" >> "\$LOG" 2>&1 \|\| true/);
+});
+
+/** The lanes-not-scoped alarm, run against a scratch repo whose `npm` records each bus post. */
+function scopeBench() {
+  const dir = mkdtempSync(join(tmpdir(), 'lane-scope-'));
+  mkdirSync(join(dir, 'scripts'));
+  mkdirSync(join(dir, 'bin'));
+  symlinkSync(join(REPO, 'scripts/run_with_time_limit.sh'), join(dir, 'scripts/run_with_time_limit.sh'));
+  const posts = join(dir, 'posts');
+  writeFileSync(join(dir, 'bin/npm'), `#!/bin/bash\nfor a; do last="$a"; done\ncat "$last" >> "${posts}"\necho "-----" >> "${posts}"\nexit "\${POST_EXIT:-0}"\n`, { mode: 0o755 });
+  const stamp = join(dir, 'watchdogs/lane-doppler-unscoped.stamp');
+  const NOT = "LANE DOPPLER NOT SCOPED: no file at /x/token (dopplerLaneTokenFile); this pass runs on this machine's own Doppler login";
+  const OK = "this pass reaches Doppler with the lanes' own service token from /x/token, which reads the lanes' config only";
+  const run = (line, { postExit = 0, lane = 'loop-build', project = '' } = {}) => spawnSync('bash', ['-c',
+    `source "${join(REPO, 'scripts/lib/lane_doppler_scope.sh')}"; report_lane_doppler_scope "${dir}" "${stamp}" ${lane} "$LINE" ${project ? `"${project}"` : ''}; echo "returned $?"`],
+  { encoding: 'utf8', env: { ...process.env, LINE: line, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, POST_EXIT: String(postExit), RUN_WITH_TIME_LIMIT_POLL: '1' } });
+  const sent = () => (existsSync(posts) ? readFileSync(posts, 'utf8').split('-----\n').filter(Boolean) : []);
+  return { run, sent, stamp, NOT, OK, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('an unscoped pass posts one ALARM, a second one (any lane) posts nothing', () => {
+  const b = scopeBench();
+  try {
+    assert.match(b.run(b.NOT).stdout, /returned 0/);
+    assert.equal(b.sent().length, 1);
+    assert.match(b.sent()[0], /^ALARM: the lanes of .* reach Doppler unscoped .*Why: no file at \/x\/token .*Fix: docs\/ONBOARDING_A_PROJECT\.md/);
+    b.run(b.NOT);
+    b.run(b.NOT, { lane: 'loop-review' });
+    assert.equal(b.sent().length, 1);
+  } finally { b.done(); }
+});
+
+test('the alarm and the fixed line name the project the runner passes, not the run folder', () => {
+  const b = scopeBench();
+  try {
+    b.run(b.NOT, { project: 'starcaster' });
+    b.run(b.OK, { project: 'starcaster' });
+    assert.match(b.sent()[0], /^ALARM: the lanes of starcaster reach Doppler/);
+    assert.match(b.sent()[1], /^Fixed: the lanes of starcaster now/);
+  } finally { b.done(); }
+});
+
+test('a scoped pass after an alarm posts one fixed line and clears the stamp', () => {
+  const b = scopeBench();
+  try {
+    b.run(b.NOT);
+    assert.match(b.run(b.OK).stdout, /returned 0/);
+    assert.equal(b.sent().length, 2);
+    assert.match(b.sent()[1], /^Fixed: the lanes of /);
+    assert.ok(!existsSync(b.stamp));
+    b.run(b.OK);
+    assert.equal(b.sent().length, 2);
+  } finally { b.done(); }
+});
+
+test('a scoped pass with no stamp, or a pass with no line, posts nothing', () => {
+  const b = scopeBench();
+  try {
+    b.run(b.OK);
+    b.run('');
+    assert.equal(b.sent().length, 0);
+  } finally { b.done(); }
+});
+
+test('a scope alarm that cannot reach the bus leaves no stamp, says so, and returns 0', () => {
+  const b = scopeBench();
+  try {
+    const r = b.run(b.NOT, { postExit: 1 });
+    assert.match(r.stdout, /did NOT reach the bus \(exit 1\)[^]*returned 0/);
+    assert.ok(!existsSync(b.stamp));
+    b.run(b.NOT);
+    assert.equal(b.sent().length, 2, 'the next pass tries again');
+    assert.ok(existsSync(b.stamp));
+  } finally { b.done(); }
+});
+
+test('the runner sources the scope alarm only when present and never lets it change an exit', () => {
+  assert.match(RUNNER, /\[ -f "\$REPO\/scripts\/lib\/lane_doppler_scope\.sh" \] && source "\$REPO\/scripts\/lib\/lane_doppler_scope\.sh"/);
+  assert.match(RUNNER, /report_lane_doppler_scope "\$RUN_DIR" "\$LANE_DOPPLER_SCOPE_STAMP" "\$SKILL" "\$LANE_DOPPLER_LINE" "\$SLUG" >> "\$LOG" 2>&1 \|\| true/);
+});
+
+// SP-640: a usage-limit pause set on one account is lifted when the switch names another.
+function policyBeat(switchValue, pause) {
+  const dir = mkdtempSync(join(tmpdir(), 'policy-beat-'));
+  try {
+    const logs = join(dir, 'logs');
+    mkdirSync(logs);
+    const log = join(logs, 'scratch-loop-build.log');
+    if (pause) writeFileSync(join(logs, 'scratch-standdown'), JSON.stringify({ until: new Date(Date.now() + 3600_000).toISOString(), setBy: 'scratch/loop-build', account: pause }));
+    const doppler = join(dir, 'doppler');
+    writeFileSync(doppler, `#!/bin/bash\n${STAND_IN_BEAT(switchValue)}\n`, { mode: 0o755 });
+    const cut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf('read_claude_token() {'));
+    const beatStart = RUNNER.indexOf('  read_usage_limit_sleep\n');
+    const beat = RUNNER.slice(beatStart, RUNNER.indexOf('  # This pass reads the queue afresh'));
+    const lib = join(REPO, 'scripts/lib/claude_account.sh');
+    const script = `source "${lib}"; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; SKILL=loop-build; REPO="${REPO}"; LOG_DIR="${logs}"; LOG="${log}"; DOPPLER_BIN="${doppler}"; WAKE="${dir}/wake"
+${cut}
+read_usage_limit_sleep() { USAGE_LIMIT_SLEEP=1; }
+lane_heartbeat() { :; }
+sleep_until_woken() { :; }
+for beat in 1; do
+${beat}
+echo STARTED
+done`;
+    const r = spawnSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir } });
+    return { out: r.stdout, log: existsSync(log) ? readFileSync(log, 'utf8') : '', left: existsSync(join(logs, 'scratch-standdown')) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const STAND_IN_BEAT = (v) => `case "$3" in CLAUDE_ACCOUNT) printf '%s' '${v}' ;; *) exit 1 ;; esac`;
+
+test('a runner beat starts the pass when the switch names a different account than the pause, and holds otherwise (SP-640)', () => {
+  const lifted = policyBeat('beta', 'alpha');
+  assert.match(lifted.out, /STARTED/);
+  assert.doesNotMatch(lifted.log, /SKIP/);
+  assert.equal(lifted.left, false, 'the pause is removed');
+  const same = policyBeat('alpha', 'alpha');
+  assert.doesNotMatch(same.out, /STARTED/);
+  assert.match(same.log, /SKIP \/loop-build \(standing down/);
+  assert.equal(same.left, true);
+  const none = policyBeat('beta', '');
+  assert.match(none.out, /STARTED/);
+});
+
+test('loop_policy.mjs check --account lifts a pause set on another account once, and logs it (SP-640)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'policy-cli-'));
+  try {
+    const file = join(dir, 'scratch-standdown');
+    writeFileSync(file, JSON.stringify({ until: new Date(Date.now() + 3600_000).toISOString(), setBy: 'scratch/loop-build', account: 'alpha' }));
+    const check = (account) => spawnSync('node', [join(REPO, 'scripts/loop_policy.mjs'), 'check', '--lane', 'scratch/loop-build', '--dir', dir, '--slug', 'scratch', '--account', account], { encoding: 'utf8' });
+    const first = check('beta');
+    assert.equal(first.stdout.trim(), 'run 0');
+    assert.match(first.stderr, /lifted the usage-limit stand-down set on account alpha .*: the switch now names account beta/);
+    assert.equal(existsSync(file), false);
+    const second = check('beta');
+    assert.equal(second.stdout.trim(), 'run 0');
+    assert.doesNotMatch(second.stderr, /lifted/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// SP-641: a usage limit on one Claude account moves the lanes to the next one.
+/**
+ * The runner's own token reader and usage-limit branch, cut from the shipped
+ * script, run against a stand-in doppler holding `secrets` and a pass that
+ * ends on a usage limit. Returns the log, the stand-down and record files.
+ */
+function rolloverBeat({ secrets, record, standdown, names = true, namesOnce = false, usage = null }) {
+  const dir = mkdtempSync(join(tmpdir(), 'rollover-'));
+  try {
+    const logs = join(dir, 'logs');
+    mkdirSync(logs);
+    mkdirSync(join(dir, 'project'));
+    const log = join(logs, 'scratch-loop-build.log');
+    if (record !== undefined) writeFileSync(join(logs, 'scratch-claude-accounts'), record);
+    if (standdown) writeFileSync(join(logs, 'scratch-standdown'), standdown);
+    const doppler = join(dir, 'doppler');
+    const gets = Object.entries(secrets).map(([k, v]) => `${k}) printf '%s' '${v}' ;;`).join(' ');
+    const list = JSON.stringify(Object.fromEntries(Object.keys(secrets).map((k) => [k, { computed: null }])));
+    writeFileSync(doppler, `#!/bin/bash
+if [ "$2" = "--project" ]; then
+  if [ "$(pwd -P)" != "${realpathSync(REPO)}" ]; then echo "Doppler Error: wrong folder $(pwd -P)" >&2; exit 1; fi
+  ${namesOnce ? `if [ -e "${dir}/listed" ]; then echo "Doppler Error: nope" >&2; exit 1; fi; touch "${dir}/listed"; ` : ''}${names ? `echo '${list}'` : 'echo "Doppler Error: nope" >&2; exit 1'}; exit 0
+fi
+case "$3" in ${gets} *) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac
+`, { mode: 0o755 });
+    const readCut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf("# The pass's own Doppler access"));
+    const limitStart = RUNNER.indexOf('  if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ]; then');
+    const limitCut = RUNNER.slice(limitStart, RUNNER.indexOf('  # A pass that exited non-zero: one ALARM'));
+    const lib = join(REPO, 'scripts/lib/claude_account.sh');
+    // SP-647: with `usage`, the pre-pass usage check runs instead of a pass
+    // that ends on a limit, against a stand-in claude that reports it.
+    const probeCut = RUNNER.slice(RUNNER.indexOf('  PROBE_LINE=""'), RUNNER.indexOf("  # The pass's own Claude session id"));
+    const fakeClaude = join(dir, 'claude');
+    if (usage != null) {
+      const event = usage === 'none' ? '{"type":"result"}' : JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.1, resetsAt: Math.floor(Date.now() / 1000) + 3600 }, seven_day: { utilization: usage, resetsAt: Math.floor(Date.now() / 1000) + 1800 } } } });
+      writeFileSync(fakeClaude, `#!/bin/bash\necho "TOKEN_SEEN=$CLAUDE_CODE_OAUTH_TOKEN" > "${dir}/probe-env"\necho '${event}'\n`, { mode: 0o755 });
+    }
+    const tail = usage != null
+      ? `USAGE_LIMIT_SLEEP=1; CLAUDE_BIN="${fakeClaude}"; export USAGE_PROBE_SETTINGS="usage.stop-at=95"
+lane_heartbeat() { echo "BEAT: $*"; }; read_wake_time() { INTERVAL=1; }; sleep_until_woken() { :; }
+read_claude_token
+echo "USING: $CLAUDE_TOKEN_ACCOUNT"
+for _ in 1; do
+${probeCut}
+echo "PASS WOULD START: $PROBE_LINE"
+done
+echo "TOKEN_AFTER: $CLAUDE_TOKEN"`
+      : null;
+    const script = `source "${lib}"; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; SKILL=loop-build; REPO="${REPO}"; LOG_DIR="${logs}"; LOG="${log}"; DOPPLER_BIN="${doppler}"
+${readCut}
+${tail ?? ''}
+node() { if [[ "$1" == *loop_runner_delay.mjs ]]; then echo "stood-down 3600 a usage limit"; else command node "$@"; fi; }
+${tail != null ? '' : `USAGE_LIMIT_SLEEP=1; CODE=1; PASS_OUT="${dir}/out"
+read_claude_token
+echo "TOKEN_LINE: $TOKEN_LINE"
+echo "USING: $CLAUDE_TOKEN_ACCOUNT"
+${limitCut}
+echo "KIND: $PASS_KIND SECONDS: $GUARD_SECONDS"`}`;
+    const r = spawnSync('bash', ['-c', script], { cwd: join(dir, 'project'), encoding: 'utf8', env: { ...process.env, TMPDIR: dir } });
+    const read = (f) => (existsSync(join(logs, f)) ? readFileSync(join(logs, f), 'utf8') : null);
+    const probeEnv = existsSync(join(dir, 'probe-env')) ? readFileSync(join(dir, 'probe-env'), 'utf8') : null;
+    return { out: r.stdout, err: r.stderr, log: read('scratch-loop-build.log') || '', standdown: read('scratch-standdown'), record: read('scratch-claude-accounts'), probeEnv };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const TWO = { CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN: 'plain-sekret', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'alpha-sekret', CLAUDE_CODE_OAUTH_TOKEN_BETA: 'beta-sekret' };
+
+test('a limit on the switch\'s account records it out, writes no stand-down, and the next pass signs in on the other account (SP-641)', () => {
+  const first = rolloverBeat({ secrets: TWO });
+  assert.match(first.out, /USING: alpha/);
+  assert.match(first.out, /KIND: ran SECONDS: 0/, 'the lane goes again at its usual wake time');
+  assert.equal(first.standdown, null, 'no project stand-down while beta has quota');
+  assert.match(first.log, /account alpha is out until .* MT; the next pass uses another account/);
+  assert.ok(Object.keys(JSON.parse(first.record).out).includes('alpha'));
+  const next = rolloverBeat({ secrets: TWO, record: first.record });
+  assert.match(next.out, /TOKEN_LINE: this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN_BETA \(account beta\) from Doppler proj\/cfg: account alpha is out until .* MT/);
+  assert.match(next.out, /USING: beta/);
+});
+
+test('with the other account already out, the limit writes the stand-down to the earlier reset and logs the every-account line (SP-641)', () => {
+  const betaOut = JSON.stringify({ out: { beta: new Date(Date.now() + 1800_000).toISOString() }, inUse: 'alpha', switchSeen: 'alpha' });
+  const r = rolloverBeat({ secrets: TWO, record: betaOut });
+  assert.match(r.log, /every Claude account is out; the lanes pause until .* MT, when account beta resets/);
+  const stand = JSON.parse(r.standdown);
+  assert.equal(stand.account, 'alpha', 'recorded against the switch, so only a hand switch lifts it');
+  const left = (Date.parse(stand.until) - Date.now()) / 1000;
+  assert.ok(left > 1500 && left <= 1800, `until the earlier reset, not the pass's hour (${left}s)`);
+  assert.match(r.out, /KIND: stood-down SECONDS: 1[78]\d\d/);
+});
+
+test('a record that is not JSON, or names Doppler will not give, leave the pass on the switch\'s account as before (SP-641)', () => {
+  const bad = rolloverBeat({ secrets: TWO, record: 'not json' });
+  assert.match(bad.out, /USING: alpha/);
+  assert.equal(bad.record, 'not json', 'left alone for a person to look at');
+  assert.ok(bad.standdown, 'the stand-down is written as before');
+  const noNames = rolloverBeat({ secrets: TWO, names: false });
+  assert.match(noNames.out, /TOKEN_LINE: this pass signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN_ALPHA \(account alpha\) from Doppler proj\/cfg\n/);
+  assert.ok(noNames.standdown);
+});
+
+test('no token value reaches the log or the record (SP-641)', () => {
+  const r = rolloverBeat({ secrets: TWO });
+  for (const sekret of ['plain-sekret', 'alpha-sekret', 'beta-sekret']) {
+    assert.ok(!r.log.includes(sekret) && !r.out.includes(sekret) && !(r.record || '').includes(sekret), sekret);
+  }
+});
+
+test('the name listings run from the repository folder, not the project\'s, so a project-only Doppler sign-in still rolls over (SP-641)', () => {
+  // The stand-in doppler refuses a listing from any other folder; the beat runs from project/.
+  const first = rolloverBeat({ secrets: TWO });
+  assert.match(first.log, /account alpha is out until/);
+  assert.doesNotMatch(first.log, /could not be listed/);
+  assert.ok(first.record);
+});
+
+test('a limit on the rolled-to account whose listing then fails stands down against the switch, so it is not lifted at once (SP-641)', () => {
+  const alphaOut = JSON.stringify({ out: { alpha: new Date(Date.now() + 1800_000).toISOString() }, inUse: 'beta', switchSeen: 'alpha' });
+  const r = rolloverBeat({ secrets: TWO, record: alphaOut, namesOnce: true });
+  assert.match(r.out, /USING: beta/);
+  assert.match(r.log, /the Claude account names could not be listed \(Doppler Error: nope\); standing down as before/);
+  assert.equal(JSON.parse(r.standdown).account, 'alpha');
+});
+
+test('a failed name listing is said in the log, and an out-only record is not read as a hand switch (SP-641)', () => {
+  const noNames = rolloverBeat({ secrets: TWO, names: false });
+  assert.match(noNames.log, /the Claude account names could not be listed \(Doppler Error: nope\); this pass uses the switch's account/);
+  const outOnly = JSON.stringify({ out: { alpha: new Date(Date.now() + 1800_000).toISOString() }, inUse: '', switchSeen: '' });
+  const r = rolloverBeat({ secrets: TWO, record: outOnly });
+  assert.match(r.out, /USING: beta/, 'alpha stays out');
+});
+
+test('account-pick leaves the record file alone when nothing changed (SP-641)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pick-same-'));
+  try {
+    const keys = JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN_ALPHA: {}, CLAUDE_CODE_OAUTH_TOKEN_BETA: {} });
+    const run = () => spawnSync('node', [join(REPO, 'scripts/loop_policy.mjs'), 'account-pick', '--switch', 'alpha', '--dir', dir, '--slug', 'scratch'], { input: keys, encoding: 'utf8' });
+    run();
+    const file = join(dir, 'scratch-claude-accounts');
+    const old = new Date(Date.now() - 3600_000);
+    utimesSync(file, old, old);
+    run();
+    assert.ok(Math.abs(statSync(file).mtimeMs - old.getTime()) < 1, 'not rewritten');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// SP-647: the usage cutoff, checked before each pass.
+test('under the cutoff the pass starts, the usage check signed in with the pass\'s own token (SP-647)', () => {
+  const r = rolloverBeat({ secrets: TWO, usage: 0.91 });
+  assert.match(r.out, /PASS WOULD START: usage five-hour 10%, weekly 91%, under the 95% cutoff/);
+  assert.equal(r.probeEnv.trim(), 'TOKEN_SEEN=alpha-sekret');
+  assert.equal(r.standdown, null);
+  assert.deepEqual(JSON.parse(r.record).out, {}, 'nothing marked out');
+});
+
+test('at the cutoff the pass is skipped and the account is out; another account with quota means no stand-down (SP-647)', () => {
+  const r = rolloverBeat({ secrets: TWO, usage: 0.95 });
+  assert.doesNotMatch(r.out, /PASS WOULD START/);
+  assert.match(r.log, /SKIP \/loop-build \(the account's weekly usage is 95%, at or past the 95% cutoff set on the Settings page; Claude not started\)/);
+  assert.match(r.log, /account alpha is out until .* MT; the next pass uses another account/);
+  assert.equal(r.standdown, null);
+  assert.match(r.out, /BEAT: --stood-down the account's weekly usage is 95%/);
+  assert.match(r.out, /TOKEN_AFTER: \n/, 'the token is dropped when the pass is skipped');
+  const left = (Date.parse(JSON.parse(r.record).out.alpha) - Date.now()) / 1000;
+  assert.ok(left > 1700 && left <= 1800, `out until the weekly reset (${left}s)`);
+});
+
+test('at the cutoff with every account out, the lanes stand down until the earliest reset (SP-647)', () => {
+  const betaOut = JSON.stringify({ out: { beta: new Date(Date.now() + 3600_000).toISOString() }, inUse: 'alpha', switchSeen: 'alpha' });
+  const r = rolloverBeat({ secrets: TWO, usage: 0.97, record: betaOut });
+  assert.doesNotMatch(r.out, /PASS WOULD START/);
+  assert.match(r.log, /every Claude account is out; the lanes pause until .* MT, when account alpha resets/);
+  const stand = JSON.parse(r.standdown);
+  assert.equal(stand.account, 'alpha');
+  assert.match(stand.reason, /usage cutoff/);
+});
+
+test('a usage check that reports nothing runs the pass as before (SP-647)', () => {
+  const r = rolloverBeat({ secrets: TWO, usage: 'none' });
+  assert.match(r.out, /PASS WOULD START: Claude reported no usage for this account, so the pass runs as before/);
+  assert.equal(r.standdown, null);
 });

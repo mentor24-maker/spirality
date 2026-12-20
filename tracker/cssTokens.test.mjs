@@ -18,7 +18,7 @@ const CSS = read('./web/app.css');
 /** UI_DOCTRINE section 2's tokens, named and valued as it lists them. */
 const DOCTRINE_TOKENS = {
   '--text-xs': '0.75rem', '--text-sm': '0.82rem', '--text-base': '0.9rem', '--text-md': '1rem',
-  '--text-lg': '1.1rem', '--text-xl': '1.25rem', '--text-2xl': '1.5rem', '--text-3xl': '2rem',
+  '--text-lg': '1.1rem', '--text-xl': '1.25rem', '--text-2xl': '1.5rem', '--text-3xl': '2rem', '--text-4xl': '2.875rem',
   '--page-title-size': 'var(--text-2xl)', '--page-desc-size': 'var(--text-sm)',
   '--leading-tight': '1.25', '--leading-normal': '1.5',
   '--ink-primary': '#000000', '--ink-secondary': '#475569', '--ink-muted': '#94a3b8', '--ink-warning': '#b45309',

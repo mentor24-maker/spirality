@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { renderTrail, bellColour, busLink, contrast, linkProblem, passwordProblem, renderSetPassword, renderPasswordSet, renderSignIn, renderForgot, MIN_PASSWORD, redrawHold, drawnChoice, healthLines, renderHealth, passOutcome, wakesEvery } from './web/render.mjs';
+import { renderTrail, bellColour, bellCount, busLink, contrast, linkProblem, passwordProblem, renderSetPassword, renderPasswordSet, renderSignIn, renderForgot, MIN_PASSWORD, redrawHold, drawnChoice, healthLines, renderHealth, passOutcome, wakesEvery } from './web/render.mjs';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS, pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, fixture } from './webTestKit.mjs';
 
@@ -108,11 +108,11 @@ test('the page is served at /, at a ticket\'s address, at Projects, at Tasks, at
   } finally { await f.cleanup(); }
 });
 
-test('bellColour: grey while nothing waits, yellow for 1 to 3, red for more than 3', () => {
+test('bellColour: grey while nothing waits, red for any count of 1 or more', () => {
   assert.equal(bellColour(0), 'grey');
-  assert.equal(bellColour(1), 'yellow');
-  assert.equal(bellColour(2), 'yellow');
-  assert.equal(bellColour(3), 'yellow');
+  assert.equal(bellColour(1), 'red');
+  assert.equal(bellColour(2), 'red');
+  assert.equal(bellColour(3), 'red');
   assert.equal(bellColour(4), 'red');
   assert.equal(bellColour(12), 'red');
   assert.equal(bellColour(null), 'grey');
@@ -125,9 +125,13 @@ test('Waiting on you is a bell on the right, just before "Signed in as", coloure
   assert.deepEqual([...nav.matchAll(/>([^<]+)<\/a>/g)].map((m) => m[1]), ['Projects', 'Tasks', 'Topics', 'Reporting', 'Users', 'Docs', 'Settings']);
   assert.doesNotMatch(nav, /Waiting on you/);
   const me = /<span class="me">([\s\S]*?)<\/span>\s*<\/header>/.exec(html)[1];
-  assert.match(me, /<a id="bell" href="\/" title="Waiting on You" aria-label="Waiting on You" data-colour="grey" hidden><svg [^>]*aria-hidden="true">[\s\S]*?<\/svg><\/a>\s*<span id="who"><\/span>/);
+  assert.match(me, /<a id="bell" href="\/" title="Waiting on You" aria-label="Waiting on You" data-colour="grey" hidden><svg [^>]*aria-hidden="true">[\s\S]*?<\/svg><span id="bell-count" class="bell-count" hidden><\/span><\/a>\s*<span id="who"><\/span>/);
   const app = pageScript();
-  assert.match(app, /function showBell\(\) \{\s*bell\.dataset\.colour = bellColour\(waitingCount\);\s*\}/);
+  assert.match(app, /function showBell\(\) \{\s*bell\.dataset\.colour = bellColour\(waitingCount\);\s*bellNumber\.textContent = bellCount\(waitingCount\);\s*bellNumber\.hidden = !bellNumber\.textContent;[\s\S]*?aria-label[\s\S]*?\n\}/);
+  assert.equal(bellCount(0), '');
+  assert.equal(bellCount(1), '1');
+  assert.equal(bellCount(9), '9');
+  assert.equal(bellCount(12), '9+');
   // Every place the count is read colours the bell: the one-minute refresh and the Waiting on you page.
   const refresh = /async function refreshCount\(\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(refresh, /catch \(err\) \{[\s\S]*?return;\s*\}\s*document\.title = tabTitle\(waitingCount, pageTitle\);\s*showBell\(\);/, 'a failed read leaves the colour alone');
@@ -140,8 +144,10 @@ test('Waiting on you is a bell on the right, just before "Signed in as", coloure
   assert.match(/async function route\(\{ place = null \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0], /signOut\.hidden = false;\s*bell\.hidden = false;/);
   assert.match(app, /bell\.classList\.toggle\('current', which === 'waiting'\);/);
   const css = drawnCss();
-  for (const colour of ['grey', 'yellow', 'red']) assert.match(css, new RegExp(`header #bell\\[data-colour="${colour}"\\] \\{ color: #`));
+  for (const colour of ['grey', 'red']) assert.match(css, new RegExp(`header #bell\\[data-colour="${colour}"\\] \\{ color: #`));
+  assert.doesNotMatch(css, /#bell\[data-colour="yellow"\]/);
   assert.match(css, /header #bell\[hidden\] \{ display: none; \}/, 'display: flex must not undo hidden');
+  assert.match(css, /header #bell \{[^}]*text-decoration: none;/, 'the count inside the bell link must not inherit the link underline');
 });
 
 test('the main menu shows only to someone signed in: hidden in the page, shown with "Signed in as", hidden on every signed-out view (SP-211)', () => {
@@ -215,9 +221,8 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   // A save's own redraw keeps what the beat compares against, so the next beat does not undo its "Saved" note.
   assert.match(/async function drawAgain\(draw\) \{[\s\S]*?\n\}/.exec(app)[0], /await draw\(\);\s*if \(recording === reads && lastDrawn\?\.address === here\(\)\) lastDrawn = \{ address: here\(\), reads \};/);
   assert.equal(app.match(/await drawTicket\(t\.id/g), null, 'every in-page ticket redraw goes through drawAgain');
-  assert.equal((app.match(/await drawAgain\(\(\) => (draw(Ticket|Project)|again)\(/g) ?? []).length, 11, 'SP-208 added the List view priority save; SP-251 the Suggest Next Tasks filing; SP-287 the bug report buttons; SP-291 the Add Comment box; SP-373 the Change panel Upload; SP-423 the Your Answer dropdown');
+  assert.equal((app.match(/await drawAgain\(\(\) => (draw(Ticket|Project)|again)\(/g) ?? []).length, 13, 'SP-208 added the List view priority save; SP-251 the Suggest Next Tasks filing; SP-287 the bug report buttons; SP-291 the Add Comment box; SP-373 the Change panel Upload; SP-423 the Your Answer dropdown; SP-561 File as One Ticket; SP-563 File My Steps as One Checklist; SP-613 took the reply box away; SP-626 the answer buttons');
   assert.match(route, /if \(place && !\(err instanceof SignedOut\)\) return;/, "a beat's failed draw does not replace the page with an error");
-  assert.match(app, /if \(location\.hash === '#reply' && !refreshing\) \{/, 'a beat does not jump to the reply box again');
   assert.match(/function keepPlace\(\) \{[\s\S]*?\n\}/.exec(app)[0], /main\.querySelectorAll\('details'\)[\s\S]*window\.scrollTo\(0, y\);/);
   // Every GET of a draw is kept; a write counts as a save under way until it answers.
   const api = /async function api\(method, path, body, \{ unrecorded = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0];
@@ -429,9 +434,13 @@ test('the header says each failing stage in one plain line with when it began, a
   // A reason missing from the answer says "keeps failing"; names are escaped like every other text.
   assert.deepEqual(healthLines({ stages: [stage('Relay', { failing: true, failingSince: null })] }, timeOf), ['Relay keeps failing']);
   assert.doesNotMatch(renderHealth({ stages: [stage('<b>x', { failing: true })] }, timeOf), /<b>x/);
+  // A spent usage limit says when it resets (SP-580); a missing or non-text reset adds nothing.
+  const limited = stage('Intake', { failing: true, failedPasses: 4, failingSince: '2026-12-11T23:56:00.000Z', failingReason: 'is out of its Claude usage limit', limitResets: '4pm' });
+  assert.deepEqual(healthLines({ stages: [limited] }, timeOf), ['Intake is out of its Claude usage limit since [23:56] (resets 4pm)']);
+  for (const limitResets of [null, '', 7]) assert.deepEqual(healthLines({ stages: [{ ...limited, limitResets }] }, timeOf), ['Intake is out of its Claude usage limit since [23:56]']);
 });
 
-test('every page carries the health line in its header, in the bell\'s warning yellow on the black header, hidden until a stage is failing (SP-218)', () => {
+test('every page carries the health line in its header, in blinking alarm red on the black header (still under reduced motion), hidden until a stage is failing (SP-218, SP-580)', () => {
   const html = readFileSync(WEB('index.html'), 'utf8');
   const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'));
   assert.match(header, /<span id="health" class="health" role="status" hidden><\/span>\s*<span class="me">/);
@@ -441,9 +450,14 @@ test('every page carries the health line in its header, in the bell\'s warning y
     assert.notEqual(at, -1, `app.css has a ${selector} rule`);
     return css.slice(at, css.indexOf('}', at));
   };
-  const yellow = rule('header .health').match(/color: (#[0-9a-fA-F]{6});/)[1];
-  assert.equal(yellow, css.match(/header #bell\[data-colour="yellow"\] \{ color: (#[0-9a-fA-F]{6}); \}/)[1], 'the same warning colour as the bell');
-  assert.ok(contrast(yellow, '#000000') >= 4.5, 'it reads on the black header');
+  const red = rule('header .health').match(/color: (#[0-9a-fA-F]{6});/)[1];
+  assert.equal(red.toLowerCase(), '#ff453a', 'the header\'s alert red (--header-alert), not the bell\'s warning yellow (SP-580)');
+  assert.match(rule('header .health'), /animation: health-blink 1s steps\(1, end\) infinite;/);
+  assert.match(css, /@keyframes health-blink \{ 50% \{ opacity: 0\.2; \} \}/);
+  const still = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {'));
+  assert.match(still.slice(0, still.indexOf('\n}')), /\n  header \.health \{ animation: none; \}/, 'under reduced motion it does not blink');
+  assert.doesNotMatch(css, /#bell\[data-colour="yellow"\]/, 'the health line no longer borrows the bell\'s rule');
+  assert.ok(contrast(red, '#000000') >= 4.5, 'it reads on the black header');
   assert.match(rule('header .health[hidden]'), /display: none;/);
   const app = pageScript();
   // Read on every page while signed in, not only where the pod is, on the pod's own timer.

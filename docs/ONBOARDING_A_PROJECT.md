@@ -31,6 +31,10 @@ stopped and what was left over, [docs/onboarding/WAVECENTER.md](onboarding/WAVEC
 StarCaster's jobs outside its lanes that touch ClickUp, and the plan for
 each before it moves, [docs/onboarding/STARCASTER.md](onboarding/STARCASTER.md).
 
+A project split out of another: how Reel Spinner left StarCaster, the order
+its tickets went in, and where it held up,
+[docs/onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md).
+
 ## The way in: one command
 
 On the Mini, from Spirality's own folder, in a Terminal that is not one of
@@ -48,7 +52,8 @@ order: the read-only look, the start (only for an empty repository: its
 first commit, see section 1), the clone (the project's `main` into its
 checkout folder, only when that folder does not exist yet), the settings file, the sign-ins (**real secret values**: it shows
 the commands and asks `Run these now? [y/N]`; on Dane's y it runs them in his
-Terminal, on anything else it prints them and stops), the bus (below), the setup
+Terminal, on anything else it prints them and stops; the last command makes the
+lanes' own Doppler token, below), the bus (below), the setup
 pull request in the project's repository (its settings file and its `verify`
 gate, nothing of the loop's: SP-273), the lanes and the setup ticket, the merge (Dane's merge
 phrase on that ticket: **a decision**), protecting `main`, and last the
@@ -68,6 +73,31 @@ step's outcome (`done`, `skip`, `failed`, `stopped`, `running`, `pending`),
 the stop (`kind` `answers`, `paste` with the block's lines in `commands`,
 `merge` with the setup ticket's `link`, or `failed`), and `finished`. It holds
 commands and links only, never a secret value.
+
+### Before asking Dane for anything, read what is already set up
+
+A setup can be started from the tracker's setup page as well as from the
+command, and a repository can be made on GitHub in a minute, so a session
+planning a new project may not be the first thing to touch it. Before asking
+Dane to make a repository or a queue, or proposing a slug, read what is
+there:
+
+```bash
+gh repo list <owner> --json name,visibility                 # is the repository there, under what name, public or private
+npm run clickup -- queue --list <slug>                      # is there a queue (404: no project of that name)
+ssh mac-mini.local 'ls -lt ~/loop-logs/onboard/'            # has a setup been started, and for which slug
+```
+
+A `<slug>.state.json` there says which step the setup stands at and, when it
+is waiting on Dane, the exact commands (`stop.commands`). Use the names it
+holds: a slug and a ticket prefix can never be changed afterwards.
+
+**Why (2026-12-13):** planning Reel Spinner, a session asked Dane to add a
+queue under the slug `reelspinner` and offered to make a repository of that
+name. He had made the repository as `reel-spinner` minutes earlier and the
+setup already stood at its sign-ins step under that slug. He answered that
+it was added; nothing of the session's name existed, and the mismatch cost a
+round of looking ([onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md)).
 
 ### The lanes step names the project's Spirality release
 
@@ -188,7 +218,7 @@ that fails for any other reason still reads `FAILED`. A project can still
 have a bus of its own, as above; `bus-read` (the steward's questions) never
 falls back, so a project with no bus reads nothing.
 
-**A project already set up** (WaveCenter, Normie, PressPlay) does not get
+**A project already set up** (Normie, PressPlay) does not get
 them from `npm run onboard` again: once its setup is merged, that run skips
 the copy step ("the setup is merged"). The copy step run on its own opens
 one new pull request in the project's own repository, from Spirality's
@@ -210,7 +240,40 @@ replaces it with the loop's, listed in the pull request. The pull request
 is reviewed and merged in that project, on Dane's word, like the first
 setup. Running it is that project's step, not this repository's.
 
-### A project already on ClickUp (WaveCenter, StarCaster)
+**A project's own watchdogs** (a sign-in it depends on, a queue of work
+waiting on a person) can show on the tracker's Reporting page: add one
+`npm run clickup -- health-report` call to the watchdog, on every pass
+([LOOP_CONTRACT.md](LOOP_CONTRACT.md), "A check's health report").
+
+### A project split out of another (Reel Spinner)
+
+A part of one project that becomes a project of its own (Reel Spinner, out
+of StarCaster; Dane's decision, 2026-12-13) is set up like any new project:
+an empty repository, the command above, its own queue, Doppler project and
+lanes. What is different is the order of the work, which crosses two queues:
+
+1. **A list first, in the source project's queue**: one documentation ticket
+   that writes down every file, table, setting, job (and the machine it runs
+   on) and outside sign-in the part uses, sorted into what moves, what is
+   copied and what stays. Every later ticket is written against the merged
+   list, never from memory: Reel Spinner's first drafts were wrong in five
+   places until they were checked against it.
+2. **The move, in the new project's queue**, one ticket per layer, each with
+   a `Waits on:` line naming the one before. A ticket copies code across and
+   installs, starts and removes nothing, so the part keeps running in the
+   source project the whole time.
+3. **The switch**, one ticket, done with Dane present and with a way back.
+4. **The removal, in the source project's queue**, with a `Waits on:` line
+   naming the switch ticket. A `Waits on:` line holds across queues
+   ([LOOP_CONTRACT.md](LOOP_CONTRACT.md), "A ticket that waits on another").
+   It drops no table without Dane's word.
+
+The new project gets no copy of the source project's ticket code: what the
+part used to raise as alarms becomes `applicationChecks` in its manifest
+(item 2 below). How Reel Spinner's went, ticket by ticket:
+[onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md).
+
+### A project already on ClickUp (StarCaster; WaveCenter did, then left the pipeline)
 
 A project that already runs its own copy of the loop, with its tickets in a
 ClickUp Loop Queue, is moved by the same command (SP-159). The wizard tells
@@ -367,8 +430,14 @@ The items below marked **missing**, gathered here so they can become tickets:
    ([INTEGRATION.md](INTEGRATION.md), SP-261). The setup now writes only
    the project's settings file and `verify` gate (with the `.gitignore` line
    and `CLAUDE.md` sections its lanes need), and installs its lanes with
-   Spirality's installer. WaveCenter, Normie and PressPlay still carry the
-   copy they were given (`scripts/`, `lib/`, `loop/`, `.claude/`); removing
+   Spirality's installer. PressPlay's lanes run on release-4 since
+   2026-12-13 (SP-584); no PressPlay lane runs its own copy any more.
+   WaveCenter is not part of this: Dane decided on WC-278 that it stays
+   separate, so SP-575's move of its lanes onto release-4 is being undone
+   (WC-357; [INTEGRATION.md](INTEGRATION.md)).
+   StarCaster's lanes were named onto release-4 on 2026-12-13 (SP-589).
+   Normie and PressPlay still carry the copy they were given
+   (`scripts/`, `lib/`, `loop/`, `.claude/`) in their repositories; removing
    it is a ticket in each one's own queue (move 6). StarCaster removed its
    copy on 2026-11-26 (StarCaster #1109, "Delete StarCaster's copy of the
    loop once its lanes run from Spirality"). Checked on each repository's
@@ -548,16 +617,37 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   `MUST GO`. A project without these two fields keeps every key in
   `dopplerConfig`, as before (docs/PROJECT_MANIFEST.md).
 
-  **Gap: another project's lanes are not scoped yet.** Only Spirality's
-  own manifest names `dopplerLaneTokenFile`. StarCaster's, WaveCenter's and
-  any new project's lanes run the same runner but on the Mini's own Doppler
-  login, which can read `spirality/dev_operator`. Every such pass says so
-  in its log, in a line starting `LANE DOPPLER NOT SCOPED: this project's
-  config names no dopplerLaneTokenFile`. Closing it means each project's
-  manifest naming a token file of its own and a service token for its own
-  `dopplerConfig`; until then the lane hook (SP-446), which refuses
-  `doppler secrets get` and the operator's secret name in a lane's
-  commands, is what stands between those lanes and the sign-in.
+  **A new project starts scoped (SP-611).** The settings file the wizard
+  writes names `dopplerLaneTokenFile`
+  (`~/.config/spirality/<projectSlug>-lanes.doppler-token`), and the sign-ins
+  block ends with `bash scripts/scope_project_lanes.sh --setting-up <the settings folder>`,
+  the same command as below, for this one project (`--setting-up` skips its
+  check of the project's old runner, which a project being set up still has
+  loaded until the `stop` step replaces it): it makes a service token
+  that reads the project's `dopplerConfig` only, writes it to that file
+  (owner-only) and reads back that it cannot read Spirality's own Doppler. No
+  value is printed or typed. A rerun skips the step when the file holds a
+  token, and makes only the token when the sign-ins already answer but the
+  file is missing. The project's first lane pass then logs that it reaches
+  Doppler with the lanes' own service token.
+
+  **Gap: another project's lanes are not scoped until its manifest names a
+  token file.** (Projects set up before SP-611.) A project whose manifest names no `dopplerLaneTokenFile`
+  runs its lanes on the Mini's own Doppler login, which can read
+  `spirality/dev_operator`. Every such pass says so in its log, in a line
+  starting `LANE DOPPLER NOT SCOPED: this project's config names no
+  dopplerLaneTokenFile`. Closing it takes two parts (SP-608): Dane runs
+  `bash scripts/scope_project_lanes.sh` once on the Mini, which makes a
+  service token for each project's own `dopplerConfig` only, writes it to
+  `~/.config/spirality/<projectSlug>-lanes.doppler-token` (owner-only) and
+  reads back that it cannot read Spirality's own Doppler; then each project
+  merges one manifest line, `"dopplerLaneTokenFile"`, naming that file, as a
+  pull request in its own repository. A project whose commands name another
+  Doppler config (`--config prd`) is left out and named by the script,
+  because a lane token reads one config; `--include <projectSlug>` takes it
+  anyway. Until a project's manifest line merges, the lane hook (SP-446),
+  which refuses `doppler secrets get` and the operator's secret name in a
+  lane's commands, is what stands between its lanes and the sign-in.
 
   The email keys and `TRACKER_TOKEN_OPERATOR` belong with the project that
   runs the tracker server (they are marked `trackerHome`); a project using
@@ -573,8 +663,9 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   inside its own `doppler run`.
 - **Who.** Making the Doppler project is **Dane: a billing screen / browser
   login** (the Doppler dashboard). Putting values in is Dane's too (**a real
-  secret value**): sessions are refused Doppler writes, so a session ships a
-  script and Dane runs it. The tracker tokens are the exception: `npm run
+  secret value**): sessions are refused Doppler writes, so a session hands
+  Dane a command for his Terminal, or he uses Doppler's own page (DOCTRINE
+  4.1 has the command and the order of its steps). The tracker tokens are the exception: `npm run
   tracker:signins -- create` writes them itself, run by Dane on the Mini.
 - **Check.** `npm run doctor` says which Doppler project and config it
   looked in (`Doppler project normie, config dev`), then prints every name
@@ -750,7 +841,8 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   it; each pass pulls the project's main and never Spirality's. It refuses
   to replace jobs that still run the project's own copy unless
   `--take-over` is given too, because that is switching the project over, a
-  step Dane approves. `--print-plists --project <checkout>` shows the files
+  step Dane approves. A manifest with `"ownLanes"` (docs/PROJECT_MANIFEST.md)
+  is refused even with `--take-over`. `--print-plists --project <checkout>` shows the files
   it would write, and writes nothing. The tracker and its backup are never
   installed for a project.
 - **Moving a project's lanes to new names (SP-510).** When a project's
@@ -818,6 +910,6 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
 - **Today.** **Automated** for a new project (SP-273): nothing of the loop
   is copied in, so a fix reaches every project without a re-copy. A project
   set up before then still carries its copy until its own queue removes it
-  (gap 1); until then Spirality's relay clears that project's finished
+  (gap 1; WaveCenter is separate and keeps its own, WC-278); until then Spirality's relay clears that project's finished
   worktrees once a day (SP-500). The project's `CLAUDE.md` and doctrine stay
   in the project: they are its rules for agents.

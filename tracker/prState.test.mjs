@@ -11,7 +11,7 @@ import { openStore } from './store.mjs';
 import { seedDemo, tickingClock, demoPrState, DEMO_MERGED_PR } from './demoData.mjs';
 import { CLOSE_PHRASE, GO_PHRASE, startServer } from './server.mjs';
 import { ghPrState, prStateCache, normalState, PR_STATE_KEEP_MS } from './prState.mjs';
-import { renderMergeAction, renderCloseAction, renderGoAction, renderReplyForm, renderQuickAction, renderPullRequestState, prSettled, STATUS_LINES, CLOSE_LINE } from './web/render.mjs';
+import { renderMergeAction, renderCloseAction, renderGoAction, renderQuickAction, renderPullRequestState, prSettled, STATUS_LINES, CLOSE_LINE } from './web/render.mjs';
 import operatorCard from '../lib/operatorCard.js';
 import machineComment from '../lib/machineComment.js';
 
@@ -277,12 +277,13 @@ test('the demo: on every ticket the "i" names only a move the page offers (SP-29
         Merge: /merge-action/.test(renderMergeAction(t)),
         Close: /close-action/.test(renderCloseAction(t)),
         Go: /go-action/.test(renderGoAction(t)),
-        reply: /form class="reply"/.test(renderReplyForm(t, 'Dane')),
       };
       for (const move of ['Merge', 'Close', 'Go']) {
         if (new RegExp(`your ${move}\\b`).test(tip)) assert.ok(offered[move], `${t.id} "${t.name}": the "i" says "${tip}" but the page offers no ${move}`);
       }
-      if (/answer below|reply below/.test(tip)) assert.ok(offered.reply, `${t.id}: the "i" points at a reply box the page does not draw`);
+      // SP-613: no status draws a reply box, so no "i" may point at one.
+      assert.doesNotMatch(tip, /reply below/, `${t.id}: the "i" points at a reply box the page does not draw`);
+      assert.doesNotMatch(renderQuickAction(t), /form class="reply"/, `${t.id}: no reply box in any status`);
       // A Merge the page offers is named by the "i", so he is told where to look.
       if (offered.Merge) assert.equal(tip, STATUS_LINES['ready to launch'], t.id);
       if (offered.Close) assert.equal(tip, CLOSE_LINE, t.id);

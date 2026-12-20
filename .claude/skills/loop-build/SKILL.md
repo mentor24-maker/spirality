@@ -414,10 +414,9 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
   `ask` before building and offer named slices, smallest-and-safest first.
   Then build only the slice he names, narrowing the description with
   `describe` first.
-- **A ticket title is a short, plain statement of what the ticket does**,
-  starting with a verb:
-  *"Move WaveCenter from ClickUp to Spirality tracker"*, not
-  *"WaveCenter still runs on ClickUp: move it to the tracker"*. Fix a cryptic name on the ticket first, then copy it to the PR.
+- **A ticket title follows the task-title skill next to this one, `../task-title/SKILL.md`** (relative to this skill’s own base directory, the way `docs/LOOP_ENGINEERING.md` is, never a path from the current folder: a project’s checkout has no copy) (5 to 10
+  words, a verb first, never the problem first). Fix a name that breaks it on
+  the ticket first, then copy it to the PR.
 - Leave the worktree in place until the PR merges; `loop-review` may reuse it.
 
 ## Reference
@@ -473,6 +472,26 @@ refuses on its own. Use `ask`, whose body is the operator card:
 @@EVIDENCE  required ONLY when the ask costs money or cannot be undone
 ```
 
+**Choices on a card (SP-588).** Write each lettered or numbered option as one
+line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
+`ask` refuses an option without the bold headline. Example:
+`A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
+
+**Every Reply card gives him an answer to click (SP-626).** He does not type
+replies. `ask` runs the ticket page's own rule on your card and refuses one
+the page would draw no button for. In order of preference:
+
+- **Do not ask.** If a read-only check can tell you (a name in Doppler, a
+  process's start time, a pull request's state), check it and carry on.
+- **One thing to report:** name it in quotes, `Your move: Reply "restarted"
+  once the command has run.` The page draws a Restarted button.
+- **A choice, or an open question you can guess at:** lettered options, your
+  best guesses included, then `Your move: Reply A or B.`
+- **Only a conversation can settle it:** `Your move: Reply in VS Code — a
+  short reason.` The page draws the button that opens the chat.
+
+One question to a card: `"A" or "B", and whether …` is refused.
+
 **Hand-offs that are genuinely his** (CLAUDE.md names four): a real secret
 value, a billing screen, a browser login, or a decision only he can make.
 Each of those is an `ask`, saying which of the four it is. Anything else, you
@@ -499,6 +518,37 @@ reworded or not:
 Why: a lane found the step behind his answer was another project's work and
 posted him a fresh A/B card that re-asked, in new words, what he had chosen
 an hour before; he could not tell the options apart (CAS-28, 2026-11-30).
+
+**Restarting the project's own server is never his (SP-628).** When a project's
+server must restart to pick up something new (a key just saved in Doppler
+changes no file, so the restart after a pull never fires), run it yourself
+and carry on:
+
+```bash
+npm run clickup -- restart-server            # --dry-run names the job and port, restarts nothing
+```
+
+It restarts only the job `spirality.project.json` names under `server` (it
+takes no name), and exits 0 only when a new process answers on the port,
+printing when it started in Mountain time. Exit 2: the project names no
+server. Exit 1: it failed, and the line says what; report that on the ticket.
+Never put a restart on a card. On CAS-262 (2026-12-17) a lane did, saying "I
+may not restart a service I did not start", which is the Claude program's
+general rule about stopping only programs a session started. This command is
+that permission, narrowed to one named job.
+
+**A card that asks for a key carries a check (SP-627).** Above `Your move:`
+write `Check: secret <NAME>[, <NAME>]` (the names the card asks him to save),
+or `Check: none <short reason>` when none applies (a key being replaced, whose
+name is there already). Say on the card that the ticket moves on by itself
+once the names are in Doppler, so he need not reply. `ask` runs the check
+first and refuses a card whose keys are already there, and refuses the line on
+a card with choices, a merge, a Close, evidence or more than one answer. The
+relay moves the ticket back to `Queued` (or `Rework`) with a `CHECK PASSED:`
+note; his button stays for when he would rather press it. For a fact only the
+project can look up, write `Check: project <name>` when the project's
+`spirality.project.json` lists a `cardChecks` entry of that name (the name
+only, never a command); `ask` refuses a name it does not list.
 
 **A real secret value goes in on the Doppler dashboard, never by a command
 (`DOCTRINE 4.1`, SP-394).** The Doppler command that sets or uploads a secret

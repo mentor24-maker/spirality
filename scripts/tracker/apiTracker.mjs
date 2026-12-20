@@ -263,6 +263,7 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       // has no such fields, so a ClickUp task never carries these keys.
       type: t.type ?? null,
       started_by: t.startedBy ?? null,
+      ...(t.suggestion ? { suggestion: t.suggestion } : {}),
       outcome: t.outcome ?? null,
     };
   }
@@ -333,6 +334,8 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
     /** The configured project's own lanes as the tracker keeps them, `{ project, lanes }`. Read-only. */
     projectLanes: () => call('GET', `/pipeline-controls/${encodeURIComponent(project)}/lanes`),
     /** Send the project config's own lanes (its `projectLanes`); the answer is the list as stored. */
+    healthReports: () => call('GET', `/health-reports/${encodeURIComponent(project)}`),
+    reportHealth: (report) => call('PUT', `/health-reports/${encodeURIComponent(project)}`, report),
     setProjectLanes: (lanes) => call('PUT', `/pipeline-controls/${encodeURIComponent(project)}/lanes`, { lanes }),
 
     /**
@@ -358,6 +361,8 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       if (!Array.isArray(out.json?.projects)) return refused(502, 'the tracker answered the releases without a list of projects.');
       return out;
     },
+    /** Which commit the running tracker loaded (`{ commit, startedAt }`, commit null when it could not say), SP-618. Read-only. */
+    running: () => call('GET', '/running'),
     /** One project's release record (`{ slug, own, release, history }`), for a read-back. */
     projectRelease: (slug) => call('GET', `/releases/${encodeURIComponent(slug)}`),
     /** Name a release for a project; the answer is the record as stored. */
@@ -401,7 +406,7 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       if (!Array.isArray(out.json?.rows)) return refused(502, 'the tracker answered the API usage without a list of rows.');
       return out;
     },
-    /** Record one API usage row (`{ at, action, model, ticket, input, output, cacheWrite, cacheRead, session }`); the answer is the row as stored, 409 when the session already has one for that model. */
+    /** Record one API usage row (`{ at, action, model, ticket, input, output, cacheWrite, cacheRead, session, account }`); the answer is the row as stored, 409 when the session already has one for that model. */
     recordUsage: (body) => call('POST', `/projects/${encodeURIComponent(project)}/usage`, body),
 
     /** The tracker has no spaces: its one "list" is the configured project. */

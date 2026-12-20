@@ -7,11 +7,11 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort } from './render.mjs';
+import { renderSuggestShapeOptions, suggestGuidancePlaceholder, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderSuggestTypeOptions } from './render.mjs';
 import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole } from './page-console.mjs';
-import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, wireSuggestNext, wireSuggestSwitch, wireFiledPod } from './page-add-task.mjs';
+import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, wireSuggestNext, wireSuggestSwitch, savedSuggestShape, wireFiledPod, savedSuggestType, savedSuggestGuidance, savedSuggestLeaveOut } from './page-add-task.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -206,7 +206,6 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     return [
       statusIcon(t),
       action(at, 'Open Ticket', ICONS.open),
-      action(`${at}#reply`, 'Reply', ICONS.reply),
       t.pullRequest ? action(t.pullRequest, 'Open Pull Request on GitHub', ICONS.pullRequest, true) : '',
       canDelete(status) ? actionButton('Delete Ticket', ICONS.delete, { delete: t.id }) : '',
     ].join('');
@@ -255,16 +254,15 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const stages = `<p class="error list-note" role="alert" hidden></p>${view === 'board'
     ? `<div class="board">${working.map(column).join('')}</div>${live ? `<div class="list board-live">${group(live)}</div>` : ''}`
     : `<div class="list">${columns.map(group).join('')}</div>`}`;
-  // SP-362: the title row holds only the title and the Board / List / Console
+  // SP-362, SP-650: the title row holds the title, the Pipeline Stages pod and the Board / List / Console
   // tabs, as on the Console; the row under it is the filter bar, in the one order every bar uses (SP-403).
   if (into) into.innerHTML = stages;
   else main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Tasks</h1>${filed ? filedPod(filed, uploaded) : ''}${viewSwitch(board.project, view)}</div>
+    <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${viewSwitch(board.project, view)}</div>
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(projects, board.project, { all: true }),
     pickers: [renderTopicPicker(board.topics ?? []), renderClassFilters(board.classes, pickedClass)],
     search: searchForm(''),
-    pod: '<button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>',
   })}</div>
     ${filed && (unchecked || notUploaded.length) ? `<p class="filed-note">${unchecked ? UNCHECKED_NOTE : ''}${notUploadedNote(notUploaded)}</p>` : ''}
     <details class="add-task">
@@ -292,10 +290,14 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
         <div class="row"><button type="submit" class="btn btn-primary submit-task">Suggest Titles</button><button type="button" class="btn suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
       </form>
       ${all ? '' : `<div class="suggest-next"${suggesting ? '' : ' hidden'}>
-        <p class="hint quiet">Reads the project (its plans, documents and code) and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
-        <div class="row run-row"><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
+        <p class="hint quiet">Reads the project (its plans, documents and code), its Context Documents and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
+        <label class="suggest-guidance">Guidance <textarea rows="3" placeholder="${suggestGuidancePlaceholder(savedSuggestShape(board.project))}">${escapeHtml(savedSuggestGuidance(board.project))}</textarea><span class="guidance-over" role="status"></span></label>
+        <div class="row run-row"><label class="suggest-shape">Answer <select>${renderSuggestShapeOptions(savedSuggestShape(board.project))}</select></label><label class="suggest-type">Type <select${savedSuggestShape(board.project) === 'map' ? ' disabled' : ''}>${renderSuggestTypeOptions(savedSuggestType(board.project))}</select></label><label class="suggest-leave-out"><input type="checkbox" value="leave-out"${savedSuggestLeaveOut(board.project) ? ' checked' : ''}${savedSuggestShape(board.project) === 'map' ? ' disabled' : ''}> Leave Out My Own Steps</label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
+        <p class="guided-by quiet" hidden></p>
         <ol class="suggestions"></ol>
-        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><span class="file-note note" role="status"></span></div>
+        <div class="suggest-map" hidden></div>
+        <div class="row map-row" hidden><button type="button" class="btn btn-primary file-map">File as One Ticket</button><span class="map-filed"></span></div>
+        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button><span class="file-note note" role="status"></span></div>
       </div>`}
     </details>
     <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">

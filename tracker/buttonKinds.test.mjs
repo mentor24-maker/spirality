@@ -34,7 +34,9 @@ export const EXCEPTIONS = Object.freeze({
   sort: 'a table heading that sorts its column',
   link: 'a button written as a link in a sentence ("Forgot Password?")',
   'feature-pick': 'a Console tile\'s feature chip, a filter that toggles',
+  'section-info': 'the "i" icon beside a Reporting section\'s heading, which opens that section\'s explanation (SP-557)',
   'kpi-open': 'a Reporting KPI figure\'s label, a headline that opens a details dialog',
+  key: 'an entry in the Tasks by Day chart\'s key, a switch that shows or hides its bars (SP-633)',
   'pipeline-pod': 'the Pipeline Status pod in the Tasks toolbar, a card that opens a dialog',
 });
 
@@ -223,12 +225,14 @@ test('every answer button is the Save green, never the blue main action (UI_DOCT
     ['mlist Merge', renderMlistAnswer({ ...ready, comments: [card('Review passed.', 'Your move: Merge, once you have looked.')] }), 'mlist-answer mlist-merge-button'],
     ['mlist Close', renderMlistAnswer({ ...ready, pullRequest: null, comments: [card('Nothing to merge: PR #7 has already landed.', 'Your move: Close: its work is live.')] }), 'mlist-answer mlist-close-button'],
     ['mlist Go', renderMlistAnswer({ ...waiting, comments: [card('Reply "go" to queue it as written.', 'Your move: Reply: "go", or what to change.')] }), 'mlist-answer mlist-go-button'],
-    ['mlist pick-list Send', renderMlistAnswer({ ...waiting, comments: [card('Options: A) keep it. B) the smaller one.', 'Your move: Reply A or B.')] }), 'mlist-answer mlist-pick'],
   ];
   for (const [name, html, form] of answers) {
     const tag = answerButton(html, form);
     assert.deepEqual(classesOf(tag), ['btn', 'btn-save'], `${name}: ${tag}`);
   }
+  // A pick-list posts on pick (SP-587): its form has no button at all.
+  const pick = renderMlistAnswer({ ...waiting, comments: [card('Options: A) keep it. B) the smaller one.', 'Your move: Reply A or B.')] });
+  assert.doesNotMatch(/<form class="mlist-answer mlist-pick">[^]*?<\/form>/.exec(pick)[0], /<button/);
   // A free-text reply is not the answer the card asked for: it stays secondary.
   const other = renderMlistAnswer({ ...waiting, comments: [card('Reply "go" to queue it as written.', 'Your move: Reply: "go", or what to change.')] });
   assert.deepEqual(classesOf(answerButton(other, 'mlist-answer mlist-text')), ['btn']);

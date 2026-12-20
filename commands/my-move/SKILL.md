@@ -28,13 +28,32 @@ so nothing sits in a queue because they didn't know it was there.
    he can do: a real secret value, a billing screen, a browser login, a
    decision that is genuinely his.
 
-3. **For each item, work out the one action.** Read the ticket's latest
+3. **Check whether database files are waiting to be run.** StarCaster keeps
+   a standing ticket named "SQL waiting for you". It stays Live and unclosed,
+   so neither queue above shows it. In `~/WebApps/starcaster`, run
+   `npm run clickup -- get --task SC-823` and decide from what it prints, not
+   from `waiting`. The name is the ticket's identity: if `name:` is not exactly
+   "SQL waiting for you", the ticket has been replaced.
+   - The description starts "# N file(s) waiting": list it under StarCaster,
+     even though nobody queued it. The link is
+     `http://mac-mini.local:4180/tickets/SC-823`. It has waited since the
+     earliest "Reached main:" date on it. The action is "Run these N files in
+     Supabase (StarCaster project), in this order: <file>, <file>", taking
+     the files in the ticket's numbered order.
+   - It starts "# Nothing waiting": leave it out.
+   - Anything else (the read fails, the name differs, it says "CANNOT TELL",
+     or its "last checked" time is more than 3 hours old): say "Could not
+     tell whether SQL is waiting" and why, in one line. If it shows an older
+     list, you may add it, marked as old. Never answer "Nothing is waiting on
+     you" without that line beside it.
+
+4. **For each item, work out the one action.** Read the ticket's latest
    question card or comments and say exactly what he does: "Reply 'go'",
    "Reply 'merge' after trying <link>", "Choose A or B", "Paste the key into
    Doppler (project, config, name)". If the action has to happen on the Mini,
    say so and have him check the prompt shows `daneofearth@mac-mini`.
 
-4. **Answer.** One line first: "Nothing is waiting on you" or "N things are
+5. **Answer.** One line first: "Nothing is waiting on you" or "N things are
    waiting on you". Then group them by project, oldest first. For each:
    ticket id and exact title as a link, how long it has waited, and the
    action. Times are in Mountain time.

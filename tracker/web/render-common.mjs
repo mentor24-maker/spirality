@@ -25,7 +25,12 @@ export function link(href, label) {
   return `<a href="${escapeHtml(href)}" rel="noopener noreferrer" target="_blank">${label}</a>`;
 }
 
-const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`)\]]+)|\*\*([^*\n]+)\*\*|\*([^*\s][^*\n]*)\*/g;
+/** A link to a page on this same site (SP-621): one leading slash, never `//`; opens in the same tab. */
+export function siteLink(href, label) {
+  return `<a href="${escapeHtml(href)}">${label}</a>`;
+}
+
+const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|\/(?![\/\\])[^\s)]*)\)|(https?:\/\/[^\s<>"'`)\]]+)|\*\*([^*\n]+)\*\*|\*([^*\s][^*\n]*)\*/g;
 
 /** One line or paragraph of inline Markdown, escaped. */
 export function renderInline(text) {
@@ -37,7 +42,7 @@ export function renderInline(text) {
     last = m.index + m[0].length;
     const [, code, label, href, bare, bold, italic] = m;
     if (code !== undefined) out += `<code>${escapeHtml(code)}</code>`;
-    else if (label !== undefined) out += link(href, renderInline(label));
+    else if (label !== undefined) out += (href[0] === '/' ? siteLink : link)(href, renderInline(label));
     else if (bare !== undefined) {
       const [url, tail] = trimUrl(bare);
       out += link(url, escapeHtml(url)) + escapeHtml(tail);
@@ -61,6 +66,22 @@ export const BULLET = /^\s*[-*+]\s+(.*)$/;
 export const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
 const CHECKBOX = /^\[([ xX])\]\s+(.*)$/;
 
+// A table row, and the separator line under a table's head (`| --- | :-: |`).
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_SEPARATOR = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
+
+/** The cells of one `|` row; `\|` inside a cell is a literal bar. */
+function tableCells(line) {
+  const body = line.trim().slice(1, -1);
+  return body.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
+}
+
+function renderTable(rows) {
+  const cells = (row, tag) => `<tr>${tableCells(row).map((c) => `<${tag}>${renderInline(c)}</${tag}>`).join('')}</tr>`;
+  const body = rows.slice(2).map((r) => cells(r, 'td')).join('');
+  return `<div class="table-wrap"><table><thead>${cells(rows[0], 'th')}</thead><tbody>${body}</tbody></table></div>`;
+}
+
 function listItem(text) {
   const box = CHECKBOX.exec(text);
   if (!box) return `<li>${renderInline(text)}</li>`;
@@ -81,7 +102,7 @@ export function headingId(words) {
  * file's page only, SP-331) each heading carries an `id` from headingId, a
  * repeat getting `-2`, `-3`, so a link can open the page at it. A ticket's
  * description never gets them: no id there may clash with the ticket page's
- * own `#comments` and `#reply`.
+ * own `#comments`.
  */
 export function renderMarkdown(text, { headingIds = false } = {}) {
   const used = new Map();
@@ -115,6 +136,12 @@ export function renderMarkdown(text, { headingIds = false } = {}) {
       continue;
     }
     if (RULE.test(line)) { out.push('<hr>'); i += 1; continue; }
+    if (TABLE_ROW.test(line) && i + 1 < lines.length && TABLE_SEPARATOR.test(lines[i + 1])) {
+      const rows = [];
+      while (i < lines.length && TABLE_ROW.test(lines[i])) rows.push(lines[i++]);
+      out.push(renderTable(rows));
+      continue;
+    }
     const before = i;
     for (const [pattern, tag] of [[BULLET, 'ul'], [NUMBERED, 'ol']]) {
       if (!pattern.test(line)) continue;
@@ -126,7 +153,7 @@ export function renderMarkdown(text, { headingIds = false } = {}) {
     if (i === before) {
       const para = [];
       while (i < lines.length && lines[i].trim() && !FENCE.test(lines[i]) && !HEADING.test(lines[i])
-        && !RULE.test(lines[i]) && !BULLET.test(lines[i]) && !NUMBERED.test(lines[i])) {
+        && !RULE.test(lines[i]) && !(TABLE_ROW.test(lines[i]) && TABLE_SEPARATOR.test(lines[i + 1] ?? '')) && !BULLET.test(lines[i]) && !NUMBERED.test(lines[i])) {
         para.push(renderInline(lines[i++]));
       }
       out.push(`<p>${para.join('<br>')}</p>`);
@@ -216,7 +243,8 @@ function endOutsideFences(lines, from, isEnd, peel, run = null) {
  * over the comment's lines, or null. Two forms:
  *
  *  - as `ask` posts it: a rule of #, `NEEDED FROM <NAME>: <the ask>`, any
- *    more lines of the ask, a closing rule (each line maybe in `**…**`);
+ *    more lines of the ask, a closing rule, the last one in the comment
+ *    (each line maybe in `**…**`);
  *  - an authored card that reached the tracker unrendered: the `@@NEEDED`
  *    section, up to the next `@@` marker. Its label is `operatorName`'s.
  *
@@ -241,7 +269,15 @@ export function findBanner(lines, operatorName) {
     const start = label > 0 && BANNER_RULE.test(unbold(lines[label - 1])) ? label - 1 : label;
     const peel = /^\s*\*\*[\s\S]*\*\*\s*$/.test(lines[label]) ? unwrap : (l) => l;
     const first = unbold(lines[label]).replace(BANNER_LABEL, '').trim();
-    const end = endOutsideFences(lines, label + 1, (l) => BANNER_RULE.test(unbold(l)), peel, FENCE.exec(first)?.[1]);
+    const isRule = (l) => BANNER_RULE.test(unbold(l));
+    let end = endOutsideFences(lines, label + 1, isRule, peel, FENCE.exec(first)?.[1]);
+    // The banner is the card's last block, so its closing rule is the LAST row
+    // of #. An earlier one is the ask's own: the SQL run block ends in a row of
+    // 58 (DOCTRINE 6.5), and stopping there hid `Reply "ran it"` (SP-626).
+    for (let next = end; next < lines.length;) {
+      next = endOutsideFences(lines, next + 1, isRule, peel);
+      if (next < lines.length) end = next;
+    }
     const ask = [first, ...lines.slice(label + 1, end).map(peel)];
     return { start, end: Math.min(end + 1, lines.length), lines: lines.slice(label, end).map(unbold), ask };
   }

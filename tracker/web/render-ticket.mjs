@@ -131,6 +131,28 @@ export function originalRequest(description) {
   return { title, words, slicedFrom };
 }
 
+/**
+ * The ticket's one-line brief (SP-594): the first non-blank line under a
+ * `## Brief` heading in the description, shown as the subheading under the
+ * ticket page's headline. Headings inside a fence (his own words under
+ * `## Asked`) are never read. Returns '' when there is none. Text only.
+ */
+export function ticketBrief(description) {
+  const lines = String(description ?? '').replace(/\r\n?/g, '\n').split('\n');
+  let run = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (run) { if (closesFence(lines[i], run)) run = null; continue; }
+    const fence = FENCE.exec(lines[i]);
+    if (fence) { run = fence[1]; continue; }
+    if (!/^##\s+Brief\s*$/i.test(lines[i])) continue;
+    for (let j = i + 1; j < lines.length && !HEADING.test(lines[j]); j += 1) {
+      if (lines[j].trim()) return lines[j].trim();
+    }
+    return '';
+  }
+  return '';
+}
+
 /** The tag a website visitor's bug report is filed with (StarCaster's composeBugReportTask). */
 export const BUG_REPORT_TAG = 'bug-report';
 
@@ -392,10 +414,11 @@ export const PR_CLOSED_LINE = 'The pull request was closed without merging; see 
  * offer, decided by the same tests the buttons use (offersMerge,
  * offersClose), never by the bare status. Close wins over the status's own
  * line; a Ready to launch ticket with no Merge to offer (no pull request,
- * no merge word, or a card asking for a reply) points at the reply box.
+ * no merge word, or a card asking for words) points at a chat session.
  */
 export const CLOSE_LINE = 'It waits on your Close; the card below says why.';
-export const REPLY_LINE = 'It waits on your reply below.';
+// There is no reply box (Dane, SP-613): an answer no button covers is taken up in a chat, which Answer in VS Code opens (SP-626).
+export const REPLY_LINE = 'It waits on your answer: press one of the buttons below.';
 
 /** The line for his statuses, from the move the page offers (see CLOSE_LINE). */
 function hisMoveLine(t, state) {
@@ -504,17 +527,16 @@ export function askParagraphs(ask) {
  * needed is that newest card's ask, drawn only while the ticket is in one of
  * his two statuses and his answer is not in (renderAnswerIn); a card stays in
  * the thread after he answers, and its ask is no longer his move (SP-118).
- * Under the heading (and the Ticket name line) comes renderStatusLine. On
+ * Under the heading (and the subheading) comes renderStatusLine. On
  * the ticket page, `actions` (his move's controls, SP-424) come straight
  * under that line and the ask is drawn by renderAskLayout, only its headline
  * red; the phone page gives no `actions` and keeps the ask in one red block.
- * The ticket page's `reply` (renderReplyForm) comes last of all, under the
- * Test Instructions (SP-486): status, his move, his words, the loop's brief,
- * the checking steps, then Post Reply.
+ * The ticket page lists status, his move, his words, the loop's brief, then
+ * the checking steps; it has no reply box (SP-613).
  *
  * When the description carries his `## Asked` request (SP-213), his own
- * words come first: his title is the heading (the ticket's current name on a
- * quiet line under it when a loop renamed it), then his words exactly as he
+ * words come first: the ticket's name is the heading, with the brief (or his
+ * title, when it differs from the name) under it as a subheading, then his words exactly as he
  * typed them under "Original Request", a link to the ticket a slice was cut
  * from, and only then the summary, under "How the Loop Understood It".
  *
@@ -524,7 +546,7 @@ export function askParagraphs(ask) {
  * the description's first paragraph (its "(none attached)" line) is never
  * the summary.
  */
-export function renderQuickAction(t, { actions = null, reply = '' } = {}) {
+export function renderQuickAction(t, { actions = null, upload = '' } = {}) {
   const { name, description, tags = [], comments = [] } = t;
   // The ticket page passes his move's controls (SP-424): they sit straight
   // under the status line, and the ask is laid out by renderAskLayout. The
@@ -538,9 +560,12 @@ export function renderQuickAction(t, { actions = null, reply = '' } = {}) {
   const summary = card ? cardContext(card.body) ?? fallback : fallback;
   const ask = shownAsk(t);
   const asked = originalRequest(description);
+  // The headline is always the ticket's name; the subheading is its `## Brief`, else his title when that differs (SP-594).
+  const brief = ticketBrief(description) || (asked && String(name ?? '').trim() !== asked.title ? asked.title : '');
+  const sub = brief ? `<p class="ticket-brief">${escapeHtml(brief)}</p>` : '';
   const top = asked ? [
-    `<h1>${escapeHtml(asked.title)}</h1>`,
-    String(name ?? '').trim() !== asked.title ? `<p class="ticket-name quiet">Ticket name: ${escapeHtml(name)}</p>` : '',
+    `<h1>${escapeHtml(name)}</h1>`,
+    sub,
     status,
     '<h2 class="request-heading">Original Request</h2>',
     `<p class="original-request">${escapeHtml(asked.words)}</p>`,
@@ -552,13 +577,13 @@ export function renderQuickAction(t, { actions = null, reply = '' } = {}) {
     `<p class="bug-words">${escapeHtml(report.words)}</p>`,
     report.facts.length ? `<ul class="bug-facts">${report.facts.map(bugReportFact).join('')}</ul>` : '',
     report.screenshots ? '<p class="bug-shots quiet">Screenshots are attached: see the description on the right.</p>' : '',
-  ] : [`<h1>${escapeHtml(name)}</h1>`, status];
+  ] : [`<h1>${escapeHtml(name)}</h1>`, sub, status];
   return [
     ...top,
     summary ? `<p class="summary">${renderInline(summary)}</p>` : '',
     !ask ? '' : page ? renderAskLayout(ask)
       : askParagraphs(ask).map((p) => `<p class="needed">${p.map(renderInline).join('<br>')}</p>`).join('\n'),
-    page && reply.trim() ? `<div class="quick-reply">${reply}</div>` : '',
+    upload.trim() ? `<div class="quick-upload">${upload}</div>` : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -697,6 +722,118 @@ function inlineOptions(ask) {
   return run.length > 1 ? run : [];
 }
 
+/** A choice line in the looser forms cards have used: `A. …`, `**A) …**`, `(A) …`, `1: …`. */
+const LOOSE_OPTION = /^[*(\s]*([A-Z]|\d{1,2})\s*[.):]\**\s+(.+)$/;
+
+/**
+ * The answers an ask's `Your move: Reply …` line names, in order, each the
+ * exact words to post, or [] (SP-626): `Reply "restarted" once it has run`,
+ * `Reply — "set" or "missing"`, `Reply with 1, 2 or 3`, `Reply A to merge,
+ * or B to send it back`. A quoted phrase counts as the first thing after
+ * Reply (or `with`, `say`), or after a comma or an "or"; one the line only
+ * mentions (`once you see "Saved"`, `for example "ii, a"`, anything in
+ * brackets) does not. Bare letters and numbers count only as a run in order,
+ * A, B… or 1, 2…, of at least two. A second set joined by "and" (`"A" or "B",
+ * and "one list" or "two"`) is two questions, which no one click answers: [].
+ */
+export function replyAnswers(ask) {
+  const { text, read } = parseMove(ask);
+  // A bare comma list needs its "or" somewhere (`"a", "b" or "c"`); `"done", "Saved" will show` names one answer.
+  const quoted = read(/"([^"]+)"/g);
+  if (quoted.length || text.includes('"')) return quoted.length > 1 && !/\bor\b/i.test(text.replace(/"[^"]*"/g, '"')) ? quoted.slice(0, 1) : quoted;
+  return lettersIn(read, FIRST);
+}
+
+/** The letters or numbers a Reply line names even when it also quotes a word (`Reply "go" to queue it, or A or B`). */
+export function replyLetters(ask) {
+  const { read } = parseMove(ask);
+  return lettersIn(read, new RegExp(`${FIRST.source}|,\\s*$|(?:^|[\\s,])or\\s+(?:say\\s+|reply\\s+|with\\s+)*$`, 'i'));
+}
+
+/**
+ * A quoted phrase on the move line that no button carries (SP-626): the first one, or null. A phrase is
+ * fine when the page draws it as a button (`replyAnswers`) or is a letter it draws, or when the card
+ * plainly says to look for it (`once you see "Connected" and "Active"`: a cue word just before it,
+ * or an "and" or comma chain from one that has it). Anything else is an answer nobody can click or a
+ * second question; when unsure the card is refused, because the writer can reword and Dane cannot.
+ */
+export function replyUnbuttoned(ask) {
+  const { text } = parseMove(ask);
+  const drawn = [...replyAnswers(ask), ...replyLetters(ask)];
+  if (!drawn.length) return null; // nothing is drawn at all: the door's "no answer to click" says so
+  const cue = /\b(?:see|sees|seen|shows?|showing|reads?|says?|saying|look(?:s)? for|appears?|displays?|prints?|reports?|finds?|spots?|get|gets)\s+(?:[\w-]+\s+){0,3}$/i;
+  let from = 0, cued = false;
+  for (const m of text.matchAll(/"([^"]+)"/g)) {
+    const gap = text.slice(from, m.index);
+    from = m.index + m[0].length;
+    if (drawn.includes(m[1].trim())) { cued = false; continue; }
+    cued = cue.test(gap) || (cued && /^\s*(?:,|,?\s*and)\s*$/i.test(gap));
+    if (!cued) return m[1].trim();
+  }
+  return null;
+}
+
+const FIRST = /^\s*[\u2014\u2013:,-]*\s*(?:with\s+|say\s+)*$/i;
+
+function lettersIn(read, firstGap) {
+  const bare = read(/(?<![\w'])([A-Z]|\d{1,2})(?![\w'])/g, /,\s*$|(?:^|[\s,])or\s+(?:say\s+|reply\s+|with\s+)*$/i, firstGap);
+  const inOrder = (first) => bare.every((b, i) => b === first(i));
+  return bare.length > 1 && (inOrder((i) => String.fromCharCode(65 + i)) || inOrder((i) => String(i + 1))) ? bare : [];
+}
+
+function parseMove(ask) {
+  const line = String(ask ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+  const move = /^\**\s*Your move:\s*\**\s*Reply\b(.*)$/i.exec(line);
+  if (!move) return { text: '', read: () => [] };
+  const rest = move[1].replace(/\*+\s*$/, '').replace(/[\u201c\u201d]/g, '"');
+  const brackets = /("[^"]*")|\([^()]*\)/g;
+  const text = rest.replace(brackets, (m, quoted) => quoted ?? ' ');
+  const NEXT = /^\s*,\s*$|(?:^|[\s,])or\s+(?:say\s+|reply\s+|with\s+)*$/i;
+  const read = (pattern, nextGap = NEXT, firstGap = FIRST) => {
+    const found = [];
+    let from = 0;
+    for (const m of text.matchAll(pattern)) {
+      const gap = text.slice(from, m.index);
+      if (found.length > 1 && /\band\s+(?:say\s+)?$/i.test(gap)) return [];
+      // A quoted word in the gap (`once you see "Connected" or "Active"`) means what follows is only mentioned.
+      if (found.length && gap.includes('"')) continue;
+      if (!(found.length ? nextGap : firstGap).test(gap)) continue;
+      if (!found.includes(m[1].trim())) found.push(m[1].trim());
+      from = m.index + m[0].length;
+    }
+    return found.filter(Boolean);
+  };
+  return { text, read };
+}
+
+/**
+ * The choices behind letters or numbers the move line names, read off looser
+ * lines than askOptions takes (`A. Merge as is.`), or [] unless every one of
+ * them has its line: then the dropdown can spell them out (SP-626).
+ */
+function looseOptions(ask, answers) {
+  if (answers.length < 2 || !answers.every((a) => /^([A-Z]|\d{1,2})$/.test(a))) return [];
+  const words = new Map();
+  let fence = null;
+  for (const raw of String(ask ?? '').split('\n')) {
+    if (fence) { if (closesFence(raw, fence)) fence = null; continue; }
+    const open = FENCE.exec(raw);
+    if (open) { fence = open[1]; continue; }
+    const m = LOOSE_OPTION.exec(raw.trim());
+    if (m) words.set(m[1], m[2].replace(/\*\*/g, '').trim());
+  }
+  return answers.every((a) => words.has(a)) ? answers.map((a) => ({ letter: a, words: words.get(a) })) : [];
+}
+
+/** Words a Title Case label keeps small unless first or last (UI_DOCTRINE). */
+const SMALL_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'is', 'of', 'on', 'or', 'the', 'to']);
+
+/** An answer as its button reads: `ran it` is "Ran It". What is posted stays the card's own words. */
+export function answerLabel(words) {
+  const all = String(words ?? '').trim().split(/\s+/);
+  return all.map((w, i) => (i && i < all.length - 1 && SMALL_WORDS.has(w.toLowerCase()) ? w : w.replace(/^./, (c) => c.toUpperCase()))).join(' ');
+}
+
 /** The status the relay merges from, as the tracker stores it (lib/mergeOnComment.js). */
 const READY_TO_LAUNCH = 'ready to launch';
 /** The two statuses that are his, where a card can ask him to close (lib/loopStatuses.js). */
@@ -789,29 +926,6 @@ export function renderAnswerIn({ answerIn = false, mergeStands = false }) {
   // SP-285: said, then a machine wrote (a conflict hand-off). Still his answer.
   if (mergeStands) return '<p class="answer-in">Your merge word stands. The relay merges this on its own as soon as it can; you do not need to say it again.</p>';
   return '';
-}
-
-/**
- * The ticket page's reply box, as HTML, or '' once his answer is in
- * (SP-160). While it is in, his comment is the newest word and the relay
- * acts on it at its next pass, so a second reply typed in that gap would
- * quietly overrule the first. The box comes back with the relay's comment,
- * exactly as Merge, Close and Go do. `name` is who the reply posts as.
- * Never on a held bug report (heldBugReport, SP-287): nothing reads a
- * reply there, so its Approve and Reject stand in its place.
- */
-export function renderReplyForm(t, name) {
-  const { answerIn = false } = t ?? {};
-  if (answerIn) return '';
-  // SP-291: while a loop has the ticket nothing asks him for a reply; renderCommentForm stands in.
-  if (loopHasIt(t)) return '';
-  // SP-287: no loop reads a reply on a held bug report; renderBugReportActions stands in.
-  if (heldBugReport(t)) return '';
-  return `<form class="reply">
-        <label for="reply">Reply as ${escapeHtml(name ?? 'you')}</label>
-        <textarea id="reply" required></textarea>
-        <div class="row"><button type="submit" class="btn btn-save">Post Reply</button><span class="note"></span></div>
-      </form>`;
 }
 
 /**
@@ -995,39 +1109,143 @@ export function goQuestion({ name }) {
  * or `close-button` (offersMerge / offersClose, posting the server's word),
  * `pick` (lettered options, as a list or inline like "A (the Mini) or B
  * (a hosted server)", posting the letter), `go-button` (only where offersGo,
- * posting the server's go word) or `other` (only a free reply).
+ * posting the server's go word), `words` (the answers the `Your move:` line
+ * names, replyAnswers, one button each, posting that answer) or `other` (no
+ * answer a button can give: the ticket page offers the chat, renderChatAction).
+ * `ask` runs this same rule on a card before it posts it and refuses an
+ * `other` (answerProblems in scripts/lib/operatorCard.mjs, SP-626), so a new
+ * wording is stopped at the door, not found by him on the page.
  */
 export function answerControl(t = {}) {
   if (offersMerge(t)) return { kind: 'merge-button', word: t.mergePhrase, options: [] };
   if (offersClose(t)) return { kind: 'close-button', word: t.closePhrase, options: [] };
   const ask = shownAsk(t);
   if (!ask) return null;
-  if (cardMove(newestCard(t.comments).body) !== 'Reply') return { kind: 'other', word: null, options: [] };
+  if (cardMove(newestCard(t.comments).body) !== 'Reply' || CHAT_MOVE.test(lastLine(ask))) return { kind: 'other', word: null, options: [] };
   const options = askOptions(ask);
-  if (options.length) return { kind: 'pick', word: null, options };
-  return offersGo(t) ? { kind: 'go-button', word: t.goPhrase, options: [] } : { kind: 'other', word: null, options: [] };
+  const answers = replyAnswers(ask);
+  // `Reply "go" to queue it, or A or B`: the list's letters are the answers, as they were before words were drawn.
+  const letters = replyLetters(ask);
+  if (options.length && letters.length && letters.every((l) => options.some((o) => o.letter === l)) && !answers.every((a) => letters.includes(a))) return { kind: 'pick', word: null, options };
+  // A card that lists steps and then asks for one quoted word (`Reply "site key is in"`) is answered by the word, not by its numbers.
+  // (An option that itself quotes the answer, `A) "go now": start a session`, is still the list's choice.)
+  const listed = options.length && (!answers.length || answers.every((a) => options.some((o) => o.letter === a))
+    || answers.some((a) => options.some((o) => o.words.toLowerCase().includes(`"${a.toLowerCase()}"`) || o.words.toLowerCase().includes(`\u201c${a.toLowerCase()}\u201d`))));
+  if (listed) return { kind: 'pick', word: null, options };
+  const loose = looseOptions(ask, answers);
+  if (loose.length) return { kind: 'pick', word: null, options: loose };
+  const onlyGo = answers.every((a) => a.toLowerCase() === String(t.goPhrase ?? '').toLowerCase());
+  if (onlyGo) return offersGo(t) ? { kind: 'go-button', word: t.goPhrase, options: [] } : { kind: 'other', word: null, options: [] };
+  return { kind: 'words', word: null, options: answers.map((a) => ({ letter: a, words: answerLabel(a) })) };
 }
 
-/** A dropdown's options for an ask's lettered choices, `A) the Mini`, each posting its letter. Both pages draw them with this. */
+/** One green button per answer the card names; `value` is exactly what is posted. Both pages draw them with this. */
+export function renderWordButton({ letter, words }, type = 'submit') {
+  return `<button type="${type}" class="btn btn-save" value="${escapeHtml(letter)}">${escapeHtml(words)}</button>`;
+}
+
+/**
+ * The ticket page's answer buttons, as HTML, or '' (SP-626): one for each
+ * answer the card's `Your move:` line names ("Restarted"), so reporting back
+ * is one click. Pressing one posts the card's own words as his reply.
+ */
+export function renderWordsAction(t = {}) {
+  const answer = answerControl(t);
+  if (answer?.kind !== 'words') return '';
+  return `<form class="words-action">
+        <div class="row">${answer.options.map((o) => renderWordButton(o, 'button')).join('')}</div>
+        <p class="quiet">Posts your answer; the relay acts on it at its next pass.</p>
+      </form>`;
+}
+
+/** The move line that asks for a conversation, not a click. */
+export const CHAT_MOVE = /^\**\s*Your move:\s*\**\s*Reply in VS Code\b/i;
+const lastLine = (ask) => String(ask ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+
+/** The link that opens a Claude chat in VS Code with `prompt` typed in and not yet sent. */
+const VSCODE_CHAT = 'vscode://anthropic.claude-code/open?prompt=';
+
+/** What Answered in VS Code posts as his comment, so the chat can end with one press instead of a typed reply (SP-626). */
+export const CHAT_DONE_WORD = 'answered in VS Code';
+const CHAT_DONE_LABEL = 'Answered in VS Code';
+
+/** What the chat about a ticket starts with. Plain text; he presses Enter himself. */
+export function chatPrompt({ id, name, projectName, status } = {}) {
+  return `Ticket ${id}${projectName ? ` (${projectName})` : ''}, "${name}", is waiting on me and I want to answer it here. `
+    + 'Read the ticket and its newest card. Tell me in plain words what it needs, and give me choices to click instead of asking me to type. '
+    + 'Then do what my answer needs and write it on the ticket as a note. A note from you does not move the ticket on: only a comment from me does, '
+    + (String(status ?? '').toLowerCase() === 'ready to launch'
+      ? 'so finish by telling me in plain words what you found. Nothing I post moves this ticket on from here; Merge and Close are its buttons. Never ask me to type a reply.'
+      : `so finish by telling me to press the "${CHAT_DONE_LABEL}" button on the ticket page, which posts my answer for me. Never ask me to type a reply.`);
+}
+
+/**
+ * Answer in VS Code (SP-626), as HTML, or '': under every Reply card, for an
+ * answer its buttons do not cover, and the only control when the card has
+ * none, or when a ticket in one of his statuses carries no card at all. So a
+ * ticket that waits on him is never a page with nothing to press. Gone once
+ * his answer is in, as every other control is; a held bug report has Approve
+ * and Reject instead.
+ */
+export function renderChatAction(t = {}, onPhone = false) {
+  const { status, answerIn = false, mergeStands = false, pullRequestState = null } = t;
+  if (!HIS_STATUSES.includes(String(status ?? '').toLowerCase())) return '';
+  if (answerIn || mergeStands || prSettled({ status, pullRequestState }) || heldBugReport(t)) return '';
+  const kind = answerControl(t)?.kind ?? 'other';
+  if (kind === 'merge-button' || kind === 'close-button') return '';
+  const only = kind === 'other';
+  const href = `${VSCODE_CHAT}${encodeURIComponent(chatPrompt(t))}`;
+  // In Ready to launch nothing acts on a reply (the relay's hand-back skips it), so a button posting one would only look like it worked.
+  const done = String(status).toLowerCase() === 'ready to launch' ? '' : `
+        <form class="${onPhone ? 'mlist-answer mlist-word' : 'words-action'}"><button type="${onPhone ? 'submit' : 'button'}" class="btn" value="${escapeHtml(CHAT_DONE_WORD)}">${CHAT_DONE_LABEL}</button></form>
+        <p class="quiet">Press this when the chat has settled it; it posts your answer so the ticket moves on.</p>`;
+  return `<div class="chat-action">
+        ${only ? `<a class="btn btn-save" href="${href}">Answer in VS Code</a>` : `<a class="btn" href="${href}">Answer in VS Code</a>`}
+        <p class="quiet">${only ? 'This one needs a conversation.' : 'For any other answer.'} Opens a chat about this ticket on this computer.</p>${done}
+      </div>`;
+}
+
+/** An option's words as the headline and the description: `**Headline.** Description` splits there, and older words with no bold part are all headline. */
+export function splitOption(words) {
+  const m = /^\*\*(.+?)\*\*\s*(.*)$/s.exec(String(words ?? '').trim());
+  return m ? { headline: m[1].trim(), description: m[2].trim() } : { headline: String(words ?? '').trim(), description: '' };
+}
+
+/** A dropdown's options for an ask's lettered choices, `A) the Mini`, each posting its letter, after a placeholder that posts nothing (SP-587). Both pages draw them with this. */
 export function renderAnswerOptions(options = []) {
-  return options.map((o) => `<option value="${escapeHtml(o.letter)}">${escapeHtml(`${o.letter}) ${o.words}`)}</option>`).join('');
+  const entries = options.map((o) => {
+    const { headline, description } = splitOption(o.words);
+    return `<option value="${escapeHtml(o.letter)}">${escapeHtml(`${o.letter}) ${[headline, description].filter(Boolean).join(' ')}`)}</option>`;
+  });
+  return `<option value="" selected disabled>Pick an answer\u2026</option>${entries.join('')}`;
+}
+
+/** The choices spelled out under the dropdown: letter, bold headline, then the description in normal type (SP-587). */
+export function renderAnswerList(options = []) {
+  const items = options.map((o) => {
+    const { headline, description } = splitOption(o.words);
+    return `<li><span class="answer-letter">${escapeHtml(o.letter)})</span> <strong>${escapeHtml(headline)}</strong>${description ? ` ${escapeHtml(description)}` : ''}</li>`;
+  });
+  return `<ul class="answer-options">${items.join('')}</ul>`;
 }
 
 /**
  * The ticket page's Your Answer dropdown, as HTML, or '' (SP-423): only
  * when answerControl offers a pick, the same test the phone page's dropdown
- * uses. Send is green (UI_DOCTRINE's action colour) and posts the letter as
- * his reply through the comments route the reply box uses; the reply box
- * stays under it for any answer the options do not cover. Gone once his
- * answer is in, as the reply box is (SP-160): shownAsk is then null.
+ * uses. Choosing an option posts its letter at once as his reply through the
+ * comments route the reply box uses (SP-587: there is no Send); the choices
+ * are spelled out under it, and the reply box stays under that for any answer
+ * the options do not cover. Gone once his answer is in, as the reply box is
+ * (SP-160): shownAsk is then null.
  */
 export function renderPickAction(t = {}) {
   const answer = answerControl(t);
   if (answer?.kind !== 'pick') return '';
   return `<form class="pick-action">
         <label for="pick-answer">Your Answer</label>
-        <div class="row"><select id="pick-answer" required>${renderAnswerOptions(answer.options)}</select><button type="submit" class="btn btn-save">Send</button></div>
-        <p class="quiet">Posts the letter you pick as your reply; the relay acts on it at its next pass.</p>
+        <select id="pick-answer" class="answer-select">${renderAnswerOptions(answer.options)}</select>
+        ${renderAnswerList(answer.options)}
+        <p class="quiet">Choosing one posts its letter as your reply; the relay acts on it at its next pass.</p>
       </form>`;
 }
 
@@ -1138,6 +1356,12 @@ export function renderDeleteAction({ status }) {
       </form>`;
 }
 
+/** The line beside Started By on a ticket filed from a suggestion. */
+export function suggestedFrom({ at }) {
+  const day = new Date(at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' });
+  return `Filed from a Suggest Next Tasks run, ${day}`;
+}
+
 /**
  * The ticket page's Change panel, as HTML: priority, tags, assignee, status,
  * name and description, each with its own note for "Saving…", "Saved" or the
@@ -1145,10 +1369,8 @@ export function renderDeleteAction({ status }) {
  * (`choices`, `operator`); none is written here. The current status and
  * assignee always show, even when a person could not choose them. The name
  * is locked once a pull request is recorded: its title must match the name.
- * Files (SP-373) adds files to the ticket after it is filed: Upload sends
- * each picked file on its own and reports in the message strip.
  */
-export function renderEditPanel({ name, description, status, priority, tags = [], topics = [], projectTopics = [], assignee, operator, pullRequest, choices = {}, type = null, startedBy = null, outcome = null }) {
+export function renderEditPanel({ name, description, status, priority, tags = [], topics = [], projectTopics = [], assignee, operator, pullRequest, choices = {}, type = null, startedBy = null, outcome = null, suggestion = null }) {
   const statuses = choices.statuses ?? [];
   const current = String(status ?? '').toLowerCase();
   const statusOptions = [
@@ -1219,12 +1441,9 @@ export function renderEditPanel({ name, description, status, priority, tags = []
         <div class="beside"><label for="edit-type">Type</label>
         <div class="row"><select id="edit-type" data-field="type">${classOptions('type', type)}</select></div></div>
         <div class="beside"><label for="edit-started-by">Started By</label>
-        <div class="row"><select id="edit-started-by" data-field="startedBy">${classOptions('startedBy', startedBy)}</select></div></div>
+        <div class="row"><select id="edit-started-by" data-field="startedBy">${classOptions('startedBy', startedBy)}</select>${suggestion ? `<span class="quiet suggested-from">${escapeHtml(suggestedFrom(suggestion))}</span>` : ''}</div></div>
         <div class="beside"><label for="edit-outcome">How It Ended</label>
         <div class="row">${endedPicker}</div></div>
-        <div class="beside"><label for="edit-files">Files</label>
-        <div class="row"><input id="edit-files" type="file" multiple aria-describedby="edit-files-hint"><button type="button" class="btn edit-upload">Upload</button></div>
-        <span class="hint" id="edit-files-hint">Screenshots, PDFs or notes, up to 10 MB each.</span></div>
       </form>
       <form class="edit-name">
         <label for="edit-name">Name</label>
@@ -1242,7 +1461,22 @@ export function renderEditPanel({ name, description, status, priority, tags = []
 }
 
 /**
- * The Change panel's Upload (SP-373): send each file on its own through
+ * The ticket page's file picker (SP-373, moved to the left column in SP-593),
+ * as HTML: a multi-file picker and an Upload button, in the pod under his
+ * move's controls, or at the foot of the left column in any other status.
+ * Upload sends each picked file on its own (uploadEach) and reports in the
+ * message strip. Drawn only for a signed-in person; the caller decides.
+ */
+export function renderUploadForm() {
+  return `<div class="upload-files">
+        <label for="edit-files">Add Files</label>
+        <div class="row"><input id="edit-files" type="file" multiple aria-describedby="edit-files-hint"><button type="button" class="btn edit-upload">Upload</button></div>
+        <span class="hint" id="edit-files-hint">Any file type, up to 10 MB each. Press Upload; the file then shows under Attachments.</span>
+      </div>`;
+}
+
+/**
+ * Upload's sending (SP-373): send each file on its own through
  * `send(file)`, so one that fails is named and the rest still go up. A file
  * over `max` bytes is never sent. Answers `{ uploaded, notUploaded, message }`:
  * the names that went up, each that did not with why, and the message for the
@@ -1277,6 +1511,15 @@ export async function uploadEach(files, send, { max, isSignedOut = () => false, 
     notUploaded.length ? `Not uploaded: ${notUploaded.map((f) => `${f.name} (${f.why})`).join(', ')}.` : '',
   ].filter(Boolean).join(' ');
   return { uploaded, notUploaded, signedOut, message: { kind: notUploaded.length ? 'error' : 'success', text } };
+}
+
+/**
+ * Names among the picked `files` that the ticket already carries (SP-592), so
+ * the page can ask before a second copy goes up. Compared by exact name.
+ */
+export function duplicateUploads(files, attachments = []) {
+  const have = new Set((attachments ?? []).map((a) => a.name));
+  return [...new Set(files.map((f) => f.name).filter((n) => have.has(n)))];
 }
 
 /** What a save that found the ticket moved says: nothing was overwritten, and it is not tried again. */

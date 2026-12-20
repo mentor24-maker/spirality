@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { EXPECTED_SECRETS, TRACKER_SEATS, doctorTarget, usesClickUp, doctorReport, formatReport, laneSeats, laneSecret, projectSeats } from './expectedSecrets.mjs';
+import { EXPECTED_SECRETS, TRACKER_SEATS, doctorTarget, usesClickUp, doctorReport, formatReport, laneSeats, laneSecret, projectSeats, claudeSignIn } from './expectedSecrets.mjs';
 import { ProjectConfigError, RESERVED_LANE_NAMES, validateProjectConfig } from '../../lib/projectConfig.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -378,35 +378,35 @@ function storeToken(input, { set = 'ok', get = 'ok' } = {}) {
 const STORE_TOKEN = 'standin-claude-store-token-9c1d';
 
 test('claude_token_to_doppler.sh stores the pasted token in Spirality\'s Doppler on stdin, reads it back, and never prints it (SP-385)', () => {
-  const r = storeToken(`  ${STORE_TOKEN}\r\n`);
+  const r = storeToken(`alpha\n  ${STORE_TOKEN}\r\nn\n`);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(r.stored, STORE_TOKEN, 'what reached Doppler is not the pasted token, trimmed');
-  assert.match(r.stdout, new RegExp(`^Stored: CLAUDE_CODE_OAUTH_TOKEN is set in Doppler ${SPIRALITY.dopplerProject}/${SPIRALITY.dopplerConfig} and reads back the same \\(the value is not shown\\)\\.$`, 'm'));
+  assert.match(r.stdout, new RegExp(`^Stored: CLAUDE_CODE_OAUTH_TOKEN_ALPHA is set in Doppler ${SPIRALITY.dopplerProject}/${SPIRALITY.dopplerConfig} and reads back the same \\(the value is not shown\\)\\.$`, 'm'));
   assert.ok(!(r.stdout + r.stderr).includes(STORE_TOKEN), 'the token was printed');
   assert.ok(!r.calls.includes(STORE_TOKEN), 'the token went on a command line');
   assert.deepEqual(r.calls.trim().split('\n'), [
-    `secrets set CLAUDE_CODE_OAUTH_TOKEN --project ${SPIRALITY.dopplerProject} --config ${SPIRALITY.dopplerConfig} --silent`,
-    `secrets get CLAUDE_CODE_OAUTH_TOKEN --plain --project ${SPIRALITY.dopplerProject} --config ${SPIRALITY.dopplerConfig}`,
+    `secrets set CLAUDE_CODE_OAUTH_TOKEN_ALPHA --project ${SPIRALITY.dopplerProject} --config ${SPIRALITY.dopplerConfig} --silent`,
+    `secrets get CLAUDE_CODE_OAUTH_TOKEN_ALPHA --plain --project ${SPIRALITY.dopplerProject} --config ${SPIRALITY.dopplerConfig}`,
   ]);
 });
 
 test('claude_token_to_doppler.sh exits non-zero, saying so and never printing the token, when the write or the read-back fails (SP-385)', () => {
   for (const [how, said] of [
     [{ set: 'fail' }, /^NOT stored: Doppler refused the write to /m],
-    [{ get: 'fail' }, /^NOT stored: the write was sent, but CLAUDE_CODE_OAUTH_TOKEN could not be read back from Doppler .* \(doppler exited 1\)/m],
-    [{ get: 'other' }, /^NOT stored: CLAUDE_CODE_OAUTH_TOKEN in Doppler .* reads back different from what was pasted\./m],
+    [{ get: 'fail' }, /^NOT stored: the write was sent, but CLAUDE_CODE_OAUTH_TOKEN_ALPHA could not be read back from Doppler .* \(doppler exited 1\)/m],
+    [{ get: 'other' }, /^NOT stored: CLAUDE_CODE_OAUTH_TOKEN_ALPHA in Doppler .* reads back different from what was pasted\./m],
   ]) {
-    const r = storeToken(`${STORE_TOKEN}\n`, how);
+    const r = storeToken(`alpha\n${STORE_TOKEN}\nn\n`, how);
     assert.equal(r.status, 1, JSON.stringify(how));
     assert.match(r.stderr, said);
     assert.doesNotMatch(r.stdout, /^Stored:/m);
     assert.ok(!(r.stdout + r.stderr).includes(STORE_TOKEN), `the token was printed (${JSON.stringify(how)})`);
   }
-  const empty = storeToken('\n');
+  const empty = storeToken('alpha\n\n');
   assert.equal(empty.status, 2);
   assert.match(empty.stderr, /^NOT stored: no token was pasted\./m);
   assert.equal(empty.calls, '', 'doppler was called with nothing to store');
-  const spaced = storeToken('two words\n');
+  const spaced = storeToken('alpha\ntwo words\n');
   assert.equal(spaced.status, 1);
   assert.match(spaced.stderr, /is not one token/);
   assert.equal(spaced.calls, '');
@@ -438,4 +438,35 @@ test('with dopplerOperatorConfig set, doctor expects the operator\'s sign-in the
   assert.deepEqual(row.cells, { [SPIRALITY_FILE.dopplerConfig]: 'MUST GO', [OPERATOR_CONFIG]: 'MISSING' });
   // A project that does not run the tracker has no operator seat, so the field changes nothing for it.
   assert.deepEqual(doctorTarget({ ...GUEST, dopplerOperatorConfig: 'prd_operator' }).configs, ['prd']);
+});
+
+test('doctor knows the per-account Claude tokens and the switch (SP-583)', () => {
+  const { configs, expected } = doctorTarget(SPIRALITY);
+  const lanes = configs[0];
+  const base = new Set(expected.map((e) => e.name).filter((n) => n !== 'CLAUDE_ACCOUNT' && n !== 'CLAUDE_CODE_OAUTH_TOKEN'));
+  const cell = (report, name) => report.rows.find((r) => r.name === name).cells[lanes];
+  // Only the plain key, no switch: as before, with the switch shown as not set and still ok.
+  const plain = doctorReport({ [lanes]: new Set([...base, 'CLAUDE_CODE_OAUTH_TOKEN']) }, expected, configs);
+  assert.equal(plain.ok, true);
+  assert.equal(cell(plain, 'CLAUDE_ACCOUNT'), 'not set');
+  // Neither: the plain key is MISSING, as before.
+  const none = doctorReport({ [lanes]: base }, expected, configs);
+  assert.equal(none.ok, false);
+  assert.equal(cell(none, 'CLAUDE_CODE_OAUTH_TOKEN'), 'MISSING');
+  // The switch names an account whose token is stored: the plain key is not needed.
+  const names = new Set([...base, 'CLAUDE_ACCOUNT', 'CLAUDE_CODE_OAUTH_TOKEN_ACME']);
+  const via = doctorReport({ [lanes]: names }, expected, configs, { switchValue: 'acme' });
+  assert.equal(via.ok, true);
+  assert.equal(cell(via, 'CLAUDE_CODE_OAUTH_TOKEN'), 'via account');
+  // The switch names an account with no token and there is no plain key: not ok.
+  assert.equal(doctorReport({ [lanes]: new Set([...base, 'CLAUDE_ACCOUNT']) }, expected, configs, { switchValue: 'acme' }).ok, false);
+});
+
+test('claudeSignIn says which account the lanes use, by name and never by value (SP-583)', () => {
+  const s = (names, v) => claudeSignIn(new Set(names), v);
+  assert.equal(s(['CLAUDE_CODE_OAUTH_TOKEN'], null).line, null);
+  assert.match(s(['CLAUDE_CODE_OAUTH_TOKEN_ACME'], 'acme').line, /sign in as account acme \(CLAUDE_CODE_OAUTH_TOKEN_ACME\)/);
+  assert.match(s(['CLAUDE_CODE_OAUTH_TOKEN'], 'acme').line, /names account acme, but CLAUDE_CODE_OAUTH_TOKEN_ACME is not stored, so the plain CLAUDE_CODE_OAUTH_TOKEN is used/);
+  assert.match(s([], 'acme').line, /machine's own sign-in/);
+  assert.match(s([], 'a b').line, /not a plain account name/);
 });

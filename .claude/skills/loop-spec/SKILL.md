@@ -113,6 +113,11 @@ step to take.
    still returns a clean 200. Use a fenced block. The script refuses them.
 
    ````
+   ## Brief
+   One line, 10 to 20 words, plain English, the most important words first,
+   saying what the ticket does. The tracker shows it as the subheading under
+   the ticket's name.
+
    ## Goal
    One or two sentences: what this task does about it.
 
@@ -145,12 +150,10 @@ step to take.
    low | medium | high — and one line on the blast radius.
    ````
 
-   **The task NAME is a short, plain statement of what the ticket does.**
-   Start with a verb (Move, Add, Show, Remove, Fix), name the thing, and keep
-   it short: no colon, no sentence about who is stuck. He scans a list; the
-   why goes in the description.
-   Good: *"Move WaveCenter from ClickUp to Spirality tracker"*.
-   Not: *"WaveCenter still runs on ClickUp: move it to the tracker"*.
+   **The task NAME follows the task-title skill next to this one, `../task-title/SKILL.md`** (relative to this skill’s own base directory, the way `docs/LOOP_ENGINEERING.md` is, never a path from the current folder: a project’s checkout has no copy): read it
+   before any `task --name` (5 to 10 words, a verb first, "Do this to that in
+   this place", never the problem first, no colon). The why goes in the
+   description.
 
    Tag each task with the epic name so the queue stays legible.
 
@@ -213,13 +216,20 @@ his own words that caused this ticket, verbatim — never invented
 The problem and the fix in plain English. 50-100 words, enforced.
 @@NEEDED
 The specific ask. "Nothing right now" is a good answer, but write it down.
-Your move: Reply — a short reason   (Merge / Close / Reply; required, last line)
+Your move: Reply <one of the three forms below>   (Merge / Close / Reply; required, last line)
 @@EVIDENCE
 Only when the ask costs money or cannot be undone: the command, its ACTUAL
 output in a ``` fence, and one line "@@MEASURED 8:04pm" (Mountain time).
 ```
 
 `@@NEEDED` renders under a red banner, **NEEDED FROM DANE:**, last on the card.
+
+**Every Reply card gives him an answer to click (SP-626);** `ask` refuses one
+the ticket page would draw no button for. Quote the word to report (`Your
+move: Reply "restarted" once it has run.`), or write lettered options and
+`Your move: Reply A or B.`, or, when only a conversation can settle it, `Your
+move: Reply in VS Code — a short reason.` One question to a card, and never
+one you can answer with a read-only check.
 
 ### Evidence, or it is a question
 
@@ -241,3 +251,8 @@ status set, so that is a click-by-click step in the ClickUp web app. The loops
 key off these exact names, matched case-insensitively:
 `Rework, Queued, Building, In review, Needs your input, Ready to launch, Live`.
 `Live` must be a **closed**-type status.
+
+**Choices on a card (SP-588).** Write each lettered or numbered option as one
+line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
+`ask` refuses an option without the bold headline. Example:
+`A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`

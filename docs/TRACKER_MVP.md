@@ -374,8 +374,9 @@ answers are JSON (structured text programs read).
 | `GET /tickets/:id/attachments/:n` | one file, byte for byte, always as a download (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, a sandboxing `Content-Security-Policy`), so an uploaded HTML file can never run as the tracker's page |
 | `POST /tickets/:id/clone` | for Dane's page: copy a ticket into another project (`{ project }`), as a new ticket in `Requested` there with one comment naming where it came from; the original does not change |
 | `POST /tickets/:id/move` | move a ticket into another project (`{ project }`) under that project's next id, with every comment, event, file, tag and seen mark; answers `{ ticket, from, droppedTopics, addedTags, comments }`. The old id keeps answering every `/tickets/:id` call with the moved ticket. The same project is 409 `same-project`; a caller who cannot change tickets in both projects 403 `cannot-edit`; a project the caller cannot see 404; nothing changes on a refusal. `npm run clickup -- move` is its door |
-| `POST /projects/:slug/suggest-next` | ask for the project's next few tasks (SP-250): starts a run and answers at once, 202 `{ run: { id, state: 'running', at } }`; a second start while one is running answers the running one, never a second run. The run makes a shallow copy of the project's `main` from its `repo` into a fresh folder under the system's temp folder (removed afterwards whatever happens), and runs `claude -p` there with the `suggest-next` skill, read-only tools only (Read, Grep, Glob), in restricted mode (`--restricted`, which confines those tools to the copy: without it they read any file on the machine; `npm run check:suggest-confinement` proves it with the real `claude`) and a 10-minute limit; the open tickets (id, name, status, priority, tags, topics, description, newest comments) and the project's own topic and tag names go in on standard input, never on the command line. Which `claude` comes from `TRACKER_CLAUDE`, the same setting the title suggester reads (default: the one on the PATH). The same sign-in and project rules as `/tickets/check`; a project the caller is not on is 404, the same as one that does not exist. No ticket is written (`tracker/nextSuggest.mjs`) |
-| `GET /projects/:slug/suggest-next` | the latest run: `{ state: 'running' \| 'done' \| 'failed', suggestions?, message?, at }`, `suggestions` being 3 to 7 `{ title, description, why }`, most useful first, each with any of `about`, `related` (`[{ id, name }]`), `topics`, `tags` and `links` (`[{ label, path }]` or `[{ label, ticket }]`) that checked out against the open tickets, the project's topics and tags, and plain paths (SP-305: anything else is dropped), and `repo` the project's GitHub repository, which the page links a suggestion's files to, and `message` a plain reason for a failed run (no `repo` set, no `claude` found, a bad answer, the time limit). The latest finished run is kept in the store, so a reload or a restart still answers it; 404 `no-run` before anyone has asked |
+| `POST /projects/:slug/suggest-next` | ask for the project's next few tasks (SP-250): starts a run and answers at once, 202 `{ run: { id, state: 'running', at } }`; a second start while one is running answers the running one, never a second run. The run makes a shallow copy of the project's `main` from its `repo` into a fresh folder under the system's temp folder (removed afterwards whatever happens), and runs `claude -p` there with the `suggest-next` skill, read-only tools only (Read, Grep, Glob), in restricted mode (`--restricted`, which confines those tools to the copy: without it they read any file on the machine; `npm run check:suggest-confinement` proves it with the real `claude`) and a 10-minute limit; the open tickets (id, name, status, priority, tags, topics, description, newest comments), the project's own topic and tag names, and its context documents (newest first: name, type and size, and the text of a text file, at most 20,000 characters each and 60,000 in all; any other file by name only) go in on standard input, never on the command line. Which `claude` comes from `TRACKER_CLAUDE`, the same setting the title suggester reads (default: the one on the PATH). The recently closed tickets (SP-562: closed within 30 days, newest first, at most 40, each its id, name and ending only) go in the same way. The same sign-in and project rules as `/tickets/check`; a project the caller is not on is 404, the same as one that does not exist. No ticket is written. The body may carry `type`, `guidance` and `shape`: `tasks` (as when left out) or `map`, anything else 400 `bad-field`. A map run (SP-561) puts `wantedShape: "map"` in the input, takes no `type`, and answers one inventory of the subject its guidance names (`tracker/nextSuggest.mjs`) With `leaveOutOperator: true` (the page's Leave Out My Own Steps checkbox beside Type, kept per project in the browser), the run is asked for `loop` work only, an answer item still marked `operator` is dropped (an unmarked one is kept, one to seven left is a good answer), and the kept run and its line on the page say the steps were left out; anything but true or false is 400. |
+| `GET /projects/:slug/suggest-next` | the latest run: `{ state: 'running' \| 'done' \| 'failed', suggestions?, message?, at }`, `suggestions` being 3 to 7 `{ title, description, why }`, most useful first, each with any of `about`, `related` (`[{ id, name }]`), `topics`, `tags` and `links` (`[{ label, path }]` or `[{ label, ticket }]`) that checked out against the open tickets, the project's topics and tags, and plain paths (SP-305: anything else is dropped). Each may also carry `whose`, `loop` or `operator`, shown on its row as "Loop" or "Your Step": the run's guess at whether a build pass can do all of it or it needs the operator (a secret value, a billing screen, a browser login or a decision of their own), and it never moves a ticket. The answer also has `repo` the project's GitHub repository, which the page links a suggestion's files to, and `message` a plain reason for a failed run (no `repo` set, no `claude` found, a bad answer, the time limit). Finished runs are kept in the store ("Kept Runs" below), so a reload or a restart still answers the latest, with its `id`; 404 `no-run` before anyone has asked. A map run answers `shape: 'map'` and, done, `map` in place of `suggestions`: `{ title, summary, have: [{ name, note, seen? }], missing: [{ name, why, from }], order, planNote }`, `seen` an open ticket or a plain path, `order` every missing item's name once When two or more kept, unfiled rows are marked `operator`, the page offers File My Steps as One Checklist: one `Requested` ticket, "Do my own steps from the suggestions of <the run's date, Mountain time>", with a `- [ ]` line per row and its description under it. Each of those rows then names that ticket, so File in This Order never files them again and gives the ticket one place. |
+| `GET /projects/:slug/suggest-next/runs` | every kept run, newest first: `{ project, runs }`, each as the latest-run answer has it (without `repo`), each suggestion also with `ticket`, the id it was filed as, or null. The same sign-in and project rules |
 | `GET /pr-files/:slug` | which files each open pull request on the project changes (SP-349, `lib/prFiles.js`): `{ project, pullRequests: [{ project, number, ticket, repo, head, files, actor, readAt }] }`, by number, `files` sorted. Any sign-in that may see the project. `npm run clickup -- pr-files` reads it, with `--files a,b` or `--task <id>` naming the open pull requests that share a file (exit 3), `--json` for the lanes; the ticket page shows "Changes the same files as SP-12 (PR #40): …" for each |
 | `PUT /pr-files/:slug/:n` | record pull request `n`'s files, `{ ticket, repo, head, files }`, replacing what was kept, read back. **A loop's token only**: a person's gets 403 `machines-only`. A ticket not on the project is 404 `unknown-ticket`; files that are not a list of paths 400 `bad-files`, so a failed read is never stored as "no files". `pr-opened` writes it from GitHub (`gh api repos/<repo>/pulls/<n>/files`, checked against the pull request's own count; only an open pull request in the project's own `githubRepo`), and the relay's `pr-files-refresh` again whenever the branch's head commit moves. Deleting an unstarted ticket removes its records |
 | `DELETE /pr-files/:slug/:n` | forget pull request `n`'s files once it merged or closed (the relay's `pr-files-refresh`): `{ project, number, forgotten }`, read back. A loop's token only |
@@ -588,6 +589,119 @@ sends a 1-hour reset link to it if it has an account, saying the same
 either way. The page shows a count of tickets waiting on him in the
 browser tab's title, so a pinned tab tells him at a glance.
 
+A weekly report's page is headed "Weekly Report, <week>" and has a menu of its
+sections under the heading (SP-624): Top Five Developments, then Dev Progress
+Report. One shows at a time, Top Five Developments first; the address keeps the
+pick (`#top-five`, `#dev-progress`). The sections are one list,
+`REPORT_SECTIONS` in `tracker/web/render-docs.mjs`; a report from before the
+Top Five existed says so in that section.
+
+Each project's newest weekly report also carries a **Top Five Developments**
+section (`tracker/topDevelopments.mjs`): up to five developments
+of the week, each a headline, one paragraph on what changed and why it matters,
+and the tickets it groups. Claude writes it (`claude -p` with the
+`top-developments` skill, restricted, no tools, the week's Live tickets on
+standard input only) after the report exists, from the tracker's hourly check;
+it is kept once per report (`top_developments`) and never rewritten. A week with
+nothing Live gets one line saying so and never runs Claude. A failed run saves
+nothing, is logged, and is tried again at the next check; the report's page says
+"Being written; check back within the hour" until then, or why it could not be
+written. Only a project's newest report is written.
+
+The Reporting page's side panel is **Weekly Reports**: with a project picked,
+its 10 newest weekly Dev Progress Reports (`GET /projects/<slug>/progress-reports`);
+with All Projects, the newest report of each project the reader can see
+(`GET /reports/weekly`, which first writes any report that is due, like the
+Docs page). Each row links to the report's page; **Show More Reports** adds the
+rest in a scrolling box. (`GET /reports/recent`, the old Recent Tasks read, is
+kept, unused by the page.) **Diagnostics**, which had that place, is hidden for
+now: its server read and drawing code are kept so it can be placed elsewhere.
+As built, its **Alerts Needing You**
+lists, for every project the reader can see, only what is their own move: the
+tickets in their statuses (the bell's own verdict, with each card's
+`Your move:` line; "Cannot tell" where the verdict cannot decide) and every
+ticket tagged `noticeboard` that is assigned to them, whatever its status,
+Team chat excepted (`tracker/diagnostics.mjs`). A row goes the moment the
+thing is no longer theirs. `ALARM:` posts are not listed: an alarm is an
+event, texted and kept on Team chat, and does not say whether it is still true
+or whose move it is. A standing problem is a health check; something only the
+operator can do reaches them as a ticket in their status or a noticeboard
+assigned to them. It reads only what the tracker already keeps, and adds no
+alarm, text or post. A source it cannot read is named, never shown as all
+clear.
+
+Under it, **Overall Health** is one Green, Amber, Red or Cannot Tell line for
+each check, with its last good reading in Mountain time. The Mini's rows come
+first (only for a reader who can see the tracker's home project), then each
+lane of each project the reader can see: the home project and every checkout a
+lane's launch agent names (`SPIRALITY_PROJECT`, else its working directory). These
+are read from this machine's own files, with the heartbeat's readers and limits.
+
+| Check | Read From | Amber | Red |
+|---|---|---|---|
+| Each lane | `<logDir>/<lane>-<job>.log`, judged as `lib/heartbeat.js` judges it | Paused (this lane or the whole pipeline) | Quiet: the rule that posts the heartbeat's `ALARM:` |
+| Free Disk Space | the volume holding the log folder (`lib/diskSpace.js`) | below `disk.warn-gb` | below `disk.alarm-gb` |
+| Available Memory | the newest block of `<logDir>/<lane>-memory-readings.txt` (`lib/memoryPressure.js`) | below `memory.warn-pct` | below `memory.alarm-pct` |
+| Off-Mini Copy | the nightly backup's log (`offMiniCopyState`) | the newest try failed, or switched off | older than the heartbeat's 36 hours, or no good copy |
+
+Cannot Tell: a missing or unreadable file, a lane with no launch agent, a date
+in the future, or a memory reading more than 5 minutes old.
+
+Two more rows, for each project whose record names a GitHub repository, are
+checked live through `gh`: each call has 5 seconds, and each answer, a failed
+one included, is kept for a minute.
+
+| Check | Read From | Amber | Red | Cannot Tell |
+|---|---|---|---|---|
+| Main's Build | the newest finished run among the last 5 on `main` (`tracker/ciState.mjs`); cancelled and skipped runs are passed over | never | it failed, with when the unbroken line of failures began | GitHub could not be read, or no finished run |
+| Stuck Pull Requests | the `Ready to launch` tickets, on the limits in `lib/staleReady.js` | one or more past its limit | a pull request closed without merging | a pull request's state could not be read |
+
+Where Stuck Pull Requests has more than one of these, Red wins, then Cannot
+Tell, then Amber.
+
+Last in each project's group come the **checks it reports for itself**, for
+what only that project or its machine can know. A watchdog sends one with
+`npm run clickup -- health-report --check "<Name>" --state ok|warn|alarm
+--every <minutes> [--note "<one line>"]` (`PUT /health-reports/<project>`; a
+loop sign-in only, a person is refused). The tracker keeps the newest report
+per project and name: `ok` is Green, `warn` Amber, `alarm` Red, the Reading is
+the note, and Last Good Reading is the newest `ok`. A report older than twice
+its own `--every` is **Cannot Tell**, "No report since <time>", whatever it
+last said. The same name sent again replaces it; there is no command to remove
+one yet. A report changes no ticket and sends no text or bus post.
+
+### Kept Runs and Filed Suggestions
+
+Every finished Suggest Next Tasks run is kept (table `next_suggestion_runs`),
+done or failed, with its type, guidance and suggestions or map: the newest 50
+per project, the oldest dropped. A database from before kept one run per
+project; on first opening, that row becomes the project's first kept run.
+
+A ticket filed from the panel carries a mark: `POST /projects/:slug/tickets`
+takes `suggestion: { run, places }`, the run's `id` and the suggestions'
+numbers in it, counted from 1 (one for File in This Order, several for File My
+Steps as One Checklist). The ticket answers `suggestion: { run, at, places }`,
+and the kept run records the ticket against each place. A run that is not
+kept, or a place past its list, is refused (400 `bad-suggestion`) and nothing
+is filed. The ticket page shows "Filed from a Suggest Next Tasks run, <date>"
+beside Started By, and `npm run clickup -- get` prints it on a `from:` line.
+A ticket filed any other way, a map filed as one ticket included, has no mark,
+and tickets filed before this have none. A move keeps the mark.
+
+The Reporting page's **Suggestions** section (SP-568) counts, for the project
+and timeframe picked, the kept task runs by when they finished: **Runs** (a
+failed one included, with nothing shown), **Shown** (the suggestions they
+listed), **Filed** (those with a ticket recorded), **Percent Filed**, and how
+the filed ones stand: **Still Open** (not Live), **Done** (Live and counted as
+finished, so no ending recorded reads as done), **Duplicate**, **Won't Do** and
+**Other** (a Test, or a ticket deleted since), read from each ticket's own
+ending, never its name. One ticket filed for several suggestions counts once
+for each. The same columns are split by **Run Type** (the type the run was
+asked for, or Any Type) and by **Guidance** (given or not), each adding up to
+the totals. Map runs are not counted, and the Type picker does not apply. Only
+kept runs are counted: the newest 50 per project, none from before they were
+kept. The figures come with `GET /reports` as `custom.suggestions`.
+
 ### The Add Task Box's Suggested Titles
 
 The Add Task box opens with a toggle (SP-248): **Suggest a Title** shows only
@@ -682,6 +796,21 @@ updates instead of the relay's 10-minute poll, server-side contract rules.
 
 ## Running it
 
+**Which code is running.** `GET /running` (signed in, like every other read;
+a lane's token works) answers `{ "commit": "<40-character sha>", "startedAt":
+"<ISO time>" }`: the commit the server's own checkout was on when it started,
+read once at start, and when it started. A commit made or pulled afterwards
+does not change it, because it says what the server loaded, not what is on
+disk. A lane compares it with a merge to learn whether the tracker is yet
+running that merge. Where git cannot say (no git, not a checkout) the server
+still starts, logs one `running commit:` line, and the commit is `null`, never
+a guess.
+
+The commit is read first thing when the server starts, before Doppler is asked,
+so a pull landing during start-up cannot change it. It names the server code:
+the page files under `tracker/web` are read from disk on each request, so they
+can be newer than the commit it names.
+
 The tracker runs on the Mini as two launchd jobs (launchd is the Mac's own
 service manager: it starts a job at login, restarts it if it stops, and
 survives a reboot). `scripts/install_loop_runner.sh` installs them beside the
@@ -710,6 +839,14 @@ The settings come from the project config (`spirality.project.json`):
   - `tracker.db`: the database (with `tracker.db-wal` and `tracker.db-shm`
     beside it while the server runs; they belong to it, never delete them).
   - `backups/tracker-YYYY-MM-DD.db`: one copy per night, the newest 14 kept.
+
+**A ticket goes Live once the running tracker has its merge** (SP-617). When a
+merge changes a file the server loads, the relay leaves the ticket in its status
+with a note and checks `GET /api/running` (SP-618) on every pass; the ticket
+moves to Live when that commit contains the merge, whichever lane's sync did the
+restart. Fifteen minutes after the merge with no restart, it posts one note and
+one bus line, and keeps checking. Merges that change nothing the server loads go
+Live at the merge, and a project's own server is not checked.
 
 **After a merge, the server restarts itself onto the new code** (SP-150). A
 pull only replaces files on disk; a running server keeps the code it started
@@ -772,6 +909,8 @@ Mac's own user (the plist's `UserName`), so they read the same database and
 write the same logs. The loop lanes and the relay stay desktop-session jobs:
 they need the Claude sign-in and Doppler login that live in that session, so
 a desktop crash still pauses the loop, but no longer takes the site down.
+What that looks like and how to bring the lanes back is in
+[MINI_CRASHES.md](MINI_CRASHES.md#when-the-desktop-session-ends-and-the-mini-keeps-running).
 
 Writing to `/Library/LaunchDaemons` needs administrator rights, so Dane runs
 the one command, which asks for the administrator password:
@@ -1889,8 +2028,8 @@ one before it.
 ### The tab icon badge
 
 While tickets wait on the person signed in, the page draws the count (`9+` from
-ten) in a round badge over the tab's icon, in the bell's colour (yellow for one
-to three, red for more); with nothing waiting, or signed out, the plain
+ten) in a round badge over the tab's icon, in the bell's colour (red, whatever
+the count); with nothing waiting, or signed out, the plain
 `/web/icon.png` shows. It updates with the tab title, on the same 60-second
 beat. The badge is a canvas turned into a `data:` image, so the page's lock
 allows `data:` for images (`img-src`) and nothing else.

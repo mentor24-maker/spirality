@@ -35,6 +35,22 @@
  *                  One machine, one warning: only the tracker's home
  *                  project's relay watches the disk, so only the home
  *                  project has them to set (`onlyOnOwnProject`).
+ *   memory.warn-pct, memory.alarm-pct
+ *                  available memory, in whole percent (1 to 99), below which
+ *                  the heartbeat warns on the bus, and below which it posts
+ *                  an ALARM; defaults 20 and 10 (lib/memoryPressure.js,
+ *                  SP-525). The alarm limit must sit below the warning limit
+ *                  (checkPair). Home project only, as for the disk.
+ *   usage.stop-at  the Claude usage, in whole percent (50 to 100), at which
+ *                  a lane stops starting passes on an account: it moves to
+ *                  another account or stands down until the reset; default
+ *                  95, and 100 turns it off (lib/usageCutoff.js, SP-647)
+ *   quiet.hours    whole hours (1 to 48) a ticket in Building, In review or
+ *                  Rework may go without a comment or a status change before
+ *                  the quiet-ticket alarm speaks; default 2, Building's line
+ *                  in lib/pulse.js (lib/quietTicket.js, SP-631, SP-632).
+ *                  Every project has its own; the relay's quiet-ticket check
+ *                  reads it through `settings` on every run.
  *
  * The lanes on the Mini read the wake times (SP-236: a lane before every
  * sleep, the relay after every ticked pass), the pause switches (SP-237:
@@ -50,6 +66,9 @@ import { BY_TICKET, BY_TICKET_LANES, DEFAULT_MODEL, MODEL_LANES, MODELS } from '
 import wipCap from '../lib/wipCap.js';
 import { RELEASE_GROUP_TITLE } from '../lib/releases.mjs';
 import diskSpace from '../lib/diskSpace.js';
+import memoryPressure from '../lib/memoryPressure.js';
+import quietTicket from '../lib/quietTicket.js';
+import usageCutoff from '../lib/usageCutoff.js';
 
 /** The lanes that wake on a timer and can be paused. */
 export const LANES = Object.freeze(['loop-intake', 'loop-build', 'loop-review', 'relay']);
@@ -66,6 +85,9 @@ export { WAKE_RANGE };
 export const CAP_RANGE = Object.freeze({ min: 1, max: 50 });
 export const QUIET_DAYS_RANGE = Object.freeze({ min: 0, max: 30 });
 export const DISK_GB_RANGE = diskSpace.GB_RANGE;
+export const MEMORY_PCT_RANGE = memoryPressure.PCT_RANGE;
+export const QUIET_HOURS_RANGE = quietTicket.HOURS_RANGE;
+export const USAGE_PCT_RANGE = usageCutoff.PCT_RANGE;
 
 /** The groups the page shows, in order, each with the ticket that makes the lanes use it (null once they do). */
 export const GROUPS = Object.freeze([
@@ -74,6 +96,9 @@ export const GROUPS = Object.freeze([
   Object.freeze({ key: 'cap', title: 'Work-in-Progress Cap', wiredBy: null }),
   Object.freeze({ key: 'model', title: 'Model per Lane', wiredBy: null }),
   Object.freeze({ key: 'disk', title: 'Disk Space', wiredBy: null, onlyOnOwnProject: true }),
+  Object.freeze({ key: 'memory', title: 'Memory', wiredBy: null, onlyOnOwnProject: true }),
+  Object.freeze({ key: 'quiet', title: 'Quiet Ticket Alarm', wiredBy: null }),
+  Object.freeze({ key: 'usage', title: 'Claude Usage', wiredBy: null }),
   Object.freeze({ key: 'release-move', title: 'Quiet Days Before Moving', wiredBy: null, notOnOwnProject: true }),
 ]);
 
@@ -111,6 +136,22 @@ export const CONTROLS = Object.freeze([
   control({
     key: diskSpace.ALARM_KEY, group: 'disk', kind: 'gigabytes', label: 'disk alarm limit', title: 'Alarm Below (GB)',
     default: String(diskSpace.DEFAULT_ALARM_GB), ...DISK_GB_RANGE,
+  }),
+  control({
+    key: memoryPressure.WARN_KEY, group: 'memory', kind: 'percent', label: 'memory warning limit', title: 'Warning Below (%)',
+    default: String(memoryPressure.DEFAULT_WARN_PCT), ...MEMORY_PCT_RANGE,
+  }),
+  control({
+    key: memoryPressure.ALARM_KEY, group: 'memory', kind: 'percent', label: 'memory alarm limit', title: 'Alarm Below (%)',
+    default: String(memoryPressure.DEFAULT_ALARM_PCT), ...MEMORY_PCT_RANGE,
+  }),
+  control({
+    key: quietTicket.HOURS_KEY, group: 'quiet', kind: 'hours', label: 'quiet ticket line', title: 'Quiet After (Hours)',
+    default: String(quietTicket.QUIET_AFTER_HOURS), ...QUIET_HOURS_RANGE,
+  }),
+  control({
+    key: usageCutoff.STOP_KEY, group: 'usage', kind: 'percent', label: 'usage cutoff', title: 'Stop at Usage (%)',
+    default: String(usageCutoff.DEFAULT_STOP_PCT), ...USAGE_PCT_RANGE,
   }),
   control({
     key: 'release.quiet-days', group: 'release-move', kind: 'days',
@@ -171,9 +212,9 @@ function wholeNumber(value) {
 export function checkControl(key, value, projectLanes = []) {
   const c = controlOf(key, projectLanes);
   if (!c) throw new ControlError('unknown-setting', `there is no pipeline setting "${key}"; the settings are ${controlsFor(projectLanes).map((x) => x.key).join(', ')}.`);
-  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes') {
+  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes' || c.kind === 'percent' || c.kind === 'hours') {
     const n = wholeNumber(value);
-    const unit = { seconds: ' seconds', days: ' days', gigabytes: ' GB' }[c.kind] ?? '';
+    const unit = { seconds: ' seconds', days: ' days', gigabytes: ' GB', percent: '%', hours: ' hours' }[c.kind] ?? '';
     if (n == null || n < c.min || n > c.max) {
       throw new ControlError('bad-setting', `the ${c.label} must be a whole number from ${c.min.toLocaleString('en-US')} to ${c.max.toLocaleString('en-US')}${unit}; "${value}" is not.`);
     }
@@ -201,15 +242,18 @@ export function checkControl(key, value, projectLanes = []) {
  * ControlError saying what is wrong; answers nothing when all is well.
  */
 export function checkPair(key, value, values = {}) {
-  const warnKey = diskSpace.WARN_KEY;
-  const alarmKey = diskSpace.ALARM_KEY;
-  if (key !== warnKey && key !== alarmKey) return;
-  const warn = Number(key === warnKey ? value : values[warnKey] ?? diskSpace.DEFAULT_WARN_GB);
-  const alarm = Number(key === alarmKey ? value : values[alarmKey] ?? diskSpace.DEFAULT_ALARM_GB);
+  const pairs = [
+    { warnKey: diskSpace.WARN_KEY, alarmKey: diskSpace.ALARM_KEY, warnDefault: diskSpace.DEFAULT_WARN_GB, alarmDefault: diskSpace.DEFAULT_ALARM_GB, noun: 'disk', unit: ' GB' },
+    { warnKey: memoryPressure.WARN_KEY, alarmKey: memoryPressure.ALARM_KEY, warnDefault: memoryPressure.DEFAULT_WARN_PCT, alarmDefault: memoryPressure.DEFAULT_ALARM_PCT, noun: 'memory', unit: '%' },
+  ];
+  const p = pairs.find((x) => key === x.warnKey || key === x.alarmKey);
+  if (!p) return;
+  const warn = Number(key === p.warnKey ? value : values[p.warnKey] ?? p.warnDefault);
+  const alarm = Number(key === p.alarmKey ? value : values[p.alarmKey] ?? p.alarmDefault);
   if (alarm < warn) return;
-  throw new ControlError('bad-setting', key === alarmKey
-    ? `the disk alarm limit must be below the disk warning limit (${warn} GB); "${value}" is not.`
-    : `the disk warning limit must be above the disk alarm limit (${alarm} GB); "${value}" is not.`);
+  throw new ControlError('bad-setting', key === p.alarmKey
+    ? `the ${p.noun} alarm limit must be below the ${p.noun} warning limit (${warn}${p.unit}); "${value}" is not.`
+    : `the ${p.noun} warning limit must be above the ${p.noun} alarm limit (${alarm}${p.unit}); "${value}" is not.`);
 }
 
 /**

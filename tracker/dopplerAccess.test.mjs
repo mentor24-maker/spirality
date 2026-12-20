@@ -57,3 +57,26 @@ test('a DOPPLER_TOKEN already in the server\'s environment is used as it is', ()
   assert.match(d.line, /DOPPLER_TOKEN in the server's own environment/);
   assert.ok(!d.line.includes(TOKEN));
 });
+
+test('dopplerWriteAccess: the write token file gives every command DOPPLER_TOKEN, and each way it cannot be used turns the control off with the reason (SP-642)', async () => {
+  const { dopplerWriteAccess } = await import('./dopplerAccess.mjs');
+  const { calls, exec } = recorder();
+  const cfg = config({ dopplerWriteTokenFile: '~/.config/x/switch.doppler-token' });
+  const on = dopplerWriteAccess({ env: { PATH: '/bin' }, loadConfig: cfg, read: () => 'dp.st.write.fake\n', home: '/Users/me', exec });
+  await on.run('doppler', ['secrets', 'set']);
+  assert.equal(calls[0].opts.env.DOPPLER_TOKEN, 'dp.st.write.fake');
+  assert.ok(!on.line.includes('dp.st.write.fake'), 'the line never shows the value');
+  // The lanes' DOPPLER_TOKEN in the environment is never used to write.
+  const own = dopplerWriteAccess({ env: { DOPPLER_TOKEN: 'lanes' }, loadConfig: config(), exec });
+  assert.equal(own.run, null);
+  assert.match(own.why, /names no dopplerWriteTokenFile/);
+  for (const [read, re] of [
+    [() => { const e = new Error('x'); e.code = 'ENOENT'; throw e; }, /there is no file/],
+    [() => '\n', /is empty/],
+    [() => 'two words', /single word/],
+  ]) {
+    const off = dopplerWriteAccess({ env: {}, loadConfig: cfg, read, home: '/h', exec });
+    assert.equal(off.run, null);
+    assert.match(off.why, re);
+  }
+});

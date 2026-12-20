@@ -27,6 +27,7 @@
  * stderr, so piping stdout is always safe.
  */
 
+import { watchList as trackerWatchList, SERVER_ENTRY as TRACKER_ENTRY } from './lib/trackerFiles.mjs';
 import { readFileSync, writeFileSync, existsSync, statSync, unlinkSync, mkdirSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +43,7 @@ import {
   findPullRequest, newestFirst, ESCALATE_AT_ROUND,
 } from './lib/loopTrail.mjs';
 import { mergeChoiceStandsOnPass } from '../lib/loopTrail.js';
-import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
+import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, urlPath, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
 import { isMachineAuthored, isOperatorAuthored, stripMachineMarker } from './lib/machineComment.mjs';
 import { parseHumanHours, findHumanHours } from '../lib/humanHours.js';
 import { createClickupTracker } from './tracker/clickupTracker.mjs';
@@ -51,12 +52,12 @@ import { projectSeats } from './lib/expectedSecrets.mjs';
 import { compareRepo, projectEditUrl } from './lib/repoCheck.mjs';
 import { filedTrackerUrl, machineSenderTag } from '../lib/substrateConfig.js';
 // The auto-merge lanes (SP-202): the pass, and the ledger's file IO.
-import { runLanePass } from '../lib/relayAutoMerge.js';
+import { runLanePass, isMergeDigestAlarm } from '../lib/relayAutoMerge.js';
 import { readLedgerFile, saveLedgerIfReadable } from '../lib/autoMergeLedgerFile.js';
 import { readLeaseFile, saveLeaseIfReadable } from '../lib/mergeWindowLeaseFile.js';
 import { windowDecision } from '../lib/mergeWindowLease.js';
 
-import { loadProjectConfig, namedProjectFolder, ProjectConfigError } from '../lib/projectConfig.mjs';
+import { loadProjectConfig, namedProjectFolder, ProjectConfigError, ownLanesDecision } from '../lib/projectConfig.mjs';
 import { alarmBusOf } from '../lib/alarmBus.mjs';
 // Spirality's releases (SP-265): what one is, and reading the tags.
 import { isReleaseName, OWN_PROJECT_RELEASE, readReleaseTags, releaseRemote } from '../lib/releases.mjs';
@@ -73,16 +74,20 @@ import {
 } from '../lib/mergeOnComment.js';
 import {
   PR_VIEW_FIELDS, markerBookkeeping, recordBookkeeping, emptyBooks, mergeDestination, relayLine,
-  handbackAnswer, earlierAnswerIds, handbackPlan, closePlan, questionCardMove, conflictFilingPlan, CATCH_UP_WORKED_STATUSES,
+  handbackAnswer, earlierAnswerIds, handbackPlan, closePlan, questionCardMove, newestQuestionCard, conflictFilingPlan, CATCH_UP_WORKED_STATUSES,
   mergeWithPreMergeStep, relayTimeLeft, commandLine, mergedBusLine, conflictBusLine, busAnnouncer, stalledHandOffPlan, remindStalledHandOff,
 } from '../lib/relayLane.js';
+import cardCheck from '../lib/cardCheck.js';
+import { runSecretCheck } from './lib/cardCheckDoppler.mjs';
+import { runProjectCheck } from './lib/cardCheckProject.mjs';
 import {
   conflictTicketName, conflictTicketBody, conflictTicketFiledComment, findConflictTicket, unstuckPullRequest, aheadConflictVerdict,
   stalledSummaryHeadline, catchUpClosePlan, fixupLiveNote, catchUpTicketFields,
 } from '../lib/conflictWork.js';
+import { touchesTracker, trackerRunsMerge, gateTrail, holdNote as liveHoldNote, liveNote, alarmNote, alarmDue } from '../lib/liveGate.js';
 import {
   handbackDoneText, handbackFailureText, repliesShowHandbackDone, repliesShowHandbackFailure, HANDBACK_FAILURE_MARKER,
-  noMergeOfferedText, repliesShowNoMergeOffered,
+  noMergeOfferedText, repliesShowNoMergeOffered, cannotActText, repliesShowCannotAct,
   isCloseCommand, closeRefusedText, latestCloseRefusal,
 } from '../lib/busRelayPlan.js';
 // The bus, in the tracker (SP-24): StarCaster's alarm channel.
@@ -104,6 +109,7 @@ import { ticketLine, findTicketId } from '../lib/clickupTicketLink.js';
 // Which files each open pull request changes (SP-349).
 import { parseRestFiles, sharedWith, refreshPlan, sharedLine, normalFiles } from '../lib/prFiles.js';
 import { readSession, SESSION_ID, transcriptsRoot } from './lib/usageRecord.mjs';
+import { claudeAccountValid } from './lib/claudeAccount.mjs';
 // Holding a ticket back while open work changes the same files (SP-351).
 import { fileHolds, holdApplies, holdReason, holdNote, holdNoteDue, readLikelyFiles, withLikelyFilesLine } from '../lib/fileHold.js';
 // Telling in-flight tickets that main moved under them (task 86bctjffu).
@@ -116,6 +122,7 @@ import { catchUpReadyTickets } from '../lib/readyCatchUp.js';
 // A ticket left in Building by a build pass that died (SP-101).
 import passClaim from '../lib/passClaim.js';
 import passTimeout from '../lib/passTimeout.js';
+import { readHealthReport } from '../lib/healthReport.mjs';
 import { settingsPauseVerdict } from '../lib/pipelinePause.js';
 import { capInForce, wipCheckVerdict, unknownVerdict } from '../lib/wipCheck.js';
 import {
@@ -284,7 +291,7 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   pr-files [--task <id>] [--files a,b,...] [--json]   which files each open pull request changes (SP-349); with --files or
                                                   --task, the open pull requests sharing any of them. Exit 0 none shared /
                                                   3 some shared / 1 could not tell
-  usage-record --session <id> --action <name> [--ticket <id>] [--transcripts <folder>] [--dry-run]
+  usage-record --session <id> --action <name> [--ticket <id>] [--account <name>] [--transcripts <folder>] [--dry-run]
                                                   what one Claude session spent, per model, from its transcript, onto the API
                                                   Usage report (SP-398), read back. Exit 0 recorded (or already was) / 2 no
                                                   transcript or nothing spent / 1 a write failed
@@ -308,10 +315,10 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   release.quiet-days is above 0 to the newest release once that has run that
                                                   many days with no ALARM on this project's bus, and tells its bus (SP-277).
                                                   One line per ticket he holds. --dry-run prints what it would do, writes nothing
-  tickets --json [--include-closed] [--project <slug>] [--comments]
+  tickets --json [--include-closed] [--project <slug>] [--comments] [--waits]
                                                   read-only: the tickets as JSON for a scheduled check, one object each (id,
                                                   name, status, priority, tags, type, startedBy, outcome, created, updated, statusSince; --comments adds
-                                                  the top-level comments). Exit 1 naming what failed, printing nothing, on any failed read
+                                                  the top-level comments; --waits adds waitsOn, the ids its Waits on: line names). Exit 1 naming what failed, printing nothing, on any failed read
   replies --task <id> --comment <id> --json       read-only: one comment's replies as a JSON list, oldest first, in the
                                                   tickets --json comment shape (what stale-answer reads for the relay's
                                                   hand-back-done reply). Exit 1, printing nothing, on a failed read
@@ -326,6 +333,10 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   pause switch on the Settings page; read back, one paused.<lane>=<value> line each
   settings                                        read-only: this project's pipeline controls (the Settings page), one
                                                   name=value line each, defaults included. Exit 1 saying why when they cannot be read
+  health-report --check <name> --state ok|warn|alarm --every <minutes> [--note <line>]
+                                                  one of this project's own checks says how it is, shown on the Reporting
+                                                  page's Overall Health; read back. Unrenewed for twice --every it shows
+                                                  Cannot Tell. Exit 0 saved / 2 refused / 1 not saved
   pause-check --lane <lane>                       read-only: may this lane start a pass? One line; exit 0 run, 3 paused (the Settings
                                                   page's switches, SP-237). Settings that cannot be read count as paused (exit 3)
   stale-worktrees                                 read-only: every worktree under .claude/worktrees/, one tab-separated line each
@@ -342,6 +353,11 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   wip-check                                       read-only: may loop-build claim another ticket? One line, "room: N of CAP in flight"
                                                   (exit 0) or "full: N of CAP in flight (<ids>)" (exit 3), the cap from the Settings page
                                                   (SP-238). Exit 1 when it could not tell: the pass goes on without the cap
+  restart-server [--dry-run]                      restarts the acting project's own server (the job its spirality.project.json names under
+                                                  "server", nothing else; takes no job name) and proves it: a new process answers on the port.
+                                                  Prints when it started, Mountain time (exit 0). --dry-run names the job, port and how long
+                                                  it has run, restarts nothing. Exit 2 when the project names no server, 1 on any failure
+                                                  (SP-628). A lane runs this itself; it never asks Dane to restart a server
   release list                                    Spirality's releases: each project and the release it runs (tab-separated), Spirality's own
                                                   as "${OWN_PROJECT_RELEASE}", then the newest release. Exit 1 saying why on a failed read
   release name --project <slug> --to release-<n>  name the release a project runs, read back. Refused (exit 2) for a release with no tag
@@ -624,13 +640,14 @@ async function recordPrFiles(ticket, repo, number, read = null) {
 /**
  * A recorded PR's live state, as waitingVerdict reads it (SP-217): null for
  * no PR recorded, else { number, state } with state OPEN, MERGED or CLOSED,
- * or null when GitHub could not be read or the PR is in another repository.
+ * or state null when GitHub could not be read. The PR is read in the repository it
+ * was recorded in, which may not be the project's own (SP-598).
  * A failed read is null, never a guess.
  */
 function livePrState(found, repo) {
   if (!found) return null;
-  if (`${found.owner}/${found.repo}`.toLowerCase() !== String(repo).toLowerCase()) return { number: found.number, state: null };
-  const view = gh(['pr', 'view', String(found.number), '--repo', repo, '--json', 'state']);
+  // Read where the pull request was recorded, which may be another repository (SP-598).
+  const view = gh(['pr', 'view', String(found.number), '--repo', `${found.owner}/${found.repo}`, '--json', 'state']);
   if (!view.ok) return { number: found.number, state: null };
   try { return { number: found.number, state: String(JSON.parse(view.stdout).state || '') || null }; } catch { return { number: found.number, state: null }; }
 }
@@ -654,7 +671,45 @@ function readPrFiles(repo, number) {
   return all;
 }
 
+/**
+ * A Ready to launch card must hand over the pull request's database files
+ * (SP-534): null to carry on, else the exit code, with the reason printed.
+ * Files that cannot be read refuse; they are never taken as "none".
+ */
+async function launchSqlRefused(task, needed) {
+  const nothing = 'Nothing was posted and the status has NOT moved.';
+  const read = await readTask(task);
+  const target = findLoopPullRequest(await readComments(task))
+    || unstuckPullRequest(read.markdown_description || read.description || '');
+  if (!target) return null;
+  const repo = `${target.owner}/${target.repo}`;
+  const files = readPrFiles(repo, target.number);
+  if (!files) {
+    console.error(`\nCould not read PR #${target.number}'s files from GitHub, so a database file in it could be missed. ${nothing} Try again.\n`);
+    return 1;
+  }
+  const found = databaseFiles(files, project.sqlPaths);
+  const paths = sqlFilesMissingFromNeeded(found.map((f) => f.filename), needed);
+  if (!paths.length) return null;
+  const missing = paths.map((path) => {
+    const url = found.find((f) => f.filename === path).contents_url || '';
+    const commit = /[?&]ref=([0-9a-f]{7,40})\b/i.exec(url)?.[1];
+    const body = commit ? gh(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${repo}/contents/${urlPath(path)}?ref=${commit}`]) : null;
+    return { path, commit, sentence: body?.ok ? sqlHeaderSentence(body.stdout) : 'The file could not be read; say what it does from the pull request.' };
+  });
+  console.error(`\n${launchSqlRefusal(missing, nothing, repo)}\n`);
+  return 2;
+}
+
 // ── Guards shared by `status` and `ask` ──────────────────────────────────────
+/** `ask --no-move` leaves the status alone, so the card is checked against the ticket's own: Ready to launch is held to its stricter rule, any other status as Needs your input (SP-626). */
+async function noMoveStatus(task) {
+  const read = await readTaskOrNull(task);
+  if (!read) throw new Error(`NOTHING WRITTEN: ${task} could not be read, so the card cannot be checked against its status. Run again, or pass a status.`);
+  const now = String(read.status?.status ?? '').toLowerCase();
+  return isReadyToLaunch(now) ? now : undefined;
+}
+
 /** A ticket may not reach Ready to launch without a passing review on it. */
 async function readyToLaunchRefused(task, status) {
   if (!isReadyToLaunch(status)) return false;
@@ -768,6 +823,47 @@ async function catchUpReading(task) {
     plan = catchUpClosePlan({ ...facts, live });
   }
   return { t, comments, ownPr, unstuck, live, plan };
+}
+
+
+/**
+ * Live means "you can see it now" (SP-617, lib/liveGate.js). Whether a merged
+ * pull request must wait for the running tracker before its ticket goes Live:
+ * only for a Spirality-style project whose checkout holds the tracker server,
+ * only for its own repository, and only when the merge changed a file the
+ * server loads. Every failed read counts as "hold": a short wait costs
+ * nothing, a wrong Live is the bug this closes.
+ * Returns { gated: false } (go Live now) or { gated: true, hold, why,
+ * mergedAt }; hold is false once the running tracker reports the merge.
+ */
+async function checkLiveGate(prNumber, prRepo = project.githubRepo) {
+  if (project.tracker !== 'api' || typeof tracker.running !== 'function') return { gated: false };
+  if (!existsSync(joinPath(REPO_ROOT, TRACKER_ENTRY))) return { gated: false };
+  // The tracker the server runs is this checkout's own: the project's repository must be its origin.
+  const origin = relayGit(['remote', 'get-url', 'origin']);
+  if (origin.status !== 0 || !String(origin.stdout || '').toLowerCase().includes(String(project.githubRepo).toLowerCase())) return { gated: false };
+  if (String(prRepo).toLowerCase() !== String(project.githubRepo).toLowerCase()) return { gated: false };
+  const view = gh(['pr', 'view', String(prNumber), '--repo', prRepo, '--json', 'mergeCommit,mergedAt']);
+  let got = null;
+  if (view.ok) { try { got = JSON.parse(view.stdout); } catch { got = null; } }
+  const files = readPrFiles(prRepo, prNumber);
+  let watch = null;
+  try { watch = trackerWatchList(REPO_ROOT); } catch { watch = null; }
+  if (!got || files === null || !watch) {
+    return { gated: true, hold: true, why: 'the merge or the tracker\'s file list could not be read', mergedAt: got?.mergedAt || '' };
+  }
+  if (!touchesTracker(files, watch)) return { gated: false };
+  const oid = String(got.mergeCommit?.oid || '');
+  const run = await tracker.running();
+  const running = run.res.ok ? run.json : null;
+  let contains = null;
+  if (oid && running?.commit) {
+    relayGit(['fetch', '--quiet', 'origin']);
+    const anc = relayGit(['merge-base', '--is-ancestor', oid, String(running.commit)]);
+    contains = anc.status === 0 ? true : anc.status === 1 ? false : null;
+  }
+  const runs = trackerRunsMerge({ running, contains });
+  return { gated: true, hold: !runs, why: runs ? '' : `the tracker is on ${String(running?.commit || 'an unknown commit').slice(0, 12)}, not yet on the merge`, mergedAt: got.mergedAt || '' };
 }
 
 /** A merge time from GitHub, in Mountain time, or '' when there is none. */
@@ -1030,7 +1126,7 @@ async function releaseFollowStep({ dryRun }) {
         if (!project.busProject) return { problem: `${project.projectSlug}'s project config names no bus ("busProject"), so no alarm could be seen` };
         const read = await readBusMessages();
         if (!read.ok) return { problem: `its bus could not be read (${read.why})` };
-        return { times: read.messages.filter((m) => trackerBus.isAlarmPost(m.text) && !trackerBus.isOtherProjectAlarm(m.text, slugs, project.projectSlug)).map((m) => m.at) };
+        return { times: read.messages.filter((m) => trackerBus.isAlarmPost(m.text) && !isMergeDigestAlarm(m.text) && !trackerBus.isOtherProjectAlarm(m.text, slugs, project.projectSlug)).map((m) => m.at) };
       },
       nameRelease: async (slug, to) => {
         const out = await tracker.nameRelease(slug, to);
@@ -1120,6 +1216,10 @@ const SPIRALITY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 // names (SP-270), else this one. The relay runs from the main checkout; the
 // git reads here are a fetch and an in-memory merge, so nothing in it moves.
 const REPO_ROOT = NAMED_PROJECT ?? SPIRALITY_ROOT;
+/** Run a card's check, whichever kind it is (SP-627, SP-629): the verdict, never a throw. */
+const runCardCheck = (check) => (check.kind === 'project'
+  ? runProjectCheck(check, project, { cwd: REPO_ROOT })
+  : runSecretCheck(check, project));
 // Where the git reads that follow the current folder run (worktrees, the
 // claim marker): the named project's checkout, else the current folder.
 const GIT_CWD = NAMED_PROJECT ?? undefined;
@@ -1779,6 +1879,11 @@ if (cmd === 'whoami') {
   if ('type' in t) {
     console.log(`type:     ${t.type ?? '(none)'}`);
     console.log(`started:  ${t.started_by ?? '(none)'}`);
+    // Only a ticket filed from a Suggest Next Tasks run has this line.
+    if (t.suggestion) {
+      const day = new Date(t.suggestion.at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' });
+      console.log(`from:     a Suggest Next Tasks run, ${day} (run ${t.suggestion.run}, suggestion ${t.suggestion.places.join(', ')})`);
+    }
     console.log(`ended:    ${t.outcome ?? (t.status?.type === 'closed' ? '(none)' : '(still open)')}`);
   }
   console.log(`list:     ${t.list?.name} (${t.list?.id})`);
@@ -2307,14 +2412,19 @@ if (cmd === 'whoami') {
     console.error('usage-record: name the session (--session <id>, as claude --session-id took it) and what it was (--action, e.g. /loop-build).');
     process.exit(2);
   }
+  const account = arg('account') == null ? null : String(arg('account'));
+  if (account !== null && !claudeAccountValid(account)) {
+    console.error('usage-record: --account is letters, digits and _, starting with a letter or digit; nothing was recorded.');
+    process.exit(2);
+  }
   const root = arg('transcripts') ? resolvePath(String(arg('transcripts'))) : transcriptsRoot();
   const read = readSession(root, session);
   if (!read.files.length) { console.error(`usage-record: no transcript of session ${session} under ${root}; nothing recorded.`); process.exit(2); }
   if (!read.models.length) { console.log(`usage-record: session ${session} spent no tokens (${read.files.length} transcript file(s)); nothing recorded.`); process.exit(2); }
   const ticket = arg('ticket') ? String(arg('ticket')) : read.ticket;
   const at = read.startedAt ?? new Date().toISOString();
-  const rows = read.models.map((m) => ({ at, action, model: m.model, ticket, input: m.input, output: m.output, cacheWrite: m.cacheWrite, cacheRead: m.cacheRead, session }));
-  const what = (r) => `${r.model}: ${r.input + r.output + r.cacheWrite + r.cacheRead} tokens (input ${r.input}, output ${r.output}, cache write ${r.cacheWrite}, cache read ${r.cacheRead})`;
+  const rows = read.models.map((m) => ({ at, action, model: m.model, ticket, input: m.input, output: m.output, cacheWrite: m.cacheWrite, cacheRead: m.cacheRead, session, ...(account ? { account } : {}) }));
+  const what = (r) => `${r.model}: ${r.input + r.output + r.cacheWrite + r.cacheRead} tokens (input ${r.input}, output ${r.output}, cache write ${r.cacheWrite}, cache read ${r.cacheRead})${r.account ? `, account ${r.account}` : ''}`;
   if (flag('dry-run')) {
     for (const r of rows) console.log(`usage-record (dry run, nothing written): ${action} on ${ticket ?? 'no ticket'}, ${what(r)}`);
     process.exit(0);
@@ -2526,7 +2636,16 @@ if (cmd === 'whoami') {
   }
   if (!noMove && await readyToLaunchRefused(task, status)) process.exit(2);
   let card, commentBody;
-  try { ({ card, comment: commentBody } = buildCard(readBody(bodyFile))); } catch (err) { console.error(`\n${err.message}\n`); process.exit(2); }
+  try { ({ card, comment: commentBody } = buildCard(readBody(bodyFile), noMove ? await noMoveStatus(task) : status)); } catch (err) { console.error(`\n${err.message}\n`); process.exit(2); }
+  // A "Check: secret ..." or "Check: project ..." line is run now (SP-627): a check that already passes,
+  // or that nobody could read, posts nothing.
+  {
+    const check = cardCheck.readCheck(card.needed);
+    if (check.found && (check.kind === 'secret' || check.kind === 'project')) {
+      const problems = cardCheck.checkResultProblems(check, runCardCheck(check));
+      if (problems.length) { console.error(`\nNOTHING WRITTEN: ${problems.join('\n')}\n`); process.exit(2); }
+    }
+  }
   // A card naming a merge choice needs a pull request to merge (SP-506).
   if (readMergeChoice(card.needed) && !findPullRequest(await readComments(task))) {
     console.error(`\nNOTHING WRITTEN: the card has a "Merge choice:" line, but ${task} has no "PR opened:" line, so there is nothing to merge. Drop the line and the merge option.\n`);
@@ -2550,6 +2669,7 @@ if (cmd === 'whoami') {
   if (!noMove) { const stop = await alreadyAnsweredRefused(task, status); if (stop !== null) process.exit(stop); }
   if (!noMove) { const stop = await catchUpMergedRefused(task); if (stop !== null) process.exit(stop); }
   if (!noMove) { const stop = await alreadyAskedRefused(task, status); if (stop !== null) process.exit(stop); }
+  if (!noMove && statusOf(status) === 'ready to launch') { const stop = await launchSqlRefused(task, card.needed); if (stop !== null) process.exit(stop); }
   const { id: cardId, stored } = await postComment(task, { comment: commentBody });
   const lost = cardSurvived(card, stored.comment_text);
   if (lost) { console.error(`\n${lost}\nComment ${cardId} is on the task. The status has NOT been moved.`); process.exit(1); }
@@ -2579,6 +2699,13 @@ if (cmd === 'whoami') {
   }
   if (r.plan.act === 'cannot-tell') { console.error(`${task}: NOT moved — ${r.plan.why}. Try again, or carry on as before.`); process.exit(1); }
   if (r.plan.act !== 'close') { console.log(`${task}: left as it is — ${r.plan.why}. Carry on as before.`); process.exit(4); }
+  // A merge the running tracker has not caught up to is not Live yet (SP-617).
+  const fixupPr = r.ownPr || r.unstuck;
+  const fixupGate = fixupPr ? await checkLiveGate(fixupPr.number, fixupPr.owner && fixupPr.repo ? `${fixupPr.owner}/${fixupPr.repo}` : project.githubRepo) : { gated: false };
+  if (fixupGate.gated && fixupGate.hold) {
+    console.log(`${task}: left as it is — PR #${fixupPr.number} is merged, but the tracker on the Mini is not running it yet (${fixupGate.why}); the relay moves a Ready to launch or Needs your input ticket to Live once it is, and a later fixup-live closes any other. Carry on as before.`);
+    process.exit(4);
+  }
   const rem = (r.t.assignees || []).map((a) => a.id);
   const out = await tracker.updateTask(task, { status: DISPLAY[LIVE], assignees: { add: [], rem } }, { ifStatus: was });
   if (out.moved) { console.error(`NOT moved: the tracker refused the write — ${String(out.json?.err || 'the ticket moved').replace(/\.$/, '')}. Another loop or Dane got there first.`); process.exit(3); }
@@ -2667,11 +2794,37 @@ if (cmd === 'whoami') {
     return id;
   };
 
+  /** What the relay does with a ticket whose merge the running tracker has not caught up to (SP-617): the
+   *  held note once, the late alarm (a note and a bus line) once, nothing else. */
+  const HELD = 'held';
+  const holdTicket = async (task, prNumber, gate) => {
+    const trail = gateTrail(await readComments(task.id), prNumber);
+    if (!trail.held) await postNote(task, liveHoldNote(prNumber), `PR #${prNumber} merged and held for the tracker`);
+    const mergedMs = Date.parse(gate.mergedAt || '');
+    if (alarmDue({ mergedAtMs: mergedMs, nowMs: Date.now(), alarmed: trail.alarmed })) {
+      const noteId = await postNote(task, alarmNote(prNumber, mergedAtText(gate.mergedAt)), `PR #${prNumber}: the tracker has not restarted on it`);
+      if (noteId) await announce(task, `${busTag} ${ticketUrl(task)} — the tracker on the Mini has not restarted on PR #${prNumber} more than 15 minutes after the merge; the ticket is held until it does. Restart it by hand (docs/TRACKER_MVP.md, "Running it").`, `PR #${prNumber}: the tracker has not restarted`);
+    }
+    return HELD;
+  };
+  /** After the move to Live of a ticket that was held: the one note saying why it is Live now. */
+  const releaseNote = async (task, prNumber, gate) => {
+    if (!gate?.gated) return;
+    const trail = gateTrail(await readComments(task.id), prNumber);
+    if (trail.held && !trail.released) await postNote(task, liveNote(prNumber), `PR #${prNumber}: the ticket is Live`);
+  };
+
   /** Move a merged ticket to its destination and read the move back. */
   // `nextPassRetries` (SP-216): the caller left his word open, so the next
   // pass makes the move again; nobody has to make it by hand.
-  const moveMergedTicket = async (task, prNumber, dest, { nextPassRetries = false } = {}) => {
+  // A merge that changed a file the tracker loads is held in its status until
+  // the running tracker has it (SP-617): returns HELD, writes nothing to the
+  // status and nothing to `unchecked`. `gate` is a reading the caller already made.
+  const moveMergedTicket = async (task, prNumber, dest, { nextPassRetries = false, gate = null, prRepo = repo } = {}) => {
     const then = nextPassRetries ? 'the next pass tries again' : 'move it by hand';
+    const live = dest.status.toLowerCase() === 'live';
+    const gateNow = live ? (gate ?? await checkLiveGate(prNumber, prRepo)) : { gated: false };
+    if (gateNow.gated && gateNow.hold) return holdTicket(task, prNumber, gateNow);
     const rem = (task.assignees || []).map((a) => a.id);
     const out = await tracker.updateTask(task.id, { status: dest.status, assignees: { add: [], rem } });
     if (!out.res.ok) { unchecked.push(`${task.id}: PR #${prNumber} MERGED but the ticket did NOT move to ${dest.status} (HTTP ${out.res.status}) — ${then}`); return false; }
@@ -2680,6 +2833,7 @@ if (cmd === 'whoami') {
     if (!back || now.toLowerCase() !== dest.status.toLowerCase()) { unchecked.push(`${task.id}: PR #${prNumber} MERGED but the move to ${dest.status} did not stick (${back ? `reads back "${now}"` : 'could not be read back'}) — ${then}`); return false; }
     const leftover = (back.assignees || []).map((a) => a.id);
     if (leftover.length) unchecked.push(`${task.id}: moved to ${dest.status} but assignees did not clear ([${leftover.join(', ')}])`);
+    await releaseNote(task, prNumber, gateNow);
     return true;
   };
 
@@ -2813,12 +2967,24 @@ if (cmd === 'whoami') {
    *  none, state '' with a `why` when it could not be read. */
   const prStateOf = (found) => {
     if (!found) return null;
-    if (`${found.owner}/${found.repo}`.toLowerCase() !== String(repo).toLowerCase()) {
-      return { number: found.number, state: '', why: `the recorded PR is in ${found.owner}/${found.repo}, not ${repo}` };
-    }
-    const view = gh(['pr', 'view', String(found.number), '--repo', repo, '--json', 'state,number']);
+    // Read where it was recorded, which may be another repository (SP-598).
+    const view = gh(['pr', 'view', String(found.number), '--repo', `${found.owner}/${found.repo}`, '--json', 'state,number']);
     if (!view.ok) return { number: found.number, state: '', why: view.stderr.trim().slice(0, 200) || 'gh failed' };
     try { return { number: found.number, state: String(JSON.parse(view.stdout).state || '') }; } catch { return { number: found.number, state: '', why: 'gh returned non-JSON' }; }
+  };
+
+  // An answer the relay cannot act on is said on the ticket, once, under his
+  // answer (SP-598): never only a log line. Returns nothing; failures go to unchecked.
+  const sayCannotAct = async (task, answerId, replies, why) => {
+    if (repliesShowCannotAct(replies)) return;
+    if (dryRun) { say(task, 'would-say-cannot-act', `under comment ${answerId}: ${why}`); return; }
+    const note = await tracker.replyToComment(answerId, { comment_text: cannotActText({ why, at: new Date().toISOString() }) });
+    const back = note.res.ok ? await readReplies(answerId) : null;
+    if (!(back && repliesShowCannotAct(back))) {
+      unchecked.push(`${task.id}: could not act on ${who}'s answer (${why}), and the reply saying so ${note.res.ok ? 'did not read back' : `FAILED (HTTP ${note.res.status})`} under comment ${answerId}`);
+      return;
+    }
+    say(task, 'cannot-act-said', `${why} — said under ${who}'s comment ${answerId}`);
   };
 
   // ── His close word on a Ready to launch ticket (SP-68) ──────────────────
@@ -2856,6 +3022,7 @@ if (cmd === 'whoami') {
     if (plan.act === 'cannot-tell') {
       unchecked.push(`${task.id}: ${who} said to close it, but ${plan.why}`);
       say(task, 'unchecked', plan.why);
+      await sayCannotAct(task, answerId, replies, plan.why);
       return true;
     }
     if (plan.act === 'refused-quiet') { say(task, 'close-refused-quiet', plan.why); return true; }
@@ -2917,10 +3084,8 @@ if (cmd === 'whoami') {
     if (!ownPr) return false;
     let prJson = null;
     let unread = '';
-    if (`${ownPr.owner}/${ownPr.repo}`.toLowerCase() !== String(repo).toLowerCase()) {
-      unread = `the recorded PR is in ${ownPr.owner}/${ownPr.repo}, not ${repo}`;
-    } else {
-      const view = gh(['pr', 'view', String(ownPr.number), '--repo', repo, '--json', 'state,mergedAt,baseRefName']);
+    {
+      const view = gh(['pr', 'view', String(ownPr.number), '--repo', `${ownPr.owner}/${ownPr.repo}`, '--json', 'state,mergedAt,baseRefName']);
       if (!view.ok) unread = view.stderr.trim().slice(0, 200) || 'gh failed';
       else {
         try { prJson = JSON.parse(view.stdout); } catch { unread = 'gh returned non-JSON'; }
@@ -2960,15 +3125,27 @@ if (cmd === 'whoami') {
       return true;
     }
     settled.add(task.id);
-    const moved = await moveMergedTicket(fresh, ownPr.number, dest, { nextPassRetries: true });
+    const moved = await moveMergedTicket(fresh, ownPr.number, dest, { nextPassRetries: true, prRepo: `${ownPr.owner}/${ownPr.repo}` });
+    if (moved === HELD) {
+      say(task, 'held', `PR #${ownPr.number} is merged, but the tracker on the Mini is not running it yet; the ticket stays in "${before}" until it is`);
+      return true;
+    }
     if (!moved) {
       say(task, 'unchecked', `PR #${ownPr.number} is already merged, but the move to "${dest.status}" FAILED — nothing recorded; the next pass tries again`);
+      return true;
+    }
+    // A ticket the relay itself merged and then held for the tracker (SP-617)
+    // already has its merge record; moveMergedTicket's release note is all it
+    // needs. "Merged elsewhere", a second bus line and a second main-moved
+    // round would be false.
+    if (mergeRecordedOnTicket({ comments, prNumber: ownPr.number })) {
+      say(task, 'released', `PR #${ownPr.number} was merged and recorded here earlier; ticket -> ${dest.status} (verified), release note posted by the move`);
       return true;
     }
     const noteId = await postNote(task, plan.body, `PR #${ownPr.number} merged elsewhere and the ticket moved to ${dest.status}`);
     say(task, 'merged-elsewhere', `PR #${ownPr.number}${plan.mergedAt ? ` merged at ${plan.mergedAt}` : ''} with no merge word here; ticket -> ${dest.status} (verified)${noteId ? '' : ' (note FAILED, see below)'} (${dest.why})`);
     await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr: ownPr, dest, already: true }), `PR #${ownPr.number} merged elsewhere`);
-    await afterMainMoved(task, ownPr.number);
+    if (`${ownPr.owner}/${ownPr.repo}`.toLowerCase() === String(repo).toLowerCase()) await afterMainMoved(task, ownPr.number);
     return true;
   };
 
@@ -3027,12 +3204,13 @@ if (cmd === 'whoami') {
     if (decision.act === 'refuse') { await refuse(decision.reason, 'This ticket is not in a state a script may merge from.', decision.refusalCode); return; }
 
     const pr = decision.pr;
-    if (`${pr.owner}/${pr.repo}`.toLowerCase() !== String(repo).toLowerCase()) {
-      unchecked.push(`${task.id}: the recorded PR ${pr.url} is in ${pr.owner}/${pr.repo}, not this project's ${repo} — not merged; an agent session has to look`);
-      say(task, 'unchecked', `PR #${pr.number} is in another repository (${pr.owner}/${pr.repo})`);
-      return;
-    }
-    const view = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', PR_VIEW_FIELDS.join(',')]);
+    // The pull request is read and merged where it was recorded (SP-598). In a
+    // repository other than the project's own there is no CI and no local clone
+    // to compare commits in: the merge is pinned to the reviewed commit alone,
+    // and the project's pre-merge step and main-moved tell-round do not apply.
+    const prRepo = `${pr.owner}/${pr.repo}`;
+    const foreign = prRepo.toLowerCase() !== String(repo).toLowerCase();
+    const view = gh(['pr', 'view', String(pr.number), '--repo', prRepo, '--json', PR_VIEW_FIELDS.join(',')]);
     if (!view.ok) {
       unchecked.push(`${task.id}: could not read PR #${pr.number} from GitHub (${view.stderr.trim().slice(0, 200)}) — merge authorization still pending`);
       say(task, 'unchecked', `could not read PR #${pr.number}`);
@@ -3041,7 +3219,7 @@ if (cmd === 'whoami') {
     let prJson;
     try { prJson = JSON.parse(view.stdout); } catch { unchecked.push(`${task.id}: gh returned non-JSON for PR #${pr.number} — merge authorization still pending`); say(task, 'unchecked', `PR #${pr.number} unreadable`); return; }
 
-    let gate = githubGate(prJson);
+    let gate = githubGate(prJson, { allowNoChecks: foreign });
 
     // Already merged (SP-216): an earlier pass merged it and could not read
     // the result back, or it was merged by hand on GitHub. Nothing is left to
@@ -3074,7 +3252,11 @@ if (cmd === 'whoami') {
         // that fails writes nothing else, leaves his word open, and the next
         // pass finishes the job instead of leaving the ticket on the bell.
         settled.add(task.id);
-        const moved = await moveMergedTicket(task, pr.number, dest, { nextPassRetries: true });
+        const moved = await moveMergedTicket(task, pr.number, dest, { nextPassRetries: true, prRepo: `${pr.owner}/${pr.repo}` });
+        if (moved === HELD) {
+          say(task, 'held', `PR #${pr.number} is already merged, but the tracker on the Mini is not running it yet; ${who}'s comment ${decision.commentId} stays open and the next pass tries again`);
+          return;
+        }
         if (!moved) {
           say(task, 'unchecked', `PR #${pr.number} is already merged, but the move to "${dest.status}" FAILED — nothing recorded, ${who}'s comment ${decision.commentId} left open; the next pass tries again`);
           return;
@@ -3084,7 +3266,7 @@ if (cmd === 'whoami') {
         const failed = [!noteId && 'note FAILED', !stuck && 'marker UNVERIFIED'].filter(Boolean);
         say(task, 'already-merged', `PR #${pr.number}${plan.mergedAt ? ` merged at ${plan.mergedAt}` : ''}; ticket -> ${dest.status} (verified); recorded on ${who}'s comment ${decision.commentId}${failed.length ? ` (${failed.join(', ')}, see below)` : ''} (${dest.why})${plan.healed ? '; replaces the old "already merged" refusal' : ''}`);
         await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr, dest, already: true }), `PR #${pr.number} already merged`);
-        await afterMainMoved(task, pr.number);
+        if (!foreign) await afterMainMoved(task, pr.number);
         return;
       }
     }
@@ -3092,9 +3274,14 @@ if (cmd === 'whoami') {
     // Behind main: the machine's own job. Catch it up through GitHub, let the
     // checks re-run, and decide on a later pass against the new run — never
     // merge on a green that described an older branch.
+    // In another repository a catch-up commit would move the head off the
+    // reviewed commit the merge is pinned to, so it is skipped there (SP-598).
+    if (gate.action === 'update-branch' && foreign) {
+      gate = { action: 'merge', cannotTell: false, reason: `${gate.reason}; not caught up here, since the merge is pinned to the reviewed commit` };
+    }
     if (gate.action === 'update-branch') {
       if (dryRun) { say(task, 'would-update-branch', `PR #${pr.number}: ${gate.reason}`); return; }
-      const upd = gh(['pr', 'update-branch', String(pr.number), '--repo', repo]);
+      const upd = gh(['pr', 'update-branch', String(pr.number), '--repo', prRepo]);
       if (upd.ok) { say(task, 'caught-up', `PR #${pr.number} was behind main; caught up, its checks re-run, the next pass decides`); return; }
       gate = { action: 'conflict', cannotTell: false, reason: `the branch could not be caught up with main (${upd.stderr.trim().slice(0, 200)})` };
     }
@@ -3196,7 +3383,7 @@ if (cmd === 'whoami') {
         if (!noteId) { say(task, 'unchecked', `${gate.reason} — the re-run note FAILED to post, so nothing was re-run`); return; }
         const failures = [];
         for (const id of again.runIds) {
-          const r = gh(['run', 'rerun', id, '--failed', '--repo', repo]);
+          const r = gh(['run', 'rerun', id, '--failed', '--repo', prRepo]);
           if (!r.ok) failures.push(`run ${id}: ${r.stderr.trim().slice(0, 200)}`);
         }
         if (failures.length) {
@@ -3222,7 +3409,7 @@ if (cmd === 'whoami') {
     // from the description BEFORE merging, so the dry run can say it too.
     const fresh = await readTask(task.id);
     const dest = mergeDestination(fresh.markdown_description || fresh.description);
-    const preMerge = project.preMergeCommand;
+    const preMerge = foreign ? null : project.preMergeCommand;
     if (dryRun) {
       const step = preMerge ? `would first run the pre-merge step \`${commandLine(preMerge)}\` for ${String(prJson.headRefOid || '').slice(0, 12) || 'an unknown commit'} (not run in a dry run), then merge ` : '';
       const pinned = `pinned to the reviewed commit ${String(decision.reviewedCommit).slice(0, 12)} (the head must be it, or it plus clean catch-ups of main; not checked in a dry run) `;
@@ -3237,7 +3424,7 @@ if (cmd === 'whoami') {
     const outcome = mergeWithPreMergeStep({
       command: preMerge,
       pr,
-      repo,
+      repo: prRepo,
       headSha: String(prJson.headRefOid || ''),
       // The commit the review PASS names (SP-470): the merge is refused
       // unless the head is it plus clean catch-ups of main, and pinned.
@@ -3249,7 +3436,7 @@ if (cmd === 'whoami') {
         cwd: REPO_ROOT, env: { ...process.env, ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024,
       }),
       runGh: gh,
-      runGit: relayGit,
+      runGit: foreign ? null : relayGit,
       timeLeftMs,
     });
     if (outcome.stage === 'deferred') {
@@ -3266,7 +3453,7 @@ if (cmd === 'whoami') {
     if (!merged.ok) { await refuse(`the merge command itself failed (${merged.stderr.trim().slice(0, 300)})`, `PR #${pr.number} could not be merged.`, REFUSAL_CODES.mergeCommandFailed); return; }
 
     // `gh` exiting 0 is not a merge. Read the PR back; only MERGED earns the record.
-    const after = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', 'state,mergedAt,baseRefName']);
+    const after = gh(['pr', 'view', String(pr.number), '--repo', prRepo, '--json', 'state,mergedAt,baseRefName']);
     let afterJson = null;
     try { afterJson = after.ok ? JSON.parse(after.stdout) : null; } catch { afterJson = null; }
     const state = String(afterJson?.state || '').toUpperCase();
@@ -3285,30 +3472,38 @@ if (cmd === 'whoami') {
     // The files the pull request made, linked on the branch it merged into
     // (SP-166). Read AFTER the merge is confirmed, so it can never stop or
     // change one; a list that cannot be read says so instead of guessing.
-    const made = filesMadeLines({ repo, branch: afterJson.baseRefName, files: readPrFiles(repo, pr.number) });
+    const made = filesMadeLines({ repo: prRepo, branch: afterJson.baseRefName, files: readPrFiles(prRepo, pr.number) });
     if (made.problem) unchecked.push(`${task.id}: PR #${pr.number} merged, but ${made.problem} — the merge note says so`);
 
+    const liveGate = dest.status.toLowerCase() === 'live' ? await checkLiveGate(pr.number, prRepo) : { gated: false };
+    const heldForTracker = liveGate.gated && liveGate.hold;
     const body = [
-      `Merged: PR #${pr.number} (${pr.url}) squash-merged into main at ${mergedAt}, on your comment ${decision.commentId}.`,
-      'Checks were green and the branch was up to date at merge time; the branch has been deleted.',
+      `Merged: PR #${pr.number} (${pr.url}) squash-merged into ${afterJson.baseRefName || 'main'} at ${mergedAt}, on your comment ${decision.commentId}.`,
+      foreign
+        ? `This repository (${prRepo}) is not the project's own and has no checks, so the merge was pinned to the commit review passed (${String(decision.reviewedCommit).slice(0, 12)}); the branch has been deleted.`
+        : 'Checks were green and the branch was up to date at merge time; the branch has been deleted.',
       '',
-      dest.status.toLowerCase() === 'live'
-        ? `This ticket is now Live (${dest.why}).`
-        : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
+      heldForTracker
+        ? `This ticket stays where it is until the tracker on the Mini is running this merge (${dest.why}).`
+        : dest.status.toLowerCase() === 'live'
+          ? `This ticket is now Live (${dest.why}).`
+          : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
       '',
       ...(outcome.step ? [`The project's pre-merge step (\`${commandLine(preMerge)}\`) passed first.${outcome.step.tail ? ' Its last lines of output:' : ' It printed nothing.'}`, ...(outcome.step.tail ? ['', '```', outcome.step.tail, '```'] : []), ''] : []),
       ...(made.lines.length ? [...made.lines, ''] : []),
       '(Automatic — relay merge step.)',
     ].join('\n');
     await postNote(task, body, `PR #${pr.number} MERGED`);
-    const moved = await moveMergedTicket(task, pr.number, dest);
+    const moved = await moveMergedTicket(task, pr.number, dest, { gate: liveGate, prRepo });
     settled.add(task.id);
-    say(task, 'merged', `PR #${pr.number} at ${mergedAt}; ticket -> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'} (${dest.why})`);
-    await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr, dest }), `PR #${pr.number} merged`);
+    const wentTo = moved === HELD ? 'stays until the tracker on the Mini runs it' : `-> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'}`;
+    say(task, 'merged', `PR #${pr.number} at ${mergedAt}; ticket ${wentTo} (${dest.why})`);
+    await announce(task, mergedBusLine({ tag: busTag, task, url: ticketUrl(task), pr, dest, held: moved === HELD }), `PR #${pr.number} merged`);
 
     // main just moved: tell every ticket still in flight, so its next pass
-    // catches up before review instead of after (task 86bctjffu).
-    await afterMainMoved(task, pr.number);
+    // catches up before review instead of after (task 86bctjffu). A merge in
+    // another repository moved nothing of this project's main (SP-598).
+    if (!foreign) await afterMainMoved(task, pr.number);
   };
 
   const tasks = await fetchAllTasks(list);
@@ -3323,6 +3518,54 @@ if (cmd === 'whoami') {
       say(t, 'unchecked', `the relay stopped on this ticket: ${err.message}`);
     }
   }
+  /**
+   * The card's own check (SP-627, lib/cardCheck.js). Returns true when this pass
+   * is done with the ticket (the check handled it, or said why it did not),
+   * false to carry on with the answer path. Only a `Check: secret` line is run,
+   * and only NAMES are read from Doppler.
+   */
+  const relayCardCheck = async (task, comments, verdict) => {
+    const card = newestQuestionCard({ comments, isMachine: isMachineAuthored });
+    let plan = cardCheck.checkPlan({ verdict, card, comments, pr: null });
+    if (plan.act === 'none') return false;
+    if (plan.act === 'run') {
+      const pr = handbackPr(comments);
+      plan = cardCheck.checkPlan({ verdict, card, comments, pr });
+      if (plan.act === 'skip' && pr && !pr.state) unchecked.push(`${task.id}: the card's check was not used: ${plan.why}`);
+    }
+    if (plan.act === 'skip') { say(task, 'check-skipped', plan.why); return true; }
+    const result = runCardCheck(plan.check);
+    const what = cardCheck.describeCheck(plan.check);
+    if (result.state === 'unreadable' || result.state === 'unlisted') {
+      unchecked.push(`${task.id}: the card's check (${what}) could not be run: ${result.why} — not moved this pass`);
+      say(task, 'unchecked', `the check could not be run: ${result.why}`);
+      return true;
+    }
+    if (result.state === 'not-yet') { say(task, 'check-waiting', plan.check.kind === 'project' ? `${what} is not true yet` : `still missing in Doppler: ${result.missing.join(', ')}`); return true; }
+    const target = plan.target;
+    if (dryRun) { say(task, 'would-check-pass', `-> "${target}": ${what} passes (card ${card.id})`); return true; }
+    // The list read is minutes old: read the ticket again right before the write.
+    const fresh = await readTaskOrNull(task.id);
+    if (!fresh) { unchecked.push(`${task.id}: the card's check passed, but the ticket could not be re-read before the move — not moved this pass`); say(task, 'unchecked', 'could not re-read the ticket before the move'); return true; }
+    const before = fresh.status?.status ?? '';
+    if (before.toLowerCase() !== 'needs your input') { say(task, 'skip', `it moved to "${before || '?'}" during this pass — left where it is`); return true; }
+    const rem = (fresh.assignees || []).map((a) => a.id);
+    const out = await tracker.updateTask(task.id, { status: target, assignees: { add: [], rem } });
+    const back = out.res.ok ? await readTaskOrNull(task.id) : null;
+    const now = back?.status?.status ?? '';
+    if (!out.res.ok || now.toLowerCase() !== target.toLowerCase()) {
+      unchecked.push(`${task.id}: the card's check passed, but the move to "${target}" FAILED (${!out.res.ok ? `HTTP ${out.res.status}` : back ? `reads back "${now || '?'}"` : 'could not be read back'}) — the next pass tries again`);
+      say(task, 'unchecked', `move to "${target}" failed`);
+      return true;
+    }
+    const leftover = (back.assignees || []).map((a) => a.id);
+    if (leftover.length) unchecked.push(`${task.id}: moved to "${now}" but assignees did not clear ([${leftover.join(', ')}])`);
+    const noted = await postNote(task, cardCheck.checkPassedText({ cardId: card.id, names: plan.check.names, project: plan.check.name, target: now, at: new Date().toISOString() }),
+      `the card's check passed and the ticket moved to "${now}"`);
+    if (!noted) unchecked.push(`${task.id}: moved to "${now}", but the ${cardCheck.CHECK_PASSED_MARKER} note did not stick — parking this ticket here again by hand could release it again`);
+    say(task, 'check-passed', `-> "${now}": ${what} (card ${card.id}), note ${noted ? 'verified' : 'UNVERIFIED'}`);
+    return true;
+  };
   const relayNeedsYourInput = async (task) => {
     const comments = await readComments(task.id);
     seen.set(task.id, { task, comments });
@@ -3334,6 +3577,9 @@ if (cmd === 'whoami') {
       return;
     }
     const { verdict } = read;
+    // No answer yet: a check the card names may settle it (SP-627). His word,
+    // a hand-held ticket and a handled answer all go the way they always did.
+    if (verdict.state === 'none' && await relayCardCheck(task, comments, verdict)) return;
     let replies = [];
     if (verdict.state === 'answered') {
       replies = await readReplies(verdict.answer.id);
@@ -3364,6 +3610,7 @@ if (cmd === 'whoami') {
     if (plan.act === 'cannot-tell') {
       unchecked.push(`${task.id}: ${who} answered, but ${plan.why}`);
       say(task, 'unchecked', plan.why);
+      await sayCannotAct(task, verdict.answer.id, replies, plan.why);
       return;
     }
     if (plan.act === 'merge') {
@@ -3408,6 +3655,16 @@ if (cmd === 'whoami') {
       return;
     }
 
+    // A merged PR whose merge changed a file the tracker loads waits for the
+    // running tracker before the ticket is Live (SP-617).
+    const handbackGate = target.toLowerCase() === 'live' && String(pr?.state || '').toUpperCase() === 'MERGED'
+      ? await checkLiveGate(pr.number, pr.owner && pr.repo ? `${pr.owner}/${pr.repo}` : repo) : { gated: false };
+    if (handbackGate.gated && handbackGate.hold) {
+      await holdTicket(task, pr.number, handbackGate);
+      say(task, 'held', `PR #${pr.number} is merged, but the tracker on the Mini is not running it yet; the ticket stays in "${before}" until it is`);
+      return;
+    }
+
     // A machine status carries no assignees (the handoff rule): clear them in
     // the same write, then read the ticket back before believing either half.
     const rem = (fresh.assignees || []).map((a) => a.id);
@@ -3444,6 +3701,7 @@ if (cmd === 'whoami') {
     }
     const leftover = (back.assignees || []).map((a) => a.id);
     if (leftover.length) unchecked.push(`${task.id}: moved to "${now}" but assignees did not clear ([${leftover.join(', ')}])`);
+    await releaseNote(task, pr?.number, handbackGate);
 
     // The move stuck, so his answer is spent. Written AFTER the read-back,
     // never before: a marker on a move that did not happen would stop the
@@ -3466,8 +3724,8 @@ if (cmd === 'whoami') {
   }
 
   // ── The auto-merge lanes: announce, wait the hour, merge (SP-202, SP-203) ─
-  // StarCaster's Lanes A and B (docs/LOOP_CONTRACT.md, "StarCaster's
-  // auto-merge lanes"), run only for the lanes the project config lists; with
+  // Lanes A and B (docs/LOOP_CONTRACT.md, "The auto-merge
+  // lanes"), run only for the lanes the project config lists; with
   // none listed nothing below reads or writes anything. They run AFTER both
   // loops above, so the self-disable judges the whole pass's account of what
   // it could not check. At the end of an unopposed hour they merge
@@ -3517,28 +3775,34 @@ if (cmd === 'whoami') {
     const dest = mergeDestination(fresh.markdown_description || fresh.description);
     const made = alreadyMerged ? { lines: [], problem: '' } : filesMadeLines({ repo, branch: base || 'main', files: readPrFiles(repo, pr.number) });
     if (made.problem) unchecked.push(`${task.id}: PR #${pr.number} merged, but ${made.problem} — the merge note says so`);
+    const liveGate = dest.status.toLowerCase() === 'live' ? await checkLiveGate(pr.number) : { gated: false };
+    const heldForTracker = liveGate.gated && liveGate.hold;
     const body = [
       alreadyMerged
         ? `PR #${pr.number} (${pr.url}) is already merged${mergedAt ? ` (at ${mergedAt})` : ''}, so Lane ${laneName} has nothing left to merge.`
         : `Merged by Lane ${laneName}: PR #${pr.number} (${pr.url}) squash-merged into ${base || 'main'} at ${mergedAt}. The hour announced on this ticket ended with no comment from ${who}.`,
       ...(alreadyMerged ? [] : ['A review PASS was on file, checks were green and the branch was up to date at merge time.']),
       '',
-      dest.status.toLowerCase() === 'live'
-        ? `This ticket is now Live (${dest.why}).`
-        : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
+      heldForTracker
+        ? `This ticket stays where it is until the tracker on the Mini is running this merge (${dest.why}).`
+        : dest.status.toLowerCase() === 'live'
+          ? `This ticket is now Live (${dest.why}).`
+          : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
       '',
       ...(made.lines.length ? [...made.lines, ''] : []),
       `(Automatic — Lane ${laneName}, relay auto-merge.)`,
     ].join('\n');
     await postNote(task, body, `PR #${pr.number} MERGED by Lane ${laneName}`);
-    const moved = await moveMergedTicket(task, pr.number, dest);
+    const moved = await moveMergedTicket(task, pr.number, dest, { gate: liveGate });
     settled.add(task.id);
-    say(task, alreadyMerged ? 'already-merged' : 'merged', `Lane ${laneName}: PR #${pr.number}; ticket -> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'} (${dest.why})`);
+    say(task, alreadyMerged ? 'already-merged' : 'merged', moved === HELD
+      ? `Lane ${laneName}: PR #${pr.number}; ticket stays until the tracker on the Mini runs it (${dest.why})`
+      : `Lane ${laneName}: PR #${pr.number}; ticket -> ${dest.status}${moved ? '' : ' (MOVE FAILED, see below)'} (${dest.why})`);
     if (!alreadyMerged) {
       await afterMainMoved(task, pr.number);
     }
     // postNote, moveMergedTicket and tellMainMoved report into `unchecked` themselves.
-    return { ok: moved, dest, problems: [] };
+    return { ok: Boolean(moved), held: moved === HELD, dest, problems: [] };
   };
 
   const lanes = Array.isArray(project.autoMergeLanes) ? project.autoMergeLanes : [];
@@ -3714,7 +3978,8 @@ if (cmd === 'whoami') {
   if (process.argv.includes('--project') && !slug) usage();
   const list = slug || LOOP_QUEUE_LIST;
   const withComments = flag('comments');
-  const listed = await fetchAllTasks(list, { includeClosed: flag('include-closed'), strict: true });
+  const withWaits = flag('waits');
+  const listed = await fetchAllTasks(list, { includeClosed: flag('include-closed'), strict: true, markdown: withWaits });
   const out = [];
   const problems = [];
   for (const t of listed) {
@@ -3729,7 +3994,7 @@ if (cmd === 'whoami') {
       if (read.problem) problems.push({ id: t.id, what: 'comments', problem: read.problem });
       else comments = read.comments;
     }
-    out.push(ticketsJson.ticketJson(t, { statusSince, comments, operatorId: OPERATOR_ID }));
+    out.push(ticketsJson.ticketJson(t, { statusSince, comments, operatorId: OPERATOR_ID, waits: withWaits ? waitsOn(waitsOnText(t)) : undefined }));
   }
   const failed = ticketsJson.failedReadsLine(problems);
   if (failed) {
@@ -3833,6 +4098,31 @@ if (cmd === 'whoami') {
   console.error(`settings: ${lines.length} pipeline control(s) for ${project.projectSlug}, ${changed} changed from the default.`);
   reportLimits();
 
+} else if (cmd === 'health-report') {
+  // A project's own watchdog says how one check is (lib/healthReport.mjs),
+  // for the Reporting page's Overall Health. The success line is printed only
+  // once the tracker reads the same report back.
+  const refuse = (why) => { console.error(`health-report: refused — ${why} Nothing was saved.`); reportLimits(); process.exit(2); };
+  const every = arg('every');
+  if (flag('note') && arg('note') == null) refuse('--note needs its line after it.');
+  const read = readHealthReport({ check: arg('check'), state: arg('state'), note: arg('note', ''), every: /^[0-9]+$/.test(every ?? '') ? Number(every) : null });
+  if (read.problem) refuse(read.problem);
+  const sent = await tracker.reportHealth(read.report);
+  if (sent.unsupported) refuse(sent.json.err);
+  if (!sent.res.ok) die('save the health report', sent);
+  const back = await tracker.healthReports();
+  if (!back.res.ok) die('read the health report back', back);
+  const kept = back.json?.reports?.find((r) => r.check === read.report.check);
+  const wrong = !kept || kept.at !== sent.json?.at || ['state', 'note', 'every'].some((k) => kept[k] !== read.report[k]);
+  if (wrong) {
+    console.error(`health-report FAILED — "${read.report.check}" did not read back as sent; treat it as not saved.`);
+    reportLimits();
+    process.exit(1);
+  }
+  console.log(`${kept.check}\t${kept.state}\t${kept.at}`);
+  console.error(`health-report: ${project.projectSlug} "${kept.check}" is ${kept.state}, read back.`);
+  reportLimits();
+
 } else if (cmd === 'project-lanes') {
   // A project's own lanes (its config's `projectLanes`, SP-401) to the
   // tracker, which cannot read the config for itself: each lane it keeps
@@ -3863,6 +4153,24 @@ if (cmd === 'whoami') {
   const said = (xs) => xs.join(', ') || 'none';
   console.error(`project-lanes: ${project.projectSlug} runs ${lanes.length} lane(s) of its own (${said(lanes)}), read back${sent.json.changed ? `: added ${said(sent.json.added ?? [])}, removed ${said(sent.json.removed ?? [])}` : ', unchanged'}.`);
   reportLimits();
+
+} else if (cmd === 'restart-server') {
+  // SP-628: a lane restarts its project's own server itself (a key saved in
+  // Doppler changes no file, so the restart after a pull never fires). Only
+  // the manifest's server job, so the command takes no name. The restart and
+  // the proof are scripts/lib/tracker_restart.sh's restart_server_now.
+  const srv = project.server;
+  const shell = spawnSync('bash', ['-c', 'source "$1"; restart_server_now "$2" "$3" "$4" "$5"', 'x',
+    joinPath(SPIRALITY_ROOT, 'scripts', 'lib', 'tracker_restart.sh'),
+    project.launchdPrefix ?? '', srv?.job ?? '', srv?.port == null ? '' : String(srv.port), flag('dry-run') ? '--dry-run' : ''], { encoding: 'utf8', timeout: 120_000 });
+  const said = (shell.stdout ?? '').trim();
+  if (said) console.log(said);
+  if (shell.error || shell.status === null) {
+    console.error(`restart-server FAILED: the restart did not finish (${shell.error?.message ?? 'killed'})`);
+    process.exit(1);
+  }
+  if (shell.stderr?.trim()) console.error(shell.stderr.trim());
+  process.exit(shell.status);
 
 } else if (cmd === 'wip-check') {
   // Asked by loop-build before it claims (its SKILL.md, SP-238): is the
@@ -3977,6 +4285,11 @@ if (cmd === 'whoami') {
     const target = all.json.projects.find((p) => p.slug === slug);
     if (!target) refuse(`no project "${slug}" that this sign-in can see.`);
     if (slug === ownProject) refuse(`${slug} is Spirality's own project: Spirality's own lanes always run main, so no release is named for it.`);
+    // A project that runs its own lanes is never put on a Spirality release
+    // (SP-636). Its manifest sits in a sibling of Spirality's main checkout.
+    const mainDir = (spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: SPIRALITY_ROOT, encoding: 'utf8' }).stdout || '').trim().replace(/\/\.git$/, '') || SPIRALITY_ROOT;
+    const ownLanes = ownLanesDecision(slug, [process.env.SPIRALITY_PROJECTS_DIR || resolvePath(mainDir, '..')]);
+    if (ownLanes) refuse(`${slug} runs its own lanes (${ownLanes}): Spirality will not name a release for it.`);
     if (sub === 'name') {
       if (!isReleaseName(to)) refuse(`"${to}" is not a release name; a release is named release-<n>, n a whole number from 1.`);
       const read = readReleaseTags({ git, remote });

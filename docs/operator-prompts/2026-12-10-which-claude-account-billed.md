@@ -1,0 +1,9 @@
+## 2026-12-10: Which Claude account the loops billed this week
+
+1. > Odd. I just switched both this account and the mini Claude account from [removed: secret] to [removed: secret] after having run on [removed: secret] (I thought) for the last several days, since last weekend. But I see that [removed: secret] has used 65% of the monthly quota while the last I checked yesterday, [removed: secret] was still under 20%. So it seems that most of this weeks quota has gone against [removed: secret], but I'm sure both accounts were just now switched from [removed: secret]. Please give me a rundown of when each account was logged in here, and on the mini if possible.
+
+   Led to: a rundown, no change. The account names are removed because they are Dane's private email addresses. The Mini's saved config files show its own Claude sign-in on one account on 2026-12-06 and on the other by 2026-12-09, a day before the switch. The finding that mattered: since 10:46 PM on 2026-12-06 about 85 percent of lane passes have signed in with the long-lived token in Doppler, not the Mini's sign-in, and that token bills whichever account the Mini's browser was signed in to when `claude setup-token` ran. Which account owns the token is not confirmed: the token cannot name it, and the session's one-request usage check was refused by its permission check. Written up in [docs/LOOP_ENGINEERING.md](../LOOP_ENGINEERING.md), "Which Claude account the lanes bill".
+
+2. > /doc-it
+
+   Led to: [SP-574](http://mac-mini.local:4180/t/SP-574), "Switching the Mini's Claude sign-in does not move the lanes: write down that their token bills the account the browser was signed in to, and the thread's prompts", which adds that section to [docs/LOOP_ENGINEERING.md](../LOOP_ENGINEERING.md), a pointer in step 8 of [docs/REBUILD_ON_A_NEW_MAC.md](../REBUILD_ON_A_NEW_MAC.md), and this file. The memory note on the loops' Claude account was corrected to match.

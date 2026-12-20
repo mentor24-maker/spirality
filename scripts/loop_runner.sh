@@ -178,20 +178,134 @@ CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")
 # scripts/claude_token_to_doppler.sh. It is read from the Doppler project and
 # config of THIS folder's own manifest, never the project's a runner works
 # for: every project's lanes run from here, so one token serves them all.
+# The read is made from this folder too: Doppler picks its sign-in by the
+# folder it runs in, and a project's folder may carry one that reads only
+# that project (SP-554).
 # The value lives in a shell variable that is never exported, printed or put
 # on a command line (ps shows command lines, not environments); only the
 # claude process, and what it starts, gets it. A token that cannot be read
 # leaves the pass on this machine's own sign-in, as before, said in one line.
 CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
+# One token per account and a switch naming the account (SP-581): the names are
+# in scripts/lib/claude_account.sh, shared with the store and switch scripts.
+[ -f "$REPO/scripts/lib/claude_account.sh" ] && source "$REPO/scripts/lib/claude_account.sh"
 DOPPLER_BIN="${DOPPLER_BIN:-$(command -v doppler || true)}"
 TOKEN_PROJECT="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerProject 2>/dev/null)"
 TOKEN_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerConfig 2>/dev/null)"
-# Sets CLAUDE_TOKEN (empty when there is none to use) and TOKEN_LINE, the one
-# log line saying where this pass's sign-in comes from. Run in this shell,
-# never in $( ), so CLAUDE_TOKEN sticks without passing through stdout.
+# Why Doppler failed, from its stderr in file $1, as one short line: its
+# "Doppler Error:" line, else the first line that says anything. Doppler's
+# errors carry no secret values; anything shaped like a token is hidden anyway.
+doppler_reason() {
+  { grep -m1 '^Doppler Error:' "$1" || grep -m1 '[^[:space:]]' "$1"; } 2>/dev/null \
+    | LC_ALL=C tr -d '\000-\037\177' \
+    | LC_ALL=C sed -E 's/(dp\.[a-z_]+\.|sk-ant-)[A-Za-z0-9._-]+/[hidden]/g' \
+    | cut -c1-200
+}
+# Reads one Doppler value, plainly, into DOPPLER_GOT. Returns 0 got a value
+# (maybe empty), 1 no such secret, 2 Doppler could not be read; DOPPLER_WHY
+# says which, in one line. The value is never printed.
+doppler_read() {
+  local key="$1" code err reason
+  err="$(mktemp "${TMPDIR:-/tmp}/$LANE-token-err.XXXXXX")"
+  DOPPLER_GOT="$(cd "$REPO" && "$DOPPLER_BIN" secrets get "$key" --plain --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" 2>"$err")"
+  code=$?
+  DOPPLER_WHY=""
+  if [ "$code" -ne 0 ]; then
+    DOPPLER_GOT=""
+    if grep -qi "could not find requested secret" "$err" 2>/dev/null; then
+      DOPPLER_WHY="no $key in Doppler $TOKEN_PROJECT/$TOKEN_CONFIG"
+      rm -f "$err"
+      return 1
+    fi
+    reason="$(doppler_reason "$err")"
+    DOPPLER_WHY="Doppler $TOKEN_PROJECT/$TOKEN_CONFIG could not be read for $key (doppler exited $code${reason:+: $reason})"
+    rm -f "$err"
+    return 2
+  fi
+  rm -f "$err"
+  return 0
+}
+# Sets CLAUDE_TOKEN (empty when there is none to use), CLAUDE_TOKEN_KEY (the key
+# it came from) and TOKEN_LINE, the one log line saying where this pass's
+# sign-in comes from. Run in this shell, never in $( ), so CLAUDE_TOKEN sticks
+# without passing through stdout.
+# The switch (SP-581): CLAUDE_ACCOUNT names an account, whose token is
+# CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>. No switch, or a switch whose token cannot
+# be used, says so on the same line and falls back to the plain key, then to
+# the machine's own sign-in.
+# Reads the account switch (CLAUDE_ACCOUNT) into DOPPLER_GOT; the same read
+# read_claude_token and the stand-down check make (SP-640). Returns doppler_read's.
+read_account_switch() {
+  doppler_read "$CLAUDE_ACCOUNT_SWITCH_KEY"
+}
+# Which account this pass signs in with (SP-641). Asks `loop_policy.mjs
+# account-pick` for the switch's account ($1), or the next stored account when
+# a usage limit closed it; the key NAMES Doppler holds (never a value) go in on
+# its stdin. Sets PICK_ACCOUNT and PICK_SENTENCE (why it moved, or every
+# account is out). Any failure leaves the switch's account, as before.
+pick_claude_account() {
+  PICK_ACCOUNT="$1"
+  PICK_SENTENCE=""
+  [ -n "$LOG_DIR" ] && [ -n "$LANE" ] && [ -f "$REPO/scripts/loop_policy.mjs" ] || return 0
+  local said kind who rest
+  local names nerr
+  nerr="$(mktemp "${TMPDIR:-/tmp}/$LANE-names-err.XXXXXX")"
+  # From $REPO, as doppler_read does: a project's folder may carry a Doppler
+  # sign-in that reads only that project (SP-554).
+  if ! names="$(cd "$REPO" && "$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>"$nerr" < /dev/null)"; then
+    echo "[loop-runner] $(date "+%H:%M:%S") the Claude account names could not be listed ($(doppler_reason "$nerr")); this pass uses the switch's account" >> "${LOG:-/dev/null}"
+    rm -f "$nerr"
+    return 0
+  fi
+  rm -f "$nerr"
+  said="$(printf '%s' "$names" | (cd "$REPO" && node "$REPO/scripts/loop_policy.mjs" account-pick --switch "$1" --dir "$LOG_DIR" --slug "$LANE") 2>>"${LOG:-/dev/null}")"
+  read -r kind who rest <<< "$said"
+  case "$kind" in
+    use|all-out) if claude_account_valid "$who"; then PICK_ACCOUNT="$who"; PICK_SENTENCE="$rest"; fi ;;
+  esac
+}
+# The account this pass signed in with is out for $1 seconds, for the reason
+# $2: a usage limit closed a pass, or the usage check found it past the cutoff
+# (SP-647). A limit on one account is not the project's (SP-641): record the
+# account out, and pause the lanes only when every stored account is. Anything
+# unclear stands down as before. Sets ACCOUNT_OUT_KIND (rolled: another
+# account has quota and no stand-down was written; stood-down otherwise) and
+# ACCOUNT_OUT_SECONDS (how long the lanes stand down).
+mark_account_out() {
+  local seconds="$1" reason="$2" stand_account write_stand_down=1
+  local out_nerr out_names out_said out_kind out_seconds out_rest
+  ACCOUNT_OUT_KIND=stood-down
+  ACCOUNT_OUT_SECONDS="$seconds"
+  stand_account="${CLAUDE_SWITCH_ACCOUNT:-$CLAUDE_TOKEN_ACCOUNT}"
+  if [ -n "$CLAUDE_TOKEN_ACCOUNT" ] && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ]; then
+    out_nerr="$(mktemp "${TMPDIR:-/tmp}/$LANE-names-err.XXXXXX")"
+    out_names="$(cd "$REPO" && "$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>"$out_nerr" < /dev/null)" \
+      || echo "[loop-runner] $(date "+%H:%M:%S") the Claude account names could not be listed ($(doppler_reason "$out_nerr")); standing down as before" >> "$LOG"
+    rm -f "$out_nerr"
+    out_said="$(printf '%s' "$out_names" | node "$REPO/scripts/loop_policy.mjs" account-out --account "$CLAUDE_TOKEN_ACCOUNT" --seconds "$seconds" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG")"
+    read -r out_kind out_seconds out_rest <<< "$out_said"
+    case "$out_kind" in
+      rolled)
+        echo "[loop-runner] $(date "+%H:%M:%S") $out_rest" >> "$LOG"
+        write_stand_down=""
+        ACCOUNT_OUT_KIND=rolled
+        ACCOUNT_OUT_SECONDS=0 ;;
+      all-out)
+        case "$out_seconds" in ""|*[!0-9]*) ;; *) ACCOUNT_OUT_SECONDS="$out_seconds" ;; esac
+        echo "[loop-runner] $(date "+%H:%M:%S") $out_rest" >> "$LOG" ;;
+    esac
+  fi
+  if [ -n "$write_stand_down" ]; then
+    node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
+      --seconds "$ACCOUNT_OUT_SECONDS" --reason "$reason" ${stand_account:+--account "$stand_account"} >> "$LOG" 2>&1 < /dev/null || true
+  fi
+}
 read_claude_token() {
   CLAUDE_TOKEN=""
-  local where="$TOKEN_PROJECT/$TOKEN_CONFIG" got code err
+  CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
+  CLAUDE_TOKEN_ACCOUNT=""
+  CLAUDE_SWITCH_ACCOUNT=""
+  local where="$TOKEN_PROJECT/$TOKEN_CONFIG" got rc account acct_key note=""
   local fallback="this pass uses this machine's own Claude sign-in"
   if [ -z "$TOKEN_PROJECT" ] || [ -z "$TOKEN_CONFIG" ]; then
     TOKEN_LINE="the project config in $REPO names no Doppler project and config to read $CLAUDE_TOKEN_KEY from; $fallback"
@@ -201,26 +315,56 @@ read_claude_token() {
     TOKEN_LINE="no doppler on this machine to read $CLAUDE_TOKEN_KEY with; $fallback"
     return 0
   fi
-  err="$(mktemp "${TMPDIR:-/tmp}/$LANE-token-err.XXXXXX")"
-  got="$("$DOPPLER_BIN" secrets get "$CLAUDE_TOKEN_KEY" --plain --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" 2>"$err")"
-  code=$?
-  if [ "$code" -ne 0 ]; then
-    if grep -qi "could not find requested secret" "$err" 2>/dev/null; then
-      TOKEN_LINE="no $CLAUDE_TOKEN_KEY in Doppler $where; $fallback"
+  if declare -F claude_account_key >/dev/null; then
+    read_account_switch; rc=$?
+    account="$DOPPLER_GOT"
+    if [ "$rc" -eq 1 ]; then
+      note="no account switch ($CLAUDE_ACCOUNT_SWITCH_KEY) in Doppler $where, so the plain key is used; "
+    elif [ "$rc" -eq 2 ]; then
+      note="the account switch could not be read ($DOPPLER_WHY), so the plain key is used; "
+    elif [ -z "$account" ]; then
+      note="the account switch in Doppler $where is empty, so the plain key is used; "
+    elif ! acct_key="$(claude_account_key "$account")"; then
+      note="the account switch in Doppler $where is not a plain account name (letters, digits and _), so the plain key is used; "
     else
-      TOKEN_LINE="Doppler $where could not be read for $CLAUDE_TOKEN_KEY (doppler exited $code); $fallback"
+      CLAUDE_SWITCH_ACCOUNT="$account"
+      pick_claude_account "$account"
+      if [ "$PICK_ACCOUNT" != "$account" ]; then account="$PICK_ACCOUNT"; acct_key="$(claude_account_key "$account")"; fi
+      doppler_read "$acct_key"; rc=$?
+      got="$DOPPLER_GOT"
+      if [ "$rc" -ne 0 ]; then
+        note="account $account: $DOPPLER_WHY, so the plain key is used; "
+      elif [ -z "$got" ]; then
+        note="account $account: $acct_key in Doppler $where is empty, so the plain key is used; "
+      elif [[ "$got" =~ [[:space:]] ]]; then
+        note="account $account: $acct_key in Doppler $where is not a single word (a paste gone wrong?), so it is not used and the plain key is used; "
+      else
+        CLAUDE_TOKEN="$got"
+        CLAUDE_TOKEN_KEY="$acct_key"
+        CLAUDE_TOKEN_ACCOUNT="$account"
+        TOKEN_LINE="this pass signs in to Claude with $acct_key (account $account) from Doppler $where${PICK_SENTENCE:+: $PICK_SENTENCE}"
+        got=""
+        DOPPLER_GOT=""
+        return 0
+      fi
+      got=""
     fi
+  fi
+  doppler_read "$CLAUDE_TOKEN_KEY"; rc=$?
+  got="$DOPPLER_GOT"
+  if [ "$rc" -ne 0 ]; then
+    TOKEN_LINE="$note$DOPPLER_WHY; $fallback"
   elif [ -z "$got" ]; then
-    TOKEN_LINE="$CLAUDE_TOKEN_KEY in Doppler $where is empty; $fallback"
+    TOKEN_LINE="$note$CLAUDE_TOKEN_KEY in Doppler $where is empty; $fallback"
   elif [[ "$got" =~ [[:space:]] ]]; then
     # A token is one word. Anything else is a paste gone wrong; never logged.
-    TOKEN_LINE="$CLAUDE_TOKEN_KEY in Doppler $where is not a single word (a paste gone wrong?), so it is not used; $fallback"
+    TOKEN_LINE="$note$CLAUDE_TOKEN_KEY in Doppler $where is not a single word (a paste gone wrong?), so it is not used; $fallback"
   else
     CLAUDE_TOKEN="$got"
-    TOKEN_LINE="this pass signs in to Claude with $CLAUDE_TOKEN_KEY from Doppler $where"
+    TOKEN_LINE="${note}this pass signs in to Claude with $CLAUDE_TOKEN_KEY from Doppler $where"
   fi
-  rm -f "$err"
   got=""
+  DOPPLER_GOT=""
 }
 
 # The pass's own Doppler access (SP-465). This machine's Doppler login reads
@@ -239,10 +383,10 @@ read_claude_token() {
 # LANE DOPPLER NOT SCOPED: a lane never stops for it. So does a project
 # that names no file while Spirality's own manifest keeps the operator's
 # sign-in in a config of its own (dopplerOperatorConfig): this machine's
-# login can read that config, so such a pass is not scoped either. Today
-# only Spirality's own lanes name a file; another project's lanes say this
-# line every pass until they get a token of their own
-# (docs/ONBOARDING_A_PROJECT.md).
+# login can read that config, so such a pass is not scoped either. A project
+# gets its file from scripts/scope_project_lanes.sh (SP-608, one run for every
+# project) and a manifest line naming it; until both, its lanes say this
+# line every pass (docs/ONBOARDING_A_PROJECT.md).
 LANE_DOPPLER_FILE="$(node "$REPO/scripts/project_config.mjs" dopplerLaneTokenFile)" || { echo "[loop-runner] could not read dopplerLaneTokenFile from the project config" >&2; exit 1; }
 HOME_OPERATOR_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerOperatorConfig 2>/dev/null)"
 # Sets LANE_DOPPLER_TOKEN (empty when there is none) and LANE_DOPPLER_LINE
@@ -399,11 +543,10 @@ lane_heartbeat() {
 # for another lane; a stale lock is cleared, as above.
 SYNC_LOCK="$LOG_DIR/$LANE-sync.lock"
 take_sync_lock() {
-  local waited=0 holder
+  local waited=0
   until mkdir "$SYNC_LOCK" 2>/dev/null; do
     # Any lane's runner, the relay or a release fetch may hold it; anything else is stale.
-    holder="$(cat "$SYNC_LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
+    if ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
       if take_over_stale_lock "$SYNC_LOCK"; then
         echo "[loop-runner] $(date "+%H:%M:%S") cleared a STALE sync lock ($LOCK_STALE_WHY)" >> "$LOG"
         break
@@ -710,6 +853,18 @@ FAILURE_STAMP="$WATCHDOG_DIR/failed-$(printf '%s' "$SKILL" | tr -c 'A-Za-z0-9-' 
 # shellcheck source=lib/signin_warning.sh
 [ -f "$REPO/scripts/lib/signin_warning.sh" ] && source "$REPO/scripts/lib/signin_warning.sh"
 SIGNIN_WARNING_STAMP="$WATCHDOG_DIR/claude-signin-warning.stamp"
+# A pass that ran without the long-lived Claude sign-in is said on the bus, at
+# most once a day across this project's lanes (token_fallback.sh). A copy of
+# this runner without the file runs on without it.
+# shellcheck source=lib/token_fallback.sh
+[ -f "$REPO/scripts/lib/token_fallback.sh" ] && source "$REPO/scripts/lib/token_fallback.sh"
+TOKEN_FALLBACK_STAMP="$WATCHDOG_DIR/claude-token-fallback.stamp"
+# A project whose lanes reach Doppler unscoped is said on the bus once, and
+# again when fixed (lane_doppler_scope.sh). A copy of this runner without the
+# file runs on without it.
+# shellcheck source=lib/lane_doppler_scope.sh
+[ -f "$REPO/scripts/lib/lane_doppler_scope.sh" ] && source "$REPO/scripts/lib/lane_doppler_scope.sh"
+LANE_DOPPLER_SCOPE_STAMP="$WATCHDOG_DIR/lane-doppler-unscoped.stamp"
 
 while true; do
   # Where main was before this pass synced: noted BEFORE step 0, because that
@@ -790,7 +945,16 @@ while true; do
   #     other answer runs the pass, because the rule fails open.
   read_usage_limit_sleep
   if [ -n "$USAGE_LIMIT_SLEEP" ]; then
-    POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG" < /dev/null)"
+    # The account the switch names now, so a usage-limit pause set on another
+    # account is lifted (SP-640). Read only while a pause is on file: an
+    # unreadable switch passes no account and the pause holds as before.
+    SWITCH_ACCOUNT=""
+    if declare -F claude_account_key >/dev/null && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] \
+       && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ] && [ -e "$LOG_DIR/$LANE-standdown" ]; then
+      if read_account_switch && claude_account_valid "$DOPPLER_GOT"; then SWITCH_ACCOUNT="$DOPPLER_GOT"; fi
+      DOPPLER_GOT=""
+    fi
+    POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" ${SWITCH_ACCOUNT:+--account "$SWITCH_ACCOUNT"} 2>>"$LOG" < /dev/null)"
     read -r POLICY_ACTION POLICY_SECONDS POLICY_LINE <<< "$POLICY_SAID"
     # Its sentence ends "— not starting a pass…"; the SKIP line says that already.
     POLICY_LINE="${POLICY_LINE%% — not starting a pass*}"
@@ -874,10 +1038,50 @@ while true; do
     pass_args "$REPO"
   fi
 
+  PREV_REAL_PASS="$LAST_REAL_PASS"
   LAST_REAL_PASS="$(date +%s)"
   read_model
   read_claude_token
   read_lane_doppler_token
+  # 5. The usage cutoff (SP-647, with usageLimitSleep on). One tiny Claude run
+  #    on the account this pass is about to use reads its usage
+  #    (scripts/lib/usageProbe.mjs); at or past the cutoff on the Settings
+  #    page (95% by default) the account is out until that window resets,
+  #    exactly as if a limit had closed a pass: the next turn signs in with
+  #    another account that has quota, or every lane stands down. The token
+  #    goes into the check's environment only, as it goes into the pass's.
+  #    Anything the check cannot tell runs the pass as before. A run of
+  #    "over" answers that never settles (a stand-down the policy check
+  #    cannot read) sleeps the wake time, so it never becomes a run of checks.
+  PROBE_LINE=""
+  if [ -n "$USAGE_LIMIT_SLEEP" ]; then
+    PROBE_SAID="$(
+      if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
+      CLAUDE_TOKEN=""
+      LANE_DOPPLER_TOKEN=""
+      CLAUDE_BIN="$CLAUDE_BIN" node "$REPO/scripts/lib/usageProbe.mjs" 2>>"$LOG" < /dev/null
+    )"
+    read -r PROBE_KIND PROBE_SECONDS PROBE_LINE <<< "$PROBE_SAID"
+    case "$PROBE_SECONDS" in ""|*[!0-9]*) PROBE_SECONDS=0 ;; esac
+    if [ "$PROBE_KIND" = "over" ] && [ "$PROBE_SECONDS" -gt 0 ]; then
+      CLAUDE_TOKEN=""
+      LANE_DOPPLER_TOKEN=""
+      LAST_REAL_PASS="$PREV_REAL_PASS"
+      PROBE_OVER_STREAK=$(( ${PROBE_OVER_STREAK:-0} + 1 ))
+      echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL ($PROBE_LINE; Claude not started) =====" >> "$LOG"
+      mark_account_out "$PROBE_SECONDS" "the account reached the usage cutoff before a /$SKILL pass"
+      lane_heartbeat --stood-down "$PROBE_LINE"
+      if [ "$PROBE_OVER_STREAK" -ge 4 ]; then
+        read_wake_time
+        echo "[loop-runner] $(date "+%H:%M:%S") the usage check has said over $PROBE_OVER_STREAK times in a row; sleeping ${INTERVAL}s before asking again (a wake ends it early)" >> "$LOG"
+        sleep_until_woken
+      fi
+      # Rolled: the next turn signs in with the next account. Stood down: the
+      # policy check at the top of the next turn sleeps until the reset.
+      continue
+    fi
+    PROBE_OVER_STREAK=0
+  fi
   # The pass's own Claude session id (SP-399), so what it spent can be read
   # from its transcript afterwards and put on the API Usage report. Lower
   # case, as Claude writes it; Node's when uuidgen is missing. With neither,
@@ -896,6 +1100,7 @@ while true; do
   # and the time-in-status report can tell which pass ran on what.
   echo "===== $(date "+%Y-%m-%d %H:%M:%S") START /$SKILL (model: $PASS_MODEL$PASS_MODEL_NOTE) =====" >> "$LOG"
   echo "[loop-runner] $(date "+%H:%M:%S") $TOKEN_LINE" >> "$LOG"
+  if [ -n "$PROBE_LINE" ]; then echo "[loop-runner] $(date "+%H:%M:%S") usage check: $PROBE_LINE" >> "$LOG"; fi
   if [ -n "$LANE_DOPPLER_LINE" ]; then echo "[loop-runner] $(date "+%H:%M:%S") $LANE_DOPPLER_LINE" >> "$LOG"; fi
   if [ -n "$PASS_SESSION" ]; then
     echo "[loop-runner] $(date "+%H:%M:%S") Claude session $PASS_SESSION" >> "$LOG"
@@ -951,7 +1156,8 @@ while true; do
   # CODE, the runner's exit or the next pass: an older release's door
   # answers "Unknown command", which is logged, and the runner carries on.
   if [ -n "$PASS_SESSION" ]; then
-    (cd "$RUN_DIR" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/$SKILL") \
+    # --account only when this pass signed in with an account's own token.
+    (cd "$RUN_DIR" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/$SKILL" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"}) \
       >> "$LOG" 2>&1 < /dev/null || true
   fi
   # What the pass was, by the usage-limit guard (SP-396, with usageLimitSleep
@@ -973,8 +1179,8 @@ while true; do
     esac
     case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
     if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
-      node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
-        --seconds "$GUARD_SECONDS" --reason "a usage limit closed a /$SKILL pass" >> "$LOG" 2>&1 < /dev/null || true
+      mark_account_out "$GUARD_SECONDS" "a usage limit closed a /$SKILL pass"
+      if [ "$ACCOUNT_OUT_KIND" = "rolled" ]; then PASS_KIND=ran; GUARD_SECONDS=0; else GUARD_SECONDS="$ACCOUNT_OUT_SECONDS"; fi
     fi
   fi
   # A pass that exited non-zero: one ALARM on the bus naming the lane and its
@@ -988,6 +1194,16 @@ while true; do
   # Never allowed to change CODE, the runner's exit or the next pass.
   if declare -F report_signin_warning >/dev/null; then
     report_signin_warning "$RUN_DIR" "$SIGNIN_WARNING_STAMP" "$PASS_OUT" >> "$LOG" 2>&1 || true
+  fi
+  # The pass ran on this machine's own sign-in: one ALARM a day, with why.
+  # Never allowed to change CODE, the runner's exit or the next pass.
+  if declare -F report_token_fallback >/dev/null; then
+    report_token_fallback "$RUN_DIR" "$TOKEN_FALLBACK_STAMP" "$SKILL" "$USED_TOKEN" "$TOKEN_LINE" >> "$LOG" 2>&1 || true
+  fi
+  # The lanes reach Doppler unscoped: one ALARM per project, and one line when
+  # fixed. Never allowed to change CODE, the runner's exit or the next pass.
+  if declare -F report_lane_doppler_scope >/dev/null; then
+    report_lane_doppler_scope "$RUN_DIR" "$LANE_DOPPLER_SCOPE_STAMP" "$SKILL" "$LANE_DOPPLER_LINE" "$SLUG" >> "$LOG" 2>&1 || true
   fi
   # Only Claude's own sign-in errors, and only in this pass's last lines: a
   # pass that merely mentions "not logged in" (gh, supabase) is not one.

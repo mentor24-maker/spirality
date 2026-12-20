@@ -10,8 +10,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref } from './web/render.mjs';
+import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket, renderEditPanel } from './web/render.mjs';
+import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
+import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
 
@@ -106,7 +108,7 @@ test('a filed task shows a larger pod centred on the Tasks heading row, above th
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
   // The pod sits in the heading's own row, drawn only after a filing.
-  assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>/);
+  assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1><button type="button" class="pipeline-pod"[^>]*><\/button>\${filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>/);
   const pod = /function filedPod[\s\S]*?\n\}/.exec(app)[0];
   assert.match(pod, /<output class="filed-pod">Filed <a href="\/t\/\$\{encodeURIComponent\(filed\)\}">\$\{escapeHtml\(filed\)\}<\/a>/, 'the id is still a link');
   // The old line under the toolbar is drawn only for a warning, and never says Filed.
@@ -416,6 +418,15 @@ test('renderSuggestRows: a handle, a place dropdown, Keep, the title, and the wh
   assert.equal(renderSuggestRows([], { order: [], dropped: [], filed: {} }), '');
 });
 
+test('renderSuggestRows: a row says whose step it is as a guess, and says nothing without a known value', () => {
+  const suggestions = [{ title: 'A', whose: 'operator' }, { title: 'B', whose: 'loop' }, { title: 'C' }, { title: 'D', whose: '<b>x</b>' }];
+  const rows = renderSuggestRows(suggestions, { order: [0, 1, 2, 3], dropped: [], filed: {} }).split('</li>').filter(Boolean);
+  const hover = 'title="The run&#39;s guess at who does this"';
+  assert.ok(rows[0].includes(`<span class="whose" ${hover}>Your Step</span>`), rows[0]);
+  assert.ok(rows[1].includes(`<span class="whose" ${hover}>Loop</span>`), rows[1]);
+  assert.doesNotMatch(rows[2] + rows[3], /class="whose"|<b>/);
+});
+
 test('renderSuggestRows: each row has an i that names its own suggestion, wherever the row is moved (SP-304)', () => {
   const suggestions = [{ title: 'A <one>' }, { title: 'B' }, { title: 'C' }];
   const html = renderSuggestRows(suggestions, { order: [2, 0, 1], dropped: [], filed: {} });
@@ -649,6 +660,27 @@ test('Suggest Next Tasks, against a stubbed suggester: a run answers the list; f
   } finally { await f.cleanup(); }
 });
 
+test('a ticket filed from a suggestion is marked with its run, on the ticket page and in get; the kept runs name it; a bad place files nothing', async () => {
+  const f = await fixture({ suggest: { run: demoSuggest({ ms: 10 }) } });
+  try {
+    await f.call('POST', '/projects/alpha/suggest-next', { body: {} });
+    const latest = (await settledRun(f, 'alpha')).body;
+    assert.ok(Number.isInteger(latest.id), 'the latest run says its id');
+    const filed = await f.call('POST', '/projects/alpha/tickets', { body: { name: latest.suggestions[1].title, status: 'Requested', suggestion: { run: latest.id, places: [2] } } });
+    assert.equal(filed.status, 201, filed.text);
+    const bad = await f.call('POST', '/projects/alpha/tickets', { body: { name: 'Bad', status: 'Requested', suggestion: { run: latest.id, places: [99] } } });
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.message, /there is no number 99\. Nothing was filed\./);
+
+    const runs = (await f.call('GET', '/projects/alpha/suggest-next/runs')).body.runs;
+    assert.deepEqual(runs[0].suggestions.map((s) => s.ticket), [null, filed.body.id, null, null, null]);
+    const thread = (await f.call('GET', `/tickets/${filed.body.id}/thread`)).body;
+    assert.match(renderEditPanel(thread), /Filed from a Suggest Next Tasks run, [A-Z][a-z]{2} \d+, \d{4}</);
+    const got = await f.door('alpha', 'get', '--task', filed.body.id);
+    assert.match(got.out, /^from:     a Suggest Next Tasks run, .* \(run \d+, suggestion 2\)$/m);
+  } finally { await f.cleanup(); }
+});
+
 test('Suggest Next Tasks, against a stubbed suggester that fails: the run says why, and Try Again starts another', async () => {
   let calls = 0;
   const f = await fixture({ suggest: { run: async () => { calls += 1; if (calls === 1) throw new Error('the copy could not be made'); return DEMO_SUGGESTIONS.map((s) => ({ ...s })); } } });
@@ -669,7 +701,7 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   assert.ok(draw.indexOf('</form>', draw.indexOf('<details class="add-task">')) < draw.indexOf('<div class="suggest-next"'), 'inside the Add Task box, after the form');
   assert.ok(draw.indexOf('<div class="suggest-next"') < draw.indexOf('</details>', draw.indexOf('<details class="add-task">')), 'inside the Add Task box');
   assert.doesNotMatch(draw, /<details class="suggest-next">|<summary>Suggest Next Tasks<\/summary>/, 'no separate Suggest Next Tasks bar');
-  assert.match(draw, /<div class="row run-row"><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
+  assert.match(draw, /<div class="row run-row"><label class="suggest-shape">Answer <select>\$\{renderSuggestShapeOptions\(savedSuggestShape\(board\.project\)\)\}<\/select><\/label><label class="suggest-type">Type <select\$\{[^}]+\}>\$\{renderSuggestTypeOptions\(savedSuggestType\(board\.project\)\)\}<\/select><\/label><label class="suggest-leave-out">.*?<\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
   assert.match(draw, /<div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order<\/button>/);
   assert.match(draw, /wireSuggestNext\(board\.project, view\);/);
   // SP-319: with suggestions showing, the one run button moves to the right of
@@ -679,7 +711,8 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   assert.match(wire, /const runRow = box\.querySelector\('\.run-row'\);/);
   assert.match(wire, /run\.textContent = latest\?\.state === 'failed' \? 'Try Again' : latest\?\.state === 'done' \? 'Suggest Again' : 'Suggest Next Tasks';/);
   // POST starts it; GET reads it, unrecorded so a finished run never redraws the whole page under him.
-  assert.match(wire, /api\('POST', path, \{\}\)/);
+  assert.match(wire, /api\('POST', path, \{ \.\.\.asked, \.\.\.\(guidance\.value\.trim\(\) \? \{ guidance: guidance\.value\.trim\(\) \} : \{\}\) \}\)/);
+  assert.match(wire, /const asked = shapePick\.value === 'map' \? \{ shape: 'map' \} : typePick\.value \? \{ type: typePick\.value \} : \{\};/);
   assert.match(wire, /api\('GET', path, undefined, \{ unrecorded: true \}\)/);
   assert.match(wire, /const path = `\/projects\/\$\{encodeURIComponent\(slug\)\}\/suggest-next`;/);
   assert.match(wire, /setTimeout\(async \(\) => \{[\s\S]*?\}, SUGGEST_POLL_MS\);/, 'checks back about every 10 seconds');
@@ -725,7 +758,7 @@ test('a run that answers while File in This Order is filing waits until filing e
   assert.doesNotMatch(show, /(box|fold)\.open = true/, 'a check-back never opens a box he closed');
   const opening = wire.slice(wire.indexOf('// On opening the page'));
   // SP-303: and only while the Suggest checkbox is ticked; it never ticks the checkbox itself.
-  assert.match(opening, /show\(latest\);\s*\/\/[^\n]*\n\s*if \(mayOpen && savedSuggestSwitch\(\) && \(running \|\| \(latest\.state === 'done' && state && filingPlan\(state\)\.file\.length\)\)\) fold\.open = true;/);
+  assert.match(opening, /show\(latest\);\s*\/\/[^\n]*\n\s*if \(mayOpen && savedSuggestSwitch\(\) && \(running \|\| \(latest\.state === 'done' && \(state \? filingPlan\(state\)\.file\.length : map && !mapState\.mapFiled\)\)\)\) fold\.open = true;/);
   assert.equal((wire.match(/(box|fold)\.open = true/g) || []).length, 1, 'only the first draw opens it');
   assert.doesNotMatch(wire, /SUGGEST_SWITCH_KEY|\.checked = true/, 'never flips the checkbox');
 });
@@ -739,7 +772,7 @@ test('File in This Order files only the kept rows not yet filed, in Requested, a
   const post = file.indexOf("status: 'Requested'");
   const order = file.indexOf('/tickets/order`');
   assert.ok(check > 0 && check < post && post < order, 'checked, then filed, then ordered');
-  assert.match(file, /\{ name: s\.title, description: s\.description \?\? '', status: 'Requested' \}/, 'title and description as shown');
+  assert.match(file, /\{ name: s\.title, description: s\.description \?\? '', status: 'Requested', \.\.\.fromRun\(\[i\]\) \}/, 'title and description as shown');
   assert.match(file, /state\.filed\[i\] = \{ id: ticket\.id, project: into \};\s*save\(\);/, 'each filed ticket is kept at once: a retry never files it again');
   assert.match(file, /for \(const i of plan\.kept\) \{\s*if \(fresh\.has\(i\) \|\| !state\.filed\[i\]\) continue;/, 'each ticket an earlier press filed is read back first');
   assert.match(file, /const order = orderPlan\(plan\.kept, state\.filed, now\);/, 'only the ones still in Requested are ordered');
@@ -759,4 +792,185 @@ test('File in This Order files only the kept rows not yet filed, in Requested, a
   assert.match(file, /Not filed: "\$\{s\.title\}"/);
   assert.match(file, /Their order was not set \(/);
   assert.match(file, /Press File in This Order again: nothing is filed twice\./);
+});
+
+test('Suggest Next Tasks by type: the route takes only the four type names, the run is given it, and the kept run remembers it (SP-544)', async () => {
+  const asked = [];
+  const f = await fixture({ suggest: { run: async ({ input, type }) => { asked.push([JSON.parse(input).wantedType, type]); return [{ title: 'Mend it', type }]; } } });
+  try {
+    const bad = await f.call('POST', '/projects/alpha/suggest-next', { body: { type: 'Banana' } });
+    assert.equal(bad.status, 400, bad.text);
+    assert.match(bad.body.message, /type must be one of Feature, Fix, Operational, Documentation, UX, or left out/);
+    assert.deepEqual(asked, [], 'nothing was run');
+    // UX is a kind of run, not a ticket type: the run starts, and the Reporting split counts it.
+    const ux = await f.call('POST', '/projects/alpha/suggest-next', { body: { type: 'UX' } });
+    assert.equal(ux.status, 202, ux.text);
+    await settledRun(f, 'alpha');
+    assert.deepEqual(asked, [['UX', 'UX']]);
+    asked.length = 0;
+    const split = (await f.call('GET', '/reports?project=alpha&range=all')).body.custom.suggestions.byType;
+    assert.deepEqual(split.map((x) => [x.label, x.runs]), [['UX', 1]]);
+    const started = await f.call('POST', '/projects/alpha/suggest-next', { body: { type: 'Fix' } });
+    assert.equal(started.body.run.type, 'Fix');
+    const latest = await settledRun(f, 'alpha');
+    assert.deepEqual(asked, [['Fix', 'Fix']]);
+    assert.equal(latest.body.type, 'Fix');
+    assert.equal(suggestRunLine(latest.body), 'Suggested Fixes');
+  } finally { await f.cleanup(); }
+});
+
+test('the Type picker offers Any Type and the tracker\'s own four types, with the picked one selected (SP-544)', () => {
+  assert.deepEqual(SUGGEST_TYPES.map((t) => t.name), [...Object.values(TYPE_LABELS), 'UX']);
+  assert.match(renderSuggestTypeOptions('UX'), /<option value="UX" selected>UX<\/option>$/);
+  assert.equal(suggestRunLine({ state: 'running', type: 'UX' }).split('…')[0], 'Reading the project for its next UX improvements');
+  assert.equal(suggestRunLine({ state: 'done', type: 'UX' }), 'Suggested UX Improvements');
+  assert.match(renderSuggestTypeOptions(''), /^<option value="" selected>Any Type<\/option>/);
+  assert.match(renderSuggestTypeOptions('Fix'), /<option value="Fix" selected>Fix<\/option>/);
+});
+
+test('the demo suggester answers only the type asked for, and no type when none is (SP-544)', async () => {
+  const run = demoSuggest({ ms: 0 });
+  const fixes = await run({ type: 'Fix' });
+  assert.ok(fixes.length && fixes.every((s) => s.type === 'Fix'));
+  assert.ok((await run({})).every((s) => !('type' in s)));
+});
+
+test('Suggest Next Tasks with guidance: trimmed into the run\'s input, kept with the run; over 1,000 characters is refused (SP-545)', async () => {
+  const asked = [];
+  const f = await fixture({ suggest: { run: async ({ input }) => { asked.push(JSON.parse(input).guidance); return [{ title: 'Mend it' }]; } } });
+  try {
+    for (const guidance of ['x'.repeat(GUIDANCE_LIMIT + 1), 7]) {
+      const bad = await f.call('POST', '/projects/alpha/suggest-next', { body: { guidance } });
+      assert.equal(bad.status, 400, bad.text);
+    }
+    assert.deepEqual(asked, [], 'nothing was run');
+    const started = await f.call('POST', '/projects/alpha/suggest-next', { body: { guidance: '  focus on <b>Reporting</b>  ' } });
+    assert.equal(started.body.run.guidance, 'focus on <b>Reporting</b>');
+    const latest = await settledRun(f, 'alpha');
+    assert.deepEqual(asked, ['focus on <b>Reporting</b>']);
+    assert.equal(suggestGuidedLine(latest.body), 'Guided by: focus on <b>Reporting</b>');
+    await f.call('POST', '/projects/alpha/suggest-next', { body: { guidance: '   ' } });
+    const plain = await settledRun(f, 'alpha');
+    assert.equal(asked[1], undefined, 'empty guidance is none');
+    assert.ok(!('guidance' in plain.body));
+  } finally { await f.cleanup(); }
+});
+
+test('the Guidance field: Title Case, escaped when drawn, kept per project; the run\'s guidance is set as text, never markup; over the limit is said (SP-545)', () => {
+  assert.equal(SUGGEST_GUIDANCE_LIMIT, GUIDANCE_LIMIT);
+  assert.equal(suggestGuidanceOver('x'.repeat(1000)), '');
+  assert.match(suggestGuidanceOver('x'.repeat(1001)), /at most 1,000 characters; this is 1,001/);
+  const app = pageScript();
+  assert.match(app, /<label class="suggest-guidance">Guidance <textarea rows="3" placeholder="[^"]+">\$\{escapeHtml\(savedSuggestGuidance\(board\.project\)\)\}<\/textarea>/);
+  assert.match(app, /guidedBy\.textContent = suggestGuidedLine\(latest\);/);
+  assert.match(app, /keepSuggestGuidance\(slug, guidance\.value\);/);
+});
+
+test('the Answer picker offers Tasks and Map; Map turns the Type picker off and the Guidance box names the subject; the choice is kept per project', () => {
+  assert.match(renderSuggestShapeOptions('tasks'), /^<option value="tasks" selected>Tasks<\/option><option value="map">Map<\/option>$/);
+  assert.match(renderSuggestShapeOptions('map'), /<option value="map" selected>Map<\/option>/);
+  assert.match(renderSuggestShapeOptions('list'), /<option value="tasks" selected>/, 'anything else is Tasks');
+  assert.match(suggestGuidancePlaceholder('map'), /subject to map/);
+  const { app, wire } = suggestWire();
+  assert.match(app, /const SUGGEST_SHAPE_KEY = 'tracker-suggest-next-shape';/);
+  assert.match(wire, /keepSuggestShape\(slug, shapePick\.value\);[\s\S]*?typePick\.disabled = shapePick\.value === 'map';\s*guidance\.placeholder = suggestGuidancePlaceholder\(shapePick\.value\);/);
+  assert.match(wire, /typePick\.disabled = running \|\| shapePick\.value === 'map';/);
+});
+
+const SAMPLE_MAP = {
+  title: 'Write the map of <accounts>',
+  summary: 'Half is there.',
+  have: [{ name: 'Mail <b>', note: 'set up', seen: { path: 'docs/PLAN.md' } }, { name: 'Queue', note: '', seen: { ticket: 'AL-1' } }],
+  missing: [{ name: 'Backups', why: 'one disk', from: 'the plan' }],
+  order: ['Backups'],
+  planNote: 'No plan document.',
+};
+
+test('a finished map draws Have, Missing and Suggested Order with the plan note, every word escaped, and files as one ticket holding the map', () => {
+  const html = renderSuggestMap(SAMPLE_MAP, { repo: 'me/app' });
+  for (const part of ['<h3>Have</h3>', '<h3>Missing</h3>', '<h3>Suggested Order</h3>', 'No plan document.']) assert.ok(html.includes(part), part);
+  assert.ok(html.includes('Mail &lt;b&gt;') && !html.includes('<b>'), 'text, never markup');
+  assert.ok(html.includes('https://github.com/me/app/blob/main/docs/PLAN.md') && html.includes('href="/t/AL-1"'));
+  const filed = mapTicket(SAMPLE_MAP);
+  assert.equal(filed.name, SAMPLE_MAP.title);
+  assert.match(filed.description, /Write the map below into a document in this project's `docs\/` folder/);
+  assert.match(filed.description, /## Have\n\n- Mail <b>: set up \(seen in docs\/PLAN\.md\)\n- Queue \(seen in AL-1\)/);
+  assert.match(filed.description, /## Missing\n\n- Backups: one disk \(from the plan\)\n\n## Suggested Order\n\n1\. Backups/);
+});
+
+test('File as One Ticket checks the project, files one Documentation ticket in Requested, keeps it at once, and does nothing once filed', () => {
+  const { wire } = suggestWire();
+  const file = wire.slice(wire.indexOf("mapButton.addEventListener('click'"), wire.indexOf("guidance.addEventListener('input'"));
+  assert.match(file, /if \(!map \|\| filing \|\| running \|\| mapState\.mapFiled\) return;/);
+  assert.ok(file.indexOf('/tickets/check`') < file.indexOf("status: 'Requested', type: 'documentation'"), 'checked, then filed');
+  assert.match(file, /filingState\.mapFiled = \{ id: ticket\.id, project: into \};\s*keepSuggestState\(slug, filingState\);/);
+});
+
+// ── The operator's own steps (SP-563) ────────────────────────────────────────
+
+const MIXED = [
+  { title: 'Sign the Mini in to the calendar', description: 'Open the calendar account.\nApprove it.', whose: 'operator' },
+  { title: 'Add a backup', whose: 'loop' },
+  { title: 'Paste the mail key', description: '', whose: 'operator' },
+  { title: 'Show who changed a ticket' },
+  { title: 'Pick the domain', description: 'Choose one.', whose: 'operator' },
+];
+
+test('the checklist takes the kept, unfiled rows marked as the operator\'s, in the order shown, one line each with its description under it (SP-563)', () => {
+  const state = suggestState(null, '2026-12-11T05:30:00.000Z', MIXED.length);
+  state.order = [4, 1, 0, 3, 2];
+  assert.deepEqual(ownRows(MIXED, state), [4, 0, 2]);
+  assert.deepEqual(ownRows(MIXED, { ...state, dropped: [0], filed: { 4: { id: 'AL-1', project: 'alpha' } } }), [2], 'unticked and filed rows stay out');
+  assert.deepEqual(checklistTicket(MIXED, ownRows(MIXED, state), state.at), {
+    name: 'Do my own steps from the suggestions of December 10, 2026',
+    description: '- [ ] Pick the domain\n  Choose one.\n- [ ] Sign the Mini in to the calendar\n  Open the calendar account.\n  Approve it.\n- [ ] Paste the mail key',
+  });
+});
+
+test('after the checklist is filed, File in This Order files only the loop rows, and the checklist takes one place (SP-563)', () => {
+  const state = suggestState(null, '2026-12-10T18:00:00.000Z', MIXED.length);
+  const one = { id: 'AL-9', project: 'alpha' };
+  state.filed = { 0: one, 2: one, 4: one };
+  const plan = filingPlan(state);
+  assert.deepEqual(plan.file, [1, 3]);
+  state.filed[1] = { id: 'AL-10', project: 'alpha' };
+  state.filed[3] = { id: 'AL-11', project: 'alpha' };
+  const waiting = { project: 'alpha', status: 'requested' };
+  assert.deepEqual([...orderPlan(plan.kept, state.filed, { 0: waiting, 2: waiting, 4: waiting }).byProject], [['alpha', ['AL-9', 'AL-10', 'AL-11']]]);
+  assert.equal(orderPlan(plan.kept, state.filed, { 0: { ...waiting, status: 'queued' }, 2: { ...waiting, status: 'queued' }, 4: { ...waiting, status: 'queued' } }).leftAlone.length, 1, 'named once');
+  assert.deepEqual(orderPlan(plan.kept, state.filed, { 0: null, 2: null, 4: null }).gone.map((g) => g.index), [0, 2, 4], 'every row is unticked');
+});
+
+test('File My Steps as One Checklist shows with two or more of his rows, files one Requested ticket, and marks each row with it (SP-563)', () => {
+  const { app, wire } = suggestWire();
+  assert.match(app, /<button type="button" class="btn file-mine" hidden>File My Steps as One Checklist<\/button>/);
+  assert.match(wire, /mineButton\.hidden = !state \|\| ownRows\(suggestions, state\)\.length < 2;/, 'one or none: no button');
+  const mine = wire.slice(wire.indexOf("mineButton.addEventListener('click'"), wire.indexOf("fileButton.addEventListener('click'"));
+  assert.match(mine, /\{ \.\.\.ticketOf, status: 'Requested', \.\.\.fromRun\(rows\) \}/);
+  assert.match(mine, /for \(const i of rows\) state\.filed\[i\] = \{ id: ticket\.id, project: slug \};\s*save\(\);/);
+});
+
+test('Leave Out My Own Steps is sent with the run, kept with it across a restart of the page, and said on the run line (SP-563)', async () => {
+  const asked = [];
+  const f = await fixture({ suggest: { run: async ({ input, leaveOutOperator }) => { asked.push([JSON.parse(input).leaveOutOperator, leaveOutOperator]); return [{ title: 'Mend it' }]; } } });
+  try {
+    const bad = await f.call('POST', '/projects/alpha/suggest-next', { body: { leaveOutOperator: 'yes' } });
+    assert.equal(bad.status, 400, bad.text);
+    assert.deepEqual(asked, [], 'nothing was run');
+    const started = await f.call('POST', '/projects/alpha/suggest-next', { body: { leaveOutOperator: true } });
+    assert.equal(started.body.run.leaveOutOperator, true);
+    assert.equal(suggestRunLine(started.body.run), 'Reading the project for its next tasks… This takes a few minutes; the list shows here when it is done. Your own steps are left out.');
+    const latest = await settledRun(f, 'alpha');
+    assert.deepEqual(asked, [[true, true]]);
+    assert.equal(suggestRunLine(latest.body), 'Your own steps were left out.');
+    await f.call('POST', '/projects/alpha/suggest-next', { body: {} });
+    const plain = await settledRun(f, 'alpha');
+    assert.deepEqual(asked[1], [undefined, undefined], 'unticked: as before');
+    assert.ok(!('leaveOutOperator' in plain.body));
+  } finally { await f.cleanup(); }
+  const { app, wire } = suggestWire();
+  assert.match(app, /const SUGGEST_LEAVE_KEY = 'tracker-suggest-next-leave-out';/);
+  assert.match(app, /<input type="checkbox" value="leave-out"\$\{savedSuggestLeaveOut\(board\.project\) \? ' checked' : ''\}/, 'drawn ticked after a reload');
+  assert.match(wire, /if \(shapePick\.value !== 'map' && leaveOut\.checked\) asked\.leaveOutOperator = true;/);
+  assert.match(wire, /keepSuggestLeaveOut\(slug, leaveOut\.checked\);/);
 });

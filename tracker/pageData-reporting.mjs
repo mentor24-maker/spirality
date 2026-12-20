@@ -37,6 +37,51 @@ export const REPORT_STARTERS = Object.freeze([
 /** The endings that close a ticket without finishing it, as the page lists them. */
 export const REPORT_NOT_FINISHED = Object.freeze(NOT_FINISHED_OUTCOMES.map((key) => Object.freeze({ key, label: OUTCOME_LABELS[key] })));
 
+/** How a filed suggestion's ticket ended, as the Suggestions section lists them (store.suggestUse). */
+export const SUGGEST_ENDINGS = Object.freeze([
+  Object.freeze({ key: 'open', label: 'Still Open' }),
+  Object.freeze({ key: 'done', label: OUTCOME_LABELS.done }),
+  Object.freeze({ key: 'duplicate', label: OUTCOME_LABELS.duplicate }),
+  Object.freeze({ key: 'wont-do', label: OUTCOME_LABELS['wont-do'] }),
+  Object.freeze({ key: 'other', label: 'Other' }),
+]);
+
+/**
+ * One set of kept runs added up: `{ runs, shown, filed, share, endings }`,
+ * `share` the filed part of those shown (null when none was shown) and
+ * `endings` one count per SUGGEST_ENDINGS key, adding up to `filed`.
+ */
+function suggestTally(runs) {
+  const shown = runs.reduce((n, r) => n + r.shown, 0);
+  const filed = runs.flatMap((r) => r.filed);
+  return {
+    runs: runs.length,
+    shown,
+    filed: filed.length,
+    share: shown ? filed.length / shown : null,
+    endings: Object.fromEntries(SUGGEST_ENDINGS.map(({ key }) => [key, filed.filter((e) => e === key).length])),
+  };
+}
+
+/**
+ * The Suggestions section's figures: the kept Suggest Next Tasks runs in the
+ * range, added up (`total`) and split `byType` (the type a run was asked for)
+ * and `byGuidance`. Only rows with a run are listed, so each split adds up to
+ * the total.
+ */
+function suggestionFigures(runs) {
+  const split = (rows) => rows.map(([label, test]) => ({ label, ...suggestTally(runs.filter(test)) })).filter((row) => row.runs > 0);
+  return {
+    total: suggestTally(runs),
+    endings: SUGGEST_ENDINGS.map(({ key, label }) => ({ key, label })),
+    byType: split([
+      ...[...Object.values(TYPE_LABELS), 'UX'].map((label) => [label, (r) => r.type === label]),
+      ['Any Type', (r) => r.type == null],
+    ]),
+    byGuidance: split([['With Guidance', (r) => r.guided], ['Without Guidance', (r) => !r.guided]]),
+  };
+}
+
 /** A ticket's type as REPORT_TYPES keys it: its type, or `none`. */
 function typeKey(ticket) {
   return TYPES.includes(ticket.type) ? ticket.type : 'none';
@@ -67,6 +112,39 @@ export const REPORT_RANGES = Object.freeze([
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The Recent Tasks panel's timeframes (the page's own presets, no custom range); `days: null` is all time. */
+export const RECENT_RANGES = Object.freeze({ week: 7, month: 30, quarter: 90, all: null });
+/** How many tasks the Recent Tasks panel can ask for. */
+export const RECENT_LIMITS = Object.freeze([10, 25, 50]);
+
+/**
+ * The Reporting page's Recent Tasks panel: the latest `limit` tasks that
+ * finished (finishedAt, as every other figure on the page counts it) in the
+ * `range` (a RECENT_RANGES key), newest first, each `{ id, name,
+ * projectName, at }`. `project` narrows to one slug; null is every project in
+ * `only`. Null when the project is not one the reader may see.
+ */
+export function recentTasksOf(store, { project = null, range, limit, now = Date.now(), only = null }) {
+  let projects = visibleProjects(store, only);
+  if (project != null) {
+    projects = projects.filter((p) => p.slug === project);
+    if (!projects.length) return null;
+  }
+  const days = RECENT_RANGES[range];
+  const rows = [];
+  for (const p of projects) {
+    for (const ticket of reportedTickets(store, p.slug)) {
+      const at = finishedAt(store, ticket);
+      const when = at == null ? Number.NaN : Date.parse(at);
+      if (Number.isNaN(when)) continue;
+      if (days != null && !(when > now - days * DAY_MS && when <= now)) continue;
+      rows.push({ id: ticket.id, name: ticket.name, projectName: p.name, at, when });
+    }
+  }
+  rows.sort((a, b) => b.when - a.when);
+  return rows.slice(0, limit).map(({ when, ...row }) => row);
+}
+
 /**
  * The custom range's days (SP-368), oldest first, each `{ day, started:
  * 0, finished: 0 }` with `day` the ISO time it starts. A day is 24 hours
@@ -86,7 +164,7 @@ export function customDaysOf({ from, to }) {
  * Midnight UTC of that date, moved by the zone's offset there; the offset
  * is read again at the moved instant, so a clock change that day is met.
  */
-function mountainMidnight(date) {
+export function mountainMidnight(date) {
   const [y, m, d] = String(date).split('-').map(Number);
   const utc = Date.UTC(y, m - 1, d);
   const offsetAt = (at) => {
@@ -176,13 +254,50 @@ function finishedAt(store, ticket) {
  * left out.
  */
 function statusSteps(store, ticket) {
+  return stepsOfEvents(store.listEvents(ticket.id));
+}
+
+/** statusSteps from a ticket's events already read (the pure half, so a caller with no store can use it). */
+export function stepsOfEvents(events) {
   const steps = [];
-  for (const e of store.listEvents(ticket.id)) {
+  for (const e of events) {
     if (e.field !== 'status' && e.field !== 'created') continue;
     const at = Date.parse(e.at);
     if (!Number.isNaN(at)) steps.push([at, e.to]);
   }
   return steps;
+}
+
+/**
+ * Every stretch a ticket spent in one stage, from its status steps:
+ * `[{ stage, start, end }]` in ms, `end` null for the stage it is in now
+ * (measured to `now` by the caller). Live ends the last stretch and has
+ * none of its own.
+ */
+export function stageStretches(steps) {
+  const out = [];
+  steps.forEach(([start, status], i) => {
+    if (statusOf(status) === LIVE) return;
+    out.push({ stage: statusOf(status), start, end: i + 1 < steps.length ? steps[i + 1][0] : null });
+  });
+  return out;
+}
+
+/**
+ * The median time, in ms, of the finished stretches in each stage:
+ * `Map(stage -> { median, count })`. `stretchLists` is one stageStretches
+ * answer per ticket. A stretch still open is not finished and is left out.
+ */
+export function stageMedians(stretchLists) {
+  const byStage = new Map();
+  for (const list of stretchLists) {
+    for (const s of list) {
+      if (s.end == null) continue;
+      if (!byStage.has(s.stage)) byStage.set(s.stage, []);
+      byStage.get(s.stage).push(Math.max(0, s.end - s.start));
+    }
+  }
+  return new Map([...byStage].map(([stage, ms]) => [stage, { median: median(ms), count: ms.length }]));
 }
 
 /**
@@ -328,7 +443,7 @@ export const TIME_SPLIT_TICKETS = 10;
 export const OUTCOME_TASKS = 200;
 
 /** The middle of a list of numbers (the mean of the middle two when even); null when empty. */
-function median(values) {
+export function median(values) {
   if (!values.length) return null;
   const sorted = values.slice().sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -456,6 +571,8 @@ function conflictsOf(store, projects) {
  * null with no estimate): `tasks` is the tasks counted as `finished` (and
  * the ones with hours are the human hours added up), `features` the Feature
  * ones counted in `byType.feature.finished`, so each list adds up to its figure.
+ * `custom.suggestions` (SP-568) is how the Suggest Next Tasks runs finished
+ * in the range were used (suggestionFigures), over every type of ticket.
  * `custom` may instead be `{ all: true }`: the same figures over all time,
  * equal to the fixed `all` range's, with `from` the Mountain-time midnight
  * of the day the first ticket in scope was filed (today, when there is none)
@@ -699,6 +816,8 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       notFinished: columnOf(notFinished, 'custom'),
       growth: { started: growthOfCustom('started'), finished: growthOfCustom('finished') },
       outcomes,
+      // By when the run finished; the Type picker is about tickets, so it does not narrow these.
+      suggestions: suggestionFigures(projects.flatMap((p) => store.suggestUse(p.slug)).filter((r) => within(customWindow, Date.parse(r.at)))),
       lists: { tasks: listOf(doneRows), features: listOf(featureRows) },
     };
   };

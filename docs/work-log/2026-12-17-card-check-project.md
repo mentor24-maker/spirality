@@ -1,0 +1,3 @@
+## 2026-12-17 — Let a project add its own read-only checks that a card can wait on (#550)
+
+Until now a card could only wait for a key to appear in Doppler. Many other cards ask Dane to report something only the project can look up, such as "this database file has been run". A project can now list small read-only commands in its settings file, and a card can name one with `Check: project <name>`. Each pass, the relay runs it. When the command says yes, the ticket moves on by itself and a note says so. When it says "not yet", or can't tell, the ticket stays with Dane and his button stays. The card carries only a name, so text on a ticket can never make the relay run anything. No project has any checks yet; each adds its own in its own queue.

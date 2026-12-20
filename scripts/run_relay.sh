@@ -91,6 +91,11 @@ while IFS= read -r line; do [ -n "$line" ] && SERVER_WATCH+=("$line"); done <<< 
 mkdir -p "$LOG_DIR"
 LOCK="$LOG_DIR/$LANE-relay.lock"
 SYNC_LOCK="$LOG_DIR/$LANE-sync.lock"
+# Passes in a row that gave up waiting for the sync lock: "<count> <first
+# skipped, epoch seconds> <lock folder>". The checkout-currency watchdog reads
+# it, so a lock that stays held is said on the bus, not only in this log. One
+# pass that takes the lock removes it.
+export RELAY_SYNC_SKIPS_FILE="$LOG_DIR/$LANE-sync-lock-skips"
 # Who holds a lock, and how a stale one is taken over (SP-456): the lanes' own
 # helpers, so the relay and the runner judge a lock by one rule.
 # shellcheck source=lib/lock_holder.sh
@@ -212,10 +217,9 @@ trap 'rm -rf "$LOCK" 2>/dev/null; [ -n "$PULL_OUTPUT" ] && rm -f "$PULL_OUTPUT";
 # other lane; a stale lock is cleared, judged as the lanes judge it: any lane's
 # runner, the relay or a release fetch may hold it, anything else is stale.
 take_sync_lock() {
-  local waited=0 holder
+  local waited=0
   until mkdir "$SYNC_LOCK" 2>/dev/null; do
-    holder="$(cat "$SYNC_LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$holder" ] && ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
+    if ! lock_holder_live "$SYNC_LOCK" "${SYNC_LOCK_HOLDERS[@]}"; then
       if take_over_stale_lock "$SYNC_LOCK"; then
         echo "[relay] cleared a STALE sync lock ($LOCK_STALE_WHY)"
         break
@@ -274,8 +278,16 @@ if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "main" ] && [ -z "$(git 
     RESTARTED="$(restart_server_if_changed "$BEFORE" "$(git rev-parse HEAD 2>/dev/null)" "$PREFIX" "$SERVER_JOB" "$SERVER_PORT" ${SERVER_WATCH[@]+"${SERVER_WATCH[@]}"})"
     [ -n "$RESTARTED" ] && echo "[relay] $RESTARTED"
     rm -rf "$SYNC_LOCK"
+    [ -z "$DRY_RUN" ] && rm -f "$RELAY_SYNC_SKIPS_FILE"
   else
     echo "[relay] another lane held the sync lock for two minutes — not pulling this pass"
+    if [ -z "$DRY_RUN" ]; then
+      read -r SKIPS SKIP_SINCE _ < "$RELAY_SYNC_SKIPS_FILE" 2>/dev/null || { SKIPS=0; SKIP_SINCE=""; }
+      case "$SKIPS" in ''|*[!0-9]*) SKIPS=0 ;; esac
+      case "$SKIP_SINCE" in ''|*[!0-9]*) SKIP_SINCE="$(date +%s)" ;; esac
+      [ "$SKIPS" -eq 0 ] && SKIP_SINCE="$(date +%s)"
+      printf '%s %s %s\n' "$((SKIPS + 1))" "$SKIP_SINCE" "$SYNC_LOCK" > "$RELAY_SYNC_SKIPS_FILE" 2>/dev/null || true
+    fi
   fi
 else
   echo "[relay] main checkout is not on a clean main — not pulling. Every pass runs stale code until it is put back on main."

@@ -7,8 +7,8 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo } from './render.mjs';
-import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, refreshing } from './app.mjs';
+import { renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo } from './render.mjs';
+import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, refreshing } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 
 /**
@@ -348,6 +348,62 @@ function keepSuggestState(slug, state) {
   } catch { /* the box still works; a redraw starts the list over */ }
 }
 
+/** The type picked for `slug`'s next-tasks runs, or '' for any. */
+export function savedSuggestType(slug) {
+  try { return JSON.parse(localStorage.getItem(SUGGEST_TYPE_KEY) ?? '{}')[slug] ?? ''; } catch { return ''; }
+}
+
+/** Keep `type` as `slug`'s picked type in this browser. */
+function keepSuggestType(slug, type) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SUGGEST_TYPE_KEY) ?? '{}');
+    all[slug] = type;
+    localStorage.setItem(SUGGEST_TYPE_KEY, JSON.stringify(all));
+  } catch { /* the picker still works; a reload shows Any Type */ }
+}
+
+/** Whether `slug`'s next-tasks runs leave out the operator's own steps (SP-563). */
+export function savedSuggestLeaveOut(slug) {
+  try { return JSON.parse(localStorage.getItem(SUGGEST_LEAVE_KEY) ?? '{}')[slug] === true; } catch { return false; }
+}
+
+/** Keep `leave` as `slug`'s Leave Out My Own Steps tick in this browser. */
+function keepSuggestLeaveOut(slug, leave) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SUGGEST_LEAVE_KEY) ?? '{}');
+    all[slug] = leave;
+    localStorage.setItem(SUGGEST_LEAVE_KEY, JSON.stringify(all));
+  } catch { /* the checkbox still works; a reload shows it unticked */ }
+}
+
+/** The answer picked for `slug`'s next-tasks runs: 'map', or 'tasks'. */
+export function savedSuggestShape(slug) {
+  try { return JSON.parse(localStorage.getItem(SUGGEST_SHAPE_KEY) ?? '{}')[slug] === 'map' ? 'map' : 'tasks'; } catch { return 'tasks'; }
+}
+
+/** Keep `shape` as `slug`'s picked answer in this browser. */
+function keepSuggestShape(slug, shape) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SUGGEST_SHAPE_KEY) ?? '{}');
+    all[slug] = shape;
+    localStorage.setItem(SUGGEST_SHAPE_KEY, JSON.stringify(all));
+  } catch { /* the picker still works; a reload shows Tasks */ }
+}
+
+/** The guidance typed for `slug`'s next-tasks runs, or ''. */
+export function savedSuggestGuidance(slug) {
+  try { return JSON.parse(localStorage.getItem(SUGGEST_GUIDANCE_KEY) ?? '{}')[slug] ?? ''; } catch { return ''; }
+}
+
+/** Keep `text` as `slug`'s typed guidance in this browser. */
+function keepSuggestGuidance(slug, text) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SUGGEST_GUIDANCE_KEY) ?? '{}');
+    all[slug] = text;
+    localStorage.setItem(SUGGEST_GUIDANCE_KEY, JSON.stringify(all));
+  } catch { /* the field still works; a reload shows it empty */ }
+}
+
 /** What the box says when a suggestion run could not be started or read (no word from the tracker). */
 const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
 
@@ -372,6 +428,23 @@ const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
  * project they went into). A step that fails says which and stops; each
  * filed ticket is kept at once, so pressing it again files nothing twice.
  * A failed run says why and offers Try Again.
+ *
+ * The Type picker beside the button (SP-544) asks for one type of task; the
+ * choice is kept per project, and a run's line names the type it was for.
+ *
+ * With two or more kept, unfiled rows marked as the operator's own (SP-563),
+ * "File My Steps as One Checklist" files them as one Requested ticket, and
+ * each of those rows then names it. The Leave Out My Own Steps checkbox
+ * beside the Type picker, kept per project, asks for a run without them.
+ *
+ * The Guidance field above it (SP-545) is sent with the run when filled in,
+ * kept per project as typed, and a run shows the guidance it was asked with.
+ *
+ * The Answer picker asks for Tasks or a Map, kept per project; Map turns the
+ * Type picker off and the Guidance box names the subject. A finished map is
+ * drawn in place of the rows, and "File as One Ticket" files it as one
+ * Documentation ticket in Requested, after the same project check. What it
+ * filed is kept for that run, so pressing it again files nothing twice.
  */
 export function wireSuggestNext(slug, view) {
   // The Suggest Next Tasks part of the Add Task box (SP-303), and the box it folds in.
@@ -380,16 +453,36 @@ export function wireSuggestNext(slug, view) {
   const run = box.querySelector('button.suggest-run');
   const runNote = box.querySelector('.run-note');
   const runRow = box.querySelector('.run-row');
+  const typeLabel = box.querySelector('label.suggest-type');
+  const typePick = typeLabel.querySelector('select');
+  const leaveLabel = box.querySelector('label.suggest-leave-out');
+  const leaveOut = leaveLabel.querySelector('input');
+  const shapeLabel = box.querySelector('label.suggest-shape');
+  const shapePick = shapeLabel.querySelector('select');
+  const mapBox = box.querySelector('.suggest-map');
+  const mapRow = box.querySelector('.map-row');
+  const mapButton = box.querySelector('button.file-map');
+  const mapFiled = box.querySelector('.map-filed');
+  const guidanceLabel = box.querySelector('label.suggest-guidance');
+  const guidance = guidanceLabel.querySelector('textarea');
+  const guidanceOver = guidanceLabel.querySelector('.guidance-over');
+  const guidedBy = box.querySelector('.guided-by');
   const list = box.querySelector('ol.suggestions');
   const fileRow = box.querySelector('.file-row');
   const fileButton = box.querySelector('button.file-order');
+  const mineButton = box.querySelector('button.file-mine');
   const fileNote = box.querySelector('.file-note');
   const question = main.querySelector('dialog.project-check');
   const path = `/projects/${encodeURIComponent(slug)}/suggest-next`;
   let suggestions = [];
   // The project's GitHub repository, from the latest run's answer: where a suggestion's file links go (SP-305).
   let repo = null;
+  // The kept run the rows shown came from, which a ticket filed from them names.
+  let runId = null;
   let state = null;
+  // The finished map shown, and what was filed from it ({ at, mapFiled }), or null for a task run.
+  let map = null;
+  let mapState = null;
   let polling = false;
   let filing = false;
   // A run is going: File in This Order's end must not turn the Suggest button back on.
@@ -407,15 +500,30 @@ export function wireSuggestNext(slug, view) {
   };
   const save = () => keepSuggestState(slug, state);
 
+  // The checklist button shows only with two or more of his own rows still to file.
+  const drawMine = () => {
+    mineButton.hidden = !state || ownRows(suggestions, state).length < 2;
+    mineButton.disabled = running || filing;
+  };
+
   // Draw the rows from `state`, putting focus back on a moved row's handle.
   const drawRows = (focusIndex = null) => {
     list.innerHTML = state ? renderSuggestRows(suggestions, state) : '';
     fileRow.hidden = !state;
+    drawMine();
     // SP-319: with suggestions showing, the one run button (Suggest Again)
     // sits at the right of the bottom row, across from File in This Order;
     // with none, it is back at the top. Its status line stays at the top.
     if (state) { if (run.parentNode !== fileRow) fileRow.append(run); }
     else if (run.parentNode !== runRow) runRow.prepend(run);
+    // The Type picker and the checkbox stay just before the button, wherever the button is.
+    run.before(leaveLabel);
+    leaveLabel.before(typeLabel);
+    typeLabel.before(shapeLabel);
+    // Guidance sits just above the row that holds them; moved only when it
+    // is elsewhere, so a redraw of the rows never takes focus from it.
+    const row = state ? fileRow : runRow;
+    if (guidanceLabel.nextElementSibling !== (state ? fileRow : runRow)) row.before(guidanceLabel);
     if (focusIndex != null) list.querySelector(`li[data-index="${focusIndex}"] .drag-handle`)?.focus();
   };
   const move = (from, to, focus = false) => {
@@ -428,24 +536,55 @@ export function wireSuggestNext(slug, view) {
   };
   const placeOf = (li) => state.order.indexOf(Number(li.dataset.index));
 
+  // Draw the map, its button, and the ticket it was filed as.
+  const drawMap = () => {
+    mapBox.hidden = !map;
+    mapRow.hidden = !map;
+    mapBox.innerHTML = map ? renderSuggestMap(map, { repo }) : '';
+    const filed = mapState?.mapFiled;
+    mapButton.disabled = running || filing || Boolean(filed);
+    mapFiled.innerHTML = filed ? `Filed <a href="/t/${encodeURIComponent(filed.id)}">${escapeHtml(filed.id)}</a>` : '';
+  };
+
   // A run's answer, as drawn: running (check back), failed (Try Again), or done (the rows).
   const show = (latest) => {
     if (!box.isConnected) return;
     if (filing) { held = latest; return; }
     say(runNote, suggestRunLine(latest), latest?.state === 'failed' ? 'error' : 'quiet');
+    guidedBy.textContent = suggestGuidedLine(latest);
+    guidedBy.hidden = !guidedBy.textContent;
     running = latest?.state === 'running';
     run.disabled = running;
+    shapePick.disabled = running;
+    typePick.disabled = running || shapePick.value === 'map';
+    leaveOut.disabled = running || shapePick.value === 'map';
+    guidance.disabled = running;
     // While a run is going its rows are about to be replaced: nothing is filed from them.
     fileButton.disabled = running;
+    mineButton.disabled = running || filing;
+    mapButton.disabled = running || Boolean(mapState?.mapFiled);
     run.textContent = latest?.state === 'failed' ? 'Try Again' : latest?.state === 'done' ? 'Suggest Again' : 'Suggest Next Tasks';
-    if (latest?.state === 'done' && Array.isArray(latest.suggestions)) {
+    if (latest?.state === 'done' && latest.shape === 'map' && latest.map) {
+      map = latest.map;
+      repo = typeof latest.repo === 'string' ? latest.repo : null;
+      const kept = savedSuggestState(slug);
+      mapState = kept?.at === latest.at ? kept : { at: latest.at, mapFiled: null };
+      suggestions = [];
+      state = null;
+      drawRows();
+      drawMap();
+    } else if (latest?.state === 'done' && Array.isArray(latest.suggestions)) {
+      map = null;
+      mapState = null;
+      drawMap();
       suggestions = latest.suggestions;
+      runId = Number.isInteger(latest.id) ? latest.id : null;
       repo = typeof latest.repo === 'string' ? latest.repo : null;
       state = suggestState(savedSuggestState(slug), latest.at, suggestions.length);
       save();
       drawRows();
     } else if (latest?.state !== 'running') {
-      if (latest?.state === 'failed') { suggestions = []; state = null; }
+      if (latest?.state === 'failed') { suggestions = []; state = null; map = null; mapState = null; drawMap(); }
       drawRows();
     }
     if (latest?.state === 'running') checkBack();
@@ -478,11 +617,16 @@ export function wireSuggestNext(slug, view) {
   };
 
   run.addEventListener('click', async () => {
+    const over = suggestGuidanceOver(guidance.value);
+    if (over) { say(guidanceOver, over, 'error'); guidance.focus(); return; }
     run.disabled = true;
     say(runNote, 'Starting…');
     let started;
+    // A map has no type.
+    const asked = shapePick.value === 'map' ? { shape: 'map' } : typePick.value ? { type: typePick.value } : {};
+    if (shapePick.value !== 'map' && leaveOut.checked) asked.leaveOutOperator = true;
     try {
-      ({ run: started } = await api('POST', path, {}));
+      ({ run: started } = await api('POST', path, { ...asked, ...(guidance.value.trim() ? { guidance: guidance.value.trim() } : {}) }));
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; no suggestions were asked for.');
       say(runNote, `No suggestions this time: ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED}`, 'error');
@@ -492,6 +636,93 @@ export function wireSuggestNext(slug, view) {
     }
     show(started);
   });
+
+  typePick.addEventListener('change', () => {
+    keepSuggestType(slug, typePick.value);
+    // The picked option is now the drawn one, so the page's own redraw is not held back by it.
+    for (const o of typePick.options) o.defaultSelected = o.selected;
+  });
+
+  leaveOut.addEventListener('change', () => {
+    keepSuggestLeaveOut(slug, leaveOut.checked);
+    // What is ticked is now what is drawn, as with the picker above.
+    leaveOut.defaultChecked = leaveOut.checked;
+  });
+
+  shapePick.addEventListener('change', () => {
+    keepSuggestShape(slug, shapePick.value);
+    for (const o of shapePick.options) o.defaultSelected = o.selected;
+    typePick.disabled = shapePick.value === 'map';
+    guidance.placeholder = suggestGuidancePlaceholder(shapePick.value);
+    leaveOut.disabled = shapePick.value === 'map';
+  });
+
+  // File as One Ticket: the project check, then one Documentation ticket in Requested.
+  mapButton.addEventListener('click', async () => {
+    if (!map || filing || running || mapState.mapFiled) return;
+    const ticketOf = mapTicket(map);
+    const filingState = mapState;
+    filing = true;
+    mapButton.disabled = true;
+    run.disabled = true;
+    const done = (said) => {
+      filing = false;
+      run.disabled = running;
+      if (held !== undefined) {
+        const latest = held;
+        held = undefined;
+        show(latest);
+      } else drawMap();
+      showMessage(said);
+    };
+    showMessage({ kind: 'info', text: 'Checking the project…' });
+    // A check that cannot run files here, and the message says so.
+    let suggest = null;
+    let unchecked = false;
+    try {
+      ({ suggest } = await api('POST', `/projects/${encodeURIComponent(slug)}/tickets/check`, ticketOf));
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; nothing was filed. Press File as One Ticket again once signed in.');
+      unchecked = true;
+    }
+    let into = slug;
+    if (suggest) {
+      const choice = await askProject(question, suggest);
+      if (choice === 'move') into = suggest.slug;
+      else if (choice !== 'keep') return done({ kind: 'info', text: 'Nothing was filed.' });
+    }
+    showMessage({ kind: 'info', text: 'Filing…' });
+    let ticket;
+    try {
+      ticket = await api('POST', `/projects/${encodeURIComponent(into)}/tickets`, { ...ticketOf, status: 'Requested', type: 'documentation' });
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the map may not have been filed. Check the Requested stage before pressing File as One Ticket again.');
+      return done({ kind: 'error', text: `Not filed: ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED}` });
+    }
+    // Kept at once, so pressing it again never files it twice.
+    filingState.mapFiled = { id: ticket.id, project: into };
+    keepSuggestState(slug, filingState);
+    const outcome = unchecked
+      ? { kind: 'error', text: `Filed ${ticket.id}. The project check could not run, so it went into the project shown.` }
+      : { kind: 'success', text: `Filed ${ticket.id}.` };
+    done(outcome);
+    // The new ticket shows in its stage once the page reads again.
+    try {
+      await drawAgain(() => drawProject(slug, view));
+      const again = main.querySelector('details.add-task .suggest-next');
+      if (again) again.closest('details.add-task').open = true;
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${ticket.id} was filed.`);
+    }
+  });
+
+  guidance.addEventListener('input', () => {
+    keepSuggestGuidance(slug, guidance.value);
+    // What is typed is now what is drawn, as with the picker above.
+    guidance.defaultValue = guidance.value;
+    say(guidanceOver, suggestGuidanceOver(guidance.value), 'error');
+  });
+  say(guidanceOver, suggestGuidanceOver(guidance.value), 'error');
 
   // The i on a row (SP-304): its suggestion's About box, found by the
   // suggestion's own index, so a moved row's i opens its own. Close, Escape
@@ -533,6 +764,7 @@ export function wireSuggestNext(slug, view) {
       const i = Number(li.dataset.index);
       state.dropped = e.target.checked ? state.dropped.filter((d) => d !== i) : [...new Set([...state.dropped, i])];
       save();
+      drawMine();
     }
   });
   // The keyboard: the arrow keys on a row's handle move it up or down one, Home and End to the ends.
@@ -572,6 +804,59 @@ export function wireSuggestNext(slug, view) {
     for (const li of list.querySelectorAll('.dragging')) li.classList.remove('dragging');
   });
 
+  // What a ticket filed from these rows says it came from; a server from before kept runs sends no id.
+  const fromRun = (rows) => (runId == null ? {} : { suggestion: { run: runId, places: rows.map((i) => i + 1) } });
+
+  // File My Steps as One Checklist: his own kept rows, as one Requested ticket in this project.
+  mineButton.addEventListener('click', async () => {
+    if (!state || filing || running) return;
+    const rows = ownRows(suggestions, state);
+    if (rows.length < 2) return;
+    const ticketOf = checklistTicket(suggestions, rows, state.at);
+    filing = true;
+    fileButton.disabled = true;
+    mineButton.disabled = true;
+    run.disabled = true;
+    const done = (text, kind) => {
+      filing = false;
+      fileButton.disabled = running;
+      run.disabled = running;
+      if (held !== undefined) {
+        const latest = held;
+        held = undefined;
+        show(latest);
+      } else drawRows();
+      say(fileNote, text, kind);
+    };
+    say(fileNote, 'Filing your steps as one checklist…');
+    let ticket;
+    try {
+      ticket = await api('POST', `/projects/${encodeURIComponent(slug)}/tickets`, { ...ticketOf, status: 'Requested', ...fromRun(rows) });
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the checklist may not have been filed. Check the Requested stage before pressing File My Steps as One Checklist again.');
+      return done(`Not filed: ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED}`, 'error');
+    }
+    // Kept at once, so neither button files these rows again.
+    for (const i of rows) state.filed[i] = { id: ticket.id, project: slug };
+    save();
+    const said = `Filed ${ticket.id}: ${rows.length} of your steps as one checklist.`;
+    done(said, 'quiet');
+    // The new ticket shows in its stage once the page reads again; the box keeps its rows and says what was filed.
+    try {
+      await drawAgain(() => drawProject(slug, view));
+      const again = main.querySelector('details.add-task .suggest-next');
+      if (again) {
+        again.closest('details.add-task').open = true;
+        const line = again.querySelector('.file-note');
+        line.classList.remove('error');
+        line.classList.add('quiet');
+        line.textContent = said;
+      }
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn(`You were signed out after filing: ${said}`);
+    }
+  });
+
   // File in This Order: file what is kept and not yet filed, then put the kept ones still waiting in order.
   fileButton.addEventListener('click', async () => {
     if (!state || filing || running) return;
@@ -582,6 +867,7 @@ export function wireSuggestNext(slug, view) {
     }
     filing = true;
     fileButton.disabled = true;
+    mineButton.disabled = true;
     run.disabled = true;
     const done = (text, kind) => {
       filing = false;
@@ -621,7 +907,7 @@ export function wireSuggestNext(slug, view) {
       say(fileNote, `${named()}Filing "${s.title}"…`);
       let ticket;
       try {
-        ticket = await api('POST', `/projects/${encodeURIComponent(into)}/tickets`, { name: s.title, description: s.description ?? '', status: 'Requested' });
+        ticket = await api('POST', `/projects/${encodeURIComponent(into)}/tickets`, { name: s.title, description: s.description ?? '', status: 'Requested', ...fromRun([i]) });
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; "${s.title}" may not have been filed. Check the Requested stage before pressing File in This Order again.`);
         return done(`${named()}${uncheckedLine()}Not filed: "${s.title}": ${err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED} No order was set. Press File in This Order again to file the rest.`, 'error');
@@ -651,9 +937,11 @@ export function wireSuggestNext(slug, view) {
       state.dropped = [...new Set([...state.dropped, ...order.gone.map((g) => g.index)])];
       save();
     }
+    // Rows filed as one checklist share a ticket: it is named once.
+    const gone = [...new Set(order.gone.map((t) => t.id))];
     const aside = [
       order.leftAlone.length ? `${andList(order.leftAlone.map((t) => t.id))} ${order.leftAlone.length === 1 ? 'is' : 'are'} already past Requested, so ${order.leftAlone.length === 1 ? 'its' : 'their'} place was left alone.` : '',
-      order.gone.length ? `${andList(order.gone.map((t) => t.id))} ${order.gone.length === 1 ? 'is' : 'are'} no longer in this project (deleted or moved), so ${order.gone.length === 1 ? 'it was' : 'they were'} left out of the order and unticked.` : '',
+      gone.length ? `${andList(gone)} ${gone.length === 1 ? 'is' : 'are'} no longer in this project (deleted or moved), so ${gone.length === 1 ? 'it was' : 'they were'} left out of the order and unticked.` : '',
     ].filter(Boolean).join(' ');
     say(fileNote, `${named()}Setting their order…`);
     for (const [project, ids] of order.byProject) {
@@ -691,7 +979,7 @@ export function wireSuggestNext(slug, view) {
     if (!latest || !box.isConnected) return;
     show(latest);
     // Only on the Suggest side: a run or unfiled rows never flip the checkbox (SP-303).
-    if (mayOpen && savedSuggestSwitch() && (running || (latest.state === 'done' && state && filingPlan(state).file.length))) fold.open = true;
+    if (mayOpen && savedSuggestSwitch() && (running || (latest.state === 'done' && (state ? filingPlan(state).file.length : map && !mapState.mapFiled)))) fold.open = true;
   })();
 }
 

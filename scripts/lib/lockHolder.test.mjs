@@ -163,6 +163,44 @@ test("relay: the sync lock is judged the same way: a stale holder is cleared, a 
   }
 });
 
+/** The lane runner's take_sync_lock function, as shipped. */
+function runnerSyncFunction() {
+  const start = RUNNER.indexOf('take_sync_lock() {');
+  const end = RUNNER.indexOf('\n}\n', start);
+  assert.ok(start > 0 && end > start, 'take_sync_lock is not where the test expects it in loop_runner.sh');
+  return RUNNER.slice(start, end + 3);
+}
+
+test("an ownerless sync lock (no pid file): older than a minute it is taken over and logged, younger it is waited on", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp591-'));
+  try {
+    const sync = join(dir, 'x-sync.lock');
+    const log = join(dir, 'lane.log');
+    const relay = `SYNC_LOCK="${sync}"\nsleep() { command sleep 0.05; }\n${relaySyncFunction()}\nif take_sync_lock; then echo "TOOK $(cat "$SYNC_LOCK/pid")"; else echo "WAITED"; fi`;
+    const lane = `SYNC_LOCK="${sync}"\nLOG="${log}"\nsleep() { command sleep 0.05; }\n${runnerSyncFunction().replace('-ge 600', '-ge 10')}\nif take_sync_lock; then echo "TOOK $(cat "$SYNC_LOCK/pid")"; else echo "WAITED"; fi`;
+    // The lane waits up to 600s in 5-second steps; the test shortens that to two steps.
+    const aged = () => { mkdirSync(sync); spawnSync('touch', ['-t', '202001010000', sync]); };
+
+    aged();
+    const r = bash(relay);
+    assert.match(r.out, /^\[relay\] cleared a STALE sync lock \(no pid recorded\)\nTOOK \d+$/);
+
+    rmSync(sync, { recursive: true, force: true });
+    aged();
+    assert.match(bash(lane).out, /^TOOK \d+$/);
+    assert.match(readFileSync(log, 'utf8'), /\[loop-runner\] \d\d:\d\d:\d\d cleared a STALE sync lock \(no pid recorded\)/);
+
+    // Just made, no pid written yet: its maker may be about to write one.
+    rmSync(sync, { recursive: true, force: true });
+    mkdirSync(sync);
+    assert.equal(bash(relay).out, 'WAITED');
+    assert.equal(bash(lane).out, 'WAITED');
+    assert.ok(existsSync(sync) && !existsSync(join(sync, 'pid')), 'the fresh folder was left alone');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /**
  * Two relay passes that both judge the same stale lock before either takes it
  * over: a barrier wraps take_over_stale_lock so both have judged it first.

@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, renderReplyForm, statusLabel, renderQuickAction, uploadEach } from './render.mjs';
+import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
 import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedView, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
@@ -45,6 +45,8 @@ export async function drawTicket(id, said = null, kept = null) {
   // (SP-424), then his words and the loop's brief; the right column holds
   // the commands, the files made and the rest of the ticket.
   const inline = loopHasIt(t);
+  // SP-593: the file picker is on the left, a person's only: under his move's controls, or at the foot of the column.
+  const upload = me?.kind === 'human' ? renderUploadForm() : '';
   const ticketBody = `
       <p class="meta">
         <span>${escapeHtml(t.id)}</span><span>${escapeHtml(t.projectName)}</span>
@@ -74,16 +76,16 @@ export async function drawTicket(id, said = null, kept = null) {
       ${renderCloseAction(t)}
       ${renderGoAction(t)}
       ${renderPickAction(t)}
+      ${renderWordsAction(t)}
+      ${renderChatAction(t)}
       ${renderBugReportActions(t)}`;
-  // SP-486: in his two statuses the reply box is the last thing in the pod, under the Test Instructions.
-  const reply = renderReplyForm(t, me?.name);
   main.innerHTML = `
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
       ${renderHeldUp(t, sinceTime)}
-      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t) : renderQuickAction(t, { actions, reply })}</div>
+      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload }) : renderQuickAction(t, { actions, upload })}</div>
       <div class="act">
       ${renderCommands(t)}
-      ${inline ? actions + reply : renderFilesMade(t)}
+      ${inline ? actions : renderFilesMade(t)}
       <div class="details">${ticketBody}</div>
       ${renderDeleteAction(t)}
       </div>
@@ -163,18 +165,22 @@ export async function drawTicket(id, said = null, kept = null) {
   // reports in the message strip (UI_DOCTRINE 7): a failed post says so and
   // keeps the page as it was; nothing is called posted that did not save.
   const pickForm = main.querySelector('form.pick-action');
+  const pickSelect = pickForm?.querySelector('select');
+  // Choosing posts at once (SP-587); the placeholder, value '', posts nothing.
+  pickSelect?.addEventListener('change', () => { if (pickSelect.value) pickForm.requestSubmit(); });
   pickForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const letter = pickForm.querySelector('select').value;
+    const letter = pickSelect.value;
     if (!letter) return showMessage({ kind: 'error', text: 'Not posted: there is nothing to send.' });
-    const button = pickForm.querySelector('button');
-    button.disabled = true;
+    if (pickSelect.disabled) return;
+    pickSelect.disabled = true;
     showMessage({ kind: 'info', text: 'Posting…' });
     try {
       await api('POST', `/tickets/${encodeURIComponent(t.id)}/comments`, { body: letter });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; your answer was not posted.');
-      button.disabled = false;
+      pickSelect.disabled = false;
+      pickSelect.value = '';
       return showMessage({ kind: 'error', text: `Not posted: ${err.message}` });
     }
     try {
@@ -186,6 +192,32 @@ export async function drawTicket(id, said = null, kept = null) {
       showMessage({ kind: 'error', text: `Posted, but the page could not refresh (${err.message}). Reload to see it.` });
     }
   });
+  // The answers the card names, one button each (SP-626): pressing one posts
+  // it, with no second question. Reported as the pick list reports.
+  const wordButtons = [...main.querySelectorAll('form.words-action button')];
+  for (const button of wordButtons) {
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      const answer = button.value;
+      for (const b of wordButtons) b.disabled = true;
+      showMessage({ kind: 'info', text: 'Posting…' });
+      try {
+        await api('POST', `/tickets/${encodeURIComponent(t.id)}/comments`, { body: answer });
+      } catch (err) {
+        if (err instanceof SignedOut) return drawSignIn('You were signed out; your answer was not posted.');
+        for (const b of wordButtons) b.disabled = false;
+        return showMessage({ kind: 'error', text: `Not posted: ${err.message}` });
+      }
+      try {
+        await drawAgain(() => drawTicket(t.id));
+        afterPost();
+        showMessage({ kind: 'success', text: `Posted \u201c${answer}\u201d as your answer.` });
+      } catch (err) {
+        if (err instanceof SignedOut) return drawSignIn('You were signed out; your answer was posted, but the page could not show it.');
+        showMessage({ kind: 'error', text: `Posted, but the page could not refresh (${err.message}). Reload to see it.` });
+      }
+    });
+  }
   // A held bug report's Approve and Reject (SP-287): his own status changes,
   // the same PATCH the Change panel sends, guarded on the status and version
   // the page was drawn with, and each read back. Reject is two writes: the
@@ -277,7 +309,7 @@ export async function drawTicket(id, said = null, kept = null) {
   const panel = wireEditPanel(t);
   if (kept) {
     // No box while his answer is in: nothing typed there to put back.
-    const keptBox = main.querySelector('form.reply textarea, form.add-comment textarea');
+    const keptBox = main.querySelector('form.add-comment textarea');
     if (keptBox) keptBox.value = kept.reply;
     panel?.restore(kept);
   }
@@ -295,14 +327,10 @@ export async function drawTicket(id, said = null, kept = null) {
   // Add Comment (SP-291), on a ticket a loop has: posted exactly as typed
   // through the same call as the reply box, the page then drawn again from
   // the server so the comment shown is the one stored. A failed post says so
-  // and keeps the words. A #reply address (the list's Reply icon) lands here.
+  // and keeps the words.
   const commentForm = main.querySelector('form.add-comment');
   if (commentForm) {
     const commentBox = commentForm.querySelector('textarea');
-    if (location.hash === '#reply' && !refreshing) {
-      commentForm.scrollIntoView({ block: 'center' });
-      commentBox.focus();
-    }
     commentForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const button = commentForm.querySelector('button');
@@ -329,35 +357,6 @@ export async function drawTicket(id, said = null, kept = null) {
       }
     });
   }
-  // While his answer is in there is no reply box (renderReplyForm): the
-  // notice is all the page says, and a #reply address just shows it.
-  const form = main.querySelector('form.reply');
-  if (!form) return;
-  const box = form.querySelector('textarea');
-  // Arrived by a Reply icon: go straight to the box.
-  if (location.hash === '#reply' && !refreshing) {
-    form.scrollIntoView({ block: 'center' });
-    box.focus();
-  }
-  const note = form.querySelector('.note');
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const button = form.querySelector('button');
-    button.disabled = true;
-    note.className = 'note quiet';
-    note.textContent = 'Posting…';
-    try {
-      // Exactly as typed: no trimming, no formatting. "merge" arrives as "merge".
-      await api('POST', `/tickets/${encodeURIComponent(t.id)}/comments`, { body: box.value });
-      await drawAgain(() => drawTicket(t.id));
-      afterPost();
-    } catch (err) {
-      if (err instanceof SignedOut) return drawSignIn('You were signed out; your reply was not posted.');
-      note.className = 'note error';
-      note.textContent = `Not posted: ${err.message}`;
-      button.disabled = false;
-    }
-  });
 }
 
 /**
@@ -403,7 +402,7 @@ function wireEditPanel(t) {
   const tagBox = panel.querySelector('#edit-tag');
   // What is typed and not yet saved, except the field this save sends.
   const typed = (field) => ({
-    reply: main.querySelector('form.reply textarea, form.add-comment textarea')?.value ?? '',
+    reply: main.querySelector('form.add-comment textarea')?.value ?? '',
     tag: field === 'tags' ? '' : tagBox.value,
     name: field !== 'name' && nameBox && nameBox.value !== t.name ? nameBox.value : null,
     description: field !== 'description' && !editor.hidden ? area.value : null,
@@ -508,20 +507,28 @@ function wireEditPanel(t) {
   // outcome goes to the message strip (UI_DOCTRINE 7) after the page is drawn
   // again, so the new files show under Attachments; nothing failed is ever
   // reported as uploaded.
-  const fileBox = panel.querySelector('#edit-files');
-  panel.querySelector('.edit-upload').addEventListener('click', async () => {
+  // The picker sits in the left column now (SP-593), outside the panel.
+  const fileBox = main.querySelector('#edit-files');
+  const uploadBox = main.querySelector('.upload-files');
+  main.querySelector('.edit-upload').addEventListener('click', async () => {
     if (saving) return;
     const files = [...(fileBox.files ?? [])];
     if (!files.length) return showMessage({ kind: 'error', text: 'Pick a file first: nothing was uploaded.' });
+    const twice = duplicateUploads(files, t.attachments);
+    if (twice.length && !confirm(`${twice.join(', ')} ${twice.length === 1 ? 'is' : 'are'} already on this ticket. Upload ${twice.length === 1 ? 'it' : 'them'} again?`)) return;
     saving = true;
-    const held = [...panel.querySelectorAll('input, select, textarea, button')].filter((c) => !c.disabled);
+    const held = [...panel.querySelectorAll('input, select, textarea, button'), ...uploadBox.querySelectorAll('input, button')].filter((c) => !c.disabled);
     for (const c of held) c.disabled = true;
-    const { message, signedOut } = await uploadEach(files, (file) => uploadFile(t.id, file), {
+    const { message, signedOut, uploaded } = await uploadEach(files, (file) => uploadFile(t.id, file), {
       max: MAX_FILE,
       isSignedOut: (err) => err instanceof SignedOut,
       onEach: (file) => showMessage({ kind: 'info', text: `Uploading ${file.name}…` }),
     });
     if (signedOut) return drawSignIn(`You were signed out. ${message.text}`);
+    if (uploaded.length) {
+      message.text += ' It is now listed under Attachments.';
+      fileBox.value = '';
+    }
     try {
       await drawAgain(() => drawTicket(t.id, { message }, typed('files')));
     } catch (err) {

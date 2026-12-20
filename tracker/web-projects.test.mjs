@@ -647,7 +647,10 @@ test('the setup pages are served to a browser at /setup/new, /setup/<slug> and i
     assert.equal((await f.call('GET', '/setup/press-play')).status, 503);
     assert.equal((await f.call('GET', '/setup/press-play', { token: null })).status, 401);
     // /setup/fields is only ever the call.
-    assert.notEqual((await fetch(`${f.url}/setup/fields`, { headers: html })).headers.get('content-type'), 'text/html; charset=utf-8');
+    // A browser asking for it signed out is sent to the front page, never given the setup page itself.
+    const fields = await fetch(`${f.url}/setup/fields`, { headers: html, redirect: 'manual' });
+    assert.notEqual(fields.status, 200);
+    assert.notEqual(fields.headers.get('content-type'), 'text/html; charset=utf-8');
   } finally { await f.cleanup(); }
 });
 

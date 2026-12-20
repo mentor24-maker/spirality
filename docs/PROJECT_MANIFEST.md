@@ -64,6 +64,10 @@ What each version added:
   - Added to version 2 later, both optional (SP-465, 2026-11-30):
     `dopplerOperatorConfig` and `dopplerLaneTokenFile`. A version 2 manifest
     needs no change.
+  - Added to version 2 later, optional (SP-534, 2026-12-07): `sqlPaths`. A
+    version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-629, 2026-12-17): `cardChecks`. A
+    version 2 manifest needs no change.
 
 ## What each entry below says
 
@@ -203,8 +207,11 @@ to each lane pass as `DOPPLER_TOKEN`, so the pass's Doppler commands (the
 door's `doppler run`) reach only the lanes' own config, even though this
 machine's own Doppler login reaches every config. The runner's own read of
 the lanes' Claude sign-in still uses the machine's login. A leading `~/` is
-the home folder. `scripts/move_operator_token.sh` makes the token and writes
-the file, readable by its owner only.
+the home folder. For Spirality's own lanes `scripts/move_operator_token.sh`
+makes the token and writes the file; for every other project
+`scripts/scope_project_lanes.sh` does (SP-608), at
+`~/.config/spirality/<projectSlug>-lanes.doppler-token`, and the project's
+manifest names that path. Either way the file is readable by its owner only.
 
 When the file is named but missing or empty, the pass runs on the machine's
 own Doppler login, as before, and the log says so in a line starting
@@ -218,6 +225,37 @@ lanes are not scoped yet").
 - **Required**: no
 - **Default**: none (`null`): passes use the machine's own Doppler login
 - **Example**: `"~/.config/spirality/spirality-lanes.doppler-token"`
+
+### `dopplerWriteTokenFile`
+
+A file, outside the repository, holding a Doppler service token with **write**
+access to `dopplerConfig` (SP-642). Only the tracker server reads it, and only
+for the Reporting page's Switch Account control, which sets `CLAUDE_ACCOUNT`.
+The lanes' own token (`dopplerLaneTokenFile`) is read-only and stays that way.
+A leading `~/` is the home folder; the file is readable by its owner only and
+holds one word. When it is not named, missing or empty, the page shows the
+account in use and says the switch is not set up; nothing else changes.
+
+- **Kind**: text; `null` is the same as left out
+- **Required**: no
+- **Default**: none (`null`): the Switch Account control is off
+- **Example**: `"~/.config/spirality/spirality-switch.doppler-token"`
+
+### `ownLanes`
+
+The decision that says this project runs its own lanes (SP-636), such as
+`"WC-278"` for WaveCenter, where Dane decided it stays separate from
+Spirality and reaches the tracker only through its API. With it set,
+`scripts/install_loop_runner.sh` refuses `--install`, `--uninstall` and
+`--rename-from` for the project (exit 2, with or without `--take-over`),
+`npm run clickup -- release name` refuses to name it a release (exit 2), and
+`scripts/scope_project_lanes.sh` leaves it out and makes no token. The key
+belongs in the project's own manifest, filed through its own queue.
+
+- **Kind**: text, the ticket id of the decision; `null` is the same as left out
+- **Required**: no
+- **Default**: none (`null`): Spirality's tools treat the project as before
+- **Example**: `"WC-278"`
 
 ### `launchdPrefix`
 
@@ -258,6 +296,18 @@ test, in any folder; any other path is one file.
 - **Kind**: list of text (may be empty)
 - **Required**: yes
 - **Example**: `["CLAUDE.md", "docs/LOOP_ENGINEERING.md", "docs/DOCTRINE.md", ".claude/skills/", ".claude/settings.json", ".github/workflows/"]`
+
+### `sqlPaths`
+
+The folders holding database files the operator runs by hand. A pull request
+that adds or changes a `.sql` file in one cannot reach `Ready to launch` on a
+card without that file's run block (`DOCTRINE 6.5`). Left out or empty, every
+`.sql` file in a pull request counts.
+
+- **Kind**: list of text (may be empty)
+- **Required**: no
+- **Default**: `[]`
+- **Example** (not Spirality's): `["docs/SQL"]`
 
 ### `autoMergeLanes`
 
@@ -563,6 +613,38 @@ tracker project, so on a ClickUp project every post would be refused.
 - **Default**: `[]`
 - **Example**: `[{ "name": "broken-links", "command": "node scripts/broken_links.mjs", "everyMinutes": 60, "alarm": false }]` (Spirality has none)
 
+### `cardChecks`
+
+The project's own read-only facts that a ticket's card can wait on (SP-629,
+`docs/LOOP_CONTRACT.md`, "A card names a check"). A card says `Check: project
+<name>` above its `Your move:` line; the relay runs the named command on its
+passes and, when it exits 0, moves the ticket on without his reply. The card
+carries a name only, never a command or an argument, so text on a ticket can
+never make the relay run anything: the command comes from this file on the
+project's `main`. Each entry is an object:
+
+| Field | Required | What it is |
+|---|---|---|
+| `name` | yes | a short slug (`db-file-run`), unique within the list |
+| `command` | yes | the program, then each argument, as separate strings (no shell), run from the project's checkout |
+| `timeoutSeconds` | no, default `20` | a whole number from 1 to 60; past it the command is stopped and counts as "cannot tell" |
+
+The command **must only read**: it changes nothing and calls nothing of
+Spirality's, and it is not given the tracker's sign-in. It exits 0 when the
+fact is true, 3 when it is not true yet, and anything else means "cannot
+tell" (so does a time-out, or a command that cannot start). Only exit 0 moves
+a ticket; anything else leaves it with him and his button in place. Only the
+first line it prints is ever shown, with secret values hidden.
+
+A wrong entry (a missing or unknown field, a command written as one string, a
+name listed twice, a time limit over 60) is refused, naming the entry and the
+field. `ask` refuses a card naming a check this list does not have.
+
+- **Kind**: a list of the objects above
+- **Required**: no
+- **Default**: `[]`
+- **Example**: `[{ "name": "db-file-run", "command": ["node", "scripts/has_run.mjs", "0042_add_assets"] }]` (Spirality has none)
+
 ### `lanePauseCommand`
 
 The project's own pause switch for its lanes (SP-395), for a project that
@@ -736,6 +818,13 @@ An object with exactly these three fields:
 
 The server must be a launchd job of the same user, installed by the project
 itself; Spirality only restarts it.
+
+A lane can also restart it on request, with no pull: `npm run clickup --
+restart-server` (SP-628), for a change no file carries (a key just saved in
+Doppler). It restarts only this `job`, takes no name, and exits 0 only when a
+new process answers on `port`, printing when it started in Mountain time;
+`--dry-run` names the job, port and how long it has run and restarts nothing.
+A project with no `server` field gets exit 2 and nothing is done.
 
 - **Kind**: an object `{ "job", "port", "watch" }`, as above; `null` is the
   same as left out

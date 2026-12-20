@@ -29,6 +29,9 @@
  * has `tracker` `"api"` and ClickUp ids `"0"`, and is never asked for it.
  */
 import { ProjectConfigError } from '../../lib/projectConfig.mjs';
+import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_PLAIN_TOKEN_KEY, CLAUDE_TOKEN_KEY_PREFIX, claudeSignIn } from './claudeAccount.mjs';
+
+export { claudeSignIn };
 
 /**
  * Who signs in to the tracker, and the Doppler secret holding each one's
@@ -93,7 +96,10 @@ export const EXPECTED_SECRETS = [
   ...TRACKER_SEATS.map(({ secret, kind, what }) => ({ name: secret, what, ...(kind === 'human' ? { trackerHome: true } : {}) })),
   { name: 'RESEND_API_KEY', trackerHome: true, what: 'the Resend key the tracker sends the hand-over email with' },
   { name: 'TRACKER_NOTIFY_TO', trackerHome: true, what: "the operator's address for the hand-over email" },
-  { name: 'CLAUDE_CODE_OAUTH_TOKEN', lanesHome: true, what: "the lanes' long-lived Claude sign-in (claude setup-token), stored by scripts/claude_token_to_doppler.sh" },
+  // The plain key keeps working until it is retired (SP-581); an account's own
+  // token, picked by the switch, stands in for it (claudeSignIn, doctorReport).
+  { name: CLAUDE_PLAIN_TOKEN_KEY, lanesHome: true, plainClaudeToken: true, what: "the lanes' long-lived Claude sign-in (claude setup-token), stored by scripts/claude_token_to_doppler.sh" },
+  { name: CLAUDE_ACCOUNT_SWITCH_KEY, lanesHome: true, optional: true, what: `the account the lanes sign in as; its token is ${CLAUDE_TOKEN_KEY_PREFIX}<ACCOUNT> (scripts/claude_account_switch.sh)` },
 ];
 
 /**
@@ -130,12 +136,12 @@ export function doctorTarget(config, secrets = EXPECTED_SECRETS) {
   const lanes = laneSeats(config).map(({ secret, what }) => ({ name: secret, what }));
   const expected = [...secrets, ...lanes]
     .filter((s) => (home || (!s.trackerHome && !s.lanesHome)) && (clickup || !s.clickup))
-    .map(({ name, what }) => (operatorConfig && operatorSecrets.has(name)
+    .map(({ name, what, optional, plainClaudeToken }) => (operatorConfig && operatorSecrets.has(name)
       // A copy still in the lanes' config is one a lane can read: flagged,
       // never "not needed". While it is there, the operator's config's copy
       // may only be inherited from it (a branch config), so both show.
       ? { name, what, configs: [operatorConfig], notIn: [lanesConfig] }
-      : { name, what, configs: [lanesConfig] }));
+      : { name, what, configs: [lanesConfig], ...(optional ? { optional } : {}), ...(plainClaudeToken ? { plainClaudeToken } : {}) }));
   return { project: config.dopplerProject, configs, expected };
 }
 
@@ -144,8 +150,12 @@ export function doctorTarget(config, secrets = EXPECTED_SECRETS) {
  * to the set of names it holds, or to null when the config could not be read.
  * Returns one row per expected name and whether everything required is there.
  */
-export function doctorReport(present, expected, configs) {
-  const rows = expected.map(({ name, configs: needed, notIn = [] }) => ({
+export function doctorReport(present, expected, configs, { switchValue = null } = {}) {
+  // The plain Claude token is not needed while the switch names an account
+  // whose token is stored (SP-583); an optional key (the switch) may be unset.
+  const lanesNames = present[configs[0]];
+  const viaAccount = lanesNames ? claudeSignIn(lanesNames, switchValue).via === 'account' : false;
+  const rows = expected.map(({ name, configs: needed, notIn = [], optional, plainClaudeToken }) => ({
     name,
     cells: Object.fromEntries(configs.map((config) => {
       const names = present[config];
@@ -155,10 +165,13 @@ export function doctorReport(present, expected, configs) {
       }
       if (!needed.includes(config)) return [config, 'not needed'];
       if (!names) return [config, 'unreadable'];
-      return [config, names.has(name) ? 'present' : 'MISSING'];
+      if (names.has(name)) return [config, 'present'];
+      if (optional) return [config, 'not set'];
+      if (plainClaudeToken && viaAccount) return [config, 'via account'];
+      return [config, 'MISSING'];
     })),
   }));
-  const ok = rows.every((row) => Object.values(row.cells).every((c) => c === 'present' || c === 'not needed'));
+  const ok = rows.every((row) => Object.values(row.cells).every((c) => c === 'present' || c === 'not needed' || c === 'not set' || c === 'via account'));
   return { rows, ok };
 }
 

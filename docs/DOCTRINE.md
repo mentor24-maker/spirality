@@ -39,7 +39,7 @@ own to keep. A rule about the loop lives only here (CLAUDE.md, "Loop code lives
 only in Spirality"), and StarCaster's doctrine points to it.
 
 **Adding a rule.** Number it after the last section of its part (the next one
-in part 6 is 6.26), so a number is never reused for a different rule in
+in part 6 is 6.28), so a number is never reused for a different rule in
 either repository. Write the incident, then **Do this**.
 
 
@@ -606,11 +606,34 @@ suppresses info messages, not those tables. An agent moving a credential INTO
 Doppler that way exposed a live ClickUp token and a Google API key in one
 session, while believing it was following this section.
 
-So: Doppler belongs on the `get` side of a pipe, never the `set` side. A value
-that has to be *entered* into Doppler goes in through the dashboard, by Dane —
-that is the "makes a value new" case, and it always was. And before piping a
-secret anywhere, check what the receiving command prints on success; "it moves
-between two stores" is not the test, "does anything render it" is.
+So: for an agent, Doppler belongs on the `get` side of a pipe, never the `set`
+side. A value that has to be *entered* into Doppler is entered by Dane — that
+is the "makes a value new" case, and it always was. And before piping a secret
+anywhere, check what the receiving command prints on success; "it moves between
+two stores" is not the test, "does anything render it" is.
+
+**How Dane enters a value: his Terminal or Doppler's own page, the Terminal
+by default.** His words, 2026-12-14: "Either method is acceptable. We'll
+typically default to terminal." The Terminal command takes the value from his
+clipboard and throws away what `doppler secrets set` prints, so nothing
+reaches the screen:
+
+```bash
+pbpaste | doppler secrets set <NAME> -p <project> -c <config> --silent >/dev/null && echo saved
+```
+
+- **The order of the steps is part of the command** (2026-12-14, Reel
+  Spinner's database keys). He was told to copy the key and then run the
+  command; copying the command out of the chat replaced the key on the
+  clipboard, Doppler stored the command's own text, and Terminal still said
+  `saved`. Write the steps as: paste the command into Terminal **without
+  pressing Return**, copy the value in the browser, then press Return.
+- **`saved` proves a write, not the value.** Afterwards the session checks
+  what kind of value landed, by its prefix and length and never by printing
+  it, and proves it against the service it opens
+  ([onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md)).
+- A value with no page to copy it from, or one he would rather see as he
+  enters it, goes in through Doppler's page. Either is his to choose.
 
 Deleting a GitHub secret is refused outright by the session's safety classifier
 (three attempts, 2026-08-31). That is correct behaviour, not a bug to route
@@ -1153,6 +1176,17 @@ branch link and one block for two files are all refused
 `task` do not check: a spec may name a `.sql` file without handing it over.
 Nothing checks a chat reply in a session started by hand, so there this rule
 is still the control.
+
+**A pull request's database files are on its `Ready to launch` card**
+(SP-534, 2026-12-07). Dane ran seven StarCaster database files only after the
+weekly report (SC-959) listed them: nothing shown to him while the features
+were built said a file was waiting, only a standing noticeboard ticket he never
+opened. Now `ask --status "Ready to launch"` reads the pull request's files
+from GitHub and refuses (exit 2) a card whose `@@NEEDED` has no block for each
+`.sql` file added or changed (inside the manifest's `sqlPaths`, when set). Files
+that cannot be read refuse too (exit 1). `@@NEEDED` opens with "Run this before
+you test.", never with the block itself: the card's banner joins the first line
+and would break it.
 
 **Also:**
 
@@ -2194,3 +2228,52 @@ git -C ~/WebApps/<project> cat-file -e origin/main:<path> && echo present
 Say in the report which commit was read (`git log origin/main -1`). A list in
 a doc of what each project carries is a starting point, checked the same way
 before it is relied on.
+
+### 6.27 A command run to look must not be able to write: `plutil -extract` replaces the file it reads
+
+**2026-12-06 and 2026-12-08, WaveCenter's review lane.** On 2026-12-06 at
+11:29 AM MT Spirality's review lane on the Mini, reviewing SP-513, "Tell Dane
+which background jobs did not come back after the Mini restarts", wanted to
+see what a launch file ran. It typed:
+
+```bash
+P=~/Library/LaunchAgents/com.wavecenter.loop-review.plist
+plutil -extract ProgramArguments json "$P" 2>/dev/null | head -c 400
+```
+
+It printed nothing and exited 0. `plutil -extract` with the `json` or `xml1`
+format writes its answer **over the file it was given** unless `-o` names
+somewhere else; only the `raw` format prints. So the launch file became one
+line, 91 bytes: the list of the lane's three arguments. (Run again on a copy
+of a good file on 2026-12-10, the command left the same 91 bytes.)
+
+Nothing noticed, because launchd reads a launch file only when it loads the
+job. The lane kept running from the copy in memory for two days. On
+2026-12-08 at 6:52 AM the Mini's desktop session ended
+([MINI_CRASHES.md](MINI_CRASHES.md#when-the-desktop-session-ends-and-the-mini-keeps-running)),
+and after the restart launchd could not load the file. WaveCenter's reviews
+stopped for three hours. The after-restart check, the very change that review
+had passed, printed `all jobs back`: it left out a job whose launch file did
+not read as a boot job (§3.11, a survey that skips what it cannot read).
+
+**Do this:**
+
+- To read a launch file, use `plutil -p <file>`, or
+  `plutil -extract <key> <format> -o - <file>`. Never `-extract` or
+  `-convert` without `-o -`: `-convert` rewrites the file too.
+- Before running any command on a file you mean only to read, know where its
+  output goes. `sed -i`, `plutil`, and a `>` onto the file being read all
+  write in place. A look-up that prints nothing and exits 0 is the sign it
+  wrote somewhere.
+- A config file that a running service has already loaded can be destroyed
+  with no symptom until the next restart. After any restart of the Mini, lint
+  every launch file:
+  `for f in ~/Library/LaunchAgents/*.plist; do plutil -lint "$f" >/dev/null || echo "DAMAGED $f"; done`
+
+**Enforced by** `scripts/hooks/block_plutil_in_place.cjs` (SP-571), a Bash
+hook that refuses `plutil -convert`, or `-extract` in any format but `raw`,
+with no `-o`, before the command runs. It is registered twice:
+`.claude/settings.json` (Spirality's own sessions and lanes) and
+`plugin/hooks/hooks.json` (every project's lanes). It reads the command's
+text, so a script that runs plutil gets round it, and so does a `sed -i` or a
+`>` onto the file being read: the rule above still has to be followed.

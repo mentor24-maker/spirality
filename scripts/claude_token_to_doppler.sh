@@ -1,7 +1,14 @@
 #!/bin/bash
-# Store the lanes' long-lived Claude sign-in in Doppler (SP-385).
+# Store a Claude account's long-lived sign-in for the lanes in Doppler (SP-385;
+# one token per account since SP-581).
 #
 #   bash scripts/claude_token_to_doppler.sh
+#
+# It asks which account the token is for (a token cannot name its own account,
+# so the answer is the only record) and stores it as
+# CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>, then offers to make that account the one
+# the lanes use (the CLAUDE_ACCOUNT switch). Change the switch later with no
+# new token: bash scripts/claude_account_switch.sh <account>
 #
 # Run it on the machine the lanes run on, by the person whose Claude account
 # the loops run on, right after `claude setup-token` (a browser login that
@@ -23,8 +30,9 @@
 set -u
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 
-KEY=CLAUDE_CODE_OAUTH_TOKEN
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/claude_account.sh
+source "$REPO/scripts/lib/claude_account.sh"
 DOPPLER_BIN="${DOPPLER_BIN:-$(command -v doppler || true)}"
 
 fail() { echo "NOT stored: $*" >&2; exit 1; }
@@ -36,8 +44,23 @@ PROJECT="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config
 CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerConfig)" || fail "could not read dopplerConfig from $REPO's project config."
 [ -n "$PROJECT" ] && [ -n "$CONFIG" ] || fail "$REPO's project config names no Doppler project and config."
 
-echo "This stores the lanes' Claude sign-in as $KEY in Doppler $PROJECT/$CONFIG."
-echo "Make the token first with: claude setup-token"
+echo "This stores one Claude account's sign-in for the lanes in Doppler $PROJECT/$CONFIG."
+echo "Make the token first, signed in to that account, with: claude setup-token"
+# A token cannot say whose it is, so this answer is the only record. A short
+# word, letters and digits; never the account's e-mail address.
+ACCOUNT="${CLAUDE_ACCOUNT_ANSWER:-}"
+if [ -z "$ACCOUNT" ]; then
+  printf 'Which account is this token for? A short name (letters, digits, _): '
+  IFS= read -r ACCOUNT
+fi
+ACCOUNT="${ACCOUNT#"${ACCOUNT%%[![:space:]]*}"}"
+ACCOUNT="${ACCOUNT%"${ACCOUNT##*[![:space:]]}"}"
+if [ -z "$ACCOUNT" ]; then
+  echo "NOT stored: no account name was given. Run this again and name the account." >&2
+  exit 2
+fi
+KEY="$(claude_account_key "$ACCOUNT")" || fail "\"$ACCOUNT\" is not an account name: use letters, digits and _ only (no spaces, no @ or .)."
+echo "It will be stored as $KEY."
 printf 'Paste the token (it will not show), then press Return: '
 TOKEN=""
 IFS= read -rs TOKEN
@@ -74,5 +97,22 @@ fi
 [ -n "$SAME" ] || fail "$KEY in Doppler $PROJECT/$CONFIG reads back different from what was pasted. Run this again."
 
 echo "Stored: $KEY is set in Doppler $PROJECT/$CONFIG and reads back the same (the value is not shown)."
-echo "Every lane's next pass signs in with it; its log says \"signs in to Claude with $KEY from Doppler $PROJECT/$CONFIG\"."
-echo "The tracker's title and next-task suggestions use it from the tracker's next restart."
+
+# Offer to make this the account the lanes use. Return alone says no.
+ANSWER="${CLAUDE_ACCOUNT_SWITCH_ANSWER:-}"
+if [ -z "$ANSWER" ]; then
+  printf 'Make %s the account the lanes use from their next pass? [y/N] ' "$ACCOUNT"
+  IFS= read -r ANSWER
+fi
+case "$ANSWER" in
+  [yY]|[yY][eE][sS])
+    if ! bash "$REPO/scripts/claude_account_switch.sh" "$ACCOUNT"; then
+      echo "The token is stored, but the switch was not set. Run: bash scripts/claude_account_switch.sh $ACCOUNT" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "The lanes' account is unchanged. To use this one: bash scripts/claude_account_switch.sh $ACCOUNT"
+    ;;
+esac
+echo "The tracker's title and next-task suggestions still read the plain CLAUDE_CODE_OAUTH_TOKEN until SP-582 lands."

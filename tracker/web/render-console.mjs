@@ -210,8 +210,8 @@ const AREA_PAD = 1.5;
 const AREA_HEAD = 6;
 /** The largest and smallest tile, in map units: tiles shrink as an area fills. */
 export const TILE_MAX = 16;
-export const TILE_MIN = 6;
-/** Below this size a tile drops its facts strip; below TILE_TINY, its picture too. */
+export const TILE_MIN = 5;
+/** Below this size a tile drops its facts strip; below TILE_TINY, its number shrinks and the logo fills the tile. */
 export const TILE_COMPACT = 14;
 export const TILE_TINY = 9;
 /**
@@ -240,7 +240,7 @@ export function areaGrid(area, n) {
   const biggest = Math.max(TILE_MIN, Math.floor(Math.min(TILE_MAX, w, h) * 2) / 2);
   let fit = null;
   for (let size = biggest; size >= TILE_MIN; size -= 0.5) {
-    const gap = Math.max(0.8, size * 0.08);
+    const gap = Math.max(0.4, size * 0.05);
     const cols = Math.max(1, Math.floor((w + gap) / (size + gap)));
     const rows = Math.max(1, Math.floor((h + gap) / (size + gap)));
     fit = { size, gap: tidy(gap), cols, rows };
@@ -574,21 +574,10 @@ export function renderDetours() {
 export const DETOURS_KEY = 'Green arrows move a ticket forward; red arrows send it back, to wait on your answer or to be built again. Hover an arrow to see when a ticket takes it.';
 
 /**
- * Where every request comes from (SP-374): a funnel over Requested, as wide as
- * it (app.css), linking to the Add Task page. It sits above the map, outside
- * its areas, so every part of the map is still a stage.
- */
-export function renderFunnel() {
-  return '<a class="map-funnel" href="/new" title="Add a task: every request starts here, in Requested">'
-    + '<svg class="map-funnel-shape" viewBox="0 0 32 10" preserveAspectRatio="none" aria-hidden="true"><polygon points="0.5,0.5 31.5,0.5 24,9.5 8,9.5"/></svg>'
-    + '<span class="map-funnel-label">Task Submitted</span></a>';
-}
-
-/**
  * The /in-flight answer as the Console shows it for one project (its
  * Project picker): only that project's tickets, every project still listed
  * for the picker. `slug` empty, or naming no project in the answer, is "All
- * Projects": the answer as it came. The map, its counts, the funnel and the
+ * Projects": the answer as it came. The map, its counts and the
  * Features key are all drawn from what this returns, so they agree.
  */
 export function consoleForProject(answer, slug) {
@@ -603,8 +592,7 @@ export function consoleForProject(answer, slug) {
  * MAP_AREAS each a
  * `map-area` with its name, its count and its tiles placed by placeArea. The
  * map's areas come in the loop's own order, so a narrow screen, which stacks
- * them, reads the same path. The "Task Submitted" funnel (renderFunnel) sits
- * over Requested, above the map. Live shows the launches /in-flight sends (the last day's, on the server's clock), each
+ * them, reads the same path. Live shows the launches /in-flight sends (the last day's, on the server's clock), each
  * fading with age. The routes' arrows (renderDetours, SP-334) lie over the
  * areas, with a line under the map saying what green and red mean. A ticket whose
  * status is not on the map is listed under it ("Other Statuses"), so no
@@ -647,7 +635,7 @@ export function renderConsole(answer, now = Date.now(), { running = [] } = {}) {
   const other = others.length
     ? `<section class="console-other"><h2>Other Statuses</h2><div class="tiles">${others.map((t) => tile(t)).join('')}</div></section>`
     : '';
-  return `<div class="console">${renderFunnel()}<div class="console-map" role="group" aria-label="The loop">${MAP_AREAS.map(areaHtml).join('')}${renderDetours()}</div>`
+  return `<div class="console"><div class="console-map" role="group" aria-label="The loop">${MAP_AREAS.map(areaHtml).join('')}${renderDetours()}</div>`
     + `<p class="map-detours-key quiet">${escapeHtml(DETOURS_KEY)}</p>${other}</div>`;
 }
 

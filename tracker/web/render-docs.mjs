@@ -136,6 +136,45 @@ export function renderProgressReports(reports, { slug, projectName }) {
 }
 
 /**
+ * SP-624: the sections of a weekly report, in the order its menu shows them.
+ * The one place to add a section: one entry here (its `key` is the address
+ * fragment) plus the drawing code in the `drawn` map inside `drawReport`.
+ */
+export const REPORT_SECTIONS = [
+  { key: 'top-five', label: 'Top Five Developments' },
+  { key: 'dev-progress', label: 'Dev Progress Report' },
+];
+
+/** The section an address fragment (`#dev-progress`) names; the first one when it names none. */
+export const reportSectionFor = (hash) => REPORT_SECTIONS.find((s) => `#${s.key}` === hash)?.key ?? REPORT_SECTIONS[0].key;
+
+/** The report's menu: one link per section, the current one marked. */
+export function renderReportMenu(current) {
+  return `<nav class="tabs report-menu" aria-label="Report Sections">${REPORT_SECTIONS.map((s) => `<a href="#${s.key}"${s.key === current ? ' aria-current="page"' : ''}>${escapeHtml(s.label)}</a>`).join('')}</nav>`;
+}
+
+/**
+ * The Top Five Developments section above a progress report's text
+ * (tracker/topDevelopments.mjs): each development's headline, its paragraph
+ * and its tickets as links. `top` is the report's `topFive` answer:
+ * `written` (with `developments`, or a `summary` line when there are none),
+ * `failed` (with the `problem`) or `pending`.
+ */
+export function renderTopFive(top) {
+  const head = '<h2>Top Five Developments</h2>';
+  if (top?.state === 'none') return `<section class="top-five">${head}<p class="quiet">This week's report was written before the Top Five Developments section existed.</p></section>`;
+  if (!top || top.state === 'pending') return `<section class="top-five">${head}<p class="quiet">Being written; check back within the hour.</p></section>`;
+  if (top.state === 'failed') {
+    return `<section class="top-five">${head}<p class="quiet">It could not be written yet: ${escapeHtml(top.problem ?? 'the writer did not answer')}. It is tried again within the hour.</p></section>`;
+  }
+  if (!top.developments.length) return `<section class="top-five">${head}<p>${escapeHtml(top.summary)}</p></section>`;
+  const item = (d, i) => `<li class="top-five-item"><h3>${i + 1}. ${escapeHtml(d.headline)}</h3><p>${escapeHtml(d.paragraph)}</p>${d.tickets.length
+    ? `<p class="quiet top-five-tickets">Tickets: ${d.tickets.map((id) => `<a href="/tickets/${encodeURIComponent(id)}">${escapeHtml(id)}</a>`).join(', ')}</p>`
+    : ''}</li>`;
+  return `<section class="top-five">${head}<ol class="top-five-list">${top.developments.map(item).join('')}</ol></section>`;
+}
+
+/**
  * SP-195: the Docs page's Reference Docs and Work Log section. Every file
  * there is one of the repository's docs/ Markdown files; its kind comes
  * from its folder and its date from the `YYYY-MM-DD` a file name starts

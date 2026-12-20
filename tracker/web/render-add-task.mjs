@@ -101,7 +101,10 @@ export function filingPlan(state) {
  * A started one is left alone; one deleted or moved to another project is
  * `gone`, since naming it would make the whole order call fail.
  * Answers `{ byProject, leftAlone, gone }`: byProject maps a project to its
- * ids in the order shown; the other two are lists of `{ index, id }`.
+ * ids in the order shown; the other two are lists of `{ index, id }`. Rows
+ * filed as one ticket (the checklist, SP-563) share its id: it takes one
+ * place, the first of theirs, and is named once as left alone, while `gone`
+ * keeps every row so each is unticked.
  */
 export function orderPlan(kept, filed, now = {}) {
   const byProject = new Map();
@@ -113,11 +116,35 @@ export function orderPlan(kept, filed, now = {}) {
     if (Object.hasOwn(now, index)) {
       const t = now[index];
       if (!t || t.project !== f.project) { gone.push({ index, id: f.id }); continue; }
-      if (t.status !== 'requested') { leftAlone.push({ index, id: f.id }); continue; }
+      if (t.status !== 'requested') {
+        if (!leftAlone.some((l) => l.id === f.id)) leftAlone.push({ index, id: f.id });
+        continue;
+      }
     }
-    byProject.set(f.project, [...(byProject.get(f.project) ?? []), f.id]);
+    const ids = byProject.get(f.project) ?? [];
+    if (!ids.includes(f.id)) byProject.set(f.project, [...ids, f.id]);
   }
   return { byProject, leftAlone, gone };
+}
+
+/** The kept, not yet filed rows the run marked as the operator's own, in the order shown (SP-563). */
+export function ownRows(suggestions, state) {
+  return filingPlan(state).file.filter((i) => suggestions[i]?.whose === 'operator');
+}
+
+/**
+ * The one ticket those rows file as (SP-563): named for the day of the run
+ * that finished at `at`, Mountain time, with one checklist line per row and
+ * that row's description indented under it.
+ */
+export function checklistTicket(suggestions, rows, at) {
+  const day = new Date(at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'long', day: 'numeric', year: 'numeric' });
+  const line = (s) => {
+    const under = String(s.description ?? '').trim();
+    const indented = under ? `\n${under.split('\n').map((l) => (l.trim() ? `  ${l.trimEnd()}` : '')).join('\n')}` : '';
+    return `- [ ] ${String(s.title ?? '').replace(/\s+/g, ' ').trim()}${indented}`;
+  };
+  return { name: `Do my own steps from the suggestions of ${day}`, description: rows.map((i) => line(suggestions[i] ?? {})).join('\n') };
 }
 
 /** "SP-1", "SP-1 and SP-2", "SP-1, SP-2 and SP-3". */
@@ -126,12 +153,121 @@ export function andList(items) {
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-/** The box's line for a run: what is going on, or why it failed. Empty for a finished one. */
+/**
+ * The box's line for a run: what is going on, or why it failed. A finished
+ * one is named only by what it was asked for: its type, and whether the
+ * operator's own steps were left out (SP-563).
+ */
 export function suggestRunLine(run) {
   if (!run) return '';
-  if (run.state === 'running') return 'Reading the project for its next tasks… This takes a few minutes; the list shows here when it is done.';
+  if (run.shape === 'map') {
+    if (run.state === 'running') return 'Reading the project to draw its map… This takes a few minutes; the map shows here when it is done.';
+    return run.state === 'failed' ? `No map this time: ${run.message ?? 'the run failed.'}` : '';
+  }
+  const type = SUGGEST_TYPES.find((t) => t.name === run.type);
+  const left = run.leaveOutOperator;
+  if (run.state === 'running') return `Reading the project for its next ${type ? type.running : 'tasks'}… This takes a few minutes; the list shows here when it is done.${left ? ' Your own steps are left out.' : ''}`;
   if (run.state === 'failed') return `No suggestions this time: ${run.message ?? 'the run failed.'}`;
-  return '';
+  if (left) return `${type ? `Suggested ${type.heading}. ` : ''}Your own steps were left out.`;
+  return type ? `Suggested ${type.heading}` : '';
+}
+
+/**
+ * The types a next-tasks run may be asked for: the tracker's own four
+ * (lib/ticketClass.js TYPE_LABELS) and UX, which is only a kind of run, each
+ * with how a run's line names it.
+ */
+export const SUGGEST_TYPES = Object.freeze([
+  { name: 'Feature', heading: 'Features', running: 'features' },
+  { name: 'Fix', heading: 'Fixes', running: 'fixes' },
+  { name: 'Operational', heading: 'Operational Tasks', running: 'operational tasks' },
+  { name: 'Documentation', heading: 'Documentation Tasks', running: 'documentation tasks' },
+  // Not a ticket type: only a run can be asked for it (SP-648).
+  { name: 'UX', heading: 'UX Improvements', running: 'UX improvements' },
+]);
+
+/** The two answers a run may be asked for. */
+export const SUGGEST_SHAPES = Object.freeze([{ value: 'tasks', label: 'Tasks' }, { value: 'map', label: 'Map' }]);
+
+/** The Answer picker's options, `picked` selected; Tasks otherwise. */
+export function renderSuggestShapeOptions(picked) {
+  const shape = picked === 'map' ? 'map' : 'tasks';
+  return SUGGEST_SHAPES.map((o) => `<option value="${o.value}"${o.value === shape ? ' selected' : ''}>${o.label}</option>`).join('');
+}
+
+/** What the Guidance box asks for, by the answer picked: with Map it names the subject. */
+export function suggestGuidancePlaceholder(shape) {
+  return shape === 'map'
+    ? 'The subject to map, for example: every account and system this project should control'
+    : 'Optional: what should the suggestions focus on or avoid?';
+}
+
+/**
+ * A finished map as drawn: its title and summary, the plan note when there is
+ * one, then Have, Missing and Suggested Order. A file in Have opens on the
+ * project's GitHub repository (`repo`), a ticket on its page. Every word is
+ * escaped: a map is text, never markup.
+ */
+export function renderSuggestMap(map, { repo = null } = {}) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const seen = (l) => {
+    if (typeof l?.ticket === 'string' && l.ticket) return ` <a href="/t/${encodeURIComponent(l.ticket)}">${escapeHtml(l.ticket)}</a>`;
+    if (typeof l?.path !== 'string' || !l.path) return '';
+    const href = suggestionFileHref(repo, l.path);
+    const path = `<code>${escapeHtml(l.path)}</code>`;
+    return href ? ` <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${path}</a>` : ` ${path}`;
+  };
+  const have = list(map?.have).map((h) => `<li><strong>${escapeHtml(h.name)}</strong>${h.note ? `: ${escapeHtml(h.note)}` : ''}${seen(h.seen)}</li>`).join('');
+  const missing = list(map?.missing).map((m) => `<li><strong>${escapeHtml(m.name)}</strong>${m.why ? `: ${escapeHtml(m.why)}` : ''}${m.from ? ` <span class="quiet">From: ${escapeHtml(m.from)}</span>` : ''}</li>`).join('');
+  const order = list(map?.order).map((n) => `<li>${escapeHtml(n)}</li>`).join('');
+  return `<h2>${escapeHtml(map?.title ?? '')}</h2>`
+    + (map?.summary ? `<p>${escapeHtml(map.summary)}</p>` : '')
+    + (map?.planNote ? `<p class="plan-note">${escapeHtml(map.planNote)}</p>` : '')
+    + `<h3>Have</h3>${have ? `<ul>${have}</ul>` : '<p class="quiet">Nothing found.</p>'}`
+    + `<h3>Missing</h3>${missing ? `<ul>${missing}</ul>` : '<p class="quiet">Nothing found.</p>'}`
+    + (order ? `<h3>Suggested Order</h3><ol>${order}</ol>` : '');
+}
+
+/**
+ * The one ticket a map files as: the map's title, and a description asking
+ * for the map to be written into the project's `docs/` folder, with the map
+ * itself below.
+ */
+export function mapTicket(map) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const where = (l) => (l?.ticket || l?.path ? ` (seen in ${l.ticket ?? l.path})` : '');
+  const section = (heading, lines) => `## ${heading}\n\n${lines.length ? lines.join('\n') : 'Nothing found.'}`;
+  return {
+    name: map.title,
+    description: [
+      'Write the map below into a document in this project\'s `docs/` folder, where later runs of Suggest Next Tasks will read it. Check each line against the project as you write it, and correct what is wrong.',
+      ...(map.summary ? [map.summary] : []),
+      ...(map.planNote ? [map.planNote] : []),
+      section('Have', list(map.have).map((h) => `- ${h.name}${h.note ? `: ${h.note}` : ''}${where(h.seen)}`)),
+      section('Missing', list(map.missing).map((m) => `- ${m.name}${m.why ? `: ${m.why}` : ''}${m.from ? ` (from ${m.from})` : ''}`)),
+      section('Suggested Order', list(map.order).map((n, i) => `${i + 1}. ${n}`)),
+    ].join('\n\n'),
+  };
+}
+
+/** The longest guidance a run takes: the server's own limit (tracker/nextSuggest.mjs). */
+export const SUGGEST_GUIDANCE_LIMIT = 1000;
+
+/** What to say when the typed guidance is over the limit, or '' when it is not. */
+export function suggestGuidanceOver(text) {
+  const length = String(text ?? '').trim().length;
+  return length > SUGGEST_GUIDANCE_LIMIT ? `Guidance can be at most 1,000 characters; this is ${length.toLocaleString('en-US')}. Shorten it to get suggestions.` : '';
+}
+
+/** The line under a run's own: the guidance it was asked with, as plain text, or ''. */
+export function suggestGuidedLine(run) {
+  return run?.guidance ? `Guided by: ${run.guidance}` : '';
+}
+
+/** The Type picker's options, `picked` selected; Any Type (no value) otherwise. */
+export function renderSuggestTypeOptions(picked) {
+  return [{ value: '', label: 'Any Type' }, ...SUGGEST_TYPES.map((t) => ({ value: t.name, label: t.name }))]
+    .map((o) => `<option value="${o.value}"${o.value === (picked ?? '') ? ' selected' : ''}>${o.label}</option>`).join('');
 }
 
 /**
@@ -151,6 +287,7 @@ export function renderSuggestRows(suggestions, state) {
     const title = escapeHtml(s.title ?? '');
     const options = Array.from({ length: n }, (_, k) => `<option value="${k + 1}"${k === place ? ' selected' : ''}>${k + 1}</option>`).join('');
     const filed = state.filed[i];
+    const whose = s.whose === 'operator' ? 'Your Step' : s.whose === 'loop' ? 'Loop' : '';
     return `<li class="suggestion" data-index="${i}" draggable="true">`
       + `<button type="button" class="drag-handle" aria-label="Move ${title}: arrow keys, or drag" title="Drag, or use the arrow keys">⠿</button>`
       + `<select class="place" aria-label="Place of ${title}">${options}</select>`
@@ -160,6 +297,7 @@ export function renderSuggestRows(suggestions, state) {
       + `<label class="keep"><input type="checkbox" value="keep"${dropped.has(i) ? '' : ' checked'}> Keep</label>`
       + `<span class="suggestion-title">${title}</span>`
       + `<button type="button" class="suggestion-info-open" data-index="${i}" aria-label="About ${title}" title="About This Task">${INFO_ICON}</button>`
+      + (whose ? `<span class="whose" title="${escapeHtml('The run\'s guess at who does this')}">${whose}</span>` : '')
       + (filed ? `<span class="filed">Filed <a href="/t/${encodeURIComponent(filed.id)}">${escapeHtml(filed.id)}</a></span>` : '')
       + `<details class="more"><summary>More</summary>`
       + (s.why ? `<p class="why"><strong>Why:</strong> ${escapeHtml(s.why)}</p>` : '')

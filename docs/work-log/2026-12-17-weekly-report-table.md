@@ -1,0 +1,3 @@
+## 2026-12-17 — Show the weekly report's tickets as a table of ID, title, start date and end date (#544)
+
+The weekly Dev Progress Report now lists its tickets as tables instead of bullets: Ticket ID, Title, Start Date (the day the ticket was created) and End Date (the day it went Live, or a dash while it waits on Dane). The ID and title both link to the ticket. On the report's page each row stays on one line, and a long title ends in "…" with the whole title shown on hover. "Waiting on You" gets one small table per status. Reports already written keep their bullet lists; the first table report is the one written next Monday.

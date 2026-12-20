@@ -1,0 +1,3 @@
+## 2026-12-16 — In Reporting > KPIs add an info icon for Human Hours (#528)
+
+The Human Hours figure on the Reporting page now has a small "i" next to its label. Clicking it opens a dialog that says how the number is made (the build loop's own guess, per pull request, of how long an experienced programmer new to the code would take), which other figures depend on it, and plainly that it has never been checked against a real programmer. It also proposes two ways to check it. The same explanation is a new document, Human Hours, on the Docs page. No figure changed. This matters because several headline numbers rest on this one.

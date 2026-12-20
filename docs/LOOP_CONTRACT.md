@@ -1,7 +1,8 @@
 # The loop contract
 
 This is the one written statement of how a ticket moves through the
-development loop that builds StarCaster, WaveCenter and Spirality. Each
+development loop that builds StarCaster and Spirality. (WaveCenter keeps its
+own door and uses the tracker only through its API, WC-278.) Each
 project links here instead of restating it. If a project's own docs and this
 file disagree, this file is right and the project's docs are a bug.
 
@@ -53,7 +54,7 @@ by eye, never a loop's shortcut.
   `<launchdPrefix>.relay`, every 10 minutes), built from the package's
   `mergeOnComment` and `busRelayPlan`; it carries out the **merge phrase** on
   `Ready to launch` and the **hand-back** on `Needs your input`. WaveCenter
-  does not run one yet.
+  does not run one: it stays separate (WC-278).
 
 ## The eight statuses
 
@@ -132,9 +133,9 @@ checks on it. Every write is read back before the command reports success.
 | `In review` | `Rework` | loop-review | `verdict --fail --if-status "In review"`, then `status --status Rework --if-status "In review"`. |
 | `In review` | `Needs your input` | loop-review | `ask`. Required instead of a fourth send-back (see "Four rounds, then ask"). |
 | `Needs your input` | `Queued`, `Rework` or `Live` | Dane, or anyone else on the project, by replying | The relay moves it on his reply, or on a teammate's: any person's reply (an author of kind `human`) to the card is the answer, except after an answer already acted on, when only his own reply moves it again (SP-302). The relay reads the ticket's PR state first, then decides. If his reply answers a machine-written question card and is a close phrase ("close it") → `Live`, whatever that PR state says: it closes the ticket even when its PR is still open (that PR is left untouched and the note says so) or its state could not be read. With no card on the ticket (for example one parked by `status --no-card`), a close phrase is not treated specially and goes by the PR like any other reply (Spirality's relay does not move a ticket with no card at all; see "Known differences today"). Any other reply goes by the ticket's PR: none, or closed unmerged → `Queued`; still open → `Rework`; already merged → `Live`; state cannot be read → nothing moves. **A merge choice (SP-506):** when the newest card carries a `Merge choice: <letter>` line in its ask (`ask` checks the letter is one of the card's options and the ticket has a `PR opened:` line, and refuses a lettered option that offers a merge without it), his own reply that is exactly that letter or a merge phrase runs the same merge step as on `Ready to launch`, every gate included; a refusal is said once under his reply and the ticket stays here, never `Rework`. A teammate's reply is never a merge. A merge phrase on a card with no merge choice (and an open PR) is not a merge and moves nothing: one reply under it says the card offered no merge. |
-| `Ready to launch` | `Live` | Dane, by a merge phrase | The relay merges the PR and closes the ticket, after re-checking every gate (see "Merge phrases"). |
+| `Ready to launch` | `Live` | Dane, by a merge phrase | The relay merges the PR and closes the ticket, after re-checking every gate (see "Merge phrases"). A merge that changes a file the tracker loads closes it only once the running tracker has that commit (`Live` waits for the running tracker, below). |
 | `Ready to launch` | `Live`, or `Queued` for a `Next slice:` | The relay, with no word from Dane on this ticket | Its own recorded PR is already merged: under another ticket's merge word, by hand on GitHub, or by an earlier pass that could not record it (SP-406). The relay finishes it as it finishes a merge word on an already-merged PR (SP-216): the move first, read back, then one `Merged elsewhere: PR #N` note, the bus line and the main-moved notes. An open or closed-unmerged PR, one GitHub cannot read, or one whose merge is recorded on the ticket from an earlier round (a review verdict newer than the record) leaves the ticket where it is. Nothing is merged: the merge already happened. |
-| `Ready to launch` | `Live` | StarCaster's relay, with no word from Dane | **StarCaster only: auto-merge Lanes A and B** (see "StarCaster's auto-merge lanes"). |
+| `Ready to launch` | `Live` | The relay, with no word from Dane | **Only a project with auto-merge lanes**: StarCaster's A and B, Spirality's A (see "The auto-merge lanes"). |
 | any | `Live` + `wont-do` tag | Dane's decision | Killing a ticket. *(Convention.)* |
 
 Four rules sit over that table:
@@ -153,18 +154,23 @@ Four rules sit over that table:
    answer twice (2026-08-23). If the comments cannot be read they refuse with
    exit 1 rather than guess. Written override: `--after-his-answer`, for a
    genuinely new question.
+   A `Ready to launch` card also hands over the pull request's database files:
+   "Run this before you test.", then one SQL handoff block per file, above the
+   merge instructions. `ask` refuses (exit 2) a card missing one, and exit 1
+   when the files cannot be read (`DOCTRINE 6.5`, `sqlPaths` in
+   `docs/PROJECT_MANIFEST.md`).
 2. **No loop takes a ticket out of Dane's two statuses.** Once it is handed
    to him it stays handed to him until he acts. A loop that could quietly
    reclaim its own escalation would defeat the checkpoint. His reply is him
    acting; the relay is only his hands. One exception, which is
    bookkeeping, not a decision: a `Ready to launch` ticket whose own PR is
    already merged leaves for `Live` (SP-406), because nothing is left for him
-   to do. *StarCaster extension:* auto-merge
-   Lanes A and B take a `Ready to launch` ticket to `Live` after a one-hour
+   to do. *Auto-merge extension:* a project's
+   auto-merge lanes take a `Ready to launch` ticket to `Live` after a one-hour
    window in which he did not object.
 3. **No loop moves a ticket into `Live` on its own judgement.** A merge Dane
-   authorized, or his own decision to close it, does. *StarCaster
-   extension:* auto-merge Lanes A and B, which merge on a standing policy he
+   authorized, or his own decision to close it, does. *Auto-merge
+   extension:* a project's auto-merge lanes, which merge on a standing policy he
    ruled on instead of a per-ticket word.
 4. **A pass never ends with its ticket in `Building`.** *(Skill rule.)* No
    loop claims from `Building`, so a ticket left there is unreachable, not
@@ -712,11 +718,38 @@ The rules `ask` enforces:
   100 it is the wall of text the card replaced.
 - `@@NEEDED` **ends with one line naming his move**: `Your move: Merge`,
   `Your move: Close` or `Your move: Reply`, then a short reason. The ticket
-  page reads that line to draw the button for the move (Merge, Close), with
-  the reply box underneath for anything else. A card never tells him to move
+  page reads that line to draw the button for the move. A card never tells him to move
   a ticket himself ("move this ticket to Live yourself" is refused): the
   page cannot, and only the relay moves his tickets, on his word. *(SP-68,
   after SP-64's card asked exactly that.)*
+- **A Reply card gives him an answer to click** (SP-626). `ask` puts the card
+  through the ticket page's own rule (`answerControl` in
+  `tracker/web/render-ticket.mjs`) and refuses it (exit 2, nothing posted)
+  when the page would draw no button. These draw one: the answer in quotes on
+  the move line (`Your move: Reply "restarted" once the command has run.`
+  draws Restarted and posts `restarted`; `"set" or "missing"` draws two);
+  lettered or numbered choices; and, when only a conversation can settle it,
+  `Your move: Reply in VS Code — a short reason`, which draws the button that
+  opens a chat about the ticket. A move line that asks two things (`"A" or
+  "B", and whether …`) is refused: one click answers one question. **Why
+  (2026-12-17):** the page had been taught one wording at a time, and nothing
+  checked a card against it, so 89 of the 118 cards since December 1 that
+  asked for anything but merge, close or go gave him nothing to press.
+  The check uses the status the card is posted into: in Ready to launch only
+  Merge, Close and a `Merge choice:` letter are acted on, so any other Reply
+  card there is refused; a quoted merge or close word is refused anywhere, as
+  its button would post with none of the real buttons' "are you sure" question.
+  The chat does not release the ticket: only his own comment does, so the chat
+  ends by giving him the one sentence to post.
+- **Lettered or numbered choices carry a headline** (SP-588). Each option in
+  `@@NEEDED` is one line in this form, so the ticket page can spell it out:
+  `A) **Headline under 10 words.** Fuller description, under 50 words.`
+  (numbered choices the same, `1) **…** …`). An option with no bold headline,
+  a headline of 10 words or more, or a description of 50 or more is refused
+  (exit 2, nothing posted) with a message naming the option. Example:
+  `A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
+  Choices written inline in a sentence ("A (the Mini) or B (a hosted
+  server)") stay allowed and unchecked. Older cards are not rewritten.
 - **No `> ` blockquotes**, in a card or a description. ClickUp deletes
   quoted lines on save, silently, and the ClickUp door still serves a
   project on ClickUp. Quote Dane's words inside a fenced code
@@ -754,6 +787,13 @@ the value up or gets it from somewhere. His "done" is checked by name
 (`doppler secrets --only-names`, which shows no values) before work goes on,
 and a missing name gets a fresh card, not a build (2026-11-18, UB-7).
 
+Restarting a project's own server is none of the four. A lane runs
+`npm run clickup -- restart-server` itself (it restarts only the job the
+project's `server` field names, and proves a new process answers) and never
+puts the restart on a card. On 2026-12-17 a lane on CAS-262 asked Dane to
+restart a server after a key was saved, because a new key changes no file and
+the restart after a pull never fires (SP-628).
+
 A question Dane has already answered is never put to him again. When his
 answer needs work the lane that holds the ticket may not do (a hand-run
 session's step, or another project's), the lane writes one plain note naming
@@ -763,6 +803,51 @@ that must still go to him opens with the answer it builds on and asks only
 for what is new. On 2026-11-30 he answered "A" on CAS-28; the next lane pass
 found the step was Spirality's and posted him a new A/B card re-asking the
 same thing in other words, and he could not tell the options apart (SP-474).
+
+### A card names a check, and the ticket moves on by itself (SP-627)
+
+A card that asks him to save a key in Doppler carries one line in `@@NEEDED`,
+above `Your move:`:
+
+- `Check: secret NAME[, NAME ...]`: every name is saved in the project's own
+  Doppler project and config (the ones `spirality.project.json` names). Names
+  only are read, never a value, the way `npm run doctor` reads them.
+- `Check: none <short reason>`: the card links the Doppler dashboard but no
+  check applies (a key being replaced, whose name is there already).
+- `Check: project NAME` (SP-629): the project's own read-only command of that
+  name, listed under `cardChecks` in its settings file (`docs/PROJECT_MANIFEST.md`).
+  The card carries the name only, never a command or an argument, so text on a
+  ticket can never make the relay run something; the command comes from the
+  settings file on the project's `main`. It exits 0 when the fact is true, 3
+  when it is not true yet, and anything else (another exit, a time-out, a
+  command that cannot start) means "cannot tell". Only 0 moves the ticket.
+
+`ask` runs the check before it posts, and refuses (exit 2, nothing posted) when
+it already passes (nothing to ask him), when Doppler cannot be read, when the
+line cannot be understood, when a card that links the Doppler dashboard has
+neither line, and when the line sits on a card with lettered or numbered
+choices, a `Merge choice:` line, more than one answer on its `Your move:` line,
+a move of Merge or Close, or an `@@EVIDENCE` block (money, or something that
+cannot be undone). A decision, a merge and money stay his click.
+
+On each pass the relay reads the newest question card of every ticket in
+`Needs your input`. With no answer of his, no `HELD BY HAND` note and a check
+on the card, it runs the check:
+
+- every name present (or a project check exiting 0): the ticket goes to `Queued`, or to `Rework` when its pull
+  request is open, the move is read back, and one note starting `CHECK PASSED:
+  card <id> asked for ...` says what was seen and which card it answers. The
+  same card is never acted on twice, so a ticket he parks here again by hand
+  stays until he answers; a newer card is a new question;
+- a name missing, or a project check exiting 3: nothing is written;
+- Doppler cannot be read, or a project check cannot tell or names a check the
+  settings do not list: nothing moves and the pass's own report says so;
+- the ticket's pull request is merged, closed or unreadable: nothing moves.
+  A check never takes a ticket to `Live`.
+
+His answer is handled as it always was and the check is not used. `relay
+--dry-run` says what it would move and writes nothing. The button stays for
+anything a machine cannot see.
 
 ### A file link names a commit, never a branch (2026-11-09)
 
@@ -833,6 +918,19 @@ exception), and leaves the authorization unspent.
 sat unmerged for hours until a person noticed. The checkpoint was doing its
 job; the wait after it was pure friction. The relay moves the hands, not the
 decision.
+
+**`Live` waits for the running tracker (SP-617).** When a merge changes a
+file the tracker server loads (the watch list in `scripts/lib/trackerFiles.mjs`),
+the ticket stays in its status (`Ready to launch`, or `Needs your input` for a
+merge choice) with one note, "Merged. This goes Live once the tracker on the
+Mini is running it (it restarts within a few minutes)." Every later relay pass
+reads the tracker's `GET /api/running`; once that commit contains the merge, the
+ticket moves to `Live`, read back, with "The tracker is now running this; Live."
+`fixup-live` and the already-merged finish go through the same check. A merge
+that touches nothing the server loads, and a project server other than the
+tracker, go `Live` at the merge. Fifteen minutes after the merge with no
+restart, the relay posts one note and one bus line and keeps checking. A failed
+read, or a `null` commit, is "not yet", never a confirmation.
 
 **Where the ticket goes after the merge.** `Live`, unless the ticket's
 description carries, on a line of its own, a declaration that another slice
@@ -968,9 +1066,24 @@ merge lane applied a pull request's database change to the live database from
 the exact commit about to merge, and merged nothing if that failed. The relay
 had no place for it (WaveCenter's WC-164 waits on this).
 
-### StarCaster's auto-merge lanes (a StarCaster extension)
+### The auto-merge lanes (an extension a project switches on)
 
-StarCaster's relay merges some `Ready to launch` tickets **with no word from
+Which lanes a project runs is `autoMergeLanes` in its config, and only the
+operator decides it. StarCaster runs A and B. **Spirality runs Lane A only**
+(SP-536, Dane's choice A on 2026-12-07): tests and documents merge
+themselves; `scripts/`, `lib/` and `tracker/` code waits for his word. On top
+of the shared governance list, Spirality's `governancePaths` keeps
+`commands/` (its slash commands), `docs/LOOP_CONTRACT.md` and
+`scripts/onboard/templates/` (the rules a new project is given) out of the
+lane. WaveCenter runs none.
+
+**What is texted to the operator (SP-536).** A bus post starting `ALARM:` is
+texted to the project's alert phone. In every project with lanes, the lane's
+latch notice, its daily "still latched off" reminder, an unconfirmed merge and
+a daily digest that reports at least one merge start that way. A "none" digest
+does not. A merge digest is not counted as a loud lane by the release step.
+
+A relay with lanes merges some `Ready to launch` tickets **with no word from
 Dane** (`autoMergeLane.js`). This is a standing policy, not a per-ticket
 word: Lane A was ratified with his rulings on 2026-08-24, and Lane B was
 added on 2026-09-04 after a night of work on the pipeline's own tooling,
@@ -1008,10 +1121,9 @@ machine actor, so anything his actor wrote, whatever it quotes, is always
 read as his objection. Nothing else is loosened: the PASS
 verdict and every PR check in the list above are still required. It is
 capped per hour and per day, turns itself off on trouble, and can be stopped
-with a switch phrase on any ticket or the bus. Spirality and WaveCenter have
-no lanes.
+with a switch phrase on any ticket or the bus.
 
-**Spirality's relay runs the lanes (SP-202, SP-203).** `npm run clickup --
+**The shared relay runs the lanes (SP-202, SP-203).** `npm run clickup --
 relay` reads the project config's `autoMergeLanes`; with `[]` it reads and
 writes nothing more than before. With lanes listed it runs
 `lib/relayAutoMerge.js` after the merge-phrase and hand-back steps, on every
@@ -1095,6 +1207,21 @@ stale memory of the list, and he acted on it both times. His words: "The
 issue is making assumptions and stating them with confidence. It has come up
 many times."
 
+## A check's health report
+
+A project's own watchdog may say how one check is, for the tracker's
+Reporting page (Overall Health):
+
+```bash
+npm run clickup -- health-report --check "<Name>" --state ok|warn|alarm --every <minutes> [--note "<one line>"]
+```
+
+`ok` is Green, `warn` Amber, `alarm` Red. `--every` is how often the check
+reports: unrenewed for more than twice that, it shows Cannot Tell, never its
+last colour. So report every pass, the good ones too. Exit 0 saved and read
+back, 2 refused (nothing saved), 1 not saved. Only a loop sign-in may report.
+It is not an alarm: the watchdog keeps its own `ALARM:` posts.
+
 ## How a project adopts this contract
 
 1. In the project's own `docs/LOOP_ENGINEERING.md`, replace the sections that
@@ -1163,5 +1290,5 @@ Written down so nobody mistakes them for the contract:
   lists, kept read-only since the move, never carried it, and a project
   still on ClickUp has none, so a request filed from a page can only be a
   tracker ticket.
-- **Only StarCaster has auto-merge lanes.** See "StarCaster's auto-merge
-  lanes" above.
+- **Only StarCaster and Spirality have auto-merge lanes**, and Spirality
+  only Lane A. See "The auto-merge lanes" above.
