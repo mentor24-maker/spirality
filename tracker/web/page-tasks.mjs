@@ -254,16 +254,15 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const stages = `<p class="error list-note" role="alert" hidden></p>${view === 'board'
     ? `<div class="board">${working.map(column).join('')}</div>${live ? `<div class="list board-live">${group(live)}</div>` : ''}`
     : `<div class="list">${columns.map(group).join('')}</div>`}`;
-  // SP-362: the title row holds only the title and the Board / List / Console
+  // SP-362, SP-650: the title row holds the title, the Pipeline Stages pod and the Board / List / Console
   // tabs, as on the Console; the row under it is the filter bar, in the one order every bar uses (SP-403).
   if (into) into.innerHTML = stages;
   else main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Tasks</h1>${filed ? filedPod(filed, uploaded) : ''}${viewSwitch(board.project, view)}</div>
+    <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${viewSwitch(board.project, view)}</div>
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(projects, board.project, { all: true }),
     pickers: [renderTopicPicker(board.topics ?? []), renderClassFilters(board.classes, pickedClass)],
     search: searchForm(''),
-    pod: '<button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>',
   })}</div>
     ${filed && (unchecked || notUploaded.length) ? `<p class="filed-note">${unchecked ? UNCHECKED_NOTE : ''}${notUploadedNote(notUploaded)}</p>` : ''}
     <details class="add-task">
