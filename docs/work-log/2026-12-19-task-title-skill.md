@@ -1,0 +1,9 @@
+## 2026-12-19 — Ticket Title Skill (#568)
+
+Ticket titles kept coming out long and problem-first. There is now one short
+instruction sheet for writing them (5 to 10 words, start with a verb, say what
+to do and where, leave the why for the description). The spec, intake and
+build steps and the two suggestion tools all point at that one sheet instead of
+each keeping their own wording, and the Add Task box's five suggestions are
+given the sheet's text every time they run. A test checks that none of them
+drifts away from it.
