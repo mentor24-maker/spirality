@@ -7,3 +7,8 @@ build steps and the two suggestion tools all point at that one sheet instead of
 each keeping their own wording, and the Add Task box's five suggestions are
 given the sheet's text every time they run. A test checks that none of them
 drifts away from it.
+
+Review found the build, intake and spec steps named the sheet by a path that
+only exists in Spirality's own folder, so a project's pass could not open it.
+They now name it relative to their own skill folder, which every project's pass
+can reach.

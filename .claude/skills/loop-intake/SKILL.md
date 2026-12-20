@@ -212,7 +212,7 @@ step to take.
    a GitHub file link names a commit (`.../blob/<commit>/<path>`, the commit from `git rev-parse HEAD` on the pushed branch), `main` for a file already on `main`, or the pull request's files tab (`.../pull/<n>/files`), never a branch: the branch is deleted when Dane merges and the link 404s. `comment`, `ask`, `describe` and `task` refuse a branch link (exit 2).
 
    **One pull request's worth:** `describe` the request's own ticket with the
-   spec. Keep its name unless it fails `.claude/skills/task-title/SKILL.md`
+   spec. Keep its name unless it fails the task-title skill next to this one, `../task-title/SKILL.md` (relative to this skill’s own base directory, the way `docs/LOOP_ENGINEERING.md` is, never a path from the current folder: a project’s checkout has no copy)
    (read it before any name is kept or changed: 5 to 10 words, a verb first,
    never the problem first); a name you cannot improve
    without changing his meaning stays as he wrote it.
