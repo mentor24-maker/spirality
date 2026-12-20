@@ -3503,7 +3503,7 @@ if (cmd === 'whoami') {
           : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
       '',
       ...(outcome.step ? [`The project's pre-merge step (\`${commandLine(preMerge)}\`) passed first.${outcome.step.tail ? ' Its last lines of output:' : ' It printed nothing.'}`, ...(outcome.step.tail ? ['', '```', outcome.step.tail, '```'] : []), ''] : []),
-      ...(!outcome.step && outcome.database ? databaseUncheckedLines(outcome.database.files, (f, c) => sqlBlockFor(f, prRepo, c), String(prJson.headRefOid || '')) : []),
+      ...(!outcome.step && outcome.database ? databaseUncheckedLines(outcome.database) : []),
       ...(made.lines.length ? [...made.lines, ''] : []),
       '(Automatic — relay merge step.)',
     ].join('\n');
