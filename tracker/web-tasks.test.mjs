@@ -817,6 +817,11 @@ test('the pod reads as a small table (SP-194, SP-326): a "Pipeline Stages" headi
   assert.match(stages, /display: grid; grid-template-rows: auto auto; grid-auto-flow: column;/, 'one column per stage, name above time (SP-326)');
   assert.doesNotMatch(stages, /grid-template-columns/, 'no fixed column count: however many stages there are');
   assert.match(pod, /margin-inline: auto;/, 'the pod is centred between the title and the tabs (SP-650)');
+  assert.match(stages, /column-gap: 24px;/, 'stages sit further apart (SP-653)');
+  assert.match(stages, /justify-items: center;/, 'each name and time is centred in its column (SP-653)');
+  assert.match(pod, /padding: 0\.5rem 1\.25rem;/, 'more room inside the border (SP-653)');
+  assert.match(pod, /align-items: center;/, 'the heading is centred over the stages (SP-653)');
+  assert.match(pod, /text-align: center;/, 'text is centred (SP-653)');
   assert.match(css, /\.tasks-bar, form\.report-scope \{ flex-wrap: wrap;/, 'the row under the title wraps on a narrow window (SP-362)');
   assert.match(rule('.title-row .pipeline-pod .stage'), /font-weight: 700;/, 'stage names are bold');
   const green = rule('.title-row .pipeline-pod .running').match(/color: (#[0-9a-fA-F]{6});/);
@@ -863,7 +868,7 @@ test('the pod restyled (SP-222): a larger heading, #cceeff with a #000077 border
   assert.match(pod, /border: 1px solid #000077;/);
   assert.match(pod, /background: #cceeff;/);
   assert.match(rule('.title-row .pipeline-pod:hover'), /background: #b8e4ff;/, 'hover still shows on the new blue');
-  assert.match(rule('.title-row .pipeline-pod .heading'), /font-size: 1\.25rem;/, 'the heading larger (--text-xl, SP-320)');
+  assert.match(rule('.title-row .pipeline-pod .heading'), /font-size: 1\.375rem;/, 'the heading a little larger, still under the page title (SP-653)');
   assert.match(rule('.title-row .pipeline-pod .soon'), /color: #B8860B;/, 'gold that reads on light blue');
   // The Files Made box keeps its light blue (non-goal).
   assert.match(rule('.files-made'), /background: #eaf5fe;/);
