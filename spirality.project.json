@@ -31,6 +31,7 @@
     "scripts/onboard/templates/"
   ],
   "autoMergeLanes": ["A"],
+  "rebuildableIgnored": ["*.log", "sites/tracker-page/.vercel"],
   "usageLimitSleep": true,
   "operatorName": "Dane",
   "projectSlug": "spirality",

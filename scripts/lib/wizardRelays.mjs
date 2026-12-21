@@ -5,7 +5,7 @@
  *
  *   node scripts/lib/wizardRelays.mjs --agents <LaunchAgents folder> --repo <Spirality's folder>
  *
- * The daily worktree clean-up (relay_worktree_cleanup.sh) runs from
+ * The hourly worktree clean-up (relay_worktree_cleanup.sh) runs from
  * Spirality's own run_relay.sh, so a relay whose launch agent runs another
  * program (a project's wizard copy, gap 1 in docs/ONBOARDING_A_PROJECT.md)
  * never gets it. This reads every `*.relay.plist` in the folder and prints
@@ -15,6 +15,7 @@
  *                                          (<lane> is its laneName, or the slug when it writes none)
  *   skipped<TAB><plist><TAB><reason>       one that cannot be swept, and why
  *
+ * A project whose manifest sets `ownLanes` is skipped too (SP-662).
  * Relays that run Spirality's own script are left out: they clean their own
  * worktrees. With `--own` it is the other way round: only the projects whose
  * relay runs Spirality's script (Spirality's own relay excluded). Nothing here names a project: everything comes from the plists
@@ -51,7 +52,8 @@ function namesOf(checkout) {
     const slug = m.projectSlug ?? m.productSlug;
     if (typeof slug !== 'string' || !SLUG.test(slug)) return { slug: '', lane: '' };
     const lane = typeof m.laneName === 'string' && SLUG.test(m.laneName) ? m.laneName : slug;
-    return { slug, lane };
+    const ownLanes = typeof m.ownLanes === 'string' ? m.ownLanes.trim() : '';
+    return { slug, lane, ownLanes };
   } catch {
     return { slug: '', lane: '' };
   }
@@ -77,7 +79,9 @@ export function wizardRelays({ agentsDir, repo, own: wantOwn = false }) {
     if (wantOwn && real(checkout) === real(repo)) continue; // Spirality's own relay
     if (!checkout || !existsSync(checkout)) { out.push({ plist, skipped: `its WorkingDirectory (${checkout || 'none'}) is not a folder on this machine` }); continue; }
     if (!existsSync(join(checkout, 'spirality.project.json'))) { out.push({ plist, skipped: `${checkout} holds no spirality.project.json` }); continue; }
-    const { slug, lane } = namesOf(checkout);
+    const { slug, lane, ownLanes } = namesOf(checkout);
+    // A project whose manifest says it runs its own lanes is left to them.
+    if (!wantOwn && ownLanes) { out.push({ plist, skipped: `${checkout} runs its own lanes (ownLanes: ${ownLanes})` }); continue; }
     if (!slug) { out.push({ plist, skipped: `${checkout}/spirality.project.json has no usable projectSlug` }); continue; }
     out.push({ plist, project: { slug, checkout, lane } });
   }

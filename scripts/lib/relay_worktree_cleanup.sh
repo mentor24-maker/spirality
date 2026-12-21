@@ -1,5 +1,5 @@
 #!/bin/bash
-# relay_worktree_cleanup.sh — the relay's daily worktree clean-up (SP-444),
+# relay_worktree_cleanup.sh — the relay's hourly worktree clean-up (SP-444, hourly since SP-662),
 # sourced by scripts/run_relay.sh and by its test
 # (scripts/lib/relayWorktreeCleanup.test.mjs).
 #
@@ -14,8 +14,8 @@
 # (lib/staleWorktrees.js): never forced, never a worktree with edits, unpushed
 # or still in use.
 #
-# Once a day, not on every wake: <stamp-file> holds when the last run
-# FINISHED (seconds since 1970). A wake less than 24 hours after it does
+# Once an hour, not on every wake: <stamp-file> holds when the last run
+# FINISHED (seconds since 1970). A wake less than an hour after it does
 # nothing and prints nothing. A run finished when the command printed its
 # count line, even when it exits 1 because some removals failed: git refuses
 # a locked worktree every time, and retrying the whole scan every ten minutes
@@ -27,7 +27,7 @@
 # future stamp is due.
 #
 # What it prints in the relay log is one line: the command's count line
-# (removed, kept, failed), prefixed `[relay] worktrees:`, or for a failure the
+# (removed, kept, failed, space recovered), prefixed `[relay] worktrees:`, or for a failure the
 # step and its exit code. Each worktree's own line goes to <log-file>,
 # overwritten on every run, so the relay log stays short.
 #
@@ -59,21 +59,23 @@
 #
 #   run_relay_worktree_sweep <repo> <limit-seconds> <log-dir> <agents-dir> <note-stamp> [--dry-run] [--no-bus]
 
-# One day, in seconds: the least time between two finished runs.
-RELAY_WORKTREE_CLEANUP_EVERY=86400
+# One hour, in seconds: the least time between two finished runs.
+RELAY_WORKTREE_CLEANUP_EVERY=3600
+# A project the sweep cannot clear is said once a day, not on every run.
+RELAY_WORKTREE_CLEANUP_NOTE_EVERY=86400
 # Failed runs in a row before the bus hears of it, and the least time between
 # two messages about one project (SP-508).
 RELAY_WORKTREE_CLEANUP_FAILS_BEFORE_POST=2
 RELAY_WORKTREE_CLEANUP_REPOST_EVERY=21600
 
 # Is a run due? 0 yes, 1 not yet. Due when the stamp is missing, not a
-# number, in the future, or at least a day old.
+# number, in the future, or at least an hour old (or $3 seconds).
 relay_worktree_cleanup_due() {
-  local stamp_file="$1" now="${2:-$(date +%s)}" last
+  local stamp_file="$1" now="${2:-$(date +%s)}" every="${3:-$RELAY_WORKTREE_CLEANUP_EVERY}" last
   last="$(cat "$stamp_file" 2>/dev/null || true)"
   case "$last" in ""|*[!0-9]*) return 0 ;; esac
   [ "$now" -lt "$last" ] && return 0
-  [ $((now - last)) -ge "$RELAY_WORKTREE_CLEANUP_EVERY" ] && return 0
+  [ $((now - last)) -ge "$every" ] && return 0
   return 1
 }
 
@@ -182,9 +184,10 @@ run_relay_worktree_cleanup() {
   # bus check), so every other command still refuses one.
   (cd "$repo" && env ${RELAY_WORKTREE_CLEANUP_PROJECT:+SPIRALITY_PROJECT="$RELAY_WORKTREE_CLEANUP_PROJECT"} SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 "$repo/scripts/run_with_time_limit.sh" "$limit" -- npm run --silent clickup -- "${args[@]}") > "$out" 2>&1
   status=$?
-  # The command's own count line: "N removed, K kept, F failed" (or "would be
-  # removed"), the last one it printed.
-  count="$(grep -E '^[0-9]+ (removed|would be removed), [0-9]+ kept, [0-9]+ failed$' "$out" 2>/dev/null | tail -1)"
+  # The command's own count line: "N removed, K kept, F failed, <space>
+  # recovered" (or "would be removed ... would be recovered"), the last one it
+  # printed.
+  count="$(grep -E '^[0-9]+ (removed|would be removed), [0-9]+ kept, [0-9]+ failed(, [0-9.]+ (KB|MB|GB) (recovered|would be recovered)( \([0-9]+ not measured\))?)?$' "$out" 2>/dev/null | tail -1)"
   # The sweep names the project it is clearing: `[relay] worktrees (<slug>):`.
   local tag="worktrees${RELAY_WORKTREE_CLEANUP_LABEL:+ ($RELAY_WORKTREE_CLEANUP_LABEL)}"
   local where="each worktree's line is in $log_file"
@@ -194,10 +197,10 @@ run_relay_worktree_cleanup() {
     if [ "$status" -eq 0 ]; then
       echo "[relay] $tag: $count ($where)"
     else
-      echo "[relay] $tag: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again tomorrow."
+      echo "[relay] $tag: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again in an hour."
     fi
     [ -z "$dry" ] && relay_worktree_cleanup_stamp "$stamp_file"
-    if [ "${count##*, }" != "0 failed" ]; then
+    if [[ "$count" != *", 0 failed"* ]]; then
       relay_worktree_cleanup_note_run "$stamp_file.failures" failed "$count (exit $status: git refused some removals)" "$tag" "$repo" "$log_file" "$dry" "$nobus"
     else
       relay_worktree_cleanup_note_run "$stamp_file.failures" ok "" "$tag" "$repo" "$log_file" "$dry" "$nobus"
@@ -249,7 +252,7 @@ run_relay_worktree_sweep() {
           run_relay_worktree_cleanup "$repo" "$limit" "$log_dir/${c:-$a}-relay.worktree-cleanup" "$log_dir/${c:-$a}-worktree-cleanup.log" ${pflags[@]+"${pflags[@]}"} </dev/null ;;
       skipped)
         # Said once a day (or in a dry run), not on every wake.
-        if [ -n "$dry" ] || relay_worktree_cleanup_due "$note_stamp"; then
+        if [ -n "$dry" ] || relay_worktree_cleanup_due "$note_stamp" "" "$RELAY_WORKTREE_CLEANUP_NOTE_EVERY"; then
           echo "[relay] worktrees (sweep): skipped $a: $b"
           said=yes
         fi ;;

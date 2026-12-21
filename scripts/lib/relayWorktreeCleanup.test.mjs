@@ -16,6 +16,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const LIB = join(HERE, 'relay_worktree_cleanup.sh');
 const REPO = join(HERE, '..', '..');
 const DAY = 86400;
+const HOUR = 3600;
 
 // Every scratch folder is removed when its test ends.
 function scratch(t) {
@@ -84,9 +85,9 @@ test('with no stamp it runs stale-worktrees --remove from the checkout, prints o
   assert.doesNotMatch(r.stdout, /wt-one|tracker:/);
 });
 
-test('within 24 hours of the last finished run it runs nothing and prints nothing', (t) => {
+test('within an hour of the last finished run it runs nothing and prints nothing', (t) => {
   const s = scratch(t);
-  writeFileSync(s.stamp, `${now() - DAY + 120}\n`);
+  writeFileSync(s.stamp, `${now() - HOUR + 120}\n`);
   const r = step(s);
   assert.equal(s.calls().length, 0);
   assert.equal(r.stdout, 'returned 0\n');
@@ -94,9 +95,9 @@ test('within 24 hours of the last finished run it runs nothing and prints nothin
   assert.equal(existsSync(s.log), false);
 });
 
-test('more than 24 hours after the last finished run it runs again and moves the stamp on', (t) => {
+test('more than an hour after the last finished run it runs again and moves the stamp on', (t) => {
   const s = scratch(t);
-  const old = now() - DAY - 60;
+  const old = now() - HOUR - 60;
   writeFileSync(s.stamp, `${old}\n`);
   const r = step(s);
   assert.equal(s.calls().length, 1);
@@ -116,13 +117,13 @@ test('an unreadable or future stamp counts as due', (t) => {
 test('a run that finished with some removals refused says so, is stamped, and never fails the relay', (t) => {
   // `stale-worktrees --remove` exits 1 when git refused any removal (a locked
   // worktree, say). Every worktree was looked at, and retrying the whole scan
-  // every wake would not change git's answer, so tomorrow is soon enough.
+  // every wake would not change git's answer, so in an hour is soon enough.
   const s = scratch(t);
   const before = now();
   const r = step(s, [], { NPM_EXIT: '1', NPM_COUNT: '3 removed, 2 kept, 1 failed' });
   const lines = r.stdout.split('\n').filter(Boolean);
   assert.equal(lines.length, 2, r.stdout);
-  assert.match(lines[0], /^\[relay\] worktrees: 3 removed, 2 kept, 1 failed \(exit 1: git refused some removals, each one a FAILED line; each worktree's line is in .*\)\. They are tried again tomorrow\.$/);
+  assert.match(lines[0], /^\[relay\] worktrees: 3 removed, 2 kept, 1 failed \(exit 1: git refused some removals, each one a FAILED line; each worktree's line is in .*\)\. They are tried again in an hour\.$/);
   assert.equal(lines[1], 'returned 0');
   assert.ok(s.stampValue() >= before);
   step(s);
@@ -258,7 +259,7 @@ test('the sweep clears each wizard project from Spirality\'s folder with its own
   assert.match(r.stdout, /returned 0/);
   assert.ok(existsSync(join(s.repo, 'logs', 'alpha-relay.worktree-cleanup')));
   assert.match(readFileSync(join(s.repo, 'logs', 'beta-worktree-cleanup.log'), 'utf8'), /removed wt-one/);
-  // A second wake inside the day runs nothing.
+  // A second wake inside the hour runs nothing.
   sweep(s);
   assert.equal(s.calls().length, 2);
 });
@@ -459,4 +460,35 @@ test('a post the door answers with exit 2 (nowhere to post) is not retried on ev
   assert.match(r.stdout, /nowhere to post \(bus-post exit 2\)/);
   run(s);
   assert.equal(s.busCalls().length, 1, 'not asked again inside six hours');
+});
+
+test('a count line that gives the space recovered is recognised, and 10 failed is not 0 failed (SP-662)', (t) => {
+  for (const count of ['1 removed, 1 kept, 0 failed, 640 MB recovered', '1 removed, 1 kept, 0 failed, 12.3 GB recovered (2 not measured)']) {
+    const s = scratch(t);
+    const r = step(s, [], { NPM_COUNT: count });
+    assert.ok(r.stdout.includes(`[relay] worktrees: ${count} (`), r.stdout);
+    assert.ok(s.stampValue());
+    assert.equal(s.failures(), null);
+  }
+  const dry = step(scratch(t), ['--dry-run'], { NPM_COUNT: '1 would be removed, 1 kept, 0 failed, 79 MB would be recovered' });
+  assert.match(dry.stdout, /79 MB would be recovered \(a dry run/);
+  const bad = scratch(t);
+  step(bad, [], { NPM_EXIT: '1', NPM_COUNT: '1 removed, 1 kept, 10 failed, 0 KB recovered' });
+  assert.equal(bad.failures().split(' ')[0], '1');
+});
+
+test('a project skipped by the sweep is still said once a day, not once an hour', (t) => {
+  const s = sweepScratch(t, { bare: false });
+  writeFileSync(s.note, `${now() - 2 * HOUR}\n`);
+  assert.doesNotMatch(sweep(s).stdout, /skipped/);
+  writeFileSync(s.note, `${now() - DAY - 60}\n`);
+  assert.match(sweep(s).stdout, /skipped/);
+});
+
+test('the sweep leaves out a project whose manifest says it runs its own lanes (SP-662)', (t) => {
+  const s = sweepScratch(t, { alpha: true, apart: { ownLanes: 'X-1' } });
+  const r = sweep(s);
+  assert.equal(s.calls().length, 1);
+  assert.match(s.calls()[0], /projects\/alpha /);
+  assert.match(r.stdout, /skipped .*com\.apart\.relay\.plist: .*runs its own lanes \(ownLanes: X-1\)/);
 });
