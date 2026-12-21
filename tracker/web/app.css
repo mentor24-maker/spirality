@@ -1138,3 +1138,8 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .overview-tasks { margin-top: var(--space-7); }
 .overview-tasks-head { display: flex; align-items: baseline; gap: var(--space-5); }
 .overview-tasks-links { display: flex; gap: var(--space-4); }
+
+/* Waiting on You's filter bar (SP-658) */
+.waiting-filters { flex-wrap: wrap; justify-content: flex-start; gap: var(--space-5) var(--space-7); }
+.waiting-filters .status-picker, .waiting-filters .ticket-filter, .waiting-filters .date-picker { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
+.waiting-filters input[type="date"] { width: auto; }
