@@ -403,3 +403,59 @@ export function renderSortHeadings(sort, { project = false } = {}) {
   const columns = project ? SORT_COLUMNS.flatMap((c) => (c.key === 'name' ? [c, PROJECT_COLUMN] : [c])) : SORT_COLUMNS;
   return `<tr>${columns.map(heading).join('')}<th class="actions">Actions</th></tr>`;
 }
+
+/** What Waiting on You says when its filters hide every row (not the plain "Nothing is waiting on you."). */
+export const WAITING_NO_MATCH = 'No tickets match these filters.';
+
+/** A time as its Mountain-time day, "2026-12-20": the day the Last Change column shows, so a late-evening change lands on its own day. */
+export const mountainDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Denver' });
+
+/** True when Waiting on You has a filter set (`chosen`: project, status, ticket, from, to; '' is not set). */
+export const waitingFiltered = (chosen = {}) => ['project', 'status', 'ticket', 'from', 'to'].some((k) => chosen[k]);
+
+/**
+ * The rows of Waiting on You's lists that pass every filter chosen: project
+ * (its slug), status (as stored), ticket text (in the name or the id, any
+ * case), and a Last Change range of Mountain-time days, ends included, either
+ * end optional. Nothing here changes `list`.
+ */
+export function filterWaiting(list = [], chosen = {}) {
+  const text = String(chosen.ticket ?? '').trim().toLowerCase();
+  return list.filter((t) => {
+    if (chosen.project && t.project !== chosen.project) return false;
+    if (chosen.status && t.status !== chosen.status) return false;
+    if (text && !`${t.name ?? ''} ${t.id ?? ''}`.toLowerCase().includes(text)) return false;
+    if (chosen.from || chosen.to) {
+      const day = mountainDay(t.updatedAt);
+      if (chosen.from && day < chosen.from) return false;
+      if (chosen.to && day > chosen.to) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Waiting on You's filter bar (SP-658) over every row on the page (`rows`,
+ * both tables): the shared project picker with its "All Projects" first, a
+ * Status dropdown of the statuses present (`statusLabel` names each), the
+ * Ticket text box and the Start Date and End Date of Last Change, in the one
+ * order every bar uses. `chosen` holds what is set. Names are typed by
+ * people, so every one is escaped.
+ */
+export function renderWaitingFilters(rows = [], chosen = {}, statusLabel = (s) => s) {
+  const projects = [...new Map(rows.map((t) => [t.project, { slug: t.project, name: t.projectName }])).values()].sort((a, b) => byText(a.name, b.name));
+  const statuses = [...new Set(rows.map((t) => t.status))].sort();
+  const statusPicker = `<label class="status-picker">Status: <select name="status">${option('', 'Any', !chosen.status)}${statuses.map((s) => option(s, statusLabel(s), s === chosen.status)).join('')}</select></label>`;
+  return `<form class="toolbar tasks-bar waiting-filters">${renderFilterBar({
+    project: renderProjectPicker(projects, chosen.project ?? '', { all: true }),
+    pickers: [
+      statusPicker,
+      `<label class="ticket-filter">Ticket: <input type="text" name="ticket" value="${escapeHtml(chosen.ticket ?? '')}" autocomplete="off"></label>`,
+      `<label class="date-picker">Start Date: <input type="date" name="from" value="${escapeHtml(chosen.from ?? '')}"></label>`,
+      `<label class="date-picker">End Date: <input type="date" name="to" value="${escapeHtml(chosen.to ?? '')}"></label>`,
+    ],
+  })}</form>`;
+}
+
+/** The line shown where a table would be when the filters hide every row, with the link that clears them. */
+export const renderWaitingNoMatch = () => `<p class="quiet no-match">${WAITING_NO_MATCH} <a href="/" class="clear-filters">Clear Filters</a></p>`;

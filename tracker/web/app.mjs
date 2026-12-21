@@ -35,7 +35,7 @@
  * an emailed link's own page. The link's token is sent only in a JSON body,
  * never in an address.
  */
-import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
+import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -577,13 +577,47 @@ async function drawWaiting() {
       <td class="when">${escapeHtml(when(t.updatedAt))}</td>
     </tr>`).join('');
   const table = (list) => `<div class="table-wrap"><table class="tickets"><thead><tr><th>Project</th><th>Status</th><th>Ticket</th><th>Last Change</th></tr></thead><tbody>${rows(list)}</tbody></table></div>`;
-  main.innerHTML = `
-    <h1>Waiting on You</h1>
-    ${waiting.length ? table(waiting) : '<p class="quiet">Nothing is waiting on you.</p>'}
-    ${unsure.length ? `
+  // SP-658: the filters run here, on the rows already loaded; the counts above stay the full count.
+  const chosen = { project: '', status: '', ticket: '', from: '', to: '' };
+  const lists = () => {
+    const shownWaiting = filterWaiting(waiting, chosen);
+    const shownUnsure = filterWaiting(unsure, chosen);
+    const none = waiting.length ? renderWaitingNoMatch() : '<p class="quiet">Nothing is waiting on you.</p>';
+    return `
+    ${shownWaiting.length ? table(shownWaiting) : none}
+    ${shownUnsure.length ? `
       <h2>In Your Statuses but Not Assigned to You</h2>
       <p class="quiet">A hand-off that did not finish: the loop cannot tell whether these need you.</p>
-      ${table(unsure)}` : ''}`;
+      ${table(shownUnsure)}` : ''}`;
+  };
+  main.innerHTML = `
+    <h1>Waiting on You</h1>
+    ${waiting.length + unsure.length ? renderWaitingFilters([...waiting, ...unsure], chosen, statusName) : ''}
+    <div class="waiting-lists">${lists()}</div>`;
+  const bar = main.querySelector('form.waiting-filters');
+  const area = main.querySelector('.waiting-lists');
+  const paint = () => {
+    area.innerHTML = lists();
+    area.querySelector('.clear-filters')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      Object.assign(chosen, { project: '', status: '', ticket: '', from: '', to: '' });
+      for (const el of bar.elements) el.value = '';
+      paint();
+    });
+  };
+  if (bar) {
+    const read = () => {
+      chosen.project = bar.elements.project.value;
+      chosen.status = bar.elements.status.value;
+      chosen.ticket = bar.elements.ticket.value;
+      chosen.from = bar.elements.from.value;
+      chosen.to = bar.elements.to.value;
+      paint();
+    };
+    bar.addEventListener('input', read);
+    bar.addEventListener('change', read);
+    bar.addEventListener('submit', (e) => e.preventDefault());
+  }
   putTrail([{ label: 'Waiting on You' }]);
 }
 
