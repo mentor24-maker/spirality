@@ -5,7 +5,7 @@
 # tracker the project config names), then one pass of the project's
 # application checks (`npm run app-checks`, SP-274), then the ticket
 # watchdogs (`stale-ready`, `stale-answer`, SP-267), then the throughput and
-# checkout-currency watchdogs (SP-268), then once a day the clean-up of
+# checkout-currency watchdogs (SP-268), then every hour the clean-up of
 # finished worktrees (SP-444).
 #
 #   ./scripts/run_relay.sh            # one pass, output to stdout
@@ -117,7 +117,7 @@ source "$REPO/scripts/lib/relay_watchdogs.sh"
 # runner without the file runs on without them.
 # shellcheck source=lib/relay_queue_watchdogs.sh
 [ -f "$REPO/scripts/lib/relay_queue_watchdogs.sh" ] && source "$REPO/scripts/lib/relay_queue_watchdogs.sh"
-# And once a day, the clean-up of finished worktrees (SP-444). A copy of this
+# And every hour, the clean-up of finished worktrees (SP-444). A copy of this
 # runner without the file runs on without it.
 # shellcheck source=lib/relay_worktree_cleanup.sh
 [ -f "$REPO/scripts/lib/relay_worktree_cleanup.sh" ] && source "$REPO/scripts/lib/relay_worktree_cleanup.sh"
@@ -467,12 +467,12 @@ if declare -F run_relay_queue_watchdogs >/dev/null; then
   (cd "$PROJECT" && run_relay_queue_watchdogs "$RUN_DIR" "${RELAY_QUEUE_WATCHDOG_LIMIT_SECONDS:-180}" "$BEFORE" "$PULL_OUTPUT" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus})
 fi
 
-# Then, once a day, the finished worktrees go (SP-444): every build and
+# Then, every hour, the finished worktrees go (SP-444): every build and
 # review pass leaves one under the project's .claude/worktrees/, and on
 # 2026-11-30 they filled the Mini's disk. `npm run clickup -- stale-worktrees
 # --remove`, acting for this project, decides which go and removes them
 # (never forced, never one with edits, unpushed, in use, or made or used in
-# the last six hours). A wake less than 24 hours after the last finished run
+# the last six hours). A wake less than an hour after the last finished run
 # skips it and prints nothing; a run stopped at its limit, or one that
 # printed no count line, writes no stamp, so the next wake tries again. One
 # `[relay] worktrees:` line here, each worktree's line in its own log file.
@@ -486,7 +486,7 @@ if declare -F run_relay_worktree_cleanup >/dev/null; then
     "$LOG_DIR/$LANE-relay.worktree-cleanup" "$LOG_DIR/$LANE-worktree-cleanup.log" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
   # Spirality's own relay also clears the worktrees of every project whose
   # relay still runs its own wizard copy and so never gets the step above
-  # (SP-500, gap 1 in docs/ONBOARDING_A_PROJECT.md): once a day each, with
+  # (SP-500, gap 1 in docs/ONBOARDING_A_PROJECT.md): every hour each, with
   # its own stamp and log in this folder. A project's own relay never does.
   if [ -n "$OWN" ] && declare -F run_relay_worktree_sweep >/dev/null; then
     run_relay_worktree_sweep "$REPO" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" "$LOG_DIR" \

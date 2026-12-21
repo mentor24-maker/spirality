@@ -130,6 +130,7 @@ import {
 } from '../lib/passHandback.js';
 import { runGh, ghFailure } from './lib/ghRun.mjs';
 import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLine, countLine, folderName, removalPlan, removalLine, failedLine, removalCountLine } from '../lib/staleWorktrees.js';
+import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programUsing, folderKb } from '../lib/worktreeFacts.mjs';
 
 // ── The ids, written down once ───────────────────────────────────────────────
 // They live in spirality.project.json at the repository root (see
@@ -348,7 +349,9 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   nothing past it. One line each: removed / would remove / kept / FAILED, then a
                                                   count line. UNPUSHED, ACTIVE, UNKNOWN, dirty ones and a no-pull-request one that is
                                                   not a -review checkout (a fresh build) are kept, and so is any made or last moved
-                                                  by git under 6 hours ago (SP-444); --dry-run changes nothing. Exit 1 on any
+                                                  by git under 6 hours ago (SP-444). A merged pull request's folder is also kept for a
+                                                  lock, a commit missing from GitHub, an ignored file off the rebuildable list or a
+                                                  running program (SP-662); the count line adds the space recovered. --dry-run changes nothing. Exit 1 on any
                                                   FAILED (SP-434)
   wip-check                                       read-only: may loop-build claim another ticket? One line, "room: N of CAP in flight"
                                                   (exit 0) or "full: N of CAP in flight (<ids>)" (exit 3), the cap from the Settings page
@@ -1679,11 +1682,14 @@ if (cmd === 'whoami') {
   };
   const read = [];
   for (const e of passWorktrees(parseWorktreeList(listed.stdout))) {
-    const st = spawnSync('git', ['-C', e.path, 'status', '--porcelain'], { encoding: 'utf8' });
-    // A status git could not take counts as uncommitted edits: never removed on a reading not taken.
-    const dirty = st.status !== 0 || String(st.stdout).trim() !== '';
-    const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: removing ? dirty : st.status === 0 && dirty, onMain: onMain(e), self: Boolean(herePath) && realOf(e.path) === herePath, touchedMs: removing ? touchedAt(e.path) : NaN };
-    const pr = prForBranch(prs, e);
+    const files = readFiles(e.path);
+    // Files git could not list count as uncommitted edits: never removed on a reading not taken.
+    const dirty = !files || files.changed.length > 0;
+    const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: removing ? dirty : Boolean(files) && dirty, unread: !files, changed: files?.changed[0] || '', ignoredFiles: files?.ignored ?? null, onMain: onMain(e), self: Boolean(herePath) && realOf(e.path) === herePath, touchedMs: removing ? touchedAt(e.path) : NaN };
+    // A review checkout that is only clean merges of main onto a pull request's
+    // head belongs to that pull request (SP-662).
+    w.base = baseUnderCleanMerges(GIT_CWD, e.head, (c) => prs.some((p) => p && p.headRefOid === c));
+    const pr = prForBranch(prs, e) || (w.base !== e.head ? prForBranch(prs, { branch: '', head: w.base }) : null);
     const id = pr ? findTicketId(pr.body) : '';
     // A finished pull request settles the flag on its own; its ticket is named, not read.
     const ticket = id && String(pr.state).toUpperCase() === 'OPEN' ? await ticketFor(id) : { id, unread: Boolean(id) };
@@ -1710,20 +1716,49 @@ if (cmd === 'whoami') {
     if (extra.status !== 0) return null;
     return String(extra.stdout).trim() === '0';
   };
-  const tally = { removed: 0, kept: 0, failed: 0 };
+  const tally = { removed: 0, kept: 0, failed: 0, kb: 0, unmeasured: 0 };
+  const rebuildable = project.rebuildableIgnored;
+  const notChecked = new Set();
+  const programs = readPrograms();
+  const measured = (kb) => { if (kb === null) tally.unmeasured += 1; else tally.kb += kb; };
   for (const r of read) {
-    const plan = removalPlan({ ...r.w, tipInPr: tipInPr(r.w, r.pr) }, r.pr, r.verdict);
+    const merged = String(r.pr?.state || '').toUpperCase() === 'MERGED';
+    const facts = {};
+    // The pull request's head is fetched inside missingFromGitHub, so it runs before tipInPr reads it.
+    if (merged) facts.missing = missingFromGitHub(GIT_CWD, r.w.base, r.pr);
+    facts.tipInPr = tipInPr({ ...r.w, head: r.w.base }, r.pr);
+    // A project with no list keeps today's behaviour for ignored files, named below.
+    const ignoredOf = (list) => (rebuildable === null ? [] : list && offList(list, rebuildable));
+    if (merged) {
+      facts.ignored = ignoredOf(r.w.ignoredFiles);
+      facts.program = programUsing(programs, realOf(r.w.path));
+    }
+    let plan = removalPlan({ ...r.w, ...facts }, r.pr, r.verdict);
     const folder = folderName(r.w.path);
+    if (plan.remove && !dryRun) {
+      // The readings above are old by now: read this folder's files and the programs again, just before it goes.
+      const fresh = readFiles(r.w.path);
+      const again = { ...r.w, ...facts, unread: !fresh, dirty: !fresh || fresh.changed.length > 0, changed: fresh?.changed[0] || '' };
+      if (merged) { again.ignored = ignoredOf(fresh?.ignored ?? null); again.program = programUsing(readPrograms(), realOf(r.w.path)); }
+      plan = removalPlan(again, r.pr, r.verdict);
+    }
     if (!plan.remove) { tally.kept += 1; console.log(removalLine(folder, plan, dryRun)); continue; }
-    if (dryRun) { tally.removed += 1; console.log(removalLine(folder, plan, true)); continue; }
+    if (merged && rebuildable === null) for (const f of offList(r.w.ignoredFiles || [], [])) notChecked.add(f);
+    const kb = folderKb(r.w.path);
+    if (dryRun) { tally.removed += 1; measured(kb); console.log(removalLine(folder, plan, true)); continue; }
     const gone = spawnSync('git', ['worktree', 'remove', r.w.path], { cwd: GIT_CWD, encoding: 'utf8' });
     if (gone.status !== 0) { tally.failed += 1; console.log(failedLine(folder, gone.stderr || gone.error?.message)); continue; }
+    measured(kb);
     if (plan.deleteBranch) {
       const cut = spawnSync('git', ['branch', '-D', plan.branch], { cwd: GIT_CWD, encoding: 'utf8' });
       if (cut.status !== 0) { tally.failed += 1; console.log(failedLine(folder, cut.stderr || cut.error?.message, `removed, but branch ${plan.branch} was not deleted`)); continue; }
     }
     tally.removed += 1;
     console.log(removalLine(folder, plan, false));
+  }
+  if (notChecked.size) {
+    const names = [...notChecked].sort();
+    console.log(`ignored files were not checked (the manifest has no rebuildableIgnored list): ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` and ${names.length - 20} more` : ''}`);
   }
   console.log(removalCountLine(tally, dryRun));
   reportLimits();

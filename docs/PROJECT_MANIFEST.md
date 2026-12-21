@@ -68,6 +68,8 @@ What each version added:
     version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-629, 2026-12-17): `cardChecks`. A
     version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-662, 2026-12-21):
+    `rebuildableIgnored`. A version 2 manifest needs no change.
 
 ## What each entry below says
 
@@ -314,6 +316,23 @@ card without that file's run block (`DOCTRINE 6.5`). Left out or empty, every
 - **Required**: no
 - **Default**: `[]`
 - **Example** (not Spirality's): `["docs/SQL"]`
+
+### `rebuildableIgnored`
+
+Files git ignores that the worktree clean-up may delete with a finished work
+folder (SP-662, `docs/LOOP_ENGINEERING.md`, "Which leftover worktrees can
+go"). `node_modules`, `.DS_Store` and `coverage` are always rebuildable. An
+entry with no `/` matches that name at any depth; one with a `/` matches from
+the checkout's top and everything under it; `*` stands for any part of one
+name. With the list written, a merged pull request's folder holding any other
+ignored file is kept, and the log names the file. With no list, ignored files
+are deleted with the folder as before, and the log says they were not checked
+and names them.
+
+- **Kind**: list of text (may be empty); `null` is the same as left out
+- **Required**: no
+- **Default**: none (`null`): ignored files are not checked
+- **Example**: `["*.log", "dist"]`
 
 ### `autoMergeLanes`
 
