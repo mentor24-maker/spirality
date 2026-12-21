@@ -532,9 +532,9 @@ export const MAP_DETOURS = Object.freeze([
   { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', path: [[79.5, 77], [88.5, 77]] },
   { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', path: [[58, 75.5], [58, 84.5]] },
   { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', path: [[108, 44.5], [108, 35.5]] },
-  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', path: [[90, 37], [86, 40], [72, 44]] },
-  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', path: [[125, 36], [122, 40], [86, 40], [72, 44]] },
-  { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', path: [[125, 36], [122, 40], [122, 44.6], [114, 44.6]] },
+  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', path: [[89, 37], [86, 40], [72, 44]] },
+  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', path: [[125, 37], [122, 40], [86, 40], [72, 44]] },
+  { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', path: [[125, 37], [122, 40], [122, 44.6], [114, 44.6]] },
 ].map((d) => Object.freeze({ ...d, path: Object.freeze(d.path.map((p) => Object.freeze(p))) })));
 
 /** An arrowhead's length and half its width, in map units. */
@@ -565,7 +565,9 @@ export function detourPathData(path) {
  * saying when a ticket takes it.
  */
 export function renderDetours() {
-  const arrows = MAP_DETOURS.map((d) => {
+  // An SVG has no z-index: later in the markup is on top, so the red arrows are drawn first and the green ones over them.
+  const drawOrder = [...MAP_DETOURS.filter((d) => d.kind === 'back'), ...MAP_DETOURS.filter((d) => d.kind !== 'back')];
+  const arrows = drawOrder.map((d) => {
     const { line, head } = detourPathData(d.path);
     return `<g class="detour detour-${d.kind}" data-from="${escapeHtml(d.from)}" data-to="${escapeHtml(d.to)}">`
       + `<title>${escapeHtml(`${d.from} → ${d.to}: ${d.why}`)}</title>`

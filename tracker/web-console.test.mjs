@@ -218,12 +218,23 @@ test('the routes are drawn as arrows for every way the code moves a ticket betwe
   for (const d of MAP_DETOURS) if (d.path.length === 2) assert.ok(Math.hypot(d.path[1][0] - d.path[0][0], d.path[1][1] - d.path[0][1]) <= 15, `${d.from} -> ${d.to} is short`);
 });
 
+test('the green arrows are drawn after every red one, and the red arrows leaving Building and In review start at one angle (SP-666)', () => {
+  const kinds = [...renderDetours().matchAll(/<g class="detour detour-(forward|back)"/g)].map((m) => m[1]);
+  assert.equal(kinds.length, MAP_DETOURS.length);
+  assert.ok(kinds.includes('back') && kinds.includes('forward'));
+  assert.ok(kinds.lastIndexOf('back') < kinds.indexOf('forward'), 'every green group comes after every red group, so green paints on top');
+  const slope = (d) => { const [[x0, y0], [x1, y1]] = d.path; return (y1 - y0) / (x1 - x0); };
+  const firsts = MAP_DETOURS.filter((d) => d.kind === 'back' && (d.from === 'Building' || d.from === 'In review'));
+  assert.equal(firsts.length, 3);
+  for (const d of firsts) assert.equal(slope(d), slope(firsts[0]), `${d.from} -> ${d.to} first stretch`);
+});
+
 test('the detours SVG: in map units over the map, one titled group per route, the head pointing along the last stretch, and a line under the map (SP-334)', () => {
   const svg = renderDetours();
   assert.match(svg, /^<svg class="map-detours" viewBox="0 0 160 100" role="img" aria-label="Routes: Requested to Needs your input; [^"]+">/);
   const groups = [...svg.matchAll(/<g class="detour detour-(forward|back)" data-from="([^"]+)" data-to="([^"]+)"><title>([^<]+)<\/title><path class="detour-line" d="([^"]+)"\/><path class="detour-head" d="([^"]+)"\/><\/g>/g)];
   assert.equal(groups.length, MAP_DETOURS.length);
-  assert.match(groups[0][4], /^Requested → Needs your input: /);
+  assert.ok(groups.some((g) => /^Requested → Needs your input: /.test(g[4])));
   assert.doesNotMatch(svg, /style="/);
   // A rightward arrow from (33, 58) to (43, 58): the line stops at the head's base, the head points right.
   const { line, head } = detourPathData([[33, 58], [43, 58]]);
