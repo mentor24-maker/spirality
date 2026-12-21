@@ -44,6 +44,7 @@
     "throughput": "node scripts/loop_throughput.mjs",
     "checkout:current": "node scripts/checkout_currency.mjs",
     "report:failure": "node scripts/report_job_failure.mjs",
+    "temp-leftovers": "node scripts/temp_leftovers.mjs",
     "check:syntax": "node scripts/check_syntax.mjs",
     "check:secrets": "node scripts/check_secrets.mjs",
     "check:wording": "node scripts/check_wording.mjs",

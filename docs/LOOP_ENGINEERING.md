@@ -667,6 +667,53 @@ Spirality's own relay also runs it for each project whose relay runs its own
 wizard copy (SP-500), leaving out any whose manifest sets `ownLanes`
 (SP-662): that project runs its own lanes and its folders are its own.
 
+### The temporary-folder sweep
+
+Tests and a few scripts leave folders in the machine's per-user temporary
+folder, which other programs share: 266,841 entries, about 3 GB, on
+2026-12-21 (SP-664). Spirality's own relay sweeps it once a day
+(`scripts/lib/relay_temp_leftovers.sh`, which runs `scripts/temp_leftovers.mjs`):
+
+```bash
+npm run temp-leftovers -- --dry-run     # per name start, how many would go, then the total and the space
+```
+
+An entry is removed only when **all** of this holds (`lib/tempLeftovers.js`
+decides, and the first that fails is the reason it is kept): its name is a
+listed start followed by exactly six letters or digits (the ending `mkdtemp`
+and `mktemp` add, so a bare listed word is never a loose match); it sits
+directly in the temporary folder; it belongs to this user; it is not a link;
+nothing in it changed for 24 hours; no running program has anything in it open
+(one `lsof` over this user's programs; if that cannot be read, nothing is
+removed); and every fact could be read. Anything else is kept. A name that is
+not on a list is never read, counted or named.
+
+- **The lists.** Spirality's own name starts are in `lib/tempLeftovers.js`;
+  `lib/tempLeftovers.test.js` reads the source and fails when a `mkdtemp`
+  call uses a start that is not listed, so a new one cannot be forgotten.
+  A start made with a lane's name in a shell `mktemp` is not listed: those
+  scripts remove their own file. Other projects' starts come from the optional
+  `tempLeftoverPrefixes` in their manifest (`docs/PROJECT_MANIFEST.md`), read
+  for Spirality's own project, the project named by the relay's checkout and
+  every project the machine's relay plists name; a project with no list is
+  not swept, and an unusable list is named as a `PROBLEM` line and ignored.
+- **Once a day.** `<logDir>/<slug>-relay.temp-leftovers` holds when the last
+  run started; a wake less than 24 hours after it skips the step and prints
+  nothing. Delete the file to have the next wake run it. A run that dies or
+  stops at its limit is not run again until the next day, whose run carries
+  on with what is left.
+- **Its own time limit**, `RELAY_TEMP_LEFTOVERS_LIMIT_SECONDS` (default 600).
+  A run that reaches it says so and stops cleanly.
+- **One line in the relay log**: `[relay] temp leftovers: <N removed, K kept, F
+  failed, <space> recovered>`, or `[relay] temp leftovers: the sweep FAILED
+  (exit <n>: ...)`. The per-start lines (how many went and were kept, and why)
+  and each `FAILED <path>: <why>` line are in
+  `<logDir>/<slug>-temp-leftovers.log`, overwritten on every run. Every removal
+  is read back: an entry still there is a `FAILED` line.
+- **It never changes the relay pass's verdict** or stops it.
+- `./scripts/run_relay.sh --dry-run` runs the sweep with `--dry-run` whatever
+  the stamp says, and writes neither the stamp nor the log file.
+
 ### Installing or moving the runner
 
 `./scripts/install_loop_runner.sh` on the machine that will own the loops,

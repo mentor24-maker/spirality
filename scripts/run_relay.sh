@@ -121,6 +121,10 @@ source "$REPO/scripts/lib/relay_watchdogs.sh"
 # runner without the file runs on without it.
 # shellcheck source=lib/relay_worktree_cleanup.sh
 [ -f "$REPO/scripts/lib/relay_worktree_cleanup.sh" ] && source "$REPO/scripts/lib/relay_worktree_cleanup.sh"
+# And once a day, the sweep of the temporary folder (SP-664). A copy of this
+# runner without the file runs on without it.
+# shellcheck source=lib/relay_temp_leftovers.sh
+[ -f "$REPO/scripts/lib/relay_temp_leftovers.sh" ] && source "$REPO/scripts/lib/relay_temp_leftovers.sh"
 # A pass is time-limited so a stuck one cannot hold the relay for good; two
 # passes never overlap, whatever the wake time, because the second finds the
 # lock held.
@@ -492,6 +496,19 @@ if declare -F run_relay_worktree_cleanup >/dev/null; then
     run_relay_worktree_sweep "$REPO" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" "$LOG_DIR" \
       "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$LOG_DIR/$LANE-relay.worktree-sweep-note" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
   fi
+fi
+
+# Then, once a day, Spirality's own relay sweeps the Mini's temporary folder
+# (SP-664): `scripts/temp_leftovers.mjs` removes only the loops' own leftovers
+# (a listed name start and the random ending, over a day old, not in use),
+# with each project's own list from its manifest. Only Spirality's own relay,
+# since the folder is the machine's, not a project's. Its own time limit, stamp
+# and log file; never changes this pass's verdict or stops it. A dry run
+# removes nothing and writes no stamp.
+if [ -n "$OWN" ] && declare -F run_relay_temp_leftovers >/dev/null; then
+  run_relay_temp_leftovers "$REPO" "${RELAY_TEMP_LEFTOVERS_LIMIT_SECONDS:-600}" \
+    "$LOG_DIR/$LANE-relay.temp-leftovers" "$LOG_DIR/$LANE-temp-leftovers.log" \
+    "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$PROJECT" ${DRY_RUN:+--dry-run}
 fi
 
 # Then, once a day, Spirality's own relay checks that the launchd jobs the
