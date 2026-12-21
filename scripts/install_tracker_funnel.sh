@@ -585,7 +585,7 @@ system_install() {
   [ -d "$LOG_DIR" ] || { mkdir -p "$LOG_DIR" && chown "$TARGET_USER" "$LOG_DIR"; }
   # launchd opens the log before the job runs: made by root, the user could not trim it.
   for f in "$TS_LOG" "$SWITCH_LOG"; do [ -e "$f" ] || { touch "$f" && chown "$TARGET_USER" "$f"; }; done
-  SW_TMP="$(mktemp)"
+  SW_TMP="$(mktemp "${TMPDIR:-/tmp}/tailscaled-plist.XXXXXX")"
   system_plist "$tsd" > "$SW_TMP"
   if ! plutil -lint -s "$SW_TMP"; then
     echo "NOT INSTALLED: the plist did not pass plutil -lint, so nothing was changed." >&2
@@ -618,7 +618,7 @@ system_install() {
   done
   if [ -f "$DAEMON_PLIST" ]; then
     SW_HAD_SYSTEM=yes
-    SW_PREV_TMP="$(mktemp)"
+    SW_PREV_TMP="$(mktemp "${TMPDIR:-/tmp}/tailscaled-plist-prev.XXXXXX")"
     if ! cp "$DAEMON_PLIST" "$SW_PREV_TMP"; then
       note -e "NOT INSTALLED: could not keep a copy of the system service's plist ($DAEMON_PLIST), so it was left as it was."
       rollback_switch "the earlier system plist could not be copied"; exit 1

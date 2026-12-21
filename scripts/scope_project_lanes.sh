@@ -58,7 +58,7 @@ done
 unset DOPPLER_TOKEN
 doppler() { "$DOPPLER_BIN" "$@" --no-check-version; }
 
-FIELD_ERR_FILE="$(mktemp)" || exit 1
+FIELD_ERR_FILE="$(mktemp "${TMPDIR:-/tmp}/scope-lanes-field.XXXXXX")" || exit 1
 trap 'rm -f "$FIELD_ERR_FILE"' EXIT
 field() { # <folder> <key>; a loader failure's own reason is left in $FIELD_ERR_FILE
   : > "$FIELD_ERR_FILE"

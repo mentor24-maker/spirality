@@ -1330,7 +1330,7 @@ install_system_job() {
   local job="$1" text="$2" label plist agent tmp aside="" prev="" uid
   label="$(label_of "$job")"; plist="$(daemon_plist_of "$job")"; agent="$(plist_of "$job")"
   uid="$(id -u "$TARGET_USER")"
-  tmp="$(mktemp)"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/system-plist.XXXXXX")"
   printf '%s\n' "$text" > "$tmp"
   if ! plutil -lint -s "$tmp"; then
     echo "NOT LOADED: $label — the plist did not pass plutil -lint, so nothing was changed for it." >&2
@@ -1349,7 +1349,7 @@ install_system_job() {
     fi
   fi
   if [ -f "$plist" ]; then
-    prev="$(mktemp)"
+    prev="$(mktemp "${TMPDIR:-/tmp}/system-plist-prev.XXXXXX")"
     cp "$plist" "$prev"
   fi
   if ! stop_job_in system "$label"; then
