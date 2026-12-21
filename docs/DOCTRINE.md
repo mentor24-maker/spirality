@@ -1261,8 +1261,10 @@ Two lessons, and the second is the durable one:
 
 1. Every instance had the same cause: write the work-log entry, open the PR,
    then amend the commit to stamp the number in. **Remove the reason and you
-   remove the pressure** — `loop-build/SKILL.md` now says to add the entry as a
-   second commit, and never to amend after pushing.
+   remove the pressure** — `loop-build/SKILL.md` first said to add the entry as a
+   second commit, and never to amend after pushing. That second commit made a
+   second full check on nearly every pull request, so the entry now carries no
+   number and goes in with the code before the first push (SP-659, 2026-12-20).
 2. **A guard made of patterns protects only the spellings someone thought of.**
    `git -C <dir> push --force`, a newline instead of `&&`, `git push origin
    +main` with no flag at all — each needs its own pattern, and none of them

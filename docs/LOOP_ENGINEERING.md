@@ -735,7 +735,9 @@ added to that script, and every lane inherits it at once.
 per entry means two PRs built at the same time never conflict on the log
 (when every entry went at the top of one shared file, they always did).
 `ls -r docs/work-log` lists it newest first. `docs/WORK-LOG.md` holds the
-entries from before 2026-10-29 and is closed to new ones. The log is for
+entries from before 2026-10-29 and is closed to new ones. An entry's heading
+carries no PR number (it goes in with the first push); the merge commit that
+added the file has it: `git log --format=%s -- docs/work-log/<file>`. The log is for
 you, not for the machine.
 
 ## Cost

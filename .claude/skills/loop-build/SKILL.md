@@ -311,17 +311,19 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
 
 5. **Add a plain-English work-log entry.** Write one new file,
    `docs/work-log/<YYYY-MM-DD>-<branch>.md` (today's date, Mountain time, and
-   this task's branch name): a heading `## <date> — <title> (#PR)`, then what
+   this task's branch name): a heading `## <date> — <title>` (no PR number), then what
    changed and why it mattered, the way you would explain it to a
    non-programmer. One file per PR, so two PRs built at once never clash on
    the log. This entry rides in the task's own PR, so the log lands on `main`
    with the work. Never add entries directly on `main`. `docs/WORK-LOG.md` is
    the older history, closed to new entries: never edit it.
 
-   You do not have the PR number yet. **Never amend a pushed commit to add
-   it** — that needs a force-push, which is forbidden. Either commit the code,
-   push, open the PR, then add the work-log entry as a second commit; or open
-   the PR as a draft first, read the number, then write the entry.
+   The entry carries no PR number, so it is committed with the code, before
+   the first push, and the number is never added afterwards. A second push
+   only to add it would run every check twice (SP-659). **Never amend a
+   pushed commit** and never force-push; only the reason for a second push is
+   gone. To find an entry's pull request later:
+   `git log --format=%s -- docs/work-log/<file>`.
 
 6. **Commit and open the PR.**
    - Inspect `git diff --cached` before committing: no stray edits, no
@@ -330,6 +332,7 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    - **The PR title is the ticket name, copied exactly**
      (`npm run clickup -- task-name --task <id>` prints it). Dane pairs the
      Live tickets against the deploy list by name.
+   - The first push already includes the work-log entry from step 5.
    - Push the branch and open a PR to `main` with `gh pr create`. The body
      must include **the ticket link `pr-opened` reads**, on a line of its
      own: the ticket's page, `Ticket: <trackerUrl>/t/SP-12`, with the
