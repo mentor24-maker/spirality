@@ -115,8 +115,8 @@ test('an unreadable or future stamp counts as due', (t) => {
 });
 
 test('a run that finished with some removals refused says so, is stamped, and never fails the relay', (t) => {
-  // `stale-worktrees --remove` exits 1 when git refused any removal (a locked
-  // worktree, say). Every worktree was looked at, and retrying the whole scan
+  // `stale-worktrees --remove` exits 1 when git refused any removal (a
+  // refusal that repeats, say). Every worktree was looked at, and retrying the whole scan
   // every wake would not change git's answer, so in an hour is soon enough.
   const s = scratch(t);
   const before = now();

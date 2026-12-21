@@ -349,7 +349,9 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   nothing past it. One line each: removed / would remove / kept / FAILED, then a
                                                   count line. UNPUSHED, ACTIVE, UNKNOWN, dirty ones and a no-pull-request one that is
                                                   not a -review checkout (a fresh build) are kept, and so is any made or last moved
-                                                  by git under 6 hours ago (SP-444); --dry-run changes nothing. Exit 1 on any
+                                                  by git under 6 hours ago (SP-444). A merged pull request's folder is also kept for a
+                                                  lock, a commit missing from GitHub, an ignored file off the rebuildable list or a
+                                                  running program (SP-662); the count line adds the space recovered. --dry-run changes nothing. Exit 1 on any
                                                   FAILED (SP-434)
   wip-check                                       read-only: may loop-build claim another ticket? One line, "room: N of CAP in flight"
                                                   (exit 0) or "full: N of CAP in flight (<ids>)" (exit 3), the cap from the Settings page
@@ -1686,7 +1688,7 @@ if (cmd === 'whoami') {
     const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: removing ? dirty : Boolean(files) && dirty, unread: !files, changed: files?.changed[0] || '', ignoredFiles: files?.ignored ?? null, onMain: onMain(e), self: Boolean(herePath) && realOf(e.path) === herePath, touchedMs: removing ? touchedAt(e.path) : NaN };
     // A review checkout that is only clean merges of main onto a pull request's
     // head belongs to that pull request (SP-662).
-    w.base = baseUnderCleanMerges(GIT_CWD, e.head);
+    w.base = baseUnderCleanMerges(GIT_CWD, e.head, (c) => prs.some((p) => p && p.headRefOid === c));
     const pr = prForBranch(prs, e) || (w.base !== e.head ? prForBranch(prs, { branch: '', head: w.base }) : null);
     const id = pr ? findTicketId(pr.body) : '';
     // A finished pull request settles the flag on its own; its ticket is named, not read.
@@ -1721,15 +1723,25 @@ if (cmd === 'whoami') {
   const measured = (kb) => { if (kb === null) tally.unmeasured += 1; else tally.kb += kb; };
   for (const r of read) {
     const merged = String(r.pr?.state || '').toUpperCase() === 'MERGED';
-    const facts = { tipInPr: tipInPr({ ...r.w, head: r.w.base }, r.pr) };
+    const facts = {};
+    // The pull request's head is fetched inside missingFromGitHub, so it runs before tipInPr reads it.
+    if (merged) facts.missing = missingFromGitHub(GIT_CWD, r.w.base, r.pr);
+    facts.tipInPr = tipInPr({ ...r.w, head: r.w.base }, r.pr);
+    // A project with no list keeps today's behaviour for ignored files, named below.
+    const ignoredOf = (list) => (rebuildable === null ? [] : list && offList(list, rebuildable));
     if (merged) {
-      facts.missing = missingFromGitHub(GIT_CWD, r.w.base, r.pr);
-      // A project with no list keeps today's behaviour for ignored files, named below.
-      facts.ignored = rebuildable === null ? [] : r.w.ignoredFiles && offList(r.w.ignoredFiles, rebuildable);
+      facts.ignored = ignoredOf(r.w.ignoredFiles);
       facts.program = programUsing(programs, realOf(r.w.path));
     }
-    const plan = removalPlan({ ...r.w, ...facts }, r.pr, r.verdict);
+    let plan = removalPlan({ ...r.w, ...facts }, r.pr, r.verdict);
     const folder = folderName(r.w.path);
+    if (plan.remove && !dryRun) {
+      // The readings above are old by now: read this folder's files and the programs again, just before it goes.
+      const fresh = readFiles(r.w.path);
+      const again = { ...r.w, ...facts, unread: !fresh, dirty: !fresh || fresh.changed.length > 0, changed: fresh?.changed[0] || '' };
+      if (merged) { again.ignored = ignoredOf(fresh?.ignored ?? null); again.program = programUsing(readPrograms(), realOf(r.w.path)); }
+      plan = removalPlan(again, r.pr, r.verdict);
+    }
     if (!plan.remove) { tally.kept += 1; console.log(removalLine(folder, plan, dryRun)); continue; }
     if (merged && rebuildable === null) for (const f of offList(r.w.ignoredFiles || [], [])) notChecked.add(f);
     const kb = folderKb(r.w.path);

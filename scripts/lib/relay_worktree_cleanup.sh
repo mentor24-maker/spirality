@@ -17,8 +17,8 @@
 # Once an hour, not on every wake: <stamp-file> holds when the last run
 # FINISHED (seconds since 1970). A wake less than an hour after it does
 # nothing and prints nothing. A run finished when the command printed its
-# count line, even when it exits 1 because some removals failed: git refuses
-# a locked worktree every time, and retrying the whole scan every ten minutes
+# count line, even when it exits 1 because some removals failed: git may refuse
+# the same removal every time, and retrying the whole scan every ten minutes
 # under the relay lock would not change that, so that run is stamped too and
 # its FAILED lines wait in <log-file> for a person. Only a run stopped at its
 # limit, or one that printed no count line (it never got as far as removing),

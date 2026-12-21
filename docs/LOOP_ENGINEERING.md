@@ -634,8 +634,8 @@ worktrees filled the Mini's disk, so each project's relay pass now runs
 - **Once an hour.** `<logDir>/<slug>-relay.worktree-cleanup` holds when the
   last run finished. A wake less than an hour after it skips the step and
   prints nothing. A run finished when the command printed its count line,
-  even when it exits 1 because git refused some removals (a locked worktree
-  is refused every time, so retrying the whole scan each wake would change
+  even when it exits 1 because git refused some removals (a refusal repeats
+  every time, so retrying the whole scan each wake would change
   nothing): its `FAILED` lines wait in the log file for a person. A run
   stopped at its limit, or one that printed no count line, writes no stamp,
   so the next wake tries again. A stamp that could not be written says so,
