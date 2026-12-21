@@ -1028,6 +1028,23 @@ above says merge, and before `gh pr merge`. Its environment carries:
 | `LOOP_HEAD_SHA`    | the commit its branch is at, about to merge |
 | `LOOP_BASE_BRANCH` | the branch it merges into                  |
 | `LOOP_TICKET_ID`   | the ticket Dane said "merge" on            |
+| `LOOP_DATABASE_FILES` | the pull request's database files (`.sql` under the project's `sqlPaths`, added or changed), one path per line; empty when none (SP-655) |
+
+**A check step only reads (SP-655).** To hold a merge until a database change
+is on the live database, a project's step reads `LOOP_DATABASE_FILES`,
+compares the live database with what those files make, and exits non-zero
+while it is missing. It never runs SQL itself. If the relay cannot read the
+pull request's files, the step is not run and nothing merges ("cannot tell").
+When the step fails on a pull request that has database files, the refusal
+note opens with: "This pull request changes the database, and the project's
+check could not confirm the change is on the live database, so it has not
+merged. Run the file below; it merges by itself on a later pass, no second
+merge needed." Then the run block for each file, pinned to the head commit,
+then the step's own output. Once the file is run the step exits 0 and the
+merge happens on the next pass with no second "merge". A project with
+database files and **no step** still merges, but its `Merged:` note says no
+check confirmed the change was run, naming each file with its run block. A
+pull request with no database file is unchanged, step or no step.
 
 - **Exit 0**: the relay merges, with `--match-head-commit <LOOP_HEAD_SHA>`, so
   a push that lands after the step ran makes GitHub refuse the merge rather

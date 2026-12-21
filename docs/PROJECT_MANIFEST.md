@@ -576,8 +576,11 @@ any change to this list: a lane dropped from it loses its switch.
 The project's own step in the relay's merge (SP-185): a command, the program
 then each argument as its own string (no shell), run from the repository root
 once every check says "merge" and before the pull request merges. It is told
-`LOOP_PR_NUMBER`, `LOOP_PR_URL`, `LOOP_HEAD_SHA`, `LOOP_BASE_BRANCH` and
-`LOOP_TICKET_ID`. Exit 0 merges; any other exit, or running past its time
+`LOOP_PR_NUMBER`, `LOOP_PR_URL`, `LOOP_HEAD_SHA`, `LOOP_BASE_BRANCH`,
+`LOOP_TICKET_ID` and `LOOP_DATABASE_FILES` (the pull request's database files,
+one path per line, empty for none; a check step must only read the live
+database and never run SQL; with database files and no step the merge note
+says nothing checked them, SP-655). Exit 0 merges; any other exit, or running past its time
 limit, merges nothing (`docs/LOOP_CONTRACT.md`, "A project's own pre-merge
 step"). The step gets 10 minutes or what is left of the relay's pass (less a
 minute kept back to write the refusal), whichever is shorter; with under 90
