@@ -28,11 +28,11 @@ projects' work (SC- is StarCaster, RS- is Reel Spinner).
 
 6. > And Reel Spinner's video cache (17 GB)? I'm not sure if that is growing or scrolling.
 
-   Led to: an explanation of how that cache behaves, and the finding that one 30-hour Zoom recording was a large part of it (prompts 10 to 12).
+   Led to: the answer that it was growing slowly, not clearing itself, and that 14 of the 17 GB was one 30-hour Zoom recording (prompts 10 to 12).
 
 7. > Meanwhile, what else do we need to do to get the pipeline running full speed? /my-move
 
-   Led to: the list of what was waiting on him across the projects, including [RS-14](http://mac-mini.local:4180/t/RS-14), "Switch Reel Spinner over to its own app", which StarCaster's queue was waiting on. He gave its merge word later that evening.
+   Led to: two moves that were his: fast track SC-1095 (prompt 8), and make the proof recording for [RS-14](http://mac-mini.local:4180/t/RS-14), "Switch Reel Spinner over to its own app", which eleven StarCaster tickets were waiting behind.
 
 8. > Let's fast track SC-1095
 
