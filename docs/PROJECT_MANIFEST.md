@@ -70,6 +70,8 @@ What each version added:
     version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-662, 2026-12-21):
     `rebuildableIgnored`. A version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-664, 2026-12-21):
+    `tempLeftoverPrefixes`. A version 2 manifest needs no change.
 
 ## What each entry below says
 
@@ -333,6 +335,26 @@ and names them.
 - **Required**: no
 - **Default**: none (`null`): ignored files are not checked
 - **Example**: `["*.log", "dist"]`
+
+### `tempLeftoverPrefixes`
+
+The name starts of the temporary folders this project's own tests and scripts
+make in the machine's temporary folder, so Spirality's daily sweep
+(`docs/LOOP_ENGINEERING.md`, "The temporary-folder sweep") may remove the ones
+left behind. Write each start as the code writes it, dash or dot included
+(`"media-intake-"`). The sweep removes an entry only when its name is a listed
+start followed by exactly six letters or digits (the ending the folder-making
+call adds), it sits directly in the temporary folder, belongs to this user, is
+not a link, nothing in it changed for 24 hours and no running program uses it.
+A very common word is safe to list because the six-character ending is always
+required. A start needs a letter first and 3 characters at least; a list the
+sweep cannot use is named in its log and ignored. With no list, the project is
+simply not swept.
+
+- **Kind**: list of text (may be empty)
+- **Required**: no
+- **Default**: `[]` (not swept)
+- **Example** (not Spirality's, whose own starts are in `lib/tempLeftovers.js`): `["media-intake-", "door-"]`
 
 ### `autoMergeLanes`
 

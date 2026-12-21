@@ -46,8 +46,8 @@ test('the runners name the files Dane sees in --status: log, lock, wake, sync lo
   }
   const relay = laneFileNames(readFileSync(join(REPO, 'scripts/run_relay.sh'), 'utf8'), { lang: 'sh' }).map((f) => f.name);
   // The tick's start time, kept wake time and wake file (SP-236), beside the
-  // lock; and the daily worktree clean-up's stamp and log (SP-444) and the sweep's skipped-note stamp (SP-500), and the daily plist-drift check's stamp (SP-499), and the tally of passes that could not take the sync lock (SP-590).
-  assert.deepEqual(relay.sort(), ['$LANE-relay.interval', '$LANE-relay.last-start', '$LANE-relay.lock', '$LANE-relay.plist-drift', '$LANE-relay.wake', '$LANE-relay.worktree-cleanup', '$LANE-relay.worktree-sweep-note', '$LANE-sync-lock-skips', '$LANE-sync.lock', '$LANE-worktree-cleanup.log']);
+  // lock; and the daily worktree clean-up's stamp and log (SP-444) and the sweep's skipped-note stamp (SP-500), and the daily plist-drift check's stamp (SP-499), and the tally of passes that could not take the sync lock (SP-590), and the daily temporary-folder sweep's stamp and log (SP-664).
+  assert.deepEqual(relay.sort(), ['$LANE-relay.interval', '$LANE-relay.last-start', '$LANE-relay.lock', '$LANE-relay.plist-drift', '$LANE-relay.temp-leftovers', '$LANE-relay.wake', '$LANE-relay.worktree-cleanup', '$LANE-relay.worktree-sweep-note', '$LANE-sync-lock-skips', '$LANE-sync.lock', '$LANE-temp-leftovers.log', '$LANE-worktree-cleanup.log']);
 });
 
 test('a file without the project\'s name is refused', () => {
