@@ -536,7 +536,7 @@ the connected window's Extensions list, choose "Install in SSH: mac-mini".
 ### Which leftover worktrees can go
 
 Every build and review pass makes a worktree under `.claude/worktrees/`, and
-no pass removes its own: the relay clears the finished ones once a day
+no pass removes its own: the relay clears the finished ones every hour
 (below). To see which are finished (SP-421):
 
 ```bash
@@ -550,7 +550,9 @@ request's state, its ticket and the ticket's status, then a flag and why.
 - `STALE`: the pull request is merged or closed, or the ticket is Live, Done
   or closed, or the ticket sits where nothing builds on the branch. A clean
   worktree with no pull request whose commit is already on `main` is STALE
-  too. A review pass's `<branch>-review` checkout counts as `<branch>`'s.
+  too. A review pass's `<branch>-review` checkout counts as `<branch>`'s,
+  and so does a checkout that is only clean merges of `main` on top of a pull
+  request's head (SP-662).
 - `UNPUSHED`: the branch never reached GitHub and has no pull request: what
   a dead pass leaves behind.
 - `ACTIVE`: anything else, including an open pull request that names no
@@ -599,21 +601,41 @@ With `--remove`, the list is replaced by one line per worktree:
 - `FAILED <folder>: <git's first error line>`: git refused. The rest still
   run, and the command exits 1.
 
+**A merged pull request's folder has to pass more (SP-662).** It is kept,
+with a `kept` line naming the first file or program, when:
+
+- it has an uncommitted or untracked file;
+- it has a commit that is missing from GitHub (in neither the pull request nor
+  any `origin` branch). A clean merge of `main` onto the pull request's head is
+  not one, when git makes the same files from the same two parents; a merge
+  holding hand edits is;
+- it is locked (this keeps any worktree, merged or not);
+- a running program is standing in it, has a file in it open (`lsof`) or names
+  it on its command line (`ps`);
+- it holds an ignored file that is not rebuildable: `node_modules`,
+  `.DS_Store`, `coverage`, or the manifest's `rebuildableIgnored`
+  (`docs/PROJECT_MANIFEST.md`). A project with no list is not checked for
+  ignored files: one line in the log says so and names them;
+- or any of those checks could not be read.
+
+A closed pull request, or none, keeps the rules above.
+
 `--dry-run` prints the same lines as `would remove ...` and runs no git
-removal and no branch delete. A count line ends it: removed, kept, failed.
+removal and no branch delete. A count line ends it: removed, kept, failed,
+and the space recovered, measured before each removal.
 Only local branches are ever deleted, never a remote one, and the command
 never runs `git worktree prune`. It still makes no tracker write.
 
-**The relay runs it once a day (SP-444).** On 2026-11-30 the leftover
+**The relay runs it every hour (SP-444; hourly since SP-662).** On 2026-11-30 the leftover
 worktrees filled the Mini's disk, so each project's relay pass now runs
 `stale-worktrees --remove` for that project
 (`scripts/lib/relay_worktree_cleanup.sh`), after the watchdogs:
 
-- **Once a day.** `<logDir>/<slug>-relay.worktree-cleanup` holds when the
-  last run finished. A wake less than 24 hours after it skips the step and
+- **Once an hour.** `<logDir>/<slug>-relay.worktree-cleanup` holds when the
+  last run finished. A wake less than an hour after it skips the step and
   prints nothing. A run finished when the command printed its count line,
-  even when it exits 1 because git refused some removals (a locked worktree
-  is refused every time, so retrying the whole scan each wake would change
+  even when it exits 1 because git refused some removals (a refusal repeats
+  every time, so retrying the whole scan each wake would change
   nothing): its `FAILED` lines wait in the log file for a person. A run
   stopped at its limit, or one that printed no count line, writes no stamp,
   so the next wake tries again. A stamp that could not be written says so,
@@ -640,6 +662,10 @@ worktrees filled the Mini's disk, so each project's relay pass now runs
 - `./scripts/run_relay.sh --dry-run` runs `stale-worktrees --remove
   --dry-run` whatever the stamp says, prints the `would be removed` count,
   and writes neither the stamp nor the log file.
+
+Spirality's own relay also runs it for each project whose relay runs its own
+wizard copy (SP-500), leaving out any whose manifest sets `ownLanes`
+(SP-662): that project runs its own lanes and its folders are its own.
 
 ### Installing or moving the runner
 
