@@ -167,25 +167,36 @@ export function usageDeleteQuestion(r) {
 }
 
 /**
- * The Account in Use block for the home project's report (`account` is the
- * server's /claude-account answer): the account the loops sign in with, and
- * for the operator a Switch Account picker with the stored accounts. Words
- * only; no token is ever drawn. Nothing when the server has no account to say.
+ * The Claude account block (`account` is the server's /claude-account
+ * answer): the account the loops sign in with, and for the operator a Switch
+ * Account picker with the stored accounts. Words only; no token is ever
+ * drawn. Nothing when the server has no account to say.
+ *
+ * One drawing for two pages (SP-665). Settings > Pipeline Controls draws it
+ * with the picker (`picker`, the default) under the heading Claude Account;
+ * API Usage draws it read-only (`picker: false`) with one line sending the
+ * reader to Settings. `setupHref` is the address of the one-time Doppler
+ * write-token setup, shown when the switch is off.
  */
-export function renderAccountInUse(account) {
+export function renderAccountInUse(account, { picker = true, heading = 'Account in Use', setupHref = null } = {}) {
   if (!account?.available) return '';
-  if (account.unreadable) return `<section class="account-in-use"><h2>Account in Use</h2><p class="quiet">${escapeHtml(account.unreadable)}</p></section>`;
+  const title = escapeHtml(heading);
+  if (account.unreadable) return `<section class="account-in-use"><h2>${title}</h2><p class="quiet">${escapeHtml(account.unreadable)}</p></section>`;
   // The picker leaves out the account the switch names (not the one the lanes use now, which differs while a limit has moved them).
   const named = String(account.switchAccount ?? '').toLowerCase();
   const others = (account.accounts ?? []).filter((a) => a.toLowerCase() !== named);
-  const control = account.canSwitch && others.length
+  const control = picker && account.canSwitch && others.length
     ? `<form class="switch-account fields"><div class="beside"><label for="switch-account-to">Switch To</label><select id="switch-account-to" name="account">${others.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('')}</select></div>
         <div class="row"><button type="submit" class="btn btn-primary">Switch Account</button></div></form>`
     : '';
-  const why = !account.isOperator ? ''
-    : !account.canSwitch ? `<p class="quiet switch-off">Switch Account is off: ${escapeHtml(account.why ?? 'this server cannot write to Doppler')}.</p>`
-      : !others.length ? '<p class="quiet switch-off">No other account has a stored token to switch to.</p>' : '';
-  return `<section class="account-in-use"><h2>Account in Use</h2>
+  const setup = setupHref
+    ? ` <a href="${escapeHtml(setupHref)}" target="_blank" rel="noopener noreferrer">How to set it up</a>.`
+    : ' The one-time setup is in docs/LOOP_ENGINEERING.md, under dopplerWriteTokenFile.';
+  const why = !picker ? '<p class="quiet switch-elsewhere">Switch it on <a href="/settings#pipeline-controls">Settings &gt; Pipeline Controls</a>.</p>'
+    : !account.isOperator ? ''
+      : !account.canSwitch ? `<p class="quiet switch-off">Switch Account is off: ${escapeHtml(account.why ?? 'this server cannot write to Doppler')}.${setup}</p>`
+        : !others.length ? '<p class="quiet switch-off">No other account has a stored token to switch to.</p>' : '';
+  return `<section class="account-in-use"><h2>${title}</h2>
     <p class="account-now">${escapeHtml(account.inUse?.text ?? 'Not known')}</p>
     <p class="quiet">Stored accounts: ${(account.accounts ?? []).length ? (account.accounts).map(escapeHtml).join(', ') : 'none'}.</p>
     ${control}${why}
@@ -234,7 +245,7 @@ export function renderUsage({ projects, project, usage, account = null }, { time
         <div class="row"><button type="submit" class="btn btn-save">Save</button><button type="button" class="btn cancel-add">Cancel</button></div>
       </form>
     </section>
-    ${renderAccountInUse(account)}
+    ${renderAccountInUse(account, { picker: false })}
     <h2>This Week by Account</h2>
     ${accountTable}
     <p class="quiet usage-account-note">Loop runs only, since Monday 12:00 AM Mountain. Your own use (the desktop app, hand-run threads) is not recorded. A pass on the plain key or the machine's own sign-in shows as Unknown Account.</p>

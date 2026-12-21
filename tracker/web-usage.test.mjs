@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  renderUsage, renderUsageEditRow, usageDeleteQuestion, usageCountLine, filterUsage, sortUsage, readUsageForm, tokens, localInputValue,
+  renderUsage, renderUsageEditRow, usageDeleteQuestion, usageCountLine, filterUsage, sortUsage, readUsageForm, tokens, localInputValue, renderAccountInUse,
 } from './web/render.mjs';
 import { pageScript } from './pageScripts.mjs';
 
@@ -109,21 +109,35 @@ test('the report totals this week by account with an Unknown Account line, a loo
   assert.equal(readUsageForm((n) => ({ action: 'a', model: 'm', at: '2026-11-19T11:05', account: ' acct_one ' })[n]).body.account, 'acct_one');
 });
 
-test('Account in Use (SP-642): drawn for the home project, a Switch Account picker only for the operator and only with other stored accounts, and nothing else leaks', () => {
+test('Account in Use (SP-642, SP-665): API Usage draws it read-only with a line to Settings, and nothing else leaks', () => {
   const view = (account) => renderUsage({ projects, project: projects[0], usage: { rows: [], byModel: [], byAccount: [] }, account }, { timeOf });
   const base = { available: true, switchAccount: 'alpha', inUse: { account: 'alpha', text: 'Account alpha' }, accounts: ['alpha', 'beta'], isOperator: true, canSwitch: true };
   const op = view(base);
   assert.match(op, /<h2>Account in Use<\/h2>/);
-  assert.match(op, /<button type="submit" class="btn btn-primary">Switch Account<\/button>/);
-  assert.match(op, /<option value="beta">beta<\/option>/);
-  assert.ok(!/id="switch-account-to" name="account"><option value="alpha"/.test(op), 'the account the switch names is not offered');
-  const moved = view({ ...base, inUse: { account: 'beta', text: 'Account beta' } });
-  assert.ok(/<option value="beta">/.test(moved) && !/<option value="alpha">/.test(moved), 'while a limit has moved the lanes, the picker still leaves out the switch\'s own account');
-  assert.match(op, /claude setup-token/);
-  const viewer = view({ ...base, isOperator: false, canSwitch: false });
-  assert.ok(!/Switch Account/.test(viewer) && !/<select id="switch-account-to"/.test(viewer), 'not shown to anyone but the operator');
-  assert.match(viewer, /Account alpha/);
-  assert.match(view({ ...base, canSwitch: false, why: 'there is no file at ~/x' }), /Switch Account is off: there is no file at ~\/x/);
+  assert.match(op, /Account alpha/);
+  assert.match(op, /Stored accounts: alpha, beta\./);
+  assert.doesNotMatch(op, /Switch Account<\/button>|<select id="switch-account-to|<form class="switch-account/, 'no picker on API Usage, even for the operator');
+  assert.match(op, /Switch it on <a href="\/settings#pipeline-controls">Settings &gt; Pipeline Controls<\/a>\./);
   assert.ok(!/Account in Use/.test(view({ available: false })), 'another project draws no account');
   assert.ok(!/Account in Use/.test(view(null)));
+});
+
+test('Claude Account on Settings (SP-665): the Switch Account picker for the operator only, the switch\'s own account left out, off with a setup link when the server cannot write', () => {
+  const base = { available: true, switchAccount: 'alpha', inUse: { account: 'alpha', text: 'Account alpha' }, accounts: ['alpha', 'beta'], isOperator: true, canSwitch: true };
+  const op = renderAccountInUse(base, { heading: 'Claude Account' });
+  assert.match(op, /<h2>Claude Account<\/h2>/);
+  assert.match(op, /<button type="submit" class="btn btn-primary">Switch Account<\/button>/);
+  assert.match(op, /<option value="beta">beta<\/option>/);
+  assert.ok(!/<option value="alpha">/.test(op), 'the account the switch names is not offered');
+  const moved = renderAccountInUse({ ...base, inUse: { account: 'beta', text: 'Account beta' } });
+  assert.ok(/<option value="beta">/.test(moved) && !/<option value="alpha">/.test(moved), 'while a limit has moved the lanes, the picker still leaves out the switch\'s own account');
+  assert.match(op, /claude setup-token/);
+  const viewer = renderAccountInUse({ ...base, isOperator: false, canSwitch: false });
+  assert.ok(!/Switch Account/.test(viewer) && !/<select/.test(viewer), 'not shown to anyone but the operator');
+  assert.match(viewer, /Account alpha/);
+  const off = renderAccountInUse({ ...base, canSwitch: false, why: 'there is no file at ~/x' }, { setupHref: 'https://github.com/o/r/blob/main/docs/LOOP_ENGINEERING.md' });
+  assert.match(off, /Switch Account is off: there is no file at ~\/x\./);
+  assert.match(off, /<a href="https:\/\/github\.com\/o\/r\/blob\/main\/docs\/LOOP_ENGINEERING\.md"[^>]*>How to set it up<\/a>/);
+  assert.match(renderAccountInUse({ ...base, canSwitch: false }), /LOOP_ENGINEERING\.md, under dopplerWriteTokenFile/);
+  assert.ok(!/token/i.test(op.replace(/setup-token|claude_token_to_doppler/g, '')), 'no token value or name on the page');
 });
