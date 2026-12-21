@@ -192,22 +192,24 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
  * map, so the layout scales to the window. `exit` is the side of an area its
  * tickets leave by, toward the next stage (Live, where nothing leaves, keeps
  * its newest launch on the right, under Ready to launch, where they arrive).
+ * `head` and `foot` are how far in from an area's top and bottom its tiles
+ * stop: the room for its name, and the strips the green arrows lie in
+ * (MAP_DETOURS), which no tile may cover.
  */
 export const MAP_UNITS = Object.freeze({ width: 160, height: 100 });
 export const MAP_AREAS = Object.freeze([
-  { status: 'Requested', x: 0, y: 0, w: 32, h: 80, exit: 'right', place: 'order' },
-  { status: 'Needs your input', x: 32, y: 40, w: 52, h: 40, exit: 'up', place: 'order' },
-  { status: 'Queued', x: 32, y: 0, w: 52, h: 40, exit: 'right', place: 'order' },
-  { status: 'Building', x: 84, y: 0, w: 38, h: 40, exit: 'right', place: 'drift' },
-  { status: 'In review', x: 122, y: 0, w: 38, h: 40, exit: 'down', place: 'drift' },
-  { status: 'Rework', x: 84, y: 40, w: 38, h: 40, exit: 'up', place: 'order' },
-  { status: 'Ready to launch', x: 122, y: 40, w: 38, h: 40, exit: 'down', place: 'order' },
-  { status: 'Live', x: 0, y: 80, w: 160, h: 20, exit: 'right', place: 'newest' },
+  { status: 'Requested', x: 0, y: 0, w: 32, h: 80, exit: 'right', place: 'order', head: 6, foot: 5 },
+  { status: 'Needs your input', x: 32, y: 40, w: 52, h: 40, exit: 'up', place: 'order', head: 6, foot: 5 },
+  { status: 'Queued', x: 32, y: 0, w: 52, h: 40, exit: 'right', place: 'order', head: 9.75, foot: 4.5 },
+  { status: 'Building', x: 84, y: 0, w: 38, h: 40, exit: 'right', place: 'drift', head: 9.75, foot: 4.5 },
+  { status: 'In review', x: 122, y: 0, w: 38, h: 40, exit: 'down', place: 'drift', head: 9.75, foot: 4.5 },
+  { status: 'Rework', x: 84, y: 40, w: 38, h: 40, exit: 'up', place: 'order', head: 6, foot: 5 },
+  { status: 'Ready to launch', x: 122, y: 40, w: 38, h: 40, exit: 'down', place: 'order', head: 6, foot: 4.5 },
+  { status: 'Live', x: 0, y: 80, w: 160, h: 20, exit: 'right', place: 'newest', head: 6, foot: 1.5 },
 ].map((a) => Object.freeze(a)));
 
-/** Space round an area's tiles and above them for its name, in map units. */
+/** Space each side of an area's tiles, in map units (above and below them is the area's `head` and `foot`). */
 const AREA_PAD = 1.5;
-const AREA_HEAD = 6;
 /** The largest and smallest tile, in map units: tiles shrink as an area fills. */
 export const TILE_MAX = 16;
 export const TILE_MIN = 5;
@@ -236,7 +238,7 @@ const tidy = (n) => Math.round(n * 100) / 100;
  */
 export function areaGrid(area, n) {
   const w = area.w - 2 * AREA_PAD;
-  const h = area.h - AREA_PAD - AREA_HEAD;
+  const h = area.h - area.head - area.foot;
   const biggest = Math.max(TILE_MIN, Math.floor(Math.min(TILE_MAX, w, h) * 2) / 2);
   let fit = null;
   for (let size = biggest; size >= TILE_MIN; size -= 0.5) {
@@ -402,14 +404,15 @@ export function glidesOf(area, placed, now = Date.now()) {
   const grid = placed?.grid;
   const way = {
     right: { along: 'col', lane: 'row', lead: AREA_PAD, count: grid?.cols, span: area?.w },
-    down: { along: 'row', lane: 'col', lead: AREA_HEAD, count: grid?.rows, span: area?.h },
+    down: { along: 'row', lane: 'col', lead: area?.head, count: grid?.rows, span: area?.h },
   }[area?.exit];
+  const trail = area?.exit === 'down' ? area.foot : AREA_PAD;
   if (!grid || !way) return [];
   const pitch = grid.size + grid.gap;
   const first = way.lead;
   // The way out ends where a tile touches the far side of the area's room, not at its last slot: In review's
   // row (SP-374) holds a single row of full-size tiles, and a glide that ended at the last slot would not move.
-  const last = Math.max(way.lead + (way.count - 1) * pitch, way.span - AREA_PAD - grid.size);
+  const last = Math.max(way.lead + (way.count - 1) * pitch, way.span - trail - grid.size);
   const full = DRIFT_FULL_MS[area.status];
   const speed = full ? (last - first) / full : 0;
   const lanes = new Map();
@@ -442,7 +445,7 @@ export function glidesOf(area, placed, now = Date.now()) {
 /** A slot's place inside its area, as shares of the area: `{ x, y, size }`, size a share of the area's width. */
 export function slotShare(area, grid, { col, row }) {
   const x = area.x + AREA_PAD + col * (grid.size + grid.gap);
-  const y = area.y + AREA_HEAD + row * (grid.size + grid.gap);
+  const y = area.y + area.head + row * (grid.size + grid.gap);
   return { x: share((x - area.x) / area.w), y: share((y - area.y) / area.h), size: share(grid.size / area.w) };
 }
 
@@ -455,7 +458,7 @@ export function slotShare(area, grid, { col, row }) {
  */
 export function moreOpens(area, grid, { col, row }) {
   const left = area.x + AREA_PAD + col * (grid.size + grid.gap);
-  const middle = area.y + AREA_HEAD + row * (grid.size + grid.gap) + grid.size / 2;
+  const middle = area.y + area.head + row * (grid.size + grid.gap) + grid.size / 2;
   const across = left / MAP_UNITS.width < 0.5 ? 'opens-right' : 'opens-left';
   const down = middle / MAP_UNITS.height > 0.5 ? 'opens-up' : 'opens-down';
   return `${across} ${down}`;
@@ -509,24 +512,26 @@ export function moreFeatures(hidden) {
  *    (lib/loopStatuses.js CLAIMABLE_BY_BUILD).
  * A dead pass's ticket handed back from Building (pass-reconcile) is a
  * repair, not a route work is meant to take, so it is not drawn. `path` is
- * the arrow's points, tail first. Each is short and crosses the border its
- * two areas share where tiles never sit: a header's band under its name, the
- * padding along an area's foot, or the bottom of an area that fills from the
- * top, and clear of each area's name and count. In review's two red arrows
+ * the arrow's points, tail first. Each green arrow is 9 units long with
+ * its middle on the border its two areas share (SP-660), so half lies in each
+ * and the whole head is past the border. It lies where no tile can sit (an
+ * area's `head` or `foot`) and clear of each area's name and count: across
+ * the top row just under the names, across the middle row along the foot.
+ * In review's two red arrows
  * leave from one corner: one runs down the border and turns into Rework under
  * its count, the other runs along the border between the rows (its areas do
  * not touch) and joins Building → Needs your input for its last stretch.
  */
 export const MAP_DETOURS = Object.freeze([
-  { from: 'Requested', to: 'Needs your input', kind: 'forward', why: 'A new request: its spec waits for your go', path: [[25, 76], [32.8, 76]] },
-  { from: 'Queued', to: 'Building', kind: 'forward', why: 'The build loop takes the next queued ticket', path: [[77.8, 5], [84.8, 5]] },
-  { from: 'Building', to: 'In review', kind: 'forward', why: 'Built: its pull request is open for review', path: [[115.8, 5], [122.8, 5]] },
-  { from: 'In review', to: 'Ready to launch', kind: 'forward', why: 'Review passes it: it waits for your merge', path: [[143, 38.6], [143, 45.6]] },
-  { from: 'Ready to launch', to: 'Live', kind: 'forward', why: 'Your merge word: Live', path: [[143, 78.6], [143, 85.6]] },
-  { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', path: [[60, 45.6], [60, 38.6]] },
-  { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', path: [[77, 76], [84.8, 76]] },
-  { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', path: [[58, 78.6], [58, 85.6]] },
-  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', path: [[108, 45.6], [108, 38.6]] },
+  { from: 'Requested', to: 'Needs your input', kind: 'forward', why: 'A new request: its spec waits for your go', path: [[27.5, 77], [36.5, 77]] },
+  { from: 'Queued', to: 'Building', kind: 'forward', why: 'The build loop takes the next queued ticket', path: [[79.5, 7.8], [88.5, 7.8]] },
+  { from: 'Building', to: 'In review', kind: 'forward', why: 'Built: its pull request is open for review', path: [[117.5, 7.8], [126.5, 7.8]] },
+  { from: 'In review', to: 'Ready to launch', kind: 'forward', why: 'Review passes it: it waits for your merge', path: [[150, 35.5], [150, 44.5]] },
+  { from: 'Ready to launch', to: 'Live', kind: 'forward', why: 'Your merge word: Live', path: [[143, 75.5], [143, 84.5]] },
+  { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', path: [[60, 44.5], [60, 35.5]] },
+  { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', path: [[79.5, 77], [88.5, 77]] },
+  { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', path: [[58, 75.5], [58, 84.5]] },
+  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', path: [[108, 44.5], [108, 35.5]] },
   { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', path: [[90, 37], [86, 40], [72, 44]] },
   { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', path: [[125, 36], [122, 40], [86, 40], [72, 44]] },
   { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', path: [[125, 36], [122, 40], [122, 44.6], [114, 44.6]] },
