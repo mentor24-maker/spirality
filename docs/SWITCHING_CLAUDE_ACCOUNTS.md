@@ -21,8 +21,10 @@ wherever it was set from.
 
 Either way works, from any machine:
 
-- **On the tracker:** Reporting > API Usage. **Account in Use** shows the
+- **On the tracker:** Settings > Pipeline Controls. **Claude Account** shows the
   account the lanes sign in with; pick another under **Switch Account**.
+  (Reporting > API Usage still shows **Account in Use**, read-only, and links
+  here.)
   The page shows the new account only after it has read it back.
   The control stays off (the page says why) until the tracker has a Doppler
   token that may write: the one-time setup is in LOOP_ENGINEERING.md,
