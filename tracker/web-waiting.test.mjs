@@ -93,3 +93,60 @@ test('the tab icon badge says the count (9+ from ten) in the bell\'s colour, and
   assert.equal(bellColour(2), 'red');
   assert.equal(bellColour(5), 'red');
 });
+
+// ── The filter bar (SP-658) ──────────────────────────────────────────────────
+
+import { filterWaiting, renderWaitingFilters, renderWaitingNoMatch, waitingFiltered, mountainDay, WAITING_NO_MATCH } from './web/render.mjs';
+import { readFileSync } from 'node:fs';
+import { WEB } from './webTestKit.mjs';
+
+const ROWS = [
+  { id: 'SC-1', name: 'Fix the Map', project: 'sc', projectName: 'StarCaster', status: 'needs your input', updatedAt: '2026-12-10T05:00:00Z' }, // Dec 9, 10 PM Mountain
+  { id: 'WC-2', name: 'Add a Door', project: 'wc', projectName: 'WaveCenter', status: 'ready to launch', updatedAt: '2026-12-12T18:00:00Z' },
+  { id: 'SP-3', name: 'Tidy <b>docs</b>', project: 'sp', projectName: 'Spirality', status: 'needs your input', updatedAt: '2026-12-15T15:00:00Z' },
+];
+const ids = (chosen) => filterWaiting(ROWS, chosen).map((t) => t.id);
+
+test('Waiting on You filters by project, status, ticket text (name or id, any case) and Last Change days', () => {
+  assert.deepEqual(ids({}), ['SC-1', 'WC-2', 'SP-3']);
+  assert.deepEqual(ids({ project: 'wc' }), ['WC-2']);
+  assert.deepEqual(ids({ status: 'needs your input' }), ['SC-1', 'SP-3']);
+  assert.deepEqual(ids({ ticket: 'map' }), ['SC-1']);
+  assert.deepEqual(ids({ ticket: 'wc-' }), ['WC-2']);
+  assert.deepEqual(ids({ ticket: 'DOOR' }), ['WC-2']);
+  // Days are Mountain time: SC-1 changed at 10 PM on Dec 9 there, though it is Dec 10 in UTC.
+  assert.equal(mountainDay(ROWS[0].updatedAt), '2026-12-09');
+  assert.deepEqual(ids({ from: '2026-12-10' }), ['WC-2', 'SP-3']);
+  assert.deepEqual(ids({ to: '2026-12-09' }), ['SC-1']);
+  assert.deepEqual(ids({ from: '2026-12-12', to: '2026-12-12' }), ['WC-2'], 'both ends included');
+  assert.deepEqual(ids({ from: '2026-12-09', to: '2026-12-12' }), ['SC-1', 'WC-2']);
+  // Filters combine.
+  assert.deepEqual(ids({ status: 'needs your input', ticket: 'sp-' }), ['SP-3']);
+  assert.deepEqual(ids({ project: 'wc', status: 'needs your input' }), []);
+});
+
+test('the filter bar lists the projects and statuses on the page, escapes names and keeps what is chosen', () => {
+  const html = renderWaitingFilters(ROWS, { project: 'wc', ticket: '"x"', from: '2026-12-01' }, (s) => s.toUpperCase());
+  assert.match(html, /<option value="">All Projects/);
+  assert.match(html, /<option value="wc" selected>WaveCenter/);
+  assert.match(html, /<option value="needs your input">NEEDS YOUR INPUT/);
+  assert.match(html, /Ticket: <input type="text" name="ticket" value="&quot;x&quot;"/);
+  assert.match(html, /Start Date: <input type="date" name="from" value="2026-12-01"/);
+  assert.match(html, /End Date: <input type="date" name="to" value=""/);
+  assert.ok(html.indexOf('Project:') < html.indexOf('Status:') && html.indexOf('Status:') < html.indexOf('Ticket:') && html.indexOf('Ticket:') < html.indexOf('Start Date:'));
+});
+
+test('when the filters hide every row the page says so, with a way to clear them', () => {
+  assert.equal(WAITING_NO_MATCH, 'No tickets match these filters.');
+  assert.match(renderWaitingNoMatch(), /No tickets match these filters\. <a href="\/" class="clear-filters">Clear Filters<\/a>/);
+  assert.equal(waitingFiltered({}), false);
+  assert.equal(waitingFiltered({ ticket: 'x' }), true);
+});
+
+test('the page draws the bar over both tables and the counts stay the full count', () => {
+  const app = readFileSync(WEB('app.mjs'), 'utf8');
+  const draw = /async function drawWaiting\(\) \{[\s\S]*?\n\}/.exec(app)[0];
+  assert.match(draw, /waitingCount = waiting\.length;/, 'the bell counts every waiting ticket');
+  assert.match(draw, /filterWaiting\(waiting, chosen\)[\s\S]*filterWaiting\(unsure, chosen\)/, 'both tables are filtered');
+  assert.match(draw, /renderWaitingFilters\(\[\.\.\.waiting, \.\.\.unsure\]/);
+});
