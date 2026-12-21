@@ -424,3 +424,19 @@ test('"By Ticket" is offered in loop-build\'s model choice only, and its last pa
     assert.match(/data-control="model\.loop-build"[\s\S]*?<\/tr>/.exec(row)[0], /<span class="in-effect">In effect/);
   } finally { await f.cleanup(); }
 });
+
+test('Settings > Pipeline Controls opens with the Claude Account section, read from the home project, and the switch says it worked only after the read-back (SP-665)', () => {
+  const app = pageScript();
+  const draw = app.slice(app.indexOf('async function drawSettings'), app.indexOf('async function drawClaudeAccount'));
+  assert.match(draw, /<div class="claude-account"><\/div>\s*<div class="pipeline-controls">/, 'the section is first in the tab');
+  assert.match(draw, /drawClaudeAccount\(main\.querySelector\('div\.claude-account'\), controls\.find\(\(v\) => v\.own\)\?\.project\.slug\);/, 'the tracker\'s home project only');
+  const section = app.slice(app.indexOf('async function drawClaudeAccount'), app.indexOf('const SETTINGS_TABS'));
+  assert.match(section, /\/claude-account`, undefined, \{ unrecorded: true \}/);
+  assert.match(section, /renderAccountInUse\(account, \{ heading: 'Claude Account', setupHref \}\)/);
+  assert.match(section, /wireSwitchAccount\(box, slug, draw\)/);
+  const wire = app.slice(app.indexOf('function wireSwitchAccount'));
+  assert.match(wire, /api\('POST', `\/projects\/\$\{encodeURIComponent\(slug\)\}\/claude-account`, \{ account: wanted \}\)/, 'the request names the account and nothing else');
+  assert.match(wire, /named\.toLowerCase\(\) !== wanted\.toLowerCase\(\)/, 'a switch that does not read back is an error');
+  assert.match(wire, /`Not switched: \$\{err\.message\}`/, 'a refusal is said, and the old account stays showing');
+  assert.doesNotMatch(readFileSync(WEB('page-usage.mjs'), 'utf8'), /switch-account|claude-account`, \{ account/, 'API Usage has no switch code');
+});

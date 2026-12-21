@@ -7,8 +7,9 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderPipelineControls, drainLine } from './render.mjs';
+import { escapeHtml, renderPipelineControls, drainLine, renderAccountInUse } from './render.mjs';
 import { api, setTitle, main, showMessage, SignedOut, drawSignIn, action } from './app.mjs';
+import { wireSwitchAccount } from './page-account.mjs';
 
 /**
  * The Settings page: every stage in the contract's order, as the server lists
@@ -40,6 +41,7 @@ export async function drawSettings() {
     <nav class="tabs settings-tabs" aria-label="Settings">${SETTINGS_TABS.map((t) => `<a href="#${t.id}" data-tab="${t.id}">${t.title}</a>`).join('')}</nav>
     <div class="settings-tab" data-tab="pipeline-controls">
       <p class="quiet">How each project's loop runs, for experimenting with the pipeline. Everyone can see them; only a project's operator can change them. Every change is logged below its project.</p>
+      <div class="claude-account"></div>
       <div class="pipeline-controls">${controls.length ? '' : '<p class="quiet">No projects to show.</p>'}</div>
     </div>
     <div class="settings-tab" data-tab="styles">
@@ -60,6 +62,7 @@ export async function drawSettings() {
       showSettingsTab(a.dataset.tab);
     });
   }
+  drawClaudeAccount(main.querySelector('div.claude-account'), controls.find((v) => v.own)?.project.slug);
   drawPipelineControls(main.querySelector('div.pipeline-controls'), controls);
   const form = main.querySelector('form.colours');
   const rows = [...form.querySelectorAll('tbody tr')];
@@ -95,6 +98,29 @@ export async function drawSettings() {
     }
     button.disabled = false;
   });
+}
+
+/**
+ * The Claude Account section (SP-665), first on Pipeline Controls: the account
+ * the lanes sign in with, as the server read it back from Doppler, and for the
+ * operator the Switch Account picker. Only the tracker's home project has one
+ * (`slug` is its slug); any other answer draws nothing. A switch redraws just
+ * this section and says so on the message strip.
+ */
+async function drawClaudeAccount(box, slug) {
+  if (!slug) return;
+  const read = () => api('GET', `/projects/${encodeURIComponent(slug)}/claude-account`, undefined, { unrecorded: true }).catch((err) => { if (err instanceof SignedOut) throw err; return null; });
+  let repo = null;
+  try { repo = (await api('GET', '/projects')).projects.find((p) => p.slug === slug)?.repo ?? null; } catch { /* the setup line then names the file without a link */ }
+  const setupHref = repo ? `https://github.com/${repo}/blob/main/docs/LOOP_ENGINEERING.md` : null;
+  const draw = async (said = null) => {
+    let account;
+    try { account = await read(); } catch { return drawSignIn(); }
+    box.innerHTML = renderAccountInUse(account, { heading: 'Claude Account', setupHref });
+    if (said) showMessage(said, { afterSave: Boolean(said.afterSave) });
+    wireSwitchAccount(box, slug, draw);
+  };
+  await draw();
 }
 
 /** The Settings page's tabs (SP-289), in menu order; the first opens by default. */
