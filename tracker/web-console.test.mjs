@@ -699,7 +699,7 @@ test('the glide down: an In review tile starts where its time in review puts it 
     const placed = placeArea(review, [consoleTicket({ status: 'In review', stageSince: ago(hours) })], CONSOLE_NOW);
     const top = slotShare(review, placed.grid, { col: 0, row: 0 }).y;
     // The bottom: where the tile meets the foot of the area's room (SP-374: In review is one row of full-size tiles tall).
-    const bottom = Math.round(((review.h - 1.5 - placed.grid.size) / review.h) * 10_000) / 10_000;
+    const bottom = Math.round(((review.h - review.foot - placed.grid.size) / review.h) * 10_000) / 10_000;
     assert.ok(bottom >= slotShare(review, placed.grid, { col: 0, row: placed.grid.rows - 1 }).y, 'never short of the last slot');
     return { glide: glidesOf(review, placed, CONSOLE_NOW)[0], top, bottom };
   };
@@ -867,13 +867,92 @@ test('no tile is drawn taller than its area\'s room, so Live\'s short strip keep
   assert.ok(placeArea(live, [consoleTicket({ status: 'Live' })], CONSOLE_NOW).grid.size < TILE_MAX, 'Live\'s tiles are smaller than the largest');
 });
 
-test('every arrow\'s point lands where no tile can sit, in a header band or an area\'s padding, so no tile ever hides where a route leads (SP-374)', () => {
+test('each green arrow is the same length, with its middle on the border it crosses (SP-660)', () => {
   const at = Object.fromEntries(MAP_AREAS.map((a) => [a.status, a]));
-  // An area's room for tiles: inside its padding (1.5 units) and under its name (6 units), as areaGrid lays them.
-  const inRoom = ([x, y], a) => x > a.x + 1.5 && x < a.x + a.w - 1.5 && y > a.y + 6 && y < a.y + a.h - 1.5;
-  for (const d of MAP_DETOURS) {
-    const tip = d.path[d.path.length - 1];
-    assert.ok(!inRoom(tip, at[d.to]), `${d.from} -> ${d.to} points into ${d.to}'s tiles at ${tip}`);
+  const green = MAP_DETOURS.filter((d) => d.kind === 'forward');
+  assert.equal(green.length, 9);
+  const lengths = new Set();
+  for (const d of green) {
+    assert.equal(d.path.length, 2, `${d.from} -> ${d.to} is straight`);
+    const [[x0, y0], [x1, y1]] = d.path;
+    const a = at[d.from];
+    const b = at[d.to];
+    const across = y0 === y1;
+    assert.ok(across || x0 === x1, `${d.from} -> ${d.to} runs square to its border`);
+    const [tail, tip] = across ? [x0, x1] : [y0, y1];
+    const [low, high, size] = across ? [a.x, b.x, 'w'] : [a.y, b.y, 'h'];
+    const border = low < high ? a[across ? 'x' : 'y'] + a[size] : b[across ? 'x' : 'y'] + b[size];
+    assert.equal(Math.abs(border - tail), Math.abs(tip - border), `${d.from} -> ${d.to} is half each side of ${border}`);
+    assert.ok((tail - border) * (tip - border) < 0, `${d.from} -> ${d.to} crosses ${border}`);
+    lengths.add(Math.abs(tip - tail));
+  }
+  assert.equal(lengths.size, 1, `all one length: ${[...lengths]}`);
+});
+
+/** The corners of an arrow's head, read back from the path the page draws. */
+const headCorners = (path) => [...detourPathData(path).head.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+/** A head's bounding box. */
+const headBox = (path) => {
+  const corners = headCorners(path);
+  const xs = corners.map(([x]) => x);
+  const ys = corners.map(([, y]) => y);
+  return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+};
+/** Whether the segment p to q touches the box, by clipping it to the box's four sides. */
+const crosses = ([px, py], [qx, qy], box) => {
+  let from = 0;
+  let to = 1;
+  for (const [p, q] of [[px - qx, px - box.left], [qx - px, box.right - px], [py - qy, py - box.top], [qy - py, box.bottom - py]]) {
+    if (p === 0) { if (q < 0) return false; } else if (p < 0) from = Math.max(from, q / p); else to = Math.min(to, q / p);
+  }
+  return from <= to;
+};
+
+test('every green arrowhead stands at least 1 unit from every section border and from every red line as drawn (SP-660)', () => {
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  const half = Number(/\.map-detours \.detour-line \{[^}]*stroke-width: ([\d.]+);/.exec(css)[1]) / 2;
+  const red = MAP_DETOURS.filter((d) => d.kind === 'back');
+  for (const d of MAP_DETOURS.filter((x) => x.kind === 'forward')) {
+    const box = headBox(d.path);
+    const grown = (by) => ({ left: box.left - by, right: box.right + by, top: box.top - by, bottom: box.bottom + by });
+    for (const a of MAP_AREAS) {
+      const c = [[a.x, a.y], [a.x + a.w, a.y], [a.x + a.w, a.y + a.h], [a.x, a.y + a.h]];
+      c.forEach((p, i) => assert.ok(!crosses(p, c[(i + 1) % 4], grown(0.999)), `${d.from} -> ${d.to}'s head is by ${a.status}'s border`));
+    }
+    // A red line's drawn edge is half its width out; its head is wider still.
+    for (const r of red) {
+      r.path.slice(1).forEach((q, i) => assert.ok(!crosses(r.path[i], q, grown(0.999 + half)), `${d.from} -> ${d.to}'s head is by the red ${r.from} -> ${r.to}`));
+      const other = headBox(r.path);
+      const near = grown(0.999);
+      assert.ok(other.right < near.left || other.left > near.right || other.bottom < near.top || other.top > near.bottom, `${d.from} -> ${d.to}'s head is by the head of the red ${r.from} -> ${r.to}`);
+    }
+  }
+});
+
+test('no tile ever hides a green arrow or a route\'s point, however full an area is, and no green arrow runs under a tile (SP-374, SP-660)', () => {
+  const clear = (box, tile) => box.right <= tile.left || box.left >= tile.right || box.bottom <= tile.top || box.top >= tile.bottom;
+  for (const area of MAP_AREAS) {
+    for (const n of [1, 2, 3, 4, 6, 9, 12, 30, 200]) {
+      const placed = placeArea(area, Array.from({ length: n }, (_, i) => consoleTicket({ id: `AL-${i + 1}`, status: area.status })), CONSOLE_NOW);
+      // Every slot of the grid, not only the filled ones: drift and the glide move tiles between them.
+      for (let col = 0; col < placed.grid.cols; col++) {
+        for (let row = 0; row < placed.grid.rows; row++) {
+          const { x, y, size } = slotShare(area, placed.grid, { col, row });
+          const left = area.x + x * area.w;
+          const top = area.y + y * area.h;
+          const tile = { left, top, right: left + size * area.w - 0.01, bottom: top + size * area.w - 0.01 };
+          for (const d of MAP_DETOURS) {
+            const [tx, ty] = d.path[d.path.length - 1];
+            assert.ok(clear({ left: tx, right: tx, top: ty, bottom: ty }, tile), `${area.status} with ${n}: a tile covers where ${d.from} -> ${d.to} points`);
+            if (d.kind !== 'forward') continue;
+            assert.ok(clear(headBox(d.path), tile), `${area.status} with ${n}: a tile covers the head of ${d.from} -> ${d.to}`);
+            const [[x0, y0], [x1, y1]] = d.path;
+            const whole = { left: Math.min(x0, x1), right: Math.max(x0, x1), top: Math.min(y0, y1), bottom: Math.max(y0, y1) };
+            assert.ok(clear(whole, tile), `${area.status} with ${n}: a tile covers ${d.from} -> ${d.to}`);
+          }
+        }
+      }
+    }
   }
 });
 
