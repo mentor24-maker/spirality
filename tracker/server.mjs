@@ -114,6 +114,7 @@ import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
+import { askProject, CHECK_TIME_LIMIT_MS } from './projectCheck.mjs';
 import { createSuggester, recentlyClosedOf, suggestKnown, ticketsInput, GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
 import { dopplerAccess, dopplerWriteAccess } from './dopplerAccess.mjs';
@@ -833,7 +834,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, running = { commit: null, startedAt: null } } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, projectCheck = false, projectCheckTimeoutMs = CHECK_TIME_LIMIT_MS, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, running = { commit: null, startedAt: null } } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -2017,7 +2018,25 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const scope = scopeOf(me);
       const projects = store.listProjects().filter((p) => scope == null || scope.has(p.slug))
         .map((p) => ({ slug: p.slug, name: p.name, tickets: store.listTickets(p.slug) }));
-      return [200, { suggest: guessProject({ name: body.name ?? '', description: body.description ?? '' }, project.slug, projects) }];
+      const words = { name: body.name ?? '', description: body.description ?? '' };
+      // Claude first (tracker/projectCheck.mjs), which knows what each project
+      // is from its recent titles; any failure falls back to the word check.
+      if (projectCheck && words.name.trim() + words.description.trim() && projects.length > 1) {
+        const asked = await askProject(words, project.slug, projects, { command: claudeCommand, timeoutMs: projectCheckTimeoutMs, token: tokenNow() ?? null });
+        if (asked.slug) {
+          log(`project check: Claude named ${asked.slug} for a task filed into ${project.slug}`);
+          const named = projects.find((p) => p.slug === asked.slug);
+          return [200, { suggest: { slug: named.slug, name: named.name } }];
+        }
+        if (asked.here) {
+          log(`project check: Claude said ${project.slug} is right`);
+          return [200, { suggest: null }];
+        }
+        log(`project check: Claude gave no answer (${asked.failed}); the word check decides`);
+      }
+      const guess = guessProject(words, project.slug, projects);
+      if (projectCheck) log(`project check: words named ${guess ? guess.slug : 'none'}`);
+      return [200, { suggest: guess }];
     }
 
     // Next-task suggestions (tracker/nextSuggest.mjs): POST starts a run and
@@ -2648,10 +2667,10 @@ export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = e
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, localModel, accountSwitch, running, runningFrom = REPO_ROOT }) {
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, running, runningFrom = REPO_ROOT }) {
   // The server's own start passes `running`, read before Doppler is asked; this read is the fallback for tests and tools.
   const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
-  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, titleRunCap, topFive, localModel, accountSwitch });
+  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch });
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -2888,7 +2907,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const cfg = loadProjectConfig();
       accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: writeAccess, wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
-    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, accountSwitch, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
+    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),
