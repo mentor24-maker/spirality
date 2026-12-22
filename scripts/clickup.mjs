@@ -251,7 +251,7 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   whoami                                          prove the token works and say who it acts as
   repo-check                                      does the tracker project's GitHub repository agree with githubRepo? (exit 1 if not)
   lists [--space <id>]                            resolve list ids by name (default: the project's space)
-  queue [--list <id>] [--claimable [--note-holds] | --status S]  the tickets, one per line: id, status, priority, created, name.
+  queue [--list <id>] [--claimable [--note-holds] | --status S [--unbuilt]]  the tickets, one per line: id, status, priority, created, name.
                                                   --claimable leaves out a Queued ticket that shares a file with an open pull
                                                   request or a ticket in Building (SP-351); --note-holds tells it why, once
   pass-reconcile                                  FIRST in every build pass: the ticket the last runner pass claimed and left
@@ -1546,6 +1546,10 @@ if (cmd === 'whoami') {
     console.error('--claimable and --status are two different questions; pass one.');
     process.exit(2);
   }
+  if (flag('unbuilt') && !status) {
+    console.error('--unbuilt goes with --status: it drops built tickets from one status\'s list.');
+    process.exit(2);
+  }
   // --claimable reads the markdown description, as claim does (waitsOnText).
   const tasks = await fetchAllTasks(list, { markdown: claimable });
   let wanted;
@@ -1595,6 +1599,24 @@ if (cmd === 'whoami') {
   } else {
     wanted = status ? tasks.filter((t) => (t.status?.status ?? '').toLowerCase() === status.toLowerCase()) : tasks.slice();
     wanted.sort(compareWithinStatus);
+    if (flag('unbuilt')) {
+      // A ticket a loop sign-in already opened a pull request for is built
+      // work (a builder job's ticket): leave it out. Comments that cannot
+      // be read keep the ticket, so a real request is never hidden.
+      const kept = [];
+      for (const t of wanted) {
+        const read = await readCommentsOrProblem(t.id);
+        if (read.problem) {
+          console.error(`kept ${t.id}: its comments could not be read (${read.problem}), so it is not known to be built`);
+          kept.push(t);
+          continue;
+        }
+        const pr = findPullRequest(read.comments);
+        if (pr) console.error(`skipped ${t.id}: already built, PR opened: ${pr.url}`);
+        else kept.push(t);
+      }
+      wanted = kept;
+    }
   }
   for (const t of wanted) {
     const created = new Date(Number(t.date_created)).toISOString().slice(0, 10);
