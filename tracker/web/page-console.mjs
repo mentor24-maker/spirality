@@ -10,6 +10,7 @@
 import { stageLooks, renderConsole, consoleForProject, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
 import { main, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch } from './page-tasks.mjs';
+import { renderAddTask, filedNote, filedPod, wireFiledPod, wireAddTask, wireSuggestNext, wireSuggestSwitch } from './page-add-task.mjs';
 
 /**
  * The Console view (SP-233): every ticket in flight on every project he can
@@ -160,7 +161,7 @@ function slideTiles(before) {
   }
 }
 
-export async function drawConsole() {
+export async function drawConsole({ filed = null, unchecked = false, uploaded = [], notUploaded = [] } = {}) {
   const [answer, colours] = await Promise.all([
     api('GET', '/in-flight'),
     api('GET', '/stage-colours').catch((err) => { if (err instanceof SignedOut) throw err; return null; }),
@@ -174,6 +175,12 @@ export async function drawConsole() {
   setTitle('Console · Tracker');
   // SP-383: only the picked project's tickets, everywhere on the page; a project no longer listed is let go.
   pickedProject = answer.projects.some((p) => p.slug === project) ? project : '';
+  // A project filed into from the box becomes the remembered one (wireAddTask), so its name is kept with it for the header.
+  const pickedName = answer.projects.find((p) => p.slug === pickedProject)?.name;
+  if (pickedName) {
+    try { localStorage.setItem(PROJECT_NAME_KEY, pickedName); } catch { /* the page still works; it is only not remembered */ }
+    showProject();
+  }
   const inProject = consoleForProject(answer, pickedProject);
   // SP-668: the Type, Started By and How It Ended picks Board and List keep (page-tasks.mjs pickedClass) filter the map too.
   const shown = { ...inProject, tickets: filterByClass([{ tickets: inProject.tickets }], pickedClass)[0].tickets };
@@ -184,13 +191,15 @@ export async function drawConsole() {
   const before = mapTiles();
   // SP-383: the row under the title holds the same filter bar as Board and List (Project, Topic, class filters, Search), then the Features key (SP-650: the pod is in the title row).
   main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${all || slug ? viewSwitch(slug, 'console') : ''}</div>
+    <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${all || slug ? viewSwitch(slug, 'console') : ''}</div>
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
     pickers: [renderTopicPicker(topics), renderClassFilters(answer.classes, pickedClass)],
     search: searchForm(''),
     after: renderFeatureKey(shown.tickets),
   })}</div>
+    ${filedNote(filed, unchecked, notUploaded)}
+    ${renderAddTask({ projects: answer.projects, project: pickedProject || null, projectName: answer.projects.find((p) => p.slug === pickedProject)?.name ?? 'All Projects' })}
     <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
       <form method="dialog">
         <button type="submit" class="close" aria-label="Close">×</button>
@@ -201,6 +210,13 @@ export async function drawConsole() {
     </dialog>
     ${shown.tickets.some((t) => t.status !== 'Live') ? '' : '<p class="quiet">Nothing is in flight.</p>'}
     ${renderConsole(shown, Date.now(), { running: runningAreas(lastPipeline()) })}`;
+  // SP-669: the Add Task box, where Board and List have it; its redraws draw the Console again.
+  wireAddTask(pickedProject || null, 'console', false);
+  if (pickedProject) {
+    wireSuggestNext(pickedProject, 'console');
+    wireSuggestSwitch();
+  }
+  wireFiledPod();
   wirePipeline();
   refreshPipeline();
   // Picking a project draws the Console again for it, and Board and List open on it too (SP-668).

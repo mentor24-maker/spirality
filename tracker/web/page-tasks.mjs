@@ -11,7 +11,7 @@ import { renderSuggestShapeOptions, suggestGuidancePlaceholder, canDelete, delet
 import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole } from './page-console.mjs';
-import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, wireSuggestNext, wireSuggestSwitch, savedSuggestShape, wireFiledPod, savedSuggestType, savedSuggestGuidance, savedSuggestLeaveOut } from './page-add-task.mjs';
+import { savedSuggestSwitch, filedPod, UNCHECKED_NOTE, notUploadedNote, wireAddTask, renderAddTask, filedNote, wireSuggestNext, wireSuggestSwitch, savedSuggestShape, wireFiledPod, savedSuggestType, savedSuggestGuidance, savedSuggestLeaveOut } from './page-add-task.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -247,9 +247,6 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const liveColumn = columns.find((c) => c.status === 'Live');
   const live = liveColumn && { ...liveColumn, tickets: liveColumn.tickets.slice().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)) };
 
-  // Which side of the Add Task box shows: its Suggest checkbox, kept in this browser (SP-303).
-  // All Projects has no Suggest side: it reads one project (SP-402).
-  const suggesting = !all && savedSuggestSwitch();
   // The error line a refused delete fills, then the stages.
   const stages = `<p class="error list-note" role="alert" hidden></p>${view === 'board'
     ? `<div class="board">${working.map(column).join('')}</div>${live ? `<div class="list board-live">${group(live)}</div>` : ''}`
@@ -264,59 +261,8 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     pickers: [renderTopicPicker(board.topics ?? []), renderClassFilters(board.classes, pickedClass)],
     search: searchForm(''),
   })}</div>
-    ${filed && (unchecked || notUploaded.length) ? `<p class="filed-note">${unchecked ? UNCHECKED_NOTE : ''}${notUploadedNote(notUploaded)}</p>` : ''}
-    <details class="add-task">
-      <summary>Add Task${all ? '' : `<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"${suggesting ? ' checked' : ''}></label>`}</summary>
-      <form class="request fields"${suggesting ? ' hidden' : ''}>
-        ${all ? `<div class="beside"><label for="add-project">Project</label>
-        <select id="add-project" required><option value="" selected>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}">${escapeHtml(p.name)}</option>`).join('')}</select></div>` : ''}
-        <div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">
-          <label><input type="radio" name="title-mode" value="suggest"> Suggest a Title</label>
-          <label><input type="radio" name="title-mode" value="own"> Write My Own Title</label>
-        </div>
-        <div class="own-title">
-          <label for="title">Title</label>
-          <input id="title" type="text" class="field-long">
-        </div>
-        <label for="description">Description</label>
-        <textarea id="description"></textarea>
-        <div class="beside"><label for="files">Files</label>
-        <input id="files" type="file" multiple aria-describedby="files-hint">
-        <span class="hint" id="files-hint">Screenshots, PDFs or notes, up to 10 MB each. Files are not kept in the saved draft: after a reload, pick them again.</span></div>
-        <fieldset class="title-choices" hidden>
-          <legend>Pick a Title</legend>
-          <div class="choices"></div>
-        </fieldset>
-        <div class="row"><button type="submit" class="btn btn-primary submit-task">Suggest Titles</button><button type="button" class="btn suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
-      </form>
-      ${all ? '' : `<div class="suggest-next"${suggesting ? '' : ' hidden'}>
-        <p class="hint quiet">Reads the project (its plans, documents and code), its Context Documents and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
-        <label class="suggest-guidance">Guidance <textarea rows="3" placeholder="${suggestGuidancePlaceholder(savedSuggestShape(board.project))}">${escapeHtml(savedSuggestGuidance(board.project))}</textarea><span class="guidance-over" role="status"></span></label>
-        <div class="row run-row"><label class="suggest-shape">Answer <select>${renderSuggestShapeOptions(savedSuggestShape(board.project))}</select></label><label class="suggest-type">Type <select${savedSuggestShape(board.project) === 'map' ? ' disabled' : ''}>${renderSuggestTypeOptions(savedSuggestType(board.project))}</select></label><label class="suggest-leave-out"><input type="checkbox" value="leave-out"${savedSuggestLeaveOut(board.project) ? ' checked' : ''}${savedSuggestShape(board.project) === 'map' ? ' disabled' : ''}> Leave Out My Own Steps</label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
-        <p class="guided-by quiet" hidden></p>
-        <ol class="suggestions"></ol>
-        <div class="suggest-map" hidden></div>
-        <div class="row map-row" hidden><button type="button" class="btn btn-primary file-map">File as One Ticket</button><span class="map-filed"></span></div>
-        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button><span class="file-note note" role="status"></span></div>
-      </div>`}
-    </details>
-    <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">
-      <form method="dialog">
-        <button type="submit" class="close" aria-label="Close">×</button>
-        <div class="suggestion-info-body"></div>
-        <div class="row"><button type="submit" class="btn">Close</button></div>
-      </form>
-    </dialog>
-    <dialog class="project-check" aria-labelledby="project-check-question">
-      <form method="dialog">
-        <button type="submit" class="close" value="" aria-label="Close: file nothing">×</button>
-        <p id="project-check-question">Did you mean for that to be associated with project <strong class="project-name"></strong>?</p>
-        <div class="row">
-          <button type="submit" class="btn btn-primary" value="move">File in</button>
-          <button type="submit" class="btn" value="keep">Keep in ${escapeHtml(board.projectName)}</button>
-        </div>
-      </form>
-    </dialog>
+    ${filedNote(filed, unchecked, notUploaded)}
+    ${renderAddTask({ projects, project: board.project, projectName: board.projectName })}
     <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
       <form method="dialog">
         <button type="submit" class="close" aria-label="Close">×</button>

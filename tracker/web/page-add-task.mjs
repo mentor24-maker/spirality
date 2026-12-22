@@ -8,8 +8,85 @@
  * same file as a ticket that changes another.
  */
 import { renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo } from './render.mjs';
-import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, refreshing } from './app.mjs';
+import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY, refreshing } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
+import { drawConsole } from './page-console.mjs';
+
+/**
+ * The Add Task box and the two dialogs it uses (SP-669): drawn by Board,
+ * List and the Console from here, so the three views hold one box in one place,
+ * under the filter bar. `project` is the slug shown, or null for All Projects
+ * (SP-402: a Project picker of its own, and no Suggest side). Wire it with
+ * wireAddTask, and for one project wireSuggestNext and wireSuggestSwitch.
+ */
+export function renderAddTask({ projects, project, projectName }) {
+  const all = project == null;
+  // Which side of the Add Task box shows: its Suggest checkbox, kept in this browser (SP-303).
+  // All Projects has no Suggest side: it reads one project (SP-402).
+  const suggesting = !all && savedSuggestSwitch();
+  return `
+    <details class="add-task">
+      <summary>Add Task${all ? '' : `<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"${suggesting ? ' checked' : ''}></label>`}</summary>
+      <form class="request fields"${suggesting ? ' hidden' : ''}>
+        ${all ? `<div class="beside"><label for="add-project">Project</label>
+        <select id="add-project" required><option value="" selected>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}">${escapeHtml(p.name)}</option>`).join('')}</select></div>` : ''}
+        <div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">
+          <label><input type="radio" name="title-mode" value="suggest"> Suggest a Title</label>
+          <label><input type="radio" name="title-mode" value="own"> Write My Own Title</label>
+        </div>
+        <div class="own-title">
+          <label for="title">Title</label>
+          <input id="title" type="text" class="field-long">
+        </div>
+        <label for="description">Description</label>
+        <textarea id="description"></textarea>
+        <div class="beside"><label for="files">Files</label>
+        <input id="files" type="file" multiple aria-describedby="files-hint">
+        <span class="hint" id="files-hint">Screenshots, PDFs or notes, up to 10 MB each. Files are not kept in the saved draft: after a reload, pick them again.</span></div>
+        <fieldset class="title-choices" hidden>
+          <legend>Pick a Title</legend>
+          <div class="choices"></div>
+        </fieldset>
+        <div class="row"><button type="submit" class="btn btn-primary submit-task">Suggest Titles</button><button type="button" class="btn suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
+      </form>
+      ${all ? '' : `<div class="suggest-next"${suggesting ? '' : ' hidden'}>
+        <p class="hint quiet">Reads the project (its plans, documents and code), its Context Documents and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
+        <label class="suggest-guidance">Guidance <textarea rows="3" placeholder="${suggestGuidancePlaceholder(savedSuggestShape(project))}">${escapeHtml(savedSuggestGuidance(project))}</textarea><span class="guidance-over" role="status"></span></label>
+        <div class="row run-row"><label class="suggest-shape">Answer <select>${renderSuggestShapeOptions(savedSuggestShape(project))}</select></label><label class="suggest-type">Type <select${savedSuggestShape(project) === 'map' ? ' disabled' : ''}>${renderSuggestTypeOptions(savedSuggestType(project))}</select></label><label class="suggest-leave-out"><input type="checkbox" value="leave-out"${savedSuggestLeaveOut(project) ? ' checked' : ''}${savedSuggestShape(project) === 'map' ? ' disabled' : ''}> Leave Out My Own Steps</label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
+        <p class="guided-by quiet" hidden></p>
+        <ol class="suggestions"></ol>
+        <div class="suggest-map" hidden></div>
+        <div class="row map-row" hidden><button type="button" class="btn btn-primary file-map">File as One Ticket</button><span class="map-filed"></span></div>
+        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button><span class="file-note note" role="status"></span></div>
+      </div>`}
+    </details>
+    <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">
+      <form method="dialog">
+        <button type="submit" class="close" aria-label="Close">×</button>
+        <div class="suggestion-info-body"></div>
+        <div class="row"><button type="submit" class="btn">Close</button></div>
+      </form>
+    </dialog>
+    <dialog class="project-check" aria-labelledby="project-check-question">
+      <form method="dialog">
+        <button type="submit" class="close" value="" aria-label="Close: file nothing">×</button>
+        <p id="project-check-question">Did you mean for that to be associated with project <strong class="project-name"></strong>?</p>
+        <div class="row">
+          <button type="submit" class="btn btn-primary" value="move">File in</button>
+          <button type="submit" class="btn" value="keep">Keep in ${escapeHtml(projectName)}</button>
+        </div>
+      </form>
+    </dialog>`;
+}
+
+/**
+ * Draw the view the Add Task box sits on again: the Console, or Board / List
+ * for `slug` (SP-669). Filing and the Suggest side's own redraws use it so the
+ * page stays where it was.
+ */
+function drawView(slug, view, opts) {
+  return view === 'console' ? drawConsole(opts) : drawProject(slug, view, opts);
+}
 
 /**
  * The "Filed SP-n" pod (SP-223): the new ticket's id, linked, and the names
@@ -43,6 +120,11 @@ export function notUploadedNote(notUploaded) {
 }
 
 /** The lasting line's words when the Add Task box's project check could not run. */
+/** The line under the filter bar after a filing that had a warning (SP-669: shared by Board, List and the Console), or ''. */
+export function filedNote(filed, unchecked, notUploaded) {
+  return filed && (unchecked || notUploaded.length) ? `<p class="filed-note">${unchecked ? UNCHECKED_NOTE : ''}${notUploadedNote(notUploaded)}</p>` : '';
+}
+
 export const UNCHECKED_NOTE = 'The project check could not run, so it went into the project shown.';
 
 /** The draft kept for the Add Task box, or empty fields. */
@@ -294,9 +376,11 @@ export function wireAddTask(shown, view, adding) {
       }
     }
     // Filed in another project: open its board, where the new ticket is. All Projects shows it where it is.
-    if (shown != null && into !== shown) history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
+    if (shown != null && into !== shown) {
+      if (view === 'console') { try { localStorage.setItem(PROJECT_KEY, into); } catch { /* the Console draws the project it was shown */ } } else history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
+    }
     try {
-      await drawAgain(() => drawProject(shown == null ? null : into, view, { filed: ticket.id, unchecked, uploaded, notUploaded }));
+      await drawAgain(() => drawView(shown == null ? null : into, view, { filed: ticket.id, unchecked, uploaded, notUploaded }));
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${ticket.id} was filed.`);
       say(`Filed ${ticket.id}, but the page could not be drawn again: ${err.message}`, 'error');
@@ -708,7 +792,7 @@ export function wireSuggestNext(slug, view) {
     done(outcome);
     // The new ticket shows in its stage once the page reads again.
     try {
-      await drawAgain(() => drawProject(slug, view));
+      await drawAgain(() => drawView(slug, view));
       const again = main.querySelector('details.add-task .suggest-next');
       if (again) again.closest('details.add-task').open = true;
     } catch (err) {
@@ -843,7 +927,7 @@ export function wireSuggestNext(slug, view) {
     done(said, 'quiet');
     // The new ticket shows in its stage once the page reads again; the box keeps its rows and says what was filed.
     try {
-      await drawAgain(() => drawProject(slug, view));
+      await drawAgain(() => drawView(slug, view));
       const again = main.querySelector('details.add-task .suggest-next');
       if (again) {
         again.closest('details.add-task').open = true;
@@ -959,7 +1043,7 @@ export function wireSuggestNext(slug, view) {
     const note = fileNote.textContent;
     const noteKind = fileNote.classList.contains('error') ? 'error' : 'quiet';
     try {
-      await drawAgain(() => drawProject(slug, view));
+      await drawAgain(() => drawView(slug, view));
       const again = main.querySelector('details.add-task .suggest-next');
       if (again) {
         again.closest('details.add-task').open = true;

@@ -101,10 +101,10 @@ function noteSites(source) {
 const NOTE_SITES = {
   'app.mjs': 7,
   'page-projects.mjs': 19,
-  'page-tasks.mjs': 8,
+  'page-tasks.mjs': 5,
   'page-console.mjs': 0,
   'page-ticket.mjs': 16,
-  'page-add-task.mjs': 2,
+  'page-add-task.mjs': 5,
   'page-reporting.mjs': 2,
   'page-settings.mjs': 2,
   'page-users.mjs': 4,

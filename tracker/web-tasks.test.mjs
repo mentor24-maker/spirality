@@ -15,7 +15,7 @@ import { renderProjectPicker, renderTopicPicker, canDelete, renderEditPanel, sta
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
-import { WEB, drawnCss, fixture, boardTickets } from './webTestKit.mjs';
+import { WEB, drawnCss, fixture, boardTickets, addTaskBox } from './webTestKit.mjs';
 
 // ── The list's status icons (SP-201) ─────────────────────────────────────────
 
@@ -886,7 +886,7 @@ test('the pod restyled (SP-222): a larger heading, #cceeff with a #000077 border
 test('the Tasks page puts the pod between the search field and Board/List, fills it on draw and once a minute, and a failed read touches only the pod (SP-168)', () => {
   const app = pageScript();
   const tasks = app.indexOf('<h1>Tasks</h1>', app.indexOf('async function drawProject('));
-  const head = app.slice(tasks, app.indexOf('<details class="add-task">', tasks));
+  const head = app.slice(tasks, app.indexOf('${renderAddTask(', tasks));
   const search = head.indexOf("search: searchForm('')");
   const pod = head.indexOf('class="pipeline-pod"');
   const views = head.indexOf('${viewSwitch(board.project, view)}');
@@ -1162,7 +1162,7 @@ test('in All Projects the Topic picker lists every project\'s topics with its pr
 
 test('in All Projects the Add Task box asks which project first and never guesses; its Suggest side is left out (SP-402)', () => {
   const app = pageScript();
-  const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('function wireListPickers('));
+  const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('function wireListPickers(')) + addTaskBox(app);
   assert.match(draw, /<select id="add-project" required><option value="" selected>Pick a Project<\/option>/);
   assert.match(draw, /const suggesting = !all && savedSuggestSwitch\(\);/);
   assert.match(draw, /if \(!all\) \{\s*wireSuggestNext\(board\.project, view\);\s*wireSuggestSwitch\(\);\s*\}/);
@@ -1173,7 +1173,7 @@ test('in All Projects the Add Task box asks which project first and never guesse
   // Both ways in check first: asking for titles, and filing.
   assert.match(wire, /const askTitles = async \(\) => \{\s*if \(noProject\(\)\) return;/);
   assert.match(wire, /if \(stage === 'ask' && mode === 'suggest'\) return askTitles\(\);\s*if \(noProject\(\)\) return;/);
-  assert.match(wire, /drawProject\(shown == null \? null : into, view,/);
+  assert.match(wire, /drawView\(shown == null \? null : into, view,/);
 });
 
 test('a List row\'s save in All Projects goes to that ticket in its own project and reads back on both boards (SP-402)', async () => {
