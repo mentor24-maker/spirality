@@ -1239,6 +1239,16 @@ last colour. So report every pass, the good ones too. Exit 0 saved and read
 back, 2 refused (nothing saved), 1 not saved. Only a loop sign-in may report.
 It is not an alarm: the watchdog keeps its own `ALARM:` posts.
 
+**One name is reserved: `Production SQL`.** A project reports its database
+changes that reached `main` but have not run on production under this name:
+`alarm` (with the files in `--note`) while any wait, `ok` only when a read of
+production found nothing missing. The tracker then shows a red banner on every
+page and counts the project once in "waiting on you" (the bell, the tab title,
+the favicon and the Waiting on You list), with no ticket changing status. The
+banner stays through a stale report that last said `alarm` (it says the check
+stopped reporting); only a fresh `ok` clears it. The name is the constant
+`PRODUCTION_SQL_CHECK` in `lib/healthReport.mjs`, and nowhere else.
+
 ## How a project adopts this contract
 
 1. In the project's own `docs/LOOP_ENGINEERING.md`, replace the sections that

@@ -258,3 +258,47 @@ test('a project\'s overview carries the Details page\'s stage counts and the Rep
     assert.equal(projectOverviewOf(f.store, 'no-such-thing'), null);
   } finally { await f.cleanup(); }
 });
+
+// Production SQL waiting: a project's "Production SQL" health report counts as waiting on the person, with no ticket moving.
+{
+  const { PRODUCTION_SQL_CHECK } = await import('../lib/healthReport.mjs');
+  const report = (store, loop, state, every = 60) => store.recordHealthReport({ project: 'pp', check: PRODUCTION_SQL_CHECK, state, note: '1 file(s) waiting: a.sql', every, actor: loop.id });
+  // The test store's clock is fixed in 2026-11; `soon` and `minutes` are read from the report's own time.
+  const minutes = (r, m) => Date.parse(r.at) + m * 60_000;
+
+  test('an alarm report adds one productionSql row and moves no ticket', () => {
+    const { store, dane, loop, done } = teamStore();
+    try {
+      assert.deepEqual(waitingFor(store, dane.id).productionSql, []);
+      const r = report(store, loop, 'alarm');
+      const w = waitingFor(store, dane.id, { now: minutes(r, 1) });
+      assert.equal(w.productionSql.length, 1);
+      assert.equal(w.productionSql[0].project, 'pp');
+      assert.equal(w.productionSql[0].stale, false);
+      assert.equal(w.productionSql[0].note, '1 file(s) waiting: a.sql');
+      assert.deepEqual(w.waiting, [], 'no ticket is made to wait');
+    } finally { done(); }
+  });
+
+  test('a stale report that last said alarm keeps the row, marked stale', () => {
+    const { store, dane, loop, done } = teamStore();
+    try {
+      const r = report(store, loop, 'alarm', 60);
+      const w = waitingFor(store, dane.id, { now: minutes(r, 60 * 3) });
+      assert.equal(w.productionSql.length, 1);
+      assert.equal(w.productionSql[0].stale, true);
+    } finally { done(); }
+  });
+
+  test('only a fresh ok report clears it; a stale ok or another check never raises it', () => {
+    const { store, dane, loop, done } = teamStore();
+    try {
+      report(store, loop, 'alarm');
+      const ok = report(store, loop, 'ok');
+      assert.deepEqual(waitingFor(store, dane.id, { now: minutes(ok, 1) }).productionSql, []);
+      assert.deepEqual(waitingFor(store, dane.id, { now: minutes(ok, 60 * 5) }).productionSql, [], 'a stale ok was never an alarm');
+      const other = store.recordHealthReport({ project: 'pp', check: 'Something Else', state: 'alarm', note: '', every: 60, actor: loop.id });
+      assert.deepEqual(waitingFor(store, dane.id, { now: minutes(other, 1) }).productionSql, [], 'another check\'s alarm is not this one');
+    } finally { done(); }
+  });
+}

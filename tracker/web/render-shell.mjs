@@ -372,3 +372,23 @@ export function renderMessage({ kind, text }) {
 export function renderSavedCard(text) {
   return `<p class="saved-card" role="status"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span>${escapeHtml(text)}</span></p>`;
 }
+
+/**
+ * The count beside the bell and in the tab: the tickets waiting on the person
+ * plus one for each project whose production database changes have not run
+ * (GET /waiting's `productionSql`). A missing answer counts as none.
+ */
+export function waitingTotal({ waiting = [], productionSql = [] } = {}) {
+  return waiting.length + productionSql.length;
+}
+
+/**
+ * The red banner above every page's content: one line per project in
+ * `productionSql` (GET /waiting), empty when none. A check that stopped
+ * reporting says so. It has no close button: only a fresh all-clear report
+ * from the project's own check clears it. Every word of a report is escaped.
+ */
+export function renderProductionSqlBanner(productionSql = []) {
+  return productionSql.map((p) => `
+    <p class="production-sql"><strong>🔴 PRODUCTION:</strong> ${escapeHtml(p.projectName)} has database changes waiting to run.${p.stale ? ' The check has stopped reporting, so this may be out of date.' : ''}${p.note ? ` ${escapeHtml(p.note)}` : ''} <a href="/list/${encodeURIComponent(p.project)}">Open ${escapeHtml(p.projectName)}</a></p>`).join('');
+}
