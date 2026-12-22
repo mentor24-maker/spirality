@@ -492,6 +492,10 @@ CREATE TABLE IF NOT EXISTS health_reports (
   ok_at       TEXT,
   PRIMARY KEY (project, check_name)
 );
+CREATE TABLE IF NOT EXISTS production_sql_texts (
+  project     TEXT PRIMARY KEY REFERENCES projects(slug),
+  day         TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS next_suggestion_runs (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   project     TEXT NOT NULL REFERENCES projects(slug),
@@ -2238,6 +2242,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM pr_files WHERE project = ?').run(slug);
         db.prepare('DELETE FROM next_suggestion_runs WHERE project = ?').run(slug);
         db.prepare('DELETE FROM health_reports WHERE project = ?').run(slug);
+        db.prepare('DELETE FROM production_sql_texts WHERE project = ?').run(slug);
         // Its weekly progress reports (tracker/progressReport.mjs) are about this project only.
         db.prepare('DELETE FROM top_developments WHERE project = ?').run(slug);
         db.prepare('DELETE FROM progress_reports WHERE project = ?').run(slug);
@@ -2969,6 +2974,22 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
           throw new StoreError('write-failed', `the "${r.check}" report for ${project} did not read back.`);
         }
         return back;
+      });
+    },
+
+    /** The 'YYYY-MM-DD' (Mountain time) a project's morning production-SQL text last went, or null. */
+    productionSqlTextDay(project) {
+      return db.prepare('SELECT day FROM production_sql_texts WHERE project = ?').get(String(project))?.day ?? null;
+    },
+
+    /** Keep the day a project's morning production-SQL text went (tracker/productionSqlText.mjs). Read back. */
+    recordProductionSqlText(project, day) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day))) throw new StoreError('bad-field', `a day is YYYY-MM-DD, not "${day}".`);
+      return transaction(() => {
+        if (!this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
+        db.prepare('INSERT INTO production_sql_texts (project, day) VALUES (?, ?) ON CONFLICT (project) DO UPDATE SET day = excluded.day').run(String(project), day);
+        if (this.productionSqlTextDay(project) !== day) throw new StoreError('write-failed', `the morning text day for ${project} did not read back.`);
+        return day;
       });
     },
 

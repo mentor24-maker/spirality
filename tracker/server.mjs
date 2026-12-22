@@ -131,6 +131,7 @@ import { writeDueReports } from './progressReport.mjs';
 import { createTopFive } from './topDevelopments.mjs';
 import { localModelConfig, LOCAL_URL_VAR } from './localModel.mjs';
 import { postDueDigests } from './weeklyDigest.mjs';
+import { sendDueTexts as sendProductionSqlTexts } from './productionSqlText.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import { CLASS_FIELDS, TYPE_LABELS, filedClass } from '../lib/ticketClass.js';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
@@ -2937,6 +2938,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     };
     postDigests();
     setInterval(postDigests, 60 * 60 * 1000).unref();
+    // The morning text while production SQL waits (tracker/productionSqlText.mjs): the same hourly check, sent once a morning from 8 AM Mountain.
+    if (text.sendText) {
+      const toldNoPhone = new Set();
+      const morningTexts = () => { sendProductionSqlTexts(store, { sendText: text.sendText, pageUrl: textPageUrl, log, told: toldNoPhone }).catch((err) => log(`production SQL morning text: NOT sent, ${err.message}`)); };
+      morningTexts();
+      setInterval(morningTexts, 60 * 60 * 1000).unref();
+    }
     console.log(`tracker listening on http://${host}:${server.address().port}/`);
   } catch (err) {
     console.error(`tracker server did not start: ${err.message}`);
