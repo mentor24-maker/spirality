@@ -433,6 +433,46 @@ test('suggest-titles: a reviewer or viewer on the project is 403 cannot-file and
   } finally { await f.cleanup(); }
 });
 
+test('POST /projects/:slug/tickets/check asks Claude first and falls back to the words (SP-670)', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'game', name: 'Starfield', prefix: 'GA', operator: f.human.id });
+    for (const name of ['Spaceship engine sound cuts out', 'Spaceship warp drive crashes', 'Warp drive trail looks flat']) {
+      f.store.fileTicket({ project: 'game', name, status: 'queued', actor: f.machine.id });
+    }
+    f.store.fileTicket({ project: 'alpha', name: 'Tasks page columns too narrow', status: 'queued', actor: f.machine.id });
+    const path = '/projects/alpha/tickets/check';
+    const words = { name: 'Include quokka-88 bar in the dashboard', description: '' };
+    const at = (stub) => f.serve(f.store, { claudeCommand: stub.command, projectCheck: true, projectCheckTimeoutMs: 5000 });
+
+    const game = stubClaude(f.dir, 'say-game', "process.stdout.write('game\\n');");
+    const r = await f.call('POST', path, { at: await at(game), token: f.humanToken, body: words });
+    assert.deepEqual(r.body, { suggest: { slug: 'game', name: 'Starfield' } }, r.text);
+    const seen = game.seen();
+    assert.match(seen.input, /^Filing into: alpha\nTitle: Include quokka-88 bar/, 'the words arrive on standard input');
+    assert.match(seen.input, /Project game \(Starfield\), recent tickets:\n- Warp drive trail looks flat/);
+    assert.ok(!seen.args.some((a) => a.includes('quokka-88')), 'never in its arguments');
+    assert.ok(f.lines.some((l) => /project check: Claude named game/.test(l)), 'the log says Claude decided');
+
+    const here = stubClaude(f.dir, 'say-here', "process.stdout.write('here');");
+    assert.deepEqual((await f.call('POST', path, { at: await at(here), token: f.humanToken, body: { name: 'Spaceship warp drive stutters' } })).body, { suggest: null }, 'here beats the words');
+
+    // Failure, a hang, an unseen or unreadable answer: the word check decides, as before.
+    const bad = stubClaude(f.dir, 'say-bad', 'process.exit(1);');
+    const nowhere = stubClaude(f.dir, 'say-nowhere', "process.stdout.write('nowhere');");
+    const hang = stubClaude(f.dir, 'hang', 'setInterval(() => {}, 1000);');
+    const fallback = { name: 'Spaceship warp drive stutters', description: 'and the engine sound' };
+    for (const stub of [bad, nowhere]) {
+      assert.deepEqual((await f.call('POST', path, { at: await at(stub), token: f.humanToken, body: fallback })).body.suggest, { slug: 'game', name: 'Starfield' });
+    }
+    const slow = await f.serve(f.store, { claudeCommand: hang.command, projectCheck: true, projectCheckTimeoutMs: 400 });
+    assert.deepEqual((await f.call('POST', path, { at: slow, token: f.humanToken, body: fallback })).body.suggest, { slug: 'game', name: 'Starfield' });
+    const none = await f.serve(f.store, { claudeCommand: join(f.dir, 'no-such-claude'), projectCheck: true });
+    assert.deepEqual((await f.call('POST', path, { at: none, token: f.humanToken, body: fallback })).body.suggest, { slug: 'game', name: 'Starfield' });
+    assert.ok(f.lines.some((l) => /Claude gave no answer .*the word check decides/.test(l)));
+  } finally { await f.cleanup(); }
+});
+
 test('POST /projects/:slug/tickets/check names the project the words fit better, or none, and writes nothing', async () => {
   const f = await fixture();
   try {
