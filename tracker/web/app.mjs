@@ -936,7 +936,7 @@ export async function drawAgain(draw) {
   recording = reads;
   try {
     await draw();
-    if (recording === reads && lastDrawn?.address === here()) lastDrawn = { address: here(), reads };
+    if (recording === reads && lastDrawn?.address === here()) lastDrawn = { address: here(), reads, ...(lastDrawn.ticking ? { ticking: true } : {}) };
   } finally {
     if (recording === reads) recording = null;
     drawing -= 1;

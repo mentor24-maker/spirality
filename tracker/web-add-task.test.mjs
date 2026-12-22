@@ -975,3 +975,14 @@ test('Leave Out My Own Steps is sent with the run, kept with it across a restart
   assert.match(wire, /if \(shapePick\.value !== 'map' && leaveOut\.checked\) asked\.leaveOutOperator = true;/);
   assert.match(wire, /keepSuggestLeaveOut\(slug, leaveOut\.checked\);/);
 });
+
+test('every render.mjs helper that page-add-task.mjs calls is imported there (SP-669: a missing import blanked Board, List and the Console for one project)', async () => {
+  const src = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  const imported = src.match(/import \{([^}]*)\} from '\.\/render\.mjs';/)[1].split(',').map((n) => n.trim());
+  const declared = new Set([...src.matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].map((m) => m[1]));
+  const exported = Object.keys(await import('./web/render.mjs'));
+  for (const name of exported) {
+    if (declared.has(name) || imported.includes(name)) continue;
+    assert.doesNotMatch(src, new RegExp(`(?<![\\w.])${name}\\(`), `${name} is called in page-add-task.mjs but never imported from render.mjs`);
+  }
+});
