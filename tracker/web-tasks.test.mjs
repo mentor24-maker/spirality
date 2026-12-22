@@ -954,7 +954,7 @@ test('an open dialog holds the once-a-minute redraw, so a board change never dro
   assert.equal(redrawHold({ hidden: true, dialog: true }), 'hidden', 'hidden still wins: nothing is read');
   const app = pageScript();
   // The page's hold asks whether any dialog in main is open, and both refresh checks use it.
-  assert.match(app, /const hold = \(\) => redrawHold\(\{[^}]*dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)\)/);
+  assert.match(app, /const hold = \(\) => redrawHold\(\{[^}]*dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)/);
   const refresh = app.slice(app.indexOf('async function refreshPage'), app.indexOf('async function refreshPage') + 900);
   assert.equal(refresh.match(/hold\(\)/g).length, 2, 'checked before the read and again before the redraw');
 });

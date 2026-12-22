@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { stageLooks, renderConsole, consoleForProject, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
-import { main, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
+import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch } from './page-tasks.mjs';
 import { renderAddTask, filedNote, filedPod, wireFiledPod, wireAddTask, wireSuggestNext, wireSuggestSwitch } from './page-add-task.mjs';
 
@@ -161,7 +161,13 @@ function slideTiles(before) {
   }
 }
 
-export async function drawConsole({ filed = null, unchecked = false, uploaded = [], notUploaded = [] } = {}) {
+/** The filing warnings the Console last showed: the beat redraws it every minute, so they stay until he leaves (SP-223, SP-669). */
+let lastWarning = { unchecked: false, notUploaded: [] };
+
+export async function drawConsole({ adding = false, filed = null, unchecked = false, uploaded = [], notUploaded = [] } = {}) {
+  if (filed) lastWarning = { unchecked, notUploaded };
+  else if (!refreshing) lastWarning = { unchecked: false, notUploaded: [] };
+  const warned = filed || lastWarning.unchecked || lastWarning.notUploaded.length > 0;
   const [answer, colours] = await Promise.all([
     api('GET', '/in-flight'),
     api('GET', '/stage-colours').catch((err) => { if (err instanceof SignedOut) throw err; return null; }),
@@ -198,7 +204,7 @@ export async function drawConsole({ filed = null, unchecked = false, uploaded = 
     search: searchForm(''),
     after: renderFeatureKey(shown.tickets),
   })}</div>
-    ${filedNote(filed, unchecked, notUploaded)}
+    ${filedNote(warned, lastWarning.unchecked, lastWarning.notUploaded)}
     ${renderAddTask({ projects: answer.projects, project: pickedProject || null, projectName: answer.projects.find((p) => p.slug === pickedProject)?.name ?? 'All Projects' })}
     <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
       <form method="dialog">
@@ -211,7 +217,7 @@ export async function drawConsole({ filed = null, unchecked = false, uploaded = 
     ${shown.tickets.some((t) => t.status !== 'Live') ? '' : '<p class="quiet">Nothing is in flight.</p>'}
     ${renderConsole(shown, Date.now(), { running: runningAreas(lastPipeline()) })}`;
   // SP-669: the Add Task box, where Board and List have it; its redraws draw the Console again.
-  wireAddTask(pickedProject || null, 'console', false);
+  wireAddTask(pickedProject || null, 'console', adding);
   if (pickedProject) {
     wireSuggestNext(pickedProject, 'console');
     wireSuggestSwitch();

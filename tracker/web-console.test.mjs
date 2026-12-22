@@ -403,7 +403,7 @@ test('the Console page: /in-flight and the stage colours drawn, a Console link b
   assert.match(/async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2], /\$\{viewSwitch\(board\.project, view\)\}/);
   // "Tasks" in the header reopens the Console when it was chosen last.
   assert.match(app, /await drawTasks\(savedTasksView\(\)\);/);
-  assert.match(/async function drawTasks\(view, opts = \{\}\) \{([\s\S]*?)\n\}/.exec(app)[1], /if \(view === 'console'\) \{\s*history\.replaceState\(null, '', '\/console'\);\s*return drawConsole\(\);/);
+  assert.match(/async function drawTasks\(view, opts = \{\}\) \{([\s\S]*?)\n\}/.exec(app)[1], /if \(view === 'console'\) \{\s*history\.replaceState\(null, '', '\/console'\);\s*return drawConsole\(\{ adding: opts\.adding \}\);/);
   // The minute's beat draws it again whether or not the answer changed, so "in 12 min" counts down.
   assert.match(app, /lastDrawn = \{ address: here\(\), reads, ticking: true \}/);
   assert.match(app, /const changed = drawn\.ticking \|\|/);
@@ -996,7 +996,7 @@ test('SP-669: the Console draws the one shared Add Task box under the filter bar
   assert.ok(draw.indexOf('</div>\n    ${filedNote(') > draw.indexOf('renderFilterBar'), 'under the filter bar');
   assert.ok(draw.indexOf('renderAddTask(') < draw.indexOf('renderConsole(shown'), 'above the map');
   // All Projects has no Suggest side; one project wires it.
-  assert.match(draw, /wireAddTask\(pickedProject \|\| null, 'console', false\);\s*if \(pickedProject\) \{\s*wireSuggestNext\(pickedProject, 'console'\);\s*wireSuggestSwitch\(\);\s*\}/);
+  assert.match(draw, /wireAddTask\(pickedProject \|\| null, 'console', adding\);\s*if \(pickedProject\) \{\s*wireSuggestNext\(pickedProject, 'console'\);\s*wireSuggestSwitch\(\);\s*\}/);
   // Filed, or after a Suggest run files, the page draws the Console again with the filed pod.
   assert.match(draw, /\$\{filed \? filedPod\(filed, uploaded\) : ''\}/);
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');

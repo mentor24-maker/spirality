@@ -986,3 +986,19 @@ test('every render.mjs helper that page-add-task.mjs calls is imported there (SP
     assert.doesNotMatch(src, new RegExp(`(?<![\\w.])${name}\\(`), `${name} is called in page-add-task.mjs but never imported from render.mjs`);
   }
 });
+
+test('a restored Add Task draft is what the fields were drawn with, so the Console beat does not read it as typing (SP-669)', () => {
+  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(wire, /title\.defaultValue = draft\.title;\s*description\.defaultValue = draft\.description;/);
+  // The beat compares value with defaultValue (fieldsOf); equal means not typing.
+  assert.equal(redrawHold({ fields: [{ focused: false, value: 'a draft', initial: 'a draft' }] }), null);
+});
+
+test('the Console keeps its filing warnings across the beat, opens the box for /new, and the beat waits while the Suggest side has focus (SP-669)', () => {
+  const con = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(con, /else if \(!refreshing\) lastWarning = \{ unchecked: false, notUploaded: \[\] \};/);
+  assert.match(con, /\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}/);
+  assert.match(con, /wireAddTask\(pickedProject \|\| null, 'console', adding\);/);
+  assert.match(readFileSync(WEB('page-tasks.mjs'), 'utf8'), /return drawConsole\(\{ adding: opts\.adding \}\);/);
+  assert.match(readFileSync(WEB('app.mjs'), 'utf8'), /\.suggest-next:focus-within/);
+});

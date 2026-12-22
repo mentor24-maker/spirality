@@ -944,7 +944,7 @@ export async function drawAgain(draw) {
 }
 
 /** Why this beat must leave the page alone, or null. */
-const hold = () => redrawHold({ hidden: document.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean(main.querySelector('dialog[open]')), fields: fieldsOf(main) });
+const hold = () => redrawHold({ hidden: document.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean(main.querySelector('dialog[open]') || main.querySelector('.suggest-next:focus-within')), fields: fieldsOf(main) });
 
 /** The page's areas that scroll sideways, whose place keepPlace keeps. */
 const SIDEWAYS = '.console';

@@ -197,6 +197,9 @@ export function wireAddTask(shown, view, adding) {
   const draft = savedDraft();
   title.value = draft.title;
   description.value = draft.description;
+  // A restored draft is what the fields were drawn with, so the page's beat does not read it as typing (SP-669).
+  title.defaultValue = draft.title;
+  description.defaultValue = draft.description;
   let mode = savedTitleMode();
   // 'ask': the next submit asks for titles; 'pick': the choice list is up;
   // 'type': the suggester failed, so he types the title himself.
