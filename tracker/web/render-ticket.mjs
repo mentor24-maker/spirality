@@ -1211,10 +1211,18 @@ export function splitOption(words) {
   return m ? { headline: m[1].trim(), description: m[2].trim() } : { headline: String(words ?? '').trim(), description: '' };
 }
 
+/** A recommendation strength badge at the end of an option's words: an optional emoji dot, then a circled digit 1 to 5 (the digit decides). Returns the words without it and the strength, or the words as they were and null. */
+export function splitStrength(words) {
+  const text = String(words ?? '');
+  const m = /\s*(?:[\u{1F7E2}\u{1F7E1}\u{1F7E0}\u{1F534}]\uFE0F?\s*)?([\u2460-\u2464])\s*$/u.exec(text);
+  if (!m) return { words: text, strength: null };
+  return { words: text.slice(0, m.index), strength: m[1].charCodeAt(0) - 0x245f };
+}
+
 /** A dropdown's options for an ask's lettered choices, `A) the Mini`, each posting its letter, after a placeholder that posts nothing (SP-587). Both pages draw them with this. */
 export function renderAnswerOptions(options = []) {
   const entries = options.map((o) => {
-    const { headline, description } = splitOption(o.words);
+    const { headline, description } = splitOption(splitStrength(o.words).words);
     return `<option value="${escapeHtml(o.letter)}">${escapeHtml(`${o.letter}) ${[headline, description].filter(Boolean).join(' ')}`)}</option>`;
   });
   return `<option value="" selected disabled>Pick an answer\u2026</option>${entries.join('')}`;
@@ -1223,8 +1231,10 @@ export function renderAnswerOptions(options = []) {
 /** The choices spelled out under the dropdown: letter, bold headline, then the description in normal type (SP-587). */
 export function renderAnswerList(options = []) {
   const items = options.map((o) => {
-    const { headline, description } = splitOption(o.words);
-    return `<li><span class="answer-letter">${escapeHtml(o.letter)})</span> <strong>${escapeHtml(headline)}</strong>${description ? ` ${escapeHtml(description)}` : ''}</li>`;
+    const { words, strength } = splitStrength(o.words);
+    const { headline, description } = splitOption(words);
+    const badge = strength ? ` <span class="strength strength-${strength}">${strength}</span>` : '';
+    return `<li><span class="answer-letter">${escapeHtml(o.letter)})</span> <strong>${escapeHtml(headline)}</strong>${description ? ` ${escapeHtml(description)}` : ''}${badge}</li>`;
   });
   return `<ul class="answer-options">${items.join('')}</ul>`;
 }

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { seedDemo } from './demoData.mjs';
-import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, chatPrompt, replyAnswers, answerLabel, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, ticketBrief, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, renderUploadForm, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
+import { escapeHtml, renderStatusLine, renderComment, renderInline, renderMarkdown, renderQuickAction, splitStrength, renderAnswerList, renderAnswerOptions, CLOSE_LINE, REPLY_LINE, offersMerge, offersClose, bugReport, BUG_REPORT_TAG, renderCommands, renderFilesMade, filesMade, cardCommands, isCommand, askParagraphs, cardAsk, renderMergeAction, renderAnswerIn, renderHeldUp, heldUpLine, statusLabel, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, mergeQuestion, renderCloseAction, closeQuestion, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, chatPrompt, replyAnswers, answerLabel, answerControl, mlistAnswer, heldBugReport, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, HELD_REPORT_LINE, HELD_REPORT_STATUS_LINE, cardMove, cardContext, firstParagraph, originalRequest, ticketBrief, canDelete, deleteQuestion, deleteRefusal, renderDeleteAction, renderEditPanel, renderUploadForm, uploadEach, duplicateUploads, loopHasIt, renderCommentForm, LOOP_HAS_STATUSES, MOVED_MESSAGE, contrast } from './web/render.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import operatorCard from '../lib/operatorCard.js';
 import machineComment from '../lib/machineComment.js';
@@ -2051,4 +2051,24 @@ test('a link to a tracker page opens in the same tab; // and other schemes are n
   assert.doesNotMatch(renderInline('[x](/\\evil.example)'), /<a /);
   assert.doesNotMatch(renderInline('[x](javascript:alert(1))'), /<a /);
   assert.match(renderInline('[x](https://a.example/p)'), /target="_blank"/);
+});
+
+test('the recommendation strength badge is drawn as a coloured circle beside the option, never in the dropdown', () => {
+  const dots = { 5: '🟢⑤', 4: '🟢④', 3: '🟡③', 2: '🟠②', 1: '🔴①' };
+  for (const [n, badge] of Object.entries(dots)) {
+    assert.deepEqual(splitStrength(`x (Recommended) ${badge}`), { words: 'x (Recommended)', strength: Number(n) });
+  }
+  assert.deepEqual(splitStrength('x (Recommended) ③'), { words: 'x (Recommended)', strength: 3 });
+  assert.deepEqual(splitStrength('plain words'), { words: 'plain words', strength: null });
+  const options = [{ letter: 'A', words: '**Keep it.** Stays put. (Recommended) 🟡③' }, { letter: 'B', words: '**Move it.** Goes.' }];
+  const list = renderAnswerList(options);
+  assert.match(list, /<strong>Keep it\.<\/strong> Stays put\. \(Recommended\) <span class="strength strength-3">3<\/span><\/li>/);
+  assert.doesNotMatch(list, /[🟡③]/u);
+  assert.match(list, /<li><span class="answer-letter">B\)<\/span> <strong>Move it\.<\/strong> Goes\.<\/li>/);
+  const dropdown = renderAnswerOptions(options);
+  assert.match(dropdown, /A\) Keep it\. Stays put\. \(Recommended\)<\/option>/);
+  assert.doesNotMatch(dropdown, /[🟡③]/u);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  for (let n = 1; n <= 5; n++) assert.match(css, new RegExp(`\\.strength-${n} \\{ color: var\\(--strength-${n}\\); background: var\\(--strength-${n}-bg\\); \\}`));
+  assert.match(css, /\.strength \{[^}]*border: 2px solid currentColor;/);
 });

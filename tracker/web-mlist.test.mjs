@@ -301,3 +301,8 @@ test('askOptions reads the headline-and-description form of a choice line (SP-58
   assert.deepEqual(opts.map((o) => o.letter), ['A', 'B']);
   assert.equal(opts[0].words, '**Keep it on the Mini.** It stays where it runs today.');
 });
+
+test('the phone page answer list draws the strength badge too', async () => {
+  const { renderAnswerList } = await import('./web/render-ticket.mjs');
+  assert.match(renderAnswerList([{ letter: 'A', words: '**Go.** Now. (Recommended) 🟢⑤' }]), /<span class="strength strength-5">5<\/span>/);
+});
