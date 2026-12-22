@@ -578,14 +578,12 @@ test('the Project picker starts on All Projects; choosing a project leaves only 
   assert.ok(draw.indexOf('consoleForProject(answer, pickedProject)') < draw.indexOf('main.innerHTML'));
 });
 
-test('the picked project survives the minute redraw, is the Console\'s own, and a pick whose feature is gone is let go (SP-383)', () => {
+test('the Console\'s project is the one Board and List remember: read on every draw, saved on a change (SP-668)', () => {
   const app = pageScript();
   const draw = consoleDraw();
-  // Kept in the page, not saved where Board and List read their project.
   assert.match(app, /\nlet pickedProject = '';/);
-  assert.match(draw, /pickedProject = e\.target\.value;\s*route\(\);/);
-  assert.doesNotMatch(draw, /PROJECT_KEY|localStorage\.setItem\(PROJECT/);
-  assert.match(draw, /if \(!answer\.projects\.some\(\(p\) => p\.slug === pickedProject\)\) pickedProject = '';/);
+  assert.match(draw, /pickedProject = answer\.projects\.some\(\(p\) => p\.slug === project\) \? project : '';/);
+  assert.match(draw, /pickedProject = e\.target\.value;[\s\S]*localStorage\.setItem\(PROJECT_KEY, picked \? picked\.slug : ALL_PROJECTS\);[\s\S]*localStorage\.setItem\(PROJECT_NAME_KEY, picked \? picked\.name : 'All Projects'\);[\s\S]*showProject\(\);\s*route\(\);/);
   // After a project change the Features key is drawn afresh; a pick it no longer lists is released.
   assert.match(draw, /showFeaturePick\(\);\s*putTrail/);
   const show = /function showFeaturePick\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
