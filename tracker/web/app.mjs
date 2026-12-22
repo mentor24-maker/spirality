@@ -35,7 +35,7 @@
  * an emailed link's own page. The link's token is sent only in a JSON body,
  * never in an address.
  */
-import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
+import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -166,12 +166,20 @@ function showFavicon() {
   img.src = PLAIN_ICON;
 }
 
+/** Draw the red Production SQL banner above the page, or hide it when no project has changes waiting. */
+function showProductionSql(list) {
+  const box = document.getElementById('production-sql');
+  box.innerHTML = renderProductionSqlBanner(list);
+  box.hidden = !box.innerHTML;
+}
+
 /** Read the waiting count again and put it in the tab title and the bell. A failed read leaves both alone. */
 async function refreshCount() {
   if (!me) return;
   try {
-    const { waiting } = await api('GET', '/waiting');
-    waitingCount = waiting.length;
+    const answer = await api('GET', '/waiting');
+    waitingCount = waitingTotal(answer);
+    showProductionSql(answer.productionSql);
   } catch (err) {
     if (err instanceof SignedOut) drawSignIn();
     return;
@@ -507,6 +515,7 @@ function signedOutHeader(title) {
   busCount.hidden = true;
   health.hidden = true;
   siteNav.hidden = true;
+  showProductionSql([]);
   setTitle(title);
 }
 
@@ -564,8 +573,10 @@ function drawForgot(email) {
 }
 
 async function drawWaiting() {
-  const { waiting, unsure } = await api('GET', '/waiting');
-  waitingCount = waiting.length;
+  const answer = await api('GET', '/waiting');
+  const { waiting, unsure, productionSql = [] } = answer;
+  waitingCount = waitingTotal(answer);
+  showProductionSql(productionSql);
   showBell();
   showFavicon();
   setTitle('Waiting on You · Tracker');
@@ -582,8 +593,17 @@ async function drawWaiting() {
   const lists = () => {
     const shownWaiting = filterWaiting(waiting, chosen);
     const shownUnsure = filterWaiting(unsure, chosen);
-    const none = waiting.length ? renderWaitingNoMatch() : '<p class="quiet">Nothing is waiting on you.</p>';
+    const none = waiting.length ? renderWaitingNoMatch() : productionSql.length ? '' : '<p class="quiet">Nothing is waiting on you.</p>';
+    const sqlRows = productionSql.map((p) => `
+    <tr>
+      <td class="project"><a class="project-link" href="/list/${encodeURIComponent(p.project)}">${logoOf({ logo: p.projectLogo })}${escapeHtml(p.projectName)}</a></td>
+      <td class="status">Production SQL</td>
+      <td>${escapeHtml(p.note || 'Database changes are waiting to run.')}${p.stale ? ' <span class="quiet">The check has stopped reporting.</span>' : ''}</td>
+      <td class="when">${escapeHtml(when(p.at))}</td>
+    </tr>`).join('');
+    const sqlTable = productionSql.length ? `<div class="table-wrap"><table class="tickets"><thead><tr><th>Project</th><th>Status</th><th>What Is Waiting</th><th>Last Reported</th></tr></thead><tbody>${sqlRows}</tbody></table></div>` : '';
     return `
+    ${sqlTable}
     ${shownWaiting.length ? table(shownWaiting) : none}
     ${shownUnsure.length ? `
       <h2>In Your Statuses but Not Assigned to You</h2>

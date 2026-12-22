@@ -135,7 +135,7 @@ test('Waiting on you is a bell on the right, just before "Signed in as", coloure
   // Every place the count is read colours the bell: the one-minute refresh and the Waiting on you page.
   const refresh = /async function refreshCount\(\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(refresh, /catch \(err\) \{[\s\S]*?return;\s*\}\s*document\.title = tabTitle\(waitingCount, pageTitle\);\s*showBell\(\);/, 'a failed read leaves the colour alone');
-  assert.match(/async function drawWaiting\(\) \{[\s\S]*?\n\}/.exec(app)[0], /waitingCount = waiting\.length;\s*showBell\(\);/);
+  assert.match(/async function drawWaiting\(\) \{[\s\S]*?\n\}/.exec(app)[0], /waitingCount = waitingTotal\(answer\);\s*showProductionSql\(productionSql\);\s*showBell\(\);/);
   assert.match(app, /async function beat\(\) \{\s*await refreshCount\(\);/);
   assert.match(app, /setInterval\(beat, REFRESH_EVERY_MS\);/);
   // Hidden while signed out, shown once signed in, and marked current on its own page.
@@ -166,6 +166,7 @@ test('the main menu shows only to someone signed in: hidden in the page, shown w
   assert.equal((app.match(/siteNav\.hidden = false;/g) ?? []).length, 1, 'shown in one place only');
   // Hidden on the sign-in screen, Forgot password, after Sign Out or an expired sign-in (all through signedOutHeader), and on Set Your Password.
   assert.match(/function signedOutHeader[\s\S]*?\n\}/.exec(app)[0], /siteNav\.hidden = true;/);
+  assert.match(/function signedOutHeader[\s\S]*?\n\}/.exec(app)[0], /showProductionSql\(\[\]\);/, 'the Production SQL banner is cleared on every signed-out screen');
   assert.match(/async function drawSetPassword\(\) \{[\s\S]*?\n\}/.exec(app)[0], /siteNav\.hidden = true;/);
   assert.match(/function drawSignIn[\s\S]*?\n\}/.exec(app)[0], /signedOutHeader\(/);
   assert.match(/function drawForgot[\s\S]*?\n\}/.exec(app)[0], /signedOutHeader\(/);
@@ -487,4 +488,17 @@ test('every page has one body width: main is capped at 1440px, padding included,
   assert.deepEqual(perPage.map((r) => r.sel.join(', ')), [], 'no page gives the body a width of its own');
   const app = pageScript();
   assert.doesNotMatch(app, /main\.classList\.(?:add|remove|toggle)\(\s*['"]wide['"]/, 'no wide class on the page body');
+});
+
+test('the Production SQL banner names each project, escapes the report and says when the check went quiet', async () => {
+  const { waitingTotal, renderProductionSqlBanner } = await import('./web/render.mjs');
+  assert.equal(renderProductionSqlBanner([]), '');
+  assert.equal(waitingTotal({ waiting: [1, 2], productionSql: [{}] }), 3);
+  assert.equal(waitingTotal({}), 0);
+  const html = renderProductionSqlBanner([{ project: 'a b', projectName: '<Proj>', note: '<b>x</b>', stale: true }]);
+  assert.match(html, /🔴 PRODUCTION:/);
+  assert.match(html, /&lt;Proj&gt; has database changes waiting to run/);
+  assert.match(html, /stopped reporting/);
+  assert.ok(!html.includes('<b>x</b>'));
+  assert.ok(!/close/i.test(html), 'no close button');
 });

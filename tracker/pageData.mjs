@@ -28,6 +28,7 @@ import { STAGES } from './pipeline.mjs';
 import { CLASS_FIELDS } from '../lib/ticketClass.js';
 import { trailComments, visibleProjects } from './pageData-common.mjs';
 import { reportsOf } from './pageData-reporting.mjs';
+import { productionSqlWaiting } from '../lib/healthReport.mjs';
 
 // The Reporting page's figures and the search live in files of their own
 // (SP-364), so a ticket for one page does not edit another's file; every
@@ -280,11 +281,19 @@ export function busUnseen(store, actorId, { only = null } = {}) {
  * `pipeline` (`{ slug, stages }`, GET /pipeline's answer and the project
  * whose logs it read) leaves out a ticket held up by a failing lane
  * (heldUpBy, SP-228), so the bell does not count it while the lane fails.
+ *
+ * `productionSql` is one row per project whose "Production SQL" health report
+ * is an alarm (lib/healthReport.mjs productionSqlWaiting), fresh or stale. It
+ * counts as waiting on the person but is no ticket, so no status changes; the
+ * page adds its length to the count. `now` is the clock, for the stale rule.
  */
-export function waitingFor(store, operatorId, { only = null, pipeline = null, prStates = null } = {}) {
+export function waitingFor(store, operatorId, { only = null, pipeline = null, prStates = null, now = Date.now() } = {}) {
   const waiting = [];
   const unsure = [];
+  const productionSql = [];
   for (const project of visibleProjects(store, only)) {
+    const sql = productionSqlWaiting(store.healthReports(project.slug), now);
+    if (sql) productionSql.push({ project: project.slug, projectName: project.name, projectLogo: project.logo ?? null, ...sql });
     const lanes = lanesOf(pipeline, project.slug);
     for (const status of OPERATOR_LANE) {
       for (const ticket of store.listTickets(project.slug, { status })) {
@@ -307,7 +316,7 @@ export function waitingFor(store, operatorId, { only = null, pipeline = null, pr
     }
   }
   const newestFirst = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
-  return { waiting: waiting.sort(newestFirst), unsure: unsure.sort(newestFirst) };
+  return { waiting: waiting.sort(newestFirst), unsure: unsure.sort(newestFirst), productionSql };
 }
 
 /**

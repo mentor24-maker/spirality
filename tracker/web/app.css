@@ -180,6 +180,10 @@ header #bell .bell-count[hidden] { display: none; }
 main { box-sizing: border-box; max-width: 1440px; margin: 0 auto; padding: 1.5rem 2rem 4rem; }
 /* One message strip between the header and the page, in normal flow (UI_DOCTRINE 7, SP-323). */
 .messages[hidden] { display: none; }
+/* Production SQL waiting: a red band above every page, no close button, until the project's check reads all clear. */
+.production-sql-banner[hidden] { display: none; }
+.production-sql { display: block; margin: 0; padding: 8px 16px; background: var(--message-error); color: var(--btn-text); font-size: var(--text-sm); font-weight: 600; line-height: var(--leading-normal); overflow-wrap: anywhere; }
+.production-sql a { color: var(--btn-text); text-decoration: underline; }
 .message { display: flex; gap: var(--space-5); align-items: center; justify-content: space-between; margin: 0; padding: 8px 16px; font-size: var(--text-sm); font-weight: 500; line-height: var(--leading-normal); color: var(--btn-text); overflow-wrap: anywhere; }
 .message-success { background: var(--message-success); }
 .message-error { background: var(--message-error); }
