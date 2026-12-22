@@ -190,6 +190,48 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
      only when the still-open blockers differ from what the newest note
      already says; otherwise the log line is enough.
 
+   **A ticket that belongs to another project.** When the ticket you just
+   claimed asks for work in files that live in another project's repository
+   (Reel Spinner's RS-39 and RS-40 asked for tracker pages, and the tracker
+   lives in Spirality), this pass does not build it and does not skip it in
+   silence. From 12/19 to 12/22 Reel Spinner's lane claimed and skipped those
+   two on every pass, about 250,000 tokens a pass, writing its reason only in
+   a log nobody read. Read the ticket's `comments` first (the SP-474 rule
+   under Reference: never ask what he has answered), then take the first row
+   that fits:
+
+   - **He has already answered A or B on this ticket.** Do what that answer
+     says (below); never post a second card.
+   - **An earlier card of this kind is on the ticket and he has not answered.**
+     The ticket would be in `Needs your input`, and `--claimable` never lists
+     it. If you find it here anyway, leave it alone and take the next ticket.
+   - **No such card yet:** post one, with `ask --status "Needs your input"`,
+     and take the next ticket. The card is the hand-off, so the ticket does
+     not stay in `Building`. `@@CONTEXT` names the project it belongs in and
+     the files or pages the ticket names that live there. `@@NEEDED` is:
+
+     ```
+     A) **Move it to <project slug>.** It goes to that project's queue with its comments, under a new id; the old id still opens it.
+     B) **Keep it here.** This project builds it as written.
+
+     Your move: Reply A or B.
+     ```
+
+   After his reply the ticket comes back to `Queued` and a pass reads it:
+
+   - **A:** run `npm run clickup -- move --task <id> --to <slug>`, read the
+     new id back from its output, and `comment` it on the moved ticket. Exit 2
+     (refused, nothing moved: this lane's sign-in may not change the other
+     project's tickets) or exit 1 (failed): write one plain `comment` naming
+     his choice, the refusal line and that a hand-run session must run the
+     move, leave the ticket `Queued` for that session (the rule above for a
+     hand-run ticket), and **never re-ask him**.
+   - **B:** build it as written. Never ask the same question on this ticket
+     again.
+
+   A lane never takes a ticket back out of `Needs your input`; only his reply
+   does.
+
    **On a `Rework` ticket, do NOT start a second branch.** `get` prints the
    recorded PR. Check out that branch into a worktree
    (`git worktree add .claude/worktrees/<slug> -b <branch> origin/<branch>`),
