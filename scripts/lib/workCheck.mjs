@@ -18,7 +18,7 @@
  *                reads the queue, so it is no work), then `queue --claimable`
  *                (which already leaves out a ticket whose `Waits on:` is open)
  *   loop-review  a ticket in `In review`
- *   loop-intake  a ticket in `Requested`
+ *   loop-intake  a ticket in `Requested` with no pull request yet (`--unbuilt`)
  *
  * IT FAILS OPEN. Exit 3 ("no work") is said only on a clean read that found
  * nothing. Anything that cannot tell (the door failing, timing out, a lane
@@ -110,7 +110,10 @@ export function workVerdict(lane, { door = defaultDoor } = {}) {
   }
   if (Object.hasOwn(STATUS_OF, lane)) {
     const status = STATUS_OF[lane];
-    return fromQueue(door(['queue', '--status', status]), `the ${status} queue read`,
+    // The intake lane leaves a Requested ticket that already has a pull request
+    // alone (a builder job's ticket, SP-671), so only unbuilt ones are work.
+    const args = lane === 'loop-intake' ? ['queue', '--status', status, '--unbuilt'] : ['queue', '--status', status];
+    return fromQueue(door(args), `the ${status} queue read`,
       (n) => (n ? `${n} ticket(s) in ${status}` : `no ticket in ${status}`));
   }
   return { code: WORK, line: `could not tell ("${lane ?? ''}" is not a lane this check knows: ${LANES.join(', ')}), so the pass starts` };
