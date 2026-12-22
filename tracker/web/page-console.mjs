@@ -7,8 +7,9 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { stageLooks, renderConsole, consoleForProject, renderFeatureKey, renderProjectPicker, renderFilterBar, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
-import { main, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, wirePipeline, refreshPipeline, route } from './app.mjs';
+import { stageLooks, renderConsole, consoleForProject, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
+import { main, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
+import { pickedClass, searchForm, wireSearch } from './page-tasks.mjs';
 
 /**
  * The Console view (SP-233): every ticket in flight on every project he can
@@ -173,14 +174,21 @@ export async function drawConsole() {
   setTitle('Console · Tracker');
   // SP-383: only the picked project's tickets, everywhere on the page; a project no longer listed is let go.
   pickedProject = answer.projects.some((p) => p.slug === project) ? project : '';
-  const shown = consoleForProject(answer, pickedProject);
+  const inProject = consoleForProject(answer, pickedProject);
+  // SP-668: the Type, Started By and How It Ended picks Board and List keep (page-tasks.mjs pickedClass) filter the map too.
+  const shown = { ...inProject, tickets: filterByClass([{ tickets: inProject.tickets }], pickedClass)[0].tickets };
+  // The Topic picker offers the picked project's topics, or every project's, each naming its project (as on Board and List).
+  const topics = (answer.topics ?? []).filter((t) => !pickedProject || t.project === pickedProject)
+    .map((t) => (pickedProject ? { id: t.id, name: t.name } : t));
   // Where each tile was, read the moment before the map is drawn again (SP-335).
   const before = mapTiles();
-  // SP-383: the row under the title holds only the Project picker and the Features key (SP-650: the pod is in the title row).
+  // SP-383: the row under the title holds the same filter bar as Board and List (Project, Topic, class filters, Search), then the Features key (SP-650: the pod is in the title row).
   main.innerHTML = `
     <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${all || slug ? viewSwitch(slug, 'console') : ''}</div>
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
+    pickers: [renderTopicPicker(topics), renderClassFilters(answer.classes, pickedClass)],
+    search: searchForm(''),
     after: renderFeatureKey(shown.tickets),
   })}</div>
     <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
@@ -206,6 +214,14 @@ export async function drawConsole() {
     showProject();
     route();
   });
+  // A class filter changed: keep it, and draw the Console again through it.
+  for (const select of main.querySelectorAll('.class-filters select')) {
+    select.addEventListener('change', () => {
+      pickedClass[select.name] = select.value;
+      drawConsole().catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+    });
+  }
+  wireSearch();
   placeOnMap();
   showLanesRunning();
   for (const el of main.querySelectorAll('[data-stage]')) {
