@@ -28,24 +28,30 @@ so nothing sits in a queue because they didn't know it was there.
    he can do: a real secret value, a billing screen, a browser login, a
    decision that is genuinely his.
 
-3. **Check whether database files are waiting to be run.** StarCaster keeps
-   a standing ticket named "SQL waiting for you". It stays Live and unclosed,
-   so neither queue above shows it. In `~/WebApps/starcaster`, run
-   `npm run clickup -- get --task SC-823` and decide from what it prints, not
-   from `waiting`. The name is the ticket's identity: if `name:` is not exactly
-   "SQL waiting for you", the ticket has been replaced.
-   - The description starts "# N file(s) waiting": list it under StarCaster,
-     even though nobody queued it. The link is
-     `http://mac-mini.local:4180/tickets/SC-823`. It has waited since the
-     earliest "Reached main:" date on it. The action is "Run these N files in
-     Supabase (StarCaster project), in this order: <file>, <file>", taking
-     the files in the ticket's numbered order.
-   - It starts "# Nothing waiting": leave it out.
-   - Anything else (the read fails, the name differs, it says "CANNOT TELL",
-     or its "last checked" time is more than 3 hours old): say "Could not
-     tell whether SQL is waiting" and why, in one line. If it shows an older
-     list, you may add it, marked as old. Never answer "Nothing is waiting on
-     you" without that line beside it.
+3. **Check whether database files are waiting to be run.** A project's
+   check reports this as its "Production SQL" health report, which no queue
+   above shows. In each project's repository, run once:
+   `npm run clickup -- health-reports`. It prints one tab-separated line per
+   report: project, check, state, note, age, and `STALE` at the end when the
+   check has stopped reporting. Decide from the "Production SQL" line, not
+   from `waiting`.
+   - State `alarm`: list it under that project, even though nobody queued
+     it. The line is the note, how long it has waited (the age), and the
+     action "Run the files the note names in the project's Supabase, in the
+     order the project's ticket page gives". The link is
+     `http://mac-mini.local:4180/list/<project>`.
+   - State `warn`: the check could not read production. Say "Could not tell
+     whether SQL is waiting for <project>" with the note as the reason.
+   - State `ok` and not `STALE`: leave it out. No "Production SQL" line at
+     all means that project has no such check: leave it out too.
+   - `STALE`, whatever its state (a stale `alarm` stays an alarm; a stale
+     `ok` clears nothing): say "Could not tell whether SQL is waiting for
+     <project>: its check stopped reporting <age>", and for a stale `alarm`
+     also list it, marked as old.
+   - The command failing (non-zero exit): say "Could not tell whether SQL is
+     waiting for <project>" and the error line, in one line.
+   - Never answer "Nothing is waiting on you" while any project has a stale,
+     warn or unreadable report; say that line beside it.
 
 4. **For each item, work out the one action.** Read the ticket's latest
    question card or comments and say exactly what he does: "Reply 'go'",
