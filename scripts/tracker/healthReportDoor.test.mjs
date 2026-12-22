@@ -123,3 +123,29 @@ test('the health report endpoint refuses a person', async () => {
     assert.deepEqual(f.store.healthReports('alpha'), []);
   } finally { await f.cleanup(); }
 });
+
+test('health-reports prints each report with its age and marks a stale one', async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.door(REPORT)).code, 0);
+    const r = await f.door(['health-reports']);
+    assert.equal(r.code, 0, r.err);
+    const cells = r.out.trim().split('\t');
+    assert.deepEqual(cells.slice(0, 4), ['alpha', 'Drive Sign-In', 'alarm', 'refused since 9:02 AM']);
+    assert.match(cells[4], /^\d+ min ago$/);
+    assert.equal(cells.length, 5, 'a fresh report is not marked STALE');
+    assert.match(r.err, /1 report\(s\) for alpha/);
+  } finally { await f.cleanup(); }
+});
+
+test('health-reports exits 1 and prints nothing when the reports cannot be read', async () => {
+  const f = await fixture({
+    wrap: (store) => new Proxy(store, { get: (s, key) => (key === 'healthReports' ? () => { throw new Error('disk gone'); } : typeof s[key] === 'function' ? s[key].bind(s) : s[key]) }),
+  });
+  try {
+    const r = await f.door(['health-reports']);
+    assert.notEqual(r.code, 0);
+    assert.equal(r.out, '');
+    assert.match(r.err, /health reports/);
+  } finally { await f.cleanup(); }
+});

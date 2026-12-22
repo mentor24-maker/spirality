@@ -122,7 +122,7 @@ import { catchUpReadyTickets } from '../lib/readyCatchUp.js';
 // A ticket left in Building by a build pass that died (SP-101).
 import passClaim from '../lib/passClaim.js';
 import passTimeout from '../lib/passTimeout.js';
-import { readHealthReport } from '../lib/healthReport.mjs';
+import { readHealthReport, reportIsStale } from '../lib/healthReport.mjs';
 import { settingsPauseVerdict } from '../lib/pipelinePause.js';
 import { capInForce, wipCheckVerdict, unknownVerdict } from '../lib/wipCheck.js';
 import {
@@ -338,6 +338,9 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   one of this project's own checks says how it is, shown on the Reporting
                                                   page's Overall Health; read back. Unrenewed for twice --every it shows
                                                   Cannot Tell. Exit 0 saved / 2 refused / 1 not saved
+  health-reports                                  read-only: this project's health reports, one tab-separated line each (project, check,
+                                                  state, note, age, then STALE when unrenewed for twice its --every) and a count line.
+                                                  Exit 0 read / 1 the tracker could not be read, nothing printed
   pause-check --lane <lane>                       read-only: may this lane start a pass? One line; exit 0 run, 3 paused (the Settings
                                                   page's switches, SP-237). Settings that cannot be read count as paused (exit 3)
   stale-worktrees                                 read-only: every worktree under .claude/worktrees/, one tab-separated line each
@@ -4194,6 +4197,34 @@ if (cmd === 'whoami') {
   }
   console.log(`${kept.check}\t${kept.state}\t${kept.at}`);
   console.error(`health-report: ${project.projectSlug} "${kept.check}" is ${kept.state}, read back.`);
+  reportLimits();
+
+} else if (cmd === 'health-reports') {
+  // Read-only: what this project's checks last said, for /my-move
+  // (commands/my-move/SKILL.md). A report unrenewed for twice its own
+  // `every` is marked STALE: its state may be out of date.
+  const read = await tracker.healthReports();
+  if (read.unsupported) { console.error(`health-reports: ${read.json.err}`); reportLimits(); process.exit(1); }
+  if (!read.res.ok) die('read the health reports', read);
+  if (!Array.isArray(read.json?.reports)) {
+    console.error('health-reports FAILED — the tracker answered without a list of reports. Nothing was printed.');
+    reportLimits();
+    process.exit(1);
+  }
+  const now = Date.now();
+  const ago = (at) => {
+    const t = Date.parse(at);
+    if (Number.isNaN(t)) return 'unknown time';
+    const mins = Math.max(0, Math.round((now - t) / 60_000));
+    if (mins < 60) return `${mins} min ago`;
+    return mins < 2880 ? `${Math.round(mins / 60)} hr ago` : `${Math.round(mins / 1440)} days ago`;
+  };
+  for (const r of read.json.reports) {
+    const cells = [project.projectSlug, r.check, r.state, r.note || '(no note)', ago(r.at)];
+    if (reportIsStale(r, now)) cells.push('STALE');
+    console.log(cells.join('\t'));
+  }
+  console.error(`health-reports: ${read.json.reports.length} report(s) for ${project.projectSlug}.`);
   reportLimits();
 
 } else if (cmd === 'project-lanes') {
