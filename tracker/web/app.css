@@ -35,6 +35,16 @@
   --status-ok: #16a34a;
   --status-ok-bg: #dcfce7;
   --status-ok-ink: #15803d;
+  --strength-5: #1a7f37;
+  --strength-5-bg: #dafbe1;
+  --strength-4: #5a8f00;
+  --strength-4-bg: #eef7d6;
+  --strength-3: #9a6700;
+  --strength-3-bg: #fff4cc;
+  --strength-2: #bc4c00;
+  --strength-2-bg: #ffe8d6;
+  --strength-1: #cf222e;
+  --strength-1-bg: #ffebe9;
   --status-warn: #d97706;
   --status-warn-bg: #fef3c7;
   --status-warn-ink: #b45309;
@@ -1147,3 +1157,10 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .waiting-filters { flex-wrap: wrap; justify-content: flex-start; gap: var(--space-5) var(--space-7); }
 .waiting-filters .status-picker, .waiting-filters .ticket-filter, .waiting-filters .date-picker { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 .waiting-filters input[type="date"] { width: auto; }
+
+.strength { display: inline-flex; align-items: center; justify-content: center; width: 1.5em; height: 1.5em; box-sizing: border-box; border: 2px solid currentColor; border-radius: var(--radius-pill); font-size: var(--text-sm); font-weight: 700; line-height: 1; vertical-align: middle; }
+.strength-5 { color: var(--strength-5); background: var(--strength-5-bg); }
+.strength-4 { color: var(--strength-4); background: var(--strength-4-bg); }
+.strength-3 { color: var(--strength-3); background: var(--strength-3-bg); }
+.strength-2 { color: var(--strength-2); background: var(--strength-2-bg); }
+.strength-1 { color: var(--strength-1); background: var(--strength-1-bg); }
