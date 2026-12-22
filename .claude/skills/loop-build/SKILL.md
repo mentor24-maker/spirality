@@ -219,13 +219,25 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
 
    After his reply the ticket comes back to `Queued` and a pass reads it:
 
-   - **A:** run `npm run clickup -- move --task <id> --to <slug>`, read the
-     new id back from its output, and `comment` it on the moved ticket. Exit 2
-     (refused, nothing moved: this lane's sign-in may not change the other
-     project's tickets) or exit 1 (failed): write one plain `comment` naming
-     his choice, the refusal line and that a hand-run session must run the
-     move, leave the ticket `Queued` for that session (the rule above for a
-     hand-run ticket), and **never re-ask him**.
+   - **A:** run `npm run clickup -- move --task <id> --to <slug>` and read
+     the new id back from its output. A move keeps the ticket's status, so the
+     moved ticket is still in `Building`: release it with `npm run clickup --
+     status --task <new id> --status Queued --if-status Building`, read back,
+     and `comment` the new id on it. Exit 2 (refused, nothing moved: this
+     lane's sign-in may not change the other project's tickets) or exit 1
+     (failed): the ticket is still in `Building` here, so
+     1. add the line `Only a hand-run session may build this ticket: he chose
+        to move it to <slug>, and this lane's move was refused.` to its
+        description with `describe` (read it with `get` first and keep the
+        rest of the text), which the hand-run rule above then respects;
+     2. write one plain `comment` naming his choice, the refusal line, and
+        that a hand-run session must run the move;
+     3. file the move as its own ticket in Spirality's queue (SP-474), and
+        name it in that comment;
+     4. hand the ticket back with `status --status Queued --if-status
+        Building`, read back; and **never re-ask him**.
+   - **A refusal note is already on the ticket.** He answered A and an earlier
+     pass wrote the note above: take the next ticket, no retry, no new comment.
    - **B:** build it as written. Never ask the same question on this ticket
      again.
 
