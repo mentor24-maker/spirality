@@ -792,6 +792,10 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
           pullRequest: findPullRequest(trailComments(store, t.id))?.url ?? null,
           nextChange: nextChangeOf(t.status, projectLanes, move.verdict),
           hold: holdOf(store, t),
+          // SP-668: the Type, Started By and How It Ended the Console's filters read, as on Board and List.
+          type: t.type ?? null,
+          startedBy: t.startedBy ?? null,
+          outcome: t.outcome ?? null,
         },
       });
     }
@@ -801,6 +805,9 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
   return {
     projects: projects.map((p) => ({ slug: p.slug, name: p.name, prefix: p.prefix, logo: p.logo ?? null })),
     tickets: rows.map((r) => r.out),
+    // SP-668: the filter bar's Topic picker and class filters, the same choices Board and List offer.
+    topics: projects.flatMap((p) => projectTopicsOf(store, p.slug).map((x) => ({ ...x, project: p.slug, projectName: p.name }))),
+    classes: CLASS_FILTERS,
   };
 }
 

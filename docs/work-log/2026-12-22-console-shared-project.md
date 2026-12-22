@@ -1,0 +1,5 @@
+## 2026-12-22 — Make the Console use the same header that Board and List do
+
+The Console already drew the same title row and filter bar as Board and List, but its Project choice was its own: pick a project on Board, switch to Console, and it fell back to All Projects. Now the Console reads the project the tracker remembers and saves a pick there, so the project you choose holds across Board, List and Console, and the project name in the header follows.
+
+Second round: review pointed out that the Console's bar still lacked the rest of Board and List's header. It now draws the Topic picker, the Type, Started By and How It Ended filters and the Search box, in the same order. The class filters are the very same picks Board and List keep, so choosing a Type on Board and clicking Console shows that filter set, and the Console's map shows only the tickets it lets through. The Console's data (`/in-flight`) now also carries each ticket's type, who started it, how it ended, plus the topic and filter choices.

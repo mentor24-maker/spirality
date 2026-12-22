@@ -121,7 +121,7 @@ function wireSortHeadings(stages, root = main) {
  * value ('' for Any). Kept here so the minute's redraw and a save keep them,
  * across projects and both views; a reload clears them.
  */
-const pickedClass = {};
+export const pickedClass = {};
 
 /**
  * SP-402: with no `slug`, All Projects: the server's every-project board
@@ -608,7 +608,7 @@ function wireListTags(root, tickets, save, noteOf) {
 }
 
 /** The Search field, holding `term`. The page allows no form to submit itself; wireSearch sends it. */
-const searchForm = (term) => `
+export const searchForm = (term) => `
   <form class="search" role="search">
     <label for="search-q">Search:</label>
     <input type="search" id="search-q" name="q" placeholder="merge conflict" value="${escapeHtml(term)}">
@@ -633,7 +633,7 @@ function searchAddress(term) {
 }
 
 /** Enter in the Search field, or a filter changed, opens the results page at searchAddress. */
-function wireSearch() {
+export function wireSearch() {
   const form = main.querySelector('form.search');
   const go = () => {
     history.pushState(null, '', searchAddress(form.elements.q.value.trim()));

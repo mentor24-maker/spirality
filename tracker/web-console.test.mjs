@@ -525,7 +525,7 @@ const consoleDraw = () => /async function drawConsole\(\) \{([\s\S]*?)\n\}/.exec
 
 test('the Console has a row under its title: Project picker, then the Features key (SP-383; the pod moved to the title row, SP-650)', () => {
   const draw = consoleDraw();
-  assert.match(draw, /\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\)\}<\/div>/);
+  assert.match(draw, /\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\)\}<\/div>/);
   // The pod is filled and opens Pipeline Status as on Board and List.
   assert.match(draw, /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">[\s\S]*<div class="pipeline-details"><\/div>/);
   assert.match(draw, /wirePipeline\(\);\s*refreshPipeline\(\);/);
@@ -533,12 +533,13 @@ test('the Console has a row under its title: Project picker, then the Features k
   assert.match(css, /\.tasks-bar \.feature-key \{ margin: 0; \}/);
 });
 
-test('the Console\'s row has no Topic picker, no Search box and no Kind / Started By / How It Ended filters (SP-383)', () => {
+test('the Console\'s row is Board and List\'s filter bar: Project, Topic, the class filters, Search, then the Features key (SP-668)', () => {
   const draw = consoleDraw();
-  for (const absent of ['renderTopicPicker', 'searchForm', 'renderClassFilters', 'topic-picker', 'class-filters', 'form class="search"']) {
-    assert.ok(!draw.includes(absent), `the Console draws no ${absent}`);
+  for (const present of ['renderTopicPicker', 'searchForm', 'renderClassFilters', 'pickedClass', 'wireSearch();']) {
+    assert.ok(draw.includes(present), `the Console draws ${present}`);
   }
-  assert.equal((draw.match(/<select|renderProjectPicker/g) || []).length, 1, 'one picker: the Project picker');
+  assert.match(draw, /filterByClass\(\[\{ tickets: inProject\.tickets \}\], pickedClass\)/, 'the class filters narrow the map\'s tickets');
+  assert.match(draw, /pickedClass\[select\.name\] = select\.value;\s*drawConsole\(\)/, 'a class filter picked here is the one Board and List keep');
 });
 
 test('the Project picker starts on All Projects; choosing a project leaves only its tickets on the map, its counts and its Features key (SP-383)', () => {
@@ -574,18 +575,16 @@ test('the Project picker starts on All Projects; choosing a project leaves only 
   assert.doesNotMatch(key, /data-feature="console"/);
   // The page filters before it draws, and draws the map, the empty line and the key from that.
   const draw = consoleDraw();
-  assert.match(draw, /const shown = consoleForProject\(answer, pickedProject\);/);
+  assert.match(draw, /const inProject = consoleForProject\(answer, pickedProject\);/);
   assert.ok(draw.indexOf('consoleForProject(answer, pickedProject)') < draw.indexOf('main.innerHTML'));
 });
 
-test('the picked project survives the minute redraw, is the Console\'s own, and a pick whose feature is gone is let go (SP-383)', () => {
+test('the Console\'s project is the one Board and List remember: read on every draw, saved on a change (SP-668)', () => {
   const app = pageScript();
   const draw = consoleDraw();
-  // Kept in the page, not saved where Board and List read their project.
   assert.match(app, /\nlet pickedProject = '';/);
-  assert.match(draw, /pickedProject = e\.target\.value;\s*route\(\);/);
-  assert.doesNotMatch(draw, /PROJECT_KEY|localStorage\.setItem\(PROJECT/);
-  assert.match(draw, /if \(!answer\.projects\.some\(\(p\) => p\.slug === pickedProject\)\) pickedProject = '';/);
+  assert.match(draw, /pickedProject = answer\.projects\.some\(\(p\) => p\.slug === project\) \? project : '';/);
+  assert.match(draw, /pickedProject = e\.target\.value;[\s\S]*localStorage\.setItem\(PROJECT_KEY, picked \? picked\.slug : ALL_PROJECTS\);[\s\S]*localStorage\.setItem\(PROJECT_NAME_KEY, picked \? picked\.name : 'All Projects'\);[\s\S]*showProject\(\);\s*route\(\);/);
   // After a project change the Features key is drawn afresh; a pick it no longer lists is released.
   assert.match(draw, /showFeaturePick\(\);\s*putTrail/);
   const show = /function showFeaturePick\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
