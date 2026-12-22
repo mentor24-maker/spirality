@@ -146,7 +146,7 @@ test('when the filters hide every row the page says so, with a way to clear them
 test('the page draws the bar over both tables and the counts stay the full count', () => {
   const app = readFileSync(WEB('app.mjs'), 'utf8');
   const draw = /async function drawWaiting\(\) \{[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(draw, /waitingCount = waiting\.length;/, 'the bell counts every waiting ticket');
+  assert.match(draw, /waitingCount = waitingTotal\(answer\);/, 'the bell counts every waiting ticket');
   assert.match(draw, /filterWaiting\(waiting, chosen\)[\s\S]*filterWaiting\(unsure, chosen\)/, 'both tables are filtered');
   assert.match(draw, /renderWaitingFilters\(\[\.\.\.waiting, \.\.\.unsure\]/);
 });

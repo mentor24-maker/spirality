@@ -34,7 +34,7 @@ test('the card after a Save says what saved, with a check drawn at stroke 1, and
 
 test('the strip sits between the header and the page, in normal flow, and starts empty', () => {
   const html = WEB('index.html');
-  assert.match(html, /<\/header>\s*<div id="messages" class="messages" hidden><\/div>\s*<main id="main">/);
+  assert.match(html, /<\/header>\s*<div id="production-sql" class="production-sql-banner" role="alert" hidden><\/div>\s*<div id="messages" class="messages" hidden><\/div>\s*<main id="main">/);
   const css = withTokensResolved(WEB('app.css'));
   const rule = (sel) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
   const message = rule('.message');
