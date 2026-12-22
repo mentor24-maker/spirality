@@ -290,6 +290,17 @@ test('a project\'s overview carries the Details page\'s stage counts and the Rep
     } finally { done(); }
   });
 
+  test('a warn report ("could not read production") keeps the row; it is not an all-clear', () => {
+    const { store, dane, loop, done } = teamStore();
+    try {
+      report(store, loop, 'alarm');
+      const warn = report(store, loop, 'warn');
+      const w = waitingFor(store, dane.id, { now: minutes(warn, 1) });
+      assert.equal(w.productionSql.length, 1);
+      assert.equal(w.productionSql[0].stale, false);
+    } finally { done(); }
+  });
+
   test('only a fresh ok report clears it; a stale ok or another check never raises it', () => {
     const { store, dane, loop, done } = teamStore();
     try {

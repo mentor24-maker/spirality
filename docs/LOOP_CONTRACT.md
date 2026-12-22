@@ -1246,7 +1246,8 @@ production found nothing missing. The tracker then shows a red banner on every
 page and counts the project once in "waiting on you" (the bell, the tab title,
 the favicon and the Waiting on You list), with no ticket changing status. The
 banner stays through a stale report that last said `alarm` (it says the check
-stopped reporting); only a fresh `ok` clears it. The name is the constant
+stopped reporting); a `warn` ("could not read production") keeps it too; only a
+fresh `ok` clears it. The name is the constant
 `PRODUCTION_SQL_CHECK` in `lib/healthReport.mjs`, and nowhere else.
 
 ## How a project adopts this contract

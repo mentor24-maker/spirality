@@ -515,6 +515,7 @@ function signedOutHeader(title) {
   busCount.hidden = true;
   health.hidden = true;
   siteNav.hidden = true;
+  showProductionSql([]);
   setTitle(title);
 }
 
