@@ -39,8 +39,15 @@ step to take.
 1. **Find the request.**
 
    ```bash
-   npm run clickup -- queue --status Requested
+   npm run clickup -- queue --status Requested --unbuilt
    ```
+
+   `--unbuilt` leaves out a Requested ticket that already carries a `PR opened:`
+   line written by a loop sign-in (a builder job's ticket: its work is done and
+   its pull request is open), naming each on the error stream as `skipped
+   <id>: already built`. Such a ticket is left alone: no spec, no card, no
+   comment. What moves it on is the builder's question, and the relay still
+   merges only on Dane's word. A ticket whose comments cannot be read is kept.
 
    Empty: print exactly one line, `loop-intake: no Requested ticket — nothing
    to do.`, and stop. Write nothing anywhere.
