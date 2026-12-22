@@ -82,6 +82,15 @@ test('loop-review and loop-intake read their own status', () => {
   assert.deepEqual(r.calls, ['queue --status In review']);
   const i = door({ 'queue --status Requested': { stdout: ROW('SP-4', 'requested') } });
   assert.deepEqual(workVerdict('loop-intake', { door: i.fn }), { code: WORK, line: 'work: 1 ticket(s) in Requested (SP-4)' });
+  assert.deepEqual(i.calls, ['queue --status Requested --unbuilt']);
+});
+
+test('every Requested ticket already built is no work for loop-intake', () => {
+  // The door's --unbuilt read lists nothing when each Requested ticket has a PR opened: line.
+  const built = door({ 'queue --status Requested --unbuilt': { stdout: '', stderr: 'skipped SP-9: already built, PR opened: https://example.test/pull/1\n' } });
+  assert.deepEqual(workVerdict('loop-intake', { door: built.fn }), { code: NO_WORK, line: 'no work: no ticket in Requested' });
+  const open = door({ 'queue --status Requested --unbuilt': { stdout: ROW('SP-10', 'requested') } });
+  assert.equal(workVerdict('loop-intake', { door: open.fn }).code, WORK);
 });
 
 test('it fails open: a door that fails, times out or cannot run, or an unknown lane, starts the pass', () => {
