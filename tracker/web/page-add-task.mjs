@@ -211,6 +211,8 @@ export function wireAddTask(shown, view, adding) {
     title.required = typing;
     description.required = mode === 'suggest';
     choices.hidden = stage !== 'pick';
+    // Past 'ask' the box holds titles or a typed title the page's beat must not redraw away (SP-669).
+    form.toggleAttribute('data-holds-beat', stage !== 'ask');
     if (stage !== 'pick') choiceList.innerHTML = '';
     // Write My Own Title files his title straight away; Suggest Titles beside it is optional.
     const asking = stage === 'ask' && mode === 'suggest';
@@ -226,7 +228,9 @@ export function wireAddTask(shown, view, adding) {
   box.addEventListener('toggle', () => {
     const bySwitch = box.dataset.openedBySwitch === '1';
     delete box.dataset.openedBySwitch;
-    if (box.open && !form.hidden && !bySwitch) firstField().focus();
+    const byPage = box.dataset.openedByPage === '1';
+    delete box.dataset.openedByPage;
+    if (box.open && !form.hidden && !bySwitch && !byPage) firstField().focus();
   });
   // The old New request address (adding) always opens on the form: it
   // unticks Suggest and keeps that, so the page and the checkbox agree (SP-303).
@@ -239,7 +243,11 @@ export function wireAddTask(shown, view, adding) {
     try { localStorage.setItem(SUGGEST_SWITCH_KEY, '0'); } catch { /* the form still shows; a reload shows the kept side */ }
   }
   // A kept draft opens the box only on the Add Task side; it never flips the checkbox (SP-303).
-  if (adding || ((draft.title || draft.description) && !savedSuggestSwitch())) box.open = true;
+  // The page opens it itself here, so focus stays where it was: a focused field would hold the Console's beat (SP-669).
+  if (adding || ((draft.title || draft.description) && !savedSuggestSwitch())) {
+    if (!box.open) box.dataset.openedByPage = '1';
+    box.open = true;
+  }
   const keep = () => {
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title.value, description: description.value }));
@@ -613,10 +621,15 @@ export function wireSuggestNext(slug, view) {
     if (guidanceLabel.nextElementSibling !== (state ? fileRow : runRow)) row.before(guidanceLabel);
     if (focusIndex != null) list.querySelector(`li[data-index="${focusIndex}"] .drag-handle`)?.focus();
   };
+  let moveTimer;
   const move = (from, to, focus = false) => {
     // While filing, put a changed dropdown back as it was.
     if (filing) { drawRows(); return; }
     const index = state.order[from];
+    // A row being moved holds the page's beat for a while after the last move (SP-669).
+    list.setAttribute('data-holds-beat', '');
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => list.removeAttribute('data-holds-beat'), 10_000);
     state.order = moveSuggestion(state.order, from, to);
     save();
     drawRows(focus ? index : null);

@@ -49,7 +49,7 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   assert.match(wire, /say\(`Not filed: \$\{err\.message\}`, 'error'\);/);
   assert.match(wire, /localStorage\.setItem\(DRAFT_KEY,/);
   assert.match(wire, /title\.value = draft\.title;\s*description\.value = draft\.description;/);
-  assert.match(wire, /if \(adding \|\| \(\(draft\.title \|\| draft\.description\) && !savedSuggestSwitch\(\)\)\) box\.open = true;/, 'kept text opens the box on its own, on the Add Task side only (SP-303)');
+  assert.match(wire, /if \(adding \|\| \(\(draft\.title \|\| draft\.description\) && !savedSuggestSwitch\(\)\)\) \{\s*if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;\s*\}/, 'kept text opens the box on its own, on the Add Task side only (SP-303)');
   assert.match(wire, /drawSignIn\('You were signed out; your request was not filed\. What you typed is kept/);
   // Filed: the draft is forgotten and the page redraws, box closed, naming the new id.
   assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
@@ -195,7 +195,7 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
   assert.match(wire, /const firstField = \(\) => \(mode === 'own' \? title : description\);/);
   // Not when the form is hidden behind the Suggest side, nor when the Suggest checkbox opened it (SP-303).
   // Only a mark the checkbox sets says so: clicking the bar or Enter on it focuses the <summary> too, and must still land in the form.
-  assert.match(wire, /const bySwitch = box\.dataset\.openedBySwitch === '1';\s*delete box\.dataset\.openedBySwitch;\s*if \(box\.open && !form\.hidden && !bySwitch\) firstField\(\)\.focus\(\);/);
+  assert.match(wire, /const bySwitch = box\.dataset\.openedBySwitch === '1';\s*delete box\.dataset\.openedBySwitch;\s*const byPage = box\.dataset\.openedByPage === '1';\s*delete box\.dataset\.openedByPage;\s*if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);
   assert.doesNotMatch(wire, /contains\(document\.activeElement\)/, 'the bar focusing itself is no reason to skip the form');
   // The old New request address opens on the form even with Suggest ticked, and unticks it.
   assert.match(wire, /if \(adding\) \{\s*const tick = box\.querySelector\('summary \.suggest-switch input'\);\s*if \(tick\) tick\.checked = false;\s*form\.hidden = false;\s*const part = box\.querySelector\('\.suggest-next'\);\s*if \(part\) part\.hidden = true;\s*try \{ localStorage\.setItem\(SUGGEST_SWITCH_KEY, '0'\); \}/);
@@ -1000,5 +1000,20 @@ test('the Console keeps its filing warnings across the beat, opens the box for /
   assert.match(con, /\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}/);
   assert.match(con, /wireAddTask\(pickedProject \|\| null, 'console', adding\);/);
   assert.match(readFileSync(WEB('page-tasks.mjs'), 'utf8'), /return drawConsole\(\{ adding: opts\.adding \}\);/);
-  assert.match(readFileSync(WEB('app.mjs'), 'utf8'), /\.suggest-next:focus-within/);
+  assert.match(readFileSync(WEB('app.mjs'), 'utf8'), /busy: Boolean\(main\.querySelector\('\[data-holds-beat\]'\)\)/);
+});
+
+test('the beat waits only while the Add Task box is past its first step or a row is being moved, never for focus alone (SP-669)', () => {
+  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.doesNotMatch(readFileSync(WEB('app.mjs'), 'utf8'), /focus-within/);
+  assert.match(wire, /form\.toggleAttribute\('data-holds-beat', stage !== 'ask'\)/);
+  assert.match(wire, /list\.setAttribute\('data-holds-beat', ''\)/);
+  assert.equal(redrawHold({ busy: true }), 'busy');
+  assert.equal(redrawHold({ dialog: true, busy: true }), 'dialog');
+});
+
+test('a box the page opens for a kept draft does not take focus, so the Console keeps ticking (SP-669)', () => {
+  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(wire, /if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;/);
+  assert.match(wire, /if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);
 });
