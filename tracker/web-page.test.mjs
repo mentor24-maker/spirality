@@ -283,7 +283,7 @@ test('every page puts its trail at the top: ticket, board, list, Waiting on you,
   // The ticket: its project in the view last used, then the ticket, then this page of it.
   assert.match(body('drawTicket'), /putTrail\(\[\s*\{ label: t\.projectName, href: savedProjectHref\(t\.project\) \},\s*\{ label: `Task \$\{t\.id\}`, href: `\/t\/\$\{encodeURIComponent\(t\.id\)\}` \},\s*\{ label: 'Details' \},\s*\]\)/);
   // A project's board or list climbs to Projects.
-  assert.match(body('drawProject'), /putTrail\(\[\{ label: board\.projectName, href: '\/projects' \}, \{ label: view === 'board' \? 'Board' : 'List' \}\]\)/);
+  assert.match(body('drawProject'), /putTrail\(\[\{ label: board\.projectName, href: '\/projects' \}, \{ label: view === 'board' \? 'Board' : view === 'lanes' \? 'Lanes' : 'List' \}\]\)/);
   assert.match(body('drawWaiting'), /putTrail\(\[\{ label: 'Waiting on You' \}\]\)/);
   assert.match(body('drawProjects'), /putTrail\(\[\{ label: 'Projects' \}\]\)/);
   // Each trail goes in after its page is drawn, so it sits first in main.
