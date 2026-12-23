@@ -38,6 +38,7 @@
 import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
+import { renderAddTask, wireAddTask, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
 import { drawReporting } from './page-reporting.mjs';
@@ -659,8 +660,14 @@ function drawForgot(email) {
   });
 }
 
-async function drawWaiting() {
-  const answer = await api('GET', '/waiting');
+/** The filing warnings Waiting on You last showed: the beat redraws it, so they stay until he leaves (SP-693). */
+let lastWaitingWarning = { unchecked: false, notUploaded: [] };
+
+export async function drawWaiting({ filed = null, unchecked = false, uploaded = [], notUploaded = [] } = {}) {
+  if (filed) lastWaitingWarning = { unchecked, notUploaded };
+  else if (!refreshing) lastWaitingWarning = { unchecked: false, notUploaded: [] };
+  const warned = filed || lastWaitingWarning.unchecked || lastWaitingWarning.notUploaded.length > 0;
+  const [answer, { projects }] = await Promise.all([api('GET', '/waiting'), api('GET', '/projects')]);
   const { waiting, unsure, productionSql = [] } = answer;
   waitingCount = waitingTotal(answer);
   showProductionSql(productionSql);
@@ -697,10 +704,15 @@ async function drawWaiting() {
       <p class="quiet">A hand-off that did not finish: the loop cannot tell whether these need you.</p>
       ${table(shownUnsure)}` : ''}`;
   };
+  // SP-693: the shared Add Task box under the filter bar; it covers every project, so it asks which one first.
   main.innerHTML = `
-    <h1>Waiting on You</h1>
+    <div class="tasks-head title-row"><h1>Waiting on You</h1>${filed ? filedPod(filed, uploaded) : ''}</div>
     ${waiting.length + unsure.length ? renderWaitingFilters([...waiting, ...unsure], chosen, statusName) : ''}
+    ${filedNote(warned, lastWaitingWarning.unchecked, lastWaitingWarning.notUploaded)}
+    ${renderAddTask({ projects, project: null, projectName: 'All Projects' })}
     <div class="waiting-lists">${lists()}</div>`;
+  wireAddTask(null, 'waiting', false);
+  wireFiledPod();
   const bar = main.querySelector('form.waiting-filters');
   const area = main.querySelector('.waiting-lists');
   const paint = () => {

@@ -145,8 +145,19 @@ test('when the filters hide every row the page says so, with a way to clear them
 
 test('the page draws the bar over both tables and the counts stay the full count', () => {
   const app = readFileSync(WEB('app.mjs'), 'utf8');
-  const draw = /async function drawWaiting\(\) \{[\s\S]*?\n\}/.exec(app)[0];
+  const draw = /async function drawWaiting\(\{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(draw, /waitingCount = waitingTotal\(answer\);/, 'the bell counts every waiting ticket');
   assert.match(draw, /filterWaiting\(waiting, chosen\)[\s\S]*filterWaiting\(unsure, chosen\)/, 'both tables are filtered');
   assert.match(draw, /renderWaitingFilters\(\[\.\.\.waiting, \.\.\.unsure\]/);
+});
+
+test('Waiting on You draws the shared Add Task box under the filter bar, for All Projects, and filing redraws this page (SP-693)', () => {
+  const app = readFileSync(WEB('app.mjs'), 'utf8');
+  const draw = /export async function drawWaiting\(\{[\s\S]*?\n\}/.exec(app)[0];
+  assert.match(draw, /renderWaitingFilters\([\s\S]*?\$\{filedNote\([\s\S]*?\$\{renderAddTask\(\{ projects, project: null, projectName: 'All Projects' \}\)\}[\s\S]*?<div class="waiting-lists">/, 'the box sits under the filter bar and above the lists');
+  assert.match(draw, /wireAddTask\(null, 'waiting', false\);/);
+  assert.doesNotMatch(draw, /<details class="add-task"/, 'drawn by the shared function, not a copy');
+  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(wire, /if \(view === 'waiting'\) return drawWaiting\(opts\);/, 'the redraw step knows this page');
+  assert.match(draw, /if \(filed\) lastWaitingWarning = /, 'filing warnings outlast the beat');
 });
