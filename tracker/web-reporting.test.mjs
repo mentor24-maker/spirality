@@ -387,7 +387,8 @@ test('Reporting: Task Productivity opens with the Key Performance Indicators pod
   assert.match(css, /--kpi-gradient-from: #6699ff;/);
   assert.match(css, /--kpi-pod-padding: 20px;/);
   assert.match(css, /\.kpi-pod \{[^}]*padding: var\(--kpi-pod-padding\)/, 'the box padding is the named 20px');
-  assert.match(css, /\.kpi-pod \.section-head \{ margin: 0 0 var\(--space-5\); \}/, 'more room under the heading');
+  assert.match(css, /\.kpi-pod \.section-head \{ margin: 0 0 var\(--space-5\); justify-content: center; \}/, 'more room under the heading, which sits centred with its i');
+  assert.match(css, /\.kpi-pod \.section-head > h3 \{ font-size: var\(--text-pod-heading\); \}/, 'the pod heading is at the pod-heading size');
   assert.match(css, /\.kpi-pod \{[^}]*flex: 0 0 auto;[^}]*border: 1px solid var\(--navy\); border-radius: var\(--radius-container\); background: linear-gradient\(to bottom, var\(--kpi-gradient-from\), var\(--bg-surface\)\)/);
 });
 
