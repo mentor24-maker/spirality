@@ -18,3 +18,5 @@ still runs afterward.
 Why it mattered: on 12/22 a Reel Spinner pull request merged with a migration
 nobody had run, and the Productions screen broke. The old hold depended on a
 check each project had to write for itself, and none had.
+
+Review fix: the "Merged:" note said Spirality had read the production database even when it had not (a project with no database settings gets an answer of "none"). It now says so only when the reader really answered "ok"; otherwise the honest "nothing confirmed the change was run" lines stay. A test covers the "none" case.
