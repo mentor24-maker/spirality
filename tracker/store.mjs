@@ -329,6 +329,12 @@ CREATE TABLE IF NOT EXISTS stage_colours (
   status      TEXT PRIMARY KEY,
   colour      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS monthly_costs (
+  month       TEXT PRIMARY KEY,
+  amount      REAL NOT NULL,
+  copied      INTEGER NOT NULL DEFAULT 0,
+  at          TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash  TEXT PRIMARY KEY,
   actor       INTEGER NOT NULL REFERENCES actors(id),
@@ -574,6 +580,25 @@ function canonicalColour(colour, status) {
     throw new StoreError('bad-colour', `the colour for ${DISPLAY[status]} must be #rrggbb (like #2b9cf2), not "${colour}".`);
   }
   return colour.toLowerCase();
+}
+
+/** The first month a monthly cost may be set for. */
+export const MONTHLY_COST_FIRST = '2026-09';
+
+/** The most a month's cost may be, in dollars. */
+const MONTHLY_COST_MAX = 1_000_000;
+
+/** The Mountain-time calendar month ('YYYY-MM') an instant falls in. */
+function mountainMonth(at) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit' })
+    .formatToParts(new Date(at)).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}`;
+}
+
+/** The month after 'YYYY-MM'. */
+function monthAfter(month) {
+  const [y, m] = month.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
 }
 
 /** A type, a starter or an ending as kept (lib/ticketClass.js), null for none, or a thrown refusal. */
@@ -2836,6 +2861,64 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         }
         return after;
       });
+    },
+
+    /**
+     * What the system costs, one amount per calendar month (Mountain time)
+     * from MONTHLY_COST_FIRST: `{ first, current, next, months: [{ month,
+     * amount, copied }] }`, oldest first. A month that has begun with no
+     * amount takes the month before's, saved as a real amount (`copied`),
+     * every missing month up to the current one in order, read back; with
+     * nothing saved yet nothing is copied. Months already saved are never
+     * changed by this.
+     */
+    monthlyCosts() {
+      const current = mountainMonth(now());
+      return transaction(() => {
+        const rows = () => db.prepare('SELECT month, amount, copied FROM monthly_costs ORDER BY month').all();
+        const saved = rows();
+        if (saved.length) {
+          const have = new Set(saved.map((r) => r.month));
+          const byMonth = new Map(saved.map((r) => [r.month, r.amount]));
+          let carried = saved[0].amount;
+          const wanted = [];
+          for (let m = saved[0].month; m <= current; m = monthAfter(m)) {
+            if (have.has(m)) carried = byMonth.get(m);
+            else wanted.push([m, carried]);
+          }
+          for (const [month, amount] of wanted) {
+            db.prepare('INSERT INTO monthly_costs (month, amount, copied, at) VALUES (?, ?, 1, ?)').run(month, amount, now());
+          }
+          const after = new Map(rows().map((r) => [r.month, r.amount]));
+          for (const [month, amount] of wanted) {
+            if (after.get(month) !== amount) throw new StoreError('write-failed', `the cost for ${month} read back as ${after.get(month) ?? 'none'}, not ${amount}.`);
+          }
+        }
+        return { first: MONTHLY_COST_FIRST, current, next: monthAfter(current), months: rows().map((r) => ({ month: r.month, amount: r.amount, copied: r.copied === 1 })) };
+      });
+    },
+
+    /**
+     * Set one month's cost: `month` 'YYYY-MM' from MONTHLY_COST_FIRST to
+     * next month, `amount` a number from 0 to 1,000,000 with at most two
+     * decimals. Checked before anything is written; read back, and the
+     * months as stored are answered (see monthlyCosts).
+     */
+    setMonthlyCost(month, amount) {
+      const next = monthAfter(mountainMonth(now()));
+      if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < MONTHLY_COST_FIRST || month > next) {
+        throw new StoreError('bad-month', `the month must be YYYY-MM from ${MONTHLY_COST_FIRST} to ${next}, not "${month}".`);
+      }
+      if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > MONTHLY_COST_MAX || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) {
+        throw new StoreError('bad-amount', `the amount must be a number from 0 to ${MONTHLY_COST_MAX.toLocaleString('en-US')} with at most two decimals, not "${amount}".`);
+      }
+      const kept = Math.round(amount * 100) / 100;
+      transaction(() => {
+        db.prepare('INSERT INTO monthly_costs (month, amount, copied, at) VALUES (?, ?, 0, ?) ON CONFLICT (month) DO UPDATE SET amount = excluded.amount, copied = 0, at = excluded.at').run(month, kept, now());
+        const back = db.prepare('SELECT amount FROM monthly_costs WHERE month = ?').get(month);
+        if (back?.amount !== kept) throw new StoreError('write-failed', `the cost for ${month} read back as ${back?.amount ?? 'none'}, not ${kept}.`);
+      });
+      return this.monthlyCosts();
     },
 
     /**

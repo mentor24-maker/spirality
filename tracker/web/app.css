@@ -495,6 +495,9 @@ dialog.kpi-details h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }
 dialog.kpi-details button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
 dialog.kpi-details .kpi-details-body { max-height: 60vh; overflow: auto; margin-bottom: 1rem; }
 dialog.kpi-details .row { display: flex; justify-content: flex-end; }
+dialog.kpi-details h3 { margin: 1rem 0 0.5rem; font-size: var(--text-base); }
+dialog.kpi-details input.cost-amount { width: 8rem; text-align: right; }
+dialog.kpi-details td.cost-result { color: var(--ink-secondary); white-space: nowrap; }
 dialog.section-info-dialog p { margin: 0; font-size: var(--text-sm); }
 /* A section's heading with its "i" button beside it (SP-557): the heading keeps the margin it had, the row carries it. */
 .section-head { display: flex; align-items: center; gap: var(--space-2); margin-block: calc(var(--text-lg) * 0.83); }
