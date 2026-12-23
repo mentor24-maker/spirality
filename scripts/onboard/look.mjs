@@ -137,8 +137,24 @@ export function ghApiFailure(r) {
 
 // --- GitHub -------------------------------------------------------------
 
-/** `gh repo view` -> the repository row, the push row, and what later checks need. */
-export function readRepo(r, repo) {
+/** The logins this Mac's gh may make a repository under: its own and its organisations'. Null when unreadable. */
+export function makeOwners(run) {
+  const me = run('gh', ['api', 'user', '--jq', '.login']);
+  if (me.error || me.status !== 0 || !String(me.stdout).trim()) return null;
+  const orgs = run('gh', ['api', 'user/orgs', '--jq', '.[].login']);
+  const names = orgs.error || orgs.status !== 0 ? [] : String(orgs.stdout).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return [String(me.stdout).trim(), ...names];
+}
+
+/**
+ * `gh repo view` -> the repository row, the push row, and what later checks need.
+ *
+ * `make` (the setup's own `repo` step makes a missing repository) is
+ * `{ visibility, owners }`: `owners` is the logins this Mac's gh may make a
+ * repository under (its own sign-in and its organisations), or null when
+ * they could not be read. Without `make`, a missing repository is BLOCKED.
+ */
+export function readRepo(r, repo, { make = null } = {}) {
   const item = `GitHub: repository ${repo}`;
   const pushItem = "GitHub: this Mac's gh can push to it";
   if (r.error) {
@@ -147,6 +163,23 @@ export function readRepo(r, repo) {
   }
   if (r.status !== 0) {
     const said = lastLines(r.stderr, 1)[0] || `gh exited ${r.status}`;
+    if (/could not resolve to a repository/i.test(said) && make) {
+      const owner = String(repo).split('/')[0];
+      const visibility = make.visibility ?? 'private';
+      if (!make.owners) {
+        return { rows: [row(item, UNKNOWN, `GitHub has no such repository, and which owners this Mac's gh may make one under could not be read`), row(pushItem, UNKNOWN, 'no repository to push to')], info: null };
+      }
+      if (!make.owners.some((o) => o.toLowerCase() === owner.toLowerCase())) {
+        return {
+          rows: [row(item, BLOCKED, `GitHub has no such repository, and "${owner}" is not an owner this Mac's gh can make one under (it can use: ${make.owners.join(', ') || 'none'})`), row(pushItem, UNKNOWN, 'no repository to push to')],
+          info: null,
+        };
+      }
+      return {
+        rows: [row(item, WILL_DO, `GitHub has no such repository; the setup's repo step makes it, empty and ${visibility}, under ${owner}`), row(pushItem, WILL_DO, 'the owner of the repository it makes can push to it')],
+        info: { branch: null, visibility, permission: 'ADMIN', willMake: true },
+      };
+    }
     if (/could not resolve to a repository/i.test(said)) {
       return {
         rows: [row(item, BLOCKED, `GitHub has no such repository, or this Mac's gh cannot see it (${said})`), row(pushItem, UNKNOWN, 'no repository to push to')],
@@ -650,11 +683,13 @@ export async function look({ answers, homeConfig, runCheck = true, deps }) {
   const rows = [];
 
   // GitHub.
-  const repoView = readRepo(run('gh', ['repo', 'view', repo, '--json', 'name,visibility,viewerPermission,defaultBranchRef']), repo);
+  const viewed = run('gh', ['repo', 'view', repo, '--json', 'name,visibility,viewerPermission,defaultBranchRef']);
+  const repoView = readRepo(viewed, repo, { make: viewed.status !== 0 && /could not resolve to a repository/i.test(lastLines(viewed.stderr, 1)[0] ?? '') ? { visibility: answers.repoVisibility ?? 'private', owners: makeOwners(run) } : null });
   rows.push(...repoView.rows);
   const branch = repoView.info?.branch ?? null;
   if (!repoView.info) rows.push(row('GitHub: protecting the main branch', UNKNOWN, 'the repository could not be read'));
   else if (!branch && repoView.info.permission !== 'ADMIN') rows.push(row('GitHub: protecting main', BLOCKED, 'protecting a branch needs an admin of the repository, and this Mac\'s gh is not one'));
+  else if (repoView.info.willMake) rows.push(row('GitHub: protecting main', WILL_DO, 'the repository is made by the repo step, so there is no main yet; it waits for the first commit the start step makes, then the protect step protects main once verify passes on it'));
   else if (!branch) rows.push(readEmptyProtection(run('gh', ['api', `repos/${repo}/rulesets`])));
   else if (repoView.info.permission !== 'ADMIN') rows.push(row(`GitHub: protecting ${branch}`, BLOCKED, 'protecting a branch needs an admin of the repository, and this Mac\'s gh is not one'));
   else rows.push(readProtection(run('gh', ['api', `repos/${repo}/branches/${branch}/protection`]), branch));

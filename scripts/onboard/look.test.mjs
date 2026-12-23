@@ -6,7 +6,7 @@ import { seatsForConfig } from '../../tracker/signins.mjs';
 import {
   BLOCKED, NOTED, READY, UNKNOWN, WILL_DO, checkEnv, planRefusesProtection, readEmptyProtection, cloneFolder, exitCodeFor, formatRow, ghApiFailure, lastLines, look,
   busRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
-  loadHome, projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
+  loadHome, makeOwners, projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
 } from './look.mjs';
 import { normalRepo } from '../lib/repoCheck.mjs';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -102,6 +102,30 @@ test('the repository: exists and can push; missing is BLOCKED; gh not installed 
   const noGh = readRepo({ status: null, stdout: '', stderr: '', error: Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }) }, 'a/b');
   assert.deepEqual(noGh.rows.map((r) => r.verdict), [UNKNOWN, UNKNOWN]);
   assert.equal(readRepo(failed(1, 'HTTP 502'), 'a/b').rows[0].verdict, UNKNOWN);
+});
+
+test('the repository the setup will make: will do under an owner gh can use, BLOCKED under another, could not tell when the owners are unreadable', () => {
+  const gone = failed(1, "GraphQL: Could not resolve to a Repository with the name 'Acme/new'. (repository)");
+  const made = readRepo(gone, 'acme/new', { make: { visibility: 'public', owners: ['Acme', 'me'] } });
+  assert.deepEqual(made.rows.map((r) => r.verdict), [WILL_DO, WILL_DO], 'an owner is matched without regard to case');
+  assert.match(made.rows[0].why, /makes it, empty and public, under acme/);
+  assert.deepEqual(made.info, { branch: null, visibility: 'public', permission: 'ADMIN', willMake: true });
+  const other = readRepo(gone, 'stranger/new', { make: { visibility: 'private', owners: ['me'] } });
+  assert.deepEqual(other.rows.map((r) => r.verdict), [BLOCKED, UNKNOWN]);
+  assert.match(other.rows[0].why, /"stranger" is not an owner this Mac's gh can make one under \(it can use: me\)/);
+  assert.equal(other.info, null);
+  const blind = readRepo(gone, 'acme/new', { make: { visibility: 'private', owners: null } });
+  assert.deepEqual(blind.rows.map((r) => r.verdict), [UNKNOWN, UNKNOWN]);
+  // A repository that is there is read as before, whatever make says.
+  const there = readRepo(ok(JSON.stringify({ visibility: 'PUBLIC', viewerPermission: 'ADMIN', defaultBranchRef: null })), 'acme/new', { make: { visibility: 'private', owners: ['me'] } });
+  assert.deepEqual(there.rows.map((r) => r.verdict), [READY, READY]);
+});
+
+test('makeOwners: the signed-in login and its organisations; null when the login cannot be read', () => {
+  const run = (answers) => (cmd, args) => answers[args[1]] ?? { status: 1, stdout: '', stderr: 'no' };
+  assert.deepEqual(makeOwners(run({ user: { status: 0, stdout: 'me\n', stderr: '' }, 'user/orgs': { status: 0, stdout: 'acme\nbeta\n', stderr: '' } })), ['me', 'acme', 'beta']);
+  assert.deepEqual(makeOwners(run({ user: { status: 0, stdout: 'me\n', stderr: '' } })), ['me']);
+  assert.equal(makeOwners(run({})), null);
 });
 
 // GitHub's answer on a private repository on the Free plan (checked live on Cassidy's, 2026-11-17).
@@ -343,7 +367,9 @@ function readOnlyCall({ cmd, args, cwd }, scratch) {
   const a = args.join(' ');
   if (cmd === 'gh' && args[0] === 'repo' && args[1] === 'view') return true;
   if (cmd === 'gh' && args[0] === 'api') {
-    return args.length === 2 && !/^-/.test(args[1]); // no --method, -X, -f, -F or --input: a GET
+    // no --method, -X, -f, -F or --input: a GET (--jq only trims the answer)
+    const rest = args[2] === '--jq' ? args.slice(4) : args.slice(2);
+    return rest.length === 0 && !/^-/.test(args[1]);
   }
   if (cmd === 'gh' && args[0] === 'repo' && args[1] === 'clone') return inScratch(args[3]);
   // The release tags (SP-387), asked of the tracker home's remote: a read.
@@ -367,6 +393,9 @@ function fakeWorld({ checkoutPresent = true, project = true, empty = false, noLo
   const scratch = '/tmp/onboard-normie-abc';
   const answer = (cmd, args) => {
     const a = args.join(' ');
+    if (cmd === 'gh' && a.startsWith('repo view') && empty === 'missing') return failed(1, "GraphQL: Could not resolve to a Repository with the name 'mentor24-maker/upwork-blaster'. (repository)");
+    if (cmd === 'gh' && a === 'api user --jq .login') return ok('mentor24-maker\n');
+    if (cmd === 'gh' && a === 'api user/orgs --jq .[].login') return ok('');
     if (cmd === 'gh' && a.startsWith('repo view')) return ok(JSON.stringify({ name: 'normie', visibility: privateFree ? 'PRIVATE' : 'PUBLIC', viewerPermission: empty === 'write' ? 'WRITE' : 'ADMIN', defaultBranchRef: empty ? null : { name: 'main' } }));
     if (cmd === 'gh' && args[0] === 'api' && privateFree) return upgrade403();
     if (cmd === 'gh' && args[0] === 'api') return ok(JSON.stringify({ required_status_checks: { contexts: ['verify'] } }));
@@ -560,6 +589,25 @@ test('an empty repository: nothing BLOCKED, exit 0; the protect, Node and check 
   assert.match(by('Check:').why, /waits for the first commit the start step makes/);
   // Nothing to copy, so nothing is cloned and nothing installed or run.
   assert.ok(!w.calls.some((c) => c.cmd === 'npm' || c.cmd === 'sh' || (c.cmd === 'gh' && c.args[1] === 'clone')));
+});
+
+test('a repository GitHub does not have yet: the repo step will make it, nothing BLOCKED, exit 0; every call is a read', async () => {
+  const w = fakeWorld({ checkoutPresent: false, project: false, empty: 'missing' });
+  const rows = await look({ answers: freshAnswers({ repoVisibility: 'public' }), homeConfig, deps: w.deps });
+  assert.deepEqual(rows.filter((r) => r.verdict === BLOCKED || r.verdict === UNKNOWN).map(formatRow), []);
+  assert.equal(exitCodeFor(rows), 0);
+  const repo = rows.find((r) => r.item === 'GitHub: repository mentor24-maker/upwork-blaster');
+  assert.equal(repo.verdict, WILL_DO);
+  assert.match(repo.why, /empty and public, under mentor24-maker/);
+  assert.equal(rows.find((r) => r.item.startsWith('GitHub: protecting')).verdict, WILL_DO);
+  for (const call of w.calls) assert.ok(readOnlyCall(call, w.scratch), `not a read-only call: ${call.cmd} ${call.args.join(' ')}`);
+});
+
+test('a repository GitHub does not have, under an owner this Mac\'s gh cannot use: BLOCKED, exit 3', async () => {
+  const w = fakeWorld({ checkoutPresent: false, project: false, empty: 'missing' });
+  const rows = await look({ answers: freshAnswers({ githubRepo: 'someone-else/upwork-blaster' }), homeConfig, deps: w.deps });
+  assert.equal(rows.find((r) => r.item === 'GitHub: repository someone-else/upwork-blaster').verdict, BLOCKED);
+  assert.equal(exitCodeFor(rows), 3);
 });
 
 test('a private repository on GitHub Free with a main: the protect row is noted, nothing BLOCKED, exit 0 (SP-382)', async () => {

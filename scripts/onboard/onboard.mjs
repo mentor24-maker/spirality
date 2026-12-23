@@ -161,7 +161,7 @@ const { findTicketId, ticketLink } = require('../../lib/clickupTicketLink.js');
 
 export const DEFAULT_MERGE_WAIT_MINUTES = 60;
 
-export const STEPS = Object.freeze(['answers', 'look', 'start', 'clone', 'settings', 'signins', 'bus', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
+export const STEPS = Object.freeze(['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'bus', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
 
 /** The steps of a project already on ClickUp (SP-159): STEPS with setup-check, stop, snapshot, import and switch-check before copy. */
 export const CLICKUP_RUN_STEPS = Object.freeze(withClickupSteps(STEPS));
@@ -189,6 +189,8 @@ export const DANE_FIELDS = Object.freeze([
   // so an answers file that has every other answer is not stopped for it
   // (its default, no bus, stands); it is asked whenever anything else is.
   { key: 'hasBus', label: 'Bus Project', question: 'Does it raise its alarms on a bus, a Team chat ticket in its own queue? (yes or no)', yesNo: true, added: true, fallback: () => 'no' },
+  // The repo step makes a missing repository with this visibility; blank is private.
+  { key: 'repoVisibility', label: 'Repository Visibility', question: 'Visibility of the GitHub repository if the setup has to make it (private or public)', added: true, fallback: () => 'private' },
   { key: 'description', label: 'What the Project Is', question: 'What the project is, in two or three sentences, for its CLAUDE.md', required: true },
 ]);
 
@@ -650,6 +652,40 @@ export async function onboard(opts, deps) {
       if (r.code === 3) fail(step, 'something is BLOCKED (the look\'s lines above say what); nothing was written');
       if (r.code !== 0) fail(step, `the look could not tell everything (exit ${r.code}; its lines above say what)`);
       done(step, 'nothing is BLOCKED');
+    }
+
+    // ── repo ─────────────────────────────────────────────────────────────
+    // Makes the project's empty GitHub repository when GitHub has none of
+    // that name; one that exists is only read, never written to.
+    step = 'repo';
+    begin(step);
+    {
+      const seen = gh('repo', 'view', answers.githubRepo, '--json', 'nameWithOwner,visibility');
+      if (seen.code === 0) skip(step, `${answers.githubRepo} is there`);
+      else if (!/could not resolve to a repository/i.test(`${seen.err} ${seen.out}`)) {
+        fail(step, `gh repo view ${answers.githubRepo} failed: ${last(seen.err || seen.out) || `exit ${seen.code}`}`);
+      } else {
+        const visibility = answers.repoVisibility;
+        say(step, `${answers.githubRepo} does not exist; making it empty and ${visibility}`);
+        const made = gh('repo', 'create', answers.githubRepo, `--${visibility}`);
+        if (made.code !== 0) fail(step, `gh repo create ${answers.githubRepo} --${visibility} was refused: ${last(made.err || made.out) || `exit ${made.code}`}`);
+        let back = null;
+        for (let tries = 0; tries < 4; tries += 1) {
+          if (tries) await deps.sleep(3000);
+          back = gh('repo', 'view', answers.githubRepo, '--json', 'nameWithOwner,visibility');
+          if (back.code === 0) break;
+        }
+        if (back.code !== 0) fail(step, `made it, but reading ${answers.githubRepo} back failed: ${last(back.err || back.out) || `exit ${back.code}`}`);
+        let info = null;
+        try { info = JSON.parse(back.out); } catch { info = null; }
+        if (!info || String(info.nameWithOwner ?? '').toLowerCase() !== answers.githubRepo.toLowerCase()) {
+          fail(step, `made it, but GitHub reads back ${info?.nameWithOwner ?? 'no repository'}, not ${answers.githubRepo}`);
+        }
+        if (String(info.visibility ?? '').toLowerCase() !== visibility) {
+          fail(step, `made it, but GitHub reads ${answers.githubRepo} back as ${String(info.visibility ?? 'of unknown visibility').toLowerCase()}, not ${visibility}`);
+        }
+        done(step, `${answers.githubRepo} made, read back: empty and ${visibility}`);
+      }
     }
 
     // ── start ────────────────────────────────────────────────────────────
