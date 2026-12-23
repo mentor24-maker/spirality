@@ -246,6 +246,16 @@ markdown description, and apply the same rule:
   (`aaa1 and bbb2`, `aaa1 (the API ticket)`, `aaa1; bbb2`) holds it back
   too, and says what it could not read. Separate ids with commas.
 
+- **A hand-run-only line (SP-704)** holds a `Queued` ticket from the build
+  runner's pass too: a line that starts `Only a hand-run session may build
+  this ticket` or `Hand-run session only` (bold, a list item or a quote is
+  fine), the second followed by the end of the line, a comma, colon, full stop
+  or ` (`. `queue --claimable` says `skipped <id>: hand-run session only` and
+  `claim` from the runner's pass refuses it (exit 3). A hand-run session may
+  still claim it, and a `Rework` ticket is never skipped. The build pass
+  re-checks the ticket's blockers by reading, and the runner's work check
+  counts the skip as work so that happens.
+
 Once every ticket it names is closed it takes its normal place in line.
 Prose that mentions waiting does nothing; only the line counts
 (`lib/waitsOn.js`).
