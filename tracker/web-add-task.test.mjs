@@ -795,7 +795,7 @@ test('File in This Order files only the kept rows not yet filed, in Requested, a
   assert.match(file, /Press File in This Order again: nothing is filed twice\./);
 });
 
-test('Suggest Next Tasks by type: the route takes only the four type names, the run is given it, and the kept run remembers it (SP-544)', async () => {
+test('Suggest Next Tasks by type: the route takes only the five type names, the run is given it, and the kept run remembers it (SP-544)', async () => {
   const asked = [];
   const f = await fixture({ suggest: { run: async ({ input, type }) => { asked.push([JSON.parse(input).wantedType, type]); return [{ title: 'Mend it', type }]; } } });
   try {
@@ -820,7 +820,7 @@ test('Suggest Next Tasks by type: the route takes only the four type names, the 
   } finally { await f.cleanup(); }
 });
 
-test('the Type picker offers Any Type and the tracker\'s own four types, with the picked one selected (SP-544)', () => {
+test('the Type picker offers Any Type and the tracker\'s own five types, with the picked one selected (SP-544)', () => {
   assert.deepEqual(SUGGEST_TYPES.map((t) => t.name), Object.values(TYPE_LABELS));
   assert.match(renderSuggestTypeOptions('UX'), /<option value="UX" selected>UX<\/option>$/);
   assert.equal(suggestRunLine({ state: 'running', type: 'UX' }).split('…')[0], 'Reading the project for its next UX improvements');
