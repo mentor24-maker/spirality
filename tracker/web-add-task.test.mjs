@@ -49,7 +49,8 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   assert.match(wire, /say\(`Not filed: \$\{err\.message\}`, 'error'\);/);
   assert.match(wire, /localStorage\.setItem\(DRAFT_KEY,/);
   assert.match(wire, /title\.value = draft\.title;\s*description\.value = draft\.description;/);
-  assert.match(wire, /if \(adding \|\| \(\(draft\.title \|\| draft\.description\) && !savedSuggestSwitch\(\)\)\) \{\s*if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;\s*\}/, 'kept text opens the box on its own, on the Add Task side only (SP-303)');
+  assert.match(wire, /if \(adding\) \{\s*if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;\s*\}/, 'only the old /new address opens the box on load (SP-701)');
+  assert.doesNotMatch(wire, /draft\.title \|\| draft\.description\) &&/, 'a kept draft stays in the fields but never opens the box (SP-701)');
   assert.match(wire, /drawSignIn\('You were signed out; your request was not filed\. What you typed is kept/);
   // Filed: the draft is forgotten and the page redraws, box closed, naming the new id.
   assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
@@ -739,7 +740,7 @@ test('the Suggest Next Tasks rows move by dropdown, by the arrow keys on the han
   assert.match(wire, /state = suggestState\(savedSuggestState\(slug\), latest\.at, suggestions\.length\);/);
 });
 
-test('a run that answers while File in This Order is filing waits until filing ends, File in This Order is off while a run goes, and the box opens on its own only on the page\'s first draw', () => {
+test('a run that answers while File in This Order is filing waits until filing ends, File in This Order is off while a run goes, and a Suggest run never opens the box on load (SP-701)', () => {
   const { wire } = suggestWire();
   const show = wire.slice(wire.indexOf('const show = (latest) => {'), wire.indexOf('const read = async'));
   // A finished (or failed) run never swaps suggestions and state under the filing loop: it is held.
@@ -754,13 +755,11 @@ test('a run that answers while File in This Order is filing waits until filing e
   assert.match(file, /filing = false;\s*fileButton\.disabled = running;\s*run\.disabled = running;\s*\/\/[^\n]*\n\s*if \(held !== undefined\) \{\s*const latest = held;\s*held = undefined;\s*show\(latest\);\s*\} else drawRows\(\);/);
   // A failed start while filing leaves Suggest off until filing ends.
   assert.match(wire, /run\.textContent = 'Try Again';\s*run\.disabled = filing;/);
-  // The box opens on its own only on the page's first draw: a minute's redraw keeps his fold.
-  assert.match(wire, /const mayOpen = !refreshing;/);
+  // SP-701: a run or unfiled rows are drawn but never open the box on load; a check-back never opens a box he closed.
   assert.doesNotMatch(show, /(box|fold)\.open = true/, 'a check-back never opens a box he closed');
+  assert.doesNotMatch(wire, /mayOpen/, 'the page load opens nothing');
   const opening = wire.slice(wire.indexOf('// On opening the page'));
-  // SP-303: and only while the Suggest checkbox is ticked; it never ticks the checkbox itself.
-  assert.match(opening, /show\(latest\);\s*\/\/[^\n]*\n\s*if \(mayOpen && savedSuggestSwitch\(\) && \(running \|\| \(latest\.state === 'done' && \(state \? filingPlan\(state\)\.file\.length : map && !mapState\.mapFiled\)\)\)\) fold\.open = true;/);
-  assert.equal((wire.match(/(box|fold)\.open = true/g) || []).length, 1, 'only the first draw opens it');
+  assert.doesNotMatch(opening, /fold\.open = true/, 'a Suggest run or unfiled rows leave the box shut');
   assert.doesNotMatch(wire, /SUGGEST_SWITCH_KEY|\.checked = true/, 'never flips the checkbox');
 });
 
@@ -1012,7 +1011,7 @@ test('the beat waits only while the Add Task box is past its first step or a row
   assert.equal(redrawHold({ dialog: true, busy: true }), 'dialog');
 });
 
-test('a box the page opens for a kept draft does not take focus, so the Console keeps ticking (SP-669)', () => {
+test('a box the page opens for /new does not take focus, so the Console keeps ticking (SP-669)', () => {
   const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   assert.match(wire, /if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;/);
   assert.match(wire, /if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);

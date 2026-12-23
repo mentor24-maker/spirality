@@ -103,7 +103,7 @@ function wireSortHeadings(stages, root = main) {
  * it always did.
  *
  * Above the stages sits the Add Task box (wireAddTask), closed unless
- * `adding` asks for it open or a kept draft has text in it. `filed` is the
+ * `adding` asks for it open (a kept draft or a Suggest run does not). `filed` is the
  * id of the ticket the box just filed, named after the redraw in a pod
  * that fades (filedPod); `unchecked` and `notUploaded` are warnings, kept
  * as a lasting line under the toolbar. The question box

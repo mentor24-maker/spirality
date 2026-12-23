@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions } from './render.mjs';
-import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY, refreshing } from './app.mjs';
+import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
 
@@ -149,8 +149,8 @@ const SUGGEST_UNANSWERED = 'No titles could be suggested: the tracker did not an
  * `shown`, the project the page is showing, in `Requested`, which no loop
  * builds from, unassigned and under the signed-in person. What he types is
  * kept in this browser as he types it, so a refused submit, a sign-out or a
- * reload never loses it, and a kept draft with text in it opens the box on
- * its own; it is forgotten once the ticket is filed, and the page redraws
+ * reload never loses it; the box stays shut on a reload and the kept
+ * text is there when he opens it; it is forgotten once the ticket is filed, and the page redraws
  * with the box closed and the new ticket in its stage.
  *
  * The title is picked from suggestions (SP-248). A toggle at the top picks
@@ -243,9 +243,9 @@ export function wireAddTask(shown, view, adding) {
     if (part) part.hidden = true;
     try { localStorage.setItem(SUGGEST_SWITCH_KEY, '0'); } catch { /* the form still shows; a reload shows the kept side */ }
   }
-  // A kept draft opens the box only on the Add Task side; it never flips the checkbox (SP-303).
+  // Only the old New request address opens the box on load. A kept draft stays in the fields but does not open it (SP-701).
   // The page opens it itself here, so focus stays where it was: a focused field would hold the Console's beat (SP-669).
-  if (adding || ((draft.title || draft.description) && !savedSuggestSwitch())) {
+  if (adding) {
     if (!box.open) box.dataset.openedByPage = '1';
     box.open = true;
   }
@@ -586,9 +586,6 @@ export function wireSuggestNext(slug, view) {
   // A run's answer that came while filing: drawn when filing ends, so the
   // filing loop never writes into rows it did not plan from.
   let held;
-  // The box opens on its own only when the page is first drawn: a minute's
-  // redraw (refreshing) keeps the fold keepPlace put back.
-  const mayOpen = !refreshing;
   const say = (el, text, kind = 'quiet') => {
     el.classList.remove('quiet', 'error');
     if (text && kind) el.classList.add(kind);
@@ -1079,8 +1076,7 @@ export function wireSuggestNext(slug, view) {
     const latest = await read();
     if (!latest || !box.isConnected) return;
     show(latest);
-    // Only on the Suggest side: a run or unfiled rows never flip the checkbox (SP-303).
-    if (mayOpen && savedSuggestSwitch() && (running || (latest.state === 'done' && (state ? filingPlan(state).file.length : map && !mapState.mapFiled)))) fold.open = true;
+    // A run or unfiled rows are drawn, but the box stays shut until he opens it (SP-701).
   })();
 }
 
