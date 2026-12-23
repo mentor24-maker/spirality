@@ -1017,3 +1017,8 @@ test('a box the page opens for a kept draft does not take focus, so the Console 
   assert.match(wire, /if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;/);
   assert.match(wire, /if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);
 });
+
+test('a redraw that puts the Add Task fold back marks it page-opened, so the cursor never jumps into it (SP-669)', () => {
+  const place = /function keepPlace\(\) \{[\s\S]*?\n\}/.exec(pageScript())[0];
+  assert.match(place, /querySelectorAll\('details\.add-task'\)\) if \(open\.get\(key\(d\)\) && !d\.open\) d\.dataset\.openedByPage = '1';/);
+});
