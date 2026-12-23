@@ -832,6 +832,7 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
           stageSince,
           waitingOnOperator: move.waiting,
           answerIn: move.answerIn,
+          mergeStands: move.mergeStands,
           pullRequest: findPullRequest(trailComments(store, t.id))?.url ?? null,
           nextChange: nextChangeOf(t.status, projectLanes, move.verdict),
           hold: holdOf(store, t),

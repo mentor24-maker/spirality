@@ -354,6 +354,16 @@ test('a "+N More" list opens toward the middle of the map, so Requested\'s, at t
   assert.doesNotMatch(/\.tile\.more \.more-list \{[^}]*\}/.exec(css)[0], /right: 0|top: 100%/, 'the base list is anchored by its direction only');
 });
 
+test('a Ready to launch tile says "Ready", or "Merging" once his merge word stands; other stages are unchanged', () => {
+  const ready = renderConsoleTile(consoleTicket({ status: 'Ready to launch', mergeStands: false }), ALPHA, CONSOLE_NOW);
+  assert.match(ready, /<span class="fact stage" data-stage="Ready to launch" title="Ready to launch">Ready<\/span>/);
+  assert.match(ready, /aria-label="[^"]*Ready to launch;/);
+  const merging = renderConsoleTile(consoleTicket({ status: 'Ready to launch', mergeStands: true }), ALPHA, CONSOLE_NOW);
+  assert.match(merging, /data-stage="Ready to launch" title="Ready to launch, merging">Merging<\/span>/);
+  assert.match(merging, /aria-label="[^"]*Ready to launch \(merging\);/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input', mergeStands: true }), ALPHA, CONSOLE_NOW), /data-stage="Needs your input">Needs your input<\/span>/);
+});
+
 test('a Live tile shows no next change, and says none aloud: it is finished (SP-333)', () => {
   const live = renderConsoleTile(consoleTicket({ status: 'Live', nextChange: null }), ALPHA, CONSOLE_NOW);
   assert.doesNotMatch(live, /class="fact next"/);
