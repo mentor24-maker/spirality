@@ -1624,6 +1624,42 @@ test('stage-counts: a bad date exits 2 reading nothing; one unreadable history e
   } finally { await f.cleanup(); }
 });
 
+test('status-moves prints each recently edited ticket with its moves, and an unreadable history exits 1 printing nothing (SP-705)', async () => {
+  const f = await fixture();
+  try {
+    f.file({ name: 'claimed twice' });
+    f.file({ name: 'untouched for days' });
+    for (const status of ['building', 'queued', 'building']) f.store.changeTicket('AL-1', { actor: f.machine.id, status });
+    const db = new DatabaseSync(join(f.dir, 'tracker.db'));
+    db.prepare("UPDATE tickets SET updated_at = '2026-09-01T12:00:00.000Z' WHERE id = 'AL-2'").run();
+    db.close();
+
+    const bare = await f.door(['status-moves']);
+    assert.equal(bare.code, 2, 'it says --json, as tickets does');
+
+    const r = await f.door(['status-moves', '--json']);
+    assert.equal(r.code, 0, r.err);
+    const out = JSON.parse(r.out);
+    assert.deepEqual(out.map((t) => t.id), ['AL-1'], 'AL-2 was not edited inside the day, so its history is not read');
+    assert.equal(out[0].name, 'claimed twice');
+    assert.equal(out[0].status, 'building');
+    assert.equal(out[0].moves.filter((m) => m.to === 'building').length, 2);
+    assert.match(r.err, /status-moves: 1 ticket\(s\) edited in the last 24 hour\(s\)/);
+
+    const bad = await f.door(['status-moves', '--json', '--within-hours', '0']);
+    assert.equal(bad.code, 2);
+    assert.equal(bad.out, '');
+
+    const db2 = new DatabaseSync(join(f.dir, 'tracker.db'));
+    db2.prepare("DELETE FROM events WHERE ticket = 'AL-1'").run();
+    db2.close();
+    const broken = await f.door(['status-moves', '--json']);
+    assert.equal(broken.code, 1);
+    assert.equal(broken.out, '');
+    assert.match(broken.err, /status-moves FAILED: 1 ticket history read\(s\) did not come back, so nothing was printed: AL-1/);
+  } finally { await f.cleanup(); }
+});
+
 /** A scratch remote holding release tags at its main: `release-1` .. `release-<count>`. */
 function releaseRemoteWith(dir, count) {
   const remote = join(dir, 'releases.git');

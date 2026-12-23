@@ -58,11 +58,12 @@
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { watchdogSettings, nodeName, readAllTickets, postToBus } from './lib/watchdogDoorCalls.mjs';
+import { watchdogSettings, nodeName, readAllTickets, readStatusMoves, postToBus } from './lib/watchdogDoorCalls.mjs';
 
 const require = createRequire(import.meta.url);
 const throughput = require('../lib/loopThroughput.js');
 const heartbeat = require('../lib/watchdogPosts.js');
+const claimChurn = require('../lib/claimChurn.js');
 
 let SETTINGS;
 try {
@@ -106,7 +107,9 @@ const HAS_HEARTBEAT = (() => {
 // A post that did not land: the pass still exits with its verdict's code
 // unless this is set, and then exits 3 (see the exit codes above).
 let POST_FAILED = false;
-const exitWith = (code) => process.exit(POST_FAILED ? 3 : code);
+// The claim-churn reading could not be taken (SP-705): the pass is UNKNOWN, never MOVING or IDLE.
+let CHURN_UNKNOWN = false;
+const exitWith = (code) => process.exit(POST_FAILED ? 3 : (CHURN_UNKNOWN && code === 0 ? 2 : code));
 
 const tty = process.stdout.isTTY;
 const paint = (code, text) => (tty ? `\u001b[${code}m${text}\u001b[0m` : text);
@@ -365,6 +368,72 @@ if (!queueRead.tasks) {
 // Reading the queue is direct evidence that the queue can be read; it is no
 // evidence about anything else.
 if (CHECK) clearUnknownStamp('unreadable');
+
+// --- claim churn (SP-705) ---------------------------------------------------
+//
+// One ticket claimed more than five times in a day: UB-36 was claimed and
+// handed back about 60 times in 11 hours and nothing told Dane. An ALARM per
+// ticket, at most once every 6 hours each, its stamp cleared by the next
+// reading that finds that ticket at or below the threshold. A reading that
+// cannot be taken is UNKNOWN (exit 2), and clears nothing.
+const churnStampFor = (id) => `${STAMP_DIR}/claim-churn-${heartbeat.jobFileName(id)}.stamp`;
+
+function checkClaimChurn() {
+  const read = readStatusMoves();
+  let findings = null;
+  let why = read.why;
+  if (read.tickets) {
+    try { findings = claimChurn.findChurn(read.tickets, { now: NOW }); } catch (err) { why = String(err?.message || err); }
+  }
+  if (!findings) {
+    CHURN_UNKNOWN = true;
+    console.log('');
+    console.log(`${yellow('UNKNOWN')} claim churn: ${why}. Whether a ticket is being claimed over and over was NOT checked.`);
+    return;
+  }
+  if (findings.length) {
+    console.log('');
+    for (const f of findings) console.log(`${red('CLAIM CHURN')} ${f.id} "${f.name}": claimed ${f.claims} times in ${Math.round(claimChurn.CHURN_WINDOW_MS / 3600000)} hours (now ${f.status}).`);
+  }
+  if (!CHECK) return;
+  // A ticket back at or below the threshold has recovered: its stamp goes, so a new breach posts at once.
+  if (!NOT_POSTING) {
+    const breaching = new Set(findings.map((f) => heartbeat.jobFileName(f.id)));
+    let names = [];
+    try { names = fs.readdirSync(STAMP_DIR); } catch { /* no stamp folder yet: nothing to clear */ }
+    for (const name of names) {
+      const m = /^claim-churn-(.+)\.stamp$/.exec(name);
+      if (m && !breaching.has(m[1])) { try { fs.rmSync(`${STAMP_DIR}/${name}`, { force: true }); } catch { /* already gone */ } }
+    }
+  }
+  for (const f of findings) {
+    const text = claimChurn.renderChurnPost({ finding: f, node: NODE.name || 'an unnamed machine' });
+    if (NOT_POSTING) {
+      console.log('');
+      console.log(NOT_POSTING_LINE);
+      console.log('');
+      console.log(text);
+      continue;
+    }
+    const stamp = churnStampFor(f.id);
+    if (!throughput.dueAgain({ lastAt: readFileOrEmpty(stamp), now: NOW, everyMs: heartbeat.REPOST_EVERY_MS })) {
+      console.log(`${f.id} already reported within the last ${Math.round(heartbeat.REPOST_EVERY_MS / 3600000)}h — not posting again.`);
+      continue;
+    }
+    const posted = postToBus(text);
+    if (posted.ok) {
+      const stampWhy = writeStamp(stamp, new Date(NOW).toISOString());
+      if (stampWhy) console.log(`Posted, but the suppression stamp could not be written (${stampWhy}).`);
+      console.log(`Posted the claim-churn alarm for ${f.id} to the bus.`);
+    } else {
+      POST_FAILED = true;
+      console.log(red(`Could NOT post the claim-churn alarm for ${f.id} to the bus (${String(posted.why).slice(0, 300)}).`));
+      console.log('Not stamping it as sent, so the next pass tries again.');
+    }
+  }
+}
+
+if (CHECK) checkClaimChurn();
 
 // WORK ONLY — the standing noticeboards are not tickets (task 86bbwab1n).
 // The lib readers exclude them for themselves, so this line is not what makes

@@ -324,6 +324,9 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   replies --task <id> --comment <id> --json       read-only: one comment's replies as a JSON list, oldest first, in the
                                                   tickets --json comment shape (what stale-answer reads for the relay's
                                                   hand-back-done reply). Exit 1, printing nothing, on a failed read
+  status-moves --json [--within-hours <N>]       read-only: the status moves of every ticket edited in the last N hours (default 24), as a
+                                                  JSON list of { id, name, status, moves: [{ at, to }] }, oldest move first (SP-705: what the
+                                                  claim-churn alarm counts). Exit 1, printing nothing, on any failed read
   stage-counts [--project <slug> | --list <id>] [--since YYYY-MM-DD [--until YYYY-MM-DD]]
                                                   read-only: one JSON object for the weekly report: tickets per status now
                                                   (byStatus, total) and, in the window (whole UTC days), how many shipped
@@ -4156,6 +4159,46 @@ if (cmd === 'whoami') {
   }
   console.log(JSON.stringify(replies.map((c) => ticketsJson.commentJson(c, { operatorId: OPERATOR_ID })), null, 2));
   console.error(`${replies.length} repl(ies) to comment ${commentId} on ${task}.`);
+  reportLimits();
+
+} else if (cmd === 'status-moves') {
+  // Each recently edited ticket's status moves (SP-705), for the claim-churn
+  // alarm in scripts/loop_throughput.mjs. A claim edits the ticket, so a ticket
+  // not edited inside the window cannot have been claimed in it, and its history
+  // is not read (one request per ticket otherwise). Every read must come back,
+  // or nothing is printed: half a list would read as a quiet queue.
+  if (!flag('json')) {
+    console.error('status-moves: say --json (the one format it prints). Nothing was read.');
+    usage();
+  }
+  const within = process.argv.includes('--within-hours') ? Number(arg('within-hours')) : 24;
+  if (!Number.isFinite(within) || within <= 0) {
+    console.error('status-moves: --within-hours needs a number of hours above 0. Nothing was read.');
+    process.exit(2);
+  }
+  const cutoff = Date.now() - within * 3600 * 1000;
+  const listed = await fetchAllTasks(LOOP_QUEUE_LIST, { includeClosed: true, strict: true });
+  const out = [];
+  const problems = [];
+  for (const t of listed.filter((x) => !isNoticeboard(x))) {
+    const updated = Number(t.date_updated);
+    // An edit time that cannot be read is read in full, never assumed old.
+    if (Number.isFinite(updated) && updated < cutoff) continue;
+    const read = await tracker.getStatusHistory(t.id);
+    if (read.unsupported) { console.error(`status-moves: ${read.json.err}`); reportLimits(); process.exit(1); }
+    if (read.res.ok && Array.isArray(read.json?.moves)) {
+      out.push({ id: String(t.id), name: t.name, status: String(t.status?.status ?? '').toLowerCase(), moves: read.json.moves });
+    } else {
+      problems.push(`${t.id} (HTTP ${read.res.status}${read.json?.err ? `: ${read.json.err}` : ''})`);
+    }
+  }
+  if (problems.length) {
+    console.error(`status-moves FAILED: ${problems.length} ticket history read(s) did not come back, so nothing was printed: ${problems.join('; ')}`);
+    reportLimits();
+    process.exit(1);
+  }
+  console.log(JSON.stringify(out));
+  console.error(`status-moves: ${out.length} ticket(s) edited in the last ${within} hour(s) of ${listed.length}.`);
   reportLimits();
 
 } else if (cmd === 'stage-counts') {
