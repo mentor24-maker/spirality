@@ -135,7 +135,7 @@ test('Waiting on you is a bell on the right, just before "Signed in as", coloure
   // Every place the count is read colours the bell: the one-minute refresh and the Waiting on you page.
   const refresh = /async function refreshCount\(\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(refresh, /catch \(err\) \{[\s\S]*?return;\s*\}\s*document\.title = tabTitle\(waitingCount, pageTitle\);\s*showBell\(\);/, 'a failed read leaves the colour alone');
-  assert.match(/async function drawWaiting\(\) \{[\s\S]*?\n\}/.exec(app)[0], /waitingCount = waitingTotal\(answer\);\s*showProductionSql\(productionSql\);\s*showBell\(\);/);
+  assert.match(/async function drawWaiting\(\{[\s\S]*?\n\}/.exec(app)[0], /waitingCount = waitingTotal\(answer\);\s*showProductionSql\(productionSql\);\s*showBell\(\);/);
   assert.match(app, /async function beat\(\) \{\s*await refreshCount\(\);/);
   assert.match(app, /setInterval\(beat, REFRESH_EVERY_MS\);/);
   // Hidden while signed out, shown once signed in, and marked current on its own page.

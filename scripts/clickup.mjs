@@ -303,7 +303,7 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   a PASS names the commit reviewed (the PR's head on GitHub now, SP-470);
                                                   the relay merges that commit and nothing pushed after it
   priority --task <id> --priority urgent|high|normal|low [--operator-asked]
-  classify --task <id> [--type feature|fix|operational|documentation] [--started-by operator|client|agent]
+  classify --task <id> [--type feature|fix|operational|documentation|ux] [--started-by operator|client|agent]
            [--outcome done|wont-do|duplicate|test]   the ticket's class (SP-345, docs/LOOP_CONTRACT.md), each read
                                                   back; "none" clears one. An ending only on a closed ticket. Tracker only.
   tag --task <id> --add <name> | --remove <name>  e.g. wont-do, deferred, an epic name

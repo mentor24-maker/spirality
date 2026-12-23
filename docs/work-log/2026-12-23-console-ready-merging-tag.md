@@ -1,0 +1,3 @@
+## 2026-12-23 — Show Ready or Merging on Console tiles
+
+The strip along the bottom of a Console tile said "Ready to launch", which is too long for the tile. It now says "Ready" for a ticket waiting on Dane's Merge, and "Merging" once he has pressed Merge and the relay has not yet merged it. Every other stage reads as before. The strip keeps its Ready to launch colour, and its hover text and the tile's spoken label still say "Ready to launch" (adding "merging" when the merge word stands). To do this the Console's data now carries whether the merge word stands, from the same check the ticket page uses.

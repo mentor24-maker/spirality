@@ -19,7 +19,7 @@ const { workTickets } = loopNoticeboards;
 const { TYPES, TYPE_LABELS, STARTERS, STARTER_LABELS, NOT_FINISHED_OUTCOMES, OUTCOME_LABELS, countsAsFinished } = ticketClass;
 
 /**
- * The types the Reporting page splits by (SP-347): lib/ticketClass.js's four,
+ * The types the Reporting page splits by (SP-347): lib/ticketClass.js's five,
  * in its order, then `none`, a ticket not given one yet, counted as such and
  * never guessed.
  */
@@ -75,7 +75,7 @@ function suggestionFigures(runs) {
     total: suggestTally(runs),
     endings: SUGGEST_ENDINGS.map(({ key, label }) => ({ key, label })),
     byType: split([
-      ...[...Object.values(TYPE_LABELS), 'UX'].map((label) => [label, (r) => r.type === label]),
+      ...Object.values(TYPE_LABELS).map((label) => [label, (r) => r.type === label]),
       ['Any Type', (r) => r.type == null],
     ]),
     byGuidance: split([['With Guidance', (r) => r.guided], ['Without Guidance', (r) => !r.guided]]),

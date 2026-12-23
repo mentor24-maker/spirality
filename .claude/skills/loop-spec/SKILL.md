@@ -47,8 +47,9 @@ step to take.
 
   **Every task gets its type and who started it** (`docs/LOOP_CONTRACT.md`,
   "A ticket's type, who started it and how it ended"). `--type` is exactly
-  one of `feature`, `fix`, `operational` or `documentation`, judged inside
-  the project whose queue it is in. `--started-by` is `operator` when Dane
+  one of `feature`, `fix`, `operational`, `documentation` or `ux`, judged
+  inside the project whose queue it is in (`ux` when the work is about how
+  the page looks or feels to use). `--started-by` is `operator` when Dane
   asked for it and `agent` when the session found it on its own. The script
   reads both back.
 

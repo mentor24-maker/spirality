@@ -95,7 +95,7 @@ Between three and seven tasks, the most useful first.
 **When your input has a `wantedType`** (Feature, Fix, Operational,
 Documentation or UX), suggest only tasks of that type, and give every one a
 `type` field holding that name. Judge the type as a ticket's type is judged:
-exactly one of the four, inside this project. What the project makes counts
+exactly one of the five, inside this project. What the project makes counts
 as a Feature (a change to a page about documents is a Feature, not
 Documentation); a Fix mends something that is broken; Operational is upkeep
 that keeps things running; Documentation is writing the project's documents.
@@ -103,7 +103,7 @@ If fewer than three real tasks of that type exist, give the ones there are;
 never relabel another type to fill the list. A task of any other type is
 dropped before anyone sees it. With no `wantedType`, leave `type` out.
 
-**A `wantedType` of UX** is not a ticket type: it asks for tasks that improve
+**A `wantedType` of UX** (a ticket type of its own since SP-697) asks for tasks that improve
 the experience of using the project: how its pages look and feel, how easy
 they are to read, find and use, wording, layout, spacing, clicks saved. Every
 task must be one a build pass could do, and every one carries `"type": "UX"`.

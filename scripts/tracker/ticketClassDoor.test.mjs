@@ -80,7 +80,7 @@ test('task refuses a value that is none of the choices, filing nothing', async (
   try {
     const out = await f.door(['task', '--name', 'x', '--body-file', '-', '--type', 'bug'], 'The spec.');
     assert.equal(out.code, 2);
-    assert.match(out.err, /"bug" is not a type: feature, fix, operational, documentation, or none\. Nothing was created\./);
+    assert.match(out.err, /"bug" is not a type: feature, fix, operational, documentation, ux, or none\. Nothing was created\./);
     assert.equal(f.store.listTickets('alpha').length, 0);
   } finally { await f.cleanup(); }
 });

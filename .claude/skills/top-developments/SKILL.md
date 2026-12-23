@@ -21,7 +21,7 @@ Week: <first day> to <last day>
 
 Ticket: <id>
 Name: <the ticket's name>
-Type: <Feature, Fix, Operational or Documentation, or none>
+Type: <Feature, Fix, Operational, Documentation or UX, or none>
 <the ticket's brief and goal, cut short>
 
 Ticket: <next id>

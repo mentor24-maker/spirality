@@ -200,7 +200,11 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   const label = `${id}: ${t?.name ?? ''}`;
   // A launched ticket has no next change (SP-333's Live area): finished work says only how long ago.
   const done = status === 'Live';
-  const spoken = `${label}. ${status}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}.`;
+  // A Ready to launch tile says the short word, "Ready", or "Merging" once his merge word stands; the stage colour and the spoken label keep the full status.
+  const ready = status === 'Ready to launch';
+  const merging = ready && t?.mergeStands === true;
+  const stageWord = ready ? (merging ? 'Merging' : 'Ready') : status;
+  const spoken = `${label}. ${status}${merging ? ' (merging)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}.`;
   const classes = `tile${size ? ` ${size}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
   return `<a class="${classes}"${marked}${attrs} href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`
@@ -209,7 +213,7 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
     + '<span class="tile-facts">'
-    + `<span class="fact stage" data-stage="${escapeHtml(status)}">${escapeHtml(status)}</span>`
+    + `<span class="fact stage" data-stage="${escapeHtml(status)}"${ready ? ` title="${escapeHtml(status)}${merging ? ', merging' : ''}"` : ''}>${escapeHtml(stageWord)}</span>`
     + (done ? '' : `<span class="fact next">${escapeHtml(next.text)}</span>`)
     + `<span class="fact age">${escapeHtml(age)}</span>`
     + '</span></a>';

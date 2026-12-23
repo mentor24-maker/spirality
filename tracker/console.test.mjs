@@ -56,7 +56,7 @@ test('consoleOf lists every ticket but one Live for more than a day, in STAGE_OR
   assert.ok(!answer.tickets.some((t) => t.name === 'Done'), 'a ticket Live for two days is off the map');
   assert.deepEqual(answer.tickets.map((t) => t.status), ['Requested', 'Rework', 'Queued', 'Queued', 'Building', 'In review', 'Needs your input', 'Ready to launch']);
   for (const t of answer.tickets) {
-    assert.deepEqual(Object.keys(t).sort(), ['answerIn', 'assignee', 'id', 'name', 'nextChange', 'priority', 'project', 'pullRequest', 'stageSince', 'status', 'tags', 'updatedAt', 'waitingOnOperator', 'hold', 'summary', 'type', 'startedBy', 'outcome'].sort());
+    assert.deepEqual(Object.keys(t).sort(), ['answerIn', 'mergeStands', 'assignee', 'id', 'name', 'nextChange', 'priority', 'project', 'pullRequest', 'stageSince', 'status', 'tags', 'updatedAt', 'waitingOnOperator', 'hold', 'summary', 'type', 'startedBy', 'outcome'].sort());
   }
   const b = answer.tickets.find((t) => t.id === beta.id);
   assert.deepEqual([b.project, b.priority, b.assignee, b.pullRequest], ['beta', 'high', 'Operator', null]);
