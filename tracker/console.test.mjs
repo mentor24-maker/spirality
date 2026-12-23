@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openStore } from './store.mjs';
-import { boardOf, consoleOf, waitingFor, CONSOLE_LIVE_MS } from './pageData.mjs';
+import { boardOf, consoleOf, waitingFor, CONSOLE_LIVE_MS, summaryOf, CONSOLE_SUMMARY_MAX } from './pageData.mjs';
 import { consoleWaiting } from './web/render-console.mjs';
 import { STAGES } from './pipeline.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
@@ -43,6 +43,7 @@ test('consoleOf lists every ticket but one Live for more than a day, in STAGE_OR
   store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: human.id });
   const filed = IN_FLIGHT.slice().reverse().map((status) => store.fileTicket({ project: 'alpha', actor: machine.id, name: `In ${status}`, status, tags: ['epic-x'] }));
   store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Done', status: 'Live' });
+  assert.equal(typeof consoleOf(store, { pipeline: pipelineFor('alpha', ALL_KNOWN), now: Date.parse('2026-11-14T10:00:00Z') }).tickets[0].summary, 'string');
   const beta = store.fileTicket({ project: 'beta', actor: machine.id, name: 'Beta work', status: 'Queued', priority: 'high', assignee: human.id });
   const review = filed.find((t) => t.status === 'in review');
   store.postComment({ ticket: review.id, author: machine.id, body: 'PR opened: https://github.com/example/repo/pull/7' });
@@ -55,7 +56,7 @@ test('consoleOf lists every ticket but one Live for more than a day, in STAGE_OR
   assert.ok(!answer.tickets.some((t) => t.name === 'Done'), 'a ticket Live for two days is off the map');
   assert.deepEqual(answer.tickets.map((t) => t.status), ['Requested', 'Rework', 'Queued', 'Queued', 'Building', 'In review', 'Needs your input', 'Ready to launch']);
   for (const t of answer.tickets) {
-    assert.deepEqual(Object.keys(t).sort(), ['answerIn', 'assignee', 'id', 'name', 'nextChange', 'priority', 'project', 'pullRequest', 'stageSince', 'status', 'tags', 'updatedAt', 'waitingOnOperator', 'hold', 'type', 'startedBy', 'outcome'].sort());
+    assert.deepEqual(Object.keys(t).sort(), ['answerIn', 'assignee', 'id', 'name', 'nextChange', 'priority', 'project', 'pullRequest', 'stageSince', 'status', 'tags', 'updatedAt', 'waitingOnOperator', 'hold', 'summary', 'type', 'startedBy', 'outcome'].sort());
   }
   const b = answer.tickets.find((t) => t.id === beta.id);
   assert.deepEqual([b.project, b.priority, b.assignee, b.pullRequest], ['beta', 'high', 'Operator', null]);
@@ -256,4 +257,15 @@ test('the Tasks page lists each status as the door does: priority, then place, t
   const queued = boardOf(store, 'alpha').columns.find((c) => c.status === 'Queued');
   assert.deepEqual(queued.tickets.map((t) => t.id), expected);
   assert.deepEqual(consoleOf(store).tickets.filter((t) => String(t.status).toLowerCase() === 'queued').map((t) => t.id), expected);
+});
+
+test('summaryOf: the Brief line, else the first plain paragraph, cut at a word; nothing when empty (SP-686)', () => {
+  assert.equal(summaryOf('## Brief\nOne line.\n\n## Goal\nMore'), 'One line.');
+  assert.equal(summaryOf('## Type\nFeature\n\n```\ncode\n```\nFirst words\nsecond line.\n\nNext para.'), 'Feature');
+  assert.equal(summaryOf('# Title\n\n```\ncode\n```\n\nFirst words\nsecond line.\n\nNext para.'), 'First words second line.');
+  assert.equal(summaryOf(''), '');
+  assert.equal(summaryOf(null), '');
+  const long = summaryOf(`## Brief\n${'word '.repeat(200)}`);
+  assert.ok(long.length <= CONSOLE_SUMMARY_MAX + 1 && long.endsWith('…'));
+  assert.doesNotMatch(long, /wor…$/);
 });

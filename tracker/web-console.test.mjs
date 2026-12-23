@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
+import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss } from './webTestKit.mjs';
 
@@ -25,13 +25,13 @@ const BETA = { slug: 'beta', name: 'Beta', prefix: 'BE', logo: null };
 
 test('a Console tile for a project with a logo: the logo, the number over it, stage, next change and time in stage, a link to the ticket', () => {
   const html = renderConsoleTile(consoleTicket(), ALPHA, CONSOLE_NOW);
-  assert.match(html, /^<a class="tile" href="\/t\/AL-7" title="AL-7: Fix the thing"/);
+  assert.match(html, /^<a class="tile" href="\/t\/AL-7" aria-label=/);
   assert.match(html, /<img class="tile-logo" src="https:\/\/alpha\.example\/logo\.png" alt="" referrerpolicy="no-referrer">/);
   assert.doesNotMatch(html, /tile-prefix/);
   assert.match(html, /<span class="tile-number">AL-7<\/span>/);
   assert.match(html, /<span class="fact stage" data-stage="Queued">Queued<\/span>/);
-  assert.match(html, /<span class="fact next" title="Build&#39;s next pass is due Nov 12, 2026, 11:12 AM MST">in 12 min<\/span>/);
-  assert.match(html, /<span class="fact age" title="In Queued for 3h">3h<\/span>/);
+  assert.match(html, /<span class="fact next">in 12 min<\/span>/);
+  assert.match(html, /<span class="fact age">3h<\/span>/);
 });
 
 test('a Console tile for a project with no logo shows its ticket prefix in large letters; a logo that is not a web address is not drawn', () => {
@@ -48,7 +48,7 @@ test('a Console tile for a project with no logo shows its ticket prefix in large
 test('a Console tile waiting on the operator is ringed, and its next change is "You"', () => {
   const his = renderConsoleTile(consoleTicket({ status: 'Needs your input', waitingOnOperator: true, nextChange: { kind: 'operator' } }), ALPHA, CONSOLE_NOW);
   assert.match(his, /^<a class="tile waiting"/);
-  assert.match(his, /<span class="fact next" title="Your move: no lane acts on it until you do">You<\/span>/);
+  assert.match(his, /<span class="fact next">You<\/span>/);
   assert.match(his, /waiting on you\.">/);
   // Only the loop's verdict rings a tile (SP-414): his answer being in, or his status alone, is the relay's move.
   assert.equal(consoleWaiting(consoleTicket({ status: 'Needs your input', answerIn: true })), false, 'an answer of his that is in');
@@ -66,7 +66,7 @@ test('a Console tile the build loop will not claim yet carries a "Waiting" mark 
   const reasons = ['waits on al-3 (still open)', 'its Waits on: line names "x", which is not a ticket id or link'];
   const held = renderConsoleTile(consoleTicket({ hold: { reasons } }), ALPHA, CONSOLE_NOW);
   assert.match(held, /^<a class="tile held" /);
-  assert.match(held, /<span class="tile-held" title="waits on al-3 \(still open\); its Waits on: line names &quot;x&quot;, which is not a ticket id or link">Waiting<\/span>/);
+  assert.match(held, /<span class="tile-held">Waiting<\/span>/);
   assert.match(held, /aria-label="[^"]*; held: waits on al-3 \(still open\); [^"]*\.">/);
   assert.doesNotMatch(held, /class="tile[^"]*\bwaiting\b/, 'held is not "waiting on you"');
   const next = renderConsoleTile(consoleTicket(), ALPHA, CONSOLE_NOW);
@@ -86,7 +86,7 @@ test('a Console tile whose next change is unknown shows a dash; Building and a r
   for (const nextChange of [null, undefined, { kind: 'lane', due: null }, { kind: 'lane', due: 'not a time' }, { kind: 'odd' }]) {
     assert.deepEqual(consoleNextChange(nextChange, CONSOLE_NOW), { text: CONSOLE_UNKNOWN, title: 'When the next pass picks it up is not known' });
   }
-  assert.match(renderConsoleTile(consoleTicket({ nextChange: null }), ALPHA, CONSOLE_NOW), /<span class="fact next" title="When the next pass picks it up is not known">—<\/span>/);
+  assert.match(renderConsoleTile(consoleTicket({ nextChange: null }), ALPHA, CONSOLE_NOW), /<span class="fact next">—<\/span>/);
   assert.equal(consoleNextChange({ kind: 'running', lane: 'Build', job: 'loop-build' }, CONSOLE_NOW).text, 'Now');
   assert.equal(consoleNextChange({ kind: 'lane', lane: 'Review', running: true, due: null }, CONSOLE_NOW).text, 'Now');
   assert.equal(consoleNextChange({ kind: 'lane', lane: 'Review', running: false, due: '2026-11-12T17:59:00.000Z' }, CONSOLE_NOW).text, 'Now', 'a pass already due');
@@ -1043,4 +1043,42 @@ test('each arrow can be reached by keyboard, and the Console page wires the help
   assert.match(page, /show\(b\.dataset\.route\); title\.focus\(\)/);
   assert.match(page, /<h2 id="route-help-title" tabindex="-1">/);
   assert.match(css, /dialog\.route-help \{[^}]*min-width: min\(\d+px, 100%\);/);
+});
+
+// ── The tile popup (SP-686) ──────────────────────────────────────────────────
+
+test('a tile carries no browser tooltip of its own; its popup text rides hidden inside it', () => {
+  const html = renderConsoleTile(consoleTicket({ summary: 'Short words.' }), ALPHA, CONSOLE_NOW);
+  assert.doesNotMatch(html.split('>')[0], /title=/);
+  assert.match(html, /<span class="tile-popup-text" hidden>.*Short words\./);
+});
+
+test('no part of a tile has a browser tooltip, so only the popup shows (SP-686)', () => {
+  const html = renderConsoleTile(consoleTicket({ summary: 'Short words.', hold: { reasons: ['waits on al-3 (still open)'] } }), ALPHA, CONSOLE_NOW);
+  assert.doesNotMatch(html.replace(/<span class="tile-popup-text" hidden>.*?<\/span><\/span>/, ''), /title=/);
+});
+
+test('each popup detail line sits on its own line (SP-686)', () => {
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.tile-popup \.pop-line \{ display: block; \}/);
+});
+
+test('the popup holds id, title, summary and each detail that has a value, and leaves out the rest', () => {
+  const full = renderTilePopup(consoleTicket({ summary: 'About it.', type: 'feature', tags: ['console'], assignee: 'build lane', pullRequest: 'https://github.com/o/r/pull/42', waitingOnOperator: true }), CONSOLE_NOW);
+  for (const part of ['AL-7: Fix the thing', 'About it.', 'Queued for 3h', 'in 12 min', 'Waiting on you', 'Feature', 'console', 'build lane', '#42']) assert.ok(full.includes(part), part);
+  const bare = renderTilePopup(consoleTicket({ status: 'Live' }), CONSOLE_NOW);
+  assert.doesNotMatch(bare, /Next Change|Assigned To|Pull Request|pop-summary|Waiting on you|\(none\)/);
+});
+
+test('every piece of ticket text in the popup is escaped', () => {
+  const html = renderTilePopup(consoleTicket({ name: '<b>x</b>', summary: '<i>y</i>', assignee: '<u>z</u>' }), CONSOLE_NOW);
+  assert.doesNotMatch(html, /<b>|<i>|<u>/);
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
+});
+
+test('the popup leaves out a next change and a stage age it cannot read, never drawing a dash', () => {
+  const html = renderTilePopup(consoleTicket({ nextChange: null, stageSince: 'not a time' }), CONSOLE_NOW);
+  assert.doesNotMatch(html, new RegExp(CONSOLE_UNKNOWN));
+  assert.doesNotMatch(html, /Next Change/);
+  assert.match(html, /<span class="pop-key">Stage<\/span> Queued<\/span>/);
 });

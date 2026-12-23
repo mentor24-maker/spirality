@@ -196,6 +196,64 @@ function wireRouteHelp() {
   dialog.addEventListener('close', () => opener?.focus());
 }
 
+/**
+ * The tile popup (SP-686): one shared box that shows what a tile's hidden
+ * `.tile-popup-text` holds (renderTilePopup). It opens about POPUP_DELAY_MS
+ * after the mouse rests on a tile, or at once when a tile takes keyboard
+ * focus; it closes when the mouse or focus leaves, or on Escape. Placed from
+ * script (no inline style), below the tile, flipping above or to the left so
+ * it stays whole on screen. A tap on a touch screen opens the ticket as ever.
+ */
+const POPUP_DELAY_MS = 300;
+let popup = null;
+let popupTimer = null;
+
+function hidePopup() {
+  clearTimeout(popupTimer);
+  popupTimer = null;
+  popup?.classList.remove('shown');
+}
+
+function showPopup(anchor) {
+  const text = anchor.querySelector(':scope > .tile-popup-text') ?? anchor.closest('li')?.querySelector('.tile-popup-text');
+  if (!text) return;
+  if (!popup?.isConnected) {
+    popup = document.createElement('div');
+    popup.className = 'tile-popup';
+    popup.setAttribute('role', 'tooltip');
+    document.body.append(popup);
+  }
+  popup.innerHTML = text.innerHTML;
+  popup.classList.add('shown');
+  const a = anchor.getBoundingClientRect();
+  const { width, height } = popup.getBoundingClientRect();
+  const room = document.documentElement.clientWidth;
+  const high = document.documentElement.clientHeight;
+  const gap = 8;
+  let top = a.bottom + gap;
+  if (top + height > high) top = Math.max(gap, a.top - gap - height);
+  let left = a.left;
+  if (left + width > room - gap) left = Math.max(gap, room - gap - width);
+  popup.style.setProperty('top', `${top + window.scrollY}px`);
+  popup.style.setProperty('left', `${left + window.scrollX}px`);
+}
+
+/** Wire hover, focus and Escape on every tile and "+N More" list entry on the map. */
+function wireTilePopups() {
+  hidePopup();
+  const targets = main.querySelectorAll('.console-map a.tile, .console-map .more-list li');
+  for (const el of targets) {
+    el.addEventListener('mouseenter', () => {
+      clearTimeout(popupTimer);
+      popupTimer = setTimeout(() => showPopup(el), POPUP_DELAY_MS);
+    });
+    el.addEventListener('mouseleave', hidePopup);
+    el.addEventListener('focusin', () => { clearTimeout(popupTimer); showPopup(el); });
+    el.addEventListener('focusout', hidePopup);
+  }
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePopup(); });
+
 /** The filing warnings the Console last showed: the beat redraws it every minute, so they stay until he leaves (SP-223, SP-669). */
 let lastWarning = { unchecked: false, notUploaded: [] };
 
@@ -269,6 +327,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   wirePipeline();
   refreshPipeline();
   wireRouteHelp();
+  wireTilePopups();
   // Picking a project draws the Console again for it, and Board and List open on it too (SP-668).
   main.querySelector('.project-picker select').addEventListener('change', (e) => {
     pickedProject = e.target.value;
