@@ -958,7 +958,10 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.match(css, /dialog\.pipeline-status\.hover \{ position: fixed;/);
   // Rework: the pop-up is wider than the pod, so its left edge is clamped to keep it inside the window.
   assert.match(wire, /dialog\.show\(\);\n[^\n]*\n\s+dialog\.style\.left = `\$\{Math\.max\(8, Math\.min\(box\.left, window\.innerWidth - dialog\.offsetWidth - 8\)\)\}px`;/, 'left is clamped inside the window');
-  assert.match(wire, /dialog\.style\.maxWidth = 'calc\(100vw - 16px\)';\n\s+dialog\.show\(\)/, 'and capped to the window width (set from script: a dialog rule may not carry a max-width)');
+  assert.match(wire, /dialog\.style\.maxWidth = 'calc\(100vw - 16px\)';[\s\S]*?dialog\.show\(\)/, 'and capped to the window width (set from script: a dialog rule may not carry a max-width)');
+  // Rework 2: show() puts no dialog in the top layer, so it is lifted above the page's stacked parts and below the banner (z-index 100), and put back on close.
+  assert.match(wire, /dialog\.style\.zIndex = '60';\n\s+dialog\.show\(\)/, 'hover-opened pop-up sits above the List header and Console map');
+  assert.match(wire, /dialog\.style\.zIndex = '';\n\s+if \(!byHover\)/, 'and the lift is cleared on close');
   // An open dialog redraws with each fresh read, from the same answer, and reads no log of its own.
   assert.match(app, /if \(dialog\?\.open\) fillPipelineDialog\(dialog\);/);
   assert.match(app, /function fillPipelineDialog\(dialog\) \{\n\s+dialog\.querySelector\('\.pipeline-details'\)\.innerHTML = renderPipelineDetails\(pipelineState, when\);/);

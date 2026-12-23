@@ -324,6 +324,8 @@ export function wirePipeline() {
       dialog.style.top = `${box.bottom + 4}px`;
       dialog.style.left = `${box.left}px`;
       dialog.style.maxWidth = 'calc(100vw - 16px)';
+      // Not in the top layer like showModal(), so lift it above the page's own stacked parts (List header 2, Console map 2+, tile pop-up 40) and below the banner (100).
+      dialog.style.zIndex = '60';
       dialog.show();
       // Keep the whole pop-up inside the window: it is wider than the pod, and fixed, so the page cannot scroll to a cut-off part.
       dialog.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - dialog.offsetWidth - 8))}px`;
@@ -352,6 +354,7 @@ export function wirePipeline() {
     dialog.style.top = '';
     dialog.style.left = '';
     dialog.style.maxWidth = '';
+    dialog.style.zIndex = '';
     if (!byHover) pod.focus();
   });
 }
