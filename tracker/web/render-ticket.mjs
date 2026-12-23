@@ -1136,12 +1136,30 @@ export function answerControl(t = {}) {
   if (loose.length) return { kind: 'pick', word: null, options: loose };
   const onlyGo = answers.every((a) => a.toLowerCase() === String(t.goPhrase ?? '').toLowerCase());
   if (onlyGo) return offersGo(t) ? { kind: 'go-button', word: t.goPhrase, options: [] } : { kind: 'other', word: null, options: [] };
-  return { kind: 'words', word: null, options: answers.map((a) => ({ letter: a, words: answerLabel(a) })) };
+  return { kind: 'words', word: null, steps: needsSteps(ask), options: answers.map((a) => ({ letter: a, words: answerLabel(a) })) };
+}
+
+/**
+ * Does this ask list numbered steps for him to carry out himself (a run-sheet)?
+ * Two or more lines opening `1.` or `1)` outside a code fence. answerControl
+ * marks its `words` answer with it, so a "Pushed" he presses only after doing
+ * the steps is drawn orange, never the green of an answer that is the whole
+ * move (RS-101, 2026-12-22). One rule for the ticket page and the phone page.
+ */
+export function needsSteps(ask) {
+  let fence = null, count = 0;
+  for (const line of String(ask ?? '').split('\n')) {
+    if (fence !== null) { if (closesFence(line, fence)) fence = null; continue; }
+    const open = FENCE.exec(line);
+    if (open) { fence = open[1]; continue; }
+    if (/^\s*\**\d{1,2}[.)]\s+\S/.test(line)) count += 1;
+  }
+  return count >= 2;
 }
 
 /** One green button per answer the card names; `value` is exactly what is posted. Both pages draw them with this. */
-export function renderWordButton({ letter, words }, type = 'submit') {
-  return `<button type="${type}" class="btn btn-save" value="${escapeHtml(letter)}">${escapeHtml(words)}</button>`;
+export function renderWordButton({ letter, words }, type = 'submit', steps = false) {
+  return `<button type="${type}" class="btn ${steps ? 'btn-steps' : 'btn-save'}" value="${escapeHtml(letter)}">${escapeHtml(words)}</button>`;
 }
 
 /**
@@ -1152,9 +1170,9 @@ export function renderWordButton({ letter, words }, type = 'submit') {
 export function renderWordsAction(t = {}) {
   const answer = answerControl(t);
   if (answer?.kind !== 'words') return '';
-  return `<form class="words-action">
-        <div class="row">${answer.options.map((o) => renderWordButton(o, 'button')).join('')}</div>
-        <p class="quiet">Posts your answer; the relay acts on it at its next pass.</p>
+  return `<form class="words-action${answer.steps ? ' steps-card' : ''}">
+        <div class="row">${answer.options.map((o) => renderWordButton(o, 'button', answer.steps)).join('')}</div>
+        <p class="quiet">${answer.steps ? 'Press only after you have done every step on this card. ' : ''}Posts your answer; the relay acts on it at its next pass.</p>
       </form>`;
 }
 

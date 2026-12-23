@@ -128,7 +128,7 @@ function mainControl(answer, pickId) {
           + `<select id="${pickId}" class="answer-select">${renderAnswerOptions(answer.options)}</select>`
           + `${renderAnswerList(answer.options)}</form>`
           // SP-626: one form per answer the card names, so each button posts its own.
-          : answer.kind === 'words' ? answer.options.map((o) => button('word', renderWordButton(o))).join('')
+          : answer.kind === 'words' ? answer.options.map((o) => button('word', renderWordButton(o, 'submit', answer.steps))).join('')
             : '';
 }
 
@@ -171,5 +171,5 @@ export function renderMlistAnswer(t = {}) {
   const other = '<details class="mlist-other"><summary class="btn">Something Else</summary>'
     + '<form class="mlist-answer mlist-text"><label for="mlist-text">Your Reply</label>'
     + `<input id="mlist-text" type="text" required autocomplete="off"><button type="submit" class="btn">Send</button></form></details>`;
-  return `<div class="mlist-answers">${main}${other}${renderChatAction(t, true)}</div>`;
+  return `<div class="mlist-answers${answer.steps ? ' steps-card' : ''}">${main}${other}${renderChatAction(t, true)}</div>`;
 }

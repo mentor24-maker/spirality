@@ -2014,7 +2014,7 @@ test('the answers a Your move line names are read in order, and words it only me
 
 test('a card asking for one word back is one green button that posts exactly that word (SP-626)', () => {
   const t = askedWith('Your move: Reply "restarted" once the command has run.');
-  assert.deepEqual(answerControl(t), { kind: 'words', word: null, options: [{ letter: 'restarted', words: 'Restarted' }] });
+  assert.deepEqual(answerControl(t), { kind: 'words', word: null, steps: false, options: [{ letter: 'restarted', words: 'Restarted' }] });
   assert.match(renderWordsAction(t), /<button type="button" class="btn btn-save" value="restarted">Restarted<\/button>/);
   assert.equal(renderWordsAction({ ...t, answerIn: true }), '', 'gone once his answer is in');
   assert.equal(renderWordsAction({ ...t, status: 'building' }), '');

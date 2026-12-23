@@ -1,0 +1,3 @@
+## 2026-12-23 — Draw a card's buttons and border orange when Dane must take steps before answering
+
+On RS-101 a card asked Dane to run five steps himself and then press "Pushed". The button was green, which on the page means "agree, this click is the whole move", so he pressed it before doing anything. Now a card that lists numbered steps and asks him to report back gets an orange answer button and an orange border, on both the ticket page and the phone page, with a hint line "Press only after you have done every step above." Every other card (go, merge, close, lettered picks, one-word reports with no steps) stays green. One rule decides it, next to the answer-picking rule, so the two pages cannot disagree. What a button posts is unchanged.
