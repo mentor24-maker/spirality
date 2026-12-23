@@ -928,7 +928,7 @@ test('relay merges on his word and the merge marker lands as a reply, even after
     f.prJson = open;
     const merged = join(f.dir, 'merged.json');
     writeFileSync(merged, JSON.stringify({ ...open, state: 'MERGED', mergedAt: '2026-11-03T19:32:41Z' }));
-    writeFileSync(join(f.bin, 'gh'), `#!/bin/sh\ncase "$2" in merge) sleep 4.5; cp "${merged}" "${join(f.dir, 'pr.json')}" ;; *) cat "${join(f.dir, 'pr.json')}" ;; esac\n`);
+    writeFileSync(join(f.bin, 'gh'), `#!/bin/sh\ncase "$1" in api) echo '[]'; exit 0 ;; esac\ncase "$2" in merge) sleep 4.5; cp "${merged}" "${join(f.dir, 'pr.json')}" ;; *) cat "${join(f.dir, 'pr.json')}" ;; esac\n`);
 
     const r = await f.door(['relay']);
     assert.match(r.out, /AL-1.*merged.*PR #7/, `${r.out}\n${r.err}`);
