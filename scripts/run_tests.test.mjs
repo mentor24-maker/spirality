@@ -91,3 +91,69 @@ test('a removal that fails prints one line naming the folder and is not an error
   assert.ok(lines[0].includes(folder));
   fs.rmSync(parent, { recursive: true });
 });
+
+// SP-708: a process a test left running under the run's folder is stopped.
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The child starts a detached sleeper from a script inside its TMPDIR and
+// prints the pid; `outside` is a look-alike started by the test, elsewhere.
+const LEAK = `const fs=require('fs'),os=require('os'),p=require('path'),cp=require('child_process');
+const f=p.join(os.tmpdir(),'sleeper.js');fs.writeFileSync(f,'setInterval(()=>{},1000)');
+const c=cp.spawn(process.execPath,[f],{detached:true,stdio:'ignore'});c.unref();
+console.log('pid '+c.pid);`;
+function lookAlike(parent) {
+  const dir = path.join(parent, 'outside');
+  fs.mkdirSync(dir);
+  const f = path.join(dir, 'sleeper.js');
+  fs.writeFileSync(f, 'setInterval(()=>{},1000)');
+  return spawn(process.execPath, [f], { stdio: 'ignore' });
+}
+
+test('a normal end stops a process left running under the folder, and only that one', async () => {
+  const parent = makeParent();
+  const other = lookAlike(parent);
+  const r = runner(parent, [process.execPath, '-e', LEAK + 'process.exit(3)']);
+  const pid = Number(/pid (\d+)/.exec(r.stdout)[1]);
+  try {
+    assert.equal(r.status, 3);
+    await sleep(200);
+    assert.equal(alive(pid), false);
+    assert.equal(alive(other.pid), true);
+    assert.match(r.stderr, /stopped 1 process\(es\) still running from /);
+  } finally { other.kill('SIGKILL'); try { process.kill(pid, 'SIGKILL'); } catch {} }
+  fs.rmSync(parent, { recursive: true });
+});
+
+test('a run with nothing left prints no stopped line', () => {
+  const parent = makeParent();
+  const r = runner(parent, [process.execPath, '-e', FILL]);
+  assert.equal(r.status, 0);
+  assert.doesNotMatch(r.stderr, /stopped/);
+  fs.rmSync(parent, { recursive: true });
+});
+
+test('a run sent SIGTERM mid-run stops the process left under the folder', async () => {
+  const parent = makeParent();
+  const other = lookAlike(parent);
+  const child = spawn(process.execPath, [RUNNER, '--', process.execPath, '-e',
+    LEAK + "setInterval(()=>{},1000)"], {
+    env: { ...process.env, TMPDIR: parent }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  let err = '';
+  child.stderr.on('data', (d) => { err += d; });
+  while (!/pid \d+/.test(out)) await sleep(20);
+  const pid = Number(/pid (\d+)/.exec(out)[1]);
+  const done = new Promise((resolve) => child.on('close', resolve));
+  child.kill('SIGTERM');
+  const code = await done;
+  try {
+    assert.equal(code, 128 + os.constants.signals.SIGTERM);
+    await sleep(200);
+    assert.equal(alive(pid), false);
+    assert.equal(alive(other.pid), true);
+    assert.match(err, /stopped 1 process\(es\)/);
+  } finally { other.kill('SIGKILL'); try { process.kill(pid, 'SIGKILL'); } catch {} }
+  fs.rmSync(parent, { recursive: true });
+});

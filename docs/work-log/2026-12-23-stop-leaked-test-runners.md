@@ -1,0 +1,3 @@
+## 2026-12-23 — Stop test runs leaving lane runners alive on the Mini
+
+When the test suite was stopped part-way (a time limit, a session ending), the stand-in lane runners some tests start were left running on the Mini, some for five days, each waking every few seconds. The test runner now looks, just before it clears its own temporary folder, for any process whose command line names a path inside that folder and stops it. It does this however the run ended: passed, failed or signalled. It prints one line saying how many it stopped, and never changes the run's exit code. It only touches processes under its own folder, so a real lane runner or a look-alike elsewhere is never stopped. New tests prove both endings and that a look-alike outside the folder survives.

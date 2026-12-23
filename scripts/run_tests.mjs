@@ -17,8 +17,15 @@
 // back, checked to sit directly inside the temporary folder and to carry the
 // runner's own name start. A removal that fails prints one line naming the
 // folder and never changes the exit code.
+//
+// Before the folder goes, every process still running from inside it is
+// stopped (SP-708): a test that starts a detached lane runner and is itself
+// stopped never reaches its own clean-up, and the runner lived on for days. A
+// process counts only when its command line names a path under this run's own
+// folder; never a name pattern. One line says how many, and the exit code is
+// never changed.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,11 +47,47 @@ export const DEFAULT_TEST_ARGS = [
   'tracker/*.test.mjs',
 ];
 
+function isOwnFolder(folder, parent) {
+  const resolved = path.resolve(folder);
+  return path.dirname(resolved) === path.resolve(parent)
+    && path.basename(resolved).startsWith(FOLDER_PREFIX);
+}
+
+// Stop every process whose command line names a path under `folder` (both
+// spellings of it: /var/folders and /private/var/folders are one place).
+// Returns how many were stopped. Never touches this process or its parent.
+export function stopProcessesUnder(folder, parent, log = (line) => console.error(line)) {
+  if (!isOwnFolder(folder, parent)) return 0;
+  const real = path.resolve(folder);
+  const roots = new Set([real + path.sep]);
+  if (real.startsWith('/private/')) roots.add(real.slice('/private'.length) + path.sep);
+  else roots.add('/private' + real + path.sep);
+  const ps = spawnSync('ps', ['-axo', 'pid=,pgid=,command='], { encoding: 'utf8' });
+  if (ps.status !== 0 || !ps.stdout) return 0;
+  let stopped = 0;
+  for (const line of ps.stdout.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    const pgid = Number(m[2]);
+    if (pid === process.pid || pid === process.ppid) continue;
+    if (![...roots].some((r) => m[3].includes(r))) continue;
+    try {
+      // A runner started detached leads its own group: stop the group, so
+      // its sleep and subshells go with it.
+      if (pgid === pid && pgid !== process.pid) process.kill(-pgid, 'SIGKILL');
+      else process.kill(pid, 'SIGKILL');
+      stopped += 1;
+    } catch { /* already gone */ }
+  }
+  if (stopped > 0) log(`run_tests: stopped ${stopped} process(es) still running from ${real}`);
+  return stopped;
+}
+
 // Remove the folder this runner made. Returns true when it is gone.
 export function removeOwnFolder(folder, parent, log = (line) => console.error(line)) {
   const resolved = path.resolve(folder);
-  const inside = path.dirname(resolved) === path.resolve(parent)
-    && path.basename(resolved).startsWith(FOLDER_PREFIX);
+  const inside = isOwnFolder(folder, parent);
   if (!inside) {
     log(`run_tests: not removing ${folder}: it is not a folder this runner made`);
     return false;
@@ -78,7 +121,11 @@ export function runInTempFolder(command, args, { parent = os.tmpdir(), cwd = pro
     for (const [sig, fn] of handlers) process.on(sig, fn);
     const finish = (code) => {
       for (const [sig, fn] of handlers) process.off(sig, fn);
-      removeOwnFolder(folder, fs.realpathSync(parent), log);
+      const realParent = fs.realpathSync(parent);
+      try { stopProcessesUnder(folder, realParent, log); } catch (err) {
+        (log || console.error)(`run_tests: could not stop leftover processes: ${err.message}`);
+      }
+      removeOwnFolder(folder, realParent, log);
       resolve(code);
     };
     child.on('error', (err) => {
