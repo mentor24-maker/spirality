@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, renderConsoleTile, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
+import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss } from './webTestKit.mjs';
 
@@ -231,8 +231,8 @@ test('the green arrows are drawn after every red one, and the red arrows leaving
 
 test('the detours SVG: in map units over the map, one titled group per route, the head pointing along the last stretch, and a line under the map (SP-334)', () => {
   const svg = renderDetours();
-  assert.match(svg, /^<svg class="map-detours" viewBox="0 0 160 100" role="img" aria-label="Routes: Requested to Needs your input; [^"]+">/);
-  const groups = [...svg.matchAll(/<g class="detour detour-(forward|back)" data-from="([^"]+)" data-to="([^"]+)"><title>([^<]+)<\/title><path class="detour-line" d="([^"]+)"\/><path class="detour-head" d="([^"]+)"\/><\/g>/g)];
+  assert.match(svg, /^<svg class="map-detours" viewBox="0 0 160 100" role="group" aria-label="Routes: Requested to Needs your input; [^"]+">/);
+  const groups = [...svg.matchAll(/<g class="detour detour-(forward|back)" data-from="([^"]+)" data-to="([^"]+)" tabindex="0" role="button" aria-label="[^"]+: open its help"><title>([^<]+)<\/title><path class="detour-line" d="([^"]+)"\/><path class="detour-head" d="([^"]+)"\/><\/g>/g)];
   assert.equal(groups.length, MAP_DETOURS.length);
   assert.ok(groups.some((g) => /^Requested → Needs your input: /.test(g[4])));
   assert.doesNotMatch(svg, /style="/);
@@ -1002,4 +1002,42 @@ test('SP-669: the Console draws the one shared Add Task box under the filter bar
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   assert.match(add, /function drawView\(slug, view, opts\) \{\s*return view === 'console' \? drawConsole\(opts\) : drawProject\(slug, view, opts\);/);
   assert.equal((add.match(/drawProject\(/g) || []).length, 1, 'every redraw goes through drawView');
+});
+
+test('every route has a help text of at most 80 words, and every [[mention]] in it names a real route (SP-685)', () => {
+  const names = new Set(MAP_DETOURS.map(routeName));
+  assert.equal(names.size, MAP_DETOURS.length, 'route names are unique');
+  for (const d of MAP_DETOURS) {
+    assert.equal(typeof d.help, 'string');
+    assert.ok(d.help.trim().length > 0, `${routeName(d)} has help`);
+    assert.ok(d.help.replace(/\[\[|\]\]/g, '').split(/\s+/).length <= 80, `${routeName(d)} help is at most 80 words`);
+    for (const [, name] of d.help.matchAll(/\[\[([^\]]*)\]\]/g)) {
+      assert.ok(names.has(name), `${routeName(d)} mentions "${name}", which is no route`);
+      assert.notEqual(name, routeName(d), `${routeName(d)} does not link to itself`);
+    }
+    assert.doesNotMatch(d.help.replace(/\[\[[^\]]*\]\]/g, ''), /\[\[|\]\]/, `${routeName(d)} has a stray marker`);
+  }
+});
+
+test('route help turns each mention into a button naming that route, and escapes the rest (SP-685)', () => {
+  const html = routeHelpHtml(MAP_DETOURS.find((d) => d.from === 'Queued' && d.to === 'Building'));
+  assert.match(html, /<button type="button" class="link route-link" data-route="Rework → Building">Rework → Building<\/button>/);
+  assert.match(html, /data-route="Building → In review"/);
+  assert.doesNotMatch(html, /\[\[|\]\]/);
+  assert.equal(routeHelpHtml({ help: 'a <b> [[Nowhere]]' }), 'a &lt;b&gt; Nowhere');
+});
+
+test('each arrow can be reached by keyboard, and the Console page wires the help dialog (SP-685)', () => {
+  const svg = renderDetours();
+  assert.equal([...svg.matchAll(/ tabindex="0" role="button" aria-label="/g)].length, MAP_DETOURS.length);
+  assert.match(DETOURS_KEY, /Click an arrow/);
+  assert.doesNotMatch(DETOURS_KEY, /Hover/);
+  const page = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(page, /<dialog class="route-help" aria-labelledby="route-help-title">\s*<form method="dialog">\s*<button type="submit" class="close" aria-label="Close">×<\/button>/);
+  assert.match(page, /<h2 id="route-help-title">Route Help<\/h2>/);
+  assert.match(page, /e\.key !== 'Enter' && e\.key !== ' '/);
+  assert.match(page, /wireRouteHelp\(\);/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.map-detours \.detour:focus-visible \{ outline:/);
+  assert.match(css, /dialog\.route-help \{[^}]*min-width: min\(\d+px, 100%\);/);
 });
