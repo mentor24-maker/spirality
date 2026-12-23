@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { stageLooks, renderConsole, consoleForProject, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
+import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch } from './page-tasks.mjs';
 import { renderAddTask, filedNote, filedPod, wireFiledPod, wireAddTask, wireSuggestNext, wireSuggestSwitch } from './page-add-task.mjs';
@@ -161,6 +161,41 @@ function slideTiles(before) {
   }
 }
 
+/**
+ * Make each arrow on the map open the route-help dialog (SP-685): a click, or
+ * Enter or Space on a focused arrow, shows that route's title and help; a
+ * route link inside the help swaps the dialog to that route. Closing it puts
+ * the focus back on the arrow that opened it.
+ */
+function wireRouteHelp() {
+  const dialog = main.querySelector('dialog.route-help');
+  if (!dialog) return;
+  const title = dialog.querySelector('h2');
+  const text = dialog.querySelector('.route-help-text');
+  const show = (name) => {
+    const route = MAP_DETOURS.find((d) => routeName(d) === name);
+    if (!route) return;
+    title.textContent = name;
+    text.innerHTML = routeHelpHtml(route);
+    for (const b of text.querySelectorAll('.route-link')) b.addEventListener('click', () => { show(b.dataset.route); title.focus(); });
+  };
+  let opener = null;
+  const open = (arrow) => {
+    opener = arrow;
+    show(`${arrow.dataset.from} → ${arrow.dataset.to}`);
+    if (!dialog.open) dialog.showModal();
+  };
+  for (const arrow of main.querySelectorAll('.map-detours .detour')) {
+    arrow.addEventListener('click', () => open(arrow));
+    arrow.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      open(arrow);
+    });
+  }
+  dialog.addEventListener('close', () => opener?.focus());
+}
+
 /** The filing warnings the Console last showed: the beat redraws it every minute, so they stay until he leaves (SP-223, SP-669). */
 let lastWarning = { unchecked: false, notUploaded: [] };
 
@@ -214,6 +249,14 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
         <div class="row"><button type="submit" class="btn">Close</button></div>
       </form>
     </dialog>
+    <dialog class="route-help" aria-labelledby="route-help-title">
+      <form method="dialog">
+        <button type="submit" class="close" aria-label="Close">×</button>
+        <h2 id="route-help-title" tabindex="-1">Route Help</h2>
+        <p class="route-help-text"></p>
+        <div class="row"><button type="submit" class="btn">Close</button></div>
+      </form>
+    </dialog>
     ${shown.tickets.some((t) => t.status !== 'Live') ? '' : '<p class="quiet">Nothing is in flight.</p>'}
     ${renderConsole(shown, Date.now(), { running: runningAreas(lastPipeline()) })}`;
   // SP-669: the Add Task box, where Board and List have it; its redraws draw the Console again.
@@ -225,6 +268,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   wireFiledPod();
   wirePipeline();
   refreshPipeline();
+  wireRouteHelp();
   // Picking a project draws the Console again for it, and Board and List open on it too (SP-668).
   main.querySelector('.project-picker select').addEventListener('change', (e) => {
     pickedProject = e.target.value;

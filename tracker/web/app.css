@@ -398,6 +398,12 @@ dialog.pipeline-status table.pipeline-stages th[scope="row"] { color: var(--ink-
 dialog.pipeline-status tr.running td:nth-of-type(1) { font-weight: 600; }
 dialog.pipeline-status td.failed { color: var(--ink-error); }
 dialog.pipeline-status .row { display: flex; justify-content: flex-end; }
+dialog.route-help { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(420px, 100%); color: var(--ink-primary); }
+dialog.route-help::backdrop { background: var(--backdrop); }
+dialog.route-help h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }
+dialog.route-help button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
+dialog.route-help button.link { background: none; border: none; padding: 0; color: var(--link-ink); text-decoration: underline; cursor: pointer; font: inherit; }
+dialog.route-help .row { display: flex; justify-content: flex-end; }
 table.projects tbody tr:hover { background: var(--bg-hover); }
 table.projects tr.selected td.name { box-shadow: inset 3px 0 0 var(--brand-blue); }
 table.projects td.name a { color: var(--ink-primary); text-decoration: none; font-weight: 600; }
@@ -1038,7 +1044,11 @@ table.spirality-docs td.date { white-space: nowrap; }
    an open +N More list rises over every other tile. SP-374: green for a step forward, red for a step back. */
 .console-map .tile.more[open] { z-index: 3; }
 .map-detours { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; overflow: visible; pointer-events: none; }
-.map-detours .detour { --detour: var(--map-arrow-forward); pointer-events: visiblePainted; cursor: help; }
+.map-detours .detour { --detour: var(--map-arrow-forward); pointer-events: visiblePainted; cursor: pointer; }
+/* Focus is drawn on the arrow's own paths: an outline on the group would be measured in map units (the SVG is stretched about 8x) and cover the area names. */
+.map-detours .detour { outline: none; }
+.map-detours .detour:focus-visible .detour-line { stroke: var(--focus-ring-color); stroke-width: 2.4; }
+.map-detours .detour:focus-visible .detour-head { fill: var(--focus-ring-color); }
 .map-detours .detour-back { --detour: var(--map-arrow-back); }
 .map-detours .detour-line { fill: none; stroke: var(--detour); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .map-detours .detour-head { fill: var(--detour); stroke: none; }
