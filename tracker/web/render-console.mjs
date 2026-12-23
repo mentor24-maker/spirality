@@ -184,13 +184,22 @@ export function renderTilePopup(t, now = Date.now()) {
     + (lines.length ? `<span class="pop-details">${lines.map(([k, v]) => `<span class="pop-line">${k ? `<span class="pop-key">${escapeHtml(k)}</span> ` : ''}${escapeHtml(v)}</span>`).join('')}</span>` : '');
 }
 
-export function renderConsoleTile(t, project = null, now = Date.now(), { attrs = '', size = '' } = {}) {
-  const id = String(t?.id ?? '');
-  const prefix = project?.prefix ?? id.replace(/-.*$/, '');
+/**
+ * A tile's icon as HTML: the project's logo (only an http(s) address is
+ * drawn), or its ticket prefix in large letters when it has none. The
+ * Console's tile and the Lanes view's tile share it.
+ */
+export function renderTilePicture(t, project = null) {
+  const prefix = project?.prefix ?? String(t?.id ?? '').replace(/-.*$/, '');
   const logo = typeof project?.logo === 'string' && /^https?:\/\//i.test(project.logo) ? project.logo : null;
-  const picture = logo
+  return logo
     ? `<img class="tile-logo" src="${escapeHtml(logo)}" alt="" referrerpolicy="no-referrer">`
     : `<span class="tile-prefix" aria-hidden="true">${escapeHtml(prefix)}</span>`;
+}
+
+export function renderConsoleTile(t, project = null, now = Date.now(), { attrs = '', size = '' } = {}) {
+  const id = String(t?.id ?? '');
+  const picture = renderTilePicture(t, project);
   const next = consoleNextChange(t?.nextChange, now);
   const age = consoleAge(t?.stageSince, now);
   const waiting = consoleWaiting(t);

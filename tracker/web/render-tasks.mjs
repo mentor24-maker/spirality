@@ -7,6 +7,7 @@
  * ticket text is escaped before it is drawn.
  */
 import { escapeHtml, capital, option, byText, lastIfMissing } from './render-common.mjs';
+import { renderTilePicture, renderTilePopup, consoleFeature, featureColourIndex, consoleWaiting } from './render-console.mjs';
 
 /**
  * The words every filter bar's project picker offers for "every project"
@@ -462,3 +463,66 @@ export function renderWaitingFilters(rows = [], chosen = {}, statusLabel = (s) =
 
 /** The line shown where a table would be when the filters hide every row, with the link that clears them. */
 export const renderWaitingNoMatch = () => `<p class="quiet no-match">${WAITING_NO_MATCH} <a href="/" class="clear-filters">Clear Filters</a></p>`;
+
+/**
+ * The Lanes view's tile sizes in pixels, largest first: a cell draws its tiles
+ * at the largest that lets all of them fit, and at the last one shows what
+ * fits and a "+N" count for the rest.
+ */
+export const LANE_TILE_SIZES = Object.freeze([40, 32, 26, 22, 18, 15]);
+
+/**
+ * What a cell `width` by `height` pixels (tiles `gap` apart) draws for `n`
+ * tiles: the largest size from LANE_TILE_SIZES whose grid holds all of them,
+ * and how many are `shown`. Past the smallest size, one slot goes to the "+N"
+ * count (`reserve` slots wide, 1 by default) and the rest of the tiles are shown.
+ * `{ size, shown }`.
+ */
+export function laneFit(n, width, height, gap = 2, reserve = 1) {
+  const holds = (size) => Math.max(0, Math.floor((width + gap) / (size + gap))) * Math.max(0, Math.floor((height + gap) / (size + gap)));
+  for (const size of LANE_TILE_SIZES) if (holds(size) >= n) return { size, shown: n };
+  const size = LANE_TILE_SIZES[LANE_TILE_SIZES.length - 1];
+  return { size, shown: Math.max(0, Math.min(n, holds(size) - reserve)) };
+}
+
+/**
+ * One Lanes tile as HTML: the Console's icon (logo or prefix letters), its
+ * ring when the ticket waits on Dane and its feature colour, and nothing
+ * else drawn; the Console's popup text rides hidden inside it for the page's
+ * hover popup. `t` is a board ticket, `status` its column's stage.
+ */
+export function renderLaneTile(t, project, status) {
+  const id = String(t?.id ?? '');
+  const waiting = consoleWaiting({ waitingOnOperator: t?.waiting });
+  const feature = consoleFeature(t);
+  const full = { ...t, status, waitingOnOperator: waiting };
+  const spoken = `${id}: ${t?.name ?? ''}. ${status}${feature ? `; feature ${feature}` : ''}${waiting ? '; waiting on you' : ''}.`;
+  const classes = `tile lane-tile${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}`;
+  return `<a class="${classes}" href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`
+    + `<span class="tile-popup-text" hidden>${renderTilePopup(full)}</span>`
+    + `<span class="tile-picture">${renderTilePicture(t, project)}</span></a>`;
+}
+
+/**
+ * The Lanes view (Tasks > Lanes) as HTML: the working stages across the top
+ * (`head(column)` draws each heading, so the counts and colours are the
+ * Board's), then one lane per project holding at least one task in them
+ * (`projects` is the picker's order, each `{ slug, name, prefix, logo }`),
+ * each cell the lane's tasks in that stage as icon tiles. The page sizes the
+ * tiles to their cell after drawing (laneFit). A project with none gets no
+ * lane. Every piece of ticket and project text is escaped.
+ */
+export function renderLanes(columns, projects, head) {
+  const lanes = projects.filter((p) => columns.some((c) => c.tickets.some((t) => t.project === p.slug)));
+  const heads = columns.map((c) => `<div class="lane-stage" data-stage="${escapeHtml(c.status)}">${head(c)}</div>`).join('');
+  const lane = (p) => {
+    const logo = typeof p.logo === 'string' && /^https?:\/\//i.test(p.logo) ? `<img class="lane-logo" src="${escapeHtml(p.logo)}" alt="" referrerpolicy="no-referrer">` : '';
+    const cells = columns.map((c) => {
+      const mine = c.tickets.filter((t) => t.project === p.slug);
+      return `<div class="lane-cell" data-count="${mine.length}">${mine.map((t) => renderLaneTile(t, p, c.status)).join('')}<span class="lane-more" hidden></span></div>`;
+    }).join('');
+    return `<div class="lane" data-project="${escapeHtml(p.slug)}"><div class="lane-name">${logo}<span>${escapeHtml(p.name)}</span></div>${cells}</div>`;
+  };
+  if (!lanes.length) return '<p class="quiet">No project has a task in these stages right now.</p>';
+  return `<div class="lanes" data-stages="${columns.length}"><div class="lanes-head"><span class="lane-corner"></span>${heads}</div>${lanes.map(lane).join('')}</div>`;
+}

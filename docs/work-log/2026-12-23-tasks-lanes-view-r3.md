@@ -1,0 +1,3 @@
+## 2026-12-23 — Board > Tasks: Add Lanes view (third pass)
+
+The Lanes view sized its tiles from a cell width the browser had rounded up, so in some window widths a crowded cell counted one more column of tiles than really fit, and the last row was cut off with its "+N" hidden. It now measures the cell's true size (fractions of a pixel kept, rounded down) less its border and padding, and it also refits whenever the grid itself changes size, such as when a scrollbar appears. Checked in a real browser by stepping the window one pixel at a time from 700 to 1400 with crowded cells: no tile or "+N" fell outside its cell.
