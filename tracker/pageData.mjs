@@ -713,29 +713,6 @@ function nextChangeOf(status, lanes, verdict = null) {
 /** How long a launched ticket stays on the Console's map, fading (render.mjs LIVE_SHOWN_MS). */
 export const CONSOLE_LIVE_MS = 24 * 3_600_000;
 
-/**
- * The Console view's answer (SP-221): every ticket in flight on every project `only` lets through (visibleProjects), with the
- * facts a Console tile shows, so the page works nothing out itself. Since
- * SP-333 it carries the tickets that went Live in the last CONSOLE_LIVE_MS
- * too (`now`, milliseconds, given so a test can fix the clock), for the
- * map's Live area.
- *
- * `{ projects: [{ slug, name, prefix, logo }], tickets: [{ id, project,
- * name, status, tags, priority, assignee, updatedAt, stageSince,
- * waitingOnOperator, answerIn, pullRequest, nextChange, hold }] }`. Tickets go
- * in the contract's STAGE_ORDER, then `queue` order within a status (as
- * boardOf). `status` is the contract's own spelling; `assignee` is by name;
- * `waitingOnOperator` is the loop's own verdict (waitingVerdict) for the
- * ticket's project operator, the same rule his Waiting on You page lists by;
- * `answerIn` says his answer is in (whoseMove); `pullRequest` is the merge
- * step's own answer (findPullRequest), or null; `hold` is what keeps a
- * Queued ticket from the build loop (holdOf), or null.
- *
- * `pipeline` is `{ slug, stages }`: GET /pipeline's answer (pipelineOf) and
- * the project whose logs it read. Only that project's tickets get a lane's
- * time (nextChangeOf); null, or another project, gets none. `prStates` is
- * the server's GitHub read (SP-226), as waitingFor takes it.
- */
 /** How long a Console tile's short description may be, in characters. */
 export const CONSOLE_SUMMARY_MAX = 300;
 
@@ -770,6 +747,29 @@ export function summaryOf(description) {
   return `${(at > CONSOLE_SUMMARY_MAX / 2 ? room.slice(0, at) : room).trimEnd()}…`;
 }
 
+/**
+ * The Console view's answer (SP-221): every ticket in flight on every project `only` lets through (visibleProjects), with the
+ * facts a Console tile shows, so the page works nothing out itself. Since
+ * SP-333 it carries the tickets that went Live in the last CONSOLE_LIVE_MS
+ * too (`now`, milliseconds, given so a test can fix the clock), for the
+ * map's Live area.
+ *
+ * `{ projects: [{ slug, name, prefix, logo }], tickets: [{ id, project,
+ * name, status, tags, priority, assignee, updatedAt, stageSince,
+ * waitingOnOperator, answerIn, pullRequest, nextChange, hold }] }`. Tickets go
+ * in the contract's STAGE_ORDER, then `queue` order within a status (as
+ * boardOf). `status` is the contract's own spelling; `assignee` is by name;
+ * `waitingOnOperator` is the loop's own verdict (waitingVerdict) for the
+ * ticket's project operator, the same rule his Waiting on You page lists by;
+ * `answerIn` says his answer is in (whoseMove); `pullRequest` is the merge
+ * step's own answer (findPullRequest), or null; `hold` is what keeps a
+ * Queued ticket from the build loop (holdOf), or null.
+ *
+ * `pipeline` is `{ slug, stages }`: GET /pipeline's answer (pipelineOf) and
+ * the project whose logs it read. Only that project's tickets get a lane's
+ * time (nextChangeOf); null, or another project, gets none. `prStates` is
+ * the server's GitHub read (SP-226), as waitingFor takes it.
+ */
 /**
  * What holds a Queued ticket back from the build loop (SP-377): its Waits on:
  * line, read by lib/waitsOn.js holdReasons with each named ticket looked up

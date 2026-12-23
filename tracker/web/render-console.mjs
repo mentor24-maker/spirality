@@ -204,11 +204,11 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
     + `<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span>`
     + `<span class="tile-picture">${picture}</span>`
     + `<span class="tile-number">${escapeHtml(id)}</span>`
-    + (held ? `<span class="tile-held" title="${escapeHtml(held)}">Waiting</span>` : '')
+    + (held ? `<span class="tile-held">Waiting</span>` : '')
     + '<span class="tile-facts">'
     + `<span class="fact stage" data-stage="${escapeHtml(status)}">${escapeHtml(status)}</span>`
-    + (done ? '' : `<span class="fact next" title="${escapeHtml(next.title)}">${escapeHtml(next.text)}</span>`)
-    + `<span class="fact age" title="${escapeHtml(`In ${status} for ${age}`)}">${escapeHtml(age)}</span>`
+    + (done ? '' : `<span class="fact next">${escapeHtml(next.text)}</span>`)
+    + `<span class="fact age">${escapeHtml(age)}</span>`
     + '</span></a>';
 }
 
