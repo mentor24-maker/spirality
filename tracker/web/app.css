@@ -500,7 +500,8 @@ dialog.section-info-dialog p { margin: 0; font-size: var(--text-sm); }
 .section-head { display: flex; align-items: center; gap: var(--space-2); margin-block: calc(var(--text-lg) * 0.83); }
 .section-head > :is(h2, h3) { margin: 0; }
 .report-card .section-head { margin: 0 0 var(--space-2); }
-.kpi-pod .section-head { margin: 0 0 var(--space-5); }
+.kpi-pod .section-head { margin: 0 0 var(--space-5); justify-content: center; }
+.kpi-pod .section-head > h3 { font-size: var(--text-pod-heading); }
 button.section-info { flex: none; display: inline-flex; padding: 0.1rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-primary); cursor: pointer; }
 button.section-info:hover, button.section-info:focus-visible { background: var(--bg-hover); }
 .kpi dd { margin: 0; font-size: var(--text-4xl); font-weight: 700; }
