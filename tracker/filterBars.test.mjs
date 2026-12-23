@@ -122,3 +122,14 @@ test('every filter bar shares one look: the same label style and the same wrappi
   assert.doesNotMatch(css, /\.toolbar \.project-picker/, 'the label look is not tied to one kind of bar');
   assert.match(source('page-tasks.mjs'), /<label for="search-q">Search:<\/label>/, 'Search reads like the pickers: "Search:"');
 });
+
+test('every filter bar sits on the filter colour with navy text, from the tokens, never a written colour (SP-691)', () => {
+  const css = source('app.css');
+  for (const sel of ['.tasks-bar', 'form.report-scope', 'form.usage-filter', '.waiting-filters', '.search-filters', '.doc-filters']) {
+    const rule = css.split('\n').find((l) => l.startsWith('.tasks-bar, form.report-scope, form.usage-filter') && l.includes(`${sel}`) && l.includes('--table-filter-bg'));
+    assert.ok(rule, `${sel} is in the rule that sets --table-filter-bg`);
+    assert.match(rule, /color: var\(--table-filter-ink\)/, `${sel} text is --table-filter-ink`);
+    assert.doesNotMatch(rule, /#[0-9a-f]{3,8}\b/i, 'no written-out colour');
+  }
+  assert.doesNotMatch(css, /\.report-head \{[^}]*--table-filter-bg/, 'Reporting\'s title row is not coloured, only its bar');
+});

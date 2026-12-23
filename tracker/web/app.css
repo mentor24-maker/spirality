@@ -380,6 +380,8 @@ button { font: inherit; padding: 0.4rem 1rem; }
 .tasks-bar form.search input { width: calc(16ch + 1rem); }
 .tasks-bar .class-filters { margin: 0; }
 .tasks-bar .feature-key { margin: 0; }
+/* Every filter bar wears the filter colour: light blue with navy text (UI_DOCTRINE, Alphire UX RULEBOOK 8.2). Controls keep their own light fill so they read as boxes on the blue. Reporting's bar is the form only, never the whole title row. */
+.tasks-bar, form.report-scope, form.usage-filter, .waiting-filters, .search-filters, .doc-filters { background: var(--table-filter-bg); color: var(--table-filter-ink); padding: var(--space-2) var(--space-3); border-radius: var(--radius-input); }
 /* Every filter bar's labels look the same: bold, "Project:" then its dropdown (SP-403). */
 .project-picker, .topic-picker, .type-picker, .class-filters label, form.search label { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 /* The Pipeline Status pod (SP-168): when each loop stage runs next, between the search field and Board/List. */
