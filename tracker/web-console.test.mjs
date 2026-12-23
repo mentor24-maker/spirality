@@ -1075,3 +1075,10 @@ test('every piece of ticket text in the popup is escaped', () => {
   assert.doesNotMatch(html, /<b>|<i>|<u>/);
   assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
 });
+
+test('the popup leaves out a next change and a stage age it cannot read, never drawing a dash', () => {
+  const html = renderTilePopup(consoleTicket({ nextChange: null, stageSince: 'not a time' }), CONSOLE_NOW);
+  assert.doesNotMatch(html, new RegExp(CONSOLE_UNKNOWN));
+  assert.doesNotMatch(html, /Next Change/);
+  assert.match(html, /<span class="pop-key">Stage<\/span> Queued<\/span>/);
+});

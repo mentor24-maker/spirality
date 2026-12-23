@@ -5,3 +5,5 @@ Resting the mouse on a tile on the Console map (or tabbing to it) now opens a sm
 ### Rework: review fixes
 
 The popup's details now sit one per line, as asked, instead of running together. The little grey browser tooltips that still showed on a tile's bottom strip are gone, so only the popup appears. A code comment that had ended up on the wrong constant is back above the function it describes.
+
+Review round two: the popup no longer shows a dash. When the Console cannot work out a ticket's next change or how long it has been in its stage, that line (or the "for …" part) is now left out instead of printing "—".

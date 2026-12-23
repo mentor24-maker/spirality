@@ -168,8 +168,11 @@ export function renderTilePopup(t, now = Date.now()) {
   const feature = consoleFeature(t);
   const pr = /\/pull\/(\d+)/.exec(String(t?.pullRequest ?? ''))?.[1];
   const lines = [];
-  if (status) lines.push(['Stage', `${status} for ${consoleAge(t?.stageSince, now)}`]);
-  if (status !== 'Live' && status) lines.push(['Next Change', consoleNextChange(t?.nextChange, now).text]);
+  // A value the Console cannot read is left out, never drawn as its dash (SP-686).
+  const age = consoleAge(t?.stageSince, now);
+  if (status) lines.push(['Stage', age === CONSOLE_UNKNOWN ? status : `${status} for ${age}`]);
+  const next = consoleNextChange(t?.nextChange, now).text;
+  if (status !== 'Live' && status && next !== CONSOLE_UNKNOWN) lines.push(['Next Change', next]);
   if (consoleWaiting(t)) lines.push([null, 'Waiting on you']);
   if (held) lines.push([null, `Waiting: ${held}`]);
   if (type) lines.push(['Type', type.charAt(0).toUpperCase() + type.slice(1)]);
