@@ -8,13 +8,13 @@
  * same file as a ticket that changes another.
  */
 import { renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions } from './render.mjs';
-import { main, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY, refreshing } from './app.mjs';
+import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY, refreshing } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
 
 /**
  * The Add Task box and the two dialogs it uses (SP-669): drawn by Board,
- * List and the Console from here, so the three views hold one box in one place,
+ * List, the Console and Waiting on You (SP-693) from here, so the views hold one box in one place,
  * under the filter bar. `project` is the slug shown, or null for All Projects
  * (SP-402: a Project picker of its own, and no Suggest side). Wire it with
  * wireAddTask, and for one project wireSuggestNext and wireSuggestSwitch.
@@ -85,6 +85,7 @@ export function renderAddTask({ projects, project, projectName }) {
  * page stays where it was.
  */
 function drawView(slug, view, opts) {
+  if (view === 'waiting') return drawWaiting(opts);
   return view === 'console' ? drawConsole(opts) : drawProject(slug, view, opts);
 }
 

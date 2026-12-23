@@ -1010,7 +1010,7 @@ test('SP-669: the Console draws the one shared Add Task box under the filter bar
   // Filed, or after a Suggest run files, the page draws the Console again with the filed pod.
   assert.match(draw, /\$\{filed \? filedPod\(filed, uploaded\) : ''\}/);
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
-  assert.match(add, /function drawView\(slug, view, opts\) \{\s*return view === 'console' \? drawConsole\(opts\) : drawProject\(slug, view, opts\);/);
+  assert.match(add, /function drawView\(slug, view, opts\) \{\s*if \(view === 'waiting'\) return drawWaiting\(opts\);\s*return view === 'console' \? drawConsole\(opts\) : drawProject\(slug, view, opts\);/);
   assert.equal((add.match(/drawProject\(/g) || []).length, 1, 'every redraw goes through drawView');
 });
 
