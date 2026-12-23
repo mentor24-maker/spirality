@@ -48,7 +48,8 @@ npm run onboard -- --project <slug>
 
 It asks Dane only the answers that are his decisions, once (kept in
 `~/loop-logs/onboard/<slug>.answers.json`), then runs every item below in
-order: the read-only look, the start (only for an empty repository: its
+order: the read-only look, the repo (makes the GitHub repository when
+GitHub has none of that name, see section 1), the start (only for an empty repository: its
 first commit, see section 1), the clone (the project's `main` into its
 checkout folder, only when that folder does not exist yet), the settings file, the sign-ins (**real secret values**: it shows
 the commands and asks `Run these now? [y/N]`; on Dane's y it runs them in his
@@ -471,8 +472,23 @@ The items below marked **missing**, gathered here so they can become tickets:
   project's `package.json` (Spirality's: syntax check, secret check, tests).
 - **Who.** An agent session: copying the workflow, writing `verify`, and
   protecting `main` with `gh api` (the required check is `verify`; force
-  pushes and deletions off). Making the repository itself, if it does not
-  exist, is Dane's decision.
+  pushes and deletions off). Making the repository itself, when it does not
+  exist, is the wizard's `repo` step; Dane's part is the answers: the
+  repository's name (`githubRepo`) and its visibility (`repoVisibility`,
+  `private` or `public`, blank is `private`).
+- **The `repo` step** (SP-709), after the look and before `start`. When
+  GitHub has no repository of the `githubRepo` name, it runs `gh repo create
+  <owner/name> --private` (or `--public`, as answered), with no files, and
+  reads it back with `gh repo view` (the name and the visibility must match
+  the answers). A repository that is already there is only read, never
+  written to, and its visibility, name, files and settings are left alone:
+  the step says `already done (<owner/name> is there)`. A refused create or
+  a read-back that does not match prints `FAILED: repo: <what was seen>` and
+  the rerun command, and nothing after it runs. The look says `will do`, not
+  BLOCKED, for a missing repository, naming the visibility; it stays BLOCKED
+  when the owner in `githubRepo` is not this Mac's `gh` sign-in or one of its
+  organisations. Making a repository is free on GitHub, public or private;
+  the paid plan that locks `main` on a private repository stays a note.
 - **An empty repository** (SP-154). A repository made on GitHub with no
   files has no `main` branch yet. The look says so as `will do`, not
   BLOCKED: protecting `main` (unless GitHub's plan refuses it, below), the

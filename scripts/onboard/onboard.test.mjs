@@ -68,13 +68,20 @@ test('a typed answer: blank takes the default, lists split on commas, "none" is 
 });
 
 test('only the fields that are Dane\'s decisions are asked, and one set to null counts as answered', () => {
-  assert.deepEqual(DANE_FIELDS.map((f) => f.key), ['projectName', 'githubRepo', 'trackerPrefix', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'description']);
-  assert.deepEqual(unanswered({ projectName: 'X', trackerPrefix: null }).map((f) => f.key), ['githubRepo', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'description']);
+  assert.deepEqual(DANE_FIELDS.map((f) => f.key), ['projectName', 'githubRepo', 'trackerPrefix', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'description']);
+  assert.deepEqual(unanswered({ projectName: 'X', trackerPrefix: null }).map((f) => f.key), ['githubRepo', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'description']);
   // SP-204: an answers file from before the bus question has every other
   // answer, so it is not stopped for that one alone: no bus stands.
   const before = { projectName: 'X', githubRepo: 'o/x', trackerPrefix: null, mergePhrases: null, autoMergeLanes: null, extraGovernancePaths: null, description: 'd' };
   assert.deepEqual(unanswered(before), []);
   assert.deepEqual(unanswered({ ...before, hasBus: true }), []);
+  // The repository's visibility was added the same way: an answers file with hasBus and no repoVisibility is not stopped for it.
+  assert.ok(!('repoVisibility' in { ...before, hasBus: true }));
+  const vis = DANE_FIELDS.find((f) => f.key === 'repoVisibility');
+  assert.equal(answerValue(vis, 'Public'), 'public');
+  assert.equal(answerValue(vis, ' PRIVATE '), 'private');
+  assert.equal(answerValue(vis, 'pubic'), 'pubic');
+  assert.equal(answerValue(vis, ''), null);
   assert.equal(fieldNamed('/x.json: "githubRepo" must be owner/name'), 'githubRepo');
 });
 
@@ -208,7 +215,7 @@ function makeWorld(t) {
     // SP-382: 'read' or 'put' answers GitHub's plan 403 there; readFails and
     // putFails are any other answer; protectAs is what the PUT leaves on main.
     plan: null, readFails: null, putFails: null, protectAs: null,
-    calls: [], asked: [], printed: [], signinsEnv: [],
+    repoExists: true, repoVisibility: 'private', created: [], calls: [], asked: [], printed: [], signinsEnv: [],
     // SP-204: the bus project on the tracker, and each tracker:bus run.
     busMade: false, busFails: false, busRuns: [],
     // "Run these now?" at the sign-ins: what Dane answers, how often it was asked,
@@ -394,6 +401,19 @@ function makeWorld(t) {
       return ok(w.lanesLoaded ? ['relay', 'loop-build', 'loop-review', 'loop-intake'].map((l) => `── ${l}\nschedule: INSTALLED\nloaded:   yes`).join('\n') : '');
     }
     if (cmd === 'gh') {
+      // The repo step: is it there (nameWithOwner), and make it (repo create).
+      if (args[0] === 'repo' && args[1] === 'view' && args.includes('nameWithOwner,visibility')) {
+        if (w.repoViewFails) return no('HTTP 502: Bad Gateway', 1);
+        if (!w.repoExists) return no("GraphQL: Could not resolve to a Repository with the name 'mentor24-maker/pressplay'. (repository)", 1);
+        return ok(JSON.stringify(w.repoReadBack ?? { nameWithOwner: 'mentor24-maker/pressplay', visibility: (w.repoVisibility ?? 'private').toUpperCase() }));
+      }
+      if (args[0] === 'repo' && args[1] === 'create') {
+        w.created.push(args.slice(2).join(' '));
+        if (w.createRefused) return no('GraphQL: mentor24-maker cannot create a repository (createRepository)', 1);
+        w.repoExists = true;
+        w.repoVisibility = args.includes('--public') ? 'public' : 'private';
+        return ok();
+      }
       if (args[0] === 'repo' && args[1] === 'view' && args[2] === 'mentor24-maker/pressplay') {
         if (w.viewFails) return no('HTTP 502: Bad Gateway', 1);
         // `readBack` is what GitHub answers once the push has landed.
@@ -502,7 +522,7 @@ test('a first run asks Dane only his answers, stops for the paste block and the 
   assert.deepEqual(answers.autoMergeLanes, []);
   const log = readFileSync(logFile, 'utf8');
   // The repository already has history, so the start step (SP-154) is skipped; every other step is done.
-  for (const step of STEPS.filter((x) => x !== 'start' && x !== 'bus')) assert.match(log, new RegExp(`\\| ${step} \\| done \\|`), step);
+  for (const step of STEPS.filter((x) => x !== 'start' && x !== 'repo' && x !== 'bus')) assert.match(log, new RegExp(`\\| ${step} \\| done \\|`), step);
   assert.match(log, /\| start \| skip \| mentor24-maker\/pressplay already has a main branch \(main\)/);
   // The bus question was answered with Enter: no bus, so the step is skipped (SP-204).
   assert.match(log, /\| bus \| skip \| pressplay has no bus/);
@@ -678,6 +698,22 @@ test('a failure at answers: an answer that does not check out is taken back out,
   reset();
   assert.equal(await go(), 0, out(w));
   assert.deepEqual(w.asked.map((q) => q.split(',')[0]), ['GitHub repository']);
+});
+
+test('the visibility answer is read without regard to case, and a typo is asked again, never defaulted to private', async (t) => {
+  const { w, go, answersFile } = makeWorld(t);
+  w.repoExists = false;
+  const typed = ['pubic', 'Public'];
+  const ask = async (q) => {
+    w.asked.push(q);
+    if (q.startsWith('Visibility')) return typed.shift();
+    return Object.entries(DANE_ANSWERS).find(([k]) => q.startsWith(k))?.[1] ?? '';
+  };
+  await go({ ask });
+  assert.match(out(w), /repo\s+mentor24-maker\/pressplay made, read back: empty and public/);
+  assert.equal(w.asked.filter((q) => q.startsWith('Visibility')).length, 2, 'the typo was asked again');
+  assert.equal(JSON.parse(readFileSync(answersFile, 'utf8')).repoVisibility, 'public');
+  assert.equal(w.repoVisibility, 'public', 'the repository was made public');
 });
 
 test('no Terminal to ask in: STOPPED at answers, naming what is still to answer', async (t) => {
@@ -1168,7 +1204,7 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
   assert.equal(state.stop.commands[1], 'doppler projects create pressplay');
   assert.match(state.stop.commands[2], /^TRACKER_DB=.* npm run tracker:signins -- create --name PressPlay --prefix PP --config /);
   for (const line of state.stop.commands) assert.ok(out(w).includes(`  ${line}`), 'the same block is printed');
-  assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
+  assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', repo: 'skip', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
 
   // Dane pastes the block. Stop 2: the merge, the setup ticket's link in the stop.
   w.signinsMade = true; w.laneTokenMade = true;
@@ -1416,6 +1452,61 @@ for (const [what, readBack, seen] of [
   });
 }
 
+test('repo: no repository of that name on GitHub: it is made with the answered visibility, read back, and the start step goes on', async (t) => {
+  const { w, go } = makeWorld(t);
+  w.repoExists = false;
+  w.makeEmptyRepo();
+  w.repoExists = false;
+  assert.equal(await go(), 0, out(w));
+  assert.deepEqual(w.created, ['mentor24-maker/pressplay --private']);
+  assert.match(out(w), /^repo\s+mentor24-maker\/pressplay made, read back: empty and private/m);
+  const made = w.calls.findIndex((c) => c.startsWith('gh repo create'));
+  assert.ok(made > w.calls.findIndex((c) => c.includes('onboard:look')), 'after the look');
+  assert.ok(made < w.calls.findIndex((c) => c.startsWith('git push')), 'before the first commit');
+});
+
+test('repo: a repository that is already there is never written to', async (t) => {
+  const { w, go } = makeWorld(t);
+  assert.equal(await go(), 0, out(w));
+  assert.match(out(w), /^repo\s+already done \(mentor24-maker\/pressplay is there\)/m);
+  assert.deepEqual(w.created, []);
+});
+
+test('repo: a refused gh repo create is FAILED at repo with the rerun command, and nothing after it runs', async (t) => {
+  const { w, go, startDir } = makeWorld(t);
+  w.makeEmptyRepo();
+  w.repoExists = false;
+  w.createRefused = true;
+  assert.equal(await go(), 1, out(w));
+  assert.match(out(w), /^FAILED: repo: gh repo create mentor24-maker\/pressplay --private was refused: GraphQL: mentor24-maker cannot create/m);
+  assert.match(out(w), /npm run onboard -- --project pressplay/);
+  assert.ok(!w.calls.some((c) => c.startsWith('git push') || c.startsWith('git clone')));
+  assert.ok(!existsSync(startDir));
+});
+
+test('repo: a read-back that does not show the repository as made is FAILED at repo', async (t) => {
+  for (const [why, back, said] of [
+    ['another name', { nameWithOwner: 'mentor24-maker/other', visibility: 'PRIVATE' }, /back mentor24-maker\/other, not mentor24-maker\/pressplay/],
+    ['another visibility', { nameWithOwner: 'mentor24-maker/pressplay', visibility: 'PUBLIC' }, /back as public, not private/],
+  ]) {
+    const { w, go } = makeWorld(t);
+    w.makeEmptyRepo();
+    w.repoExists = false;
+    w.repoReadBack = back;
+    assert.equal(await go(), 1, `${why}: ${out(w)}`);
+    assert.match(out(w), new RegExp(`^FAILED: repo: made it, but .*${said.source}`, 'm'), why);
+    assert.ok(!w.calls.some((c) => c.startsWith('git push')), why);
+  }
+});
+
+test('repo: a GitHub that cannot be asked whether the repository is there is FAILED at repo, nothing made', async (t) => {
+  const { w, go } = makeWorld(t);
+  w.repoViewFails = true;
+  assert.equal(await go(), 1, out(w));
+  assert.match(out(w), /^FAILED: repo: gh repo view mentor24-maker\/pressplay failed: HTTP 502/m);
+  assert.deepEqual(w.created, []);
+});
+
 test('GitHub cannot be asked whether the repository is empty: FAILED at start, nothing written, clone not run', async (t) => {
   const { w, go, startDir } = makeWorld(t);
   w.makeEmptyRepo();
@@ -1565,7 +1656,7 @@ test('fromClickup: a lockless job (lock none) is in flight while launchd shows i
 });
 
 test('fromClickup: the ClickUp steps go before copy; only a checkout with its own installer and no settings file is an old loop', (t) => {
-  assert.deepEqual(withClickupSteps(STEPS), ['answers', 'look', 'start', 'clone', 'settings', 'signins', 'bus', 'setup-check', 'stop', 'snapshot', 'import', 'switch-check', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
+  assert.deepEqual(withClickupSteps(STEPS), ['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'bus', 'setup-check', 'stop', 'snapshot', 'import', 'switch-check', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
   assert.deepEqual(CLICKUP_RUN_STEPS, withClickupSteps(STEPS));
   const have = new Set(['/p/scripts/install_loop_runner.sh']);
   assert.equal(runsOldLoop('/p', (p) => have.has(p)), true);
