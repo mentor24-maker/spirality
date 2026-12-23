@@ -369,6 +369,7 @@ C9, tabs): the Board / List / Console switch and the Settings tabs.
 - **A name is never cut short** (T-1); an id is a link (T4); every row carries
   its full set of actions, in the last column, in one row of icons (T3).
 - **A list that grows has search, filter and sort** (T1).
+- **Every filter bar wears the filter colour** (SP-691): light blue `--table-filter-bg` with navy `--table-filter-ink` text, on Board, List, Console, Reporting, API Usage, Waiting on You, Search and the Docs filters (Alphire UX RULEBOOK 8.2).
 - **Sorting is a button in the heading cell, with `aria-sort`.** This is the
   one place the tracker differs from StarCaster on purpose: StarCaster forbids
   a button inside a `<th>` and sorts on a click of the cell itself, while the
