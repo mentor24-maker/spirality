@@ -35,7 +35,7 @@
  * an emailed link's own page. The link's token is sent only in a JSON body,
  * never in an address.
  */
-import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
+import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -239,6 +239,9 @@ const clockTime = (iso) => lowerMeridiem(new Date(iso).toLocaleTimeString(undefi
 
 /** The last Pipeline Status answer read (GET /pipeline), or null before any or after a failed read. */
 let pipelineState = null;
+/** The stage whose panel is open over the Pipeline Status table (its id), and the table button that first opened it, or null. */
+let stageOverlay = null;
+let stageOrigin = null;
 
 /** When a failing stage's failures began, in the page's own time: "9:00 PM" today, "Nov 10, 9:00 PM" before. */
 export const sinceTime = (iso) => {
@@ -292,7 +295,14 @@ function showPipeline(read = false) {
 
 /** Fill the Pipeline Status dialog's rows from the last answer read. */
 function fillPipelineDialog(dialog) {
-  dialog.querySelector('.pipeline-details').innerHTML = renderPipelineDetails(pipelineState, when);
+  const details = dialog.querySelector('.pipeline-details');
+  const held = details.querySelector(':focus');
+  const keep = held ? ['data-stage-open', 'data-stage-back'].map((a) => [a, held.getAttribute(a)]).find(([, v]) => v !== null) : null;
+  // An open stage panel is drawn over the table, so the once-a-minute redraw keeps it (and the focus in it) as it is.
+  details.innerHTML = renderPipelineDetails(pipelineState, when) + (stageOverlay ? renderStageOverlay(stageOverlay) : '');
+  details.classList.toggle('stage-open', Boolean(stageOverlay));
+  if (keep) details.querySelector(`[${keep[0]}="${keep[1]}"]`)?.focus();
+  else if (stageOverlay && !held) details.querySelector('[data-stage-back]')?.focus();
 }
 
 /**
@@ -341,6 +351,29 @@ export function wirePipeline() {
     part.addEventListener('pointerenter', (event) => { if (event.pointerType !== 'touch') hoverOpen(); });
     part.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch') hoverClose(); });
   }
+  // A stage's name opens its panel over the table; the stage names inside it swap the panel; Back, or the first Escape, returns to the table with focus on the button that opened it.
+  const closeStage = (dialog) => {
+    const origin = stageOrigin;
+    stageOverlay = null;
+    stageOrigin = null;
+    fillPipelineDialog(dialog);
+    dialog.querySelector(`.pipeline-details th [data-stage-open="${origin}"]`)?.focus();
+  };
+  dialog.addEventListener('click', (event) => {
+    const open = event.target.closest?.('[data-stage-open]');
+    if (open) {
+      stageOverlay = open.dataset.stageOpen;
+      if (!stageOrigin) stageOrigin = stageOverlay;
+      fillPipelineDialog(dialog);
+      dialog.querySelector('[data-stage-back]')?.focus();
+    } else if (event.target.closest?.('[data-stage-back]')) closeStage(dialog);
+  });
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !stageOverlay) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeStage(dialog);
+  });
   pod.addEventListener('click', () => {
     settle();
     if (dialog.open && dialog.classList.contains('hover')) return;
@@ -349,6 +382,8 @@ export function wirePipeline() {
   });
   dialog.addEventListener('close', () => {
     settle();
+    stageOverlay = null;
+    stageOrigin = null;
     const byHover = dialog.classList.contains('hover');
     dialog.classList.remove('hover');
     dialog.style.top = '';

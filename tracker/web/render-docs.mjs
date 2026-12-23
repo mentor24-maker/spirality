@@ -482,6 +482,53 @@ export const LOOP_QUEUE_STAGES = Object.freeze([
   },
 ].map((s) => Object.freeze(s)));
 
+/**
+ * How each pipeline stage relates to each of the other three, for the Pipeline
+ * Status pop-up's stage panels: per stage id, one line per other stage id on
+ * what this stage hands over to it or waits for from it.
+ */
+export const STAGE_RELATIONS = Object.freeze({
+  relay: Object.freeze({
+    build: 'Relay puts a ticket in Queued or Rework once Dane has answered, and Build claims it from there. When the pull request Build opened is ready, Relay merges it on his word.',
+    review: 'Relay waits for Review to mark a ticket Ready to launch before his merge phrase can do anything, and it moves a Review card he has answered back into the queue.',
+    intake: 'Relay carries Dane\'s approval of a spec Intake wrote, moving that ticket from Needs your input to Queued.',
+  }),
+  build: Object.freeze({
+    relay: 'Build waits for Relay to queue a ticket after Dane\'s reply, and leaves the merge of its pull request to Relay.',
+    review: 'Build hands each finished pull request to Review by moving the ticket to In review. A ticket Review sends back returns to Build as Rework, taken before anything new.',
+    intake: 'Build builds the specs Intake wrote, working to their acceptance criteria and test steps.',
+  }),
+  review: Object.freeze({
+    relay: 'Review leaves a passed ticket in Ready to launch, and a card it raised in Needs your input, for Relay to carry out once Dane has answered.',
+    build: 'Review takes what Build finished, and sends a ticket that falls short back to Build as Rework, with notes naming what to fix.',
+    intake: 'Review checks the pull request against the acceptance criteria Intake wrote into the spec.',
+  }),
+  intake: Object.freeze({
+    relay: 'Intake leaves each finished spec in Needs your input, and waits for Relay to carry out Dane\'s approval of it.',
+    build: 'Intake writes what Build builds: the scope, acceptance criteria and test steps Build works to.',
+    review: 'Intake writes the acceptance criteria Review later checks the pull request against.',
+  }),
+});
+
+/**
+ * One stage's panel in the Pipeline Status pop-up: its name, what it is (the
+ * Docs page's copy), then one line per other stage on how they relate, each
+ * stage name a button that swaps the panel to that stage, and a Back button.
+ * Returns '' for a stage id it does not know.
+ */
+export function renderStageOverlay(id) {
+  const stage = LOOP_QUEUE_STAGES.find((s) => s.id === id);
+  if (!stage) return '';
+  const lines = LOOP_QUEUE_STAGES.filter((o) => o.id !== id).map((o) => `<li><button type="button" class="link" data-stage-open="${escapeHtml(o.id)}">${escapeHtml(o.name)}</button>: ${escapeHtml(STAGE_RELATIONS[id]?.[o.id] ?? '')}</li>`).join('');
+  return `<section class="stage-overlay" aria-labelledby="stage-overlay-title">
+    <h3 id="stage-overlay-title">${escapeHtml(stage.name)}</h3>
+    <p>${escapeHtml(stage.copy)}</p>
+    <h4>How ${escapeHtml(stage.name)} Relates to the Other Stages</h4>
+    <ul>${lines}</ul>
+    <div class="row"><button type="button" class="btn" data-stage-back>Back</button></div>
+  </section>`;
+}
+
 /** One stage's pop-up body (SP-392): its name, the arrows it drives as the picture writes them, and its copy. */
 export function renderStageDetails(stage) {
   const names = stage.arrows.map((id) => LOOP_QUEUE_ARROWS.find((a) => a.id === id)?.heading ?? id);
