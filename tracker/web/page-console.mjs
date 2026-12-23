@@ -177,7 +177,7 @@ function wireRouteHelp() {
     if (!route) return;
     title.textContent = name;
     text.innerHTML = routeHelpHtml(route);
-    for (const b of text.querySelectorAll('.route-link')) b.addEventListener('click', () => show(b.dataset.route));
+    for (const b of text.querySelectorAll('.route-link')) b.addEventListener('click', () => { show(b.dataset.route); title.focus(); });
   };
   let opener = null;
   const open = (arrow) => {
@@ -252,7 +252,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     <dialog class="route-help" aria-labelledby="route-help-title">
       <form method="dialog">
         <button type="submit" class="close" aria-label="Close">×</button>
-        <h2 id="route-help-title">Route Help</h2>
+        <h2 id="route-help-title" tabindex="-1">Route Help</h2>
         <p class="route-help-text"></p>
         <div class="row"><button type="submit" class="btn">Close</button></div>
       </form>

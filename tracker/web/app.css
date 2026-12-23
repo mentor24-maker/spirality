@@ -1045,7 +1045,10 @@ table.spirality-docs td.date { white-space: nowrap; }
 .console-map .tile.more[open] { z-index: 3; }
 .map-detours { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; overflow: visible; pointer-events: none; }
 .map-detours .detour { --detour: var(--map-arrow-forward); pointer-events: visiblePainted; cursor: pointer; }
-.map-detours .detour:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+/* Focus is drawn on the arrow's own paths: an outline on the group would be measured in map units (the SVG is stretched about 8x) and cover the area names. */
+.map-detours .detour { outline: none; }
+.map-detours .detour:focus-visible .detour-line { stroke: var(--focus-ring-color); stroke-width: 2.4; }
+.map-detours .detour:focus-visible .detour-head { fill: var(--focus-ring-color); }
 .map-detours .detour-back { --detour: var(--map-arrow-back); }
 .map-detours .detour-line { fill: none; stroke: var(--detour); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .map-detours .detour-head { fill: var(--detour); stroke: none; }

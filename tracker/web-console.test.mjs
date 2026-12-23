@@ -1034,10 +1034,13 @@ test('each arrow can be reached by keyboard, and the Console page wires the help
   assert.doesNotMatch(DETOURS_KEY, /Hover/);
   const page = readFileSync(WEB('page-console.mjs'), 'utf8');
   assert.match(page, /<dialog class="route-help" aria-labelledby="route-help-title">\s*<form method="dialog">\s*<button type="submit" class="close" aria-label="Close">×<\/button>/);
-  assert.match(page, /<h2 id="route-help-title">Route Help<\/h2>/);
+  assert.match(page, /<h2 id="route-help-title" tabindex="-1">Route Help<\/h2>/);
   assert.match(page, /e\.key !== 'Enter' && e\.key !== ' '/);
   assert.match(page, /wireRouteHelp\(\);/);
   const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, /\.map-detours \.detour:focus-visible \{ outline:/);
+  assert.match(css, /\.map-detours \.detour:focus-visible \.detour-line \{[^}]*stroke: var\(--focus-ring-color\)/);
+  assert.doesNotMatch(css, /\.map-detours \.detour:focus-visible \{[^}]*outline: 2px/);
+  assert.match(page, /show\(b\.dataset\.route\); title\.focus\(\)/);
+  assert.match(page, /<h2 id="route-help-title" tabindex="-1">/);
   assert.match(css, /dialog\.route-help \{[^}]*min-width: min\(\d+px, 100%\);/);
 });
