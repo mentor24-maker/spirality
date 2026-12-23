@@ -10,6 +10,7 @@
   "dopplerConfig": "dev",
   "dopplerOperatorConfig": "dev_operator",
   "dopplerLaneTokenFile": "~/.config/spirality/spirality-lanes.doppler-token",
+  "dopplerWriteTokenFile": "~/.config/spirality/spirality-switch.doppler-token",
   "launchdPrefix": "com.spirality",
   "logDir": "~/loop-logs",
   "mergePhrases": [
