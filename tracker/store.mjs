@@ -2879,10 +2879,12 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         const saved = rows();
         if (saved.length) {
           const have = new Set(saved.map((r) => r.month));
-          let last = saved[saved.length - 1];
+          const byMonth = new Map(saved.map((r) => [r.month, r.amount]));
+          let carried = saved[0].amount;
           const wanted = [];
-          for (let m = monthAfter(last.month); m <= current; m = monthAfter(m)) {
-            if (!have.has(m)) wanted.push([m, last.amount]);
+          for (let m = saved[0].month; m <= current; m = monthAfter(m)) {
+            if (have.has(m)) carried = byMonth.get(m);
+            else wanted.push([m, carried]);
           }
           for (const [month, amount] of wanted) {
             db.prepare('INSERT INTO monthly_costs (month, amount, copied, at) VALUES (?, ?, 1, ?)').run(month, amount, now());

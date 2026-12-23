@@ -1466,6 +1466,25 @@ test('monthly costs: the first read in a new month saves it as the month before,
   } finally { cleanup(); }
 });
 
+test('monthly costs: months between two saved months are copied from the month before, whatever order they were saved in', () => {
+  for (const order of [['2026-12', '2026-09'], ['2027-01', '2026-09']]) {
+    const { path, cleanup } = accountsFixture();
+    try {
+      const store = openStore(path, { now: () => new Date(Date.UTC(2026, 11, 3, 12, 0, 0)).toISOString() });
+      try {
+        store.setMonthlyCost(order[0], 500);
+        const read = store.setMonthlyCost(order[1], 200);
+        const by = Object.fromEntries(read.months.map((m) => [m.month, m]));
+        assert.deepEqual([by['2026-10'].amount, by['2026-10'].copied, by['2026-11'].amount, by['2026-11'].copied], [200, true, 200, true], order.join(' then '));
+        assert.equal(by['2026-09'].amount, 200);
+        assert.equal(by[order[0]].amount, 500);
+        assert.equal(by[order[0]].copied, false);
+        if (order[0] === '2026-12') assert.equal(by['2026-12'].amount, 500);
+      } finally { store.close(); }
+    } finally { cleanup(); }
+  }
+});
+
 test('monthly costs: a bad month or amount is refused and writes nothing', () => {
   const { store, cleanup } = fixture();
   try {
