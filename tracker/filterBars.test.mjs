@@ -116,6 +116,9 @@ test('every filter bar shares one look: the same label style and the same wrappi
   const css = source('app.css');
   assert.match(css, /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label, form\.search label \{ font-weight: 600; display: flex; align-items: center; gap: var\(--space-3\); \}/);
   assert.match(css, /\.tasks-bar, form\.report-scope \{ flex-wrap: wrap; justify-content: flex-start; gap: var\(--space-5\) var\(--space-7\); \}/);
+  assert.match(css, /\.tasks-bar \{ gap: var\(--space-3\) var\(--space-5\); font-size: var\(--text-sm\); \}/, 'the Tasks bar is tightened so Search shares the row (SP-690)');
+  assert.match(css, /\.tasks-bar :is\(select, input\) \{ font-size: var\(--text-sm\); padding: var\(--space-1\) var\(--space-2\); \}/);
+  assert.match(css, /\.tasks-bar form\.search input \{ width: calc\(16ch \+ 1rem\); \}/);
   assert.doesNotMatch(css, /\.toolbar \.project-picker/, 'the label look is not tied to one kind of bar');
   assert.match(source('page-tasks.mjs'), /<label for="search-q">Search:<\/label>/, 'Search reads like the pickers: "Search:"');
 });

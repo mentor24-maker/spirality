@@ -364,7 +364,13 @@ button { font: inherit; padding: 0.4rem 1rem; }
 .toolbar { display: flex; gap: var(--space-7); align-items: center; justify-content: space-between; margin-bottom: 1rem; }
 /* Every filter bar (SP-362, SP-403, UI_DOCTRINE 4): the Tasks page's second row and Reporting's. Project first, the other pickers, search, then the pod widening into the free space, wrapping the same way on a narrow window. */
 .tasks-bar, form.report-scope { flex-wrap: wrap; justify-content: flex-start; gap: var(--space-5) var(--space-7); }
-.tasks-bar form.search { min-width: 12rem; }
+/* Tighter so Search fits on the same row (SP-690): smaller gaps, small text and padding, a Search box just wide enough for its placeholder. Only the Tasks bar; Reporting's keeps its own spacing. */
+.tasks-bar { gap: var(--space-3) var(--space-5); font-size: var(--text-sm); }
+.tasks-bar :is(select, input) { font-size: var(--text-sm); padding: var(--space-1) var(--space-2); }
+.tasks-bar :is(.project-picker, .topic-picker, .type-picker, .class-filters label, form.search label) { gap: var(--space-2); }
+.tasks-bar .class-filters { gap: var(--space-3); }
+.tasks-bar form.search { flex: 0 1 auto; min-width: 0; gap: var(--space-2); }
+.tasks-bar form.search input { width: calc(16ch + 1rem); }
 .tasks-bar .class-filters { margin: 0; }
 .tasks-bar .feature-key { margin: 0; }
 /* Every filter bar's labels look the same: bold, "Project:" then its dropdown (SP-403). */

@@ -1,0 +1,3 @@
+## 2026-12-23 — Move Search field to the same row as the filters
+
+The Tasks page's filter bar (Project, Topic, Type, Started By, How It Ended) used to push the Search box down onto a second line on an ordinary laptop window. The bar is now tighter: smaller gaps between the pickers, small text and less padding inside the dropdowns, and a Search box just wide enough for its hint text ("merge conflict"). Everything still reads at the page's small text size, and a narrow window still wraps the bar onto more rows. Only the Tasks bar changed; Reporting's filter bar keeps its own spacing. The filter-bar test now pins the new rules.
