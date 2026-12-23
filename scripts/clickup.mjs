@@ -43,6 +43,7 @@ import {
   findPullRequest, newestFirst, ESCALATE_AT_ROUND,
 } from './lib/loopTrail.mjs';
 import { mergeChoiceStandsOnPass } from '../lib/loopTrail.js';
+import { checkProductionSql } from '../lib/productionSql.mjs';
 import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, databaseFiles, sqlBlockFor, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, urlPath, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
 import { isMachineAuthored, isOperatorAuthored, stripMachineMarker } from './lib/machineComment.mjs';
 import { parseHumanHours, findHumanHours } from '../lib/humanHours.js';
@@ -75,7 +76,7 @@ import {
 import {
   PR_VIEW_FIELDS, markerBookkeeping, recordBookkeeping, emptyBooks, mergeDestination, relayLine,
   handbackAnswer, earlierAnswerIds, handbackPlan, closePlan, questionCardMove, newestQuestionCard, conflictFilingPlan, CATCH_UP_WORKED_STATUSES,
-  mergeWithPreMergeStep, databaseUncheckedLines, relayTimeLeft, commandLine, mergedBusLine, conflictBusLine, busAnnouncer, stalledHandOffPlan, remindStalledHandOff,
+  mergeWithPreMergeStep, databaseUncheckedLines, databaseHold, relayTimeLeft, commandLine, mergedBusLine, conflictBusLine, busAnnouncer, stalledHandOffPlan, remindStalledHandOff,
 } from '../lib/relayLane.js';
 import cardCheck from '../lib/cardCheck.js';
 import { runSecretCheck } from './lib/cardCheckDoppler.mjs';
@@ -686,6 +687,36 @@ function mergeDatabaseFiles(repo, number) {
   const all = readPrFiles(repo, number);
   if (!all) return { ok: false, why: `GitHub did not give PR #${number}'s file list` };
   return { ok: true, files: databaseFiles(all, project.sqlPaths).map((f) => f.filename) };
+}
+
+/**
+ * SP-681: Spirality's own reading of production for a pull request's database
+ * files, made before the merge. Returns `{ read, answer }`: `read` is
+ * `mergeDatabaseFiles`'s result, `answer` is `checkProductionSql`'s (null when
+ * the pull request has no database file or the files could not be read). The
+ * pull request's own files are not on disk yet, so they ride in as extras
+ * read at the head commit; a file that cannot be read there is cannot-tell,
+ * never skipped. Reads only; the answer carries no secret value.
+ */
+async function databaseAnswerFor(repo, number, headSha) {
+  const read = mergeDatabaseFiles(repo, number);
+  if (!read.ok || !read.files.length) return { read, answer: null };
+  const plain = project.productionSql && project.productionSql.history === 'plain-files';
+  const extraFiles = [];
+  for (const path of read.files) {
+    if (!plain) { extraFiles.push({ path }); continue; }
+    const got = gh(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${repo}/contents/${urlPath(path)}?ref=${headSha}`]);
+    if (!got.ok) return { read, answer: { state: 'cannot-tell', reason: `could not read ${path} at the pull request's head commit` } };
+    extraFiles.push({ path, sql: got.stdout });
+  }
+  let answer;
+  try {
+    answer = await checkProductionSql({ root: REPO_ROOT, sqlPaths: project.sqlPaths, productionSql: project.productionSql || null }, { extraFiles });
+  } catch (e) {
+    answer = { state: 'cannot-tell', reason: `the reader failed: ${String(e && e.message || e).split('\n')[0]}` };
+  }
+  if (answer.state === 'missing') answer = { ...answer, onMain: answer.files.filter((f) => !read.files.includes(f)) };
+  return { read, answer };
 }
 
 /**
@@ -3482,6 +3513,16 @@ if (cmd === 'whoami') {
     const dest = mergeDestination(fresh.markdown_description || fresh.description);
     const preMerge = foreign ? null : project.preMergeCommand;
     if (dryRun) {
+      // SP-681: the dry run reads production too (read only), so a held
+      // database pull request prints would-refuse, never would-merge.
+      if (!foreign) {
+        const dryHead = String(prJson.headRefOid || '');
+        const dry = await databaseAnswerFor(prRepo, pr.number, dryHead);
+        const held = !dry.read.ok
+          ? { why: `could not read PR #${pr.number}'s files to tell whether it changes the database (${dry.read.why})` }
+          : dry.read.files.length ? databaseHold({ answer: dry.answer, pr, head: dryHead, base: String(prJson.baseRefName || '') || 'main', blockOf: (f) => f }) : null;
+        if (held) { say(task, 'would-refuse', `PR #${pr.number}: ${held.why}`); return; }
+      }
       const step = preMerge ? `would first run the pre-merge step \`${commandLine(preMerge)}\` for ${String(prJson.headRefOid || '').slice(0, 12) || 'an unknown commit'} (not run in a dry run), then merge ` : '';
       const pinned = `pinned to the reviewed commit ${String(decision.reviewedCommit).slice(0, 12)} (the head must be it, or it plus clean catch-ups of main; not checked in a dry run) `;
       say(task, 'would-merge', `${step}PR #${pr.number} ${pinned}(${gate.reason}); then "${dest.status}" because ${dest.why}`);
@@ -3492,6 +3533,7 @@ if (cmd === 'whoami') {
     // get to route around a standing decision. With a project pre-merge step
     // (SP-185), the step runs first and the merge is pinned to the commit it
     // saw; a step that fails merges nothing and is refused like any gate.
+    const dbReading = foreign ? null : await databaseAnswerFor(prRepo, pr.number, String(prJson.headRefOid || ''));
     const outcome = mergeWithPreMergeStep({
       command: preMerge,
       pr,
@@ -3509,7 +3551,8 @@ if (cmd === 'whoami') {
       runGh: gh,
       runGit: foreign ? null : relayGit,
       timeLeftMs,
-      readDatabaseFiles: foreign ? null : () => mergeDatabaseFiles(prRepo, pr.number),
+      readDatabaseFiles: foreign ? null : () => dbReading.read,
+      databaseAnswer: dbReading ? dbReading.answer : null,
       blockFor: (file, commit) => sqlBlockFor(file, prRepo, commit),
     });
     if (outcome.stage === 'deferred') {
@@ -3563,7 +3606,8 @@ if (cmd === 'whoami') {
           : `This ticket goes back to ${dest.status} for the next build pass, because ${dest.why}.`,
       '',
       ...(outcome.step ? [`The project's pre-merge step (\`${commandLine(preMerge)}\`) passed first.${outcome.step.tail ? ' Its last lines of output:' : ' It printed nothing.'}`, ...(outcome.step.tail ? ['', '```', outcome.step.tail, '```'] : []), ''] : []),
-      ...(!outcome.step && outcome.database ? databaseUncheckedLines(outcome.database) : []),
+      ...(outcome.database && outcome.database.checked ? ['Spirality read the production database first: every database file in this pull request, and every earlier one on main, had run.', ''] : []),
+      ...(!outcome.step && outcome.database && !outcome.database.checked ? databaseUncheckedLines(outcome.database) : []),
       ...(made.lines.length ? [...made.lines, ''] : []),
       '(Automatic — relay merge step.)',
     ].join('\n');
@@ -3814,6 +3858,7 @@ if (cmd === 'whoami') {
     const laneRead = await readCommentsOrProblem(task.id);
     if (!laneRead.comments) return { outcome: 'refused', why: `the ticket's comments could not be read to find the commit review passed (${laneRead.problem})` };
     const laneVerdict = byDateNewestFirst(laneRead.comments).find(isLoopVerdict);
+    const laneDb = await databaseAnswerFor(repo, pr.number, String(view.headRefOid || ''));
     const outcome = mergeWithPreMergeStep({
       command: project.preMergeCommand,
       pr,
@@ -3829,7 +3874,8 @@ if (cmd === 'whoami') {
       runGh: gh,
       runGit: relayGit,
       timeLeftMs,
-      readDatabaseFiles: () => mergeDatabaseFiles(repo, pr.number),
+      readDatabaseFiles: () => laneDb.read,
+      databaseAnswer: laneDb.answer,
       blockFor: (file, commit) => sqlBlockFor(file, repo, commit),
     });
     if (outcome.stage === 'deferred') return { outcome: 'deferred', why: outcome.why };
