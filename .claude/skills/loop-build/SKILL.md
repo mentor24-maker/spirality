@@ -166,6 +166,11 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    whether what it waits on is still open. Skipping it on the last comment's
    reasons is how Spirality's SP-25 sat in `Queued` for 31 hours after both
    its blockers had cleared (Spirality's SP-296), with nothing telling Dane.
+   **The pass never claims it** (SP-704): `queue --claimable` leaves such a
+   ticket out (`skipped <id>: hand-run session only`) and `claim` refuses it
+   with exit 3. Upwork Blaster's UB-36 was claimed and handed back about 60
+   times in one night, each time with a near-identical comment. The re-check
+   below reads the ticket (`get`, `comments`); it never claims it.
 
    - **List its blockers:** every id on its `Waits on:` line, plus each
      blocker its newest hold-back comment names: another ticket, or a word
@@ -179,6 +184,9 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
      input"`. The card says which blockers cleared, when, and how this pass
      checked each one, and that the ticket is ready for a hand-run session.
      Then take the next ticket as usual; the pass does not build it.
+     **First read its `comments`:** when Dane has already answered a card on
+     the same choice, act on his answer and post no new card, never the same
+     options again (CAS-28, SP-474).
    - **Some still open:** skip it. The skip note (your log line, and any
      comment) names only the blockers still open, each with what was checked
      ("SC-791 is still In review"). Never "nothing has changed since …" on
@@ -188,7 +196,8 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
      never counted as cleared.
    - **Do not repeat the same skip comment every pass.** Write a new comment
      only when the still-open blockers differ from what the newest note
-     already says; otherwise the log line is enough.
+     already says; otherwise the log line is enough. When nothing has
+     changed, write nothing to the ticket at all.
 
    **A ticket that belongs to another project.** When the ticket you just
    claimed asks for work in files that live in another project's repository
