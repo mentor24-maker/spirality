@@ -1274,6 +1274,24 @@ The answer is one of four states, and a failure to read is never `ok`:
 
 A secret value is never in the answer, an error or a log line.
 
+**Two kinds of project (SP-683).** The manifest's `productionSql.history` says
+which:
+
+- `supabase-migrations`: numbered migration files, each recorded in
+  production's migration history. `missing` lists the files not recorded.
+- `plain-files`: hand-run `.sql` files with no history. Spirality reads
+  production's tables and columns once and checks every table a file creates
+  and every column it adds (`lib/unappliedSql.js`, moved from the project that
+  first wrote it), following renames and drops across all the files. Its three
+  verdicts map onto the four states: OK is `ok`, UNAPPLIED is `missing` (with
+  `missingObjects` saying what production lacks), CANNOT TELL is `cannot-tell`,
+  and a read that sees no tables at all is `cannot-tell`, never a pass. A file
+  the project has deliberately not run goes in the manifest's `explained`
+  (file path to reason): it is not counted, and is still listed as `excused`
+  with its reason. It cannot see indexes, policies, functions, triggers,
+  constraints or data changes; a green answer means every declared table and
+  column exists, not that every line ran.
+
 ## How a project adopts this contract
 
 1. In the project's own `docs/LOOP_ENGINEERING.md`, replace the sections that
