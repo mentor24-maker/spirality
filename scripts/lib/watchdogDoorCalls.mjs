@@ -80,6 +80,21 @@ export function readAllTickets({ run } = {}) {
   return { rows, why: null };
 }
 
+/**
+ * The status moves of every ticket edited in the last day, as the door's
+ * `status-moves --json` prints them (SP-705, for the claim-churn alarm).
+ * `{ tickets, why }`: tickets null and `why` saying what failed on any failed
+ * read, so an unreadable history is UNKNOWN and never "no churn".
+ */
+export function readStatusMoves({ run } = {}) {
+  const r = runDoor(['status-moves', '--json'], { run });
+  if (r.error || r.status !== 0) return { tickets: null, why: `the door's status-moves read failed: ${firstLine(r)}` };
+  let tickets;
+  try { tickets = JSON.parse(String(r.stdout || '').trim() || 'null'); } catch { tickets = null; }
+  if (!Array.isArray(tickets)) return { tickets: null, why: 'the door printed something that is not a JSON list of tickets with moves' };
+  return { tickets, why: null };
+}
+
 /** Post one message to the project's bus, read back by the door. `{ ok, why }`. */
 export function postToBus(text, { run } = {}) {
   const r = runDoor(['bus-post', '--body-file', '-'], { input: text, run, timeoutMs: 60_000 });
