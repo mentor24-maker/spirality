@@ -936,7 +936,7 @@ export async function drawAgain(draw) {
   recording = reads;
   try {
     await draw();
-    if (recording === reads && lastDrawn?.address === here()) lastDrawn = { address: here(), reads };
+    if (recording === reads && lastDrawn?.address === here()) lastDrawn = { address: here(), reads, ...(lastDrawn.ticking ? { ticking: true } : {}) };
   } finally {
     if (recording === reads) recording = null;
     drawing -= 1;
@@ -944,7 +944,7 @@ export async function drawAgain(draw) {
 }
 
 /** Why this beat must leave the page alone, or null. */
-const hold = () => redrawHold({ hidden: document.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean(main.querySelector('dialog[open]')), fields: fieldsOf(main) });
+const hold = () => redrawHold({ hidden: document.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean(main.querySelector('dialog[open]')), busy: Boolean(main.querySelector('[data-holds-beat]')), fields: fieldsOf(main) });
 
 /** The page's areas that scroll sideways, whose place keepPlace keeps. */
 const SIDEWAYS = '.console';
@@ -970,6 +970,8 @@ function keepPlace() {
   return {
     restore() {
       // A folded stage he had opened is built again before its sort goes back (SP-405).
+      // The page reopening the Add Task box is not him opening it: its toggle must not move focus in, which would hold the Console's beat (SP-669).
+      for (const d of main.querySelectorAll('details.add-task')) if (open.get(key(d)) && !d.open) d.dataset.openedByPage = '1';
       for (const d of main.querySelectorAll('details')) if (open.has(key(d))) { d.open = open.get(key(d)); if (d.open) fillStage(d); }
       for (const { table, stage } of sortableTables()) if (sorts.has(stage)) sorted.get(table)?.apply(sorts.get(stage));
       [...main.querySelectorAll(SIDEWAYS)].forEach((el, i) => { if (i < across.length) el.scrollLeft = across[i]; });

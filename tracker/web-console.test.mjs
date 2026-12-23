@@ -385,7 +385,7 @@ test('Live shows the launches the server sends, newest on the right where they a
 
 test('the Console page: /in-flight and the stage colours drawn, a Console link beside Board and List, remembered for "Tasks", redrawn every beat', () => {
   const app = pageScript();
-  const draw = /async function drawConsole\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(draw, /api\('GET', '\/in-flight'\)/);
   assert.match(draw, /api\('GET', '\/stage-colours'\)/);
   assert.match(draw, /localStorage\.setItem\(VIEW_KEY, 'console'\)/);
@@ -394,7 +394,7 @@ test('the Console page: /in-flight and the stage colours drawn, a Console link b
   // Each place becomes a CSS value set from the page's code, never a style attribute.
   const place = /function placeOnMap\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(place, /el\.style\.setProperty\(prop, el\.dataset\[key\]\)/);
-  assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>/, 'the pod then the tabs at the right of the title row, as on Board and List (SP-326, SP-650)');
+  assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\${all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>/, 'the pod then the tabs at the right of the title row, as on Board and List (SP-326, SP-650)');
   // The view switch names all three in Title Case, the current one marked.
   const sw = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(sw, /\['board', 'Board', [^\]]+\], \['list', 'List', [^\]]+\], \['console', 'Console', '\/console'\]/);
@@ -403,7 +403,7 @@ test('the Console page: /in-flight and the stage colours drawn, a Console link b
   assert.match(/async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2], /\$\{viewSwitch\(board\.project, view\)\}/);
   // "Tasks" in the header reopens the Console when it was chosen last.
   assert.match(app, /await drawTasks\(savedTasksView\(\)\);/);
-  assert.match(/async function drawTasks\(view, opts = \{\}\) \{([\s\S]*?)\n\}/.exec(app)[1], /if \(view === 'console'\) \{\s*history\.replaceState\(null, '', '\/console'\);\s*return drawConsole\(\);/);
+  assert.match(/async function drawTasks\(view, opts = \{\}\) \{([\s\S]*?)\n\}/.exec(app)[1], /if \(view === 'console'\) \{\s*history\.replaceState\(null, '', '\/console'\);\s*return drawConsole\(\{ adding: opts\.adding \}\);/);
   // The minute's beat draws it again whether or not the answer changed, so "in 12 min" counts down.
   assert.match(app, /lastDrawn = \{ address: here\(\), reads, ticking: true \}/);
   assert.match(app, /const changed = drawn\.ticking \|\|/);
@@ -521,7 +521,7 @@ test('the Features key lists each feature on screen with its count, most first, 
 // ── The Console's row under the title (SP-383) ───────────────────────────────
 
 /** The template drawConsole puts in the page, from its first line to its last. */
-const consoleDraw = () => /async function drawConsole\(\) \{([\s\S]*?)\n\}/.exec(pageScript())[1];
+const consoleDraw = () => /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(pageScript())[1];
 
 test('the Console has a row under its title: Project picker, then the Features key (SP-383; the pod moved to the title row, SP-650)', () => {
   const draw = consoleDraw();
@@ -603,7 +603,7 @@ test('a "+N More" tile names the features of the tickets it holds, so a pick dim
 
 test('a click on a feature in the key dims every other tile, a second click shows them all, and the minute redraw keeps the pick', () => {
   const app = pageScript();
-  const draw = /async function drawConsole\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(draw, /pickedFeature = pickedFeature === b\.dataset\.feature \? null : b\.dataset\.feature;/);
   assert.match(draw, /showFeaturePick\(\);\s*putTrail/, 'the pick is put back after every draw');
   const show = /function showFeaturePick\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
@@ -830,7 +830,7 @@ test('tileMoves: an id listed twice counts once, at its first place', () => {
 
 test('the Console reads every tile\'s place before it redraws and slides them after, never on a first draw or with reduced motion', () => {
   const app = pageScript();
-  const draw = /async function drawConsole\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.ok(draw.includes('const before = mapTiles()'));
   assert.ok(draw.indexOf('const before = mapTiles()') < draw.indexOf('main.innerHTML'), 'the places are read before the map is replaced');
   assert.ok(draw.indexOf('slideTiles(before)') > draw.indexOf('placeOnMap()'), 'the slide runs once the new tiles are placed');
@@ -968,7 +968,7 @@ test('no tile ever hides a green arrow or a route\'s point, however full an area
 
 test('with All Projects remembered, the Console\'s Board and List tabs open /board and /list, so a click on one keeps All Projects (SP-429)', () => {
   const app = pageScript();
-  const draw = /async function drawConsole\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   // The lines that choose the tabs' project, run against each thing that can be remembered.
   const pick = /(const project = savedProject\(\);[\s\S]*?const slug = [^\n]*\n)/.exec(draw)[1];
   const sw = /function viewSwitch\(slug, current\) \{[\s\S]*?\n\}/.exec(app)[0];
@@ -981,4 +981,25 @@ test('with All Projects remembered, the Console\'s Board and List tabs open /boa
   assert.match(tabs(null, projects), /href="\/board\/alpha"/, 'nothing remembered: the first project, as before');
   assert.match(tabs('gone', projects), /href="\/board\/alpha"/, 'a project no longer listed: the first');
   assert.equal(tabs('*', []), '', 'no projects at all: no tabs');
+});
+
+// ── The Add Task bar on the Console (SP-669) ────────────────────────────────
+
+test('SP-669: the Console draws the one shared Add Task box under the filter bar, wired, and its filing draws the Console again', () => {
+  const app = pageScript();
+  const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  // One box, drawn by the shared function: Board and List call it too, and the markup lives nowhere else.
+  assert.match(draw, /\$\{renderAddTask\(\{ projects: answer\.projects, project: pickedProject \|\| null, projectName: [^}]*\}\)\}/);
+  assert.equal((app.match(/<details class="add-task">/g) || []).length, 1, 'the box markup is in one place');
+  assert.match(app, /\$\{renderAddTask\(\{ projects, project: board\.project, projectName: board\.projectName \}\)\}/, 'Board and List draw it from the same function');
+  // Under the filter bar, above the pipeline dialog and the map.
+  assert.ok(draw.indexOf('</div>\n    ${filedNote(') > draw.indexOf('renderFilterBar'), 'under the filter bar');
+  assert.ok(draw.indexOf('renderAddTask(') < draw.indexOf('renderConsole(shown'), 'above the map');
+  // All Projects has no Suggest side; one project wires it.
+  assert.match(draw, /wireAddTask\(pickedProject \|\| null, 'console', adding\);\s*if \(pickedProject\) \{\s*wireSuggestNext\(pickedProject, 'console'\);\s*wireSuggestSwitch\(\);\s*\}/);
+  // Filed, or after a Suggest run files, the page draws the Console again with the filed pod.
+  assert.match(draw, /\$\{filed \? filedPod\(filed, uploaded\) : ''\}/);
+  const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(add, /function drawView\(slug, view, opts\) \{\s*return view === 'console' \? drawConsole\(opts\) : drawProject\(slug, view, opts\);/);
+  assert.equal((add.match(/drawProject\(/g) || []).length, 1, 'every redraw goes through drawView');
 });
