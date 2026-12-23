@@ -331,11 +331,19 @@ test('an operator card draws its NEEDED FROM DANE banner in the red box, as `ask
   assert.doesNotMatch(renderComment('An ordinary comment.'), /banner/);
 });
 
+test('the ticket page opens with the Tasks title row: Task Details, the Pipeline Stages pod and the tabs, none current (SP-700)', () => {
+  const src = readFileSync(WEB('page-ticket.mjs'), 'utf8');
+  assert.match(src, /<div class="tasks-head title-row"><h1>Task Details: \$\{escapeHtml\(t\.id\)\}<\/h1><button type="button" class="pipeline-pod"[^>]*><\/button>\$\{viewSwitch\(t\.project, null\)\}<\/div>/);
+  assert.match(src, /<dialog class="pipeline-status"[\s\S]*?<div class="pipeline-details"><\/div>/, 'the Pipeline Status pop-up is on the page');
+  assert.match(src, /wirePipeline\(\);\s*refreshPipeline\(\);/, 'the pod is wired and filled on every draw, so a redraw keeps it');
+  assert.ok(src.indexOf('tasks-head title-row') < src.indexOf('<section class="quick'), 'the row sits above the ticket');
+});
+
 // ── The ticket page's Quick Action section ───────────────────────────────────
 
 test('the ticket page opens on the Quick Action section: in his two statuses one pod on the left to act from, the ticket open on the right (SP-416)', () => {
   const app = pageScript();
-  const page = /const actions = `([\s\S]*?)`;\n  main\.innerHTML = `\s*<section class="quick\$\{inline \? ' loop-has' : ' his-move'\}">([\s\S]*?)<\/section>\s*\$\{inline \? renderFilesMade\(t\) : ''\}`;/.exec(app);
+  const page = /const actions = `([\s\S]*?)`;\n  main\.innerHTML = `\s*<div class="tasks-head title-row">[\s\S]*?<\/dialog>\s*<section class="quick\$\{inline \? ' loop-has' : ' his-move'\}">([\s\S]*?)<\/section>\s*\$\{inline \? renderFilesMade\(t\) : ''\}`;/.exec(app);
   assert.ok(page, 'Quick Action is the whole page: no Details fold after it');
   const [, actions, quick] = page;
   // His move, in order: the answer-is-in line, Merge, Close, Go, Your Answer (SP-423), a held bug report's Approve and Reject.
