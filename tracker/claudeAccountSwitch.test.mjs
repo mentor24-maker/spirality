@@ -150,3 +150,14 @@ test('a switch that read back still succeeds when the refreshed view cannot be r
   assert.equal(done.state.switchAccount, 'beta');
   assert.match(done.state.note, /could not be refreshed/);
 });
+
+test('a write token made after the server started turns the control on without a restart', async () => {
+  const d = fakeDoppler();
+  let access = { run: null, why: 'there is no file' };
+  const sw = createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write: () => access, log: () => {} });
+  assert.equal((await sw.state()).canSwitch, false, 'no token yet: the control is off');
+  await assert.rejects(sw.switchTo('beta'), (e) => e instanceof SwitchError && e.code === 'no-write-access');
+  access = d.write;
+  assert.equal((await sw.state()).canSwitch, true, 'the token appeared: the control is on');
+  assert.equal((await sw.switchTo('beta')).account, 'beta');
+});

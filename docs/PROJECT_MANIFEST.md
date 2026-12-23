@@ -244,7 +244,9 @@ for the Reporting page's Switch Account control, which sets `CLAUDE_ACCOUNT`.
 The lanes' own token (`dopplerLaneTokenFile`) is read-only and stays that way.
 A leading `~/` is the home folder; the file is readable by its owner only and
 holds one word. When it is not named, missing or empty, the page shows the
-account in use and says the switch is not set up; nothing else changes.
+account in use and says the switch is not set up; nothing else changes. The
+file is read each time the control is read or used, so a token made after the
+server started turns it on with no restart.
 
 - **Kind**: text; `null` is the same as left out
 - **Required**: no
