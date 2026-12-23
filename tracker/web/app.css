@@ -59,6 +59,7 @@
   --btn-green-disabled: #aaccaa;
   --btn-orange: #e8730c;
   --btn-orange-hover: #c25e08;
+  --btn-orange-disabled: #e8c4a0;
   --btn-blue: #0000cc;
   --btn-blue-hover: #0000a3;
   --btn-blue-disabled: #aaaacc;
@@ -360,6 +361,7 @@ button { font: inherit; padding: 0.4rem 1rem; }
 .btn-save:hover:not(:disabled) { background: var(--btn-green-hover); border-color: var(--btn-green-hover); }
 .btn-steps { background: var(--btn-orange); border-color: var(--btn-orange); color: var(--btn-flat-ink); }
 .btn-steps:hover:not(:disabled) { background: var(--btn-orange-hover); border-color: var(--btn-orange-hover); }
+.btn-steps:disabled, .btn-steps[aria-disabled="true"] { background: var(--btn-orange-disabled); border-color: var(--btn-orange-disabled); color: var(--btn-flat-ink); }
 .steps-card { padding: 0.6rem 0.8rem; border: 2px solid var(--btn-orange); border-radius: var(--radius-input); }
 .btn-save:disabled, .btn-save[aria-disabled="true"] { background: var(--btn-green-disabled); border-color: var(--btn-green-disabled); color: var(--btn-flat-ink); }
 .btn-danger { background: var(--btn-danger-flat); border-color: var(--btn-danger-flat); color: var(--btn-flat-ink); }
@@ -742,6 +744,7 @@ form.add-comment .row { display: flex; gap: var(--space-5); align-items: center;
 .quick.his-move { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .quick .action-pod { min-width: 0; padding: 40px; border: 1px solid var(--navy); border-radius: var(--radius-container); background: var(--pod-bg); }
 .quick .action-pod > :last-child { margin-bottom: 0; }
+.quick .action-pod:has(.steps-card) { border: 2px solid var(--btn-orange); }
 @media (max-width: 800px) { .quick.his-move { grid-template-columns: minmax(0, 1fr); } }
 nav.trail { font-size: var(--text-sm); color: var(--ink-secondary); margin: -0.5rem 0 1rem; }
 nav.trail a { color: var(--ink-secondary); }

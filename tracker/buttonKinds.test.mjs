@@ -164,10 +164,12 @@ test('the four kinds and two sizes are drawn as UI_DOCTRINE section 3 lists them
     assert.equal(rule(`.${kind}:hover:not(:disabled)`).background, `var(${fill}-hover)`, `${kind} hover`);
     assert.equal(rule(`.${kind}:disabled, .${kind}[aria-disabled="true"]`).background, `var(${fill}-disabled)`, `${kind} disabled`);
   }
-  // The orange kind (a report that he did the steps himself) has a fill and a hover, and no disabled look: it is never drawn disabled.
+  // The orange kind (a report that he did the steps himself) has a fill, a hover and a paler disabled look (the page disables word buttons while an answer posts).
   assert.equal(rule('.btn-steps').background, 'var(--btn-orange)');
   assert.equal(rule('.btn-steps').color, 'var(--btn-flat-ink)');
   assert.equal(rule('.btn-steps:hover:not(:disabled)').background, 'var(--btn-orange-hover)');
+  assert.equal(rule('.btn-steps:disabled, .btn-steps[aria-disabled="true"]').background, 'var(--btn-orange-disabled)');
+  assert.equal(rule('.quick .action-pod:has(.steps-card)').border, '2px solid var(--btn-orange)');
   const small = rule('.btn-sm');
   assert.equal(small.height, 'var(--btn-height-sm)');
   assert.equal(small.padding, '0 0.625rem');

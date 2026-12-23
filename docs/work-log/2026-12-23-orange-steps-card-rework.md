@@ -1,0 +1,3 @@
+## 2026-12-23 — Draw a card's buttons and border orange when Dane must take steps before answering (rework)
+
+Review found three rough edges in the orange "do the steps first" card. The hint under the button said "every step above", but on the ticket page the steps sit below the button, so it now says "every step on this card". The card's own frame on the ticket page (the navy box around his move) now turns orange for a steps card, instead of only a small frame around the button. And the orange button now has a paler look while an answer is posting, like the other buttons, so it no longer looks clickable mid-post.

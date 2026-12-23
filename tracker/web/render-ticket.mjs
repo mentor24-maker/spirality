@@ -1172,7 +1172,7 @@ export function renderWordsAction(t = {}) {
   if (answer?.kind !== 'words') return '';
   return `<form class="words-action${answer.steps ? ' steps-card' : ''}">
         <div class="row">${answer.options.map((o) => renderWordButton(o, 'button', answer.steps)).join('')}</div>
-        <p class="quiet">${answer.steps ? 'Press only after you have done every step above. ' : ''}Posts your answer; the relay acts on it at its next pass.</p>
+        <p class="quiet">${answer.steps ? 'Press only after you have done every step on this card. ' : ''}Posts your answer; the relay acts on it at its next pass.</p>
       </form>`;
 }
 
