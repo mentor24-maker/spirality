@@ -28,8 +28,15 @@ Either way works, from any machine:
   The page shows the new account only after it has read it back.
   The control stays off (the page says why) until the tracker has a Doppler
   token that may write: the one-time setup is in LOOP_ENGINEERING.md,
-  `dopplerWriteTokenFile`. On 2026-12-19 it was not set up yet, so use
-  Terminal.
+  `dopplerWriteTokenFile`. Spirality's manifest names
+  `~/.config/spirality/spirality-switch.doppler-token` (SP-695). The token
+  in it is made once on the Mini, by Dane (a real secret value):
+
+  ```bash
+  mkdir -p ~/.config/spirality && umask 077 && doppler configs tokens create tracker-account-switch --project spirality --config dev --access read/write --plain > ~/.config/spirality/spirality-switch.doppler-token
+  ```
+
+  Until that file holds a token, use Terminal.
 - **In Terminal**, in the Spirality folder (MacBook or Mini):
 
   ```bash
