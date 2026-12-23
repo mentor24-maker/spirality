@@ -1431,6 +1431,78 @@ test('stage colours: set, read back, cleared, kept across a reopen; a bad colour
   } finally { cleanup(); }
 });
 
+test('monthly costs: with nothing saved nothing is copied; a saved month fills the months that have begun, as real amounts that later edits leave alone', () => {
+  const { store, cleanup } = fixture();
+  try {
+    // The fixture's clock is in October 2026.
+    assert.deepEqual(store.monthlyCosts(), { first: '2026-09', current: '2026-10', next: '2026-11', months: [] });
+    const saved = store.setMonthlyCost('2026-09', 200);
+    assert.deepEqual(saved.months, [{ month: '2026-09', amount: 200, copied: false }, { month: '2026-10', amount: 200, copied: true }]);
+    // Changing September afterwards leaves the October that was copied from it.
+    assert.deepEqual(store.setMonthlyCost('2026-09', 300).months, [{ month: '2026-09', amount: 300, copied: false }, { month: '2026-10', amount: 200, copied: true }]);
+    // Typing over a copied month makes it a typed one; next month may be set before it begins.
+    store.setMonthlyCost('2026-10', 450.5);
+    const next = store.setMonthlyCost('2026-11', 0);
+    assert.deepEqual(next.months.map((m) => [m.month, m.amount, m.copied]), [['2026-09', 300, false], ['2026-10', 450.5, false], ['2026-11', 0, false]]);
+  } finally { cleanup(); }
+});
+
+test('monthly costs: the first read in a new month saves it as the month before, every missed month in order', () => {
+  const { path, cleanup } = accountsFixture();
+  try {
+    const clock = { at: Date.UTC(2026, 8, 15, 12, 0, 0) };
+    const store = openStore(path, { now: () => new Date(clock.at).toISOString() });
+    try {
+      store.setMonthlyCost('2026-09', 200);
+      clock.at = Date.UTC(2026, 11, 3, 12, 0, 0);
+      const read = store.monthlyCosts();
+      assert.deepEqual(read.months.map((m) => [m.month, m.amount, m.copied]), [['2026-09', 200, false], ['2026-10', 200, true], ['2026-11', 200, true], ['2026-12', 200, true]]);
+      // Mountain time: the evening of the 30th there is already the 1st in UTC.
+      clock.at = Date.UTC(2027, 0, 1, 3, 0, 0);
+      assert.equal(store.monthlyCosts().current, '2026-12');
+      clock.at = Date.UTC(2027, 0, 1, 8, 0, 0);
+      assert.equal(store.monthlyCosts().months.at(-1).month, '2027-01');
+    } finally { store.close(); }
+  } finally { cleanup(); }
+});
+
+test('monthly costs: months between two saved months are copied from the month before, whatever order they were saved in', () => {
+  for (const order of [['2026-12', '2026-09'], ['2027-01', '2026-09']]) {
+    const { path, cleanup } = accountsFixture();
+    try {
+      const store = openStore(path, { now: () => new Date(Date.UTC(2026, 11, 3, 12, 0, 0)).toISOString() });
+      try {
+        store.setMonthlyCost(order[0], 500);
+        const read = store.setMonthlyCost(order[1], 200);
+        const by = Object.fromEntries(read.months.map((m) => [m.month, m]));
+        assert.deepEqual([by['2026-10'].amount, by['2026-10'].copied, by['2026-11'].amount, by['2026-11'].copied], [200, true, 200, true], order.join(' then '));
+        assert.equal(by['2026-09'].amount, 200);
+        assert.equal(by[order[0]].amount, 500);
+        assert.equal(by[order[0]].copied, false);
+        if (order[0] === '2026-12') assert.equal(by['2026-12'].amount, 500);
+      } finally { store.close(); }
+    } finally { cleanup(); }
+  }
+});
+
+test('monthly costs: a bad month or amount is refused and writes nothing', () => {
+  const { store, cleanup } = fixture();
+  try {
+    store.setMonthlyCost('2026-09', 100);
+    const before = store.monthlyCosts();
+    for (const month of ['2026-08', '2026-12', '2026-9', '2026-13', 'soon', null, 202610]) {
+      assert.throws(() => store.setMonthlyCost(month, 100), (e) => e instanceof StoreError && e.code === 'bad-month', String(month));
+    }
+    for (const amount of [-1, 1_000_000.01, 1_000_001, 10.005, NaN, Infinity, '50', '', null, undefined]) {
+      assert.throws(() => store.setMonthlyCost('2026-10', amount), (e) => e instanceof StoreError && e.code === 'bad-amount', String(amount));
+    }
+    store.setMonthlyCost('2026-10', 1_000_000);
+    store.setMonthlyCost('2026-10', 0.01);
+    assert.deepEqual(store.monthlyCosts().months.map((m) => m.amount), [100, 0.01]);
+    assert.notDeepEqual(before.months, store.monthlyCosts().months);
+  } finally { cleanup(); }
+});
+
 /** A store whose clock only moves when the test moves it, with one person and one machine. */
 function accountsFixture() {
   const dir = mkdtempSync(join(tmpdir(), 'tracker-store-'));

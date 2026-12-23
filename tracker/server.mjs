@@ -1347,6 +1347,21 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
     }
 
+    // The Reporting page's Monthly Cost popup: what the system costs each
+    // month. Anyone signed in reads them; only an admin sets one, never a loop.
+    if (parts.length === 1 && parts[0] === 'monthly-costs') {
+      if (method === 'GET') return [200, store.monthlyCosts()];
+      if (method === 'PUT') {
+        if (me.kind !== 'human') {
+          throw new HttpError(403, 'people-only', 'only a person can set the monthly cost; a loop sign-in may not.');
+        }
+        requireAdmin(me, 'set the monthly cost');
+        const body = await readJson(req);
+        checkBody(body, me, ['month', 'amount']);
+        return [200, store.setMonthlyCost(body.month, body.amount)];
+      }
+    }
+
     // Dane's page: the Settings page's Pipeline Controls. Anyone
     // signed in reads them for the projects they may see, and a lane reads
     // its own project's (`npm run clickup -- settings`); only the project's

@@ -2418,6 +2418,41 @@ test('stage colours: anyone signed in reads all eight in STAGE_ORDER; a person s
   } finally { await f.cleanup(); }
 });
 
+test('monthly costs: anyone signed in reads them; a person who is an admin sets a month; a loop is 403; a bad month or amount is 400; nothing changes', async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.call('GET', '/monthly-costs', { token: null })).status, 401);
+    const empty = await f.call('GET', '/monthly-costs');
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.months, []);
+    assert.equal(empty.body.first, '2026-09');
+
+    const saved = await f.call('PUT', '/monthly-costs', { token: f.humanToken, body: { month: '2026-09', amount: 200 } });
+    assert.equal(saved.status, 200, saved.text);
+    assert.deepEqual(saved.body.months[0], { month: '2026-09', amount: 200, copied: false });
+    // Read back by another sign-in: the amounts are the tracker's.
+    assert.deepEqual((await f.call('GET', '/monthly-costs', { token: f.machineToken })).body.months[0], { month: '2026-09', amount: 200, copied: false });
+
+    const before = f.store.monthlyCosts();
+    const loop = await f.call('PUT', '/monthly-costs', { token: f.machineToken, body: { month: '2026-09', amount: 1 } });
+    assert.equal(loop.status, 403);
+    assert.match(loop.body.message, /only a person/);
+    // A person who is not an admin reads the months but may not set one.
+    const editor = f.store.createActor({ kind: 'human', name: 'Eddie' });
+    f.store.setRole({ actor: editor.id, role: 'editor', by: f.human.id });
+    const notAdmin = await f.call('PUT', '/monthly-costs', { token: f.store.issueToken(editor.id), body: { month: '2026-09', amount: 1 } });
+    assert.equal(notAdmin.status, 403);
+    assert.equal(notAdmin.body.error, 'admin-only');
+    assert.equal((await f.call('GET', '/monthly-costs', { token: f.store.issueToken(editor.id) })).status, 200);
+    for (const body of [{ month: '2026-09', amount: -5 }, { month: '2026-09', amount: 'x' }, { month: '2026-09', amount: 1.234 }, { month: '2026-09', amount: 2_000_000 }, { month: '2026-08', amount: 5 }, { month: '2099-01', amount: 5 }, { month: '2026-09' }, { month: '2026-09', amount: 5, extra: 1 }]) {
+      const bad = await f.call('PUT', '/monthly-costs', { token: f.humanToken, body });
+      assert.equal(bad.status, 400, JSON.stringify(body));
+      assert.ok(bad.body.message);
+    }
+    assert.deepEqual(f.store.monthlyCosts(), before, 'a refused save stores nothing');
+  } finally { await f.cleanup(); }
+});
+
 test('project changes, adding a project, invites, setup answers and stage colours are an admin\'s alone: an editor, contributor, reviewer or viewer is 403 admin-only and nothing changes; a loop is still people-only; an admin still succeeds', async () => {
   const f = await setupFixture();
   try {
