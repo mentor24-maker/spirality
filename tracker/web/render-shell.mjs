@@ -237,13 +237,14 @@ export function wakesEvery(seconds) {
  * turns an ISO time into the page's own time format. A stage with no pass
  * logged yet says "No passes logged yet". While a stage runs, its Last Ended
  * cell is the previous pass's and says "Previous pass: …". A missing or malformed answer says
- * PIPELINE_UNAVAILABLE.
+ * PIPELINE_UNAVAILABLE. Each stage's name is a button that opens its panel
+ * (renderStageOverlay in render-docs.mjs), drawn over the table by the page.
  */
 export function renderPipelineDetails(answer, timeOf) {
   const stages = Array.isArray(answer?.stages) ? answer.stages : null;
   if (!stages || !stages.length) return `<p class="unavailable">${escapeHtml(PIPELINE_UNAVAILABLE)}.</p>`;
   const row = (s) => {
-    const name = `<th scope="row">${escapeHtml(s.name)}</th>`;
+    const name = `<th scope="row"><button type="button" class="link" aria-haspopup="true" data-stage-open="${escapeHtml(String(s.name).toLowerCase())}">${escapeHtml(s.name)}</button></th>`;
     const wakes = `<td>${escapeHtml(wakesEvery(s.interval))}</td>`;
     if (!s.logged) return `<tr>${name}<td colspan="3" class="quiet">${s.paused ? `Paused (${escapeHtml(pausedWords(s))}); ` : ''}No passes logged yet</td>${wakes}</tr>`;
     let next;
