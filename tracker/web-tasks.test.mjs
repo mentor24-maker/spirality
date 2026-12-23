@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { searchTickets, PRIORITIES } from './pageData.mjs';
-import { renderProjectPicker, renderTopicPicker, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, lookupTicket, activeFilters, redrawHold, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
+import { renderProjectPicker, renderTopicPicker, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
@@ -244,7 +244,75 @@ test('the list and the board draw one object: the toggle keeps the project and o
   assert.match(app, /\$\{viewSwitch\(board\.project, view\)\}/);
   const views = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(views, /const at = \(v\) => \(slug == null \? `\/\$\{v\}` : `\/\$\{v\}\/\$\{encodeURIComponent\(slug\)\}`\);/);
-  assert.match(views, /\['board', 'Board', at\('board'\)\], \['list', 'List', at\('list'\)\]/);
+  assert.match(views, /\['board', 'Board', at\('board'\)\], \['list', 'List', at\('list'\)\], \['lanes', 'Lanes', at\('lanes'\)\], \['console', 'Console', '\/console'\]/, 'the tabs read Board, List, Lanes, Console');
+});
+
+// ── The Lanes view ───────────────────────────────────────────────────────────
+
+const laneHead = (c) => `<h2>${c.status}<span class="count">${c.tickets.length}</span></h2>`;
+const laneTicket = (id, project, extra = {}) => ({ id, name: `Ticket ${id} <b>`, project, tags: [], waiting: false, ...extra });
+const laneProjects = [
+  { slug: 'alpha', name: 'Alpha', prefix: 'AL', logo: 'https://alpha.example/logo.png' },
+  { slug: 'beta', name: 'Beta <i>', prefix: 'BE', logo: null },
+  { slug: 'gamma', name: 'Gamma', prefix: 'GA', logo: null },
+];
+
+test('Lanes draws one lane per project with a task in a working stage, in the picker\'s order, and none for a project without', () => {
+  const columns = [
+    { status: 'Queued', tickets: [laneTicket('BE-1', 'beta'), laneTicket('AL-1', 'alpha')] },
+    { status: 'Building', tickets: [laneTicket('AL-2', 'alpha')] },
+  ];
+  const html = renderLanes(columns, laneProjects, laneHead);
+  assert.deepEqual([...html.matchAll(/<div class="lane" data-project="([^"]+)"/g)].map((m) => m[1]), ['alpha', 'beta'], 'gamma has no task: no lane');
+  assert.match(html, /Beta &lt;i&gt;/, 'project text is escaped');
+  assert.equal(renderLanes(columns.map((c) => ({ ...c, tickets: [] })), laneProjects, laneHead).includes('class="lane"'), false);
+});
+
+test('a Lanes task is one icon tile in its project\'s lane under its stage, with no text but the popup', () => {
+  const columns = [
+    { status: 'Queued', tickets: [laneTicket('AL-1', 'alpha', { tags: ['Feature X'], waiting: true })] },
+    { status: 'Building', tickets: [laneTicket('BE-1', 'beta')] },
+  ];
+  const html = renderLanes(columns, laneProjects, laneHead);
+  assert.equal([...html.matchAll(/<a class="tile lane-tile/g)].length, 2, 'each task is drawn once');
+  const alpha = /<div class="lane" data-project="alpha">([\s\S]*?)<\/div><\/div>(?=<div class="lane"|<\/div>$)/.exec(html)?.[0] ?? '';
+  assert.match(alpha, /class="tile lane-tile feature feature-\d+ waiting" href="\/t\/AL-1"/, 'the ring and the feature colour, as on the Console');
+  assert.match(alpha, /<img class="tile-logo" src="https:\/\/alpha.example\/logo.png"/, 'the project\'s logo');
+  assert.match(html, /<span class="tile-prefix" aria-hidden="true">BE<\/span>/, 'prefix letters when there is no logo');
+  const visible = html.replace(/<span class="tile-popup-text"[\s\S]*?<\/span><\/span>(?=<span class="tile-picture")/g, '').replace(/(aria-label|href)="[^"]*"/g, '');
+  assert.doesNotMatch(visible, /AL-1|Ticket AL-1/, 'no id or title is drawn outside the popup and the spoken label');
+  assert.match(html, /aria-label="AL-1: Ticket AL-1 &lt;b&gt;\. Queued; feature Feature X; waiting on you\."/, 'the spoken label, escaped');
+  assert.match(html, /<strong class="pop-title">AL-1: Ticket AL-1 &lt;b&gt;<\/strong>/, 'the Console\'s popup text rides in the tile');
+});
+
+test('Lanes: every heading count equals its column\'s tiles, and every cell has a +N slot', () => {
+  const columns = [{ status: 'Queued', tickets: [laneTicket('AL-1', 'alpha'), laneTicket('BE-1', 'beta'), laneTicket('AL-2', 'alpha')] }];
+  const html = renderLanes(columns, laneProjects, laneHead);
+  assert.match(html, /Queued<span class="count">3<\/span>/);
+  assert.equal([...html.matchAll(/<a class="tile lane-tile/g)].length, 3);
+  assert.equal([...html.matchAll(/<span class="lane-more" hidden><\/span>/g)].length, 2, 'one +N slot per cell, hidden until needed');
+});
+
+test('laneFit: one tile is the largest size; thirty are smaller and all fit; past the smallest size the rest become +N', () => {
+  const [biggest] = LANE_TILE_SIZES;
+  const smallest = LANE_TILE_SIZES[LANE_TILE_SIZES.length - 1];
+  assert.deepEqual(laneFit(1, 120, 90, 2), { size: biggest, shown: 1 });
+  const thirty = laneFit(30, 120, 90, 2);
+  assert.ok(thirty.size < biggest && thirty.shown === 30);
+  const fits = (r, w, h, gap) => Math.floor((w + gap) / (r.size + gap)) * Math.floor((h + gap) / (r.size + gap)) >= r.shown;
+  assert.ok(fits(thirty, 120, 90, 2), 'the 30 fit inside the cell');
+  const many = laneFit(500, 120, 90, 2);
+  assert.equal(many.size, smallest);
+  assert.ok(many.shown < 500 && many.shown > 0 && fits({ size: smallest, shown: many.shown + 1 }, 120, 90, 2), 'the shown tiles and the +N fit');
+  assert.deepEqual(laneFit(3, 0, 0, 2), { size: smallest, shown: 0 }, 'a cell with no room shows none, only its count');
+});
+
+test('Lanes is a Tasks view: routed, remembered, drawn by drawProject, with no inline style written', () => {
+  const app = pageScript();
+  assert.match(app, /\^\\\/\(board\|list\|lanes\)\(\?:\\\/\(\[\^\/\]\+\)\)\?\$/, 'the route pattern names lanes');
+  assert.match(app, /v === 'board' \|\| v === 'lanes' \? v : 'list'/, 'Lanes is remembered as the last Tasks view');
+  assert.match(app, /view === 'lanes'\s*\? renderLanes\(laneColumns, projects, laneHead\)/, 'drawProject draws the lanes');
+  assert.doesNotMatch(readFileSync(WEB('render-tasks.mjs'), 'utf8').split('export const LANE_TILE_SIZES')[1], /style="/, 'no inline style="" in the lanes markup');
 });
 
 test('each ticket on the board carries its assignee\'s name and its last change, for the list', async () => {

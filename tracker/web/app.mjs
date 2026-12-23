@@ -807,9 +807,12 @@ export const repoOf = (p) => (isRepo(p.repo)
   ? `<a href="https://github.com/${escapeHtml(p.repo)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.repo)}</a>`
   : '<span class="quiet">none</span>');
 
-/** The remembered project view, Board or List; a browser that will not keep it (or that last chose the Console) answers "list". */
+/** The remembered project view, Board, Lanes or List; a browser that will not keep it (or that last chose the Console) answers "list". */
 export function savedView() {
-  try { return localStorage.getItem(VIEW_KEY) === 'board' ? 'board' : 'list'; } catch { return 'list'; }
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === 'board' || v === 'lanes' ? v : 'list';
+  } catch { return 'list'; }
 }
 
 /** The Tasks view "Tasks" in the header reopens: "console" when the Console was chosen last (SP-233), else savedView(). */
@@ -824,7 +827,7 @@ export function savedProjectHref(project) {
 }
 
 /**
- * The Tasks page's view switch: Board and List for project `slug`, then the
+ * The Tasks page's view switch: Board, List and Lanes for project `slug`, then the
  * Console (every project), `current` marked. A tab bar (UI_DOCTRINE 5,
  * SP-322) drawn as the last item of the Tasks title row, at its right-hand
  * end (SP-326): each tab is its own address, so a link with `aria-current`.
@@ -833,7 +836,7 @@ export function savedProjectHref(project) {
  */
 export function viewSwitch(slug, current) {
   const at = (v) => (slug == null ? `/${v}` : `/${v}/${encodeURIComponent(slug)}`);
-  const views = [['board', 'Board', at('board')], ['list', 'List', at('list')], ['console', 'Console', '/console']];
+  const views = [['board', 'Board', at('board')], ['list', 'List', at('list')], ['lanes', 'Lanes', at('lanes')], ['console', 'Console', '/console']];
   return `<nav class="tabs" aria-label="View">${views.map(([v, label, href]) => `<a href="${href}"${v === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
 }
 
@@ -880,7 +883,7 @@ const here = () => location.pathname + location.search;
 /** The ticket id a `/t/<id>` address opens, or null. */
 const ticketAt = () => { const m = /^\/t\/([^/]+)$/.exec(location.pathname); return m ? decodeURIComponent(m[1]) : null; };
 /** The project slug a `/board/<slug>` or `/list/<slug>` address opens, or null. */
-const boardAt = () => { const m = /^\/(?:board|list)\/([^/]+)$/.exec(location.pathname); return m ? decodeURIComponent(m[1]) : null; };
+const boardAt = () => { const m = /^\/(?:board|list|lanes)\/([^/]+)$/.exec(location.pathname); return m ? decodeURIComponent(m[1]) : null; };
 
 /**
  * Draw the page the address names. Waiting on you, a board or list and a
@@ -913,7 +916,7 @@ export async function route({ place = null } = {}) {
     if (pipelineState) showHealth();
     else refreshPipeline();
     const ticket = /^\/t\/([^/]+)$/.exec(location.pathname);
-    const project = /^\/(board|list)(?:\/([^/]+))?$/.exec(location.pathname);
+    const project = /^\/(board|list|lanes)(?:\/([^/]+))?$/.exec(location.pathname);
     const projects = location.pathname === '/projects';
     const newProject = location.pathname === '/projects/new';
     const details = !newProject && /^\/projects\/([^/]+)$/.exec(location.pathname);

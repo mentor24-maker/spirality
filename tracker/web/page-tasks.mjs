@@ -7,10 +7,10 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort } from './render.mjs';
+import { canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderLanes, laneFit } from './render.mjs';
 import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
-import { drawConsole } from './page-console.mjs';
+import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { filedPod, wireAddTask, renderAddTask, filedNote, wireSuggestNext, wireSuggestSwitch, wireFiledPod } from './page-add-task.mjs';
 
 /**
@@ -248,7 +248,12 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const live = liveColumn && { ...liveColumn, tickets: liveColumn.tickets.slice().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)) };
 
   // The error line a refused delete fills, then the stages.
-  const stages = `<p class="error list-note" role="alert" hidden></p>${view === 'board'
+  // Lanes: the working stages across, one lane per project with a task in them, icon tiles only.
+  const laneHead = (c) => `<h2><span class="stage-name">${escapeHtml(c.status)}</span><span class="count quiet">${c.tickets.length}</span></h2>`;
+  const laneColumns = working.map((c) => ({ ...c, tickets: c.tickets.map((t) => ({ ...t, project: t.project ?? board.project })) }));
+  const stages = `<p class="error list-note" role="alert" hidden></p>${view === 'lanes'
+    ? renderLanes(laneColumns, projects, laneHead)
+    : view === 'board'
     ? `<div class="board">${working.map(column).join('')}</div>${live ? `<div class="list board-live">${group(live)}</div>` : ''}`
     : `<div class="list">${columns.map(group).join('')}</div>`}`;
   // SP-362, SP-650: the title row holds the title, the Pipeline Stages pod and the Board / List / Console
@@ -280,9 +285,13 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     el.style.setProperty('--stage-tint', look.tint);
     el.style.setProperty('--stage-text', look.text);
   }
-  if (!into) putTrail([{ label: board.projectName, href: '/projects' }, { label: view === 'board' ? 'Board' : 'List' }]);
+  if (!into) putTrail([{ label: board.projectName, href: '/projects' }, { label: view === 'board' ? 'Board' : view === 'lanes' ? 'Lanes' : 'List' }]);
   const sortable = view === 'board' ? (live ? [live] : []) : columns;
   wireSortHeadings(sortable);
+  if (view === 'lanes') {
+    fitLanes(main);
+    wireTilePopups();
+  }
   // A class filter changed: keep it, and draw the project again through it.
   for (const select of main.querySelectorAll('.class-filters select')) {
     select.addEventListener('change', () => {
@@ -353,6 +362,26 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     });
   }
 }
+
+/**
+ * Size each Lanes cell's tiles to the cell (laneFit): the largest step that
+ * holds them all, or the smallest with the tiles that fit and a "+N" for the
+ * rest. The size is set as a property after drawing (the page allows no
+ * inline style), and a tile past the count is hidden, never scrolled.
+ */
+export function fitLanes(root = main) {
+  for (const cell of root.querySelectorAll('.lanes .lane-cell')) {
+    const tiles = [...cell.querySelectorAll('a.lane-tile')];
+    const gap = parseFloat(getComputedStyle(cell).columnGap) || 0;
+    const { size, shown } = laneFit(tiles.length, cell.clientWidth, cell.clientHeight, gap);
+    cell.style.setProperty('--lane-size', `${size}px`);
+    tiles.forEach((tile, i) => { tile.hidden = i >= shown; });
+    const more = cell.querySelector('.lane-more');
+    more.textContent = `+${tiles.length - shown}`;
+    more.hidden = shown >= tiles.length;
+  }
+}
+window.addEventListener('resize', () => fitLanes());
 
 /** SP-405: each folded stage's builder, by its block, until it has been opened once. */
 const fillers = new WeakMap();

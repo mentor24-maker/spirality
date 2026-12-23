@@ -1,0 +1,5 @@
+## 2026-12-23 — Board > Tasks: Add Lanes view
+
+The Tasks page has a fourth tab, Lanes, between List and Console. It shows the same stage headings as the Board across the top, and under them one horizontal lane for each project that has work in those stages. Each task is a small picture tile with no words: the project's logo (or its two-letter prefix), the orange ring when the task is waiting on Dane, and the feature colour, just as on the Console. Hovering a tile shows the Console's popup, and clicking it opens the ticket.
+
+The tiles size themselves to the space where a stage meets a lane: a cell with one task draws it large, a cell with thirty draws them smaller so all fit, and a cell that is fuller still shows the ones that fit and a "+N" for the rest. Nothing scrolls and nothing hangs out of its cell. It reads the same board data the Board and List already use, so nothing changed on the server except that `/lanes` and `/lanes/<project>` open the page. Lanes is remembered as the last Tasks view, so "Tasks" in the header reopens it.
