@@ -1275,6 +1275,19 @@ project's alert phone once each morning, from 8 AM Mountain, first line
 `🔴 PRODUCTION` (`tracker/productionSqlText.mjs`). The name is the constant
 `PRODUCTION_SQL_CHECK` in `lib/healthReport.mjs`, and nowhere else.
 
+**Spirality writes this report itself (SP-684).** A project runs no job for
+it. Each relay pass, for every project whose manifest names a database folder,
+`scripts/production_sql_report.mjs` (the step is `scripts/lib/relay_production_sql.sh`)
+reads production with the reader below and says it through the `health-report`
+door under the relay's own sign-in: `alarm` naming the waiting files (the
+count when they do not all fit in the note's 300 characters), `ok` only after
+a read that found none, `warn` ("could not read production: <reason>") when it
+could not tell. A project with no database folder writes nothing. `--every` is
+the relay's own wake time, so a stopped relay shows Cannot Tell. The step has
+its own limit (`RELAY_PRODUCTION_SQL_LIMIT_SECONDS`, 90 seconds; in practice
+two key reads and one web call), a failed save is one `production-sql: FAILED`
+line, and it never changes the pass's verdict.
+
 ## Which database files have not run on production (SP-682)
 
 Spirality, not each project, answers "which of this project's database files
