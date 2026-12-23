@@ -159,7 +159,7 @@ step to take.
    <one line, 10 to 20 words, plain English, the most important words first, saying what the ticket does>
 
    ## Type
-   <Feature | Fix | Operational | Documentation>: <one line on why>
+   <Feature | Fix | Operational | Documentation | UX>: <one line on why>
    ## Goal
    ## Scope
    ## Non-goals
@@ -175,7 +175,9 @@ step to take.
    **Every spec proposes its type** (`docs/LOOP_CONTRACT.md`, "A ticket's
    type, who started it and how it ended"; it was called its kind until
    2026-11-28): exactly one of Feature, Fix,
-   Operational or Documentation, judged inside the project whose queue the
+   Operational, Documentation or UX (UX only for a change to how the
+   project's screens look, read or feel to use, with no new capability, as the
+   contract's `ux` row says), judged inside the project whose queue the
    ticket is in, on the `## Type` line with one line on why. In Spirality the
    loop, the lanes and the tracker's pages are features; a change to the
    tracker's Docs page is a Feature, not Documentation. After the `describe`
