@@ -66,7 +66,7 @@ import busFallback from '../lib/busFallback.js';
 import trackerBus from '../lib/trackerBus.js';
 
 const { isTeamChatTask } = busFallback;
-const { isAlarmPost, alarmText } = trackerBus;
+const { isAlarmPost, alarmText, postMessage } = trackerBus;
 
 const { OPERATOR_LANE } = waitingOnOperator;
 
@@ -244,9 +244,11 @@ function failedTo(where, err) {
  */
 function createAlarmChannel({
   store, sendText, pageUrl, log, retryMs = 0, maxRetryMs = retryMs, now = Date.now,
-  setTimer = defaultSetTimer, clearTimer = clearTimeout,
+  setTimer = defaultSetTimer, clearTimer = clearTimeout, repeatHoldMs = ALARM_REPEAT_HOLD_MS,
 }) {
   const sent = new Set();
+  /** problem key -> when an alarm of that problem was last texted. In memory, like the rest. */
+  const lastTexted = new Map();
   /** comment id -> `{ ticketId, text, attempts, notBefore }`. */
   const pending = new Map();
   const toldNoPhone = new Set();
@@ -274,6 +276,16 @@ function createAlarmChannel({
       return;
     }
     toldNoPhone.delete(slug);
+    // The same problem texted a moment ago: hold this one (it stays on the bus
+    // and in the page count). Production SQL waiting is never held.
+    const key = `${project.slug ?? slug}|${alarmKey(wanted.text)}`;
+    const before = lastTexted.get(key);
+    if (before !== undefined && now() - before < repeatHoldMs && !isProductionSqlAlarm(wanted.text)) {
+      pending.delete(commentId);
+      sent.add(commentId);
+      log(`bus alarm text held: comment ${commentId} on ${ticket.id}, the same alarm was texted at ${mountainTime(before)}.`);
+      return;
+    }
     wanted.attempts += 1;
     try {
       await sendText({ to: project.alertPhone, text: alarmText({ ticketId: ticket.id, projectName: project.name, text: wanted.text, pageUrl, projectSlug: project.slug }) });
@@ -286,6 +298,7 @@ function createAlarmChannel({
     }
     pending.delete(commentId);
     sent.add(commentId);
+    lastTexted.set(key, now());
     log(`bus alarm text sent: comment ${commentId} on ${ticket.id} to the project's alert phone.`);
   }
 
@@ -339,6 +352,24 @@ function createAlarmChannel({
       timer = null;
     },
   };
+}
+
+/** How long a repeat of the same machine alarm is held after one was texted. */
+export const ALARM_REPEAT_HOLD_MS = 6 * 60 * 60_000;
+
+/** The alarm's first line with numbers (times, percentages, sizes, ticket ids) blanked, so repeats share a key. */
+function alarmKey(text) {
+  const first = postMessage(text).split('\n').find((l) => l.trim()) ?? '';
+  return first.toLowerCase().replace(/\b[a-z]{1,6}-\d+\b/g, '#').replace(/\d+(?:[.,:/]\d+)*/g, '#').replace(/\s+/g, ' ').trim();
+}
+
+/** An alarm about production SQL waiting to run: always texted, never held. */
+function isProductionSqlAlarm(text) {
+  return /\bsql\b/i.test(postMessage(text).split('\n').find((l) => l.trim()) ?? '');
+}
+
+function mountainTime(ms) {
+  return new Date(ms).toLocaleString('en-US', { timeZone: 'America/Denver', hour12: true }) + ' MT';
 }
 
 function defaultSetTimer(fn, ms) {

@@ -993,3 +993,56 @@ test('a retry timer that fires a moment early sets itself again rather than leav
   assert.equal(f.texts.length, 1);
   await f.cleanup();
 });
+
+// ── A repeating machine alarm texts once, then is held for six hours (SP-678) ──
+
+test('the same alarm 10 minutes later is held, with one log line; the bus keeps both', async () => {
+  const f = await busFixture();
+  await f.post('ALARM: mini: disk 91% free 8.2 GB');
+  f.clock.t += 10 * 60_000;
+  const r = await f.post('ALARM: mini: disk 92% free 7.9 GB');
+  assert.equal(f.texts.length, 1);
+  assert.equal(f.lines.filter((l) => l.startsWith(`bus alarm text held: comment ${r.body.id} on SB-1, the same alarm was texted at `)).length, 1, f.lines.join('\n'));
+  await f.cleanup();
+});
+
+test('the same alarm 6 hours and 1 minute later texts again', async () => {
+  const f = await busFixture();
+  await f.post('ALARM: mini: disk 91% free 8.2 GB');
+  f.clock.t += 6 * 60 * 60_000 + 60_000;
+  await f.post('ALARM: mini: disk 90% free 8.0 GB');
+  assert.equal(f.texts.length, 2);
+  await f.cleanup();
+});
+
+test('an alarm with a different first line texts at once', async () => {
+  const f = await busFixture();
+  await f.post('ALARM: mini: loop-build FAILED');
+  f.clock.t += 5_000;
+  await f.post('ALARM: mini: loop-review FAILED');
+  assert.equal(f.texts.length, 2);
+  await f.cleanup();
+});
+
+test('a production SQL alarm texts every time', async () => {
+  const f = await busFixture();
+  await f.post('ALARM: sc: SQL waiting for you: 2 files not run on production');
+  f.clock.t += 60_000;
+  await f.post('ALARM: sc: SQL waiting for you: 2 files not run on production');
+  assert.equal(f.texts.length, 2);
+  await f.cleanup();
+});
+
+test('a held alarm is never retried later as if it had failed', async () => {
+  const f = await busFixture();
+  await f.post('ALARM: mini: stale checkout 3');
+  f.clock.t += 60_000;
+  const r = await f.post('ALARM: mini: stale checkout 4');
+  assert.equal(f.texts.length, 1);
+  await f.notifier.kick?.();
+  f.clock.t += 2 * 60_000;
+  await f.post('a routine post');
+  assert.equal(f.texts.length, 1);
+  assert.equal(f.lines.filter((l) => l.includes(`comment ${r.body.id}`)).length, 1, f.lines.join('\n'));
+  await f.cleanup();
+});
