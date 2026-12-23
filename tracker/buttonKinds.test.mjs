@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { declarationsOf, rootTokens } from './cssTokens.mjs';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
-import { renderMergeAction, renderGoAction, renderCloseAction, renderBugReportActions, renderMlistAnswer } from './web/render.mjs';
+import { renderMergeAction, renderGoAction, renderCloseAction, renderBugReportActions, renderMlistAnswer, renderWordsAction, answerControl, needsSteps } from './web/render.mjs';
 import operatorCard from '../lib/operatorCard.js';
 
 const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
@@ -40,7 +40,7 @@ export const EXCEPTIONS = Object.freeze({
   'pipeline-pod': 'the Pipeline Status pod in the Tasks toolbar, a card that opens a dialog',
 });
 
-const KINDS = ['btn-primary', 'btn-save', 'btn-danger'];
+const KINDS = ['btn-primary', 'btn-save', 'btn-danger', 'btn-steps'];
 const SIZES = ['btn-sm'];
 
 /** The classes of an opening tag, or [] when it has none. */
@@ -164,6 +164,10 @@ test('the four kinds and two sizes are drawn as UI_DOCTRINE section 3 lists them
     assert.equal(rule(`.${kind}:hover:not(:disabled)`).background, `var(${fill}-hover)`, `${kind} hover`);
     assert.equal(rule(`.${kind}:disabled, .${kind}[aria-disabled="true"]`).background, `var(${fill}-disabled)`, `${kind} disabled`);
   }
+  // The orange kind (a report that he did the steps himself) has a fill and a hover, and no disabled look: it is never drawn disabled.
+  assert.equal(rule('.btn-steps').background, 'var(--btn-orange)');
+  assert.equal(rule('.btn-steps').color, 'var(--btn-flat-ink)');
+  assert.equal(rule('.btn-steps:hover:not(:disabled)').background, 'var(--btn-orange-hover)');
   const small = rule('.btn-sm');
   assert.equal(small.height, 'var(--btn-height-sm)');
   assert.equal(small.padding, '0 0.625rem');
@@ -236,4 +240,25 @@ test('every answer button is the Save green, never the blue main action (UI_DOCT
   // A free-text reply is not the answer the card asked for: it stays secondary.
   const other = renderMlistAnswer({ ...waiting, comments: [card('Reply "go" to queue it as written.', 'Your move: Reply: "go", or what to change.')] });
   assert.deepEqual(classesOf(answerButton(other, 'mlist-answer mlist-text')), ['btn']);
+});
+
+test('a run-sheet card draws an orange answer button and border; every other card stays green (RS-101)', () => {
+  const sheet = card('1. Open Terminal and run the script.\n2. Check the dashboard.\n3. Confirm the page loads.', 'Your move: Reply "pushed" once all three steps pass.');
+  const t = { ...waiting, comments: [sheet] };
+  assert.equal(answerControl(t).steps, true);
+  const page = renderWordsAction(t);
+  assert.match(page, /class="words-action steps-card"/);
+  assert.deepEqual(classesOf(/<button[^>]*>/.exec(page)[0]), ['btn', 'btn-steps']);
+  const phone = renderMlistAnswer(t);
+  assert.match(phone, /class="mlist-answers steps-card"/);
+  assert.deepEqual(classesOf(answerButton(phone, 'mlist-answer mlist-word')), ['btn', 'btn-steps']);
+  // One numbered line is not a run-sheet, and neither is a plain report or a go card.
+  assert.equal(needsSteps('1. Only one step.'), false);
+  assert.equal(needsSteps('```\n1. in a fence\n2. also\n```'), false);
+  const plain = { ...waiting, comments: [card('Save the key in Doppler.', 'Your move: Reply "saved" once it is in.')] };
+  assert.equal(answerControl(plain).steps, false);
+  assert.deepEqual(classesOf(/<button[^>]*>/.exec(renderWordsAction(plain))[0]), ['btn', 'btn-save']);
+  assert.doesNotMatch(renderMlistAnswer(plain), /steps-card/);
+  const go = { ...waiting, comments: [card('Reply "go" to queue it as written.', 'Your move: Reply: "go", or what to change.')] };
+  assert.doesNotMatch(renderMlistAnswer(go), /steps-card|btn-steps/);
 });

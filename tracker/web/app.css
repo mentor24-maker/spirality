@@ -57,6 +57,8 @@
   --btn-green: #00cc00;
   --btn-green-hover: #00a300;
   --btn-green-disabled: #aaccaa;
+  --btn-orange: #e8730c;
+  --btn-orange-hover: #c25e08;
   --btn-blue: #0000cc;
   --btn-blue-hover: #0000a3;
   --btn-blue-disabled: #aaaacc;
@@ -356,6 +358,9 @@ button { font: inherit; padding: 0.4rem 1rem; }
 .btn-primary:disabled, .btn-primary[aria-disabled="true"] { background: var(--btn-blue-disabled); border-color: var(--btn-blue-disabled); color: var(--btn-flat-ink); }
 .btn-save { background: var(--btn-green); border-color: var(--btn-green); color: var(--btn-flat-ink); }
 .btn-save:hover:not(:disabled) { background: var(--btn-green-hover); border-color: var(--btn-green-hover); }
+.btn-steps { background: var(--btn-orange); border-color: var(--btn-orange); color: var(--btn-flat-ink); }
+.btn-steps:hover:not(:disabled) { background: var(--btn-orange-hover); border-color: var(--btn-orange-hover); }
+.steps-card { padding: 0.6rem 0.8rem; border: 2px solid var(--btn-orange); border-radius: var(--radius-input); }
 .btn-save:disabled, .btn-save[aria-disabled="true"] { background: var(--btn-green-disabled); border-color: var(--btn-green-disabled); color: var(--btn-flat-ink); }
 .btn-danger { background: var(--btn-danger-flat); border-color: var(--btn-danger-flat); color: var(--btn-flat-ink); }
 .btn-danger:hover:not(:disabled) { background: var(--btn-danger-flat-hover); border-color: var(--btn-danger-flat-hover); }
