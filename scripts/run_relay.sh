@@ -106,6 +106,10 @@ source "$REPO/scripts/lib/relay_app_checks.sh"
 # And after that, the heartbeat: is each lane still running? (SP-266)
 # shellcheck source=lib/relay_heartbeat.sh
 source "$REPO/scripts/lib/relay_heartbeat.sh"
+# The Production SQL step (SP-684): Spirality reads production and writes the
+# health report. A copy of this runner without the file runs on without it.
+# shellcheck source=lib/relay_production_sql.sh
+[ -f "$REPO/scripts/lib/relay_production_sql.sh" ] && source "$REPO/scripts/lib/relay_production_sql.sh"
 # And the ticket watchdogs: stale-ready and stale-answer (SP-267).
 # shellcheck source=lib/relay_watchdogs.sh
 source "$REPO/scripts/lib/relay_watchdogs.sh"
@@ -469,6 +473,22 @@ if declare -F run_relay_queue_watchdogs >/dev/null; then
   # and a release checkout is detached at a tag and behind main on purpose,
   # so read there it would cry STALE CHECKOUT on every pass (SP-276).
   (cd "$PROJECT" && run_relay_queue_watchdogs "$RUN_DIR" "${RELAY_QUEUE_WATCHDOG_LIMIT_SECONDS:-180}" "$BEFORE" "$PULL_OUTPUT" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus})
+fi
+
+# Then the Production SQL report (SP-684): Spirality reads this project's
+# production database (read only) and writes the reserved "Production SQL"
+# health report itself: alarm while database files wait, ok only after a read
+# that found none, warn when it could not read. `--every` is this relay's own
+# wake time, so a stopped relay shows Cannot Tell. A project with no database
+# folder writes nothing. Its own time limit (a few seconds in practice: two
+# key reads and one web call, so the 480-second pass is not squeezed, and it
+# runs on every pass); it never changes this pass's verdict or stops it. A dry
+# run prints and writes nothing.
+if declare -F run_relay_production_sql >/dev/null; then
+  SQL_EVERY="$(cat "$INTERVAL_FILE" 2>/dev/null || true)"
+  case "$SQL_EVERY" in ""|*[!0-9]*|0) SQL_EVERY="$(node "$REPO/scripts/lib/loopSchedule.mjs" interval relay 2>/dev/null)" ;; esac
+  case "$SQL_EVERY" in ""|*[!0-9]*|0) SQL_EVERY=600 ;; esac
+  run_relay_production_sql "$RUN_DIR" "$PROJECT" "${RELAY_PRODUCTION_SQL_LIMIT_SECONDS:-90}" "$SQL_EVERY" ${DRY_RUN:+--dry-run}
 fi
 
 # Then, every hour, the finished worktrees go (SP-444): every build and
