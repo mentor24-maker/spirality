@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
+import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss } from './webTestKit.mjs';
 
@@ -25,7 +25,7 @@ const BETA = { slug: 'beta', name: 'Beta', prefix: 'BE', logo: null };
 
 test('a Console tile for a project with a logo: the logo, the number over it, stage, next change and time in stage, a link to the ticket', () => {
   const html = renderConsoleTile(consoleTicket(), ALPHA, CONSOLE_NOW);
-  assert.match(html, /^<a class="tile" href="\/t\/AL-7" title="AL-7: Fix the thing"/);
+  assert.match(html, /^<a class="tile" href="\/t\/AL-7" aria-label=/);
   assert.match(html, /<img class="tile-logo" src="https:\/\/alpha\.example\/logo\.png" alt="" referrerpolicy="no-referrer">/);
   assert.doesNotMatch(html, /tile-prefix/);
   assert.match(html, /<span class="tile-number">AL-7<\/span>/);
@@ -1043,4 +1043,25 @@ test('each arrow can be reached by keyboard, and the Console page wires the help
   assert.match(page, /show\(b\.dataset\.route\); title\.focus\(\)/);
   assert.match(page, /<h2 id="route-help-title" tabindex="-1">/);
   assert.match(css, /dialog\.route-help \{[^}]*min-width: min\(\d+px, 100%\);/);
+});
+
+// ── The tile popup (SP-686) ──────────────────────────────────────────────────
+
+test('a tile carries no browser tooltip of its own; its popup text rides hidden inside it', () => {
+  const html = renderConsoleTile(consoleTicket({ summary: 'Short words.' }), ALPHA, CONSOLE_NOW);
+  assert.doesNotMatch(html.split('>')[0], /title=/);
+  assert.match(html, /<span class="tile-popup-text" hidden>.*Short words\./);
+});
+
+test('the popup holds id, title, summary and each detail that has a value, and leaves out the rest', () => {
+  const full = renderTilePopup(consoleTicket({ summary: 'About it.', type: 'feature', tags: ['console'], assignee: 'build lane', pullRequest: 'https://github.com/o/r/pull/42', waitingOnOperator: true }), CONSOLE_NOW);
+  for (const part of ['AL-7: Fix the thing', 'About it.', 'Queued for 3h', 'in 12 min', 'Waiting on you', 'Feature', 'console', 'build lane', '#42']) assert.ok(full.includes(part), part);
+  const bare = renderTilePopup(consoleTicket({ status: 'Live' }), CONSOLE_NOW);
+  assert.doesNotMatch(bare, /Next Change|Assigned To|Pull Request|pop-summary|Waiting on you|\(none\)/);
+});
+
+test('every piece of ticket text in the popup is escaped', () => {
+  const html = renderTilePopup(consoleTicket({ name: '<b>x</b>', summary: '<i>y</i>', assignee: '<u>z</u>' }), CONSOLE_NOW);
+  assert.doesNotMatch(html, /<b>|<i>|<u>/);
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
 });

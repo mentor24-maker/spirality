@@ -150,6 +150,37 @@ export function consoleHeld(t) {
   return reasons.join('; ');
 }
 
+/**
+ * What a Console tile's popup holds (SP-686), as HTML from one ticket: its id
+ * and full title, its short description (`summary`, already shortened by the
+ * server), then one line per detail it has a value for: stage and time in it,
+ * next change (not on a Live ticket), waiting on you or the hold reason, type
+ * and feature, who is working it, and its pull request number. Every piece of
+ * ticket text is escaped. The page keeps it hidden inside the tile and shows
+ * it in one shared popup.
+ */
+export function renderTilePopup(t, now = Date.now()) {
+  const id = String(t?.id ?? '');
+  const status = String(t?.status ?? '');
+  const summary = String(t?.summary ?? '').trim();
+  const held = consoleHeld(t);
+  const type = String(t?.type ?? '').trim();
+  const feature = consoleFeature(t);
+  const pr = /\/pull\/(\d+)/.exec(String(t?.pullRequest ?? ''))?.[1];
+  const lines = [];
+  if (status) lines.push(['Stage', `${status} for ${consoleAge(t?.stageSince, now)}`]);
+  if (status !== 'Live' && status) lines.push(['Next Change', consoleNextChange(t?.nextChange, now).text]);
+  if (consoleWaiting(t)) lines.push([null, 'Waiting on you']);
+  if (held) lines.push([null, `Waiting: ${held}`]);
+  if (type) lines.push(['Type', type.charAt(0).toUpperCase() + type.slice(1)]);
+  if (feature) lines.push(['Feature', feature]);
+  if (t?.assignee) lines.push(['Assigned To', String(t.assignee)]);
+  if (pr) lines.push(['Pull Request', `#${pr}`]);
+  return `<strong class="pop-title">${escapeHtml(id)}: ${escapeHtml(t?.name ?? '')}</strong>`
+    + (summary ? `<span class="pop-summary">${escapeHtml(summary)}</span>` : '')
+    + (lines.length ? `<span class="pop-details">${lines.map(([k, v]) => `<span class="pop-line">${k ? `<span class="pop-key">${escapeHtml(k)}</span> ` : ''}${escapeHtml(v)}</span>`).join('')}</span>` : '');
+}
+
 export function renderConsoleTile(t, project = null, now = Date.now(), { attrs = '', size = '' } = {}) {
   const id = String(t?.id ?? '');
   const prefix = project?.prefix ?? id.replace(/-.*$/, '');
@@ -169,7 +200,8 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   const spoken = `${label}. ${status}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}.`;
   const classes = `tile${size ? ` ${size}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
-  return `<a class="${classes}"${marked}${attrs} href="/t/${encodeURIComponent(id)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(spoken)}">`
+  return `<a class="${classes}"${marked}${attrs} href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`
+    + `<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span>`
     + `<span class="tile-picture">${picture}</span>`
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held" title="${escapeHtml(held)}">Waiting</span>` : '')
@@ -646,7 +678,7 @@ export function renderConsole(answer, now = Date.now(), { running = [] } = {}) {
       const n = placed.more.hidden.length;
       tiles.push(`<details class="tile more ${moreOpens(area, placed.grid, placed.more)}${sizeClass ? ` ${sizeClass}` : ''}" data-stage="${escapeHtml(area.status)}" data-features="${escapeHtml(moreFeatures(placed.more.hidden))}"${placeAttrs(area, placed.grid, placed.more)}>`
         + `<summary aria-label="${escapeHtml(`${n} more in ${area.status}`)}">+${n} More</summary>`
-        + `<ul class="more-list">${placed.more.hidden.map((t) => `<li><a href="/t/${encodeURIComponent(String(t.id ?? ''))}">${escapeHtml(String(t.id ?? ''))}</a> ${escapeHtml(t.name ?? '')}</li>`).join('')}</ul></details>`);
+        + `<ul class="more-list">${placed.more.hidden.map((t) => `<li><a href="/t/${encodeURIComponent(String(t.id ?? ''))}">${escapeHtml(String(t.id ?? ''))}</a> ${escapeHtml(t.name ?? '')}<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span></li>`).join('')}</ul></details>`);
     }
     const runs = running.includes(area.status) ? ' running' : '';
     return `<section class="map-area${runs}" data-stage="${escapeHtml(area.status)}" data-area="${escapeHtml(area.status)}"`
