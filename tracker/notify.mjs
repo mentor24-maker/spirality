@@ -354,6 +354,179 @@ function createAlarmChannel({
   };
 }
 
+/**
+ * THE HAND-OVER DIGEST (SP-675; Dane chose "every two hours, 8am to 8pm" on
+ * 2026-12-22). About 610 hand-over texts a week buried the alarms, so a
+ * hand-over no longer texts at once: it waits for the next digest time
+ * (`DIGEST_HOURS`, Mountain time), when one text per alert phone lists every
+ * ticket that entered one of his two statuses since the last digest and is
+ * still in one. The page's waiting count and /my-move show it at once.
+ *
+ *  - A ticket that left his statuses and came back between two digests is
+ *    listed once; a ticket already listed is not listed again while it stays.
+ *  - Nothing new waiting: no text. A hand-over at 11pm rolls into the 8am digest.
+ *  - Projects sharing an alert phone share one text, grouped by project name.
+ *  - More than `DIGEST_LIST_MAX` tickets: the first ones, then "and <n> more"
+ *    (the rest are listed in the next digest).
+ *  - What waits lives in memory, so at start it is rebuilt from the tickets
+ *    now in his statuses: nothing waiting is missed, though a restart may list
+ *    a ticket a second time.
+ *  - A failed send keeps its tickets and is tried again after `retryMs`,
+ *    doubling up to `maxRetryMs`, on a timer.
+ *
+ * Alarms never wait for a digest (createAlarmChannel).
+ */
+export const DIGEST_HOURS = Object.freeze([8, 10, 12, 14, 16, 18, 20]);
+export const DIGEST_LIST_MAX = 10;
+const HOUR_MS = 3_600_000;
+const mountainHour = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', hour: 'numeric', hourCycle: 'h23' });
+
+/** The first digest time strictly after `from` (ms): a whole Mountain hour listed in `hours`. */
+export function nextDigestAt(from, hours = DIGEST_HOURS) {
+  let t = Math.floor(from / HOUR_MS) * HOUR_MS + HOUR_MS;
+  for (let i = 0; i < 48; i += 1, t += HOUR_MS) {
+    if (hours.includes(Number(mountainHour.format(t)))) return t;
+  }
+  return null;
+}
+
+/**
+ * The digest text for one alert phone: a count line, the tickets grouped by
+ * project (`groups`: `[{ name, tickets }]`), at most `max` lines, "and <n>
+ * more", then one link to the phone page.
+ */
+export function digestText({ groups, pageUrl, max = DIGEST_LIST_MAX }) {
+  const total = groups.reduce((n, g) => n + g.tickets.length, 0);
+  const lines = [`Waiting on you: ${total} ticket${total === 1 ? '' : 's'}`];
+  let room = max;
+  for (const g of groups) {
+    if (room <= 0) break;
+    lines.push(oneLine(g.name));
+    for (const t of g.tickets.slice(0, room)) lines.push(`${t.id} ${oneLine(t.name)}`);
+    room -= g.tickets.length;
+  }
+  if (total > max) lines.push(`and ${total - max} more`);
+  lines.push(`${String(pageUrl).replace(/\/+$/, '')}/mlist`);
+  return lines.join('\n');
+}
+
+function createDigestChannel({
+  store, sendText, pageUrl, log, retryMs = 0, maxRetryMs = retryMs, now = Date.now,
+  setTimer = defaultSetTimer, clearTimer = clearTimeout, hours = DIGEST_HOURS, max = DIGEST_LIST_MAX,
+}) {
+  /** Ticket ids that entered his statuses and are not yet listed, in order. */
+  const unlisted = new Set();
+  /** Ticket ids already listed and still waiting. */
+  const listed = new Set();
+  const toldNoPhone = new Set();
+  let attempts = 0;
+  let queue = Promise.resolve();
+  let timer = null;
+
+  function wakeAt(at) {
+    if (timer) clearTimer(timer.handle);
+    const mine = { at, handle: null };
+    mine.handle = setTimer(() => {
+      if (timer === mine) timer = null;
+      queue = queue.then(() => run(at)).catch(() => {});
+    }, Math.max(0, at - now()));
+    timer = mine;
+  }
+
+  async function run(firedFor) {
+    let failedWait = 0;
+    try {
+      failedWait = await send();
+    } catch (err) {
+      log(`hand-over digest failed unexpectedly: ${err?.message ?? err}`);
+    }
+    // Only a digest with something left to list is set: an idle channel holds no timer.
+    if (!unlisted.size) return;
+    const regular = nextDigestAt(Math.max(firedFor, now()), hours);
+    wakeAt(failedWait > 0 ? Math.min(regular ?? Infinity, now() + failedWait) : regular);
+  }
+
+  /** Send the digest. Returns the ms to wait before trying again when a send failed, else 0. */
+  async function send() {
+    /** phone -> project slug -> `{ name, tickets }` */
+    const byPhone = new Map();
+    for (const id of [...unlisted]) {
+      const ticket = store.getTicket(id);
+      if (!ticket || !isHandOverStatus(ticket.status)) { unlisted.delete(id); continue; }
+      const project = store.getProject(ticket.project);
+      const slug = project?.slug ?? ticket.project;
+      if (!project?.alertPhone) {
+        unlisted.delete(id);
+        if (!toldNoPhone.has(slug)) {
+          toldNoPhone.add(slug);
+          log(`hand-over digest: off for project "${slug}", which has no alert phone (its Edit project page sets one).`);
+        }
+        continue;
+      }
+      toldNoPhone.delete(slug);
+      if (!byPhone.has(project.alertPhone)) byPhone.set(project.alertPhone, new Map());
+      const projects = byPhone.get(project.alertPhone);
+      if (!projects.has(slug)) projects.set(slug, { name: project.name ?? slug, tickets: [] });
+      projects.get(slug).tickets.push(ticket);
+    }
+    let failed = false;
+    for (const [phone, projects] of byPhone) {
+      const groups = [...projects.values()];
+      const text = digestText({ groups, pageUrl, max });
+      const shown = [];
+      let room = max;
+      for (const g of groups) { shown.push(...g.tickets.slice(0, Math.max(0, room))); room -= g.tickets.length; }
+      try {
+        await sendText({ to: phone, text });
+      } catch (err) {
+        failed = true;
+        attempts += 1;
+        log(`hand-over digest NOT sent: ${shown.length} ticket(s) to the alert phone, try ${attempts}: ${err?.message ?? err}. It is tried again in ${Math.round(waitFor(attempts) / 1000)} second(s), or at the next digest time.`);
+        continue;
+      }
+      for (const t of shown) { unlisted.delete(t.id); listed.add(t.id); }
+      log(`hand-over digest sent: ${shown.length} ticket(s) to the alert phone.`);
+    }
+    if (!failed) attempts = 0;
+    return failed ? waitFor(attempts) : 0;
+  }
+
+  const waitFor = (n) => (retryMs > 0 ? Math.min(retryMs * 2 ** (n - 1), maxRetryMs) : 0);
+
+  /** Rebuild what waits from the tickets now in his statuses, and set the first timer. */
+  function start() {
+    for (const project of store.listProjects()) {
+      for (const status of OPERATOR_LANE) {
+        for (const t of store.listTickets(project.slug, { status })) if (!listed.has(t.id)) unlisted.add(t.id);
+      }
+    }
+    if (unlisted.size) wakeAt(nextDigestAt(now(), hours));
+  }
+  start();
+
+  return {
+    note(ticket, changed) {
+      if (!ticket || !changed.includes('status')) return;
+      if (isHandOverStatus(ticket.status)) {
+        if (!listed.has(ticket.id)) {
+          unlisted.add(ticket.id);
+          if (!timer) wakeAt(nextDigestAt(now(), hours));
+        }
+      } else {
+        unlisted.delete(ticket.id);
+        listed.delete(ticket.id);
+      }
+    },
+    kick() { return queue; },
+    settled() { return queue; },
+    pending() { return [...unlisted]; },
+    stop() {
+      if (timer) clearTimer(timer.handle);
+      timer = null;
+    },
+  };
+}
+
 /** How long a repeat of the same machine alarm is held after one was texted. */
 export const ALARM_REPEAT_HOLD_MS = 6 * 60 * 60_000;
 
@@ -401,7 +574,6 @@ export function createNotifier({
   textRetryMs = TEXT_RETRY_MS, textRetryMaxMs = TEXT_RETRY_MAX_MS, now = Date.now,
   setTimer = defaultSetTimer, clearTimer = clearTimeout,
 }) {
-  const toldNoPhone = new Set();
   const toldNoAddress = new Set();
   const channels = [];
 
@@ -441,27 +613,9 @@ export function createNotifier({
   let email = send && emailChannel(send, to, pageUrl);
   if (email) channels.push(email);
 
-  const text = sendText && createChannel({
-    kind: 'text', store, log, retryMs: textRetryMs, maxRetryMs: Math.max(textRetryMs, textRetryMaxMs), now,
-    async deliver(ticket, project) {
-      const slug = project?.slug ?? ticket.project;
-      if (!project?.alertPhone) {
-        if (!toldNoPhone.has(slug)) {
-          toldNoPhone.add(slug);
-          log(`hand-over text: off for project "${slug}", which has no alert phone (its Edit project page sets one).`);
-        }
-        return null;
-      }
-      toldNoPhone.delete(slug);
-      const where = "to the project's alert phone";
-      const body = handOverText({ ticket, pageUrl: textPageUrl });
-      try {
-        await sendText({ to: project.alertPhone, text: body });
-      } catch (err) {
-        throw failedTo(where, err);
-      }
-      return where;
-    },
+  const text = sendText && createDigestChannel({
+    store, sendText, pageUrl: textPageUrl, log, retryMs: textRetryMs, maxRetryMs: Math.max(textRetryMs, textRetryMaxMs), now,
+    setTimer, clearTimer,
   });
   if (text) channels.push(text);
 
@@ -531,6 +685,7 @@ export function createNotifier({
     /** Drop any waiting retry timer (the server is closing). */
     stop() {
       if (alarms) alarms.stop();
+      if (text) text.stop();
     },
   };
 }

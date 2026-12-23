@@ -1206,15 +1206,23 @@ an SMS service or a push app) goes beside the email, to the ticket's
 project's alert phone, through the Messages app on the Mac the tracker runs
 on. No service, no key: Messages sends it as the Apple ID it is signed into.
 
-- **The same rules as the email.** One text per hand-over (the same
-  `<ticket>@<version>` key), never two. The text keeps its own record, apart
-  from the email's, so a failed text never stops or repeats the email and a
-  failed email never stops or repeats the text. Each also has its own queue,
-  so a text stuck waiting on Messages never holds up an email. A failed text
-  never fails the move; it is logged as `hand-over text NOT sent`, with the
-  reason, and tried again after a wait: one minute, then two, doubling up to
-  half an hour, or at once when its own ticket next changes. (A stuck
-  Messages costs up to 30 seconds a try, so it is not tried on every write.)
+- **A digest, not one text per ticket** (SP-675; Dane chose "every two
+  hours, 8am to 8pm", 2026-12-22). A hand-over waits for the next digest
+  time (8, 10, 12, 2, 4, 6 and 8 o'clock Mountain time), and one text per
+  alert phone then lists every ticket that entered one of his two statuses
+  since the last digest and is still in one. A ticket that left and came
+  back between two digests is listed once; one already listed is not listed
+  again while it stays waiting; nothing new means no text; an 11pm hand-over
+  rolls into the 8am digest. Projects sharing a phone share one text, grouped
+  by project name. More than 10 tickets: the first 10, then "and <n> more",
+  and the rest go in the next digest. The page's waiting count and /my-move
+  show a hand-over at once. The list is in memory, so at start it is rebuilt
+  from the tickets now in his statuses. A failed digest never fails a move;
+  it is logged as `hand-over digest NOT sent`, kept, and tried again after a
+  minute, doubling up to half an hour. One log line per digest:
+  `hand-over digest sent: <n> ticket(s) to the alert phone.` The email keeps
+  its own rules (one per hand-over, off unless the project switches it on),
+  and the `ALARM:` text never waits for a digest.
 - **Its link opens on a phone.** The text links to the settings file's
   `trackerPageUrl` (`https://spirality.alphire.agency`), the same public
   address the invite and reset emails use, so it opens off the home network;
@@ -1222,11 +1230,11 @@ on. No service, no key: Messages sends it as the Apple ID it is signed into.
   never links to the Mini's own `127.0.0.1` address that Doppler gives the
   loops, nor to the `.local` name, which a phone off Wi-Fi cannot reach. The
   hand-over email's link is unchanged.
-- **What it says:** two lines. `Waiting on you: <id> <name>`, then the phone
-  page's link to that ticket's ask (`/mlist?ticket=<id>`, so one tap opens it
-  with its answer buttons). No status, no copy of the question and no project
-  list link: the question is read on the page the link opens. The `ALARM:`
-  text from a Team chat ticket links to its project's list, as before.
+- **What it says:** `Waiting on you: <n> tickets`, each project's name
+  with its `<id> <name>` lines under it, then one link to the phone page
+  (`/mlist`). No status and no copy of the question: that is read on the page
+  the link opens. The `ALARM:` text from a Team chat ticket links to its
+  project's list, as before.
 - **How it is sent.** `osascript` runs a fixed AppleScript that takes the
   number and the text as arguments (`on run argv`); neither is ever pasted
   into the script, so nothing in a ticket name can become AppleScript. A send
