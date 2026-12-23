@@ -95,6 +95,7 @@ test('a removal that fails prints one line naming the folder and is not an error
 // SP-708: a process a test left running under the run's folder is stopped.
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitGone(pid) { for (let i = 0; i < 100 && alive(pid); i += 1) await sleep(50); }
 // The child starts a detached sleeper from a script inside its TMPDIR and
 // prints the pid; `outside` is a look-alike started by the test, elsewhere.
 const LEAK = `const fs=require('fs'),os=require('os'),p=require('path'),cp=require('child_process');
@@ -113,10 +114,11 @@ test('a normal end stops a process left running under the folder, and only that 
   const parent = makeParent();
   const other = lookAlike(parent);
   const r = runner(parent, [process.execPath, '-e', LEAK + 'process.exit(3)']);
-  const pid = Number(/pid (\d+)/.exec(r.stdout)[1]);
+  let pid = 0;
   try {
+    pid = Number(/pid (\d+)/.exec(r.stdout)[1]);
     assert.equal(r.status, 3);
-    await sleep(200);
+    await waitGone(pid);
     assert.equal(alive(pid), false);
     assert.equal(alive(other.pid), true);
     assert.match(r.stderr, /stopped 1 process\(es\) still running from /);
@@ -143,17 +145,47 @@ test('a run sent SIGTERM mid-run stops the process left under the folder', async
   child.stdout.on('data', (d) => { out += d; });
   let err = '';
   child.stderr.on('data', (d) => { err += d; });
-  while (!/pid \d+/.test(out)) await sleep(20);
+  for (let i = 0; i < 250 && !/pid \d+/.test(out); i += 1) await sleep(20);
+  assert.match(out, /pid \d+/, 'child did not start');
   const pid = Number(/pid (\d+)/.exec(out)[1]);
   const done = new Promise((resolve) => child.on('close', resolve));
   child.kill('SIGTERM');
   const code = await done;
   try {
     assert.equal(code, 128 + os.constants.signals.SIGTERM);
-    await sleep(200);
+    await waitGone(pid);
     assert.equal(alive(pid), false);
     assert.equal(alive(other.pid), true);
     assert.match(err, /stopped 1 process\(es\)/);
   } finally { other.kill('SIGKILL'); try { process.kill(pid, 'SIGKILL'); } catch {} }
+  fs.rmSync(parent, { recursive: true });
+});
+
+// SP-708 review: a test process that outlives the stop and starts a detached
+// sleeper under the folder AFTER the signal must not leave it behind.
+test('a late sleeper started after SIGTERM is stopped and the folder removed', async () => {
+  const parent = makeParent();
+  const other = lookAlike(parent);
+  const LATE = `const fs=require('fs'),os=require('os'),p=require('path'),cp=require('child_process');
+const f=p.join(os.tmpdir(),'late.js');fs.writeFileSync(f,'setInterval(()=>{},1000)');
+process.on('SIGTERM',()=>{setTimeout(()=>{const c=cp.spawn(process.execPath,[f],{detached:true,stdio:'ignore'});c.unref();process.exit(0);},150);});
+console.log('ready');setInterval(()=>{},1000)`;
+  const child = spawn(process.execPath, [RUNNER, '--', process.execPath, '-e', LATE], {
+    env: { ...process.env, TMPDIR: parent }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  for (let i = 0; i < 250 && !/ready/.test(out); i += 1) await sleep(20);
+  assert.match(out, /ready/, 'child did not start');
+  const done = new Promise((resolve) => child.on('close', resolve));
+  child.kill('SIGTERM');
+  await done;
+  try {
+    await sleep(600);
+    const ps = spawnSync('ps', ['-axo', 'command'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    assert.doesNotMatch(ps.stdout, /spirality-tests-[^ ]*\/late\.js/);
+    assert.equal(alive(other.pid), true);
+    assert.deepEqual(fs.readdirSync(parent).filter((n) => n.startsWith('spirality-tests-')), []);
+  } finally { other.kill('SIGKILL'); }
   fs.rmSync(parent, { recursive: true });
 });

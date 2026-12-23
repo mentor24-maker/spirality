@@ -56,14 +56,17 @@ function isOwnFolder(folder, parent) {
 // Stop every process whose command line names a path under `folder` (both
 // spellings of it: /var/folders and /private/var/folders are one place).
 // Returns how many were stopped. Never touches this process or its parent.
-export function stopProcessesUnder(folder, parent, log = (line) => console.error(line)) {
+export function stopProcessesUnder(folder, parent, log = (line) => console.error(line), { quiet = false } = {}) {
   if (!isOwnFolder(folder, parent)) return 0;
   const real = path.resolve(folder);
   const roots = new Set([real + path.sep]);
   if (real.startsWith('/private/')) roots.add(real.slice('/private'.length) + path.sep);
   else roots.add('/private' + real + path.sep);
-  const ps = spawnSync('ps', ['-axo', 'pid=,pgid=,command='], { encoding: 'utf8' });
-  if (ps.status !== 0 || !ps.stdout) return 0;
+  const ps = spawnSync('ps', ['-axo', 'pid=,pgid=,command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (ps.status !== 0 || !ps.stdout) {
+    log(`run_tests: leftover-process sweep skipped: ps could not be read${ps.error ? ` (${ps.error.message})` : ''}`);
+    return 0;
+  }
   let stopped = 0;
   for (const line of ps.stdout.split('\n')) {
     const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
@@ -78,10 +81,34 @@ export function stopProcessesUnder(folder, parent, log = (line) => console.error
       if (pgid === pid && pgid !== process.pid) process.kill(-pgid, 'SIGKILL');
       else process.kill(pid, 'SIGKILL');
       stopped += 1;
-    } catch { /* already gone */ }
+    } catch (err) {
+      if (err.code !== 'ESRCH') log(`run_tests: could not stop pid ${pid}: ${err.message}`);
+    }
   }
-  if (stopped > 0) log(`run_tests: stopped ${stopped} process(es) still running from ${real}`);
+  if (stopped > 0 && !quiet) log(`run_tests: stopped ${stopped} process(es) still running from ${real}`);
   return stopped;
+}
+
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
+
+// Stop the test child's whole process group, then sweep the folder until a
+// pass finds nothing (a test file dying late may still start a runner), and
+// print one line with the total.
+async function stopEverything(child, folder, parent, log) {
+  const say = log || ((line) => console.error(line));
+  let total = 0;
+  if (child.pid) {
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
+    for (let i = 0; i < 100 && groupAlive(child.pid); i += 1) await sleepMs(50);
+  }
+  for (let pass = 0; pass < 20; pass += 1) {
+    const n = stopProcessesUnder(folder, parent, say, { quiet: true });
+    total += n;
+    if (n === 0) break;
+    await sleepMs(100);
+  }
+  if (total > 0) say(`run_tests: stopped ${total} process(es) still running from ${path.resolve(folder)}`);
 }
 
 // Remove the folder this runner made. Returns true when it is gone.
@@ -112,19 +139,23 @@ export function runInTempFolder(command, args, { parent = os.tmpdir(), cwd = pro
   const env = { ...process.env, TMPDIR: folder, TMP: folder, TEMP: folder };
   return new Promise((resolve) => {
     let signalled = null;
-    const child = spawn(command, args, { cwd, env, stdio: 'inherit' });
+    // Its own process group, so a stop reaches every test process it started.
+    const child = spawn(command, args, { cwd, env, stdio: 'inherit', detached: true });
     const forward = (sig) => () => {
       signalled = signalled || sig;
-      if (child.exitCode === null && child.signalCode === null) child.kill(sig);
+      if (child.exitCode === null && child.signalCode === null) {
+        try { process.kill(-child.pid, sig); } catch { child.kill(sig); }
+      }
     };
     const handlers = ['SIGINT', 'SIGTERM', 'SIGHUP'].map((sig) => [sig, forward(sig)]);
     for (const [sig, fn] of handlers) process.on(sig, fn);
-    const finish = (code) => {
-      for (const [sig, fn] of handlers) process.off(sig, fn);
+    const finish = async (code) => {
+      // Keep the handlers until the sweep is done, so a late signal is not fatal.
       const realParent = fs.realpathSync(parent);
-      try { stopProcessesUnder(folder, realParent, log); } catch (err) {
+      try { await stopEverything(child, folder, realParent, log); } catch (err) {
         (log || console.error)(`run_tests: could not stop leftover processes: ${err.message}`);
       }
+      for (const [sig, fn] of handlers) process.off(sig, fn);
       removeOwnFolder(folder, realParent, log);
       resolve(code);
     };
