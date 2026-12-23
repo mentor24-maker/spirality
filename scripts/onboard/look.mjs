@@ -142,7 +142,8 @@ export function makeOwners(run) {
   const me = run('gh', ['api', 'user', '--jq', '.login']);
   if (me.error || me.status !== 0 || !String(me.stdout).trim()) return null;
   const orgs = run('gh', ['api', 'user/orgs', '--jq', '.[].login']);
-  const names = orgs.error || orgs.status !== 0 ? [] : String(orgs.stdout).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (orgs.error || orgs.status !== 0) return null;
+  const names = String(orgs.stdout).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   return [String(me.stdout).trim(), ...names];
 }
 

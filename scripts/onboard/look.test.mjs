@@ -124,7 +124,9 @@ test('the repository the setup will make: will do under an owner gh can use, BLO
 test('makeOwners: the signed-in login and its organisations; null when the login cannot be read', () => {
   const run = (answers) => (cmd, args) => answers[args[1]] ?? { status: 1, stdout: '', stderr: 'no' };
   assert.deepEqual(makeOwners(run({ user: { status: 0, stdout: 'me\n', stderr: '' }, 'user/orgs': { status: 0, stdout: 'acme\nbeta\n', stderr: '' } })), ['me', 'acme', 'beta']);
-  assert.deepEqual(makeOwners(run({ user: { status: 0, stdout: 'me\n', stderr: '' } })), ['me']);
+  // A failed organisations read is not "no organisations": it is could not tell.
+  assert.equal(makeOwners(run({ user: { status: 0, stdout: 'me\n', stderr: '' } })), null);
+  assert.deepEqual(makeOwners(run({ user: { status: 0, stdout: 'me\n', stderr: '' }, 'user/orgs': { status: 0, stdout: '', stderr: '' } })), ['me']);
   assert.equal(makeOwners(run({})), null);
 });
 

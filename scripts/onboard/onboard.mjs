@@ -16,6 +16,9 @@
  *             (lib/onboardAnswers.mjs) and can be changed in the file.
  *   look      SP-108's read-only look (`onboard:look`). Anything BLOCKED stops
  *             here, before anything is written.
+ *   repo      makes the GitHub repository (empty, with the answered
+ *             visibility) when GitHub has none of that name; one that is
+ *             there is never written to.
  *   start     SP-154: only when the GitHub repository is empty (made with no
  *             files, so it has no main branch), push ONE first commit to main
  *             from scripts/onboard/templates/starter/ (lib/onboardStarter.mjs):
@@ -190,7 +193,7 @@ export const DANE_FIELDS = Object.freeze([
   // (its default, no bus, stands); it is asked whenever anything else is.
   { key: 'hasBus', label: 'Bus Project', question: 'Does it raise its alarms on a bus, a Team chat ticket in its own queue? (yes or no)', yesNo: true, added: true, fallback: () => 'no' },
   // The repo step makes a missing repository with this visibility; blank is private.
-  { key: 'repoVisibility', label: 'Repository Visibility', question: 'Visibility of the GitHub repository if the setup has to make it (private or public)', added: true, fallback: () => 'private' },
+  { key: 'repoVisibility', label: 'Repository Visibility', question: 'Visibility of the GitHub repository if the setup has to make it (private or public)', oneOf: ['private', 'public'], added: true, fallback: () => 'private' },
   { key: 'description', label: 'What the Project Is', question: 'What the project is, in two or three sentences, for its CLAUDE.md', required: true },
 ]);
 
@@ -207,6 +210,7 @@ export function answerValue(field, typed) {
     if (/^(n|no|false)$/i.test(text)) return false;
     return text;
   }
+  if (field.oneOf) return field.oneOf.find((o) => o === text.toLowerCase()) ?? text;
   if (!field.list) return text;
   if (/^none$/i.test(text)) return [];
   return text.split(',').map((s) => s.trim()).filter(Boolean);
@@ -533,6 +537,11 @@ export async function onboard(opts, deps) {
             stop(step, `no Terminal to ask in; still to answer: ${missing.filter((f) => !Object.hasOwn(typed, f.key)).map((f) => f.key).join(', ')}. Write them in ${aFile}, or run this in a Terminal`, { kind: 'answers' });
           }
           value = answerValue(field, got);
+          if (value != null && field.oneOf && !field.oneOf.includes(value)) {
+            if (tries >= 2) fail(step, `"${field.key}" must be ${field.oneOf.join(' or ')}; ${JSON.stringify(value)} was typed three times`);
+            deps.print(`  Please answer ${field.oneOf.join(' or ')}.`);
+            continue;
+          }
           if (value != null || !(field.required || field.requiredWith)) break;
           if (tries >= 2) fail(step, `"${field.key}" has no default and was left blank three times`);
           deps.print('  That one has no default; it needs an answer.');

@@ -75,8 +75,13 @@ test('only the fields that are Dane\'s decisions are asked, and one set to null 
   const before = { projectName: 'X', githubRepo: 'o/x', trackerPrefix: null, mergePhrases: null, autoMergeLanes: null, extraGovernancePaths: null, description: 'd' };
   assert.deepEqual(unanswered(before), []);
   assert.deepEqual(unanswered({ ...before, hasBus: true }), []);
-  // The repository's visibility was added the same way: an older answers file is not stopped for it.
-  assert.deepEqual(unanswered(before), []);
+  // The repository's visibility was added the same way: an answers file with hasBus and no repoVisibility is not stopped for it.
+  assert.ok(!('repoVisibility' in { ...before, hasBus: true }));
+  const vis = DANE_FIELDS.find((f) => f.key === 'repoVisibility');
+  assert.equal(answerValue(vis, 'Public'), 'public');
+  assert.equal(answerValue(vis, ' PRIVATE '), 'private');
+  assert.equal(answerValue(vis, 'pubic'), 'pubic');
+  assert.equal(answerValue(vis, ''), null);
   assert.equal(fieldNamed('/x.json: "githubRepo" must be owner/name'), 'githubRepo');
 });
 
@@ -693,6 +698,22 @@ test('a failure at answers: an answer that does not check out is taken back out,
   reset();
   assert.equal(await go(), 0, out(w));
   assert.deepEqual(w.asked.map((q) => q.split(',')[0]), ['GitHub repository']);
+});
+
+test('the visibility answer is read without regard to case, and a typo is asked again, never defaulted to private', async (t) => {
+  const { w, go, answersFile } = makeWorld(t);
+  w.repoExists = false;
+  const typed = ['pubic', 'Public'];
+  const ask = async (q) => {
+    w.asked.push(q);
+    if (q.startsWith('Visibility')) return typed.shift();
+    return Object.entries(DANE_ANSWERS).find(([k]) => q.startsWith(k))?.[1] ?? '';
+  };
+  await go({ ask });
+  assert.match(out(w), /repo\s+mentor24-maker\/pressplay made, read back: empty and public/);
+  assert.equal(w.asked.filter((q) => q.startsWith('Visibility')).length, 2, 'the typo was asked again');
+  assert.equal(JSON.parse(readFileSync(answersFile, 'utf8')).repoVisibility, 'public');
+  assert.equal(w.repoVisibility, 'public', 'the repository was made public');
 });
 
 test('no Terminal to ask in: STOPPED at answers, naming what is still to answer', async (t) => {
