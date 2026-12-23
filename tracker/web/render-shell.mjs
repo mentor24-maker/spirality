@@ -28,12 +28,15 @@ export function tabTitle(waitingCount, pageTitle) {
  * redraw would wipe it. `dialog`: a dialog on the page is open (the Pipeline
  * Status dialog has only buttons, so no field holds it, SP-173); a redraw
  * would drop it from under him, with focus lost, and it waits until it closes.
+ * `busy`: something on the page marks itself `data-holds-beat` (the Add Task
+ * box past its first step, a Suggest row being moved), so the beat waits too.
  */
-export function redrawHold({ hidden = false, drawing = false, writing = false, dialog = false, fields = [] } = {}) {
+export function redrawHold({ hidden = false, drawing = false, writing = false, dialog = false, busy = false, fields = [] } = {}) {
   if (hidden) return 'hidden';
   if (drawing) return 'drawing';
   if (writing) return 'writing';
   if (dialog) return 'dialog';
+  if (busy) return 'busy';
   if (fields.some((f) => f.focused || f.value !== f.initial)) return 'typing';
   return null;
 }
