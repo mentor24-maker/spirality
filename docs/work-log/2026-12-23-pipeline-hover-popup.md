@@ -1,0 +1,3 @@
+## 2026-12-23 — In Pipeline Stage, make Pipeline Status popup on mouseover
+
+The Pipeline Status pop-up used to open only when you clicked the Pipeline Stages box at the top of the Tasks and Console pages. Now it also opens when you rest the pointer on the box for about a quarter of a second. It appears just under the box with no grey backdrop, stays open while the pointer is on the box or the pop-up, and closes about half a second after the pointer leaves both. Clicking, Enter and Space still open it as before, and touch screens still tap to open. The old hover tooltip on the box is gone so it never covers the pop-up. This is the first of two slices; the clickable stages come next.

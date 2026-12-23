@@ -931,6 +931,7 @@ test('the Pipeline Status dialog: one row per stage with next time or running, l
 
 test('the pod is a button that opens the Pipeline Status dialog; Escape or Close shut it and focus goes back to the pod (SP-173)', () => {
   const app = pageScript();
+  const css = drawnCss();
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('async function drawProject(') + 16000);
   assert.match(draw, /<button type="button" class="pipeline-pod" aria-haspopup="dialog"/);
   // A <dialog> with a form of method="dialog": Escape and both close buttons shut it natively.
@@ -938,11 +939,23 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.match(draw, /<h2 id="pipeline-status-title">Pipeline Status<\/h2>/);
   assert.match(draw, /<button type="submit" class="btn">Close<\/button>/);
   assert.match(draw, /wirePipeline\(\);/);
-  const wire = app.slice(app.indexOf('function wirePipeline'), app.indexOf('function wirePipeline') + 800);
+  const wire = app.slice(app.indexOf('function wirePipeline'), app.indexOf('function wirePipeline') + 3000);
   assert.match(wire, /pod\.addEventListener\('click'/);
   assert.match(wire, /fillPipelineDialog\(dialog\);\n\s+dialog\.showModal\(\)/);
   assert.match(wire, /dialog\.showModal\(\)/);
-  assert.match(wire, /dialog\.addEventListener\('close', \(\) => pod\.focus\(\)\)/);
+  assert.match(wire, /dialog\.addEventListener\('close'/);
+  assert.match(wire, /if \(!byHover\) pod\.focus\(\)/, 'Escape or Close still returns focus to the pod');
+  // SP-687: resting the pointer on the pod opens it without the backdrop; it closes a moment after the pointer leaves both.
+  assert.match(app, /const PIPELINE_HOVER_OPEN_MS = 250;\nconst PIPELINE_HOVER_CLOSE_MS = 500;/);
+  assert.match(wire, /part\.addEventListener\('pointerenter'[^\n]*pointerType !== 'touch'\) hoverOpen\(\)/);
+  assert.match(wire, /part\.addEventListener\('pointerleave'[^\n]*pointerType !== 'touch'\) hoverClose\(\)/);
+  assert.match(wire, /for \(const part of \[pod, dialog\]\)/, 'the pod and the dialog both hold it open');
+  assert.match(wire, /setTimeout\(\(\) => \{\n\s+if \(dialog\.open\) return;\n\s+fillPipelineDialog\(dialog\);[\s\S]*?dialog\.show\(\);\n\s+\}, PIPELINE_HOVER_OPEN_MS\)/);
+  assert.match(wire, /setTimeout\(\(\) => dialog\.close\(\), PIPELINE_HOVER_CLOSE_MS\)/);
+  assert.match(wire, /if \(dialog\.open && dialog\.classList\.contains\('hover'\)\) return;/, 'a click on a hover-opened pop-up keeps it open');
+  assert.match(wire, /pod\.removeAttribute\('title'\)/, 'the tooltip never covers the pop-up');
+  assert.doesNotMatch(wire, /setAttribute\('style'/, 'no inline style attribute: the page drops it');
+  assert.match(css, /dialog\.pipeline-status\.hover \{ position: fixed;/);
   // An open dialog redraws with each fresh read, from the same answer, and reads no log of its own.
   assert.match(app, /if \(dialog\?\.open\) fillPipelineDialog\(dialog\);/);
   assert.match(app, /function fillPipelineDialog\(dialog\) \{\n\s+dialog\.querySelector\('\.pipeline-details'\)\.innerHTML = renderPipelineDetails\(pipelineState, when\);/);
