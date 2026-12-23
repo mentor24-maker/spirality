@@ -950,12 +950,15 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.match(wire, /part\.addEventListener\('pointerenter'[^\n]*pointerType !== 'touch'\) hoverOpen\(\)/);
   assert.match(wire, /part\.addEventListener\('pointerleave'[^\n]*pointerType !== 'touch'\) hoverClose\(\)/);
   assert.match(wire, /for \(const part of \[pod, dialog\]\)/, 'the pod and the dialog both hold it open');
-  assert.match(wire, /setTimeout\(\(\) => \{\n\s+if \(dialog\.open\) return;\n\s+fillPipelineDialog\(dialog\);[\s\S]*?dialog\.show\(\);\n\s+\}, PIPELINE_HOVER_OPEN_MS\)/);
+  assert.match(wire, /setTimeout\(\(\) => \{\n\s+if \(dialog\.open\) return;\n\s+fillPipelineDialog\(dialog\);[\s\S]*?dialog\.show\(\);[\s\S]*?\n\s+\}, PIPELINE_HOVER_OPEN_MS\)/);
   assert.match(wire, /setTimeout\(\(\) => dialog\.close\(\), PIPELINE_HOVER_CLOSE_MS\)/);
   assert.match(wire, /if \(dialog\.open && dialog\.classList\.contains\('hover'\)\) return;/, 'a click on a hover-opened pop-up keeps it open');
   assert.match(wire, /pod\.removeAttribute\('title'\)/, 'the tooltip never covers the pop-up');
   assert.doesNotMatch(wire, /setAttribute\('style'/, 'no inline style attribute: the page drops it');
   assert.match(css, /dialog\.pipeline-status\.hover \{ position: fixed;/);
+  // Rework: the pop-up is wider than the pod, so its left edge is clamped to keep it inside the window.
+  assert.match(wire, /dialog\.show\(\);\n[^\n]*\n\s+dialog\.style\.left = `\$\{Math\.max\(8, Math\.min\(box\.left, window\.innerWidth - dialog\.offsetWidth - 8\)\)\}px`;/, 'left is clamped inside the window');
+  assert.match(wire, /dialog\.style\.maxWidth = 'calc\(100vw - 16px\)';\n\s+dialog\.show\(\)/, 'and capped to the window width (set from script: a dialog rule may not carry a max-width)');
   // An open dialog redraws with each fresh read, from the same answer, and reads no log of its own.
   assert.match(app, /if \(dialog\?\.open\) fillPipelineDialog\(dialog\);/);
   assert.match(app, /function fillPipelineDialog\(dialog\) \{\n\s+dialog\.querySelector\('\.pipeline-details'\)\.innerHTML = renderPipelineDetails\(pipelineState, when\);/);

@@ -323,7 +323,10 @@ export function wirePipeline() {
       dialog.classList.add('hover');
       dialog.style.top = `${box.bottom + 4}px`;
       dialog.style.left = `${box.left}px`;
+      dialog.style.maxWidth = 'calc(100vw - 16px)';
       dialog.show();
+      // Keep the whole pop-up inside the window: it is wider than the pod, and fixed, so the page cannot scroll to a cut-off part.
+      dialog.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - dialog.offsetWidth - 8))}px`;
     }, PIPELINE_HOVER_OPEN_MS);
   };
   const hoverClose = () => {
@@ -348,6 +351,7 @@ export function wirePipeline() {
     dialog.classList.remove('hover');
     dialog.style.top = '';
     dialog.style.left = '';
+    dialog.style.maxWidth = '';
     if (!byHover) pod.focus();
   });
 }
