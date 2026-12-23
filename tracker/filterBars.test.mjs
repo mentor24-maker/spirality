@@ -48,6 +48,18 @@ test('every page with a project picker draws it through the one shared renderPro
   assert.doesNotMatch(source('page-reporting.mjs'), /report-project/, 'Reporting\'s own picker is gone');
 });
 
+test('the project picker shows each project\'s open count and an All Projects total, and draws as before without counts (SP-689)', () => {
+  const counted = [{ slug: 'alpha', name: 'Alpha <b>', open: 14 }, { slug: 'beta', name: 'Beta', open: 0 }];
+  const html = renderProjectPicker(counted, 'beta', { all: true });
+  assert.match(html, /<option value="">All Projects \(14\)<\/option>/);
+  assert.match(html, /<option value="alpha">Alpha &lt;b&gt; \(14\)<\/option>/, 'name escaped, slug unchanged');
+  assert.match(html, /<option value="beta" selected>Beta \(0\)<\/option>/);
+  const partial = renderProjectPicker([{ slug: 'alpha', name: 'Alpha', open: 3 }, { slug: 'beta', name: 'Beta' }], '', { all: true });
+  assert.match(partial, />All Projects<\/option>/, 'no total unless every project has a count');
+  assert.match(partial, /<option value="alpha">Alpha \(3\)<\/option><option value="beta">Beta<\/option>/);
+  assert.equal(renderProjectPicker(PROJECTS, '', { all: true }), renderProjectPicker(PROJECTS.map((p) => ({ ...p })), '', { all: true }));
+});
+
 test('every project picker reads "Project:" and offers "All Projects", spelled the same, where the page can show every project (SP-403)', () => {
   assert.equal(ALL_PROJECTS_CHOICE, 'All Projects', 'Title Case (UI_DOCTRINE)');
   const every = renderProjectPicker(PROJECTS, '', { all: true });

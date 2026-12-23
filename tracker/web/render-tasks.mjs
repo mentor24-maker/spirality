@@ -25,8 +25,11 @@ export const ALL_PROJECTS_CHOICE = 'All Projects';
  * of the projects.
  */
 export function renderProjectPicker(projects, current, { all = false } = {}) {
-  const options = projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === current ? ' selected' : ''}>${escapeHtml(p.name)}</option>`);
-  if (all) options.unshift(`<option value=""${projects.some((p) => p.slug === current) ? '' : ' selected'}>${ALL_PROJECTS_CHOICE}</option>`);
+  const counted = (p) => Number.isFinite(p.open);
+  const withCount = (name, p) => (counted(p) ? `${name} (${p.open})` : name);
+  const options = projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === current ? ' selected' : ''}>${escapeHtml(withCount(p.name, p))}</option>`);
+  const total = projects.length > 0 && projects.every(counted) ? projects.reduce((n, p) => n + p.open, 0) : null;
+  if (all) options.unshift(`<option value=""${projects.some((p) => p.slug === current) ? '' : ' selected'}>${total === null ? ALL_PROJECTS_CHOICE : `${ALL_PROJECTS_CHOICE} (${total})`}</option>`);
   return `<label class="project-picker">Project: <select name="project">${options.join('')}</select></label>`;
 }
 
