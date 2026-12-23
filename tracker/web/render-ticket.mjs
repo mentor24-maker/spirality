@@ -581,7 +581,7 @@ export function renderQuickAction(t, { actions = null, upload = '' } = {}) {
   return [
     ...top,
     summary ? `<p class="summary">${renderInline(summary)}</p>` : '',
-    !ask ? '' : page ? renderAskLayout(ask, { skipReasons: actions.includes('class="pick-action"') })
+    !ask ? '' : page ? renderAskLayout(ask, { skipReasons: answerControl(t)?.kind === 'pick' })
       : askParagraphs(ask).map((p) => `<p class="needed">${p.map(renderInline).join('<br>')}</p>`).join('\n'),
     upload.trim() ? `<div class="quick-upload">${upload}</div>` : '',
   ].filter(Boolean).join('\n');
@@ -1254,19 +1254,22 @@ const REASON_LABEL = /^\s*(?:\*\*)?(Reason for Recommendation|Trade-offs)(?:\*\*
 export function reasonBlocks(ask) {
   const blocks = [];
   let fence = null;
+  let open = null;
   const rest = askParagraphs(ask).map((paragraph) => {
     const kept = [];
-    let open = null;
+    // A label alone on its line takes the next paragraph as its text; any other open block ends with its paragraph.
+    if (open && open.lines.length) open = null;
     for (const line of paragraph) {
       if (fence !== null) { if (closesFence(line, fence)) fence = null; (open ? open.lines : kept).push(line); continue; }
       const fenced = FENCE.exec(line);
       const label = REASON_LABEL.exec(line);
-      const ends = !line.trim() || /^\s*(?:\*\*)?Your move:/i.test(line);
+      const ends = !line.trim() || /^\s*(?:\*\*)?Your move:/i.test(line) || /^\s*(?:[A-Z]\)\s|Options:)/.test(line);
       if (label) {
         open = { label: label[1].toLowerCase() === 'trade-offs' ? 'Trade-offs' : 'Reason for Recommendation', lines: label[2].trim() ? [label[2]] : [] };
         blocks.push(open);
         continue;
       }
+      if (open && !open.lines.length && !line.trim()) continue;
       if (open && !ends) {
         if (fenced) fence = fenced[1];
         open.lines.push(line);
@@ -1293,12 +1296,13 @@ export function reasonBlocks(ask) {
 export function renderPickAction(t = {}) {
   const answer = answerControl(t);
   if (answer?.kind !== 'pick') return '';
+  const reasons = reasonBlocks(shownAsk(t)).blocks.filter((b) => b.lines.length)
+    .map((b) => `<p class="ask-plain"><strong>${b.label}:</strong> ${b.lines.map(renderInline).join('<br>')}</p>\n        `).join('');
   return `<form class="pick-action">
         <label for="pick-answer">Your Answer</label>
         <select id="pick-answer" class="answer-select">${renderAnswerOptions(answer.options)}</select>
         ${renderAnswerList(answer.options)}
-        ${reasonBlocks(shownAsk(t)).blocks.map((b) => `<p class="ask-plain"><strong>${b.label}:</strong> ${b.lines.map(renderInline).join('<br>')}</p>`).join('\n        ')}
-        <p class="quiet">Choosing one posts its letter as your reply; the relay acts on it at its next pass.</p>
+        ${reasons}<p class="quiet">Choosing one posts its letter as your reply; the relay acts on it at its next pass.</p>
       </form>`;
 }
 
