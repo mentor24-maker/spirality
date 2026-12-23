@@ -523,18 +523,18 @@ export function moreFeatures(hidden) {
  * not touch) and joins Building → Needs your input for its last stretch.
  */
 export const MAP_DETOURS = Object.freeze([
-  { from: 'Requested', to: 'Needs your input', kind: 'forward', why: 'A new request: its spec waits for your go', path: [[27.5, 77], [36.5, 77]] },
-  { from: 'Queued', to: 'Building', kind: 'forward', why: 'The build loop takes the next queued ticket', path: [[79.5, 7.8], [88.5, 7.8]] },
-  { from: 'Building', to: 'In review', kind: 'forward', why: 'Built: its pull request is open for review', path: [[117.5, 7.8], [126.5, 7.8]] },
-  { from: 'In review', to: 'Ready to launch', kind: 'forward', why: 'Review passes it: it waits for your merge', path: [[150, 35.5], [150, 44.5]] },
-  { from: 'Ready to launch', to: 'Live', kind: 'forward', why: 'Your merge word: Live', path: [[143, 75.5], [143, 84.5]] },
-  { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', path: [[60, 44.5], [60, 35.5]] },
-  { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', path: [[79.5, 77], [88.5, 77]] },
-  { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', path: [[58, 75.5], [58, 84.5]] },
-  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', path: [[108, 44.5], [108, 35.5]] },
-  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', path: [[89, 37], [86, 40], [72, 44]] },
-  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', path: [[125, 37], [122, 40], [86, 40], [72, 44]] },
-  { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', path: [[125, 37], [122, 40], [122, 44.6], [114, 44.6]] },
+  { from: 'Requested', to: 'Needs your input', kind: 'forward', why: 'A new request: its spec waits for your go', help: 'A new request you filed. The intake loop writes it up as a spec, keeps your own words, and asks for your go. Every new ticket takes this route once; there is no way from Requested straight to Queued. Your go then sends it on: [[Needs your input → Queued]].', path: [[27.5, 77], [36.5, 77]] },
+  { from: 'Queued', to: 'Building', kind: 'forward', why: 'The build loop takes the next queued ticket', help: 'The build loop claims the next queued ticket. It skips a ticket that waits on another ticket, or that shares files with work already open. Sent-back work is taken first: [[Rework → Building]]. When the pull request is open, the ticket moves on: [[Building → In review]].', path: [[79.5, 7.8], [88.5, 7.8]] },
+  { from: 'Building', to: 'In review', kind: 'forward', why: 'Built: its pull request is open for review', help: 'The build loop finished its work and opened a pull request, so the ticket goes to the review loop. The review loop either passes it ([[In review → Ready to launch]]) or sends it back ([[In review → Rework]]).', path: [[117.5, 7.8], [126.5, 7.8]] },
+  { from: 'In review', to: 'Ready to launch', kind: 'forward', why: 'Review passes it: it waits for your merge', help: 'The review loop ran the checks, read the code and tried the change, and it passed. The ticket now waits for your merge word, which is the last step: [[Ready to launch → Live]].', path: [[150, 35.5], [150, 44.5]] },
+  { from: 'Ready to launch', to: 'Live', kind: 'forward', why: 'Your merge word: Live', help: 'You gave the merge word. The pull request merges into main and the ticket is Live. Only you take this route; no loop merges on its own.', path: [[143, 75.5], [143, 84.5]] },
+  { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', help: 'You answered, or said go, on a ticket that has no pull request yet. The ticket goes back to Queued and the build loop takes it in turn: [[Queued → Building]].', path: [[60, 44.5], [60, 35.5]] },
+  { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', help: 'You answered on a ticket that already has an open pull request. It goes back to Rework, and the build loop takes it before any fresh work: [[Rework → Building]].', path: [[79.5, 77], [88.5, 77]] },
+  { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', help: 'You said to close the ticket, or its pull request had already merged. Nothing more is built, and the ticket is Live.', path: [[58, 75.5], [58, 84.5]] },
+  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', help: 'The build loop takes a Rework ticket before any queued one. It fixes what the notes named and pushes to the same pull request. Then the ticket returns to review: [[Building → In review]].', path: [[108, 44.5], [108, 35.5]] },
+  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', help: 'The build loop hit something only you can decide and asked you a question mid-build. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Queued]] or, with a pull request open, [[Needs your input → Rework]].', path: [[89, 37], [86, 40], [72, 44]] },
+  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', help: 'The review loop hit something only you can decide and asked you a question mid-review. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Rework]], or [[Needs your input → Live]] if you close it.', path: [[125, 37], [122, 40], [86, 40], [72, 44]] },
+  { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', help: 'The review loop found something to fix and sent the ticket back with notes. The build loop picks it up next: [[Rework → Building]].', path: [[125, 37], [122, 40], [122, 44.6], [114, 44.6]] },
 ].map((d) => Object.freeze({ ...d, path: Object.freeze(d.path.map((p) => Object.freeze(p))) })));
 
 /** An arrowhead's length and half its width, in map units. */
@@ -557,28 +557,44 @@ export function detourPathData(path) {
   return { line, head };
 }
 
+/** A route's name as the help shows it and links to it: "Queued → Building". */
+export const routeName = (d) => `${d.from} → ${d.to}`;
+
+/**
+ * A route's help as HTML (SP-685): its text, escaped, with each `[[Route Name]]`
+ * marker turned into a button that opens that route's help (`data-route`).
+ * A marker naming no route is left as plain text, though a test fails on one.
+ */
+export function routeHelpHtml(route) {
+  const names = new Set(MAP_DETOURS.map(routeName));
+  return escapeHtml(route.help).replace(/\[\[([^\]]+)\]\]/g, (_, name) => (names.has(name)
+    ? `<button type="button" class="link route-link" data-route="${name}">${name}</button>`
+    : name));
+}
+
 /**
  * The routes as one SVG laid over the map (SP-334), in the map's own units
  * (viewBox MAP_UNITS), so each arrow stays on the border it crosses as the
  * map scales. Each arrow is a `detour detour-<kind>` group (`forward` green,
  * `back` red) naming its route (`data-from`, `data-to`) with a hover title
- * saying when a ticket takes it.
+ * saying when a ticket takes it. Each is also a button (SP-685): reached with
+ * Tab, opened with a click, Enter or Space, showing the route's help.
  */
 export function renderDetours() {
   // An SVG has no z-index: later in the markup is on top, so the red arrows are drawn first and the green ones over them.
   const drawOrder = [...MAP_DETOURS.filter((d) => d.kind === 'back'), ...MAP_DETOURS.filter((d) => d.kind !== 'back')];
   const arrows = drawOrder.map((d) => {
     const { line, head } = detourPathData(d.path);
-    return `<g class="detour detour-${d.kind}" data-from="${escapeHtml(d.from)}" data-to="${escapeHtml(d.to)}">`
-      + `<title>${escapeHtml(`${d.from} → ${d.to}: ${d.why}`)}</title>`
+    return `<g class="detour detour-${d.kind}" data-from="${escapeHtml(d.from)}" data-to="${escapeHtml(d.to)}" tabindex="0" role="button" aria-label="${escapeHtml(`${routeName(d)}: open its help`)}">`
+      + `<title>${escapeHtml(`${routeName(d)}: ${d.why}`)}</title>`
       + `<path class="detour-line" d="${line}"/><path class="detour-head" d="${head}"/></g>`;
   });
   const said = MAP_DETOURS.map((d) => `${d.from} to ${d.to}`).join('; ');
-  return `<svg class="map-detours" viewBox="0 0 ${MAP_UNITS.width} ${MAP_UNITS.height}" role="img" aria-label="${escapeHtml(`Routes: ${said}`)}">${arrows.join('')}</svg>`;
+  return `<svg class="map-detours" viewBox="0 0 ${MAP_UNITS.width} ${MAP_UNITS.height}" role="group" aria-label="${escapeHtml(`Routes: ${said}`)}">${arrows.join('')}</svg>`;
 }
 
 /** The line under the map saying what the arrows are. */
-export const DETOURS_KEY = 'Green arrows move a ticket forward; red arrows send it back, to wait on your answer or to be built again. Hover an arrow to see when a ticket takes it.';
+export const DETOURS_KEY = 'Green arrows move a ticket forward; red arrows send it back, to wait on your answer or to be built again. Click an arrow to read when a ticket takes it.';
 
 /**
  * The /in-flight answer as the Console shows it for one project (its
