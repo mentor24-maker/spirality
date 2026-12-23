@@ -1,0 +1,3 @@
+## 2026-12-22 — Cut the alert phone's 100+ texts a day so one alarm stands out
+
+The alert phone used to get one text every time a ticket went into "Needs your input" or "Ready to launch": about 610 in a week, so a real alarm was easy to miss. Now those hand-overs are gathered into one digest text every two hours from 8am to 8pm Mountain time (the schedule Dane picked). The digest lists each ticket that started waiting since the last one and is still waiting, grouped by project, with one link to the phone page. A ticket is never listed twice while it waits, a digest with nothing new sends nothing, and a hand-over at night joins the 8am digest. Alarm texts still go out at once, and the page's waiting count is unchanged.

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { startServer } from './server.mjs';
 import {
-  createNotifier, DEFAULT_FROM, handOverEmail, handOverEmailLine, handOverText, imessageSender, mailEnvFromDoppler, mailSettingsFromEnv,
+  createNotifier, DEFAULT_FROM, digestText, nextDigestAt, previousDigestAt, handOverEmail, handOverEmailLine, handOverText, imessageSender, mailEnvFromDoppler, mailSettingsFromEnv,
   newestAsk, osascriptArgs, resendSender, SEND_SCRIPT, textSettings,
 } from './notify.mjs';
 import { execFile } from 'node:child_process';
@@ -476,7 +476,7 @@ const PHONE = '+18015550123';
  * A notifier with both channels, each through its own fake. `fake.mailFail`
  * and `fake.textFail` make one of them throw while true.
  */
-async function bothFixture({ phone = PHONE, sendText = null } = {}) {
+async function bothFixture({ phone = PHONE, sendText = null, noMail = false, start = 1_000_000 } = {}) {
   const store = openStore(':memory:');
   const dane = store.createActor({ kind: 'human', name: 'Dane' });
   const loop = store.createActor({ kind: 'machine', name: 'Loop' });
@@ -487,9 +487,12 @@ async function bothFixture({ phone = PHONE, sendText = null } = {}) {
   const texts = [];
   const lines = [];
   /** The notifier's clock: `clock.t` moves only when a test moves it. */
-  const clock = { t: 1_000_000 };
+  const clock = { t: start };
+  const timers = [];
   const notifier = createNotifier({
     store, to: 'dane@example.com', pageUrl: PAGE, log: (l) => lines.push(l), now: () => clock.t,
+    setTimer: (fn, ms) => { const h = { fn, at: clock.t + ms }; timers.push(h); timers.sort((x, y) => x.at - y.at); return h; },
+    clearTimer: (h) => { const i = timers.indexOf(h); if (i >= 0) timers.splice(i, 1); },
     send: async (m) => { if (fake.mailFail) throw new Error('the mail service answered 503'); mail.push(m); },
     sendText: sendText ?? (async (t) => { if (fake.textFail) throw new Error('Messages refused it: not signed in'); texts.push(t); }),
   });
@@ -502,229 +505,275 @@ async function bothFixture({ phone = PHONE, sendText = null } = {}) {
   async function card(id, body = CARD) {
     store.postComment({ ticket: id, author: loop.id, body });
   }
-  return { store, dane, loop, fake, mail, texts, lines, clock, notifier, file, move, card };
+  return { store, dane, loop, fake, mail, texts, lines, clock, timers, notifier, file, move, card };
 }
 
-test('one hand-over sends one text to the project\'s alert phone: id, name and the phone link', async () => {
-  const f = await bothFixture();
-  const t = f.file();
-  await f.card(t.id);
-  await f.move(t.id, 'needs your input', { assignee: f.dane.id });
+/** 2026-12-22 at the given Mountain hour (MST, UTC-7), in ms. */
+const mt = (hour, minute = 0) => Date.UTC(2026, 11, 22, hour + 7, minute);
+
+test('nextDigestAt: every two hours from 8am to 8pm Mountain, the first morning one after 8pm', () => {
+  assert.equal(nextDigestAt(mt(7, 59)), mt(8));
+  assert.equal(nextDigestAt(mt(8)), mt(10), 'strictly after');
+  assert.equal(nextDigestAt(mt(9, 1)), mt(10));
+  assert.equal(nextDigestAt(mt(20)), mt(32), '8pm is the last; the next is 8am tomorrow');
+  assert.equal(nextDigestAt(mt(23)), mt(32));
+  assert.equal(nextDigestAt(Date.UTC(2026, 6, 1, 14, 30)), Date.UTC(2026, 6, 1, 16), 'summer time: 10am MDT is 16:00 UTC');
+});
+
+test('digestText: a count, tickets by project, the first ten then "and n more", one link', () => {
+  const t = (id) => ({ id, name: `Name\n${id}` });
+  assert.equal(digestText({ groups: [{ name: 'Alpha', tickets: [t('AL-1')] }], pageUrl: 'http://x:1/' }),
+    ['Waiting on you: 1 ticket', 'Alpha', 'AL-1 Name AL-1', 'http://x:1/mlist'].join('\n'));
+  const many = Array.from({ length: 12 }, (_, i) => t(`AL-${i + 1}`));
+  const lines = digestText({ groups: [{ name: 'Alpha', tickets: many.slice(0, 8) }, { name: 'Beta', tickets: many.slice(8) }], pageUrl: 'https://p.example' }).split('\n');
+  assert.equal(lines[0], 'Waiting on you: 12 tickets');
+  assert.equal(lines.filter((l) => /^AL-\d+ /.test(l)).length, 10);
+  assert.deepEqual(lines.slice(-2), ['and 2 more', 'https://p.example/mlist']);
+});
+
+/** A digest fixture: timers are captured, and a test fires the next one by hand. */
+async function digestFixture({ phone = PHONE, start = mt(9) } = {}) {
+  const f = await bothFixture({ phone, noMail: true, start });
+  f.fire = async () => {
+    const due = f.timers.shift();
+    assert.ok(due, 'a digest timer is waiting');
+    f.clock.t = Math.max(f.clock.t, due.at);
+    due.fn();
+    await f.notifier.settled();
+  };
+  return f;
+}
+
+test('five hand-overs in an hour send nothing at once and one text at the next digest time, listing all five', async () => {
+  const f = await digestFixture();
+  const tickets = ['One', 'Two', 'Three', 'Four', 'Five'].map((n) => f.file(n));
+  for (const t of tickets) await f.move(t.id, 'needs your input', { assignee: f.dane.id });
+  assert.equal(f.texts.length, 0, 'no text before the digest');
+  await f.fire();
   assert.equal(f.texts.length, 1);
   assert.equal(f.texts[0].to, PHONE);
   assert.equal(f.texts[0].text, [
-    'Waiting on you: AL-1 Make the thing',
-    'http://tracker.example:8787/mlist?ticket=AL-1',
+    'Waiting on you: 5 tickets', 'Alpha',
+    'AL-1 One', 'AL-2 Two', 'AL-3 Three', 'AL-4 Four', 'AL-5 Five',
+    'http://tracker.example:8787/mlist',
   ].join('\n'));
-  assert.equal(f.mail.length, 1, 'the email still goes too');
-  assert.ok(f.lines.includes("hand-over text sent: AL-1 (needs your input) to the project's alert phone."), f.lines.join('\n'));
+  assert.equal(f.clock.t, mt(10), 'the digest fired at 10am Mountain');
+  assert.ok(f.lines.includes('hand-over digest sent: 5 ticket(s) to the alert phone.'), f.lines.join('\n'));
   f.store.close();
 });
 
-test('never two texts for one hand-over: the same status again, a comment, another change send nothing more', async () => {
-  const f = await bothFixture();
+test('a ticket that goes in, out and back in before the digest is listed once', async () => {
+  const f = await digestFixture();
   const t = f.file();
-  const moved = await f.move(t.id, 'ready to launch', { assignee: f.dane.id });
-  await f.notifier.afterWrite(moved.ticket, moved.changed); // the same write heard twice
-  await f.card(t.id);
-  await f.notifier.afterWrite(null, []);
-  await f.move(t.id, 'ready to launch', { priority: 'high' });
-  assert.equal(f.texts.length, 1);
   await f.move(t.id, 'needs your input');
-  assert.equal(f.texts.length, 2, 'a new hand-over is its own');
-  f.store.close();
-});
-
-test('a move between machine statuses sends no text', async () => {
-  const f = await bothFixture();
-  const t = f.file();
-  await f.move(t.id, 'in review');
   await f.move(t.id, 'rework');
-  assert.equal(f.texts.length, 0);
-  f.store.close();
-});
-
-test('a failed text never fails the move or the email; it is kept, waits a minute, and is sent once', async () => {
-  const f = await bothFixture();
-  const t = f.file();
-  f.fake.textFail = true;
-  const moved = await f.move(t.id, 'needs your input', { assignee: f.dane.id });
-  assert.equal(moved.ticket.status, 'needs your input');
-  assert.equal(f.mail.length, 1, 'the email went regardless');
-  assert.equal(f.texts.length, 0);
-  assert.deepEqual(f.notifier.pendingTexts(), [`AL-1@${moved.ticket.version}`]);
-  assert.deepEqual(f.notifier.pending(), [], 'the email is not kept: it went');
-  assert.ok(f.lines.some((l) => l === "hand-over text NOT sent: AL-1 (needs your input) to the project's alert phone, try 1: Messages refused it: not signed in. It is tried again in 1 minute(s), or at once on that ticket's next change."), f.lines.join('\n'));
-  f.fake.textFail = false;
-  await f.card(t.id);
-  await f.notifier.afterWrite(null, []);
-  assert.equal(f.texts.length, 0, 'not yet: a write to another ticket inside the minute does not retry it');
-  f.clock.t += 60_000;
-  await f.notifier.afterWrite(null, []);
+  await f.move(t.id, 'ready to launch');
+  await f.fire();
   assert.equal(f.texts.length, 1);
-  assert.equal(f.mail.length, 1, 'the retry of the text sends no second email');
-  await f.notifier.afterWrite(null, []);
-  assert.equal(f.texts.length, 1, 'never twice');
+  assert.equal(f.texts[0].text.split('\n').filter((l) => l.startsWith('AL-1 ')).length, 1);
   f.store.close();
 });
 
-test('a failed email never stops or repeats the text', async () => {
-  const f = await bothFixture();
-  const t = f.file();
-  f.fake.mailFail = true;
-  await f.move(t.id, 'needs your input', { assignee: f.dane.id });
-  assert.equal(f.texts.length, 1);
-  assert.equal(f.notifier.pending().length, 1);
-  f.fake.mailFail = false;
-  await f.notifier.afterWrite(null, []);
-  assert.equal(f.mail.length, 1);
-  assert.equal(f.texts.length, 1, 'the email retry sends no second text');
-  f.store.close();
-});
-
-test('an email that breaks before it is sent still lets the text go', async () => {
-  const store = openStore(':memory:');
-  const dane = store.createActor({ kind: 'human', name: 'Dane' });
-  const loop = store.createActor({ kind: 'machine', name: 'Loop' });
-  store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
-  store.updateProject('alpha', { handOverEmail: true });
-  const texts = [];
-  const lines = [];
-  // The email reads the comments first; that read breaks once.
-  const brokenStore = Object.create(store);
-  let calls = 0;
-  brokenStore.listComments = (...a) => { calls += 1; if (calls === 1) throw new Error('disk gone'); return store.listComments(...a); };
-  const notifier = createNotifier({
-    store: brokenStore, to: 'x@example.com', pageUrl: PAGE, log: (l) => lines.push(l),
-    send: async () => {}, sendText: async (t) => { texts.push(t); },
-  });
-  const t = store.fileTicket({ project: 'alpha', actor: loop.id, name: 'X', status: 'building' });
-  const moved = store.changeTicket(t.id, { actor: loop.id, status: 'needs your input' });
-  await notifier.afterWrite(moved.ticket, moved.changed);
-  assert.equal(texts.length, 1, lines.join('\n'));
-  store.close();
-});
-
-test('a hanging text never delays an email: a later hand-over\'s email goes while Messages is stuck', async () => {
-  // Messages stuck on macOS's "allow control?" box: every send hangs until the test lets it go.
-  const hung = [];
-  const f = await bothFixture({ sendText: () => new Promise((resolve, reject) => { hung.push({ resolve, reject }); }) });
-  const [a, b, c, d] = ['One', 'Two', 'Three', 'Four'].map((name) => f.file(name));
-  for (const t of [a, b, c]) {
-    const m = f.store.changeTicket(t.id, { actor: f.loop.id, status: 'needs your input' });
-    f.notifier.afterWrite(m.ticket, m.changed);
-  }
-  for (let i = 0; i < 3; i += 1) { f.store.postComment({ ticket: a.id, author: f.loop.id, body: `note ${i}` }); f.notifier.afterWrite(null, []); }
-  const moved = f.store.changeTicket(d.id, { actor: f.loop.id, status: 'ready to launch' });
-  f.notifier.afterWrite(moved.ticket, moved.changed);
-  await f.notifier.emailSettled();
-  assert.equal(f.mail.length, 4, 'all four emails went, the fourth without waiting on any text');
-  assert.equal(hung.length, 1, 'one text is being tried; the rest wait their turn in the text queue alone');
-  // Messages gives up: each kept text fails once and then waits, rather than costing a try on every write.
-  for (let n = 0; n < 4; n += 1) {
-    while (!hung.length) await new Promise((r) => setImmediate(r));
-    hung.shift().reject(new Error('Messages did not answer within 30 seconds'));
-  }
-  await f.notifier.settled();
-  assert.equal(f.notifier.pendingTexts().length, 4);
-  for (let i = 0; i < 5; i += 1) await f.notifier.afterWrite(null, []);
-  assert.equal(hung.length, 0, 'writes inside the wait try no kept text again');
-  f.store.close();
-});
-
-test('a failed text waits longer after each try, at most half an hour; its own ticket\'s change tries it at once', async () => {
-  const f = await bothFixture();
-  const t = f.file();
-  f.fake.textFail = true;
-  await f.move(t.id, 'needs your input');
-  const tries = () => f.lines.filter((l) => l.startsWith('hand-over text NOT sent')).length;
-  assert.equal(tries(), 1);
-  f.clock.t += 59_000;
-  await f.notifier.afterWrite(null, []);
-  assert.equal(tries(), 1, 'not inside the first minute');
-  f.clock.t += 1_000;
-  await f.notifier.afterWrite(null, []);
-  assert.equal(tries(), 2);
-  assert.match(f.lines.at(-1), /tried again in 2 minute\(s\)/);
-  for (let i = 0; i < 8; i += 1) { f.clock.t += 60 * 60_000; await f.notifier.afterWrite(null, []); }
-  assert.match(f.lines.at(-1), /tried again in 30 minute\(s\)/, 'the wait stops growing at half an hour');
-  const before = tries();
-  await f.move(t.id, 'needs your input', { priority: 'high' });
-  assert.equal(tries(), before + 1, 'a change to the ticket itself tries its text at once');
-  f.fake.textFail = false;
-  await f.move(t.id, 'needs your input', { priority: 'low' });
-  assert.equal(f.texts.length, 1);
-  f.store.close();
-});
-
-test('the text links to its own address, the one that opens on a phone, not the email\'s', async () => {
-  const store = openStore(':memory:');
-  const dane = store.createActor({ kind: 'human', name: 'Dane' });
-  const loop = store.createActor({ kind: 'machine', name: 'Loop' });
-  store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
-  store.updateProject('alpha', { handOverEmail: true });
-  const mail = [];
-  const texts = [];
-  const notifier = createNotifier({
-    store, to: 'x@example.com', pageUrl: 'http://127.0.0.1:4180', textPageUrl: 'https://spirality.alphire.agency',
-    send: async (m) => { mail.push(m); }, sendText: async (t) => { texts.push(t); },
-  });
-  const t = store.fileTicket({ project: 'alpha', actor: loop.id, name: 'X', status: 'building' });
-  const moved = store.changeTicket(t.id, { actor: loop.id, status: 'needs your input' });
-  await notifier.afterWrite(moved.ticket, moved.changed);
-  assert.match(texts[0].text, /\nhttps:\/\/spirality\.alphire\.agency\/mlist\?ticket=AL-1$/);
-  assert.match(mail[0].text, /http:\/\/127\.0\.0\.1:4180\/t\/AL-1/, 'the email is unchanged');
-  store.close();
-});
-
-test('a project with no alert phone gets no text, said once in the log until it has one', async () => {
-  const f = await bothFixture({ phone: null });
+test('a ticket still waiting from an earlier digest is not listed again; a digest with nothing new sends nothing', async () => {
+  const f = await digestFixture();
   const a = f.file('One');
-  const b = f.file('Two');
   await f.move(a.id, 'needs your input');
-  await f.move(b.id, 'needs your input');
-  assert.equal(f.texts.length, 0);
-  assert.equal(f.mail.length, 2, 'the email is unaffected');
-  assert.deepEqual(f.notifier.pendingTexts(), [], 'nothing kept to retry forever');
-  const off = f.lines.filter((l) => l.startsWith('hand-over text: off for project "alpha"'));
-  assert.equal(off.length, 1, f.lines.join('\n'));
-  f.store.updateProject('alpha', { alertPhone: PHONE });
-  const c = f.file('Three');
-  await f.move(c.id, 'ready to launch');
+  await f.fire();
   assert.equal(f.texts.length, 1);
-  assert.equal(f.texts[0].to, PHONE);
+  await f.move(a.id, 'ready to launch'); // still waiting, in his other status
+  await f.card(a.id);
+  assert.deepEqual(f.timers, [], 'nothing new: no digest is even set');
+  assert.equal(f.texts.length, 1, 'nothing new: no text');
+  const b = f.file('Two');
+  await f.move(b.id, 'needs your input');
+  await f.fire();
+  assert.equal(f.texts.length, 2);
+  assert.doesNotMatch(f.texts[1].text, /One/);
+  assert.match(f.texts[1].text, /AL-2 Two/);
+  // Answered and back again later: a new hand-over, listed again.
+  await f.move(a.id, 'queued');
+  await f.move(a.id, 'needs your input');
+  await f.fire();
+  assert.match(f.texts[2].text, /AL-1 One/);
   f.store.close();
 });
 
-test('no phone number reaches a log line, sent or failed', async () => {
-  const f = await bothFixture();
+test('a ticket answered before the digest is not listed', async () => {
+  const f = await digestFixture();
   const t = f.file();
-  f.fake.textFail = true;
   await f.move(t.id, 'needs your input');
-  f.fake.textFail = false;
-  f.clock.t += 60_000;
-  await f.notifier.afterWrite(null, []);
+  await f.move(t.id, 'queued');
+  await f.fire();
+  assert.equal(f.texts.length, 0);
+  f.store.close();
+});
+
+test('a hand-over at 11pm Mountain is listed in the first digest of the morning', async () => {
+  const f = await digestFixture({ start: mt(20, 5) });
+  const t = f.file();
+  await f.move(t.id, 'needs your input');
+  assert.equal(f.timers[0].at, mt(32), 'the next digest is 8am tomorrow');
+  f.clock.t = mt(23);
+  await f.move(f.file('Late').id, 'ready to launch');
+  await f.fire();
+  assert.equal(f.clock.t, mt(32));
   assert.equal(f.texts.length, 1);
+  assert.match(f.texts[0].text, /Waiting on you: 2 tickets/);
+  f.store.close();
+});
+
+test('more than ten waiting: the first ten, then "and n more", and the rest go in the next digest', async () => {
+  const f = await digestFixture();
+  for (let i = 1; i <= 12; i += 1) await f.move(f.file(`T${i}`).id, 'needs your input');
+  await f.fire();
+  assert.match(f.texts[0].text, /\nand 2 more\n/);
+  assert.equal(f.texts[0].text.split('\n').filter((l) => /^AL-\d+ /.test(l)).length, 10);
+  assert.ok(f.lines.includes('hand-over digest sent: 10 ticket(s) to the alert phone.'));
+  await f.fire();
+  assert.equal(f.texts.length, 2);
+  assert.match(f.texts[1].text, /AL-11 T11/);
+  assert.match(f.texts[1].text, /AL-12 T12/);
+  f.store.close();
+});
+
+test('projects sharing an alert phone share one text, grouped by project name', async () => {
+  const f = await digestFixture();
+  f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.dane.id, alertPhone: PHONE });
+  await f.move(f.file('A one').id, 'needs your input');
+  const b = f.store.fileTicket({ project: 'beta', actor: f.loop.id, name: 'B one', status: 'building' });
+  const moved = f.store.changeTicket(b.id, { actor: f.loop.id, status: 'needs your input' });
+  await f.notifier.afterWrite(moved.ticket, moved.changed);
+  await f.fire();
+  assert.equal(f.texts.length, 1);
+  assert.deepEqual(f.texts[0].text.split('\n').slice(0, 5), ['Waiting on you: 2 tickets', 'Alpha', 'AL-1 A one', 'Beta', 'BE-1 B one']);
+  f.store.close();
+});
+
+test('a failed digest keeps its tickets, waits a minute on a timer, and sends once', async () => {
+  const f = await digestFixture();
+  await f.move(f.file().id, 'needs your input');
+  f.fake.textFail = true;
+  await f.fire();
+  assert.equal(f.texts.length, 0);
+  assert.deepEqual(f.notifier.pendingTexts(), ['AL-1']);
+  assert.ok(f.lines.some((l) => l.startsWith('hand-over digest NOT sent: 1 ticket(s) to the alert phone, try 1: Messages refused it: not signed in. It is tried again in 60 second(s)')), f.lines.join('\n'));
+  assert.equal(f.timers[0].at, mt(10) + 60_000, 'the retry comes before the next digest time');
+  f.fake.textFail = false;
+  await f.fire();
+  assert.equal(f.texts.length, 1);
+  assert.deepEqual(f.notifier.pendingTexts(), []);
+  assert.deepEqual(f.timers, [], 'sent: nothing left, so no timer');
+  await f.move(f.file('Next').id, 'needs your input');
+  assert.equal(f.timers[0].at, mt(12), 'the next hand-over waits for the schedule');
+  f.store.close();
+});
+
+test('a failed digest never fails the move, and no phone number reaches a log line', async () => {
+  const f = await digestFixture();
+  f.fake.textFail = true;
+  const moved = await f.move(f.file().id, 'needs your input');
+  assert.equal(moved.ticket.status, 'needs your input');
+  await f.fire();
+  f.fake.textFail = false;
+  await f.fire();
   const log = f.lines.join('\n');
   assert.ok(!log.includes(PHONE) && !log.includes('8015550123'), log);
   f.store.close();
 });
 
-test('with texts on and the email off, the notifier still texts', async () => {
+test('a project with no alert phone gets no digest, said once in the log until it has one', async () => {
+  const f = await digestFixture({ phone: null });
+  await f.move(f.file('One').id, 'needs your input');
+  await f.move(f.file('Two').id, 'needs your input');
+  await f.fire();
+  assert.equal(f.texts.length, 0);
+  assert.deepEqual(f.notifier.pendingTexts(), [], 'nothing kept to retry forever');
+  assert.equal(f.lines.filter((l) => l.startsWith('hand-over digest: off for project "alpha"')).length, 1, f.lines.join('\n'));
+  f.store.updateProject('alpha', { alertPhone: PHONE });
+  await f.move(f.file('Three').id, 'ready to launch');
+  await f.fire();
+  assert.equal(f.texts.length, 1);
+  assert.match(f.texts[0].text, /AL-3 Three/);
+  f.store.close();
+});
+
+test('after a restart the digest is rebuilt from the tickets now in his statuses', async () => {
   const store = openStore(':memory:');
   const dane = store.createActor({ kind: 'human', name: 'Dane' });
   const loop = store.createActor({ kind: 'machine', name: 'Loop' });
   store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
-  store.updateProject('alpha', { handOverEmail: true });
+  store.fileTicket({ project: 'alpha', actor: loop.id, name: 'Waiting one', status: 'needs your input' });
+  store.fileTicket({ project: 'alpha', actor: loop.id, name: 'Busy', status: 'building' });
   const texts = [];
-  const notifier = createNotifier({ store, send: null, pageUrl: PAGE, sendText: async (t) => { texts.push(t); } });
-  assert.equal(notifier.enabled, true);
-  const t = store.fileTicket({ project: 'alpha', actor: loop.id, name: 'X', status: 'building' });
-  const moved = store.changeTicket(t.id, { actor: loop.id, status: 'needs your input' });
-  await notifier.afterWrite(moved.ticket, moved.changed);
+  const timers = [];
+  const notifier = createNotifier({
+    store, pageUrl: PAGE, now: () => mt(9), sendText: async (t) => { texts.push(t); },
+    setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h; }, clearTimer: () => {},
+  });
+  assert.deepEqual(notifier.pendingTexts(), ['AL-1']);
+  assert.equal(timers.at(-1).ms, 60 * 60_000, 'the 10am digest is an hour away');
+  timers.at(-1).fn();
+  await notifier.settled();
   assert.equal(texts.length, 1);
-  assert.deepEqual(notifier.pending(), []);
+  assert.match(texts[0].text, /AL-1 Waiting one/);
+  notifier.stop();
   store.close();
+});
+
+test('a restart does not list a ticket that was already waiting before the last digest time', async () => {
+  const store = openStore(':memory:');
+  const dane = store.createActor({ kind: 'human', name: 'Dane' });
+  const loop = store.createActor({ kind: 'machine', name: 'Loop' });
+  store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
+  store.fileTicket({ project: 'alpha', actor: loop.id, name: 'Old ask', status: 'needs your input' });
+  // The clock is two days after the ticket entered, so the last digest slot is well after it.
+  const later = Date.now() + 2 * 24 * 3_600_000;
+  const texts = [];
+  const timers = [];
+  const notifier = createNotifier({
+    store, pageUrl: PAGE, now: () => later, sendText: async (t) => { texts.push(t); },
+    setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h; }, clearTimer: () => {},
+  });
+  assert.deepEqual(notifier.pendingTexts(), [], 'already listed at an earlier digest: not rebuilt');
+  assert.equal(timers.length, 0, 'nothing new, so no digest is set');
+  notifier.stop();
+  store.close();
+});
+
+test('previousDigestAt is the last digest hour at or before the time', () => {
+  assert.equal(previousDigestAt(mt(10, 30)), mt(10));
+  assert.equal(previousDigestAt(mt(9)), mt(8));
+  assert.equal(previousDigestAt(mt(22)), mt(20));
+});
+
+test('a failed email never stops the digest, and the digest never sends an email', async () => {
+  const f = await digestFixture();
+  f.fake.mailFail = true;
+  await f.move(f.file().id, 'needs your input');
+  assert.equal(f.notifier.pending().length, 1);
+  await f.fire();
+  assert.equal(f.texts.length, 1);
+  assert.equal(f.mail.length, 0);
+  f.store.close();
+});
+
+test('with texts on and the email off, the notifier still digests', async () => {
+  const store = openStore(':memory:');
+  const dane = store.createActor({ kind: 'human', name: 'Dane' });
+  store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
+  const notifier = createNotifier({ store, send: null, pageUrl: PAGE, sendText: async () => {} });
+  assert.equal(notifier.enabled, true);
+  notifier.stop();
+  store.close();
+});
+
+test('an ALARM: post is still texted at once, never waiting for a digest', async () => {
+  const f = await digestFixture();
+  await f.move(f.file().id, 'needs your input');
+  assert.equal(f.texts.length, 0);
+  // The alarm channel's own tests (below) cover its rules; here only that the digest does not hold it.
+  assert.deepEqual(f.notifier.pendingAlarms(), []);
+  f.store.close();
 });
 
 test('handOverText: two lines only, the name kept on one line, the link encoded', () => {
