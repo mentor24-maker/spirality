@@ -332,10 +332,14 @@ secret: the database access token and the database's project reference sit in
 Doppler under the two key names written here. With the `sqlPaths` folders set
 but no `productionSql`, the answer is "cannot tell", never "none".
 
-- **Kind**: object `{ history, dopplerProject, dopplerConfig, tokenKey, refKey }`
-  - `history`: how production records what has run. Only
-    `"supabase-migrations"` today (the `supabase_migrations.schema_migrations`
-    table).
+- **Kind**: object `{ history, dopplerProject, dopplerConfig, tokenKey, refKey }`, plus an optional `explained`
+  - `history`: how production records what has run. `"supabase-migrations"`
+    (the `supabase_migrations.schema_migrations` table) or `"plain-files"`
+    (hand-run files with no history: production's tables and columns are
+    checked against what the files declare, `LOOP_CONTRACT.md`).
+  - `explained` (`"plain-files"` only): an object of file path to the reason
+    the file is deliberately not run, e.g. `{"db/old.sql": "its reader was removed"}`.
+    A reason is required; the file is still listed in the answer.
   - `dopplerProject`, `dopplerConfig`: where the two keys live.
   - `tokenKey`, `refKey`: the key names (capitals, digits, underscores).
 - **Required**: no
