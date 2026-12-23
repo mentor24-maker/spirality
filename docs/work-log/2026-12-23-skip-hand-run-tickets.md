@@ -15,3 +15,5 @@ when it is the only ticket waiting. Only the build runner's own pass is refused
 the ticket; a hand-run session can still claim it. The matcher now needs the
 phrase to end properly, so an ordinary spec line that merely starts with those
 words no longer holds a ticket back.
+
+A ticket whose description says "only a hand-run session may build this" in any other wording is still never built: the build skill now tells the pass to read the meaning, mark the ticket with the recognised line and hand it back, so the queue skips it from then on.

@@ -174,6 +174,18 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    times in one night, each time with a near-identical comment. The re-check
    below reads the ticket (`get`, `comments`); it never claims it.
 
+   **A listed ticket that says it in other words is never built either.** The
+   queue knows only two wordings. A ticket the queue DID list, whose
+   description says in other words that only a hand-run session may build it
+   (CAS-103 "Only a hand-run session may do this", UB-32 and SC-1131 "Only a
+   hand-run session may build this"), is never built: the pass reads the
+   meaning, whatever the wording. If the pass has already claimed it, `get` it
+   first, add the line `Only a hand-run session may build this ticket: <why,
+   from its description>` to the description with `describe` (keep the rest of
+   the text), hand it back with `status --status Queued --if-status Building`,
+   write one `comment` saying so, and take the next ticket; from then on the
+   queue skips it.
+
    - **List its blockers:** every id on its `Waits on:` line, plus each
      blocker its newest hold-back comment names: another ticket, or a word
      Dane must write on a bus ticket (such as "resume auto-merging").
