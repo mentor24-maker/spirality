@@ -36,7 +36,9 @@ Either way works, from any machine:
   mkdir -p ~/.config/spirality && umask 077 && doppler configs tokens create tracker-account-switch --project spirality --config dev --access read/write --plain > ~/.config/spirality/spirality-switch.doppler-token
   ```
 
-  Until that file holds a token, use Terminal.
+  The tracker looks for the file each time the control is read or used, so
+  no restart is needed: once the file holds a token, reload Settings and
+  Switch Account is on. Until then, use Terminal.
 - **In Terminal**, in the Spirality folder (MacBook or Mini):
 
   ```bash

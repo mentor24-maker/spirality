@@ -43,7 +43,7 @@ export class SwitchError extends Error {
  * @param {string} o.project   Doppler project
  * @param {string} o.config    Doppler config
  * @param {Function} o.read    execFile-like, promised, with the read token
- * @param {{run: Function|null, why?: string}} o.write  the write access
+ * @param {{run: Function|null, why?: string}|(() => {run: Function|null, why?: string})} o.write  the write access, or a function that answers it afresh each time the control is read or used (so a token made after the server started turns the control on)
  * @param {Function} [o.wake]  `(lane) => Promise<{code, line}>`
  * @param {Function} [o.log]
  * @param {string|null} [o.recordFile]  the lanes' account record (SP-641), where an account found out of quota is marked
@@ -52,6 +52,7 @@ export class SwitchError extends Error {
  */
 export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {}, recordFile = null, readRecord = readRecordFile, now = Date.now }) {
   const where = `Doppler ${project}/${config}`;
+  const writeNow = () => (typeof write === 'function' ? write() : write);
   const args = (...a) => [...a, '--project', project, '--config', config, '--no-check-version'];
 
   async function names() {
@@ -87,6 +88,7 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
   async function state() {
     const [keys, current] = await Promise.all([names(), switchValue()]);
     const sign = claudeSignIn(keys, current.trim());
+    const w = writeNow();
     const accounts = accountsOf(keys, current.trim());
     const choice = recordFile ? claudeAccountChoice({ keys: [...keys], switchValue: current.trim(), recordText: readRecord(recordFile), nowMs: now() }) : { kind: 'none' };
     const said = (s) => `${s.account} is out until ${claudeInstantText(s.untilMs)}`;
@@ -108,7 +110,7 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
       : sign.via === 'plain'
         ? { account: null, text: `The plain ${CLAUDE_PLAIN_TOKEN_KEY} (no account named)${sign.account ? `: the switch names ${sign.account}, which has no stored token` : ''}` }
         : { account: null, text: sign.account ? `No stored token for ${sign.account}; the lanes use this machine's own sign-in` : "No account switch is set; the lanes use this machine's own sign-in" };
-    return { available: true, switchAccount: current.trim() || null, inUse, accounts, canSwitch: Boolean(write.run), why: write.run ? null : (write.why ?? 'this server has no write access to Doppler') };
+    return { available: true, switchAccount: current.trim() || null, inUse, accounts, canSwitch: Boolean(w.run), why: w.run ? null : (w.why ?? 'this server has no write access to Doppler') };
   }
 
   /**
@@ -118,14 +120,15 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
    */
   async function switchTo(account) {
     if (!claudeAccountValid(account)) throw new SwitchError(400, 'bad-account', `"${String(account ?? '').slice(0, 40)}" is not an account name: use letters, digits and _ only. Nothing changed.`);
-    if (!write.run) throw new SwitchError(409, 'no-write-access', `This server cannot write to Doppler (${write.why ?? 'no write token'}), so nothing changed. Terminal: bash scripts/claude_account_switch.sh ${account}`);
+    const w = writeNow();
+    if (!w.run) throw new SwitchError(409, 'no-write-access', `This server cannot write to Doppler (${w.why ?? 'no write token'}), so nothing changed. Terminal: bash scripts/claude_account_switch.sh ${account}`);
     const keys = await names();
     const have = accountsOf(keys, null);
     if (!have.includes(account.toLowerCase())) {
       throw new SwitchError(409, 'no-token', `${CLAUDE_TOKEN_KEY_PREFIX}${account.toUpperCase()} is not stored in ${where}, so the lanes would have no token for ${account}. Nothing changed.`);
     }
     try {
-      await write.run('doppler', args('secrets', 'set', `${CLAUDE_ACCOUNT_SWITCH_KEY}=${account}`, '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
+      await w.run('doppler', args('secrets', 'set', `${CLAUDE_ACCOUNT_SWITCH_KEY}=${account}`, '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
     } catch (err) {
       log(`account switch to ${account}: Doppler refused the write (${err?.code ?? 'failed'})`);
       throw new SwitchError(502, 'write-refused', `${where} refused the write (${err?.code ?? 'failed'}); its token may be read-only. Nothing changed.`);

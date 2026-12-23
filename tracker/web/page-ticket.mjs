@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
-import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedView, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile } from './app.mjs';
+import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedProjectHref, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
 
@@ -98,7 +98,7 @@ export async function drawTicket(id, said = null, kept = null) {
   }
   // The ticket's own project, in the view last used; then the ticket; then this page of it.
   putTrail([
-    { label: t.projectName, href: `/${savedView()}/${encodeURIComponent(t.project)}` },
+    { label: t.projectName, href: savedProjectHref(t.project) },
     { label: `Task ${t.id}`, href: `/t/${encodeURIComponent(t.id)}` },
     { label: 'Details' },
   ]);

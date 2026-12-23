@@ -719,6 +719,11 @@ function savedTasksView() {
   return savedView();
 }
 
+/** Where a project's name in a trail leads: the Console (one address, it remembers its own project) when that was the last Tasks view, else the project's Board or List. */
+export function savedProjectHref(project) {
+  return savedTasksView() === 'console' ? '/console' : `/${savedView()}/${encodeURIComponent(project)}`;
+}
+
 /**
  * The Tasks page's view switch: Board and List for project `slug`, then the
  * Console (every project), `current` marked. A tab bar (UI_DOCTRINE 5,
