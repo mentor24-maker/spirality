@@ -231,6 +231,8 @@ test('consoleOf: a Queued ticket carries what holds it from the build loop, the 
   assert.deepEqual(byId.get(missing.id).hold, { reasons: ['waits on al-999 (could not be read)'] });
   assert.equal(byId.get(free.id).hold, null, 'its prerequisite is Live');
   assert.equal(byId.get(plain.id).hold, null, 'no Waits on: line');
+  const handRun = file('Hand run', '**Hand-run session only** until the blocker lands');
+  assert.deepEqual(consoleOf(store).tickets.find((t) => t.id === handRun.id).hold, { reasons: ['hand-run session only'] });
   assert.equal(byId.get(rework.id).hold, null, 'only Queued tickets are held');
   assert.equal(byId.get(open.id).hold, null);
 });

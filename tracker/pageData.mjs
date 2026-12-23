@@ -772,7 +772,7 @@ export function summaryOf(description) {
  */
 /**
  * What holds a Queued ticket back from the build loop (SP-377): its Waits on:
- * line, read by lib/waitsOn.js holdReasons with each named ticket looked up
+ * line and its hand-run-only line (SP-704), read by lib/waitsOn.js holdReasons with each named ticket looked up
  * in this store, `closed` when it is in a TERMINAL_STATUSES status, `open` in
  * any other, `unreadable` when the store has no such ticket. The same three
  * answers `claim` and `queue --claimable` give, so the Console and the build

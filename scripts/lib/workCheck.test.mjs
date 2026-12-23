@@ -40,6 +40,15 @@ test('loop-build: nothing claimable is no work, after pass-reconcile and wip-che
   assert.deepEqual(d.calls, ['pass-reconcile', 'wip-check', 'queue --claimable']);
 });
 
+test('loop-build: only a hand-run-only ticket in the queue is still work, so its blockers are re-checked (SP-704)', () => {
+  const d = door({ 'pass-reconcile': { status: 0 }, 'wip-check': { status: 0 }, 'queue --claimable': { stdout: '', stderr: 'skipped UB-36: hand-run session only\n' } });
+  const v = workVerdict('loop-build', { door: d.fn });
+  assert.equal(v.code, WORK);
+  assert.match(v.line, /^work: UB-36 is hand-run only/);
+  const none = door({ 'pass-reconcile': { status: 0 }, 'wip-check': { status: 0 }, 'queue --claimable': { stdout: '', stderr: 'skipped SP-9: waits on sp-1 (still open)\n' } });
+  assert.equal(workVerdict('loop-build', { door: none.fn }).code, NO_WORK);
+});
+
 test('loop-build: a claimable ticket is work, naming it', () => {
   const d = door({ 'pass-reconcile': { status: 0 }, 'wip-check': { status: 0 }, 'queue --claimable': { stdout: ROW('SP-1', 'rework') + ROW('SP-2', 'queued') } });
   const v = workVerdict('loop-build', { door: d.fn });

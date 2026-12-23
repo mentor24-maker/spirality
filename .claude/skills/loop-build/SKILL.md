@@ -141,7 +141,8 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    means it moved underneath you, or its `Waits on:` line names a ticket
    still open (or a line it cannot read) — take the next task. Exit 1 on a
    `Waits on:` ticket that cannot be read: say so on the ticket, take the
-   next.
+   next. Exit 3 with `hand-run session only` is the same: take the next
+   task, and see "A `Queued` ticket for a hand-run session only" below.
 
    **Same files as work in flight (SP-351).** A `Queued` ticket that shares
    any file with an open pull request, or with a ticket in `Building` that
@@ -160,12 +161,30 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    which checks them. When the queue prints `same-file check NOT applied`,
    carry on and say so in your report, as for the cap.
 
-   **A `Queued` ticket for a hand-run session only.** When the ticket at the
-   head of the queue says in its description that only a hand-run session may
-   build it, this pass never builds it, but it does re-check, every pass,
+   **A `Queued` ticket for a hand-run session only.** For each `skipped <id>:
+   hand-run session only` line the queue prints (the ticket's description says
+   only a hand-run session may build it), this pass never builds it, but it
+   does re-check, every pass,
    whether what it waits on is still open. Skipping it on the last comment's
    reasons is how Spirality's SP-25 sat in `Queued` for 31 hours after both
    its blockers had cleared (Spirality's SP-296), with nothing telling Dane.
+   **The pass never claims it** (SP-704): `queue --claimable` leaves such a
+   ticket out (`skipped <id>: hand-run session only`) and `claim` refuses it
+   with exit 3. Upwork Blaster's UB-36 was claimed and handed back about 60
+   times in one night, each time with a near-identical comment. The re-check
+   below reads the ticket (`get`, `comments`); it never claims it.
+
+   **A listed ticket that says it in other words is never built either.** The
+   queue knows only two wordings. A ticket the queue DID list, whose
+   description says in other words that only a hand-run session may build it
+   (CAS-103 "Only a hand-run session may do this", UB-32 and SC-1131 "Only a
+   hand-run session may build this"), is never built: the pass reads the
+   meaning, whatever the wording. If the pass has already claimed it, `get` it
+   first, add the line `Only a hand-run session may build this ticket: <why,
+   from its description>` to the description with `describe` (keep the rest of
+   the text), hand it back with `status --status Queued --if-status Building`,
+   write one `comment` saying so, and take the next ticket; from then on the
+   queue skips it.
 
    - **List its blockers:** every id on its `Waits on:` line, plus each
      blocker its newest hold-back comment names: another ticket, or a word
@@ -179,6 +198,9 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
      input"`. The card says which blockers cleared, when, and how this pass
      checked each one, and that the ticket is ready for a hand-run session.
      Then take the next ticket as usual; the pass does not build it.
+     **First read its `comments`:** when Dane has already answered a card on
+     the same choice, act on his answer and post no new card, never the same
+     options again (CAS-28, SP-474).
    - **Some still open:** skip it. The skip note (your log line, and any
      comment) names only the blockers still open, each with what was checked
      ("SC-791 is still In review"). Never "nothing has changed since …" on
@@ -188,7 +210,8 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
      never counted as cleared.
    - **Do not repeat the same skip comment every pass.** Write a new comment
      only when the still-open blockers differ from what the newest note
-     already says; otherwise the log line is enough.
+     already says; otherwise the log line is enough. When nothing has
+     changed, write nothing to the ticket at all.
 
    **A ticket that belongs to another project.** When the ticket you just
    claimed asks for work in files that live in another project's repository
