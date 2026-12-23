@@ -1484,7 +1484,9 @@ if (cmd === 'claim') {
     for (const loop of loops) console.error(loopLine(loop));
     releasedFrom = loopReleases(loops).get(String(seen.id).toLowerCase());
   }
-  const held = holdReasons(seen, (id) => states.get(id), { releasedFrom });
+  // A hand-run-only ticket is refused to a build runner's pass only; the
+  // hand-run session it is for may still claim it (SP-704).
+  const held = holdReasons(seen, (id) => states.get(id), { releasedFrom, handRun: writesMarker(buildLock()) });
   if (held.reasons.length) {
     console.error(`NOT claimed: "${task}" ${held.reasons.join('; ')}. Nothing was written.${held.unreadable ? '' : ' Take the next task.'}`);
     process.exit(held.unreadable ? 1 : 3);

@@ -1287,6 +1287,28 @@ test('pass-reconcile: the runner\'s next pass hands back a no-PR ticket its dead
   } finally { await lane.stop(); await f.cleanup(); }
 });
 
+test('a hand-run-only ticket: the build runner\'s queue and claim skip it, a hand-run session may still claim it, a Rework one is listed (SP-704)', async () => {
+  const f = await fixture();
+  const lane = buildRunner(f);
+  try {
+    f.file({ name: 'hand', description: '**Hand-run session only** until SP-703 lands' });
+    f.file({ name: 'plain', description: 'ordinary' });
+    f.file({ name: 'rework', status: 'rework', description: 'Hand-run session only' });
+    const q = await f.door(['queue', '--claimable'], { env: lane.ours });
+    assert.equal(q.code, 0, q.err);
+    assert.match(q.err, /skipped AL-1: hand-run session only/);
+    assert.deepEqual(q.out.trim().split('\n').map((l) => l.split('\t')[0]), ['AL-3', 'AL-2']);
+    const refused = await f.door(['claim', '--task', 'AL-1'], { env: lane.ours });
+    assert.equal(refused.code, 3, refused.err);
+    assert.match(refused.err, /NOT claimed: .*hand-run session only\. Nothing was written/);
+    assert.equal(f.store.getTicket('AL-1').status, 'queued');
+    assert.equal(f.store.listComments('AL-1').length, 0, 'no new comment');
+    const hand = await f.door(['claim', '--task', 'AL-1'], { env: lane.hand });
+    assert.equal(hand.code, 0, hand.err);
+    assert.equal(f.store.getTicket('AL-1').status, 'building');
+  } finally { await lane.stop(); await f.cleanup(); }
+});
+
 test('pass-reconcile: a hand-run claim arms nothing, and a hand-run reconcile leaves a live runner\'s ticket alone until the runner is gone', async () => {
   const f = await fixture();
   const lane = buildRunner(f);

@@ -141,7 +141,8 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    means it moved underneath you, or its `Waits on:` line names a ticket
    still open (or a line it cannot read) — take the next task. Exit 1 on a
    `Waits on:` ticket that cannot be read: say so on the ticket, take the
-   next.
+   next. Exit 3 with `hand-run session only` is the same: take the next
+   task, and see "A `Queued` ticket for a hand-run session only" below.
 
    **Same files as work in flight (SP-351).** A `Queued` ticket that shares
    any file with an open pull request, or with a ticket in `Building` that
@@ -160,9 +161,10 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    which checks them. When the queue prints `same-file check NOT applied`,
    carry on and say so in your report, as for the cap.
 
-   **A `Queued` ticket for a hand-run session only.** When the ticket at the
-   head of the queue says in its description that only a hand-run session may
-   build it, this pass never builds it, but it does re-check, every pass,
+   **A `Queued` ticket for a hand-run session only.** For each `skipped <id>:
+   hand-run session only` line the queue prints (the ticket's description says
+   only a hand-run session may build it), this pass never builds it, but it
+   does re-check, every pass,
    whether what it waits on is still open. Skipping it on the last comment's
    reasons is how Spirality's SP-25 sat in `Queued` for 31 hours after both
    its blockers had cleared (Spirality's SP-296), with nothing telling Dane.

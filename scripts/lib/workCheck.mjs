@@ -82,6 +82,10 @@ function fromQueue(r, what, found) {
   const why = failure(r, what);
   if (why) return { code: WORK, line: `could not tell (${why}), so the pass starts` };
   const ids = ticketIds(r.stdout);
+  // A hand-run-only ticket is left out of the list, but the pass must still
+  // run to re-check its blockers by reading, or it sits after they clear (SP-704).
+  const handRun = /^skipped (\S+): .*hand-run session only/m.exec(String(r.stderr ?? ''));
+  if (!ids.length && handRun) return { code: WORK, line: `work: ${handRun[1]} is hand-run only, so its blockers are re-checked` };
   if (!ids.length) return { code: NO_WORK, line: `no work: ${found(0)}` };
   return { code: WORK, line: `work: ${found(ids.length)} (${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ', …' : ''})` };
 }
