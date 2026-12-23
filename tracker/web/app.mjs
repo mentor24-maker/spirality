@@ -304,12 +304,64 @@ export function wirePipeline() {
   const pod = main.querySelector('.pipeline-pod');
   const dialog = main.querySelector('dialog.pipeline-status');
   if (!pod || !dialog) return;
+  // Resting the pointer on the pod opens it too (SP-687): after a short wait,
+  // without the backdrop, just under the pod, and it stays while the pointer is
+  // on the pod or the dialog, closing a moment after it has left both. Touch
+  // has no hover, so a tap still opens it as a click.
+  pod.removeAttribute('title');
+  let openTimer = null;
+  let closeTimer = null;
+  const settle = () => { clearTimeout(openTimer); clearTimeout(closeTimer); };
+  const hoverOpen = () => {
+    clearTimeout(closeTimer);
+    if (dialog.open) return;
+    clearTimeout(openTimer);
+    openTimer = setTimeout(() => {
+      if (dialog.open) return;
+      fillPipelineDialog(dialog);
+      const box = pod.getBoundingClientRect();
+      dialog.classList.add('hover');
+      dialog.style.top = `${box.bottom + 4}px`;
+      dialog.style.left = `${box.left}px`;
+      dialog.style.maxWidth = 'calc(100vw - 16px)';
+      // Not in the top layer like showModal(), so lift it above the page's own stacked parts (List header 2, Console map 2+, tile pop-up 40) and below the banner (100).
+      dialog.style.zIndex = '60';
+      dialog.show();
+      // Keep the whole pop-up inside the window: it is wider than the pod, and fixed, so the page cannot scroll to a cut-off part.
+      dialog.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - dialog.offsetWidth - 8))}px`;
+    }, PIPELINE_HOVER_OPEN_MS);
+  };
+  const hoverClose = () => {
+    clearTimeout(openTimer);
+    if (!dialog.classList.contains('hover')) return;
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => dialog.close(), PIPELINE_HOVER_CLOSE_MS);
+  };
+  for (const part of [pod, dialog]) {
+    part.addEventListener('pointerenter', (event) => { if (event.pointerType !== 'touch') hoverOpen(); });
+    part.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch') hoverClose(); });
+  }
   pod.addEventListener('click', () => {
+    settle();
+    if (dialog.open && dialog.classList.contains('hover')) return;
     fillPipelineDialog(dialog);
     dialog.showModal();
   });
-  dialog.addEventListener('close', () => pod.focus());
+  dialog.addEventListener('close', () => {
+    settle();
+    const byHover = dialog.classList.contains('hover');
+    dialog.classList.remove('hover');
+    dialog.style.top = '';
+    dialog.style.left = '';
+    dialog.style.maxWidth = '';
+    dialog.style.zIndex = '';
+    if (!byHover) pod.focus();
+  });
 }
+
+/** Quarter of a second on the pod before the pop-up opens; half a second off both before it closes (SP-687). */
+const PIPELINE_HOVER_OPEN_MS = 250;
+const PIPELINE_HOVER_CLOSE_MS = 500;
 
 export class SignedOut extends Error {}
 
