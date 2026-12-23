@@ -581,7 +581,7 @@ export function renderQuickAction(t, { actions = null, upload = '' } = {}) {
   return [
     ...top,
     summary ? `<p class="summary">${renderInline(summary)}</p>` : '',
-    !ask ? '' : page ? renderAskLayout(ask)
+    !ask ? '' : page ? renderAskLayout(ask, { skipReasons: actions.includes('class="pick-action"') })
       : askParagraphs(ask).map((p) => `<p class="needed">${p.map(renderInline).join('<br>')}</p>`).join('\n'),
     upload.trim() ? `<div class="quick-upload">${upload}</div>` : '',
   ].filter(Boolean).join('\n');
@@ -604,10 +604,10 @@ const TO_MERGE_LINE = /^(\*\*)?To merge:/;
  * paragraph; nothing inside a fenced block is ever read as a marker. Lines
  * before the headline (a doubled banner's row of #) are drawn plain.
  */
-export function renderAskLayout(ask) {
+export function renderAskLayout(ask, { skipReasons = false } = {}) {
   const lines = [];
   let fence = null;
-  askParagraphs(ask).forEach((paragraph, at) => {
+  (skipReasons ? reasonBlocks(ask).rest : askParagraphs(ask)).forEach((paragraph, at) => {
     for (const line of paragraph) {
       const inFence = fence !== null;
       if (fence !== null) { if (closesFence(line, fence)) fence = null; }
@@ -1239,6 +1239,48 @@ export function renderAnswerList(options = []) {
   return `<ul class="answer-options">${items.join('')}</ul>`;
 }
 
+/** A card paragraph that opens the recommendation's reasoning: `Reason for Recommendation:` or `Trade-offs:`, bold markers and letter case allowed. */
+const REASON_LABEL = /^\s*(?:\*\*)?(Reason for Recommendation|Trade-offs)(?:\*\*)?:(?:\*\*)?\s*(.*)$/i;
+
+/**
+ * The card's "Reason for Recommendation:" and "Trade-offs:" paragraphs, lifted
+ * out of the ask (SP-692): `blocks` is `[{ label, lines }]` in the order the
+ * card wrote them (the label's own words, the rest of its first line, then the
+ * lines after it up to a blank line, the next label or the `Your move:` line),
+ * and `rest` is the ask's paragraphs without them. Nothing inside a fenced
+ * block is read as a label. A card with neither has no blocks and `rest` is
+ * askParagraphs(ask) unchanged.
+ */
+export function reasonBlocks(ask) {
+  const blocks = [];
+  let fence = null;
+  const rest = askParagraphs(ask).map((paragraph) => {
+    const kept = [];
+    let open = null;
+    for (const line of paragraph) {
+      if (fence !== null) { if (closesFence(line, fence)) fence = null; (open ? open.lines : kept).push(line); continue; }
+      const fenced = FENCE.exec(line);
+      const label = REASON_LABEL.exec(line);
+      const ends = !line.trim() || /^\s*(?:\*\*)?Your move:/i.test(line);
+      if (label) {
+        open = { label: label[1].toLowerCase() === 'trade-offs' ? 'Trade-offs' : 'Reason for Recommendation', lines: label[2].trim() ? [label[2]] : [] };
+        blocks.push(open);
+        continue;
+      }
+      if (open && !ends) {
+        if (fenced) fence = fenced[1];
+        open.lines.push(line);
+        continue;
+      }
+      open = null;
+      if (fenced) fence = fenced[1];
+      kept.push(line);
+    }
+    return kept;
+  }).filter((p) => p.length);
+  return { blocks, rest };
+}
+
 /**
  * The ticket page's Your Answer dropdown, as HTML, or '' (SP-423): only
  * when answerControl offers a pick, the same test the phone page's dropdown
@@ -1255,6 +1297,7 @@ export function renderPickAction(t = {}) {
         <label for="pick-answer">Your Answer</label>
         <select id="pick-answer" class="answer-select">${renderAnswerOptions(answer.options)}</select>
         ${renderAnswerList(answer.options)}
+        ${reasonBlocks(shownAsk(t)).blocks.map((b) => `<p class="ask-plain"><strong>${b.label}:</strong> ${b.lines.map(renderInline).join('<br>')}</p>`).join('\n        ')}
         <p class="quiet">Choosing one posts its letter as your reply; the relay acts on it at its next pass.</p>
       </form>`;
 }

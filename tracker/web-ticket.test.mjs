@@ -1872,6 +1872,28 @@ test('a card offering A) and B) shows a Your Answer dropdown on a placeholder, n
   assert.equal(renderGoAction(t), '', 'a lettered card is never a one-tap Go');
 });
 
+test('the card\'s Reason for Recommendation and Trade-offs sit under the choices, once, bold or plain (SP-692)', async () => {
+  const { renderAskLayout } = await import('./web/render-ticket.mjs');
+  for (const [reason, trade] of [['Reason for Recommendation:', 'Trade-offs:'], ['**Reason for Recommendation:**', '**Trade-offs:**'], ['reason for recommendation:', 'TRADE-OFFS:']]) {
+    const needed = `Pick one.\nA) **Keep it.** Stays put.\nB) **Move it.** Goes away.\n\n${reason} Smaller change.\nIt is safe.\n\n${trade} A is quick; B is tidy.\n\nYour move: Reply A or B.`;
+    const t = { status: 'needs your input', goPhrase: 'go', comments: [{ body: intakeCard({ needed }) }] };
+    const pick = renderPickAction(t);
+    assert.match(pick, /<\/ul>\s*<p class="ask-plain"><strong>Reason for Recommendation:<\/strong> Smaller change\.<br>It is safe\.<\/p>\s*<p class="ask-plain"><strong>Trade-offs:<\/strong> A is quick; B is tidy\.<\/p>/);
+    const quick = renderQuickAction(t, { actions: pick });
+    assert.equal(quick.split('Smaller change').length, 2, 'drawn once on the page');
+    assert.match(quick, /Your move: Reply A or B\./);
+  }
+});
+
+test('a card with no reason paragraphs, or no lettered choices, draws as before (SP-692)', () => {
+  const plainCard = { status: 'needs your input', goPhrase: 'go', comments: [{ body: intakeCard({ needed: 'Pick one.\nA) one.\nB) two.\n\nYour move: Reply A or B.' }) }] };
+  assert.doesNotMatch(renderPickAction(plainCard), /<p class="ask-plain">/);
+  assert.match(renderQuickAction(plainCard, { actions: renderPickAction(plainCard) }), /Your move: Reply A or B\./);
+  const noChoices = { status: 'needs your input', goPhrase: 'go', comments: [{ body: intakeCard({ needed: 'Tell me where.\n\nReason for Recommendation: It is simple.\n\nYour move: Reply in VS Code — a short reason.' }) }] };
+  assert.equal(renderPickAction(noChoices), '');
+  assert.match(renderQuickAction(noChoices, { actions: '' }), /Reason for Recommendation: It is simple\./, 'stays in the card text');
+});
+
 test('no lettered options, or his answer in, or not his status: no dropdown (SP-423)', () => {
   const plain = { status: 'needs your input', comments: [{ body: intakeCard({ needed: 'Tell me which folder the logs go in.' }) }] };
   assert.equal(renderPickAction(plain), '');
