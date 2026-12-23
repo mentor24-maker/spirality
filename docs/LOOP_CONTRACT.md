@@ -1030,21 +1030,44 @@ above says merge, and before `gh pr merge`. Its environment carries:
 | `LOOP_TICKET_ID`   | the ticket Dane said "merge" on            |
 | `LOOP_DATABASE_FILES` | the pull request's database files (`.sql` under the project's `sqlPaths`, added or changed), one path per line; empty when none (SP-655) |
 
-**A check step only reads (SP-655).** To hold a merge until a database change
-is on the live database, a project's step reads `LOOP_DATABASE_FILES`,
-compares the live database with what those files make, and exits non-zero
-while it is missing. It never runs SQL itself. If the relay cannot read the
-pull request's files, the step is not run and nothing merges ("cannot tell").
-When the step fails on a pull request that has database files, the refusal
-note opens with: "This pull request changes the database, and the project's
-check could not confirm the change is on the live database, so it has not
-merged. Run the file below; it merges by itself on a later pass, no second
-merge needed." Then the run block for each file, pinned to the head commit,
-then the step's own output. Once the file is run the step exits 0 and the
-merge happens on the next pass with no second "merge". A project with
-database files and **no step** still merges, but its `Merged:` note says no
-check confirmed the change was run, naming each file with its run block. A
-pull request with no database file is unchanged, step or no step.
+**The database check is Spirality's, not the project's (SP-681).** Before
+anything else in the merge, for a pull request that has database files (`.sql`
+under the project's `sqlPaths`), the relay runs Spirality's own reader
+(`lib/productionSql.mjs`, "Which database files have not run on production"),
+which reads production's record of what has run and never writes. The
+pull request's own files are read at its head commit, and every earlier file
+on main counts too. The merge fails closed:
+
+- **A file not on production** (this pull request's, or an earlier one on
+  main): nothing merges. The refusal (`database-not-on-production`) opens with:
+  "This pull request changes the database, and Spirality's check could not
+  confirm the change is on the live database, so it has not merged. Run the
+  file below; it merges by itself on a later pass, no second merge needed."
+  Then the run block for each missing file, pinned to the head commit (an
+  earlier file already on main is linked on main). Dane's word stays unspent:
+  each later pass reads production again and merges once the files have run,
+  saying nothing new while the same files are missing.
+- **The reader could not tell** (a key not fetched, production not answering,
+  a reading in a shape it cannot read): nothing merges
+  (`database-check-cannot-tell`, transient: the next pass reads again).
+- **A database folder and no reader settings** (`productionSql` missing from
+  the manifest): nothing merges (`database-settings-missing`, terminal until
+  the settings are added). It never merges unchecked.
+- **A pull request whose files cannot be read** (`database-files-cannot-read`)
+  holds the same way, with a step or without.
+- **Production has them all:** the merge goes on, and the `Merged:` note says
+  Spirality read production first.
+
+A pull request with no database file is unchanged. `preMergeCommand` stays for
+other uses and runs after this check.
+
+**A step may still compare (SP-655).** A project's own step can also read
+`LOOP_DATABASE_FILES`, compare the live database with what those files make,
+and exit non-zero while it is missing. It never runs SQL itself. When it
+fails on a pull request that has database files, the refusal note leads with
+the same sentence and run blocks, then the step's own output. Once the file is
+run the step exits 0 and the merge happens on the next pass with no second
+"merge".
 
 - **Exit 0**: the relay merges, with `--match-head-commit <LOOP_HEAD_SHA>`, so
   a push that lands after the step ran makes GitHub refuse the merge rather
