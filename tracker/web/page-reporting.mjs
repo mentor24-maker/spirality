@@ -9,7 +9,7 @@
  */
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
-import { api, setTitle, main, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
+import { api, setTitle, main, me, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -75,10 +75,13 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const mine = ++drawn;
   // Arriving on the page (no project handed in) starts the Weekly Reports panel afresh.
   if (chosen === undefined) weeklyPick = null;
-  const { projects } = await api('GET', '/projects');
+  const { projects, canEditMembers = false } = await api('GET', '/projects');
   // Arriving or reloading is always All Projects, whatever the other pages remember (SP-573).
   const slug = chosen ?? '';
   const r = await api('GET', reportsPath(slug, range, type));
+  if (mine !== drawn) return;
+  // What the system costs each month; null when it cannot be read, and the tiles then use the old $100.
+  const costs = await api('GET', '/monthly-costs').catch((err) => { if (err instanceof SignedOut) throw err; return null; });
   if (mine !== drawn) return;
   setTitle('Reporting · Tracker');
   // The one timeframe's figures; null on a range that could not be asked for, so every cell is left empty.
@@ -144,8 +147,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const kpiKeys = ['tasks', 'features', 'hours', 'coders', 'featurePct', 'hoursPerFeature', 'weekHours', 'monthlyCost', 'costPerHour'];
   // The third row: the cost of running the system, each tile sitting in a gap of the second row. Cost / Hour is per day on both sides; no hours is a quiet note, never NaN or Infinity.
   const kpiCost = f ? [
-    ['Monthly Cost', `$${MONTHLY_COST}`],
-    ['Cost / Hour', r.type ? quiet('every type only') : costPerHour(f.humanHours) == null ? quiet('no estimates yet') : `$${costPerHour(f.humanHours).toFixed(4)}`],
+    ['Monthly Cost', costTiles(f, costs, r.type)[0]],
+    ['Cost / Hour', costTiles(f, costs, r.type)[1]],
   ] : [];
   const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button>${kpiKeys[i] === 'hours' ? HOURS_METHOD_INFO : ''}</dt><dd>${figure}</dd></div>`;
   const kpiPod = `<section class="kpi-pod">${sectionHead(3, 'Key Performance Indicators')}<dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}${kpiCost.map((x, i) => kpiTile(x, i + 7, ' kpi-cost')).join('')}</dl><dialog class="kpi-details kpi-figure-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
@@ -236,7 +239,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     picker.addEventListener('change', () => redraw(r.project ?? '', { ...picked(), preset: 'custom' }, r.type ?? ''));
   }
   main.querySelector('.report-scope .project-picker select').addEventListener('change', (e) => redraw(e.target.value, picked(), r.type ?? ''));
-  wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type);
+  wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type, costs, me?.kind === 'human' && canEditMembers === true);
   wireSectionInfo(main);
   wireWeekly(main.querySelector('.weekly-reports'));
   const chart = main.querySelector('.productivity-chart');
@@ -352,13 +355,75 @@ function foldButton(open = 'Show Less', extra = '') {
 /** The work week FT Coders assumes: 8 hours a day, 5 days. */
 const WEEKLY_CODER_HOURS = 40;
 
-/** What the system costs a month, in dollars: fixed for now, so a later ticket can make it a setting. */
+/** What a month costs, in dollars, until one is set in the Monthly Cost popup: the figure before months had amounts of their own. */
 const MONTHLY_COST = 100;
 
-/** Dollars per human hour for a timeframe: (monthly cost ÷ 30) ÷ (hours ÷ days); null when no estimates. */
-function costPerHour(h) {
-  if (!h.estimated || !(Number(h.hours) > 0) || !(Number(h.days) > 0)) return null;
-  return (MONTHLY_COST / 30) / (Number(h.hours) / Number(h.days));
+/** A dollar amount for the page: commas, no cents when whole, never more than two decimals. */
+function dollars(n) {
+  return `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+}
+
+/** The Mountain-time calendar month ('YYYY-MM') a day's ISO start falls in. */
+function monthOfDay(iso) {
+  return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Denver' }).slice(0, 7);
+}
+
+/** How many days 'YYYY-MM' has. */
+function daysInMonth(month) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/** 'YYYY-MM' as "September 2026". */
+function monthName(month) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+}
+
+/**
+ * What the system cost over a timeframe's days (`f.days`, one per day),
+ * from GET /monthly-costs (`costs`, null when it could not be read): each
+ * day costs its month's amount divided by that month's days; a month with no
+ * amount costs nothing and is not counted. `rows` is one per month the
+ * timeframe covers from the first settable month on; `monthly` is the cost
+ * per 30 days of the counted days (the month's own amount when only one
+ * month is counted); `total` is the whole cost. With nothing saved (or
+ * unreadable) every day costs MONTHLY_COST ÷ 30 and `fallback` says why.
+ */
+function costFigures(f, costs) {
+  const days = f?.days ?? [];
+  if (!costs || !costs.months.length) {
+    return { fallback: costs ? 'none-set' : 'unreadable', rows: [], monthly: MONTHLY_COST, total: (MONTHLY_COST / 30) * days.length, days: days.length };
+  }
+  const amounts = new Map(costs.months.map((m) => [m.month, m]));
+  const covered = new Map();
+  for (const d of days) {
+    const month = monthOfDay(d.day);
+    covered.set(month, (covered.get(month) ?? 0) + 1);
+  }
+  const rows = [...covered].filter(([month]) => month >= costs.first).sort(([a], [b]) => (a < b ? -1 : 1)).map(([month, n]) => {
+    const kept = amounts.get(month);
+    return { month, days: n, amount: kept ? kept.amount : null, copied: kept ? kept.copied : false, cost: kept ? (kept.amount / daysInMonth(month)) * n : 0 };
+  });
+  const counted = rows.filter((r) => r.amount != null);
+  const total = counted.reduce((n, r) => n + r.cost, 0);
+  const countedDays = counted.reduce((n, r) => n + r.days, 0);
+  const monthly = counted.length === 1 ? counted[0].amount : countedDays ? (total / countedDays) * 30 : 0;
+  return { fallback: null, rows, monthly, total, days: days.length };
+}
+
+/** Dollars per human hour for a timeframe: its cost ÷ its human hours; null when no estimates. */
+function costPerHour(h, cost) {
+  if (!h.estimated || !(Number(h.hours) > 0)) return null;
+  return cost.total / Number(h.hours);
+}
+
+/** The Monthly Cost and Cost / Hour tiles' figures as HTML, from the timeframe's answer and the monthly amounts. */
+function costTiles(f, costs, type) {
+  const cost = costFigures(f, costs);
+  const quiet = (text) => `<span class="quiet">${text}</span>`;
+  const cph = costPerHour(f.humanHours, cost);
+  return [dollars(cost.monthly), type ? quiet('every type only') : cph == null ? quiet('no estimates yet') : `$${cph.toFixed(4)}`];
 }
 
 /** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
@@ -366,7 +431,7 @@ const SECTION_INFO = {
   'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. Percent is the share each type has of all the tasks finished in the timeframe, as a whole number, so the column adds up to about 100%. A task not given a type yet is counted as No Type Yet, never guessed.',
   'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
   'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
-  'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks. The third row is the cost: Monthly Cost is a fixed $100 for now, and Cost / Hour is that cost per day divided by the Human Hours done per day.',
+  'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks. The third row is the cost: Monthly Cost is what the AI costs, set for each month in the Monthly Cost popup (each day costs the amount for its month divided by the days in that month), and Cost / Hour is the cost of the timeframe divided by the Human Hours done in it.',
   'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
   'Where the Time Goes': "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken.",
   'Weekly Reports': "The weekly Dev Progress Reports the Docs page lists, written each Monday. With a project picked, its 10 newest, newest first; with All Projects, the newest report of each project you can see. Show More Reports adds the rest in a box that scrolls. This panel follows only its own Project picker.",
@@ -748,7 +813,7 @@ function reportsPath(slug, range, type = '') {
  * Human Hours lists the finished tasks with an estimate and counts the rest;
  * FT Coders shows its sum as plain arithmetic.
  */
-export function kpiPopup(key, f, range, type = '') {
+export function kpiPopup(key, f, range, type = '', costs = null, editing = false) {
   const lists = f.lists;
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   const link = (x) => `<a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a>`;
@@ -791,19 +856,24 @@ export function kpiPopup(key, f, range, type = '') {
     };
   }
   if (key === 'monthlyCost') {
+    const cost = costFigures(f, costs);
+    const fallbackText = { 'none-set': `<p class="quiet">No month has an amount yet, so every month counts as ${dollars(MONTHLY_COST)} until one is saved.</p>`, unreadable: `<p class="quiet">The monthly amounts could not be read, so every month counts as ${dollars(MONTHLY_COST)}.</p>` };
+    const rows = cost.rows.map((x) => `<tr><td class="name">${escapeHtml(monthName(x.month))}</td><td class="count">${x.amount == null ? '<span class="quiet">not set</span>' : escapeHtml(dollars(x.amount))}</td><td class="count">${x.amount == null ? '' : x.copied ? 'Copied from the month before' : 'Typed in'}</td><td class="count">${x.days} day${x.days === 1 ? '' : 's'}</td><td class="count">${escapeHtml(dollars(x.cost))}</td></tr>`).join('');
+    const foot = `<tfoot><tr><th scope="row" colspan="4">Total</th><td class="count">${escapeHtml(dollars(cost.total))}</td></tr></tfoot>`;
+    const table = cost.fallback ? fallbackText[cost.fallback] : `<div class="table-wrap"><table class="counts report kpi-list monthly-costs"><thead><tr><th>Month</th><th class="count">Amount</th><th class="count">Source</th><th class="count">Days</th><th class="count">Cost</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
     return {
-      title: `Monthly Cost: $${MONTHLY_COST}, ${timeframe}`,
-      body: `<p class="kpi-sum"><strong>$${MONTHLY_COST}</strong> a month</p><p class="quiet">A fixed figure for now, not worked out from anything.</p>`,
+      title: `Monthly Cost: ${dollars(cost.monthly)}, ${timeframe}`,
+      body: `${table}${editing && costs ? monthlyCostEditor(costs) : ''}`,
     };
   }
   if (key === 'costPerHour') {
     if (type) return { title: `Cost / Hour: Every Type Only, ${timeframe}`, body: '<p class="quiet">The cost is not split by type, so this figure is shown only when Type is Any.</p>' };
-    const cph = costPerHour(hours);
-    const days = Number(hours.days);
+    const cost = costFigures(f, costs);
+    const cph = costPerHour(hours, cost);
     return {
       title: `Cost / Hour: ${cph == null ? 'no estimates yet' : `$${cph.toFixed(4)}`}, ${timeframe}`,
       body: cph == null ? '<p class="quiet">No estimates yet in this timeframe.</p>'
-        : `<p class="kpi-sum">($${MONTHLY_COST} ÷ 30) ÷ (${escapeHtml(hoursOf(hours.hours))} ÷ ${days} day${days === 1 ? '' : 's'}) = <strong>$${cph.toFixed(4)}</strong></p><p class="quiet">The hours are the tasks listed under Human Hours.</p>`,
+        : `<p class="kpi-sum">${escapeHtml(dollars(cost.total))} cost ÷ ${escapeHtml(hoursOf(hours.hours))} = <strong>$${cph.toFixed(4)}</strong></p><p class="quiet">The cost is each day's share of its month's amount, added up over ${cost.days} day${cost.days === 1 ? '' : 's'}; the hours are the tasks listed under Human Hours.</p>`,
     };
   }
   if (key === 'weekHours') {
@@ -831,16 +901,77 @@ export function kpiPopup(key, f, range, type = '') {
   };
 }
 
+/**
+ * The admin's editor in the Monthly Cost popup: one row per month from the
+ * first settable month to next month, newest first, an amount field and a
+ * Save button each; a month with no amount (next month, before it begins) is empty.
+ */
+function monthlyCostEditor(costs) {
+  const kept = new Map(costs.months.map((m) => [m.month, m.amount]));
+  const months = [];
+  for (let [y, m] = costs.next.split('-').map(Number); `${y}-${String(m).padStart(2, '0')}` >= costs.first; m === 1 ? (y--, m = 12) : m--) months.push(`${y}-${String(m).padStart(2, '0')}`);
+  const rows = months.map((month) => `<tr data-month="${month}"><td class="name"><label for="cost-${month}">${escapeHtml(monthName(month))}</label></td><td class="count"><input id="cost-${month}" class="cost-amount" type="text" inputmode="decimal" autocomplete="off" value="${kept.has(month) ? escapeHtml(String(kept.get(month))) : ''}"></td><td class="count"><button type="button" class="btn btn-sm cost-save">Save</button></td><td class="cost-result" role="status"></td></tr>`).join('');
+  return `<h3>Set the Amount for Each Month</h3><div class="table-wrap"><table class="counts report monthly-cost-editor"><thead><tr><th>Month</th><th class="count">Amount ($)</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+/**
+ * The amount typed for a month as a number, or null when it is not a number
+ * from 0 to 1,000,000 with at most two decimals (the server checks again).
+ */
+export function costTyped(text) {
+  const t = String(text ?? '').trim().replace(/^\$/, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const n = Number(t);
+  return n <= 1_000_000 ? n : null;
+}
+
 /** Open a figure's popup on a click or Enter, and fill it from the timeframe's answer each time. */
-function wireKpiPopups(pod, f, range, type = '') {
+function wireKpiPopups(pod, f, range, type = '', costs = null, editing = false) {
   if (!pod || !f) return;
   const dialog = pod.querySelector('dialog.kpi-figure-details');
+  let current = costs;
+  /** Draw a figure's popup (or leave it be) and the two cost tiles from the amounts as they now are. */
+  const show = (key) => {
+    const shown = kpiPopup(key, f, range, type, current, editing);
+    dialog.querySelector('#kpi-details-title').textContent = shown.title;
+    dialog.querySelector('.kpi-details-body').innerHTML = shown.body;
+    return dialog.querySelector('.kpi-details-body');
+  };
+  const redrawTiles = () => {
+    const [monthly, perHour] = costTiles(f, current, type);
+    pod.querySelector('button[data-kpi="monthlyCost"]').closest('.kpi').querySelector('dd').innerHTML = monthly;
+    pod.querySelector('button[data-kpi="costPerHour"]').closest('.kpi').querySelector('dd').innerHTML = perHour;
+  };
   for (const b of dialog.querySelectorAll('button.close, .row button')) b.addEventListener('click', () => dialog.close());
+  /** Each month's Save button: check, store, read back, then redraw the tiles and this popup. */
+  const wireSaves = (body) => {
+    for (const save of body.querySelectorAll('button.cost-save')) {
+      save.addEventListener('click', async () => {
+        const tr = save.closest('tr');
+        const month = tr.dataset.month;
+        const result = tr.querySelector('.cost-result');
+        const amount = costTyped(tr.querySelector('input').value);
+        if (amount == null) { result.textContent = 'Not saved: type an amount from 0 to 1,000,000 with at most two decimals.'; return; }
+        save.disabled = true;
+        result.textContent = 'Saving…';
+        try {
+          current = await api('PUT', '/monthly-costs', { month, amount });
+        } catch (err) {
+          if (err instanceof SignedOut) throw err;
+          result.textContent = `Not saved: ${err.message}`;
+          save.disabled = false;
+          return;
+        }
+        redrawTiles();
+        const again = show('monthlyCost');
+        wireSaves(again);
+        again.querySelector(`tr[data-month="${month}"] .cost-result`).textContent = 'Saved.';
+      });
+    }
+  };
   for (const b of pod.querySelectorAll('button.kpi-open')) {
     b.addEventListener('click', () => {
-      const shown = kpiPopup(b.dataset.kpi, f, range, type);
-      dialog.querySelector('#kpi-details-title').textContent = shown.title;
-      dialog.querySelector('.kpi-details-body').innerHTML = shown.body;
+      wireSaves(show(b.dataset.kpi));
       dialog.showModal();
     });
   }

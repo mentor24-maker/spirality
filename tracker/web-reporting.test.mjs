@@ -1234,8 +1234,8 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   const start = app.indexOf('export function kpiPopup');
   const src = app.slice(start, app.indexOf('/** Open a figure', start)).replace('export function', 'function');
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const cphSrc = app.slice(app.indexOf('function costPerHour'), app.indexOf('/** What each section'));
-  const popup = new Function('escapeHtml', 'WEEKLY_CODER_HOURS', 'MONTHLY_COST', `${cphSrc}\n${src}\nreturn kpiPopup;`)(esc, 40, 100);
+  const cphSrc = app.slice(app.indexOf('/** What a month costs, in dollars'), app.indexOf('/** What each section'));
+  const { kpiPopup: popup, costTyped } = new Function('escapeHtml', 'WEEKLY_CODER_HOURS', `${cphSrc}\n${src.replaceAll('export function', 'function')}\nreturn { kpiPopup, costTyped };`)(esc, 40);
   const row = (id, name, type, hours) => ({ id, name, type, at: '2026-11-03T18:00:00.000Z', hours });
   const f = {
     lists: { tasks: [row('SP-1', '<b>Bold</b>', 'feature', 3), row('SP-2', 'Fix it', 'fix', null), row('SP-3', 'Third', 'feature', 1.5)], features: [row('SP-1', '<b>Bold</b>', 'feature', 3), row('SP-3', 'Third', 'feature', 1.5)] },
@@ -1263,10 +1263,34 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   assert.match(popup('featurePct', g, range).body, /3 features ÷ 12 tasks = <strong>25%<\/strong>/);
   assert.match(popup('hoursPerFeature', g, range).body, /4\.5 hours ÷ 3 features = <strong>1\.5<\/strong>/);
   assert.match(popup('weekHours', g, range).body, /<strong>40<\/strong>/);
-  // The cost row: a fixed $100, and dollars per human hour, per day on both sides.
-  assert.match(popup('monthlyCost', g, range).body, /<strong>\$100<\/strong> a month.*fixed figure for now/s);
-  assert.match(popup('costPerHour', { ...g, humanHours: { hours: 6000, estimated: 5, days: 30 } }, range).body, /\(\$100 ÷ 30\) ÷ \(6000 hours ÷ 30 days\) = <strong>\$0\.0167<\/strong>/);
-  assert.match(popup('costPerHour', { ...g, humanHours: { hours: null, estimated: 0, days: 30 } }, range).body, /No estimates yet/);
+  // The cost row with no amounts saved (or unreadable): $100 a month, as before; Cost / Hour is the cost over the days ÷ the hours.
+  assert.match(popup('monthlyCost', g, range).title, /^Monthly Cost: \$100,/);
+  assert.match(popup('monthlyCost', g, range).body, /could not be read, so every month counts as \$100/);
+  assert.match(popup('monthlyCost', g, range, '', { first: '2026-09', months: [] }).body, /No month has an amount yet/);
+  const days = (from, n) => Array.from({ length: n }, (_, i) => ({ day: new Date(Date.parse(`${from}T12:00:00Z`) + i * 86_400_000).toISOString() }));
+  const h30 = { hours: 6000, estimated: 5, days: 30 };
+  assert.match(popup('costPerHour', { ...g, days: days('2026-11-01', 30), humanHours: h30 }, range).body, /\$100 cost ÷ 6000 hours = <strong>\$0\.0167<\/strong>/);
+  assert.match(popup('costPerHour', { ...g, days: days('2026-11-01', 30), humanHours: { hours: null, estimated: 0, days: 30 } }, range).body, /No estimates yet/);
+  // Amounts per month: December $500, October copied from September's $200, each day at its own month's rate.
+  const costs = { first: '2026-09', current: '2026-12', next: '2027-01', months: [{ month: '2026-09', amount: 200, copied: false }, { month: '2026-10', amount: 200, copied: true }, { month: '2026-11', amount: 300, copied: false }, { month: '2026-12', amount: 500, copied: false }] };
+  const inDec = popup('monthlyCost', { ...g, days: days('2026-12-05', 10) }, range, '', costs);
+  assert.match(inDec.title, /^Monthly Cost: \$500,/, 'a timeframe inside one month shows that month\'s amount');
+  assert.match(inDec.body, /December 2026<\/td><td class="count">\$500<\/td><td class="count">Typed in<\/td><td class="count">10 days<\/td><td class="count">\$161\.29<\/td>/);
+  assert.doesNotMatch(inDec.body, /cost-save/, 'no editor unless an admin');
+  assert.match(popup('monthlyCost', { ...g, days: days('2026-10-10', 5) }, range, '', costs).body, /October 2026<\/td><td class="count">\$200<\/td><td class="count">Copied from the month before/);
+  // Two months: Nov 29-30 at 300 ÷ 30, Dec 1-2 at 500 ÷ 31.
+  const two = popup('monthlyCost', { ...g, days: days('2026-11-29', 4) }, range, '', costs);
+  assert.match(two.body, /November 2026.*2 days.*\$20<\/td>.*December 2026.*2 days.*\$32\.26<\/td>.*Total<\/th><td class="count">\$52\.26<\/td>/s);
+  assert.match(two.title, /^Monthly Cost: \$391\.94,/, 'cost per 30 days of the timeframe');
+  assert.match(popup('costPerHour', { ...g, days: days('2026-11-29', 4), humanHours: { hours: 10, estimated: 1, days: 4 } }, range, '', costs).body, /\$52\.26 cost ÷ 10 hours = <strong>\$5\.2258<\/strong>/);
+  // An admin also gets one row per month from September 2026 to next month, newest first, next month empty.
+  const edit = popup('monthlyCost', { ...g, days: days('2026-12-05', 10) }, range, '', costs, true).body;
+  assert.deepEqual([...edit.matchAll(/<tr data-month="([^"]+)"/g)].map((m) => m[1]), ['2027-01', '2026-12', '2026-11', '2026-10', '2026-09']);
+  assert.match(edit, /id="cost-2027-01" class="cost-amount" type="text" inputmode="decimal" autocomplete="off" value=""/);
+  assert.match(edit, /id="cost-2026-12"[^>]*value="500"/);
+  assert.equal((edit.match(/cost-save/g) ?? []).length, 5);
+  assert.deepEqual(['5', '5.5', ' $12.25 ', '0', '1000000'].map(costTyped), [5, 5.5, 12.25, 0, 1_000_000]);
+  assert.deepEqual(['', '-5', 'abc', '1.234', '1000000.01', '1e3'].map(costTyped), [null, null, null, null, null, null]);
   assert.match(popup('costPerHour', g, range, 'fix').title, /Every Type Only/);
   assert.match(popup('featurePct', { ...g, finished: 0, byType: { feature: { finished: 0 } } }, range).body, /No task finished/);
   assert.match(popup('hoursPerFeature', { ...g, byType: { feature: { finished: 0 } } }, range).body, /No feature finished/);
