@@ -15,7 +15,7 @@ import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { pageScript } from './pageScripts.mjs';
-import { WEB, fixture } from './webTestKit.mjs';
+import { WEB, fixture, addTaskBox } from './webTestKit.mjs';
 
 // ── A new request ────────────────────────────────────────────────────────────
 
@@ -49,11 +49,11 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   assert.match(wire, /say\(`Not filed: \$\{err\.message\}`, 'error'\);/);
   assert.match(wire, /localStorage\.setItem\(DRAFT_KEY,/);
   assert.match(wire, /title\.value = draft\.title;\s*description\.value = draft\.description;/);
-  assert.match(wire, /if \(adding \|\| \(\(draft\.title \|\| draft\.description\) && !savedSuggestSwitch\(\)\)\) box\.open = true;/, 'kept text opens the box on its own, on the Add Task side only (SP-303)');
+  assert.match(wire, /if \(adding \|\| \(\(draft\.title \|\| draft\.description\) && !savedSuggestSwitch\(\)\)\) \{\s*if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;\s*\}/, 'kept text opens the box on its own, on the Add Task side only (SP-303)');
   assert.match(wire, /drawSignIn\('You were signed out; your request was not filed\. What you typed is kept/);
   // Filed: the draft is forgotten and the page redraws, box closed, naming the new id.
-  assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawProject\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
-  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
+  assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
+  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   assert.match(draw, /<details class="add-task">\s*<summary>Add Task\$\{all \? '' : `<label class="suggest-switch">[\s\S]*?<\/label>`\}<\/summary>\s*<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
   assert.match(draw, /<button type="submit" class="btn btn-primary submit-task">Suggest Titles<\/button>/, 'the first submit asks for titles (SP-248)');
   assert.match(wire, /button\.textContent = asking \? 'Suggest Titles' : 'Submit Task';/, 'once a title is up for picking (or his own is typed), the button says Submit Task, in his words');
@@ -77,7 +77,7 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
 test('the Add Task box takes files: the ticket is filed first, then each file goes up as itself, and the note names any that did not (SP-140)', () => {
   const app = pageScript();
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
-  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
+  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   assert.match(draw, /<label for="files">Files<\/label>\s*<input id="files" type="file" multiple aria-describedby="files-hint">/, 'several at once');
   assert.match(draw, /Files are not kept in the saved draft: after a reload, pick them again\./);
   // Filed first, then the files, one at a time; a failure is kept by name and the ticket stands.
@@ -101,18 +101,18 @@ test('the Add Task box takes files: the ticket is filed first, then each file go
   assert.match(note, /Not uploaded: /);
   assert.match(note, /The ticket is filed without/);
   assert.match(note, /escapeHtml\(f\.name\)/);
-  assert.match(draw, /\$\{notUploadedNote\(notUploaded\)\}<\/p>/);
+  assert.match(app, /\$\{notUploadedNote\(notUploaded\)\}<\/p>/);
 });
 
 test('a filed task shows a larger pod centred on the Tasks heading row, above the page and out of its flow, for 3 seconds then a 1-second fade, then gone; warnings stay as a lasting line (SP-223)', () => {
   const app = pageScript();
-  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
+  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   // The pod sits in the heading's own row, drawn only after a filing.
   assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1><button type="button" class="pipeline-pod"[^>]*><\/button>\${filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>/);
   const pod = /function filedPod[\s\S]*?\n\}/.exec(app)[0];
   assert.match(pod, /<output class="filed-pod">Filed <a href="\/t\/\$\{encodeURIComponent\(filed\)\}">\$\{escapeHtml\(filed\)\}<\/a>/, 'the id is still a link');
   // The old line under the toolbar is drawn only for a warning, and never says Filed.
-  assert.match(draw, /\$\{filed && \(unchecked \|\| notUploaded\.length\) \? `<p class="filed-note">/);
+  assert.match(app, /return filed && \(unchecked \|\| notUploaded\.length\) \? `<p class="filed-note">/);
   assert.doesNotMatch(draw, /<p class="filed-note">Filed/, 'a plain success is the pod alone');
   // Off the page once faded, so it catches no clicks.
   assert.match(app, /const FILED_POD_MS = 4000;/);
@@ -156,15 +156,16 @@ test('the Add Task box checks the project before filing: asks "Did you mean ...?
   // A failed check (anything but a sign-out) files into the project shown, and the note says so.
   assert.match(wire, /\} catch \(err\) \{\s*if \(err instanceof SignedOut\) return drawSignIn\([^)]*\);\s*unchecked = true;\s*\}/);
   assert.match(app, /const UNCHECKED_NOTE = 'The project check could not run, so it went into the project shown\.';/);
-  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
-  assert.match(draw, /\$\{unchecked \? UNCHECKED_NOTE : ''\}/);
+  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
+  assert.match(app, /\$\{unchecked \? UNCHECKED_NOTE : ''\}/);
   // Filed elsewhere: X's board opens, naming X's new ticket id.
-  assert.match(wire, /if \(shown != null && into !== shown\) history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);/);
+  assert.match(wire, /if \(shown != null && into !== shown\) \{\s*if \(view === 'console'\) \{ try \{ localStorage\.setItem\(PROJECT_KEY, into\); \}/, 'the Console remembers the project it was filed in');
+  assert.match(wire, /else history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);/);
   // The question box: the words of the ticket, File in X, Keep in the project shown, and a close.
   assert.match(draw, /<dialog class="project-check"[^>]*>\s*<form method="dialog">/);
   assert.match(draw, /Did you mean for that to be associated with project <strong class="project-name"><\/strong>\?/);
   assert.match(draw, /<button type="submit" class="btn btn-primary" value="move">File in<\/button>/);
-  assert.match(draw, /<button type="submit" class="btn" value="keep">Keep in \$\{escapeHtml\(board\.projectName\)\}<\/button>/);
+  assert.match(draw, /<button type="submit" class="btn" value="keep">Keep in \$\{escapeHtml\(projectName\)\}<\/button>/);
   assert.match(draw, /<button type="submit" class="close" value="" aria-label="Close: file nothing">/);
   const ask = app.slice(app.indexOf('function askProject'), app.indexOf('/**', app.indexOf('function askProject')));
   assert.match(ask, /\.project-name'\)\.textContent = suggest\.name;/, 'the name goes in as text, never markup');
@@ -177,7 +178,7 @@ test('the Add Task box checks the project before filing: asks "Did you mean ...?
 
 test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Suggest shows only the Description, Write My Own shows the Title too', () => {
   const app = pageScript();
-  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
+  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
   // The toggle, first in the form, in Title Case (docs/UI_DOCTRINE.md).
   assert.match(draw, /<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>\s*\$\{all \? `<div class="beside"><label for="add-project">Project<\/label>[\s\S]*?<\/div>` : ''\}\s*<div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">\s*<label><input type="radio" name="title-mode" value="suggest"> Suggest a Title<\/label>\s*<label><input type="radio" name="title-mode" value="own"> Write My Own Title<\/label>\s*<\/div>/);
@@ -194,7 +195,7 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
   assert.match(wire, /const firstField = \(\) => \(mode === 'own' \? title : description\);/);
   // Not when the form is hidden behind the Suggest side, nor when the Suggest checkbox opened it (SP-303).
   // Only a mark the checkbox sets says so: clicking the bar or Enter on it focuses the <summary> too, and must still land in the form.
-  assert.match(wire, /const bySwitch = box\.dataset\.openedBySwitch === '1';\s*delete box\.dataset\.openedBySwitch;\s*if \(box\.open && !form\.hidden && !bySwitch\) firstField\(\)\.focus\(\);/);
+  assert.match(wire, /const bySwitch = box\.dataset\.openedBySwitch === '1';\s*delete box\.dataset\.openedBySwitch;\s*const byPage = box\.dataset\.openedByPage === '1';\s*delete box\.dataset\.openedByPage;\s*if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);
   assert.doesNotMatch(wire, /contains\(document\.activeElement\)/, 'the bar focusing itself is no reason to skip the form');
   // The old New request address opens on the form even with Suggest ticked, and unticks it.
   assert.match(wire, /if \(adding\) \{\s*const tick = box\.querySelector\('summary \.suggest-switch input'\);\s*if \(tick\) tick\.checked = false;\s*form\.hidden = false;\s*const part = box\.querySelector\('\.suggest-next'\);\s*if \(part\) part\.hidden = true;\s*try \{ localStorage\.setItem\(SUGGEST_SWITCH_KEY, '0'\); \}/);
@@ -206,7 +207,7 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
 
 test('SP-303: the Add Task bar has a Suggest checkbox at its right; ticked shows Suggest Next Tasks in the same box, unticked the form; switching keeps both, opens a shut box, and the tick is kept in this browser', () => {
   const app = pageScript();
-  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
+  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   // One box: the checkbox sits in its bar, after the words Add Task.
   assert.equal((draw.match(/<details class="add-task">/g) || []).length, 1, 'one Add Task box');
   assert.match(draw, /<summary>Add Task\$\{all \? '' : `<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"\$\{suggesting \? ' checked' : ''\}><\/label>`\}<\/summary>/, 'All Projects has no Suggest side (SP-402)');
@@ -696,12 +697,12 @@ test('Suggest Next Tasks, against a stubbed suggester that fails: the run says w
 
 test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its button runs the suggester and checks back while it runs', () => {
   const { app, wire } = suggestWire();
-  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('function wireListPickers'));
+  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('function wireListPickers')) + addTaskBox(app);
   // SP-303: inside the Add Task box, after its form; no box of its own.
   assert.ok(draw.indexOf('</form>', draw.indexOf('<details class="add-task">')) < draw.indexOf('<div class="suggest-next"'), 'inside the Add Task box, after the form');
   assert.ok(draw.indexOf('<div class="suggest-next"') < draw.indexOf('</details>', draw.indexOf('<details class="add-task">')), 'inside the Add Task box');
   assert.doesNotMatch(draw, /<details class="suggest-next">|<summary>Suggest Next Tasks<\/summary>/, 'no separate Suggest Next Tasks bar');
-  assert.match(draw, /<div class="row run-row"><label class="suggest-shape">Answer <select>\$\{renderSuggestShapeOptions\(savedSuggestShape\(board\.project\)\)\}<\/select><\/label><label class="suggest-type">Type <select\$\{[^}]+\}>\$\{renderSuggestTypeOptions\(savedSuggestType\(board\.project\)\)\}<\/select><\/label><label class="suggest-leave-out">.*?<\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
+  assert.match(draw, /<div class="row run-row"><label class="suggest-shape">Answer <select>\$\{renderSuggestShapeOptions\(savedSuggestShape\(project\)\)\}<\/select><\/label><label class="suggest-type">Type <select\$\{[^}]+\}>\$\{renderSuggestTypeOptions\(savedSuggestType\(project\)\)\}<\/select><\/label><label class="suggest-leave-out">.*?<\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
   assert.match(draw, /<div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order<\/button>/);
   assert.match(draw, /wireSuggestNext\(board\.project, view\);/);
   // SP-319: with suggestions showing, the one run button moves to the right of
@@ -861,7 +862,7 @@ test('the Guidance field: Title Case, escaped when drawn, kept per project; the 
   assert.equal(suggestGuidanceOver('x'.repeat(1000)), '');
   assert.match(suggestGuidanceOver('x'.repeat(1001)), /at most 1,000 characters; this is 1,001/);
   const app = pageScript();
-  assert.match(app, /<label class="suggest-guidance">Guidance <textarea rows="3" placeholder="[^"]+">\$\{escapeHtml\(savedSuggestGuidance\(board\.project\)\)\}<\/textarea>/);
+  assert.match(app, /<label class="suggest-guidance">Guidance <textarea rows="3" placeholder="[^"]+">\$\{escapeHtml\(savedSuggestGuidance\(project\)\)\}<\/textarea>/);
   assert.match(app, /guidedBy\.textContent = suggestGuidedLine\(latest\);/);
   assert.match(app, /keepSuggestGuidance\(slug, guidance\.value\);/);
 });
@@ -970,7 +971,54 @@ test('Leave Out My Own Steps is sent with the run, kept with it across a restart
   } finally { await f.cleanup(); }
   const { app, wire } = suggestWire();
   assert.match(app, /const SUGGEST_LEAVE_KEY = 'tracker-suggest-next-leave-out';/);
-  assert.match(app, /<input type="checkbox" value="leave-out"\$\{savedSuggestLeaveOut\(board\.project\) \? ' checked' : ''\}/, 'drawn ticked after a reload');
+  assert.match(app, /<input type="checkbox" value="leave-out"\$\{savedSuggestLeaveOut\(project\) \? ' checked' : ''\}/, 'drawn ticked after a reload');
   assert.match(wire, /if \(shapePick\.value !== 'map' && leaveOut\.checked\) asked\.leaveOutOperator = true;/);
   assert.match(wire, /keepSuggestLeaveOut\(slug, leaveOut\.checked\);/);
+});
+
+test('every render.mjs helper that page-add-task.mjs calls is imported there (SP-669: a missing import blanked Board, List and the Console for one project)', async () => {
+  const src = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  const imported = src.match(/import \{([^}]*)\} from '\.\/render\.mjs';/)[1].split(',').map((n) => n.trim());
+  const declared = new Set([...src.matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].map((m) => m[1]));
+  const exported = Object.keys(await import('./web/render.mjs'));
+  for (const name of exported) {
+    if (declared.has(name) || imported.includes(name)) continue;
+    assert.doesNotMatch(src, new RegExp(`(?<![\\w.])${name}\\(`), `${name} is called in page-add-task.mjs but never imported from render.mjs`);
+  }
+});
+
+test('a restored Add Task draft is what the fields were drawn with, so the Console beat does not read it as typing (SP-669)', () => {
+  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(wire, /title\.defaultValue = draft\.title;\s*description\.defaultValue = draft\.description;/);
+  // The beat compares value with defaultValue (fieldsOf); equal means not typing.
+  assert.equal(redrawHold({ fields: [{ focused: false, value: 'a draft', initial: 'a draft' }] }), null);
+});
+
+test('the Console keeps its filing warnings across the beat, opens the box for /new, and the beat waits while the Suggest side has focus (SP-669)', () => {
+  const con = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(con, /else if \(!refreshing\) lastWarning = \{ unchecked: false, notUploaded: \[\] \};/);
+  assert.match(con, /\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}/);
+  assert.match(con, /wireAddTask\(pickedProject \|\| null, 'console', adding\);/);
+  assert.match(readFileSync(WEB('page-tasks.mjs'), 'utf8'), /return drawConsole\(\{ adding: opts\.adding \}\);/);
+  assert.match(readFileSync(WEB('app.mjs'), 'utf8'), /busy: Boolean\(main\.querySelector\('\[data-holds-beat\]'\)\)/);
+});
+
+test('the beat waits only while the Add Task box is past its first step or a row is being moved, never for focus alone (SP-669)', () => {
+  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.doesNotMatch(readFileSync(WEB('app.mjs'), 'utf8'), /focus-within/);
+  assert.match(wire, /form\.toggleAttribute\('data-holds-beat', stage !== 'ask'\)/);
+  assert.match(wire, /list\.setAttribute\('data-holds-beat', ''\)/);
+  assert.equal(redrawHold({ busy: true }), 'busy');
+  assert.equal(redrawHold({ dialog: true, busy: true }), 'dialog');
+});
+
+test('a box the page opens for a kept draft does not take focus, so the Console keeps ticking (SP-669)', () => {
+  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(wire, /if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;/);
+  assert.match(wire, /if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);
+});
+
+test('a redraw that puts the Add Task fold back marks it page-opened, so the cursor never jumps into it (SP-669)', () => {
+  const place = /function keepPlace\(\) \{[\s\S]*?\n\}/.exec(pageScript())[0];
+  assert.match(place, /querySelectorAll\('details\.add-task'\)\) if \(open\.get\(key\(d\)\) && !d\.open\) d\.dataset\.openedByPage = '1';/);
 });

@@ -208,7 +208,7 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   assert.match(app, /const REFRESH_EVERY_MS = 60_000;/);
   assert.match(app, /document\.addEventListener\('visibilitychange', \(\) => \{\s*if \(!document\.hidden\) beat\(\);\s*\}\);/);
   // The guard reads the tab's visibility, the draws and saves under way, and every text box on the page.
-  assert.match(app, /redrawHold\(\{ hidden: document\.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)\), fields: fieldsOf\(main\) \}\)/);
+  assert.match(app, /redrawHold\(\{ hidden: document\.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)\), busy: Boolean\(main\.querySelector\('\[data-holds-beat\]'\)\), fields: fieldsOf\(main\) \}\)/);
   const refresh = /async function refreshPage\(\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(refresh, /if \(checking \|\| !me \|\| !drawn \|\| drawn\.address !== here\(\) \|\| hold\(\)\) return;/, 'checked before any read');
   assert.match(refresh, /if \(!changed \|\| lastDrawn !== drawn \|\| drawn\.address !== here\(\) \|\| hold\(\)\) return;/, 'and again before drawing');
@@ -220,9 +220,9 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   assert.match(route, /place\?\.restore\(\);\s*const kept = recording === reads;\s*if \(kept\) recording = null;\s*\/\/[^\n]*\n\s*if \(!waiting\) await refreshCount\(\);\s*if \(kept\) lastDrawn = /, 'his place is back before the page is shown, and the count is not part of what it was drawn from');
   assert.match(route, /me = await api\('GET', '\/me'\);\s*\/\/[^\n]*\n\s*recording = reads;/, 'who is signed in is not part of it either');
   // A save's own redraw keeps what the beat compares against, so the next beat does not undo its "Saved" note.
-  assert.match(/async function drawAgain\(draw\) \{[\s\S]*?\n\}/.exec(app)[0], /await draw\(\);\s*if \(recording === reads && lastDrawn\?\.address === here\(\)\) lastDrawn = \{ address: here\(\), reads \};/);
+  assert.match(/async function drawAgain\(draw\) \{[\s\S]*?\n\}/.exec(app)[0], /await draw\(\);\s*if \(recording === reads && lastDrawn\?\.address === here\(\)\) lastDrawn = \{ address: here\(\), reads, \.\.\.\(lastDrawn\.ticking \? \{ ticking: true \} : \{\}\) \};/);
   assert.equal(app.match(/await drawTicket\(t\.id/g), null, 'every in-page ticket redraw goes through drawAgain');
-  assert.equal((app.match(/await drawAgain\(\(\) => (draw(Ticket|Project)|again)\(/g) ?? []).length, 13, 'SP-208 added the List view priority save; SP-251 the Suggest Next Tasks filing; SP-287 the bug report buttons; SP-291 the Add Comment box; SP-373 the Change panel Upload; SP-423 the Your Answer dropdown; SP-561 File as One Ticket; SP-563 File My Steps as One Checklist; SP-613 took the reply box away; SP-626 the answer buttons');
+  assert.equal((app.match(/await drawAgain\(\(\) => (draw(Ticket|Project|View)|again)\(/g) ?? []).length, 13, 'SP-208 added the List view priority save; SP-251 the Suggest Next Tasks filing; SP-287 the bug report buttons; SP-291 the Add Comment box; SP-373 the Change panel Upload; SP-423 the Your Answer dropdown; SP-561 File as One Ticket; SP-563 File My Steps as One Checklist; SP-613 took the reply box away; SP-626 the answer buttons');
   assert.match(route, /if \(place && !\(err instanceof SignedOut\)\) return;/, "a beat's failed draw does not replace the page with an error");
   assert.match(/function keepPlace\(\) \{[\s\S]*?\n\}/.exec(app)[0], /main\.querySelectorAll\('details'\)[\s\S]*window\.scrollTo\(0, y\);/);
   // Every GET of a draw is kept; a write counts as a save under way until it answers.

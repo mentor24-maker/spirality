@@ -78,3 +78,13 @@ export async function boardTickets(f, slug) {
 /** The text a `<code>` element holds, as the browser's textContent reads it. */
 export const unescape = (html) => html.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[e]);
 export const codes = (html) => [...html.matchAll(/<code>([\s\S]*?)<\/code>/g)].map((m) => unescape(m[1]));
+
+/**
+ * The Add Task box's markup (SP-669): drawn by renderAddTask in page-add-task.mjs, shared
+ * by Board, List and the Console. Tests that read "the drawn page" of Board and List add it
+ * to what they read, as it was part of drawProject's template before.
+ */
+export const addTaskBox = (app) => {
+  const from = app.indexOf('function renderAddTask');
+  return from === -1 ? '' : app.slice(from, app.indexOf('\n}\n', from) + 3);
+};

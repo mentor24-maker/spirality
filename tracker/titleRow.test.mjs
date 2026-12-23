@@ -30,7 +30,7 @@ function rule(selector) {
  */
 const TASKS_ROWS = {
   'page-tasks.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*$/,
-  'page-console.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*$/,
+  'page-console.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*$/,
 };
 
 /**
