@@ -268,7 +268,8 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
 - **Nothing below the title is bigger than it, and there are three heading
   levels under it** (R10, R12): a column or card title (`--text-xl`, 20px,
   800), a section (`--text-lg`, 700), a sub-section (`--text-base`, 700), all
-  `--ink-primary`.
+  `--ink-primary`. The two pods, Pipeline Stages and the Reporting KPI pod,
+  draw their heading at `--text-pod-heading` (1.375rem), still under the title.
 - **No spaced capitals and no pill badge as a heading** (R12).
 
 ---
