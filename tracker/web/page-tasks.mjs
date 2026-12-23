@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderLanes, laneFit } from './render.mjs';
+import { canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
 import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
@@ -372,11 +372,21 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
 export function fitLanes(root = main) {
   for (const cell of root.querySelectorAll('.lanes .lane-cell')) {
     const tiles = [...cell.querySelectorAll('a.lane-tile')];
-    const gap = parseFloat(getComputedStyle(cell).columnGap) || 0;
-    const { size, shown } = laneFit(tiles.length, cell.clientWidth, cell.clientHeight, gap);
+    const look = getComputedStyle(cell);
+    const gap = parseFloat(look.columnGap) || 0;
+    const edge = (a, b) => (parseFloat(look[a]) || 0) + (parseFloat(look[b]) || 0);
+    // The room tiles really get: the cell's inner box, without padding or border.
+    const width = cell.clientWidth - edge('paddingLeft', 'paddingRight');
+    const height = cell.clientHeight - edge('paddingTop', 'paddingBottom');
+    const more = cell.querySelector('.lane-more');
+    // The "+N" needs the room its text takes, in whole smallest-tile slots.
+    more.textContent = `+${tiles.length}`;
+    more.hidden = false;
+    const small = LANE_TILE_SIZES[LANE_TILE_SIZES.length - 1];
+    const reserve = Math.max(1, Math.ceil((more.scrollWidth + gap) / (small + gap)));
+    const { size, shown } = laneFit(tiles.length, width, height, gap, reserve);
     cell.style.setProperty('--lane-size', `${size}px`);
     tiles.forEach((tile, i) => { tile.hidden = i >= shown; });
-    const more = cell.querySelector('.lane-more');
     more.textContent = `+${tiles.length - shown}`;
     more.hidden = shown >= tiles.length;
   }

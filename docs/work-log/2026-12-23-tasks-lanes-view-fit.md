@@ -1,0 +1,3 @@
+## 2026-12-23 — Board > Tasks: Add Lanes view (fit fix)
+
+The review found that in a crowded Lanes cell some tiles were cut off and the "+N" count never showed. The page was measuring the cell with its padding included and counting tiles without their border. Now it measures only the room inside the cell, tiles are drawn at exactly the size they are counted at, and the "+N" is given as many slots as its text needs. I checked it in a real browser at three window widths with 1, 30 and 200 tiles in one cell: every tile and the "+N" sat inside the cell. Tiles with no logo now show their letters in a readable grey, and the waiting ring is 3px like the Console's.

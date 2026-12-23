@@ -1335,3 +1335,16 @@ test('in All Projects the Live stage shows the server\'s count and, opened, says
   // Board and List both offer All Projects first again.
   assert.match(draw, /renderProjectPicker\(projects, board\.project, \{ all: true \}\)/);
 });
+
+test('laneFit: a wide +N reserves several slots, and the page measures the cell inside its padding with border-box tiles', () => {
+  const smallest = LANE_TILE_SIZES[LANE_TILE_SIZES.length - 1];
+  const one = laneFit(500, 120, 90, 2, 1);
+  const three = laneFit(500, 120, 90, 2, 3);
+  assert.equal(three.shown, one.shown - 2, 'each extra reserved slot costs a tile');
+  assert.equal(three.size, smallest);
+  const script = pageScript();
+  assert.match(script, /cell\.clientWidth - edge\('paddingLeft', 'paddingRight'\)/, 'width is the inner box');
+  assert.match(script, /cell\.clientHeight - edge\('paddingTop', 'paddingBottom'\)/, 'height is the inner box');
+  assert.match(script, /laneFit\(tiles\.length, width, height, gap, reserve\)/, 'the +N room is passed in');
+  assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.lanes \.tile \{ box-sizing: border-box;/, 'a tile draws at the size it is counted at');
+});

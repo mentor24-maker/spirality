@@ -475,13 +475,14 @@ export const LANE_TILE_SIZES = Object.freeze([40, 32, 26, 22, 18, 15]);
  * What a cell `width` by `height` pixels (tiles `gap` apart) draws for `n`
  * tiles: the largest size from LANE_TILE_SIZES whose grid holds all of them,
  * and how many are `shown`. Past the smallest size, one slot goes to the "+N"
- * count and the rest of the tiles are shown. `{ size, shown }`.
+ * count (`reserve` slots wide, 1 by default) and the rest of the tiles are shown.
+ * `{ size, shown }`.
  */
-export function laneFit(n, width, height, gap = 2) {
+export function laneFit(n, width, height, gap = 2, reserve = 1) {
   const holds = (size) => Math.max(0, Math.floor((width + gap) / (size + gap))) * Math.max(0, Math.floor((height + gap) / (size + gap)));
   for (const size of LANE_TILE_SIZES) if (holds(size) >= n) return { size, shown: n };
   const size = LANE_TILE_SIZES[LANE_TILE_SIZES.length - 1];
-  return { size, shown: Math.max(0, Math.min(n, holds(size) - 1)) };
+  return { size, shown: Math.max(0, Math.min(n, holds(size) - reserve)) };
 }
 
 /**
