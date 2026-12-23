@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
-import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedProjectHref, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile } from './app.mjs';
+import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedProjectHref, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile, viewSwitch, wirePipeline, refreshPipeline } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
 
@@ -47,6 +47,7 @@ export async function drawTicket(id, said = null, kept = null) {
   const inline = loopHasIt(t);
   // SP-593: the file picker is on the left, a person's only: under his move's controls, or at the foot of the column.
   const upload = me?.kind === 'human' ? renderUploadForm() : '';
+  // The page opens with the Tasks page's title row (SP-700): the title, the Pipeline Stages pod and the tabs, none marked current.
   const ticketBody = `
       <p class="meta">
         <span>${escapeHtml(t.id)}</span><span>${escapeHtml(t.projectName)}</span>
@@ -80,6 +81,15 @@ export async function drawTicket(id, said = null, kept = null) {
       ${renderChatAction(t)}
       ${renderBugReportActions(t)}`;
   main.innerHTML = `
+    <div class="tasks-head title-row"><h1>Task Details: ${escapeHtml(t.id)}</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${viewSwitch(t.project, null)}</div>
+    <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
+      <form method="dialog">
+        <button type="submit" class="close" aria-label="Close">×</button>
+        <h2 id="pipeline-status-title">Pipeline Status</h2>
+        <div class="pipeline-details"></div>
+        <div class="row"><button type="submit" class="btn">Close</button></div>
+      </form>
+    </dialog>
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
       ${renderHeldUp(t, sinceTime)}
       <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload }) : renderQuickAction(t, { actions, upload })}</div>
@@ -92,6 +102,8 @@ export async function drawTicket(id, said = null, kept = null) {
     </section>
     ${inline ? renderFilesMade(t) : ''}`;
   wireCopyButtons();
+  wirePipeline();
+  refreshPipeline();
   // Arrived by the bus count in the header: go to the comments, where the posts are.
   if (location.hash === '#comments' && !refreshing) {
     document.getElementById('comments').scrollIntoView({ block: 'start' });
