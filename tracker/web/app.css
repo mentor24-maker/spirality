@@ -400,6 +400,15 @@ dialog.pipeline-status table.pipeline-stages th[scope="row"] { color: var(--ink-
 dialog.pipeline-status tr.running td:nth-of-type(1) { font-weight: 600; }
 dialog.pipeline-status td.failed { color: var(--ink-error); }
 dialog.pipeline-status .row { display: flex; justify-content: flex-end; }
+/* A stage's panel (SP-688) lies over the table in the same grid cell, solid so nothing shows through, and the cell is as tall as the taller of the two. */
+dialog.pipeline-status .pipeline-details { display: grid; }
+dialog.pipeline-status .pipeline-details > * { grid-area: 1 / 1; }
+dialog.pipeline-status .pipeline-details.stage-open > .table-wrap { visibility: hidden; }
+dialog.pipeline-status .stage-overlay { background: var(--bg-surface); opacity: 1; z-index: 1; }
+dialog.pipeline-status .stage-overlay h3 { margin: 0 0 0.5rem; font-size: var(--text-lg); }
+dialog.pipeline-status .stage-overlay h4 { margin: 1rem 0 0.25rem; font-size: var(--text-base); }
+dialog.pipeline-status .stage-overlay ul { margin: 0 0 1rem; padding-left: 1.25rem; }
+dialog.pipeline-status button.link { background: none; border: none; padding: 0; color: var(--link-ink); text-decoration: underline; cursor: pointer; font: inherit; }
 dialog.route-help { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(420px, 100%); color: var(--ink-primary); }
 dialog.route-help::backdrop { background: var(--backdrop); }
 dialog.route-help h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }

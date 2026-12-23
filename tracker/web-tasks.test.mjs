@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { searchTickets, PRIORITIES } from './pageData.mjs';
-import { renderProjectPicker, renderTopicPicker, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, lookupTicket, activeFilters, redrawHold, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
+import { renderProjectPicker, renderTopicPicker, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, lookupTicket, activeFilters, redrawHold, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
@@ -914,7 +914,7 @@ test('the Pipeline Status dialog: one row per stage with next time or running, l
     { name: 'Review', logged: true, running: false, lastStart: '2026-11-09T17:00:00.000Z', lastEnd: '2026-11-09T17:05:00.000Z', lastExit: 1, interval: 1800, nextDue: null },
     { name: 'Intake', logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: 1800, nextDue: null },
   ] }, timeOf);
-  const rows = [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/gs)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/g)].map((c) => c[1]));
+  const rows = [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/gs)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<button[^>]*>(.*?)<\/button>/, '$1')));
   assert.deepEqual(rows, [
     ['Stage', 'Next Pass', 'Last Started', 'Last Ended', 'Wakes'],
     ['Relay', '[17:45]', '[17:35]', '[17:35]: Finished', 'Every 10 minutes'],
@@ -929,6 +929,34 @@ test('the Pipeline Status dialog: one row per stage with next time or running, l
   assert.doesNotMatch(renderPipelineDetails({ stages: [{ name: '<b>x', logged: false }] }, timeOf), /<b>x/);
 });
 
+test('each stage name in the Pipeline Status table opens a solid panel for that stage, cross-linked to the other three, with Back and Escape (SP-688)', () => {
+  const stages = ['Relay', 'Build', 'Review', 'Intake'].map((name) => ({ name, logged: false, interval: 1800 }));
+  const table = renderPipelineDetails({ stages }, (iso) => iso);
+  assert.deepEqual([...table.matchAll(/<th scope="row"><button type="button" class="link" aria-haspopup="true" data-stage-open="(\w+)">/g)].map((m) => m[1]), ['relay', 'build', 'review', 'intake'], 'four stage buttons');
+  assert.equal(renderStageOverlay('nope'), '');
+  for (const stage of LOOP_QUEUE_STAGES) {
+    const html = renderStageOverlay(stage.id);
+    assert.match(html, new RegExp(`<h3 id="stage-overlay-title">${stage.name}</h3>`));
+    assert.ok(html.includes(stage.copy.replace(/'/g, '&#39;')) || html.includes(stage.copy), 'says what the stage is');
+    const links = [...html.matchAll(/data-stage-open="(\w+)">(\w+)<\/button>: ([^<]+)<\/li>/g)];
+    assert.deepEqual(links.map((m) => m[1]).sort(), LOOP_QUEUE_STAGES.map((o) => o.id).filter((id) => id !== stage.id).sort(), 'one cross-link per other stage');
+    assert.ok(links.every((m) => m[3].length > 20), 'each with a line on how they relate');
+    assert.match(html, /<button type="button" class="btn" data-stage-back>Back<\/button>/);
+  }
+  // From any one stage the other three are reachable, so all four are.
+  const reach = new Set(['relay']);
+  for (const id of reach) for (const m of renderStageOverlay(id).matchAll(/data-stage-open="(\w+)"/g)) reach.add(m[1]);
+  assert.equal(reach.size, 4);
+  const app = pageScript();
+  const css = drawnCss();
+  assert.match(app, /details\.innerHTML = renderPipelineDetails\(pipelineState, when\) \+ \(stageOverlay \? renderStageOverlay\(stageOverlay\) : ''\);/, 'the redraw keeps an open panel');
+  assert.match(app, /event\.key !== 'Escape' \|\| !stageOverlay/, 'the first Escape closes the panel only');
+  assert.ok(app.includes('.pipeline-details th [data-stage-open="${origin}"]`)?.focus()'), 'focus goes back to the stage button that opened it');
+  assert.match(app, /dialog\.addEventListener\('close', \(\) => \{\n\s+settle\(\);\n\s+stageOverlay = null;/, 'closing the pop-up resets the panel');
+  assert.match(css, /\.stage-overlay \{ background: #ffffff; opacity: 1;/, 'fully opaque');
+  assert.doesNotMatch(renderStageOverlay('build'), /style="/);
+});
+
 test('the pod is a button that opens the Pipeline Status dialog; Escape or Close shut it and focus goes back to the pod (SP-173)', () => {
   const app = pageScript();
   const css = drawnCss();
@@ -939,7 +967,7 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.match(draw, /<h2 id="pipeline-status-title">Pipeline Status<\/h2>/);
   assert.match(draw, /<button type="submit" class="btn">Close<\/button>/);
   assert.match(draw, /wirePipeline\(\);/);
-  const wire = app.slice(app.indexOf('function wirePipeline'), app.indexOf('function wirePipeline') + 3000);
+  const wire = app.slice(app.indexOf('function wirePipeline'), app.indexOf('function wirePipeline') + 5200);
   assert.match(wire, /pod\.addEventListener\('click'/);
   assert.match(wire, /fillPipelineDialog\(dialog\);\n\s+dialog\.showModal\(\)/);
   assert.match(wire, /dialog\.showModal\(\)/);
@@ -964,7 +992,7 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.match(wire, /dialog\.style\.zIndex = '';\n\s+if \(!byHover\)/, 'and the lift is cleared on close');
   // An open dialog redraws with each fresh read, from the same answer, and reads no log of its own.
   assert.match(app, /if \(dialog\?\.open\) fillPipelineDialog\(dialog\);/);
-  assert.match(app, /function fillPipelineDialog\(dialog\) \{\n\s+dialog\.querySelector\('\.pipeline-details'\)\.innerHTML = renderPipelineDetails\(pipelineState, when\);/);
+  assert.match(app, /function fillPipelineDialog\(dialog\) \{\n\s+const details = dialog\.querySelector\('\.pipeline-details'\);[\s\S]*?details\.innerHTML = renderPipelineDetails\(pipelineState, when\)/);
 });
 
 test('an open dialog holds the once-a-minute redraw, so a board change never drops the Pipeline Status dialog from under him (SP-173 rework)', () => {
@@ -1120,7 +1148,7 @@ test('the Pipeline Status pod, its label and its dialog show a paused stage as P
   assert.match(pod, /<span class="time soon"[^>]*>15:01<\/span>/, 'an unpaused stage is unchanged');
   assert.equal(pipelinePodLabel(answer, timeOf), 'Pipeline Status: Relay paused, Build running, Review 15:01');
   const details = renderPipelineDetails(answer, timeOf);
-  assert.match(details, /<th scope="row">Relay<\/th><td>Paused \(the whole pipeline is paused\)<\/td>/);
+  assert.match(details, /<th scope="row"><button[^>]*>Relay<\/button><\/th><td>Paused \(the whole pipeline is paused\)<\/td>/);
   assert.match(details, /Running now, since 14:50 \(paused: this pass finishes, no new one starts\)/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.title-row \.pipeline-pod \.time\.paused \{/);
