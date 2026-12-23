@@ -2906,7 +2906,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     let accountSwitch = null;
     try {
       const cfg = loadProjectConfig();
-      accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: writeAccess, wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg) });
+      accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
     const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
