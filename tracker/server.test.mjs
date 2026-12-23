@@ -2576,7 +2576,7 @@ test('the thread answer names the project\'s operator and the choices the ticket
     assert.deepEqual(body.operator, { id: f.human.id, name: 'Operator' });
     assert.deepEqual(body.choices.priorities, ['urgent', 'high', 'normal', 'low']);
     assert.deepEqual(body.choices.statuses.map((s) => s.label), ['Requested', 'Rework', 'Queued', 'Live']);
-    assert.deepEqual(body.choices.type.map((c) => c.label), ['Feature', 'Fix', 'Operational', 'Documentation']);
+    assert.deepEqual(body.choices.type.map((c) => c.label), ['Feature', 'Fix', 'Operational', 'Documentation', 'UX']);
     assert.deepEqual(body.choices.startedBy.map((c) => c.value), ['operator', 'client', 'agent']);
     assert.deepEqual(body.choices.outcome.map((c) => c.label), ['Done', "Won't Do", 'Duplicate', 'Test']);
     assert.equal(body.version, 1);
@@ -3406,7 +3406,7 @@ test('GET /reports with type narrows the figures to that type, none for no type 
     const bad = await f.call('GET', '/reports?type=chore');
     assert.equal(bad.status, 400);
     assert.equal(bad.body.error, 'bad-field');
-    assert.match(bad.body.message ?? JSON.stringify(bad.body), /type must be one of feature, fix, operational, documentation, none, not "chore"/);
+    assert.match(bad.body.message ?? JSON.stringify(bad.body), /type must be one of feature, fix, operational, documentation, ux, none, not "chore"/);
   } finally { await f.cleanup(); }
 });
 

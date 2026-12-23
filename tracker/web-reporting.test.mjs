@@ -208,7 +208,7 @@ test('Reporting by type: started and finished per type, a ticket with no type co
     classedTicket(r, { liveDaysAgo: 1 });
     const rep = reportsOf(r.store, { now: r.now });
     assert.deepEqual(rep.types, REPORT_TYPES.map(({ key, label }) => ({ key, label })));
-    assert.deepEqual(rep.types.map((k) => k.label), ['Feature', 'Fix', 'Operational', 'Documentation', 'No Type Yet']);
+    assert.deepEqual(rep.types.map((k) => k.label), ['Feature', 'Fix', 'Operational', 'Documentation', 'UX', 'No Type Yet']);
     assert.deepEqual(rep.byType.feature, { started: { week: 0, month: 1, all: 2 }, finished: { week: 1, month: 1, all: 2 } });
     assert.deepEqual(rep.byType.fix, { started: { week: 1, month: 1, all: 1 }, finished: { week: 0, month: 0, all: 0 } });
     assert.deepEqual(rep.byType.documentation.finished, { week: 1, month: 1, all: 1 });
@@ -1248,6 +1248,7 @@ test('Reporting: a Key Performance Indicator opens a popup naming it and the tim
   assert.match(tasks.body, /&lt;b&gt;Bold&lt;\/b&gt;/);
   assert.doesNotMatch(tasks.body, /<b>Bold/);
   assert.match(tasks.body, /Nov 3, 2026/);
+  assert.match(popup('tasks', { ...f, lists: { tasks: [row('SP-4', 'Look', 'ux', 1)], features: [] } }, range).body, /<td class="count">UX<\/td>/, 'a UX task reads UX, never Ux');
   assert.equal((popup('features', f, range).body.match(/<tr>/g) ?? []).length - 1, 2);
   const hours = popup('hours', f, range);
   assert.match(hours.title, /^Human Hours: 5 hours,/);

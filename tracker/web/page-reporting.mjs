@@ -753,7 +753,7 @@ export function kpiPopup(key, f, range, type = '') {
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   const link = (x) => `<a href="/t/${encodeURIComponent(x.id)}">${escapeHtml(x.id)}</a>`;
   const finishedOn = (x) => escapeHtml(new Date(x.at).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' }));
-  const typeName = (x) => escapeHtml(x.type === 'none' ? 'No Type Yet' : x.type.charAt(0).toUpperCase() + x.type.slice(1));
+  const typeName = (x) => escapeHtml(x.type === 'none' ? 'No Type Yet' : x.type === 'ux' ? 'UX' : x.type.charAt(0).toUpperCase() + x.type.slice(1));
   const grid = (headers, rows, foot = '') => `<div class="table-wrap"><table class="counts report kpi-list"><thead><tr>${headers.map((h, i) => `<th${i === 1 ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
   const taskRows = (list) => list.map((x) => `<tr><td class="count">${link(x)}</td><td class="name task" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</td><td class="count">${typeName(x)}</td><td class="count">${finishedOn(x)}</td></tr>`).join('');
   const timeframe = range.preset === 'all' ? 'All Time' : (range.preset === 'custom' ? null : TIMEFRAMES.find((t) => t.key === range.preset)?.label) ?? `${range.from} to ${range.to}`;

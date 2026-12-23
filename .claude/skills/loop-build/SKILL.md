@@ -318,7 +318,7 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    **Apply the type he chose before building (SP-346).** `get` prints the
    ticket's `type:` (called its kind until 2026-11-28, SP-426). When Dane's
    reply to the intake card (or any later comment of his) names a different
-   type than that line (Feature, Fix, Operational or Documentation), his word
+   type than that line (Feature, Fix, Operational, Documentation or UX), his word
    wins: set it and read it back before any code,
 
    ```bash
