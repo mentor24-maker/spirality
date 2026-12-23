@@ -4,3 +4,4 @@ The Pipeline Status pop-up used to open only when you clicked the Pipeline Stage
 
 Review sent it back: opened by hover, the pop-up (wider than the box) ran off the right edge of narrower windows, hiding its last column and the close button. It now shifts left to stay inside the window and is capped to the window width.
 
+**Second fix.** The pop-up was drawn underneath the List's header row and the Console map, so parts of it were hidden. A pop-up opened by hover is not placed on top of everything the way a clicked one is, so it now gets a layer height above the page's own parts and below the top banner, and gives it back when it closes. A test pins both.
