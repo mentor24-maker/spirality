@@ -1252,6 +1252,28 @@ project's alert phone once each morning, from 8 AM Mountain, first line
 `🔴 PRODUCTION` (`tracker/productionSqlText.mjs`). The name is the constant
 `PRODUCTION_SQL_CHECK` in `lib/healthReport.mjs`, and nowhere else.
 
+## Which database files have not run on production (SP-682)
+
+Spirality, not each project, answers "which of this project's database files
+have not run on production?" (`lib/productionSql.mjs`; by hand,
+`node scripts/production_sql_check.mjs --project <folder>`). It only reads.
+The project's manifest supplies names, never code or secrets: `sqlPaths` (the
+folders), and `productionSql` (`docs/PROJECT_MANIFEST.md`: how production
+records what has run, and the Doppler key names of the database access token
+and project reference). Read through Supabase's management web interface with
+plain `fetch`, so no database package is installed.
+
+The answer is one of four states, and a failure to read is never `ok`:
+
+- `ok`: production was read and every file's version is in its history.
+- `missing`: the files whose version is not in the history, oldest first.
+- `cannot-tell`: with the reason (no reader settings, a key not fetched, a
+  connection or read that failed). A project with a database folder and no
+  `productionSql` is this.
+- `none`: the project names no database folder, so there is nothing to check.
+
+A secret value is never in the answer, an error or a log line.
+
 ## How a project adopts this contract
 
 1. In the project's own `docs/LOOP_ENGINEERING.md`, replace the sections that

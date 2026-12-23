@@ -66,6 +66,8 @@ What each version added:
     needs no change.
   - Added to version 2 later, optional (SP-534, 2026-12-07): `sqlPaths`. A
     version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-682, 2026-12-22):
+    `productionSql`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-629, 2026-12-17): `cardChecks`. A
     version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-662, 2026-12-21):
@@ -320,6 +322,25 @@ card without that file's run block (`DOCTRINE 6.5`). Left out or empty, every
 - **Required**: no
 - **Default**: `[]`
 - **Example** (not Spirality's): `["docs/SQL"]`
+
+### `productionSql`
+
+How Spirality reads which of the project's database files have not run on
+production (`lib/productionSql.mjs`, `LOOP_CONTRACT.md` "Which database files
+have not run on production"). It reads only. Every value is a name, never a
+secret: the database access token and the database's project reference sit in
+Doppler under the two key names written here. With the `sqlPaths` folders set
+but no `productionSql`, the answer is "cannot tell", never "none".
+
+- **Kind**: object `{ history, dopplerProject, dopplerConfig, tokenKey, refKey }`
+  - `history`: how production records what has run. Only
+    `"supabase-migrations"` today (the `supabase_migrations.schema_migrations`
+    table).
+  - `dopplerProject`, `dopplerConfig`: where the two keys live.
+  - `tokenKey`, `refKey`: the key names (capitals, digits, underscores).
+- **Required**: no
+- **Default**: `null` (no reader)
+- **Example** (not Spirality's): `{"history": "supabase-migrations", "dopplerProject": "example", "dopplerConfig": "prd", "tokenKey": "EXAMPLE_ACCESS_TOKEN", "refKey": "EXAMPLE_PROJECT_REF"}`
 
 ### `rebuildableIgnored`
 
