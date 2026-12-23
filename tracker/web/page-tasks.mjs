@@ -370,14 +370,19 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
  * inline style), and a tile past the count is hidden, never scrolled.
  */
 export function fitLanes(root = main) {
+  const grid = root.querySelector('.lanes');
+  if (grid && lanesWatch && !watchedLanes.has(grid)) { watchedLanes.add(grid); lanesWatch.observe(grid); }
   for (const cell of root.querySelectorAll('.lanes .lane-cell')) {
     const tiles = [...cell.querySelectorAll('a.lane-tile')];
     const look = getComputedStyle(cell);
     const gap = parseFloat(look.columnGap) || 0;
     const edge = (a, b) => (parseFloat(look[a]) || 0) + (parseFloat(look[b]) || 0);
     // The room tiles really get: the cell's inner box, without padding or border.
-    const width = cell.clientWidth - edge('paddingLeft', 'paddingRight');
-    const height = cell.clientHeight - edge('paddingTop', 'paddingBottom');
+    // getBoundingClientRect keeps the grid's fractions of a pixel (clientWidth rounds up
+    // and counted a column the browser did not have); floor what is left, never round up.
+    const box = cell.getBoundingClientRect();
+    const width = Math.floor(box.width - edge('paddingLeft', 'paddingRight') - edge('borderLeftWidth', 'borderRightWidth'));
+    const height = Math.floor(box.height - edge('paddingTop', 'paddingBottom') - edge('borderTopWidth', 'borderBottomWidth'));
     const more = cell.querySelector('.lane-more');
     // The "+N" needs the room its text takes, in whole smallest-tile slots.
     more.textContent = `+${tiles.length}`;
@@ -392,6 +397,9 @@ export function fitLanes(root = main) {
   }
 }
 window.addEventListener('resize', () => fitLanes());
+// Anything else that changes the cells' width (a scrollbar appearing) refits too.
+const watchedLanes = new WeakSet();
+const lanesWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => fitLanes()) : null;
 
 /** SP-405: each folded stage's builder, by its block, until it has been opened once. */
 const fillers = new WeakMap();

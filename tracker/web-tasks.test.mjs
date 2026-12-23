@@ -1343,8 +1343,8 @@ test('laneFit: a wide +N reserves several slots, and the page measures the cell 
   assert.equal(three.shown, one.shown - 2, 'each extra reserved slot costs a tile');
   assert.equal(three.size, smallest);
   const script = pageScript();
-  assert.match(script, /cell\.clientWidth - edge\('paddingLeft', 'paddingRight'\)/, 'width is the inner box');
-  assert.match(script, /cell\.clientHeight - edge\('paddingTop', 'paddingBottom'\)/, 'height is the inner box');
+  assert.match(script, /box\.width - edge\('paddingLeft', 'paddingRight'\) - edge\('borderLeftWidth'/, 'width is the inner box');
+  assert.match(script, /box\.height - edge\('paddingTop', 'paddingBottom'\) - edge\('borderTopWidth'/, 'height is the inner box');
   assert.match(script, /laneFit\(tiles\.length, width, height, gap, reserve\)/, 'the +N room is passed in');
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.lanes \.tile \{ box-sizing: border-box;/, 'a tile draws at the size it is counted at');
 });
