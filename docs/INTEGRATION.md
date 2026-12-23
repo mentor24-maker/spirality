@@ -371,6 +371,10 @@ is a ticket in that project's own queue, filed once Spirality's side is Live:
    moves them back. PressPlay's lanes moved onto release-4 on 2026-12-13
    (SP-584), so none of them runs its copy.
    StarCaster was named onto release-4 on 2026-12-13 (SP-589).
+   On 2026-12-22 (SP-694) Alphire UX, Cassidy, Normie, PressPlay, StarCaster and
+   Upwork Blaster were named onto release-5 (Reel Spinner already ran it),
+   because release-4 lacked the usage cutoff (ff10417), and their lane
+   runners were restarted.
 6. In each project's queue: remove the copied loop (`loop/`, the copied
    `.claude/` skills and hooks) and, in StarCaster, the tracker posting in
    `scripts/lib/clickup.cjs` and the watchdogs in `run_bus_relay.sh`.

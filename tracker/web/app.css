@@ -390,6 +390,8 @@ dialog { box-sizing: border-box; width: max-content; min-width: min(320px, 100%)
 dialog p, dialog li { max-width: 56ch; }
 dialog.pipeline-status { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(560px, 100%); color: var(--ink-primary); }
 dialog.pipeline-status::backdrop { background: var(--backdrop); }
+/* SP-687: opened by hovering the pod, it sits just under it (top and left are set from the pod's box) with no backdrop. */
+dialog.pipeline-status.hover { position: fixed; margin: 0; inset-inline-end: auto; }
 dialog.pipeline-status h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }
 dialog.pipeline-status button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
 dialog.pipeline-status .table-wrap { margin-bottom: 1rem; }
