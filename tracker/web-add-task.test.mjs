@@ -821,7 +821,7 @@ test('Suggest Next Tasks by type: the route takes only the four type names, the 
 });
 
 test('the Type picker offers Any Type and the tracker\'s own four types, with the picked one selected (SP-544)', () => {
-  assert.deepEqual(SUGGEST_TYPES.map((t) => t.name), [...Object.values(TYPE_LABELS), 'UX']);
+  assert.deepEqual(SUGGEST_TYPES.map((t) => t.name), Object.values(TYPE_LABELS));
   assert.match(renderSuggestTypeOptions('UX'), /<option value="UX" selected>UX<\/option>$/);
   assert.equal(suggestRunLine({ state: 'running', type: 'UX' }).split('…')[0], 'Reading the project for its next UX improvements');
   assert.equal(suggestRunLine({ state: 'done', type: 'UX' }), 'Suggested UX Improvements');

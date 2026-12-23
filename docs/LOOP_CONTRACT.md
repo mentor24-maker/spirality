@@ -391,6 +391,7 @@ and its history now reads `type`.
 | `fix` | Something that should already work in the project and does not. | SP-100, the merge word ignored for hours |
 | `operational` | Work that adds nothing new and exists only to keep things running. The test: if the pipeline had run perfectly, would this ticket exist? Merge-conflict fix-ups ("Resolve the merge conflict on PR #N", "Find out why PR #N will not merge"), re-running a failed step, unsticking a ticket, setting up a machine, rotating a key. The same in every project: a conflict on a StarCaster pull request is StarCaster operational work. | |
 | `documentation` | The ticket's only output is written rules or explanations. The work log and the prompt log every ticket writes do not make it one. | SP-318, SP-315 |
+| `ux` | A change to how the tracker's pages look, read or feel to use, with no new capability. It is also a kind of next-tasks run. | SP-648 |
 
 **Started by**: `operator` (Dane), `client`, or `agent` (an agent session,
 which is never a person).

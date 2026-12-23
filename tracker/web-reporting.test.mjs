@@ -208,7 +208,7 @@ test('Reporting by type: started and finished per type, a ticket with no type co
     classedTicket(r, { liveDaysAgo: 1 });
     const rep = reportsOf(r.store, { now: r.now });
     assert.deepEqual(rep.types, REPORT_TYPES.map(({ key, label }) => ({ key, label })));
-    assert.deepEqual(rep.types.map((k) => k.label), ['Feature', 'Fix', 'Operational', 'Documentation', 'No Type Yet']);
+    assert.deepEqual(rep.types.map((k) => k.label), ['Feature', 'Fix', 'Operational', 'Documentation', 'UX', 'No Type Yet']);
     assert.deepEqual(rep.byType.feature, { started: { week: 0, month: 1, all: 2 }, finished: { week: 1, month: 1, all: 2 } });
     assert.deepEqual(rep.byType.fix, { started: { week: 1, month: 1, all: 1 }, finished: { week: 0, month: 0, all: 0 } });
     assert.deepEqual(rep.byType.documentation.finished, { week: 1, month: 1, all: 1 });
