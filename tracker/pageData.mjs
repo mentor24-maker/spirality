@@ -713,6 +713,40 @@ function nextChangeOf(status, lanes, verdict = null) {
 /** How long a launched ticket stays on the Console's map, fading (render.mjs LIVE_SHOWN_MS). */
 export const CONSOLE_LIVE_MS = 24 * 3_600_000;
 
+/** How long a Console tile's short description may be, in characters. */
+export const CONSOLE_SUMMARY_MAX = 300;
+
+/**
+ * A ticket's short description for the Console popup: its `## Brief` text, or
+ * else the first paragraph of plain text (headings and fenced blocks
+ * skipped), cut at a word with an ellipsis; '' when it has none.
+ */
+export function summaryOf(description) {
+  const lines = String(description ?? '').split(/\r?\n/);
+  const brief = lines.findIndex((l) => /^##\s+Brief\s*$/i.test(l));
+  let text = '';
+  if (brief >= 0) {
+    const rest = lines.slice(brief + 1);
+    const end = rest.findIndex((l) => /^#{1,6}\s/.test(l));
+    text = (end < 0 ? rest : rest.slice(0, end)).join(' ');
+  } else {
+    let fenced = false;
+    const para = [];
+    for (const l of lines) {
+      if (/^\s*(```|~~~)/.test(l)) { fenced = !fenced; if (para.length) break; continue; }
+      if (fenced || /^#{1,6}\s/.test(l)) { if (para.length) break; continue; }
+      if (!l.trim()) { if (para.length) break; continue; }
+      para.push(l.trim());
+    }
+    text = para.join(' ');
+  }
+  text = text.replace(/\s+/g, ' ').trim();
+  if (text.length <= CONSOLE_SUMMARY_MAX) return text;
+  const room = text.slice(0, CONSOLE_SUMMARY_MAX);
+  const at = room.lastIndexOf(' ');
+  return `${(at > CONSOLE_SUMMARY_MAX / 2 ? room.slice(0, at) : room).trimEnd()}…`;
+}
+
 /**
  * The Console view's answer (SP-221): every ticket in flight on every project `only` lets through (visibleProjects), with the
  * facts a Console tile shows, so the page works nothing out itself. Since
@@ -801,6 +835,7 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
           pullRequest: findPullRequest(trailComments(store, t.id))?.url ?? null,
           nextChange: nextChangeOf(t.status, projectLanes, move.verdict),
           hold: holdOf(store, t),
+          summary: summaryOf(t.description),
           // SP-668: the Type, Started By and How It Ended the Console's filters read, as on Board and List.
           type: t.type ?? null,
           startedBy: t.startedBy ?? null,
