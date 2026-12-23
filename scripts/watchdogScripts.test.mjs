@@ -23,6 +23,9 @@ case "$*" in
   *" tickets "*)
     if [ -z "$STUB_TASKS" ]; then echo "tickets FAILED: stubbed outage" >&2; exit 1; fi
     /bin/cat "$STUB_TASKS" ;;
+  *" status-moves "*)
+    if [ -n "$FAKE_MOVES_FAIL" ]; then echo "status-moves FAILED: stubbed outage" >&2; exit 1; fi
+    if [ -n "$STUB_MOVES" ]; then /bin/cat "$STUB_MOVES"; else echo '[]'; fi ;;
   *" bus-post "*)
     # Read the message first, as the real bus-post does: exiting with it unread
     # races the writer into EPIPE on a slow runner (CI, 2026-11-18, PR #326).
@@ -152,6 +155,70 @@ test('a stalled queue under --check is one ALARM, then quiet inside the window; 
     assert.equal(second.status, 1);
     assert.equal(b.postCount(), 1, 'not again within 6 hours');
     assert.match(second.out, /Already reported within the last 6h/);
+  } finally { b.cleanup(); }
+});
+
+// --- claim churn (SP-705) --------------------------------------------------------
+
+const claimMoves = (id, count, { spreadHours = 1 } = {}) => {
+  const now = Date.now();
+  const moves = [{ at: String(now - 40 * HOUR), to: 'queued' }];
+  for (let n = 0; n < count; n += 1) moves.push({ at: String(now - (n + 1) * spreadHours * HOUR), to: 'building' });
+  return { id, name: `Name of ${id}`, status: 'queued', moves };
+};
+
+test('a ticket claimed six times in a day is one ALARM naming it, not again inside 6 hours, and said again after a recovery', () => {
+  const b = bench();
+  try {
+    const tasks = path.join(b.dir, 'tasks.json');
+    const moves = path.join(b.dir, 'moves.json');
+    fs.writeFileSync(tasks, JSON.stringify([ticket('SP-1', 'live', 3 * DAY, 2 * HOUR), ticket('UB-36', 'queued', 3 * DAY, HOUR)]));
+    fs.writeFileSync(moves, JSON.stringify([claimMoves('UB-36', 6)]));
+    const env = { STUB_TASKS: tasks, STUB_MOVES: moves };
+
+    const dry = b.run('loop_throughput.mjs', ['--check', '--force', '--dry-run'], { env });
+    assert.equal(dry.status, 0, dry.out);
+    assert.match(dry.out, /--dry-run — this is what would go to the bus, and nothing was sent:/);
+    assert.match(dry.out, /ALARM: 🚨 \*\*UB-36 "Name of UB-36" was claimed 6 times in 24 hours\*\*/);
+    assert.equal(b.postCount(), 0);
+    assert.equal(fs.existsSync(b.stamps), false, 'a dry run writes nothing');
+
+    const first = b.run('loop_throughput.mjs', ['--check', '--force'], { env });
+    assert.equal(first.status, 0, first.out);
+    assert.equal(b.postCount(), 1);
+    assert.match(b.posts(), /UB-36 "Name of UB-36" was claimed 6 times in 24 hours/);
+    const again = b.run('loop_throughput.mjs', ['--check', '--force'], { env });
+    assert.equal(b.postCount(), 1, 'not twice inside 6 hours');
+    assert.match(again.out, /UB-36 already reported within the last 6h/);
+
+    // Five claims: below the threshold, so the stamp clears.
+    fs.writeFileSync(moves, JSON.stringify([claimMoves('UB-36', 5)]));
+    b.run('loop_throughput.mjs', ['--check', '--force'], { env });
+    assert.equal(b.postCount(), 1);
+    fs.writeFileSync(moves, JSON.stringify([claimMoves('UB-36', 7)]));
+    b.run('loop_throughput.mjs', ['--check', '--force'], { env });
+    assert.equal(b.postCount(), 2, 'a new breach after a reading below the threshold is posted at once');
+  } finally { b.cleanup(); }
+});
+
+test('six claims spread over 30 hours raise nothing; a failed read of the moves is UNKNOWN, exit 2, and clears no stamp', () => {
+  const b = bench();
+  try {
+    const tasks = path.join(b.dir, 'tasks.json');
+    const moves = path.join(b.dir, 'moves.json');
+    fs.writeFileSync(tasks, JSON.stringify([ticket('SP-1', 'live', 3 * DAY, 2 * HOUR), ticket('UB-36', 'queued', 3 * DAY, HOUR)]));
+    fs.writeFileSync(moves, JSON.stringify([claimMoves('UB-36', 6, { spreadHours: 5 })]));
+    const spread = b.run('loop_throughput.mjs', ['--check', '--force'], { env: { STUB_TASKS: tasks, STUB_MOVES: moves } });
+    assert.equal(spread.status, 0, spread.out);
+    assert.equal(b.postCount(), 0);
+
+    fs.mkdirSync(b.stamps, { recursive: true });
+    const stamp = path.join(b.stamps, 'claim-churn-UB-36.stamp');
+    fs.writeFileSync(stamp, `${new Date().toISOString()}\n`);
+    const unread = b.run('loop_throughput.mjs', ['--check', '--force'], { env: { STUB_TASKS: tasks, FAKE_MOVES_FAIL: '1' } });
+    assert.equal(unread.status, 2, unread.out);
+    assert.match(unread.out, /UNKNOWN claim churn: the door's status-moves read failed: status-moves FAILED: stubbed outage/);
+    assert.equal(fs.existsSync(stamp), true, 'an unreadable reading is no recovery');
   } finally { b.cleanup(); }
 });
 
