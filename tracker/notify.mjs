@@ -369,8 +369,8 @@ function createAlarmChannel({
  *  - More than `DIGEST_LIST_MAX` tickets: the first ones, then "and <n> more"
  *    (the rest are listed in the next digest).
  *  - What waits lives in memory, so at start it is rebuilt from the tickets
- *    now in his statuses: nothing waiting is missed, though a restart may list
- *    a ticket a second time.
+ *    now in his statuses that entered after the previous digest time, so a
+ *    restart never lists a ticket a second time.
  *  - A failed send keeps its tickets and is tried again after `retryMs`,
  *    doubling up to `maxRetryMs`, on a timer.
  *
@@ -385,6 +385,15 @@ const mountainHour = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denve
 export function nextDigestAt(from, hours = DIGEST_HOURS) {
   let t = Math.floor(from / HOUR_MS) * HOUR_MS + HOUR_MS;
   for (let i = 0; i < 48; i += 1, t += HOUR_MS) {
+    if (hours.includes(Number(mountainHour.format(t)))) return t;
+  }
+  return null;
+}
+
+/** The last digest time at or before `from` (ms), or null when the schedule has none. */
+export function previousDigestAt(from, hours = DIGEST_HOURS) {
+  let t = Math.floor(from / HOUR_MS) * HOUR_MS;
+  for (let i = 0; i < 48; i += 1, t -= HOUR_MS) {
     if (hours.includes(Number(mountainHour.format(t)))) return t;
   }
   return null;
@@ -493,11 +502,31 @@ function createDigestChannel({
 
   const waitFor = (n) => (retryMs > 0 ? Math.min(retryMs * 2 ** (n - 1), maxRetryMs) : 0);
 
-  /** Rebuild what waits from the tickets now in his statuses, and set the first timer. */
+  /** When the ticket's newest move into one of his statuses happened (ms), or null when none is recorded. */
+  function enteredAt(ticket) {
+    // A ticket filed straight into his status has no move: its filing time stands.
+    let at = Date.parse(ticket.createdAt);
+    for (const e of store.listEvents(ticket.id)) {
+      if (e.field === 'status' && isHandOverStatus(e.to)) at = Date.parse(e.at);
+    }
+    return Number.isNaN(at) ? null : at;
+  }
+
+  /**
+   * Rebuild what waits, and set the first timer. Only a ticket that entered his
+   * statuses after the previous digest time is rebuilt: an older one was
+   * already listed, and a restart must not text it again.
+   */
   function start() {
+    const since = previousDigestAt(now(), hours);
     for (const project of store.listProjects()) {
       for (const status of OPERATOR_LANE) {
-        for (const t of store.listTickets(project.slug, { status })) if (!listed.has(t.id)) unlisted.add(t.id);
+        for (const t of store.listTickets(project.slug, { status })) {
+          if (listed.has(t.id)) continue;
+          const at = enteredAt(t);
+          if (since !== null && at !== null && at <= since) continue;
+          unlisted.add(t.id);
+        }
       }
     }
     if (unlisted.size) wakeAt(nextDigestAt(now(), hours));

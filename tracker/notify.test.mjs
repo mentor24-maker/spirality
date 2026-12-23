@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { startServer } from './server.mjs';
 import {
-  createNotifier, DEFAULT_FROM, digestText, nextDigestAt, handOverEmail, handOverEmailLine, handOverText, imessageSender, mailEnvFromDoppler, mailSettingsFromEnv,
+  createNotifier, DEFAULT_FROM, digestText, nextDigestAt, previousDigestAt, handOverEmail, handOverEmailLine, handOverText, imessageSender, mailEnvFromDoppler, mailSettingsFromEnv,
   newestAsk, osascriptArgs, resendSender, SEND_SCRIPT, textSettings,
 } from './notify.mjs';
 import { execFile } from 'node:child_process';
@@ -718,6 +718,32 @@ test('after a restart the digest is rebuilt from the tickets now in his statuses
   assert.match(texts[0].text, /AL-1 Waiting one/);
   notifier.stop();
   store.close();
+});
+
+test('a restart does not list a ticket that was already waiting before the last digest time', async () => {
+  const store = openStore(':memory:');
+  const dane = store.createActor({ kind: 'human', name: 'Dane' });
+  const loop = store.createActor({ kind: 'machine', name: 'Loop' });
+  store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: dane.id, alertPhone: PHONE });
+  store.fileTicket({ project: 'alpha', actor: loop.id, name: 'Old ask', status: 'needs your input' });
+  // The clock is two days after the ticket entered, so the last digest slot is well after it.
+  const later = Date.now() + 2 * 24 * 3_600_000;
+  const texts = [];
+  const timers = [];
+  const notifier = createNotifier({
+    store, pageUrl: PAGE, now: () => later, sendText: async (t) => { texts.push(t); },
+    setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h; }, clearTimer: () => {},
+  });
+  assert.deepEqual(notifier.pendingTexts(), [], 'already listed at an earlier digest: not rebuilt');
+  assert.equal(timers.length, 0, 'nothing new, so no digest is set');
+  notifier.stop();
+  store.close();
+});
+
+test('previousDigestAt is the last digest hour at or before the time', () => {
+  assert.equal(previousDigestAt(mt(10, 30)), mt(10));
+  assert.equal(previousDigestAt(mt(9)), mt(8));
+  assert.equal(previousDigestAt(mt(22)), mt(20));
 });
 
 test('a failed email never stops the digest, and the digest never sends an email', async () => {
