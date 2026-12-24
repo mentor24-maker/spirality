@@ -18,10 +18,13 @@ import { drawConsole } from './page-console.mjs';
  */
 let boxProject = null;
 
+/** The green button that opens the Add Task box: on the trail's row in the standard Tasks header (app.mjs tasksHeader, SP-732). */
+export const ADD_TASK_BUTTON = '<button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task</button>';
+
 /**
  * The Add Task box and the two dialogs it uses (SP-669): drawn by Board,
  * List, the Console and Waiting on You (SP-693) from here, so the views hold one box in one place,
- * above the filter bar: a green button that opens it (SP-722). `project` is the slug shown, or null for All Projects
+ * above the filter bar, shut until ADD_TASK_BUTTON opens it (SP-722). `project` is the slug shown, or null for All Projects
  * (SP-402: a Project picker of its own at the top, one for the form and for
  * Suggest Next Tasks alike; SP-723). Wire it with
  * wireAddTask and wireSuggestSide.
@@ -33,7 +36,6 @@ export function renderAddTask({ projects, project, projectName }) {
   // The project Suggest Next Tasks reads: the one shown, or in All Projects the one picked in the box, if any (SP-723).
   const suggestFor = all ? (projects.find((p) => p.slug === boxProject)?.slug ?? null) : project;
   return `
-    <div class="add-task-row"><button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task</button></div>
     <section class="add-task" id="add-task-pane" aria-label="Add Task" hidden>
       <div class="pane-head">
       ${all ? `<div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>

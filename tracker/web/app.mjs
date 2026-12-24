@@ -38,7 +38,7 @@
 import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
-import { openAddTask, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
+import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
 import { drawReporting } from './page-reporting.mjs';
@@ -707,6 +707,7 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
   // SP-693: the shared Add Task box above the filter bar (SP-722); it covers every project, so it asks which one first.
   main.innerHTML = `
     <div class="tasks-head title-row"><h1>Waiting on You</h1>${filed ? filedPod(filed, uploaded) : ''}</div>
+    <div class="add-task-row">${ADD_TASK_BUTTON}</div>
     ${renderAddTask({ projects, project: null, projectName: 'All Projects' })}
     ${filedNote(warned, lastWaitingWarning.unchecked, lastWaitingWarning.notUploaded)}
     ${waiting.length + unsure.length ? renderWaitingFilters([...waiting, ...unsure], chosen, statusName) : ''}
@@ -839,6 +840,35 @@ export function viewSwitch(slug, current) {
   const at = (v) => (slug == null ? `/${v}` : `/${v}/${encodeURIComponent(slug)}`);
   const views = [['board', 'Board', at('board')], ['list', 'List', at('list')], ['lanes', 'Lanes', at('lanes')], ['console', 'Console', '/console']];
   return `<nav class="tabs" aria-label="View">${views.map(([v, label, href]) => `<a href="${href}"${v === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
+}
+
+/**
+ * The standard header of every Tasks page (SP-732, docs/UI_DOCTRINE.md
+ * section 4), so the pages cannot drift apart. Top to bottom: the trail,
+ * "Tasks > <step>", with the Add Task button at its right; the title, the
+ * Pipeline Stages pod and the view tabs; the Add Task box, shut; the filter
+ * bar. The page's own content goes under it. `tabs` is viewSwitch's markup
+ * and `filters` renderFilterBar's; `project` is the Add Task box's, null when
+ * it asks which. `filed`, `uploaded`, `warned`, `unchecked` and `notUploaded`
+ * are what a filing just left (filedPod, filedNote). The page wires it, as it
+ * wires its own content: wireAddTask, wireSuggestSide, wireFiledPod,
+ * wirePipeline and refreshPipeline.
+ */
+export function tasksHeader({ step, title = 'Tasks', tabs, projects, project, projectName, filters, filed = null, uploaded = [], warned = filed, unchecked = false, notUploaded = [] }) {
+  return `
+    <div class="trail-row">${renderTrail([{ label: 'Tasks', href: '/tasks' }, { label: step }])}${ADD_TASK_BUTTON}</div>
+    <div class="tasks-head title-row"><h1>${escapeHtml(title)}</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${tabs}</div>
+    ${renderAddTask({ projects, project, projectName })}
+    ${filedNote(warned, unchecked, notUploaded)}
+    <div class="toolbar tasks-bar">${filters}</div>
+    <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
+      <form method="dialog">
+        <button type="submit" class="close" aria-label="Close">×</button>
+        <h2 id="pipeline-status-title">Pipeline Status</h2>
+        <div class="pipeline-details"></div>
+        <div class="row"><button type="submit" class="btn">Close</button></div>
+      </form>
+    </dialog>`;
 }
 
 /** The selected project's slug, or null when none is remembered. */

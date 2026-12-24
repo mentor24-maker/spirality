@@ -754,6 +754,9 @@ form.add-comment .row { display: flex; gap: var(--space-5); align-items: center;
 .quick .action-pod:has(.steps-card) { border: 2px solid var(--btn-orange); }
 @media (max-width: 800px) { .quick.his-move { grid-template-columns: minmax(0, 1fr); } }
 nav.trail { font-size: var(--text-sm); color: var(--ink-secondary); margin: -0.5rem 0 1rem; }
+/* The standard Tasks header's top row (SP-732): the trail, and the Add Task button at its right. */
+.trail-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); margin: -0.5rem 0 var(--space-5); }
+.trail-row > nav.trail { margin: 0; }
 nav.trail a { color: var(--ink-secondary); }
 nav.trail a:hover { color: var(--ink-primary); }
 nav.trail [aria-current] { color: var(--ink-primary); }

@@ -752,8 +752,8 @@ test('the Overview page draws the project\'s Tasks under its two columns with th
   // Drawn into the Overview, the Tasks page leaves its own state alone and wires only the list.
   const draw = /async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2];
   assert.match(draw, /if \(!into\) \{\s*try \{\s*localStorage\.setItem\(VIEW_KEY, view\);/, 'the remembered project and view are not changed');
-  assert.match(draw, /if \(into\) into\.innerHTML = stages;\s*else main\.innerHTML = `/);
-  assert.match(draw, /if \(!into\) putTrail\(/);
+  assert.match(draw, /if \(into\) into\.innerHTML = stages;\s*else main\.innerHTML = `\$\{tasksHeader\(\{/);
+  assert.equal(draw.split('tasksHeader({').length, 2, 'the header, trail and all, is drawn only on the Tasks page itself');
   assert.match(draw, /if \(!into\) \{\s*wireSearch\(\);\s*wireAddTask\(/);
   assert.match(draw, /wireSortHeadings\(sortable\);/, 'its sorting');
   assert.match(draw, /const wireRows = wireListPickers\(board, said, again\);/, 'its dropdowns, read back the same way');

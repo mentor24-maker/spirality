@@ -15,7 +15,7 @@ import { renderProjectPicker, renderTopicPicker, canDelete, renderEditPanel, sta
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
-import { WEB, drawnCss, fixture, boardTickets, addTaskBox } from './webTestKit.mjs';
+import { WEB, drawnCss, fixture, boardTickets, addTaskBox, tasksHeaderSource } from './webTestKit.mjs';
 
 // ── The list's status icons (SP-201) ─────────────────────────────────────────
 
@@ -241,7 +241,7 @@ test('the list and the board draw one object: the toggle keeps the project and o
   // One fetch serves both views, so they cannot disagree about what is where.
   assert.equal(app.match(/\/board`\)[;,]/g)?.length, 1);
   assert.match(app, /api\('GET', slug == null \? '\/all-projects\/board' : `\/projects\/\$\{encodeURIComponent\(slug\)\}\/board`\),/, 'one read: All Projects or the project, never both');
-  assert.match(app, /\$\{viewSwitch\(board\.project, view\)\}/);
+  assert.match(app, /tabs: viewSwitch\(board\.project, view\),/);
   const views = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(views, /const at = \(v\) => \(slug == null \? `\/\$\{v\}` : `\/\$\{v\}\/\$\{encodeURIComponent\(slug\)\}`\);/);
   assert.match(views, /\['board', 'Board', at\('board'\)\], \['list', 'List', at\('list'\)\], \['lanes', 'Lanes', at\('lanes'\)\], \['console', 'Console', '\/console'\]/, 'the tabs read Board, List, Lanes, Console');
@@ -666,7 +666,7 @@ test('the Tasks toolbar picks a project from a dropdown, "Project: ", the one in
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
   assert.match(draw, /api\('GET', '\/projects'\),\n  \]\);/);
-  assert.match(draw, /\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*\$\{renderAddTask\(\{ projects, project: board\.project, projectName: board\.projectName \}\)\}\s*\$\{filedNote\(filed, unchecked, notUploaded\)\}\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\)\}<\/div>/, 'the tabs close the title row; the row under it is the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
+  assert.match(draw, /tabs: viewSwitch\(board\.project, view\),\s*projects,\s*project: board\.project,\s*projectName: board\.projectName,\s*filters: renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\),/, 'the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
   assert.doesNotMatch(app, /Change project/);
   assert.match(draw, /querySelector\('\.project-picker select'\)\.addEventListener\('change', \(e\) => \{\s*history\.pushState\(null, '', at\(view, e\.target\.value\)\);\s*route\(\);/);
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
@@ -955,14 +955,10 @@ test('the pod restyled (SP-222): a larger heading, #cceeff with a #000077 border
 
 test('the Tasks page puts the pod between the search field and Board/List, fills it on draw and once a minute, and a failed read touches only the pod (SP-168)', () => {
   const app = pageScript();
-  const tasks = app.indexOf('<h1>Tasks</h1>', app.indexOf('async function drawProject('));
-  const head = app.slice(tasks, app.indexOf('<dialog class="pipeline-status"', tasks));
-  const search = head.indexOf("search: searchForm('')");
-  const pod = head.indexOf('class="pipeline-pod"');
-  const views = head.indexOf('${viewSwitch(board.project, view)}');
-  // SP-322: Board/List left the toolbar for a tab bar; SP-326 put it at the right end of the title row; SP-362 moved the toolbar, pod and all, to the row under it.
-  assert.ok(pod !== -1 && pod < views && views < search, 'the pod and the Board/List tabs on the title row, then the search field in the bar (SP-650)');
-  assert.match(head, /^<h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>/, 'the tabs are the title row\'s last item, and nothing else is on it (SP-362)');
+  const head = tasksHeaderSource(app);
+  // SP-322: Board/List left the toolbar for a tab bar; SP-326 put it at the right end of the title row; SP-362 moved the toolbar to the row under it, SP-650 the pod back up.
+  assert.match(head, /<div class="tasks-head title-row"><h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{tabs\}<\/div>/, 'the tabs are the title row\'s last item, and nothing else is on it (SP-362)');
+  assert.ok(head.indexOf('${tabs}') < head.indexOf('${filters}'), 'the pod and the tabs on the title row, then the filter bar, search and all (SP-650)');
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('function wireListPickers('));
   assert.match(draw, /refreshPipeline\(\);/);
   assert.match(app, /const PIPELINE_REFRESH_EVERY_MS = 60_000;/);
@@ -1030,7 +1026,7 @@ test('each stage name in the Pipeline Status table opens a solid panel for that 
 test('the pod is a button that opens the Pipeline Status dialog; Escape or Close shut it and focus goes back to the pod (SP-173)', () => {
   const app = pageScript();
   const css = drawnCss();
-  const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('async function drawProject(') + 16000);
+  const draw = tasksHeaderSource(app) + app.slice(app.indexOf('async function drawProject('), app.indexOf('async function drawProject(') + 16000);
   assert.match(draw, /<button type="button" class="pipeline-pod" aria-haspopup="dialog"/);
   // A <dialog> with a form of method="dialog": Escape and both close buttons shut it natively.
   assert.match(draw, /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">\s*<form method="dialog">/);

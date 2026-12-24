@@ -11,6 +11,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { declarationsOf, rootTokens } from './cssTokens.mjs';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS, pageScript } from './pageScripts.mjs';
+import { tasksHeaderSource } from './webTestKit.mjs';
+import { escapeHtml, renderTrail } from './web/render.mjs';
 
 const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 const CSS = read('./web/app.css');
@@ -25,13 +27,12 @@ function rule(selector) {
 }
 
 /**
- * The Tasks page's views that draw the second row (SP-362; the Console's,
- * SP-383), each with what it must sit directly under: the title row, then the Add
- * Task button and its box (SP-722).
+ * The standard Tasks header (SP-732), the one place a toolbar has a row of
+ * its own (SP-362), with what it must sit directly under: the title row,
+ * then the Add Task box (SP-722).
  */
 const TASKS_ROWS = {
-  'page-tasks.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*\$\{renderAddTask\(\{ projects, project: board\.project, projectName: board\.projectName \}\)\}\s*\$\{filedNote\(filed, unchecked, notUploaded\)\}\s*$/,
-  'page-console.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*\$\{renderAddTask\([^\n]*\)\}\s*\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}\s*$/,
+  'app.mjs': /^<div class="tasks-head title-row"><h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{tabs\}<\/div>\s*\$\{renderAddTask\(\{ projects, project, projectName \}\)\}\s*\$\{filedNote\(warned, unchecked, notUploaded\)\}\s*$/,
 };
 
 /**
@@ -48,7 +49,7 @@ function looseToolbars(sources) {
   for (const [file, source] of Object.entries(sources)) {
     for (const m of source.matchAll(/<div class="toolbar(?: [\w -]*)?">/g)) {
       if (m[0] === '<div class="toolbar tasks-bar">' && Object.hasOwn(TASKS_ROWS, file)) {
-        const row = source.lastIndexOf('<div class="tasks-head title-row"><h1>Tasks</h1>', m.index);
+        const row = source.lastIndexOf('<div class="tasks-head title-row"><h1>${escapeHtml(title)}</h1>', m.index);
         const between = source.slice(row, m.index);
         assert.ok(row !== -1 && TASKS_ROWS[file].test(between),
           `the Tasks toolbar in ${file} sits under a title row holding only the title, the Pipeline Stages pod, the Filed pod and the tabs, with only the Add Task box between`);
@@ -97,7 +98,53 @@ test('the title and the toolbar share one row, buttons at the right (UI_DOCTRINE
   // tabs. Any other toolbar, however it is classed, still counts.
   const { loose, tasksBars } = looseToolbars(SOURCES);
   assert.deepEqual(loose, [], 'a toolbar outside a title row');
-  assert.equal(tasksBars, 2, 'the Tasks page draws its second row once on Board and List, once on the Console');
+  assert.equal(tasksBars, 1, 'the filter bar row is written once, in tasksHeader (SP-732)');
+});
+
+/** tasksHeader itself, run with a mark in place of each part another function draws. */
+function drawnHeader(options) {
+  const source = tasksHeaderSource(pageScript());
+  const parts = {
+    renderTrail,
+    escapeHtml,
+    ADD_TASK_BUTTON: '<button class="add-task-open">Add Task</button>',
+    renderAddTask: ({ project, projectName }) => `<section class="add-task" data-project="${project}" data-name="${projectName}"></section>`,
+    filedPod: (filed, uploaded) => `<output class="filed-pod">${filed} ${uploaded.join()}</output>`,
+    filedNote: (warned, unchecked, notUploaded) => (warned ? `<p class="filed-note">${unchecked} ${notUploaded.length}</p>` : ''),
+  };
+  return new Function(...Object.keys(parts), `${source}\nreturn tasksHeader;`)(...Object.values(parts))(options);
+}
+
+test('the standard Tasks header draws its rows in one order: trail and Add Task, title with pod and tabs, Add Task box, filter bar (SP-732)', () => {
+  const html = drawnHeader({ step: 'List', tabs: '<nav class="tabs"></nav>', projects: [], project: 'alpha', projectName: 'Alpha', filters: '<b class="filters"></b>' });
+  const order = ['<div class="trail-row"><nav class="trail"', 'class="add-task-open"', '<div class="tasks-head title-row"><h1>Tasks</h1>', 'class="pipeline-pod"', '<nav class="tabs">', '<section class="add-task" data-project="alpha" data-name="Alpha">', '<div class="toolbar tasks-bar"><b class="filters">'];
+  const at = order.map((part) => html.indexOf(part));
+  assert.ok(at.every((i) => i !== -1), `a part is missing: ${order.filter((_, i) => at[i] === -1)}`);
+  assert.deepEqual(at.slice().sort((a, b) => a - b), at);
+  // The trail starts at Tasks, a link; the page itself is its last step.
+  assert.match(html, /<a href="\/tasks">Tasks<\/a><span class="sep"> &gt; <\/span><span aria-current="page">List<\/span><\/nav><button class="add-task-open">/);
+  assert.doesNotMatch(html, /filed-pod|filed-note/, 'nothing filed, nothing said');
+  // A filing: the pod is in the title row, before the tabs, and its warnings follow.
+  const filed = drawnHeader({ step: 'Lanes', tabs: '<nav class="tabs"></nav>', projects: [], project: null, projectName: 'All Projects', filters: '', filed: 'AL-9', uploaded: ['a.png'], unchecked: true, notUploaded: [{}] });
+  assert.match(filed, /<output class="filed-pod">AL-9 a\.png<\/output><nav class="tabs">/);
+  assert.match(filed, /<p class="filed-note">true 1<\/p>/);
+});
+
+test('List, Lanes, Board and the Console all draw the standard header, and none writes a header of its own (SP-732)', () => {
+  const page = pageScript();
+  const body = (name) => new RegExp(`async function ${name}\\([^\\n]*\\) \\{([\\s\\S]*?)\\n\\}\\n`).exec(page)[1];
+  const steps = { drawProject: "step: view === 'board' ? 'Board' : view === 'lanes' ? 'Lanes' : 'List',", drawConsole: "step: 'Console'," };
+  for (const [name, step] of Object.entries(steps)) {
+    const draw = body(name);
+    assert.equal(draw.split('tasksHeader({').length - 1, 1, `${name} draws the shared header`);
+    assert.ok(draw.includes(step), `${name} names itself in the trail`);
+    assert.doesNotMatch(draw, /tasks-head|tasks-bar|pipeline-status"|renderAddTask\(|filedNote\(|filedPod\(|putTrail\(/, `${name} writes part of the header itself`);
+  }
+  // The button and the trail share a row, the button at the right.
+  const row = rule('.trail-row');
+  assert.equal(row.display, 'flex');
+  assert.equal(row['justify-content'], 'space-between');
+  assert.equal(rule('.trail-row > nav.trail').margin, '0');
 });
 
 test('a toolbar on its own row under a closed title row is loose (SP-362)', () => {

@@ -15,7 +15,7 @@ import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { pageScript } from './pageScripts.mjs';
-import { WEB, fixture, addTaskBox } from './webTestKit.mjs';
+import { WEB, fixture, addTaskBox, tasksHeaderSource } from './webTestKit.mjs';
 
 // ── A new request ────────────────────────────────────────────────────────────
 
@@ -113,7 +113,8 @@ test('a filed task shows a larger pod centred on the Tasks heading row, above th
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   // The pod sits in the heading's own row, drawn only after a filing.
-  assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1><button type="button" class="pipeline-pod"[^>]*><\/button>\${filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>/);
+  assert.match(tasksHeaderSource(app), /<div class="tasks-head title-row"><h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{tabs\}<\/div>/);
+  assert.match(draw, /tasksHeader\(\{[\s\S]*?\n    filed,\n    uploaded,\n    unchecked,\n    notUploaded,\n  \}\)\}/, 'what was just filed goes to the shared header');
   const pod = /function filedPod[\s\S]*?\n\}/.exec(app)[0];
   assert.match(pod, /<output class="filed-pod">Filed <a href="\/t\/\$\{encodeURIComponent\(filed\)\}">\$\{escapeHtml\(filed\)\}<\/a>/, 'the id is still a link');
   // The old line under the toolbar is drawn only for a warning, and never says Filed.
@@ -999,7 +1000,7 @@ test('a restored Add Task draft is what the fields were drawn with, so the Conso
 test('the Console keeps its filing warnings across the beat, opens the box for /new, and the beat waits while the Suggest side has focus (SP-669)', () => {
   const con = readFileSync(WEB('page-console.mjs'), 'utf8');
   assert.match(con, /else if \(!refreshing\) lastWarning = \{ unchecked: false, notUploaded: \[\] \};/);
-  assert.match(con, /\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}/);
+  assert.match(con, /\n    warned,\n    unchecked: lastWarning\.unchecked,\n    notUploaded: lastWarning\.notUploaded,\n  \}\)\}/);
   assert.match(con, /wireAddTask\(pickedProject \|\| null, 'console', adding, /);
   assert.match(readFileSync(WEB('page-tasks.mjs'), 'utf8'), /return drawConsole\(\{ adding: opts\.adding \}\);/);
   assert.match(readFileSync(WEB('app.mjs'), 'utf8'), /busy: Boolean\(main\.querySelector\('\[data-holds-beat\]'\)\)/);
@@ -1017,7 +1018,10 @@ test('the beat waits only while the Add Task box is past its first step or a row
 test('the green Add Task button opens and shuts the box and says which it is; the page opening it moves no focus, so the Console keeps ticking (SP-669, SP-722)', () => {
   const app = pageScript();
   const draw = addTaskBox(app);
-  assert.match(draw, /<div class="add-task-row"><button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task<\/button><\/div>\s*<section class="add-task" id="add-task-pane"/);
+  // SP-732: the button is on the trail's row in the shared header, the box it controls under the title row.
+  assert.match(app, /const ADD_TASK_BUTTON = '<button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task<\/button>';/);
+  assert.match(tasksHeaderSource(app), /<div class="trail-row">\$\{renderTrail\([^\n]*\)\}\$\{ADD_TASK_BUTTON\}<\/div>/);
+  assert.match(draw, /<section class="add-task" id="add-task-pane"[^>]* hidden>/);
   const open = /function openAddTask[\s\S]*?\n\}/.exec(app)[0];
   assert.match(open, /box\.hidden = !open;\s*main\.querySelector\('\.add-task-open'\)\.setAttribute\('aria-expanded', String\(open\)\);/);
   assert.doesNotMatch(open, /focus/);

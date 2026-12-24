@@ -229,10 +229,11 @@ never sets its own height, padding or colour; it takes a kind.
   checks every one of them.
 - **Add Task is green too** (SP-722, 2026-12-23, Dane: "a green 'Add Task'
   button under the Board/List/Console element"): the one "Add…" button that is
-  `btn btn-save`, on the Tasks views and Waiting on You. It sits at the right on
-  a row of its own under the title row, and opens the blue Add Task box under
-  it; the filter bar comes after the box, right above the tickets. Every other
-  "Add…" button stays blue.
+  `btn btn-save`, on the Tasks views and Waiting on You. In the standard Tasks
+  header (section 4) it sits at the right of the trail's row and opens the blue
+  Add Task box under the title row. Waiting on You keeps it on a row of its own
+  under its title until it takes that header (SP-733). Every other "Add…"
+  button stays blue.
 
 **Not a kind.** These buttons draw themselves in rules of their own, and are
 the only ones the check lets through without `btn` (`EXCEPTIONS` in
@@ -257,16 +258,26 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
 - **One title row per screen** (UI_RULES R11): the page title (`<h1>`,
   `--page-title-size` 24px, weight 800, line height 1.25) and the screen's
   buttons on the same row, the buttons at the right. Never two titles.
-  One exception, the Tasks page (Dane, SP-362, 2026-11-16; SP-650): its title
-  row holds "Tasks" at the left, the Pipeline Stages pod centred between them,
-  and the Board / List / Console tabs at the right, the same on all three
-  views. Its toolbar (project and topic pickers, the filters and search, on
-  one row) is the row directly under it, and holds no pod. The Console's
-  toolbar holds only the Project picker (All Projects first) and, where Board
-  and List put their filters, the Features key (Dane, SP-383: "Don't add any
-  of the other filters").
+  The Tasks pages add rows of their own to this: the standard Tasks header,
+  next.
+- **The standard Tasks header** (Dane, SP-732, 2026-12-23: "our standard layout
+  for the heading section of the entire Tasks section"). Every Tasks page has
+  these rows, in this order:
+  1. the trail, "Tasks > List", with the green Add Task button at its right;
+  2. the title, the Pipeline Stages pod centred, and the view tabs (Board /
+     List / Lanes / Console) at the right;
+  3. the Add Task box, shut until its button is pressed;
+  4. the filter bar: the pickers and the search, in the one order every bar
+     uses (SP-403), then the Features key on the Console;
+  5. the page itself.
+
+  `tasksHeader` in `tracker/web/app.mjs` draws the first four, and a page never
+  writes one of them itself. Board, List, Lanes and the Console use it; Task
+  Details, Waiting on You and Search join it with SP-733. A trail there starts
+  at "Tasks", a link to the Tasks page, and names the view, not the project: the
+  header and the Project picker already say which project it is.
 - **The trail stays.** The tracker's trail above the title (`nav.trail`:
-  "Projects › Spirality › SP-12") does the job of StarCaster's "Section:" prefix,
+  "Tasks > List") does the job of StarCaster's "Section:" prefix,
   so the title itself is the bare name: "Tasks", not "Spirality: Tasks". Dane,
   2026-11-15.
 - **At most one line under the title**: one sentence, 150 characters or fewer,
@@ -446,7 +457,7 @@ Measured 2026-11-15 on `tracker/web/app.css`, `app.mjs` and `render.mjs`.
 | 1 Capital letters | Followed and checked (SP-325, 2026-11-16): buttons, headings, toggles, columns, tabs, field labels, tab titles and trail. A Settings control has a Title Case `title` for its label and keeps its lower-case `label` for sentences; a setup answer has a Title Case `label` over the wizard's question. | SP-325 |
 | 2 Tokens | Followed and checked (SP-320, 2026-11-15): every colour, font size, corner and gap is a token in `:root`, StarCaster's where it has one. Padding and margins are still literal lengths, near the steps. | SP-320 |
 | 3 Buttons | Followed and checked (SP-321, 2026-11-15): every button is `btn` plus a kind, or a listed exception; 32px and 24px; disabled is a colour; focus ring on every kind. The ticket page's green, Settings' dark blue and the black link are gone. The answer buttons are the Save green (SP-415, 2026-11-26). | SP-321, SP-415 |
-| 4 Title row | Followed and checked (SP-322, 2026-11-15; the Tasks row's title 28px and its pod's heading 24px, SP-727): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except the Tasks page's, which is the row under its title, pod and tabs (SP-362, 2026-11-16; the Pipeline Stages pod moved up into the title row, SP-650); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with board columns and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650 |
+| 4 Title row | Followed and checked (SP-322, 2026-11-15; the Tasks row's title 28px and its pod's heading 24px, SP-727): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except on the Tasks views, whose header is the standard one, drawn by `tasksHeader` (SP-732, 2026-12-23); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with board columns and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650, SP-732 |
 | 5 Tabs | Followed and checked (SP-322, 2026-11-15): Board / List / Console and the Settings tabs are one tab bar (`nav.tabs`), links with `aria-current`. Board / List / Console sit at the right of the Tasks title row (SP-326, 2026-11-16), with nothing but the title beside them (SP-362); the Settings tabs on a row of their own. | SP-322, SP-326, SP-362 |
 | 6 Forms | Followed and checked (SP-325, 2026-11-16): one box style from the tokens; boxes sized by `--field-w-number`, `--field-w-short` and `--field-w-long`, none full width, and a box in a table keeps its own width in the table's smaller type; a locked box (read-only or disabled) muted; forms laid out as `.fields`, a short setting's label beside it (`.beside`), a text box's above; every box labelled, and the text inside an empty box an example. The search boxes have a visible label now. | SP-325 |
 | 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. Only the Settings page's Stage Colours Save uses it so far; every other button still writes a note beside itself, and the check stops new ones. An empty board column says what it would hold. | SP-323 |

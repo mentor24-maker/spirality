@@ -8,10 +8,10 @@
  * same file as a ticket that changes another.
  */
 import { boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
-import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
+import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
-import { filedPod, wireAddTask, renderAddTask, filedNote, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
+import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -255,26 +255,24 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     : view === 'board'
     ? `<div class="board">${working.map(column).join('')}</div>${live ? `<div class="list board-live">${group(live)}</div>` : ''}`
     : `<div class="list">${columns.map(group).join('')}</div>`}`;
-  // SP-362, SP-650: the title row holds the title, the Pipeline Stages pod and the Board / List / Console
-  // tabs, as on the Console; the row under it is the filter bar, in the one order every bar uses (SP-403).
+  // The standard Tasks header (SP-732), then the stages; drawn into another page, the stages alone.
   if (into) into.innerHTML = stages;
-  else main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${viewSwitch(board.project, view)}</div>
-    ${renderAddTask({ projects, project: board.project, projectName: board.projectName })}
-    ${filedNote(filed, unchecked, notUploaded)}
-    <div class="toolbar tasks-bar">${renderFilterBar({
-    project: renderProjectPicker(projects, board.project, { all: true }),
-    pickers: [renderTopicPicker(board.topics ?? []), renderClassFilters(board.classes, pickedClass)],
-    search: searchForm(''),
-  })}</div>
-    <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
-      <form method="dialog">
-        <button type="submit" class="close" aria-label="Close">×</button>
-        <h2 id="pipeline-status-title">Pipeline Status</h2>
-        <div class="pipeline-details"></div>
-        <div class="row"><button type="submit" class="btn">Close</button></div>
-      </form>
-    </dialog>
+  else main.innerHTML = `${tasksHeader({
+    step: view === 'board' ? 'Board' : view === 'lanes' ? 'Lanes' : 'List',
+    tabs: viewSwitch(board.project, view),
+    projects,
+    project: board.project,
+    projectName: board.projectName,
+    filters: renderFilterBar({
+      project: renderProjectPicker(projects, board.project, { all: true }),
+      pickers: [renderTopicPicker(board.topics ?? []), renderClassFilters(board.classes, pickedClass)],
+      search: searchForm(''),
+    }),
+    filed,
+    uploaded,
+    unchecked,
+    notUploaded,
+  })}
     ${stages}`;
   for (const el of main.querySelectorAll('[data-stage]')) {
     const look = looks[el.dataset.stage];
@@ -284,7 +282,6 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     el.style.setProperty('--stage-tint', look.tint);
     el.style.setProperty('--stage-text', look.text);
   }
-  if (!into) putTrail([{ label: board.projectName, href: '/projects' }, { label: view === 'board' ? 'Board' : view === 'lanes' ? 'Lanes' : 'List' }]);
   const sortable = view === 'board' ? (live ? [live] : []) : columns;
   wireSortHeadings(sortable);
   if (view === 'lanes') {
