@@ -54,7 +54,8 @@ first commit, see section 1), the clone (the project's `main` into its
 checkout folder, only when that folder does not exist yet), the settings file, the sign-ins (**real secret values**: it shows
 the commands and asks `Run these now? [y/N]`; on Dane's y it runs them in his
 Terminal, on anything else it prints them and stops; the last command makes the
-lanes' own Doppler token, below), the bus (below), the setup
+lanes' own Doppler token, below), the database (only when the answers ask for
+one: section 7), the bus (below), the setup
 pull request in the project's repository (its settings file and its `verify`
 gate, nothing of the loop's: SP-273), the lanes and the setup ticket, the merge (Dane's merge
 phrase on that ticket: **a decision**), protecting `main`, and last the
@@ -88,8 +89,8 @@ unknown cost it says there is nothing to approve yet. The step log records the c
 line and his answer. Under `--no-prompt` it never waits: it ends with
 `STOPPED: <step>: <the cost line>`, exit 3, and the state file's stop has kind
 `cost` with the amount, how often and who charges. The wizard never pays, never
-opens a billing screen and never stores a card. No step declares a cost yet;
-the Supabase, Vercel and domain steps will.
+opens a billing screen and never stores a card. The database step (section 7)
+declares one; the Vercel and domain steps will.
 
 With `--no-prompt` (SP-125) it never reads the Terminal, so the tracker's
 setup page can drive it: answers still missing, the sign-ins block and a
@@ -956,3 +957,67 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   worktrees every hour (SP-500), unless its manifest sets
   `ownLanes` (SP-662). The project's `CLAUDE.md` and doctrine stay
   in the project: they are its rules for agents.
+
+## 7. The project's Supabase database
+
+- **What.** A Supabase project for the new project's data, made in one of
+  Dane's Supabase organizations, with its address and keys stored in the
+  project's own Doppler config. Only for a project whose answers say
+  `needsDatabase` (yes or no; blank is no). With yes the step asks, once, for
+  `supabaseOrg` (slug, id or name), `supabaseRegion` (as Supabase names it,
+  such as `us-west-1`) and `supabaseFreeLimit` (how many running projects the
+  free plan allows one person). None has a default: each is his decision, and
+  none is typed into the code. Optional: `supabaseProjectName` (default the
+  slug) and `supabaseMonthlyCost` (a new paid project's monthly price in
+  dollars, more than 0, which lets a charge be approved; without it, or with 0,
+  a charge is an unknown cost and always stops).
+- **Where.** The wizard's `database` step, after the sign-ins
+  (`scripts/onboard/onboard.mjs`), using `lib/onboardSupabase.mjs`. It reads
+  and makes the project through Supabase's management address
+  (`https://api.supabase.com`) with an access token kept in the tracker home's
+  Doppler config as `SUPABASE_ACCESS_TOKEN`. It stores `SUPABASE_URL`,
+  `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` (Supabase's new
+  `sb_publishable_...` and `sb_secret_...` keys, read with `reveal=true` so
+  the values come back) and (only when it made the project)
+  `SUPABASE_DB_PASSWORD` in the project's `dopplerProject` and `dopplerConfig`.
+  Only when a project has no new pair does it fall back to the legacy
+  `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`, which Supabase retires
+  in early 2027; the done line says which kind was stored. The address and the
+  password are stored the moment the project exists, before the wait and the
+  key read, so a later failure cannot lose the password. The values go in
+  through one file made for the upload and removed straight after; none is
+  ever an argument, a log line, a printed line or part of the state file.
+  The access token needs the permissions "API Keys: Read" and "API Key
+  Secrets: Read" to read the key values; a 403 on that read stops with those
+  words.
+- **Who.** Making the access token is **Dane's, a browser login**: when it is
+  missing the step stops (kind `paste`, the page in the stop's `link`) naming
+  <https://supabase.com/dashboard/account/tokens> and the Doppler name to save
+  it under; nothing is made. The rest is the wizard's, on his one y: it asks
+  `Run these now, here, in this Terminal? [y/N]`, and under `--no-prompt` or
+  without a Terminal it stops with the rerun command, having made nothing.
+- **The free slots.** The step counts every running project in every
+  organization on the free plan the token can see; paused projects do not
+  count. A plan it cannot read for any organization makes the cost unknown,
+  which always stops. The free limit and the organization are his answers.
+- **Check.** The cost check runs before anything is made, on every run: a
+  project of that name already in the organization is `no charge: already
+  there`; the organization on the free plan with a slot left is `no charge`;
+  a paid plan, no free slot, or a plan Supabase would not name stops for his
+  word (`kind` `cost`), never making anything. After making it the step waits
+  until Supabase says `ACTIVE_HEALTHY`, reads the keys, stores them and reads
+  each back from Doppler. A refusal or a half-made project prints
+  `FAILED: database: <what was seen>` (the password and token are taken out of
+  Supabase's words first); the rerun finds the project that was made by its
+  name and carries on, never making a second. A project found paused is a
+  `FAILED` that says so (unpause it in Supabase's dashboard; the step never
+  changes a project). A project found with its address and keys already in
+  Doppler is `already done`. One the step finds
+  with no keys stored gets them stored, but not the database password, which
+  Supabase only lets the maker see: reset it in Supabase's dashboard if it is
+  needed. `npm run onboard:look` has a `Database:` row from the answers alone;
+  it never calls Supabase.
+- **Today.** **Automated** once the token is saved (Dane's browser step). No
+  tables, data or sign-in settings are made inside the new database, and the
+  step never pauses, changes or removes a Supabase project or a plan. The
+  first real run is Spiral Pictures'.
