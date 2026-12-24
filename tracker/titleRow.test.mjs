@@ -76,6 +76,14 @@ test('the page title is 24px, weight 800, tight line height (UI_DOCTRINE 4)', ()
   assert.equal(rootTokens(CSS).get('--page-title-size'), 'var(--text-2xl)');
 });
 
+test('the Tasks title row draws its title at 28px, one step above every other page (UI_DOCTRINE 4, SP-727)', () => {
+  assert.equal(rootTokens(CSS).get('--tasks-title-size'), '1.75rem');
+  assert.equal(rule('.tasks-head:has(> .pipeline-pod) > h1')['font-size'], 'var(--tasks-title-size)');
+  // Still the one title: the Pipeline Stages heading (24px) stays under it.
+  assert.equal(rule('.title-row .pipeline-pod .heading')['font-size'], 'var(--text-2xl)');
+  assert.equal(rootTokens(CSS).get('--page-title-size'), 'var(--text-2xl)', 'every other page keeps 24px');
+});
+
 test('the title and the toolbar share one row, buttons at the right (UI_DOCTRINE 4)', () => {
   const row = rule('.title-row');
   assert.equal(row.display, 'flex');

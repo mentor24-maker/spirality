@@ -936,7 +936,9 @@ test('the pod restyled (SP-222): a larger heading, #cceeff with a #000077 border
   assert.match(pod, /border: 1px solid #000077;/);
   assert.match(pod, /background: #cceeff;/);
   assert.match(rule('.title-row .pipeline-pod:hover'), /background: #b8e4ff;/, 'hover still shows on the new blue');
-  assert.match(rule('.title-row .pipeline-pod .heading'), /font-size: 1\.375rem;/, 'the heading a little larger, still under the page title (SP-653)');
+  assert.match(rule('.title-row .pipeline-pod .heading'), /font-size: 1\.5rem; font-weight: 700; margin-bottom: 10px;/, 'the heading 24px, bold, 10px below, still under the 28px Tasks title (SP-727)');
+  assert.match(rule('.title-row .pipeline-pod .stage'), /font-size: 1rem;/, 'stage names 16px (SP-727)');
+  assert.match(rule('.title-row .pipeline-pod .time'), /font-size: 1rem;/, 'times 16px (SP-727)');
   assert.match(rule('.title-row .pipeline-pod .soon'), /color: #B8860B;/, 'gold that reads on light blue');
   // The Files Made box keeps its light blue (non-goal).
   assert.match(rule('.files-made'), /background: #eaf5fe;/);
