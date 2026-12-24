@@ -128,3 +128,59 @@ test('--unbuilt without --status is refused', async () => {
     assert.match(r.err, /--unbuilt goes with --status/);
   } finally { await f.cleanup(); }
 });
+
+// --not-given-up (SP-724): the intake work check's rule, through the real door.
+const pause = () => new Promise((r) => setTimeout(r, 5));
+async function say(f, ticket, author, body) { await pause(); f.store.postComment({ ticket, author, body }); }
+
+test('--not-given-up drops a GAVE UP ticket, keeps one Dane answered, a FAILED one, a person\'s note and unreadable comments', async () => {
+  let broken = null;
+  const f = await fixture({
+    wrap: (store) => new Proxy(store, {
+      get(target, prop) {
+        const v = Reflect.get(target, prop, target);
+        if (prop === 'listComments') return (id, ...rest) => { if (id === broken) throw new Error('boom'); return v.call(target, id, ...rest); };
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    }),
+  });
+  try {
+    const ask = (name) => f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name, status: 'requested' });
+    const gaveUp = ask('Gave up');
+    await say(f, gaveUp.id, f.machine.id, 'loop-intake GAVE UP: step 3');
+    const answered = ask('Answered');
+    await say(f, answered.id, f.machine.id, 'loop-intake GAVE UP: step 3');
+    await say(f, answered.id, f.human.id, 'try again');
+    const failed = ask('Failed');
+    await say(f, failed.id, f.machine.id, 'loop-intake GAVE UP: old');
+    await say(f, failed.id, f.human.id, 'again');
+    await say(f, failed.id, f.machine.id, 'loop-intake FAILED: step 2');
+    const typed = ask('Typed by a person');
+    await say(f, typed.id, f.human.id, 'loop-intake GAVE UP: pretend');
+    const unreadable = ask('Unreadable');
+    await say(f, unreadable.id, f.machine.id, 'loop-intake GAVE UP: x');
+    const fresh = ask('Fresh');
+    broken = unreadable.id;
+    const r = await f.door(['queue', '--status', 'Requested', '--unbuilt', '--not-given-up']);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(ids(r.out).sort(), [answered.id, failed.id, typed.id, unreadable.id, fresh.id].sort());
+    assert.match(r.err, new RegExp(`skipped ${gaveUp.id}: loop-intake gave up on it`));
+    assert.match(r.err, new RegExp(`kept ${unreadable.id}: its comments could not be read`));
+    const without = await f.door(['queue', '--status', 'Requested']);
+    assert.ok(ids(without.out).includes(gaveUp.id), 'without the flag the list is unchanged');
+  } finally { await f.cleanup(); }
+});
+
+test('--not-given-up with one given-up ticket lists nothing; without --status it exits 2', async () => {
+  const f = await fixture();
+  try {
+    const t = f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'Only one', status: 'requested' });
+    await say(f, t.id, f.machine.id, 'loop-intake GAVE UP: x');
+    const r = await f.door(['queue', '--status', 'Requested', '--unbuilt', '--not-given-up']);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(ids(r.out).length, 0);
+    const bad = await f.door(['queue', '--not-given-up']);
+    assert.equal(bad.code, 2);
+    assert.match(bad.err, /--not-given-up goes with --status/);
+  } finally { await f.cleanup(); }
+});

@@ -769,3 +769,23 @@ test('the Overview page draws the project\'s Tasks under its two columns with th
     assert.match(draw, /<td class="name"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">\$\{escapeHtml\(t\.name\)\}<\/a><\/td>/, 'a ticket\'s name opens its ticket page');
   } finally { await f.cleanup(); }
 });
+
+test('the setup page\'s cost box: a charge shows a command that can ask, an unknown cost never says answer y', () => {
+  const h = setupHome();
+  try {
+    saveAnswers(h.setup, 'press-play', { projectName: 'Press Play', githubRepo: 'example-owner/press-play', description: 'A test project.', trackerPrefix: '', mergePhrases: '', autoMergeLanes: 'none', extraGovernancePaths: 'none' });
+    h.state('press-play', { outcomes: { look: 'stopped' }, stop: { step: 'look', kind: 'cost', why: '$25.00 per month, charged by Stand-In Cloud (list price)', commands: [], link: null, cost: { amount: 25, per: 'month', chargedBy: 'Stand-In Cloud' } } });
+    let html = renderSetupNext(h.of('press-play'));
+    assert.match(html, /data-next="cost"/);
+    assert.match(html, /answer y when it asks/);
+    assert.match(html, /\$25\.00 per month/);
+    assert.doesNotMatch(html, /--no-prompt/);
+    assert.match(html, /npm run onboard -- --project press-play</);
+    h.state('press-play', { outcomes: { look: 'stopped' }, stop: { step: 'look', kind: 'cost', why: 'cost unknown, so it is not treated as free: no price page', commands: [], link: null, cost: { amount: null, per: null, chargedBy: null } } });
+    html = renderSetupNext(h.of('press-play'));
+    assert.match(html, /data-next="cost"/);
+    assert.match(html, /Could Not Be Worked Out/);
+    assert.match(html, /nothing to approve/);
+    assert.doesNotMatch(html, /answer y/);
+  } finally { h.cleanup(); }
+});
