@@ -1229,13 +1229,27 @@ export function splitOption(words) {
   return m ? { headline: m[1].trim(), description: m[2].trim() } : { headline: String(words ?? '').trim(), description: '' };
 }
 
-/** A recommendation strength badge at the end of an option's words: an optional emoji dot, then a circled digit 1 to 5 (the digit decides). Returns the words without it and the strength, or the words as they were and null. */
+/**
+ * An option's recommendation strength: a circled digit 1 to 5, an optional
+ * emoji dot before it (the digit decides). Read in the three places cards put
+ * it (SP-742): the end of the option's words, inside `(Recommended ④)`, or
+ * straight after the bold headline (and its `(Recommended)`). Returns the words
+ * without it and the strength, or the words as they were and null.
+ */
 export function splitStrength(words) {
   const text = String(words ?? '');
-  const m = /\s*(?:[\u{1F7E2}\u{1F7E1}\u{1F7E0}\u{1F534}]\uFE0F?\s*)?([\u2460-\u2464])\s*$/u.exec(text);
-  if (!m) return { words: text, strength: null };
-  return { words: text.slice(0, m.index), strength: m[1].charCodeAt(0) - 0x245f };
+  for (const where of STRENGTH_PLACES) {
+    const m = where.exec(text);
+    if (m) return { words: `${m[1]}${m[3] ?? ''}`, strength: m[2].charCodeAt(0) - 0x245f };
+  }
+  return { words: text, strength: null };
 }
+
+const STRENGTH_PLACES = [
+  /^(.*?)\s*(?:[\u{1F7E2}\u{1F7E1}\u{1F7E0}\u{1F534}]\uFE0F?\s*)?([\u2460-\u2464])\s*$/su,
+  /^(.*\(Recommended)[\s,:]*(?:[\u{1F7E2}\u{1F7E1}\u{1F7E0}\u{1F534}]\uFE0F?\s*)?([\u2460-\u2464])\s*(\).*)$/isu,
+  /^(\*\*.+?\*\*(?:\s*\(Recommended\))?)\s*(?:[\u{1F7E2}\u{1F7E1}\u{1F7E0}\u{1F534}]\uFE0F?\s*)?([\u2460-\u2464])(\s.*)$/isu,
+];
 
 /** A dropdown's options for an ask's lettered choices, `A) the Mini`, each posting its letter, after a placeholder that posts nothing (SP-587). Both pages draw them with this. */
 export function renderAnswerOptions(options = []) {

@@ -32,7 +32,8 @@ import sharedCard from '../../lib/operatorCard.js';
 import busRelayPlan from '../../lib/busRelayPlan.js';
 import mergeOnComment from '../../lib/mergeOnComment.js';
 import cardCheck from '../../lib/cardCheck.js';
-import { answerControl, cardMove, replyAnswers, replyLetters, replyUnbuttoned } from '../../tracker/web/render-ticket.mjs';
+import { cardAsk } from '../../tracker/web/render-common.mjs';
+import { answerControl, cardMove, reasonBlocks, replyAnswers, replyLetters, replyUnbuttoned, splitStrength } from '../../tracker/web/render-ticket.mjs';
 
 // The one-line move ("Your move: Close — …") is the shared module's rule, read
 // from there so the card `ask` posts and the card the page reads agree (SP-68).
@@ -475,6 +476,39 @@ export function answerProblems(card, status = 'needs your input') {
   ];
 }
 
+const RECOMMENDATION_FORM = 'Write it like this, the digit ending the option you back (\u2464 clear winner, \u2460 close to a coin flip):\n'
+  + '  A) **Keep it on the Mini.** It stays where it runs today; nothing to set up. (Recommended) \u2463\n'
+  + '  B) **Move it to a hosted server.** It costs money each month.\n'
+  + '\n'
+  + '  Reason for Recommendation: 20 to 50 words on why.\n'
+  + '\n'
+  + '  Trade-offs: what each option gains and loses against the others.\n'
+  + '\n'
+  + '  Your move: Reply A or B.';
+
+/**
+ * A card that offers choices recommends one (SP-742; Dane's rule of
+ * 2026-12-22): exactly one option carries a strength digit, and the card says
+ * why and what each option costs. The card is rendered and read with the ticket
+ * page's own functions, so what passes here is what the page draws. A card the
+ * page draws no choices for has no problems.
+ */
+export function recommendationProblems(card, status = 'needs your input') {
+  const body = renderCard(card);
+  const real = String(status || 'needs your input').trim().toLowerCase();
+  const control = answerControl({ status: real, goPhrase: busRelayPlan.GO_PHRASE, comments: [{ body }] });
+  if (control?.kind !== 'pick') return [];
+  const missing = [];
+  const backed = control.options.filter((o) => splitStrength(o.words).strength !== null);
+  if (!backed.length) missing.push('no option carries a strength digit (\u2460 to \u2464)');
+  if (backed.length > 1) missing.push(`options ${backed.map((o) => o.letter).join(' and ')} each carry a strength digit, and only one can be recommended`);
+  const said = new Set(reasonBlocks(cardAsk(body)).blocks.filter((b) => b.lines.some((l) => l.trim())).map((b) => b.label));
+  for (const label of ['Reason for Recommendation', 'Trade-offs']) {
+    if (!said.has(label)) missing.push(`there is no "${label}:" paragraph, starting its own line`);
+  }
+  return missing.length ? [`@@NEEDED offers choices without a full recommendation: ${missing.join('; ')}. ${RECOMMENDATION_FORM}`] : [];
+}
+
 /**
  * The card's "Check:" line (SP-627): what is allowed, and what a card that links
  * the Doppler dashboard must carry. A card that names a check is a plain
@@ -517,6 +551,7 @@ export function validateCard(card, status) {
   problems.push(...yourMoveProblems(card.needed));
   problems.push(...choiceFormProblems(card.needed));
   problems.push(...answerProblems(card, status));
+  if (card.needed) problems.push(...recommendationProblems(card, status));
   problems.push(...mergeChoiceProblems(card.needed));
   problems.push(...mergeChoiceOutsideNeededProblems(card));
   problems.push(...dopplerWriteProblems(card));
