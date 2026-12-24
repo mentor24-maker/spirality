@@ -26,11 +26,12 @@ function rule(selector) {
 
 /**
  * The Tasks page's views that draw the second row (SP-362; the Console's,
- * SP-383), each with the title row it must sit directly under.
+ * SP-383), each with what it must sit directly under: the title row, then the Add
+ * Task button and its box (SP-722).
  */
 const TASKS_ROWS = {
-  'page-tasks.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*$/,
-  'page-console.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*$/,
+  'page-tasks.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*\$\{renderAddTask\(\{ projects, project: board\.project, projectName: board\.projectName \}\)\}\s*\$\{filedNote\(filed, unchecked, notUploaded\)\}\s*$/,
+  'page-console.mjs': /^<div class="tasks-head title-row"><h1>Tasks<\/h1><button type=\"button\" class=\"pipeline-pod\"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*\$\{renderAddTask\([^\n]*\)\}\s*\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}\s*$/,
 };
 
 /**
@@ -50,7 +51,7 @@ function looseToolbars(sources) {
         const row = source.lastIndexOf('<div class="tasks-head title-row"><h1>Tasks</h1>', m.index);
         const between = source.slice(row, m.index);
         assert.ok(row !== -1 && TASKS_ROWS[file].test(between),
-          `the Tasks toolbar in ${file} sits directly under a title row holding only the title, the Pipeline Stages pod, the Filed pod and the tabs`);
+          `the Tasks toolbar in ${file} sits under a title row holding only the title, the Pipeline Stages pod, the Filed pod and the tabs, with only the Add Task box between`);
         tasksBars += 1;
         continue;
       }
@@ -83,8 +84,8 @@ test('the title and the toolbar share one row, buttons at the right (UI_DOCTRINE
   assert.equal(rule('.title-row > h1').margin, '0');
   // Every toolbar sits in the title row of the page it is on: its page's
   // <h1> is the row's first child, the toolbar its last. One exception, at
-  // Dane's word (SP-362): the Tasks page's toolbar is the row directly under
-  // its title row, which holds only the title and the Board / List / Console
+  // Dane's word (SP-362): the Tasks page's toolbar is a row under
+  // its title row and the Add Task box (SP-722); the title row holds only the title and the Board / List / Console
   // tabs. Any other toolbar, however it is classed, still counts.
   const { loose, tasksBars } = looseToolbars(SOURCES);
   assert.deepEqual(loose, [], 'a toolbar outside a title row');

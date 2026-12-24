@@ -705,6 +705,10 @@ kept. The figures come with `GET /reports` as `custom.suggestions`.
 
 ### The Add Task Box's Suggested Titles
 
+The green Add Task button, at the right under the view tabs, opens the Add
+Task box above the filter bar and shuts it again (SP-722). With All Projects,
+its one Project picker and the Suggest checkbox share the top row.
+
 The Add Task box opens with a toggle (SP-248): **Suggest a Title** shows only
 the Description; **Write My Own Title** shows the Title too. In Suggest a
 Title the first submit, "Suggest Titles", sends the words to

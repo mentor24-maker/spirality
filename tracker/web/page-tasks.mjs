@@ -130,8 +130,7 @@ export const pickedClass = {};
  * dropdowns offer that row's own project's operator, tags and topics. Live
  * comes as its count only (SP-429): every project's Live tickets at once
  * froze the page (SP-404), so opening it says to pick a single project. The Add Task box asks which project
- * the task is for before it files it, and its Suggest side, which reads one
- * project, is left out.
+ * the task is for before it files it or suggests next tasks (SP-723).
  *
  * With `into` (an element already on the page), only the stages are drawn,
  * into it, as the project's Overview page shows them under its two columns:
@@ -261,13 +260,13 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   if (into) into.innerHTML = stages;
   else main.innerHTML = `
     <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${viewSwitch(board.project, view)}</div>
+    ${renderAddTask({ projects, project: board.project, projectName: board.projectName })}
+    ${filedNote(filed, unchecked, notUploaded)}
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(projects, board.project, { all: true }),
     pickers: [renderTopicPicker(board.topics ?? []), renderClassFilters(board.classes, pickedClass)],
     search: searchForm(''),
   })}</div>
-    ${filedNote(filed, unchecked, notUploaded)}
-    ${renderAddTask({ projects, project: board.project, projectName: board.projectName })}
     <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
       <form method="dialog">
         <button type="submit" class="close" aria-label="Close">×</button>
