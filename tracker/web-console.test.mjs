@@ -343,8 +343,8 @@ test('a "+N More" list opens toward the middle of the map, so Requested\'s, at t
   }
   assert.equal(opens.Requested, 'opens-right opens-up', 'far left, low: rightward and up');
   assert.match(opens.Live, /opens-right opens-up/);
-  // Ready to launch's More tile is its top row (its exit is down), just above the middle: its list opens down, over Live.
-  assert.match(opens['Ready to launch'], /opens-down/);
+  // Ready to launch's More tile is its top row (its exit is down), which now starts at 50, so it sits below the map's middle: its list opens up, over In review.
+  assert.match(opens['Ready to launch'], /opens-up/);
   assert.match(opens.Queued, /opens-down/);
   const html = renderConsole({ projects: [ALPHA], tickets: many('Requested') }, CONSOLE_NOW);
   assert.match(html, /<details class="tile more opens-right opens-up tile-tiny" data-stage="Requested"/);
