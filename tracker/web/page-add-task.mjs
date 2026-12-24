@@ -31,16 +31,17 @@ export const ADD_TASK_BUTTON = '<button type="button" class="btn btn-save add-ta
  */
 export function renderAddTask({ projects, project, projectName }) {
   const all = project == null;
-  // Which side of the Add Task box shows: its Suggest checkbox, kept in this browser (SP-303).
+  // Which side of the Add Task box shows: its Suggest button, the side kept in this browser (SP-303).
   const suggesting = savedSuggestSwitch();
   // The project Suggest Next Tasks reads: the one shown, or in All Projects the one picked in the box, if any (SP-723).
   const suggestFor = all ? (projects.find((p) => p.slug === boxProject)?.slug ?? null) : project;
   return `
-    <section class="add-task" id="add-task-pane" aria-label="Add Task" hidden>
+    <section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>
+      <div class="pane-title"><h2 id="add-task-title">Add Task(s)</h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×</button></div>
       <div class="pane-head">
       ${all ? `<div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>
       <select id="add-project"><option value=""${suggestFor == null ? ' selected' : ''}>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === suggestFor ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div></div>` : ''}
-      <label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"${suggesting ? ' checked' : ''}></label>
+      <button type="button" class="btn btn-save suggest-switch" aria-pressed="${suggesting}">Suggest</button>
       </div>
       <div class="task-columns">
       <form class="request fields"${suggesting ? ' hidden' : ''}>
@@ -67,6 +68,7 @@ export function renderAddTask({ projects, project, projectName }) {
       <div class="suggest-side"${suggesting ? '' : ' hidden'}>
         <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
       </div>
+      <div class="pane-foot"><button type="button" class="btn pane-close">Close</button></div>
     </section>
     <dialog class="kpi-details section-info-dialog files-info" aria-labelledby="files-info-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="files-info-title">Files</h2><div class="kpi-details-body"><p id="files-info-text">Screenshots, PDFs or notes, up to 10 MB each. Files are not kept in the saved draft: after a reload, pick them again.</p></div><div class="row"><button type="button" class="btn">Close</button></div></dialog>
     <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">
@@ -119,9 +121,11 @@ export function openAddTask(open = true) {
 /**
  * Draw the view the Add Task box sits on again: the Console, or Board / List
  * for `slug` (SP-669). Filing and the Suggest side's own redraws use it so the
- * page stays where it was.
+ * page stays where it was. A page that is about more than a project (one
+ * ticket, a search; SP-733) gives its own redraw as `view`, a function taking `opts`.
  */
 function drawView(slug, view, opts) {
+  if (typeof view === 'function') return view(opts);
   if (view === 'waiting') return drawWaiting(opts);
   return view === 'console' ? drawConsole(opts) : drawProject(slug, view, opts);
 }
@@ -265,6 +269,9 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     again.hidden = asking;
     again.textContent = stage === 'ask' ? 'Suggest Titles' : 'Suggest Again';
     button.textContent = asking ? 'Suggest Titles' : 'Submit Task';
+    // Green when it files, blue while it only asks for titles (SP-730).
+    button.classList.toggle('btn-save', !asking);
+    button.classList.toggle('btn-primary', asking);
   };
   const firstField = () => (mode === 'own' ? title : description);
   show();
@@ -275,16 +282,16 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     openAddTask(box.hidden);
     if (!box.hidden && !form.hidden) firstField().focus();
   });
-  // The old New request address (adding) always opens on the form: it
-  // unticks Suggest and keeps that, so the page and the checkbox agree (SP-303).
-  if (adding) {
-    const tick = box.querySelector('.suggest-switch input');
-    if (tick) tick.checked = false;
-    form.hidden = false;
-    const part = box.querySelector('.suggest-side');
-    if (part) part.hidden = true;
-    try { localStorage.setItem(SUGGEST_SWITCH_KEY, '0'); } catch { /* the form still shows; a reload shows the kept side */ }
+  // The × and Close shut the box as pressing Add Task again does: the draft stays, and focus goes back to that button (SP-730).
+  for (const shut of box.querySelectorAll('.pane-close')) {
+    shut.addEventListener('click', () => {
+      openAddTask(false);
+      main.querySelector('.add-task-open').focus({ preventScroll: true });
+    });
   }
+  // The old New request address (adding) always opens on the form, and keeps
+  // that side, so the page and the Suggest button agree (SP-303).
+  if (adding) showSuggestSide(box, false);
   // Only the old New request address opens the box on load. A kept draft stays in the fields but does not open it (SP-701).
   if (adding) openAddTask();
   const keep = () => {
@@ -428,7 +435,8 @@ export function wireAddTask(shown, view, adding, tasks = null) {
       }
     }
     // Filed in another project: open its board, where the new ticket is. All Projects shows it where it is.
-    if (shown != null && into !== shown) {
+    // So does a page with its own redraw (SP-733): the ticket or the search he was on.
+    if (shown != null && into !== shown && typeof view === 'string') {
       if (view === 'console') { try { localStorage.setItem(PROJECT_KEY, into); } catch { /* the Console draws the project it was shown */ } } else history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
     }
     try {
@@ -446,7 +454,7 @@ let lastTasks = null;
 /**
  * The right column, Closest to Launching (SP-721): the picked project's tasks,
  * or every project's until one is picked, redrawn as the picker changes. A
- * page that read no board (Waiting on You) reads one each time the box opens;
+ * page that read no board (Waiting on You, a ticket, Search) reads one each time the box opens;
  * a read that fails is said in the column, and the form still works.
  */
 function wireClosest(box, shown, tasks) {
@@ -454,7 +462,7 @@ function wireClosest(box, shown, tasks) {
   const pick = box.querySelector('#add-project');
   let known = tasks ?? lastTasks;
   const draw = () => {
-    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick?.value || null }), { named: shown == null });
+    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick?.value || (tasks ? null : shown) }), { named: shown == null });
   };
   pick?.addEventListener('change', draw);
   draw();
@@ -473,33 +481,35 @@ function wireClosest(box, shown, tasks) {
   });
 }
 
-/** The Add Task box's kept Suggest checkbox (SP-303): ticked only when it was left ticked. */
+/** The side the Add Task box was left on (SP-303): true only when it was Suggest Next Tasks. */
 export function savedSuggestSwitch() {
   try { return localStorage.getItem(SUGGEST_SWITCH_KEY) === '1'; } catch { return false; }
 }
 
 /**
- * SP-303: the Suggest checkbox at the top right of the Add Task box. Ticked, the
- * box shows the Suggest Next Tasks part; unticked, the Add Task form. Both
- * stay drawn and are only hidden, so a typed draft, a picked title, the
- * suggestions' order and ticks, and a run already going are all still there
- * on switching back. The tick is kept in this browser, as the title toggle
- * is, so the minute's redraw and a reload keep the side he picked.
+ * SP-303, SP-730: which side of the box shows. With `on`, Suggest Next Tasks,
+ * and the green Suggest button reads as pressed; without, the Add Task form.
+ * Both sides stay drawn and are only hidden, so a typed draft, a picked title,
+ * the suggestions' order and ticks, and a run already going are all still
+ * there on switching back. The side is kept in this browser, as the title
+ * toggle is, so the minute's redraw and a reload keep the one he picked.
  */
+function showSuggestSide(box, on) {
+  box.querySelector('.suggest-switch').setAttribute('aria-pressed', String(on));
+  box.querySelector('form.request').hidden = on;
+  box.querySelector('.suggest-side').hidden = !on;
+  try { localStorage.setItem(SUGGEST_SWITCH_KEY, on ? '1' : '0'); } catch { /* the box still works; a reload shows the Add Task side */ }
+}
+
+/** The Suggest button: each press shows the other side. */
 function wireSuggestSwitch() {
   const box = main.querySelector('section.add-task');
-  const tick = box.querySelector('.suggest-switch input');
-  const form = box.querySelector('form.request');
-  const part = box.querySelector('.suggest-side');
-  tick.addEventListener('change', () => {
-    try { localStorage.setItem(SUGGEST_SWITCH_KEY, tick.checked ? '1' : '0'); } catch { /* the box still works; a reload shows the Add Task side */ }
-    form.hidden = tick.checked;
-    part.hidden = !tick.checked;
-  });
+  const button = box.querySelector('.suggest-switch');
+  button.addEventListener('click', () => showSuggestSide(box, button.getAttribute('aria-pressed') !== 'true'));
 }
 
 /**
- * Wire the box's Suggest side: the checkbox, and Suggest Next Tasks for
+ * Wire the box's Suggest side: the button, and Suggest Next Tasks for
  * `shown`, the project the page shows. With no `shown` (All Projects,
  * SP-723) it reads the project picked in the box's own picker: nothing can
  * be run until one is, and picking another draws that project's part in its

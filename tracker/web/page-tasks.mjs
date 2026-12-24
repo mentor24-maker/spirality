@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
-import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
+import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
@@ -680,9 +680,10 @@ function wireTicketLookup(answer) {
  * term. The Search field holds the term and the filter row the filters,
  * each choice from the server's answer; changing either searches again. A
  * filter the server refuses shows its message in place of the results.
- * Read-only.
+ * Read-only but for the header's Add Task box (SP-733), which files into the
+ * Project filter's project, or asks for one; `filed` and the rest are what it just filed.
  */
-export async function drawSearch(params) {
+export async function drawSearch(params, { filed = null, unchecked = false, uploaded = [], notUploaded = [] } = {}) {
   const term = (params.get('q') ?? '').trim();
   let answer;
   let refusal = null;
@@ -694,14 +695,33 @@ export async function drawSearch(params) {
     answer = await api('GET', `/search?${new URLSearchParams({ q: term })}`);
   }
   setTitle(answer.query ? `Search: ${answer.query} · Tracker` : 'Search · Tracker');
-  main.innerHTML = `
-    <div class="title-row"><h1>Search</h1>
-    <div class="toolbar">${searchForm(answer.query)}</div></div>
-    ${renderSearchFilters(answer.filters, { tickets: answer.tickets ?? [] })}
+  const { projects } = await api('GET', '/projects');
+  const within = projects.find((p) => p.slug === answer.filters.find((f) => f.key === 'project')?.value);
+  main.innerHTML = `${tasksHeader({
+    step: 'Search',
+    title: 'Search',
+    tabs: savedViewSwitch(projects),
+    projects,
+    project: within?.slug ?? null,
+    projectName: within?.name ?? 'All Projects',
+    filters: renderFilterBar({
+      pickers: [renderSearchFilters(answer.filters, { tickets: answer.tickets ?? [] })],
+      search: searchForm(answer.query),
+    }),
+    filed,
+    uploaded,
+    unchecked,
+    notUploaded,
+  })}
     <div class="search-answer">${refusal ? `<p class="error">${escapeHtml(refusal)}</p>` : `
     ${answer.results.length ? `<p class="quiet">${answer.results.length} ${answer.results.length === 1 ? 'ticket matches' : 'tickets match'}</p>` : ''}
     ${renderSearchResults(answer)}`}</div>`;
-  putTrail([{ label: 'Tasks', href: '/tasks' }, { label: 'Search' }]);
+  const again = (opts) => drawSearch(params, opts);
+  wireAddTask(within?.slug ?? null, again, false);
+  wireSuggestSide(within?.slug ?? null, again);
+  wireFiledPod();
+  wirePipeline();
+  refreshPipeline();
   wireSearch();
   wireTicketLookup({ ...answer, tickets: answer.tickets ?? [] });
   if (!answer.query) main.querySelector('form.search input').focus();

@@ -8,7 +8,8 @@
  * same file as a ticket that changes another.
  */
 import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
-import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, putTrail, savedProjectHref, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile, viewSwitch, wirePipeline, refreshPipeline } from './app.mjs';
+import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, tasksHeader, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile, viewSwitch, wirePipeline, refreshPipeline } from './app.mjs';
+import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
 
@@ -21,8 +22,9 @@ import { wireCopyButtons } from './page-tasks.mjs';
  * panel's own note at its top), or `{ message }`, a message for the strip
  * (showMessage's own shape), as Upload reports. `kept` is what was typed and not saved
  * when a save redrew the page (wireEditPanel's `typed`), put back as it was.
+ * The rest is what the Add Task box just filed from this page (SP-733).
  */
-export async function drawTicket(id, said = null, kept = null) {
+export async function drawTicket(id, said = null, kept = null, { filed = null, unchecked = false, uploaded = [], notUploaded = [] } = {}) {
   const [t, { projects }] = await Promise.all([
     api('GET', `/tickets/${encodeURIComponent(id)}/thread`),
     api('GET', '/projects'),
@@ -47,7 +49,7 @@ export async function drawTicket(id, said = null, kept = null) {
   const inline = loopHasIt(t);
   // SP-593: the file picker is on the left, a person's only: under his move's controls, or at the foot of the column.
   const upload = me?.kind === 'human' ? renderUploadForm() : '';
-  // The page opens with the Tasks page's title row (SP-700): the title, the Pipeline Stages pod and the tabs, none marked current.
+  // The page opens with the standard Tasks header (SP-733), no tab marked current; one ticket has nothing to filter, so it has no filter bar.
   const ticketBody = `
       <p class="meta">
         <span>${escapeHtml(t.id)}</span><span>${escapeHtml(t.projectName)}</span>
@@ -80,16 +82,18 @@ export async function drawTicket(id, said = null, kept = null) {
       ${renderWordsAction(t)}
       ${renderChatAction(t)}
       ${renderBugReportActions(t)}`;
-  main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Task Details: ${escapeHtml(t.id)}</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${viewSwitch(t.project, null)}</div>
-    <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
-      <form method="dialog">
-        <button type="submit" class="close" aria-label="Close">×</button>
-        <h2 id="pipeline-status-title">Pipeline Status</h2>
-        <div class="pipeline-details"></div>
-        <div class="row"><button type="submit" class="btn">Close</button></div>
-      </form>
-    </dialog>
+  main.innerHTML = `${tasksHeader({
+    step: 'Task Details',
+    title: `Task Details: ${t.id}`,
+    tabs: viewSwitch(t.project, null),
+    projects,
+    project: t.project,
+    projectName: t.projectName,
+    filed,
+    uploaded,
+    unchecked,
+    notUploaded,
+  })}
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
       ${renderHeldUp(t, sinceTime)}
       <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload }) : renderQuickAction(t, { actions, upload })}</div>
@@ -105,15 +109,9 @@ export async function drawTicket(id, said = null, kept = null) {
   wirePipeline();
   refreshPipeline();
   // Arrived by the bus count in the header: go to the comments, where the posts are.
-  if (location.hash === '#comments' && !refreshing) {
+  if (location.hash === '#comments' && !refreshing && !filed) {
     document.getElementById('comments').scrollIntoView({ block: 'start' });
   }
-  // The ticket's own project, in the view last used; then the ticket; then this page of it.
-  putTrail([
-    { label: t.projectName, href: savedProjectHref(t.project) },
-    { label: `Task ${t.id}`, href: `/t/${encodeURIComponent(t.id)}` },
-    { label: 'Details' },
-  ]);
   // SP-290: the status line's "i" opens and closes on a tap or Enter; hover and keyboard focus show it too (app.css).
   const statusInfo = main.querySelector('.status-info');
   statusInfo?.addEventListener('click', () => statusInfo.setAttribute('aria-expanded', String(statusInfo.getAttribute('aria-expanded') !== 'true')));
@@ -319,6 +317,11 @@ export async function drawTicket(id, said = null, kept = null) {
     await route();
   });
   const panel = wireEditPanel(t);
+  // The Add Task box (SP-733) files into this ticket's project and stays on this ticket, with whatever is typed on it.
+  const again = (opts) => drawTicket(t.id, null, panel?.typed() ?? null, opts);
+  wireAddTask(t.project, again, false);
+  wireSuggestSide(t.project, again);
+  wireFiledPod();
   if (kept) {
     // No box while his answer is in: nothing typed there to put back.
     const keptBox = main.querySelector('form.add-comment textarea');
@@ -549,6 +552,7 @@ function wireEditPanel(t) {
     }
   });
   return {
+    typed,
     // Put back what `typed` kept from the page before this redraw.
     restore(kept) {
       tagBox.value = kept.tag;

@@ -32,7 +32,7 @@ function rule(selector) {
  * then the Add Task box (SP-722).
  */
 const TASKS_ROWS = {
-  'app.mjs': /^<div class="tasks-head title-row"><h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{tabs\}<\/div>\s*\$\{renderAddTask\(\{ projects, project, projectName \}\)\}\s*\$\{filedNote\(warned, unchecked, notUploaded\)\}\s*$/,
+  'app.mjs': /^<div class="tasks-head title-row"><h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod"[^>]*><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{tabs\}<\/div>\s*\$\{renderAddTask\(\{ projects, project, projectName \}\)\}\s*\$\{filedNote\(warned, unchecked, notUploaded\)\}\s*\$\{filters \? `$/,
 };
 
 /**
@@ -128,17 +128,21 @@ test('the standard Tasks header draws its rows in one order: trail and Add Task,
   const filed = drawnHeader({ step: 'Lanes', tabs: '<nav class="tabs"></nav>', projects: [], project: null, projectName: 'All Projects', filters: '', filed: 'AL-9', uploaded: ['a.png'], unchecked: true, notUploaded: [{}] });
   assert.match(filed, /<output class="filed-pod">AL-9 a\.png<\/output><nav class="tabs">/);
   assert.match(filed, /<p class="filed-note">true 1<\/p>/);
+  // Nothing to filter (one ticket, SP-733): no row for it, not an empty bar.
+  assert.doesNotMatch(filed, /tasks-bar/);
 });
 
-test('List, Lanes, Board and the Console all draw the standard header, and none writes a header of its own (SP-732)', () => {
+test('every Tasks page draws the standard header, and none writes a header of its own (SP-732, SP-733)', () => {
   const page = pageScript();
   const body = (name) => new RegExp(`async function ${name}\\([^\\n]*\\) \\{([\\s\\S]*?)\\n\\}\\n`).exec(page)[1];
-  const steps = { drawProject: "step: view === 'board' ? 'Board' : view === 'lanes' ? 'Lanes' : 'List',", drawConsole: "step: 'Console'," };
+  const steps = { drawProject: "step: view === 'board' ? 'Board' : view === 'lanes' ? 'Lanes' : 'List',", drawConsole: "step: 'Console',", drawTicket: "step: 'Task Details',", drawWaiting: "step: 'Waiting on You',", drawSearch: "step: 'Search'," };
   for (const [name, step] of Object.entries(steps)) {
     const draw = body(name);
     assert.equal(draw.split('tasksHeader({').length - 1, 1, `${name} draws the shared header`);
     assert.ok(draw.includes(step), `${name} names itself in the trail`);
     assert.doesNotMatch(draw, /tasks-head|tasks-bar|pipeline-status"|renderAddTask\(|filedNote\(|filedPod\(|putTrail\(/, `${name} writes part of the header itself`);
+    // Drawn, then wired: the box, its Suggest side, the filed pod and the Pipeline Stages pod.
+    for (const wired of ['wireAddTask(', 'wireSuggestSide(', 'wireFiledPod()', 'wirePipeline()', 'refreshPipeline()']) assert.ok(draw.includes(wired), `${name} calls ${wired}`);
   }
   // The button and the trail share a row, the button at the right.
   const row = rule('.trail-row');

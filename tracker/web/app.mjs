@@ -78,7 +78,7 @@ export const SUGGEST_SHAPE_KEY = 'tracker-suggest-next-shape';
 export const SUGGEST_GUIDANCE_KEY = 'tracker-suggest-next-guidance';
 /** Whether a project's next-tasks runs leave out the operator's own steps. */
 export const SUGGEST_LEAVE_KEY = 'tracker-suggest-next-leave-out';
-/** The Add Task box's Suggest checkbox (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
+/** The side the Add Task box's Suggest button shows (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
 export const SUGGEST_SWITCH_KEY = 'tracker-add-task-suggest';
 export const main = document.getElementById('main');
 const who = document.getElementById('who');
@@ -704,17 +704,27 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
       <p class="quiet">A hand-off that did not finish: the loop cannot tell whether these need you.</p>
       ${table(shownUnsure)}` : ''}`;
   };
-  // SP-693: the shared Add Task box above the filter bar (SP-722); it covers every project, so it asks which one first.
-  main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Waiting on You</h1>${filed ? filedPod(filed, uploaded) : ''}</div>
-    <div class="add-task-row">${ADD_TASK_BUTTON}</div>
-    ${renderAddTask({ projects, project: null, projectName: 'All Projects' })}
-    ${filedNote(warned, lastWaitingWarning.unchecked, lastWaitingWarning.notUploaded)}
-    ${waiting.length + unsure.length ? renderWaitingFilters([...waiting, ...unsure], chosen, statusName) : ''}
+  // The standard Tasks header (SP-733). The Add Task box covers every project, so it asks which one first (SP-693).
+  main.innerHTML = `${tasksHeader({
+    step: 'Waiting on You',
+    title: 'Waiting on You',
+    tabs: savedViewSwitch(projects),
+    projects,
+    project: null,
+    projectName: 'All Projects',
+    filters: waiting.length + unsure.length ? renderWaitingFilters([...waiting, ...unsure], chosen, statusName) : '',
+    filed,
+    uploaded,
+    warned,
+    unchecked: lastWaitingWarning.unchecked,
+    notUploaded: lastWaitingWarning.notUploaded,
+  })}
     <div class="waiting-lists">${lists()}</div>`;
   wireAddTask(null, 'waiting', false);
   wireSuggestSide(null, 'waiting');
   wireFiledPod();
+  wirePipeline();
+  refreshPipeline();
   const bar = main.querySelector('form.waiting-filters');
   const area = main.querySelector('.waiting-lists');
   const paint = () => {
@@ -739,7 +749,6 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
     bar.addEventListener('change', read);
     bar.addEventListener('submit', (e) => e.preventDefault());
   }
-  putTrail([{ label: 'Waiting on You' }]);
 }
 
 /** The list's action icons: drawn here, never from ticket text. 24-unit outline icons. */
@@ -823,11 +832,6 @@ function savedTasksView() {
   return savedView();
 }
 
-/** Where a project's name in a trail leads: the Console (one address, it remembers its own project) when that was the last Tasks view, else the project's Board or List. */
-export function savedProjectHref(project) {
-  return savedTasksView() === 'console' ? '/console' : `/${savedView()}/${encodeURIComponent(project)}`;
-}
-
 /**
  * The Tasks page's view switch: Board, List and Lanes for project `slug`, then the
  * Console (every project), `current` marked. A tab bar (UI_DOCTRINE 5,
@@ -848,19 +852,20 @@ export function viewSwitch(slug, current) {
  * "Tasks > <step>", with the Add Task button at its right; the title, the
  * Pipeline Stages pod and the view tabs; the Add Task box, shut; the filter
  * bar. The page's own content goes under it. `tabs` is viewSwitch's markup
- * and `filters` renderFilterBar's; `project` is the Add Task box's, null when
+ * and `filters` renderFilterBar's, left out (and its row with it) on a page
+ * with nothing to filter; `project` is the Add Task box's, null when
  * it asks which. `filed`, `uploaded`, `warned`, `unchecked` and `notUploaded`
  * are what a filing just left (filedPod, filedNote). The page wires it, as it
  * wires its own content: wireAddTask, wireSuggestSide, wireFiledPod,
  * wirePipeline and refreshPipeline.
  */
-export function tasksHeader({ step, title = 'Tasks', tabs, projects, project, projectName, filters, filed = null, uploaded = [], warned = filed, unchecked = false, notUploaded = [] }) {
+export function tasksHeader({ step, title = 'Tasks', tabs, projects, project, projectName, filters = '', filed = null, uploaded = [], warned = filed, unchecked = false, notUploaded = [] }) {
   return `
     <div class="trail-row">${renderTrail([{ label: 'Tasks', href: '/tasks' }, { label: step }])}${ADD_TASK_BUTTON}</div>
     <div class="tasks-head title-row"><h1>${escapeHtml(title)}</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${tabs}</div>
     ${renderAddTask({ projects, project, projectName })}
     ${filedNote(warned, unchecked, notUploaded)}
-    <div class="toolbar tasks-bar">${filters}</div>
+    ${filters ? `<div class="toolbar tasks-bar">${filters}</div>` : ''}
     <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
       <form method="dialog">
         <button type="submit" class="close" aria-label="Close">×</button>
@@ -869,6 +874,15 @@ export function tasksHeader({ step, title = 'Tasks', tabs, projects, project, pr
         <div class="row"><button type="submit" class="btn">Close</button></div>
       </form>
     </dialog>`;
+}
+
+/**
+ * The view tabs on a Tasks page that is none of the views and belongs to no
+ * one project (Waiting on You, Search; SP-733): none marked, leading to the
+ * remembered project's views, or All Projects' when none of `projects` is it.
+ */
+export function savedViewSwitch(projects) {
+  return viewSwitch(projects.find((p) => p.slug === savedProject())?.slug ?? null, null);
 }
 
 /** The selected project's slug, or null when none is remembered. */

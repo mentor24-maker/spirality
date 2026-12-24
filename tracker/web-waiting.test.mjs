@@ -154,7 +154,7 @@ test('the page draws the bar over both tables and the counts stay the full count
 test('Waiting on You draws the shared Add Task box above the filter bar, for All Projects, and filing redraws this page (SP-693)', () => {
   const app = readFileSync(WEB('app.mjs'), 'utf8');
   const draw = /export async function drawWaiting\(\{[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(draw, /<h1>Waiting on You<\/h1>[\s\S]*?\$\{renderAddTask\(\{ projects, project: null, projectName: 'All Projects' \}\)\}\s*\$\{filedNote\([^\n]*\s*[^\n]*renderWaitingFilters\([^\n]*\s*<div class="waiting-lists">/, 'the box sits under the heading, the filter bar right above the lists (SP-722)');
+  assert.match(draw, /tasksHeader\(\{\s*step: 'Waiting on You',\s*title: 'Waiting on You',\s*tabs: savedViewSwitch\(projects\),\s*projects,\s*project: null,\s*projectName: 'All Projects',\s*filters: waiting\.length \+ unsure\.length \? renderWaitingFilters\([^\n]*\) : '',[\s\S]*?\}\)\}\s*<div class="waiting-lists">/, 'the standard header, the filter bar right above the lists (SP-722, SP-733)');
   assert.match(draw, /wireAddTask\(null, 'waiting', false\);\s*wireSuggestSide\(null, 'waiting'\);/, 'the Suggest checkbox works here too (SP-723)');
   assert.doesNotMatch(draw, /<section class="add-task"/, 'drawn by the shared function, not a copy');
   const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
