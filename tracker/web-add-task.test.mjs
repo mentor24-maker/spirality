@@ -55,7 +55,7 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   // Filed: the draft is forgotten and the page redraws, box closed, naming the new id.
   assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
-  assert.match(draw, /<details class="add-task">\s*<summary>Add Task\$\{all \? '' : `<label class="suggest-switch">[\s\S]*?<\/label>`\}<\/summary>\s*<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
+  assert.match(draw, /<details class="add-task">\s*<summary>Add Task<label class="suggest-switch">[\s\S]*?<\/label><\/summary>[\s\S]*?<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
   assert.match(draw, /<button type="submit" class="btn btn-primary submit-task">Suggest Titles<\/button>/, 'the first submit asks for titles (SP-248)');
   assert.match(wire, /button\.textContent = asking \? 'Suggest Titles' : 'Submit Task';/, 'once a title is up for picking (or his own is typed), the button says Submit Task, in his words');
   assert.doesNotMatch(app, /File request/i, 'the old button words are gone');
@@ -182,7 +182,7 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
   // The toggle, first in the form, in Title Case (docs/UI_DOCTRINE.md).
-  assert.match(draw, /<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>\s*\$\{all \? `<div class="beside"><label for="add-project">Project<\/label>[\s\S]*?<\/div>` : ''\}\s*<div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">\s*<label><input type="radio" name="title-mode" value="suggest"> Suggest a Title<\/label>\s*<label><input type="radio" name="title-mode" value="own"> Write My Own Title<\/label>\s*<\/div>/);
+  assert.match(draw, /<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>\s*<div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">\s*<label><input type="radio" name="title-mode" value="suggest"> Suggest a Title<\/label>\s*<label><input type="radio" name="title-mode" value="own"> Write My Own Title<\/label>\s*<\/div>/);
   // The Title field sits in its own wrapper, required only while it shows.
   assert.match(draw, /<div class="own-title">\s*<label for="title">Title<\/label>\s*<input id="title" type="text" class="field-long">\s*<\/div>/);
   assert.doesNotMatch(draw, /<input id="title" type="text" required>/, 'never required while hidden: the browser would refuse the submit');
@@ -199,7 +199,7 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
   assert.match(wire, /const bySwitch = box\.dataset\.openedBySwitch === '1';\s*delete box\.dataset\.openedBySwitch;\s*const byPage = box\.dataset\.openedByPage === '1';\s*delete box\.dataset\.openedByPage;\s*if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);
   assert.doesNotMatch(wire, /contains\(document\.activeElement\)/, 'the bar focusing itself is no reason to skip the form');
   // The old New request address opens on the form even with Suggest ticked, and unticks it.
-  assert.match(wire, /if \(adding\) \{\s*const tick = box\.querySelector\('summary \.suggest-switch input'\);\s*if \(tick\) tick\.checked = false;\s*form\.hidden = false;\s*const part = box\.querySelector\('\.suggest-next'\);\s*if \(part\) part\.hidden = true;\s*try \{ localStorage\.setItem\(SUGGEST_SWITCH_KEY, '0'\); \}/);
+  assert.match(wire, /if \(adding\) \{\s*const tick = box\.querySelector\('summary \.suggest-switch input'\);\s*if \(tick\) tick\.checked = false;\s*form\.hidden = false;\s*const part = box\.querySelector\('\.suggest-side'\);\s*if \(part\) part\.hidden = true;\s*try \{ localStorage\.setItem\(SUGGEST_SWITCH_KEY, '0'\); \}/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /details\.add-task \[hidden\] \{ display: none; \}/, 'a hidden part stays hidden whatever else styles it');
   assert.match(css, /details\.add-task \.title-mode label:has\(input:checked\) \{/, 'the picked side of the toggle stands out');
@@ -211,13 +211,13 @@ test('SP-303: the Add Task bar has a Suggest checkbox at its right; ticked shows
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   // One box: the checkbox sits in its bar, after the words Add Task.
   assert.equal((draw.match(/<details class="add-task">/g) || []).length, 1, 'one Add Task box');
-  assert.match(draw, /<summary>Add Task\$\{all \? '' : `<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"\$\{suggesting \? ' checked' : ''\}><\/label>`\}<\/summary>/, 'All Projects has no Suggest side (SP-402)');
+  assert.match(draw, /<summary>Add Task<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"\$\{suggesting \? ' checked' : ''\}><\/label><\/summary>/, 'on every page, All Projects included (SP-723)');
   // value="on" matches what the browser reads back, so the minute's redraw never takes the checkbox for typing.
-  assert.match(draw, /const suggesting = !all && savedSuggestSwitch\(\);/);
+  assert.match(draw, /const suggesting = savedSuggestSwitch\(\);/);
   // Drawn on the side he left: the other side hidden from the first paint.
   assert.match(draw, /<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/);
-  assert.match(draw, /<div class="suggest-next"\$\{suggesting \? '' : ' hidden'\}>/);
-  assert.match(draw, /wireSuggestSwitch\(\);/);
+  assert.match(draw, /<div class="suggest-side"\$\{suggesting \? '' : ' hidden'\}>/);
+  assert.match(app, /function wireSuggestSide\(shown, view\) \{\s*wireSuggestSwitch\(\);/);
   // Kept in this browser, as the title toggle is.
   assert.match(app, /const SUGGEST_SWITCH_KEY = 'tracker-add-task-suggest';/);
   assert.match(/function savedSuggestSwitch[\s\S]*?\n\}/.exec(app)[0], /return localStorage\.getItem\(SUGGEST_SWITCH_KEY\) === '1';/);
@@ -698,14 +698,14 @@ test('Suggest Next Tasks, against a stubbed suggester that fails: the run says w
 
 test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its button runs the suggester and checks back while it runs', () => {
   const { app, wire } = suggestWire();
-  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('function wireListPickers')) + addTaskBox(app);
+  const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('function wireListPickers')) + addTaskBox(app) + /function renderSuggestPart[\s\S]*?\n\}/.exec(app)[0];
   // SP-303: inside the Add Task box, after its form; no box of its own.
-  assert.ok(draw.indexOf('</form>', draw.indexOf('<details class="add-task">')) < draw.indexOf('<div class="suggest-next"'), 'inside the Add Task box, after the form');
-  assert.ok(draw.indexOf('<div class="suggest-next"') < draw.indexOf('</details>', draw.indexOf('<details class="add-task">')), 'inside the Add Task box');
+  assert.ok(draw.indexOf('</form>', draw.indexOf('<details class="add-task">')) < draw.indexOf('<div class="suggest-part"'), 'inside the Add Task box, after the form');
+  assert.ok(draw.indexOf('<div class="suggest-part"') < draw.indexOf('</details>', draw.indexOf('<details class="add-task">')), 'inside the Add Task box');
   assert.doesNotMatch(draw, /<details class="suggest-next">|<summary>Suggest Next Tasks<\/summary>/, 'no separate Suggest Next Tasks bar');
   assert.match(draw, /<div class="row run-row"><label class="suggest-shape">Answer <select>\$\{renderSuggestShapeOptions\(savedSuggestShape\(project\)\)\}<\/select><\/label><label class="suggest-type">Type <select\$\{[^}]+\}>\$\{renderSuggestTypeOptions\(savedSuggestType\(project\)\)\}<\/select><\/label><label class="suggest-leave-out">.*?<\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
   assert.match(draw, /<div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order<\/button>/);
-  assert.match(draw, /wireSuggestNext\(board\.project, view\);/);
+  assert.match(draw, /wireSuggestSide\(board\.project, view\);/);
   // SP-319: with suggestions showing, the one run button moves to the right of
   // the bottom row, across from File in This Order; with none, back to the top.
   const drawRows = wire.slice(wire.indexOf('const drawRows = '), wire.indexOf('const move = '));
@@ -752,7 +752,7 @@ test('a run that answers while File in This Order is filing waits until filing e
   const file = wire.slice(wire.indexOf("fileButton.addEventListener('click'"));
   assert.match(file, /if \(!state \|\| filing \|\| running\) return;/);
   // When filing ends, the held answer is drawn, and File in This Order stays off if it is a run still going.
-  assert.match(file, /filing = false;\s*fileButton\.disabled = running;\s*run\.disabled = running;\s*\/\/[^\n]*\n\s*if \(held !== undefined\) \{\s*const latest = held;\s*held = undefined;\s*show\(latest\);\s*\} else drawRows\(\);/);
+  assert.match(file, /setFiling\(false\);\s*fileButton\.disabled = running;\s*run\.disabled = running;\s*\/\/[^\n]*\n\s*if \(held !== undefined\) \{\s*const latest = held;\s*held = undefined;\s*show\(latest\);\s*\} else drawRows\(\);/);
   // A failed start while filing leaves Suggest off until filing ends.
   assert.match(wire, /run\.textContent = 'Try Again';\s*run\.disabled = filing;/);
   // SP-701: a run or unfiled rows are drawn but never open the box on load; a check-back never opens a box he closed.
