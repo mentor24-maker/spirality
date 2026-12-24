@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { searchTickets, PRIORITIES } from './pageData.mjs';
-import { renderProjectPicker, renderTopicPicker, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
+import { renderProjectPicker, renderTopicPicker, renderClassFilters, validPicks, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
@@ -1350,4 +1350,73 @@ test('laneFit: a wide +N reserves several slots, and the page measures the cell 
   assert.match(script, /box\.height - edge\('paddingTop', 'paddingBottom'\) - edge\('borderTopWidth'/, 'height is the inner box');
   assert.match(script, /laneFit\(tiles\.length, width, height, gap, reserve\)/, 'the +N room is passed in');
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.lanes \.tile \{ box-sizing: border-box;/, 'a tile draws at the size it is counted at');
+});
+
+// ── Filters kept after a refresh (SP-737) ────────────────────────────────────
+
+const KEPT_CLASSES = [
+  { key: 'kind', label: 'Type', options: [{ value: 'Fix', label: 'Fix' }, { value: 'Feature', label: 'Feature' }] },
+  { key: 'startedBy', label: 'Started By', options: [{ value: 'operator', label: 'Operator' }] },
+];
+const KEPT_TOPICS = [{ id: 4, name: 'Docs' }, { id: 9, name: 'Usage' }];
+
+/** The page's own keeping functions, run against a fake browser storage and a fake picker. */
+function keptPage(stored, { storageOn = true } = {}) {
+  const src = pageScript();
+  const pick = (name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(src)[0];
+  const store = new Map(stored ? [['tracker-task-filters', JSON.stringify(stored)]] : []);
+  const localStorage = storageOn
+    ? { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
+    : { getItem() { throw new Error('off'); }, setItem() { throw new Error('off'); } };
+  const select = { value: '', addEventListener() {} };
+  const main = { querySelector: () => select };
+  const code = `const FILTERS_KEY = 'tracker-task-filters'; const pickedClass = {};
+${pick('keptFilters')}\n${pick('keepFilters')}\n${pick('applyKeptFilters')}\n${pick('showKeptTopic')}\n${pick('keepPickedFilters')}
+return { pickedClass, applyKeptFilters, showKeptTopic, keepPickedFilters };`;
+  const page = new Function('localStorage', 'main', 'validPicks', code)(localStorage, main, validPicks);
+  return { ...page, select, store };
+}
+
+test('a kept Type, Started By and Topic come back on a fresh draw of the List, and a dropped one falls back to Any (SP-737)', () => {
+  const page = keptPage({ kind: 'Fix', startedBy: 'gone', topic: '9' });
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  assert.deepEqual(page.pickedClass, { kind: 'Fix' }, 'a choice no longer on offer is dropped');
+  const html = renderClassFilters(KEPT_CLASSES, page.pickedClass);
+  assert.match(html, /<option value="Fix" selected>/);
+  assert.doesNotMatch(html, /value="operator" selected/);
+  page.showKeptTopic();
+  assert.equal(page.select.value, '9');
+  assert.deepEqual(JSON.parse(page.store.get('tracker-task-filters')), { kind: 'Fix', topic: '9' }, 'what is left is kept');
+});
+
+test('a kept topic that is not on offer shows Any, and Any is kept as Any (SP-737)', () => {
+  const page = keptPage({ kind: 'Fix', topic: '77' });
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  page.showKeptTopic();
+  assert.equal(page.select.value, '');
+  page.pickedClass.kind = '';
+  page.keepPickedFilters();
+  const again = keptPage(JSON.parse(page.store.get('tracker-task-filters')));
+  again.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  assert.deepEqual(again.pickedClass, {});
+});
+
+test('with storage turned off the Tasks views still draw and keep nothing (SP-737)', () => {
+  const page = keptPage(null, { storageOn: false });
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  page.pickedClass.kind = 'Fix';
+  page.keepPickedFilters();
+  assert.deepEqual(page.pickedClass, { kind: 'Fix' });
+});
+
+test('List, Lanes and Console all fill their filters from the kept choices before drawing, and save on each change (SP-737)', () => {
+  const tasks = readFileSync(WEB('page-tasks.mjs'), 'utf8');
+  const consolePage = readFileSync(WEB('page-console.mjs'), 'utf8');
+  const app = readFileSync(WEB('app.mjs'), 'utf8');
+  assert.match(tasks, /if \(!into\) applyKeptFilters\(board\.classes, board\.topics \?\? \[\]\);\n  \/\/ SP-345[^\n]*\n  const columns = filterByClass/);
+  assert.match(tasks, /pickedClass\[select\.name\] = select\.value;\s*keepPickedFilters\(\);/);
+  assert.match(consolePage, /applyKeptFilters\(answer\.classes, topics\);/);
+  assert.match(consolePage, /pickedClass\[select\.name\] = select\.value;\s*keepPickedFilters\(\);/);
+  assert.match(consolePage, /showKeptTopic\(\);\s*wireKeptTopic\(\);/);
+  assert.doesNotMatch(app, /tracker-task-filters|pickedClass/, 'the shared helper holds no page\'s name or key');
 });

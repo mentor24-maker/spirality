@@ -577,7 +577,7 @@ test('the Console\'s row is List and Lanes\' filter bar: Project, Topic, the cla
     assert.ok(draw.includes(present), `the Console draws ${present}`);
   }
   assert.match(draw, /filterByClass\(\[\{ tickets: inProject\.tickets \}\], pickedClass\)/, 'the class filters narrow the map\'s tickets');
-  assert.match(draw, /pickedClass\[select\.name\] = select\.value;\s*drawConsole\(\)/, 'a class filter picked here is the one List and Lanes keep');
+  assert.match(draw, /pickedClass\[select\.name\] = select\.value;\s*keepPickedFilters\(\);\s*drawConsole\(\)/, 'a class filter picked here is the one List and Lanes keep');
 });
 
 test('the Project picker starts on All Projects; choosing a project leaves only its tickets on the map, its counts and its Features key (SP-383)', () => {

@@ -818,6 +818,23 @@ export const repoOf = (p) => (isRepo(p.repo)
   ? `<a href="https://github.com/${escapeHtml(p.repo)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.repo)}</a>`
   : '<span class="quiet">none</span>');
 
+/**
+ * SP-737: a page's filter choices, kept in the browser under the `key` that
+ * page passes (this file holds no page's name). Read gives `{}` when nothing
+ * is kept or storage is off; save does nothing when storage is off, so the
+ * page works and only forgets.
+ */
+export function keptFilters(key) {
+  try {
+    const kept = JSON.parse(localStorage.getItem(key));
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+  } catch { return {}; }
+}
+
+export function keepFilters(key, choices) {
+  try { localStorage.setItem(key, JSON.stringify(choices)); } catch { /* the page still works; it is only not remembered */ }
+}
+
 /** The remembered project view, Lanes or List; a browser that will not keep it, or that last chose the Console or the Board (retired, SP-729), answers "list". */
 export function savedView() {
   try {

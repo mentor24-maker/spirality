@@ -7,8 +7,8 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
-import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
+import { boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
@@ -119,9 +119,42 @@ function wireSortHeadings(stages, root = main) {
 /**
  * SP-345: the Tasks page's Type, Started By and How It Ended filters, key ->
  * value ('' for Any). Kept here so the minute's redraw and a save keep them,
- * across projects and both views; a reload clears them.
+ * across projects and all three views. SP-737: they are also kept in the
+ * browser (FILTERS_KEY, with the Topic pick), so a reload brings them back:
+ * every draw fills this record from what is kept (applyKeptFilters).
  */
 export const pickedClass = {};
+
+/** SP-737: where the Tasks views keep their filter choices in the browser. */
+const FILTERS_KEY = 'tracker-task-filters';
+
+/**
+ * SP-737: fill `pickedClass` from the kept choices, dropping any the board no
+ * longer offers, and keep what is left. Run before each Tasks view is drawn.
+ */
+export function applyKeptFilters(classes, topics) {
+  const { picks, topic } = validPicks(keptFilters(FILTERS_KEY), classes, topics);
+  for (const key of Object.keys(pickedClass)) delete pickedClass[key];
+  Object.assign(pickedClass, picks);
+  keepFilters(FILTERS_KEY, { ...picks, topic });
+}
+
+/** SP-737: after a draw, show the kept topic in the Topic picker (applyKeptFilters already dropped one not on offer). */
+export function showKeptTopic() {
+  const select = main.querySelector('.topic-picker select');
+  const topic = keptFilters(FILTERS_KEY).topic;
+  if (select && topic) select.value = topic;
+}
+
+/** SP-737: keep the pickers as they stand now: the class choices in `pickedClass` and the Topic picker's. */
+export function keepPickedFilters() {
+  keepFilters(FILTERS_KEY, { ...pickedClass, topic: main.querySelector('.topic-picker select')?.value ?? '' });
+}
+
+/** SP-737: a Topic pick is kept like the class picks; it changes nothing else on the board. */
+export function wireKeptTopic() {
+  main.querySelector('.topic-picker select')?.addEventListener('change', keepPickedFilters);
+}
 
 /**
  * SP-402: with no `slug`, All Projects: the server's every-project board
@@ -225,6 +258,8 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       ? `<div class="table-wrap"><table class="sortable${all ? ' with-project' : ''}"><thead>${renderSortHeadings(null, { project: all })}</thead><tbody>${c.tickets.map(row(c.status)).join('')}</tbody></table></div>`
       : '');
 
+  // SP-737: the choices kept in the browser fill the filters first (not on a list drawn into another page).
+  if (!into) applyKeptFilters(board.classes, board.topics ?? []);
   // SP-345: only the tickets the Type, Started By and How It Ended filters let through.
   const columns = filterByClass(board.columns, into ? {} : pickedClass);
   const filtering = !into && Object.values(pickedClass).some(Boolean);
@@ -269,10 +304,15 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     fitLanes(main);
     wireTilePopups();
   }
+  if (!into) {
+    showKeptTopic();
+    wireKeptTopic();
+  }
   // A class filter changed: keep it, and draw the project again through it.
   for (const select of main.querySelectorAll('.class-filters select')) {
     select.addEventListener('change', () => {
       pickedClass[select.name] = select.value;
+      keepPickedFilters();
       drawProject(board.project, view).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
     });
   }
