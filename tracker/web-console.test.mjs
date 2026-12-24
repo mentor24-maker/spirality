@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
+import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
@@ -1092,4 +1092,20 @@ test('the popup leaves out a next change and a stage age it cannot read, never d
   assert.doesNotMatch(html, new RegExp(CONSOLE_UNKNOWN));
   assert.doesNotMatch(html, /Next Change/);
   assert.match(html, /<span class="pop-key">Stage<\/span> Queued<\/span>/);
+});
+
+test('the popup opens above its tile, left edges in line; below when there is no room above; whole at the right edge (SP-734)', () => {
+  const screen = { top: 56, width: 1280, height: 900 };
+  const size = { width: 320, height: 140 };
+  const tile = (left, top) => ({ left, top, bottom: top + 40 });
+  assert.deepEqual(placePopup(tile(300, 400), size, screen), { top: 252, left: 300 }, 'its bottom edge, 392, is 8px above the tile');
+  assert.deepEqual(placePopup(tile(300, 204), size, screen), { top: 56, left: 300 }, 'just enough room under the page header');
+  assert.deepEqual(placePopup(tile(300, 203), size, screen), { top: 251, left: 300 }, 'a pixel short: 8px below the tile');
+  assert.deepEqual(placePopup(tile(1200, 400), size, screen), { top: 252, left: 952 }, 'slid left, 8px from the right edge');
+  assert.deepEqual(placePopup(tile(100, 60), size, { top: 56, width: 300, height: 200 }), { top: 60, left: 8 }, 'room on neither side: whole all the same');
+  assert.deepEqual(placePopup(tile(300, -30), size, screen), { top: 56, left: 300 }, 'a tile scrolled under the header: the popup never goes behind it');
+  // The page places its one shared popup by it, whether the mouse or the keyboard opened it.
+  const show = /function showPopup\(anchor\) \{([\s\S]*?)\n\}/.exec(pageScript())[1];
+  assert.match(show, /const \{ top, left \} = placePopup\(a, popup\.getBoundingClientRect\(\), screen\);/);
+  assert.match(show, /top: document\.querySelector\('body > header'\)\.getBoundingClientRect\(\)\.bottom/, 'the header stays put and in front');
 });

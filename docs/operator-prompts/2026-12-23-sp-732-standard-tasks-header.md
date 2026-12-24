@@ -29,3 +29,7 @@ A thread run by hand from Spirality's folder on the MacBook.
 7. > fast track SP-735 too
 
    Led to: [SP-735](http://mac-mini.local:4180/t/SP-735), "On Add Task, put green outline around the Pick a Project field", built by this session and stacked on SP-739 because both change the same stylesheet.
+
+8. > fast track SP-734 too
+
+   Led to: [SP-734](http://mac-mini.local:4180/t/SP-734), "Change position of Console Task mouseover popups", built by this session and stacked on SP-735 so the branches of this thread merge one after another.
