@@ -474,7 +474,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   // Its place: one row, the figures first, the chart after it; the title and pickers above, the report tables below.
   assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><\/div>\s*<form class="report-scope">/);
   assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
-  assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
+  assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card tile-type">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
   assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom, chartOff\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
@@ -1071,16 +1071,26 @@ test('Reporting: Weekly Reports sits in a side panel beside the report tables, a
   assert.match(css, /@media \(max-width: 800px\) \{ \.reporting-columns \{ grid-template-columns: minmax\(0, 1fr\); \} \.reporting-aside \{ position: static;/);
 });
 
-test('Reporting: six small report cards in order, three of them label/value lists, the waiting line inside Open Now (SP-549)', () => {
+test('Reporting: six small report cards in order, each its own colour and a black-headed table, the waiting line inside Open Now (SP-549, SP-743)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('export function diagnosticsSection'));
   const grid = draw.slice(draw.indexOf('<div class="report-cards">'), draw.indexOf('${outcomesHtml('));
-  const cards = grid.match(/<section class="report-card">[\s\S]*?<\/section>/g) ?? [];
+  const cards = grid.match(/<section class="report-card[^"]*">[\s\S]*?<\/section>/g) ?? [];
   assert.deepEqual(cards.map((c) => c.match(/sectionHead\(2, '([^']*)'\)/)[1]), ['By Type', 'Efficiency', 'Who Started', 'Human Hours', 'Where the Time Goes', 'Open Now']);
   for (const [i, list] of [[1, 'efficiency'], [3, 'human-hours'], [4, 'time-split']]) {
     assert.ok(cards[i].includes(`figures('${list}', `), list);
-    assert.doesNotMatch(cards[i], /table/, `${list} is a list, not a one-row table`);
   }
+  assert.match(draw, /const figures = \(cls, pairs\) => table\(`\$\{cls\} named`, \['Metric', 'Value'\]/, 'a figures card is a Metric and Value table, the same table as By Type');
+  assert.doesNotMatch(draw, /<dl class="report-figures/, 'no label and value list remains');
+  const tones = cards.map((c) => c.match(/^<section class="report-card tile-([a-z]+)">/)?.[1]);
+  assert.deepEqual(tones, ['type', 'efficiency', 'started', 'hours', 'time', 'open'], 'every card names its colour');
+  const cssText = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  const fills = tones.map((t) => cssText.match(new RegExp(`\\.report-card\\.tile-${t} \\{ background: var\\((--report-tile-[a-z]+)\\); \\}`))?.[1]);
+  assert.ok(fills.every(Boolean), 'each tile colour is a token in a class');
+  assert.equal(new Set(fills).size, 6, 'no two tiles share a colour');
+  const values = fills.map((v) => cssText.match(new RegExp(`${v}: (#[0-9a-f]{6});`))?.[1]);
+  assert.ok(values.every(Boolean), 'each token is a named value in :root');
+  assert.equal(new Set(values).size, 6, 'six different values');
   assert.match(cards[5], /<\/table><\/div>\s*<p class="waiting-now">Waiting on you right now:/);
   assert.equal(draw.split('Waiting on you right now').length, 2, 'said once on the page');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
@@ -1106,12 +1116,12 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /table\('by-type named', \['Type', 'Finished', 'Percent'\]/, 'a row per type: how many finished, and their share');
   assert.match(draw, /const typedTotal = f \? r\.types\.reduce\(/, 'the share is of every type\'s finished, whatever type is picked');
   assert.match(draw, /typedTotal \? `\$\{Math\.round\(\(n \/ typedTotal\) \* 100\)\}%` : noneFinished/, 'nothing finished is a dash, never a division by zero');
-  assert.match(draw, /Operational per Feature Finished/);
+  assert.match(draw, /Ops per Feature/);
   assert.match(draw, /no feature finished in this timeframe/, 'no feature is a dash, never a division by zero');
-  assert.match(draw, /Time on Operational Tasks/);
+  assert.match(draw, /Ops Time/);
   assert.match(draw, /countRows\(r\.starters, 'startedBy'\)/);
   assert.match(draw, /\['Started By', 'Tasks'\]/);
-  assert.match(draw, /figures\('efficiency', \[\['Operational per Feature Finished', perFeature\], \['Time on Operational Tasks', opTime\]\]\)/);
+  assert.match(draw, /figures\('efficiency', \[\['Ops per Feature', perFeature\], \['Ops Time', opTime\]\]\)/);
   assert.match(draw, /Showing \$\{escapeHtml\(typePicked\.label\)\} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type\./);
   assert.doesNotMatch(draw, /'Feature'|'Operational'|'Agent Session'|"Won't Do"/, 'the types, starters and endings come from the server, never typed out');
   assert.doesNotMatch(draw, /style="/, 'no inline style: the page\'s rules drop them');

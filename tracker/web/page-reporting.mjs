@@ -124,8 +124,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const cell = (draw) => `<td class="count">${f ? draw(f) : ''}</td>`;
   const quiet = (text) => `<span class="quiet">${text}</span>`;
   const table = (cls, headers, rows) => `<div class="table-wrap"><table class="counts report ${cls}"><thead><tr>${headers.map((h, i) => `<th${i === 0 && cls.includes('named') ? '' : ' class="count"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  // A one-row report in a card is a label/value list: [label, what to draw from the timeframe's figures].
-  const figures = (cls, pairs) => `<dl class="report-figures ${cls}">${pairs.map(([label, draw]) => `<div><dt>${label}</dt><dd>${f ? draw(f) : ''}</dd></div>`).join('')}</dl>`;
+  // A one-row report in a card is a two-column table, Metric and Value (SP-743): [label, what to draw from the timeframe's figures].
+  const figures = (cls, pairs) => table(`${cls} named`, ['Metric', 'Value'], pairs.map(([label, draw]) => `<tr><td class="name">${label}</td><td class="count">${f ? draw(f) : ''}</td></tr>`).join(''));
   const noneFinished = none('none finished in this timeframe');
   const hoursOf = (n) => `${Number(n)} hour${Number(n) === 1 ? '' : 's'}`;
   // A figure with commas for the thousands; decimals stay as they are (SP-558).
@@ -213,27 +213,27 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <div class="reporting-columns">
     <div class="reporting-main">
     <div class="report-cards">
-    <section class="report-card">
+    <section class="report-card tile-type">
     ${sectionHead(2, 'By Type')}
     ${table('by-type named', ['Type', 'Finished', 'Percent'], typeRows)}
     </section>
-    <section class="report-card">
+    <section class="report-card tile-efficiency">
     ${sectionHead(2, 'Efficiency')}
-    ${figures('efficiency', [['Operational per Feature Finished', perFeature], ['Time on Operational Tasks', opTime]])}
+    ${figures('efficiency', [['Ops per Feature', perFeature], ['Ops Time', opTime]])}
     </section>
-    <section class="report-card">
+    <section class="report-card tile-started">
     ${sectionHead(2, 'Who Started')}
     ${table('started-by named', ['Started By', 'Tasks'], countRows(r.starters, 'startedBy'))}
     </section>
-    <section class="report-card">
+    <section class="report-card tile-hours">
     ${sectionHead(2, 'Human Hours')}
     ${figures('human-hours', hoursFigures)}
     </section>
-    <section class="report-card">
+    <section class="report-card tile-time">
     ${sectionHead(2, 'Where the Time Goes')}
     ${figures('time-split', splitFigures)}
     </section>
-    <section class="report-card">
+    <section class="report-card tile-open">
     ${sectionHead(2, 'Open Now')}
     <div class="table-wrap"><table class="counts stages"><thead><tr><th>Stage</th><th class="count">Tasks</th></tr></thead><tbody>${open}</tbody></table></div>
     <p class="waiting-now">Waiting on you right now: <strong>${Number(r.waitingNow)}</strong> task${Number(r.waitingNow) === 1 ? '' : 's'} in Needs your input or Ready to launch.</p>
@@ -463,7 +463,7 @@ function costTiles(f, costs, type) {
 /** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
 const SECTION_INFO = {
   'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. Percent is the share each type has of all the tasks finished in the timeframe, as a whole number, so the column adds up to about 100%. A task not given a type yet is counted as No Type Yet, never guessed.',
-  'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Operational per Feature Finished is operational tasks finished for each feature finished, and Time on Operational Tasks is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
+  'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Ops per Feature is operational tasks finished for each feature finished, and Ops Time is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
   'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
   'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks. The third row is the cost: Monthly Cost is what the AI costs, set for each month in the Monthly Cost popup (each day costs the amount for its month divided by the days in that month), and Cost / Hour is the cost of the timeframe divided by the Human Hours done in it.',
   'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
