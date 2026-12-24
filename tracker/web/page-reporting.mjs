@@ -9,7 +9,7 @@
  */
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
-import { api, setTitle, main, me, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, me, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -73,15 +73,47 @@ let drawn = 0;
 let weeklyPick = null;
 /** Which Task Productivity switches Dane turned off (`started`, `finished`), kept so a filter change or a trip to another page does not turn them back on; a reload starts afresh. */
 const chartOff = {};
+/** Where Reporting keeps its Type and Timeframe in the browser (SP-738), and the choices held now (so a redraw keeps them when storage is off). */
+const REPORT_FILTERS_KEY = 'tracker-reporting-filters';
+let reportChosen = null;
+
+/**
+ * The Type and the timeframe kept in the browser, as `{ range, type }` for a
+ * fresh draw. A preset timeframe is worked out again from today (Last 7 Days
+ * means the 7 days to now, not the days it was picked on); a custom range
+ * keeps its two days, one that is not a day being left empty; anything not
+ * recognised is the page's usual Last 30 Days, every type.
+ */
+function keptReportChoices(kept, today = new Date()) {
+  const k = kept && typeof kept === 'object' ? kept : {};
+  const type = typeof k.type === 'string' ? k.type : '';
+  if (k.preset === 'custom') {
+    const day = (v) => (localDay(v, 0, 0, 0, 0) ? v : '');
+    return { range: { preset: 'custom', from: day(k.from), to: day(k.to) }, type };
+  }
+  const preset = TIMEFRAMES.some((t) => t.key === k.preset) ? k.preset : 'month';
+  return { range: timeframeOf(preset, today), type };
+}
+
 export async function drawReporting(chosen, range = timeframeOf('month'), type = '') {
   const mine = ++drawn;
-  // Arriving on the page (no project handed in) starts the Weekly Reports panel afresh.
-  if (chosen === undefined) weeklyPick = null;
+  // Arriving on the page (no project handed in) starts the Weekly Reports panel afresh, with the Type and timeframe last kept.
+  if (chosen === undefined) {
+    weeklyPick = null;
+    ({ range, type } = keptReportChoices(reportChosen ?? keptFilters(REPORT_FILTERS_KEY)));
+  }
   const { projects, canEditMembers = false } = await api('GET', '/projects');
   // Arriving or reloading is always All Projects, whatever the other pages remember (SP-573).
   const slug = chosen ?? '';
-  const r = await api('GET', reportsPath(slug, range, type));
+  // A kept Type the server no longer knows falls back to Any instead of failing the page.
+  const r = await api('GET', reportsPath(slug, range, type)).catch((err) => {
+    if (err instanceof SignedOut || chosen !== undefined || !type) throw err;
+    type = '';
+    return api('GET', reportsPath(slug, range, type));
+  });
   if (mine !== drawn) return;
+  reportChosen = { type: r.type ?? '', preset: range.preset, from: range.from, to: range.to };
+  keepFilters(REPORT_FILTERS_KEY, reportChosen);
   // What the system costs each month; null when it cannot be read, and the tiles then use the old $100.
   const costs = await api('GET', '/monthly-costs').catch((err) => { if (err instanceof SignedOut) throw err; return null; });
   if (mine !== drawn) return;
