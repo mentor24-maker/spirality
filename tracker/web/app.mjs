@@ -2,7 +2,7 @@
  * Dane's page (docs/TRACKER_MVP.md, "Dane's page"): sign in, see what waits
  * on you, open a ticket, answer it, change its priority, tags, assignee,
  * status, name or description (a person only), pick a project, see that project's
- * whole queue as a board or as a list, see one project's details, add,
+ * whole queue as a list or in lanes, see one project's details, add,
  * change or delete a project (a person only), file a new request from the
  * Tasks page's Add Task box, copy a ticket into another
  * project, choose a colour for each stage on the Settings page, read the
@@ -51,16 +51,16 @@ import { drawMlist, phoneLayout } from './page-mlist.mjs';
 
 /** Where an earlier version of the page kept a pasted token; removed on load, never read. */
 const OLD_TOKEN_KEY = 'tracker-token';
-/** Board or list: the last one opened, so "Tasks" in the header opens it again. */
+/** List, lanes or console: the last one opened, so "Tasks" in the header opens it again. */
 export const VIEW_KEY = 'tracker-view';
 /** The selected project: the one "Tasks" in the header opens. */
 export const PROJECT_KEY = 'tracker-project';
 /** The selected project's name, shown in the header beside the person signed in. */
 export const PROJECT_NAME_KEY = 'tracker-project-name';
 /**
- * What the saved project holds when All Projects was picked last on Board or
- * List: never a slug (a slug is letters, digits and dashes), so the two
- * cannot be mistaken. All Projects' own address is `/board` or `/list` with
+ * What the saved project holds when All Projects was picked last on List or
+ * Lanes: never a slug (a slug is letters, digits and dashes), so the two
+ * cannot be mistaken. All Projects' own address is `/list` or `/lanes` with
  * no project. Kept here, beside PROJECT_KEY, so every page reads it the same.
  */
 export const ALL_PROJECTS = '*';
@@ -93,7 +93,7 @@ export let me = null;
 
 /**
  * How often the page reads again: the waiting count in the tab title, and
- * the open page itself (Waiting on you, a board or list, a ticket), which
+ * the open page itself (Waiting on you, a list or lanes, a ticket), which
  * is drawn again when what it was drawn from has changed.
  */
 const REFRESH_EVERY_MS = 60_000;
@@ -818,11 +818,10 @@ export const repoOf = (p) => (isRepo(p.repo)
   ? `<a href="https://github.com/${escapeHtml(p.repo)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.repo)}</a>`
   : '<span class="quiet">none</span>');
 
-/** The remembered project view, Board, Lanes or List; a browser that will not keep it (or that last chose the Console) answers "list". */
+/** The remembered project view, Lanes or List; a browser that will not keep it, or that last chose the Console or the Board (retired, SP-729), answers "list". */
 export function savedView() {
   try {
-    const v = localStorage.getItem(VIEW_KEY);
-    return v === 'board' || v === 'lanes' ? v : 'list';
+    return localStorage.getItem(VIEW_KEY) === 'lanes' ? 'lanes' : 'list';
   } catch { return 'list'; }
 }
 
@@ -833,16 +832,16 @@ function savedTasksView() {
 }
 
 /**
- * The Tasks page's view switch: Board, List and Lanes for project `slug`, then the
+ * The Tasks page's view switch: List and Lanes for project `slug`, then the
  * Console (every project), `current` marked. A tab bar (UI_DOCTRINE 5,
  * SP-322) drawn as the last item of the Tasks title row, at its right-hand
  * end (SP-326): each tab is its own address, so a link with `aria-current`.
- * With no `slug` (All Projects, SP-402), Board and List are `/board` and
- * `/list`, with no project after them.
+ * With no `slug` (All Projects, SP-402), List and Lanes are `/list` and
+ * `/lanes`, with no project after them.
  */
 export function viewSwitch(slug, current) {
   const at = (v) => (slug == null ? `/${v}` : `/${v}/${encodeURIComponent(slug)}`);
-  const views = [['board', 'Board', at('board')], ['list', 'List', at('list')], ['lanes', 'Lanes', at('lanes')], ['console', 'Console', '/console']];
+  const views = [['list', 'List', at('list')], ['lanes', 'Lanes', at('lanes')], ['console', 'Console', '/console']];
   return `<nav class="tabs" aria-label="View">${views.map(([v, label, href]) => `<a href="${href}"${v === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
 }
 
@@ -927,11 +926,11 @@ function markNav(which) {
 const here = () => location.pathname + location.search;
 /** The ticket id a `/t/<id>` address opens, or null. */
 const ticketAt = () => { const m = /^\/t\/([^/]+)$/.exec(location.pathname); return m ? decodeURIComponent(m[1]) : null; };
-/** The project slug a `/board/<slug>` or `/list/<slug>` address opens, or null. */
-const boardAt = () => { const m = /^\/(?:board|list|lanes)\/([^/]+)$/.exec(location.pathname); return m ? decodeURIComponent(m[1]) : null; };
+/** The project slug a `/list/<slug>` or `/lanes/<slug>` address opens, or null. */
+const boardAt = () => { const m = /^\/(?:list|lanes)\/([^/]+)$/.exec(location.pathname); return m ? decodeURIComponent(m[1]) : null; };
 
 /**
- * Draw the page the address names. Waiting on you, a board or list and a
+ * Draw the page the address names. Waiting on you, a list or lanes and a
  * ticket keep themselves current (refreshPage): every read of their draw is
  * kept in `lastDrawn`. `place` is a beat's saved scroll and open sections
  * (keepPlace), put back the moment the page is drawn, before it is shown. A
@@ -960,8 +959,11 @@ export async function route({ place = null } = {}) {
     // The health lines are on every page (SP-218): drawn from the last answer, read at once when there is none yet.
     if (pipelineState) showHealth();
     else refreshPipeline();
+    // The Board is retired (SP-729): its old addresses open the List of the same project, or of All Projects.
+    const retired = /^\/board(\/[^/]+)?$/.exec(location.pathname);
+    if (retired) history.replaceState(null, '', `/list${retired[1] ?? ''}`);
     const ticket = /^\/t\/([^/]+)$/.exec(location.pathname);
-    const project = /^\/(board|list|lanes)(?:\/([^/]+))?$/.exec(location.pathname);
+    const project = /^\/(list|lanes)(?:\/([^/]+))?$/.exec(location.pathname);
     const projects = location.pathname === '/projects';
     const newProject = location.pathname === '/projects/new';
     const details = !newProject && /^\/projects\/([^/]+)$/.exec(location.pathname);
@@ -1036,7 +1038,7 @@ export async function route({ place = null } = {}) {
       // "Tasks" in the header: the selected project (or All Projects), in the view last used.
       await drawTasks(savedTasksView());
     } else if (project && project[2] == null) {
-      // `/board` and `/list` with no project after them: All Projects (SP-402).
+      // `/list` and `/lanes` with no project after them: All Projects (SP-402).
       await drawProject(null, project[1]);
     } else if (project) {
       await drawProject(decodeURIComponent(project[2]), project[1]);

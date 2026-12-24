@@ -17,7 +17,7 @@ import { renderTilePicture, renderTilePopup, consoleFeature, featureColourIndex,
 export const ALL_PROJECTS_CHOICE = 'All Projects';
 
 /**
- * The one project picker every filter bar draws (SP-403): Board, List,
+ * The one project picker every filter bar draws (SP-403): List, Lanes,
  * Console, Topics, API Usage and Reporting. "Project: " and a dropdown of
  * every project by name, `current` (a slug) selected. Each option's value is
  * its slug, which the page opens on a change. Names are typed by people, so
@@ -506,7 +506,7 @@ export function renderLaneTile(t, project, status) {
 /**
  * The Lanes view (Tasks > Lanes) as HTML: the working stages across the top
  * (`head(column)` draws each heading, so the counts and colours are the
- * Board's), then one lane per project holding at least one task in them
+ * List's), then one lane per project holding at least one task in them
  * (`projects` is the picker's order, each `{ slug, name, prefix, logo }`),
  * each cell the lane's tasks in that stage as icon tiles. The page sizes the
  * tiles to their cell after drawing (laneFit). A project with none gets no

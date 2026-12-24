@@ -216,12 +216,12 @@ h3, h4, h5, h6 { font-size: var(--text-base); font-weight: 700; line-height: var
 .title-row > h1 { margin: 0; }
 .title-row > .toolbar { margin-bottom: 0; }
 p.page-desc { margin: calc(-1 * var(--space-3)) 0 var(--space-5); font-size: var(--page-desc-size); color: var(--ink-secondary); }
-/* Tabs (UI_DOCTRINE 5, SP-322): Board / List / Console and the Settings tabs, a row of their own under the title. */
+/* Tabs (UI_DOCTRINE 5, SP-322): List / Lanes / Console and the Settings tabs, a row of their own under the title. */
 nav.tabs { display: flex; margin: 0 0 var(--space-5); border-bottom: 2px solid var(--border-strong); }
 nav.tabs a { padding: var(--space-3) var(--space-5); margin-bottom: -2px; border-bottom: 3px solid transparent; background: transparent; color: var(--ink-secondary); font-size: var(--text-base); font-weight: 500; text-decoration: none; }
 nav.tabs a:hover { color: var(--ink-primary); }
 nav.tabs a[aria-current] { color: var(--tab-selected); font-weight: 700; border-bottom-color: var(--tab-selected); }
-/* The Tasks page's Board / List / Console tabs sit at the right of its title row (SP-326): no gap under them there, and the line under them only as wide as the tabs. */
+/* The Tasks page's List / Lanes / Console tabs sit at the right of its title row (SP-326): no gap under them there, and the line under them only as wide as the tabs. */
 .title-row > nav.tabs { margin: 0; }
 .quiet { color: var(--ink-secondary); }
 .error { color: var(--ink-error); font-weight: 600; }
@@ -385,7 +385,7 @@ button { font: inherit; padding: 0.4rem 1rem; }
 .tasks-bar, form.report-scope, form.usage-filter, .waiting-filters, .search-filters, .doc-filters { background: var(--table-filter-bg); color: var(--table-filter-ink); padding: var(--space-2) var(--space-3); border-radius: var(--radius-input); }
 /* Every filter bar's labels look the same: bold, "Project:" then its dropdown (SP-403). */
 .project-picker, .topic-picker, .type-picker, .class-filters label, form.search label { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
-/* The Pipeline Status pod (SP-168): when each loop stage runs next, between the search field and Board/List. */
+/* The Pipeline Status pod (SP-168): when each loop stage runs next, in the title row beside the view tabs. */
 .title-row .pipeline-pod { display: flex; flex-direction: column; align-items: center; margin: 10px 20px; margin-inline: auto; padding: 0.5rem 1.25rem; border: 1px solid var(--navy); border-radius: var(--radius-input); background: var(--pod-bg); font-size: var(--text-sm); color: var(--ink-primary); white-space: nowrap; cursor: pointer; text-align: center; font-family: inherit; }
 .title-row .pipeline-pod:hover { background: var(--pod-bg-hover); }
 .title-row .pipeline-pod:empty { display: none; }
@@ -601,35 +601,20 @@ th.count, td.count, th.open, td.open { text-align: right; font-variant-numeric: 
 dl.details { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-6); margin: 0 0 1.5rem; }
 dl.details dt { color: var(--ink-secondary); }
 dl.details dd { margin: 0; }
-.board { display: flex; gap: var(--space-4); align-items: flex-start; overflow-x: auto; padding-bottom: 1rem; }
-/* SP-214: the seven working stages share the page's width equally (each grows and shrinks from zero),
-   so all seven fit across the 1440px body; below a 10rem floor per column the board scrolls sideways. */
-.column { flex: 1 1 0; min-width: 10rem; background: var(--bg-hover); border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.5rem; }
-.column h2 { font-size: var(--text-base); margin: 0; }
-.column > summary { padding: 0.25rem; margin-bottom: 0.5rem; }
-.column:not([open]) > summary { margin-bottom: 0; }
-.card { display: flex; flex-direction: column; gap: var(--space-1); background: var(--bg-surface); border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.5rem 0.6rem; margin-bottom: 0.5rem; color: var(--ink-primary); text-decoration: none; font-size: var(--text-base); }
-.card:hover { box-shadow: var(--shadow-card); }
-.card .quiet { font-size: var(--text-sm); }
-.card .tag { margin-left: 0; margin-right: 0.3rem; }
-/* A long ticket name or tag wraps inside its card rather than widening the column. */
-.card .name, .card .tags { overflow-wrap: anywhere; min-width: 0; }
-/* All Projects: the project a card belongs to, small, under its name; a List row has a Project column. */
-.card .project-of { display: block; font-size: var(--text-sm); }
 details.group { border: 1px solid var(--border-black); border-radius: var(--radius-input); }
 .group { margin-bottom: 1rem; overflow: hidden; }
 .group h2 { font-size: var(--text-base); margin: 0; }
 .group > summary { padding: 0.5rem 0.75rem; }
 /* SP-196: every stage folds. Its heading reads name, then the count right-aligned,
    then one arrow (down open, right folded); the browser's own marker is hidden. */
-.column > summary, .group > summary { display: flex; align-items: center; gap: var(--space-3); cursor: pointer; list-style: none; }
-.column > summary::-webkit-details-marker, .group > summary::-webkit-details-marker { display: none; }
-.column > summary h2, .group > summary h2 { flex: 1; display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
-.column > summary .count, .group > summary .count { margin-left: auto; }
-.column > summary .fold, .group > summary .fold { font-size: var(--text-lg); line-height: 1; }
-.column > summary .fold::before, .group > summary .fold::before { content: '▸'; }
-.column[open] > summary .fold::before, .group[open] > summary .fold::before { content: '▾'; }
-.column > summary:focus-visible, .group > summary:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+.group > summary { display: flex; align-items: center; gap: var(--space-3); cursor: pointer; list-style: none; }
+.group > summary::-webkit-details-marker { display: none; }
+.group > summary h2 { flex: 1; display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
+.group > summary .count { margin-left: auto; }
+.group > summary .fold { font-size: var(--text-lg); line-height: 1; }
+.group > summary .fold::before { content: '▸'; }
+.group[open] > summary .fold::before { content: '▾'; }
+.group > summary:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
 /* A stage's table sits inside the stage's own box, so its wrap draws only the line under the heading. */
 .group > .table-wrap { border: 0; border-top: 1px solid var(--border-black); border-radius: 0; }
 .group tbody tr:hover { background: var(--bg-hover); }
@@ -678,11 +663,9 @@ span.action.answer-in-icon { color: var(--status-ok-ink); }
 .group table.with-project th.tags, .group table.with-project th.topics { width: 8%; }
 .group td { overflow-wrap: anywhere; }
 /* A stage's colour from the Settings page (app.mjs drawProject sets the three properties). */
-.column.coloured, .group.coloured { border-color: var(--stage-border); }
+.group.coloured { border-color: var(--stage-border); }
 .coloured > summary { background: var(--stage-tint); }
 .coloured h2, .coloured h2 .quiet, .coloured > summary .fold { color: var(--stage-text); }
-.column.coloured > summary { margin: -0.5rem -0.5rem 0.5rem; padding: 0.5rem 0.75rem; border-radius: calc(var(--radius-input) - 1px) calc(var(--radius-input) - 1px) 0 0; }
-.column.coloured:not([open]) > summary { margin-bottom: -0.5rem; border-radius: calc(var(--radius-input) - 1px); }
 .coloured > .table-wrap { border-top-color: var(--stage-border); }
 .quick { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-7); align-items: start; margin-bottom: 2rem; }
 .quick h1 { margin-top: 0; }
@@ -906,10 +889,7 @@ dialog.project-check::backdrop { background: var(--backdrop); }
 dialog.project-check p { margin: 0 1.5rem 1rem 0; }
 dialog.project-check .row { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 dialog.project-check button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
-/* His answer is in; the relay owes the next move (SP-93). */
-.answer-in { font-size: var(--text-sm); font-style: italic; color: var(--ink-secondary); }
-.card .answer-in { display: block; }
-/* On the ticket page it is the whole answer (SP-160): a boxed notice, not a grey aside. */
+/* His answer is in; the relay owes the next move (SP-93). On the ticket page it is the whole answer (SP-160): a boxed notice. */
 p.answer-in { font-size: var(--text-md); font-style: normal; color: var(--ink-primary); background: var(--brand-blue-tint); border-left: 4px solid var(--brand-blue); border-radius: var(--radius-sm); padding: 0.75rem 1rem; margin: 0 0 1rem; }
 /* SP-226: the pull request's live state, in place of the Merge button when it is merged or closed. */
 p.pr-state { font-size: var(--text-md); color: var(--ink-primary); background: var(--bg-hover); border-left: 4px solid var(--ink-secondary); border-radius: var(--radius-sm); padding: 0.75rem 1rem; margin: 0 0 1rem; }
@@ -961,7 +941,6 @@ ol.setup-steps .why { display: block; font-size: var(--text-sm); }
 .setup-next pre.failed { white-space: pre-wrap; }
 section.setups ul { padding-left: 1.5rem; }
 form.request .field-note { display: block; font-size: var(--text-sm); }
-.board-live { margin-top: 1rem; }
 
 /* The Docs page in two columns (SP-212): the Quick Claude Commands pod down the left third, the rest to its right; stacked on a narrow screen. */
 .docs-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-7); align-items: start; }
@@ -1220,7 +1199,7 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .overview-columns > section { min-width: 0; }
 .overview-columns > section > h2:first-child { margin-top: 0; }
 @media (max-width: 800px) { .overview-columns { grid-template-columns: minmax(0, 1fr); } }
-/* The project's Tasks under its Overview's two columns: the Tasks page's List, with links to its Board and List. */
+/* The project's Tasks under its Overview's two columns: the Tasks page's List, with a link to its List. */
 .overview-tasks { margin-top: var(--space-7); }
 .overview-tasks-head { display: flex; align-items: baseline; gap: var(--space-5); }
 .overview-tasks-links { display: flex; gap: var(--space-4); }

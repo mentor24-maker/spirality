@@ -14,7 +14,7 @@ import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
 
 /** The pages with a project picker (SP-403's Scope), each by the file that draws its bar. */
 const PICKER_PAGES = Object.freeze({
-  'Board and List': 'page-tasks.mjs',
+  'List and Lanes': 'page-tasks.mjs',
   Console: 'page-console.mjs',
   Topics: 'render-topics.mjs',
   'API Usage': 'render-usage.mjs',
@@ -92,11 +92,11 @@ test('the filter bar comes in one order: Project, the other pickers, search, the
   // The Console's bar: Project, the Features key; nothing missing leaves a gap.
   assert.equal(renderFilterBar({ project: 'P', after: 'K' }), 'PK');
   assert.equal(renderFilterBar({ project: 'P', pickers: ['', 'T'], search: '' }), 'PT');
-  // Board, List and Console all draw their bar through it.
+  // List, Lanes and Console all draw their bar through it.
   for (const file of ['page-tasks.mjs', 'page-console.mjs', 'page-reporting.mjs']) {
     assert.match(source(file), /renderFilterBar\(\{\s*project: renderProjectPicker\(/, `${file} draws its bar through renderFilterBar, Project first`);
   }
-  // SP-650: the pod is in the title row on Board, List and Console, never in the bar; all three draw that row through tasksHeader (SP-732).
+  // SP-650: the pod is in the title row on List, Lanes and Console, never in the bar; all three draw that row through tasksHeader (SP-732).
   assert.match(source('app.mjs'), /<h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod"/, 'the pod in the title row');
   for (const file of ['page-tasks.mjs', 'page-console.mjs']) {
     assert.match(source(file), /main\.innerHTML = `\$\{tasksHeader\(\{/, `${file}: the shared header`);

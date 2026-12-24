@@ -115,7 +115,7 @@ test('"your answer is in" and "Waiting on you" never disagree: an answered ticke
   } finally { await f.cleanup(); }
 });
 
-test('once his answer is in, Close and Go stand down too, and the ticket page, board and list draw the note', () => {
+test('once his answer is in, Close and Go stand down too, and the ticket page draws the note and the list a check', () => {
   const closeCard = moveCard('Close');
   const goCard = intakeCard();
   assert.match(renderCloseAction({ status: 'needs your input', closePhrase: 'close', comments: [{ body: closeCard }] }), /close-action/);
@@ -126,7 +126,7 @@ test('once his answer is in, Close and Go stand down too, and the ticket page, b
   const app = pageScript();
   assert.match(app, /\$\{renderAnswerIn\(t\)\}/, 'the ticket page draws the line');
   assert.match(app, /statusLabel\(t\)/, 'the ticket page writes the status with the note');
-  assert.equal(app.match(/t\.answerIn \? /g)?.length, 1, 'the board card draws the note; the list row draws a check instead (SP-201)');
+  assert.doesNotMatch(app, /t\.answerIn \? /, 'no row or tile writes the note; the list row draws a check instead (SP-201)');
 });
 
 test('the ticket page draws no reply box in any status, and the notice is boxed (SP-160, SP-613)', () => {
@@ -136,11 +136,10 @@ test('the ticket page draws no reply box in any status, and the notice is boxed 
   assert.doesNotMatch(app, /<form class="reply">|form\.reply|renderReplyForm|Post Reply|Reply as/, 'no reply box anywhere in the page code');
   assert.doesNotMatch(app, /#reply/, 'no address jumps to a box that is gone');
   assert.match(app, /reply: main\.querySelector\('form\.add-comment textarea'\)\?\.value \?\? ''/);
-  // The ticket page's notice: tinted, a blue bar on the left, ink, upright. The board and list note unchanged.
+  // The ticket page's notice: tinted, a blue bar on the left, ink, upright.
   const css = readFileSync(WEB('app.css'), 'utf8');
   const notice = /\np\.answer-in \{([^}]*)\}/.exec(css)?.[1] ?? '';
   for (const rule of [/font-style: normal/, /color: var\(--ink-primary\)/, /background: var\(--brand-blue-tint\)/, /border-left: \d+px solid var\(--brand-blue\)/, /padding: /]) assert.match(notice, rule);
-  assert.match(css, /\n\.answer-in \{ font-size: var\(--text-sm\); font-style: italic; color: var\(--ink-secondary\); \}/);
   assert.equal(renderAnswerIn({ answerIn: true }), '<p class="answer-in">Your answer is in. The relay acts on it at its next pass.</p>');
 });
 

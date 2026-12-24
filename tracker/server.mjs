@@ -348,8 +348,8 @@ const CLASS_CHOICES = Object.freeze(Object.fromEntries(Object.entries(CLASS_FIEL
 /**
  * Dane's page (tracker/web/): the only files served without a token, and the
  * only ones served at all, by name. The page holds no data; everything it
- * shows comes through the API below with his token. `/`, `/t/<id>`, `/board`,
- * `/board/<project>`, `/list`, `/list/<project>`, `/console` (every
+ * shows comes through the API below with his token. `/`, `/t/<id>`, `/board` and
+ * `/board/<project>` (retired: the page opens the List), `/list`, `/list/<project>`, `/console` (every
  * ticket in flight), `/new` (the New request
  * form), `/settings` (the stage colours) and `/set-password` (an emailed
  * link's page, `?link=<token>`, which the page reads and never sends back
@@ -1721,7 +1721,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [200, board];
     }
 
-    // Dane's page: All Projects on Board and List, every project's board at
+    // Dane's page: All Projects on List and Lanes, every project's board at
     // once, narrowed to the projects the caller may see (an admin or a loop
     // sees all, anyone else only the projects they are on), each ticket
     // naming its project.

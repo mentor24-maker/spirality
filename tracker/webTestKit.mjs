@@ -84,7 +84,7 @@ export const tasksHeaderSource = (app) => /function tasksHeader\([\s\S]*?\n\}\n/
 
 /**
  * The Add Task box's markup (SP-669): drawn by renderAddTask in page-add-task.mjs, shared
- * by Board, List and the Console. Tests that read "the drawn page" of Board and List add it
+ * by List, Lanes and the Console. Tests that read "the drawn page" of List and Lanes add it
  * to what they read, as it was part of drawProject's template before.
  */
 export const addTaskBox = (app) => {
