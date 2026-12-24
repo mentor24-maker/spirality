@@ -155,7 +155,7 @@ test('Waiting on You draws the shared Add Task box under the filter bar, for All
   const app = readFileSync(WEB('app.mjs'), 'utf8');
   const draw = /export async function drawWaiting\(\{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(draw, /renderWaitingFilters\([\s\S]*?\$\{filedNote\([\s\S]*?\$\{renderAddTask\(\{ projects, project: null, projectName: 'All Projects' \}\)\}[\s\S]*?<div class="waiting-lists">/, 'the box sits under the filter bar and above the lists');
-  assert.match(draw, /wireAddTask\(null, 'waiting', false\);/);
+  assert.match(draw, /wireAddTask\(null, 'waiting', false\);\s*wireSuggestSide\(null, 'waiting'\);/, 'the Suggest checkbox works here too (SP-723)');
   assert.doesNotMatch(draw, /<details class="add-task"/, 'drawn by the shared function, not a copy');
   const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   assert.match(wire, /if \(view === 'waiting'\) return drawWaiting\(opts\);/, 'the redraw step knows this page');

@@ -824,6 +824,7 @@ details.add-task form.request label.title-choice { display: flex; align-items: b
 /* Suggest Next Tasks (SP-251): beside Add Task, the same blue box; each suggestion a white row with its handle, place, Keep and title. */
 /* SP-303: the Suggest checkbox sits at the right end of the Add Task bar; its part shares the one blue box. */
 details.add-task > summary .suggest-switch { float: right; display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: 600; cursor: pointer; }
+details.add-task .pane-project { margin-top: 0.75rem; }
 details.add-task .suggest-next > .hint { margin-top: 0.75rem; }
 details.add-task .suggest-next .row:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
 details.add-task .suggest-next .file-row button.suggest-run { margin-left: auto; }

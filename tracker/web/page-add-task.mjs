@@ -13,23 +13,31 @@ import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
 
 /**
+ * The project picked in the box in All Projects, or null (SP-723). Held here
+ * so the page's redraws keep it; a reload, or filing from the form, asks again.
+ */
+let boxProject = null;
+
+/**
  * The Add Task box and the two dialogs it uses (SP-669): drawn by Board,
  * List, the Console and Waiting on You (SP-693) from here, so the views hold one box in one place,
  * under the filter bar. `project` is the slug shown, or null for All Projects
- * (SP-402: a Project picker of its own, and no Suggest side). Wire it with
- * wireAddTask, and for one project wireSuggestNext and wireSuggestSwitch.
+ * (SP-402: a Project picker of its own at the top, one for the form and for
+ * Suggest Next Tasks alike; SP-723). Wire it with
+ * wireAddTask and wireSuggestSide.
  */
 export function renderAddTask({ projects, project, projectName }) {
   const all = project == null;
   // Which side of the Add Task box shows: its Suggest checkbox, kept in this browser (SP-303).
-  // All Projects has no Suggest side: it reads one project (SP-402).
-  const suggesting = !all && savedSuggestSwitch();
+  const suggesting = savedSuggestSwitch();
+  // The project Suggest Next Tasks reads: the one shown, or in All Projects the one picked in the box, if any (SP-723).
+  const suggestFor = all ? (projects.find((p) => p.slug === boxProject)?.slug ?? null) : project;
   return `
     <details class="add-task">
-      <summary>Add Task${all ? '' : `<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"${suggesting ? ' checked' : ''}></label>`}</summary>
+      <summary>Add Task<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"${suggesting ? ' checked' : ''}></label></summary>
+      ${all ? `<div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>
+      <select id="add-project"><option value=""${suggestFor == null ? ' selected' : ''}>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === suggestFor ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div></div>` : ''}
       <form class="request fields"${suggesting ? ' hidden' : ''}>
-        ${all ? `<div class="beside"><label for="add-project">Project</label>
-        <select id="add-project" required><option value="" selected>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}">${escapeHtml(p.name)}</option>`).join('')}</select></div>` : ''}
         <div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">
           <label><input type="radio" name="title-mode" value="suggest"> Suggest a Title</label>
           <label><input type="radio" name="title-mode" value="own"> Write My Own Title</label>
@@ -49,16 +57,9 @@ export function renderAddTask({ projects, project, projectName }) {
         </fieldset>
         <div class="row"><button type="submit" class="btn btn-primary submit-task">Suggest Titles</button><button type="button" class="btn suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
       </form>
-      ${all ? '' : `<div class="suggest-next"${suggesting ? '' : ' hidden'}>
-        <p class="hint quiet">Reads the project (its plans, documents and code), its Context Documents and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
-        <label class="suggest-guidance">Guidance <textarea rows="3" placeholder="${suggestGuidancePlaceholder(savedSuggestShape(project))}">${escapeHtml(savedSuggestGuidance(project))}</textarea><span class="guidance-over" role="status"></span></label>
-        <div class="row run-row"><label class="suggest-shape">Answer <select>${renderSuggestShapeOptions(savedSuggestShape(project))}</select></label><label class="suggest-type">Type <select${savedSuggestShape(project) === 'map' ? ' disabled' : ''}>${renderSuggestTypeOptions(savedSuggestType(project))}</select></label><label class="suggest-leave-out"><input type="checkbox" value="leave-out"${savedSuggestLeaveOut(project) ? ' checked' : ''}${savedSuggestShape(project) === 'map' ? ' disabled' : ''}> Leave Out My Own Steps</label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
-        <p class="guided-by quiet" hidden></p>
-        <ol class="suggestions"></ol>
-        <div class="suggest-map" hidden></div>
-        <div class="row map-row" hidden><button type="button" class="btn btn-primary file-map">File as One Ticket</button><span class="map-filed"></span></div>
-        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button><span class="file-note note" role="status"></span></div>
-      </div>`}
+      <div class="suggest-side"${suggesting ? '' : ' hidden'}>
+        <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
+      </div>
     </details>
     <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">
       <form method="dialog">
@@ -77,6 +78,20 @@ export function renderAddTask({ projects, project, projectName }) {
         </div>
       </form>
     </dialog>`;
+}
+
+/** The Suggest Next Tasks part for one project, with what is kept for it; wireSuggestNext makes it work. */
+function renderSuggestPart(project) {
+  return `<div class="suggest-next">
+        <p class="hint quiet">Reads the project (its plans, documents and code), its Context Documents and its open tickets, and suggests what to do next. Put them in order, untick any you do not want, and file the rest as requests.</p>
+        <label class="suggest-guidance">Guidance <textarea rows="3" placeholder="${suggestGuidancePlaceholder(savedSuggestShape(project))}">${escapeHtml(savedSuggestGuidance(project))}</textarea><span class="guidance-over" role="status"></span></label>
+        <div class="row run-row"><label class="suggest-shape">Answer <select>${renderSuggestShapeOptions(savedSuggestShape(project))}</select></label><label class="suggest-type">Type <select${savedSuggestShape(project) === 'map' ? ' disabled' : ''}>${renderSuggestTypeOptions(savedSuggestType(project))}</select></label><label class="suggest-leave-out"><input type="checkbox" value="leave-out"${savedSuggestLeaveOut(project) ? ' checked' : ''}${savedSuggestShape(project) === 'map' ? ' disabled' : ''}> Leave Out My Own Steps</label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks</button><span class="run-note note" role="status"></span></div>
+        <p class="guided-by quiet" hidden></p>
+        <ol class="suggestions"></ol>
+        <div class="suggest-map" hidden></div>
+        <div class="row map-row" hidden><button type="button" class="btn btn-primary file-map">File as One Ticket</button><span class="map-filed"></span></div>
+        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button><span class="file-note note" role="status"></span></div>
+      </div>`;
 }
 
 /**
@@ -192,7 +207,7 @@ export function wireAddTask(shown, view, adding) {
   const choiceList = choices.querySelector('.choices');
   const button = form.querySelector('button.submit-task');
   const again = form.querySelector('button.suggest-again');
-  const pickProject = form.querySelector('#add-project');
+  const pickProject = box.querySelector('#add-project');
   // The project the task goes into: the one shown, or the one picked in All Projects (null until one is).
   const target = () => shown ?? (pickProject?.value || null);
   const draft = savedDraft();
@@ -239,7 +254,7 @@ export function wireAddTask(shown, view, adding) {
     const tick = box.querySelector('summary .suggest-switch input');
     if (tick) tick.checked = false;
     form.hidden = false;
-    const part = box.querySelector('.suggest-next');
+    const part = box.querySelector('.suggest-side');
     if (part) part.hidden = true;
     try { localStorage.setItem(SUGGEST_SWITCH_KEY, '0'); } catch { /* the form still shows; a reload shows the kept side */ }
   }
@@ -369,6 +384,8 @@ export function wireAddTask(shown, view, adding) {
       return;
     }
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* nothing kept */ }
+    // The next task asks for its project again: never guessed from the last one (SP-402).
+    boxProject = null;
     // The ticket is filed first; then each file goes up on its own, so one
     // that fails is named and the rest, and the ticket, still stand.
     const uploaded = [];
@@ -415,11 +432,11 @@ export function savedSuggestSwitch() {
  * its label's word) works that control and does not fold the box. The tick is kept in this browser, as the title toggle
  * is, so the minute's redraw and a reload keep the side he picked.
  */
-export function wireSuggestSwitch() {
+function wireSuggestSwitch() {
   const box = main.querySelector('details.add-task');
   const tick = box.querySelector('summary .suggest-switch input');
   const form = box.querySelector('form.request');
-  const part = box.querySelector('.suggest-next');
+  const part = box.querySelector('.suggest-side');
   tick.addEventListener('change', () => {
     try { localStorage.setItem(SUGGEST_SWITCH_KEY, tick.checked ? '1' : '0'); } catch { /* the box still works; a reload shows the Add Task side */ }
     form.hidden = tick.checked;
@@ -428,6 +445,29 @@ export function wireSuggestSwitch() {
     if (!box.open) box.dataset.openedBySwitch = '1';
     box.open = true;
   });
+}
+
+/**
+ * Wire the box's Suggest side: the checkbox, and Suggest Next Tasks for
+ * `shown`, the project the page shows. With no `shown` (All Projects,
+ * SP-723) it reads the project picked in the box's own picker: nothing can
+ * be run until one is, and picking another draws that project's part in its
+ * place. The pick (boxProject) never changes the page's own project filter.
+ */
+export function wireSuggestSide(shown, view) {
+  wireSuggestSwitch();
+  if (shown != null) { wireSuggestNext(shown, view); return; }
+  const box = main.querySelector('details.add-task');
+  const pick = box.querySelector('#add-project');
+  const wire = () => { if (pick.value) wireSuggestNext(pick.value, view, { shown: null, keepName: pick.selectedOptions[0].textContent }); };
+  pick.addEventListener('change', () => {
+    boxProject = pick.value || null;
+    // The picked option is now the drawn one, so the page's own redraw is not held back by it.
+    for (const o of pick.options) o.defaultSelected = o.selected;
+    box.querySelector('.suggest-part').innerHTML = pick.value ? renderSuggestPart(pick.value) : '';
+    wire();
+  });
+  wire();
 }
 
 /** The Suggest Next Tasks box's kept state for `slug`, or null. */
@@ -541,8 +581,12 @@ const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
  * drawn in place of the rows, and "File as One Ticket" files it as one
  * Documentation ticket in Requested, after the same project check. What it
  * filed is kept for that run, so pressing it again files nothing twice.
+ *
+ * `shown` is the project the page shows, null for All Projects (SP-723), so
+ * a redraw after filing stays on the page as it was; `keepName` then names
+ * the picked project in the project check's Keep button.
  */
-export function wireSuggestNext(slug, view) {
+function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
   // The Suggest Next Tasks part of the Add Task box (SP-303), and the box it folds in.
   const box = main.querySelector('details.add-task .suggest-next');
   const fold = box.closest('details.add-task');
@@ -581,6 +625,12 @@ export function wireSuggestNext(slug, view) {
   let mapState = null;
   let polling = false;
   let filing = false;
+  // All Projects: the box's project stays put while its rows are being filed (SP-723).
+  const pick = shown == null ? main.querySelector('details.add-task #add-project') : null;
+  const setFiling = (on) => {
+    filing = on;
+    if (pick) pick.disabled = on;
+  };
   // A run is going: File in This Order's end must not turn the Suggest button back on.
   let running = false;
   // A run's answer that came while filing: drawn when filing ends, so the
@@ -760,11 +810,11 @@ export function wireSuggestNext(slug, view) {
     if (!map || filing || running || mapState.mapFiled) return;
     const ticketOf = mapTicket(map);
     const filingState = mapState;
-    filing = true;
+    setFiling(true);
     mapButton.disabled = true;
     run.disabled = true;
     const done = (said) => {
-      filing = false;
+      setFiling(false);
       run.disabled = running;
       if (held !== undefined) {
         const latest = held;
@@ -785,7 +835,7 @@ export function wireSuggestNext(slug, view) {
     }
     let into = slug;
     if (suggest) {
-      const choice = await askProject(question, suggest);
+      const choice = await askProject(question, suggest, keepName);
       if (choice === 'move') into = suggest.slug;
       else if (choice !== 'keep') return done({ kind: 'info', text: 'Nothing was filed.' });
     }
@@ -806,7 +856,7 @@ export function wireSuggestNext(slug, view) {
     done(outcome);
     // The new ticket shows in its stage once the page reads again.
     try {
-      await drawAgain(() => drawView(slug, view));
+      await drawAgain(() => drawView(shown, view));
       const again = main.querySelector('details.add-task .suggest-next');
       if (again) again.closest('details.add-task').open = true;
     } catch (err) {
@@ -911,12 +961,12 @@ export function wireSuggestNext(slug, view) {
     const rows = ownRows(suggestions, state);
     if (rows.length < 2) return;
     const ticketOf = checklistTicket(suggestions, rows, state.at);
-    filing = true;
+    setFiling(true);
     fileButton.disabled = true;
     mineButton.disabled = true;
     run.disabled = true;
     const done = (text, kind) => {
-      filing = false;
+      setFiling(false);
       fileButton.disabled = running;
       run.disabled = running;
       if (held !== undefined) {
@@ -941,7 +991,7 @@ export function wireSuggestNext(slug, view) {
     done(said, 'quiet');
     // The new ticket shows in its stage once the page reads again; the box keeps its rows and says what was filed.
     try {
-      await drawAgain(() => drawView(slug, view));
+      await drawAgain(() => drawView(shown, view));
       const again = main.querySelector('details.add-task .suggest-next');
       if (again) {
         again.closest('details.add-task').open = true;
@@ -963,12 +1013,12 @@ export function wireSuggestNext(slug, view) {
       say(fileNote, 'Tick at least one suggestion to file.', 'error');
       return;
     }
-    filing = true;
+    setFiling(true);
     fileButton.disabled = true;
     mineButton.disabled = true;
     run.disabled = true;
     const done = (text, kind) => {
-      filing = false;
+      setFiling(false);
       fileButton.disabled = running;
       run.disabled = running;
       // A run that answered while filing is drawn now, over the rows just filed from.
@@ -998,7 +1048,7 @@ export function wireSuggestNext(slug, view) {
       }
       let into = slug;
       if (suggest) {
-        const choice = await askProject(question, suggest);
+        const choice = await askProject(question, suggest, keepName);
         if (choice === 'move') into = suggest.slug;
         else if (choice !== 'keep') return done(`${named()}${uncheckedLine()}Stopped before "${s.title}": nothing more was filed, and no order was set. Press File in This Order again to go on.`, 'error');
       }
@@ -1057,7 +1107,7 @@ export function wireSuggestNext(slug, view) {
     const note = fileNote.textContent;
     const noteKind = fileNote.classList.contains('error') ? 'error' : 'quiet';
     try {
-      await drawAgain(() => drawView(slug, view));
+      await drawAgain(() => drawView(shown, view));
       const again = main.querySelector('details.add-task .suggest-next');
       if (again) {
         again.closest('details.add-task').open = true;
