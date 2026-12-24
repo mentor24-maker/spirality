@@ -55,11 +55,13 @@ export function renderFilterBar({ project = '', pickers = [], search = '', after
  * search takes as its Project filter, a topic belonging to one project.
  * Names are typed by people, so every one is escaped.
  */
-export function renderTopicPicker(topics = []) {
+export function renderTopicPicker(topics = [], chosen = '') {
+  const on = (t) => chosen !== '' && String(t.id) === String(chosen);
   const options = topics.map((t) => (t.project == null
-    ? option(String(t.id), t.name, false)
-    : `<option value="${escapeHtml(String(t.id))}" data-project="${escapeHtml(t.project)}">${escapeHtml(`${t.name} (${t.projectName})`)}</option>`));
-  return `<label class="topic-picker">Topic: <select name="topic">${option('', 'Any', true)}${options.join('')}</select></label>`;
+    ? option(String(t.id), t.name, on(t))
+    : `<option value="${escapeHtml(String(t.id))}" data-project="${escapeHtml(t.project)}"${on(t) ? ' selected' : ''}>${escapeHtml(`${t.name} (${t.projectName})`)}</option>`));
+  const any = chosen === '' || !topics.some(on);
+  return `<label class="topic-picker">Topic: <select name="topic">${option('', 'Any', any)}${options.join('')}</select></label>`;
 }
 
 /**
@@ -81,6 +83,25 @@ export function renderClassFilters(classes = [], chosen = {}) {
 
 /** The class filters' value for "a ticket with none yet". */
 export const NO_CLASS = 'none';
+
+/**
+ * SP-737: the filter choices a page kept in the browser (`kept`, key -> value,
+ * and `topic`), cleaned against what the board offers now: a Type, Started By
+ * or How It Ended choice is kept only when it is Any-or-None or one of that
+ * filter's `classes` options, and a topic only when it is among `topics`.
+ * Anything else falls back to Any and is left out. Returns
+ * `{ picks, topic }`, `picks` holding only the class choices that were set.
+ */
+export function validPicks(kept, classes = [], topics = []) {
+  const picks = {};
+  for (const f of Array.isArray(classes) ? classes : []) {
+    const v = kept?.[f.key];
+    if (typeof v === 'string' && v && (v === NO_CLASS || (f.options ?? []).some((o) => o.value === v))) picks[f.key] = v;
+  }
+  const t = kept?.topic;
+  const topic = typeof t === 'string' && (topics ?? []).some((x) => String(x.id) === t) ? t : '';
+  return { picks, topic };
+}
 
 /**
  * SP-345: the board's columns with only the tickets every chosen class

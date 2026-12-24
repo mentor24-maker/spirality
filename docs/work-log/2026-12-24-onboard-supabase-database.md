@@ -18,6 +18,10 @@ is missing the wizard stops and names the page to open and the Doppler name to
 save it under. A refused or half-made project says what happened, and the
 rerun finds the one that was made instead of making a second.
 
-The checklist has a new section 7 for the database, including what the real
-account looked like when Phoebe looked (one organization visible, Pro plan, so
-the free-slot count is cautious until a wider token is saved).
+The step stores Supabase's new publishable and secret keys (the old anon and
+service_role keys are being retired, so they are only a fallback), and it
+stores the database password the moment the project exists, so a slow start or
+a failed key read cannot lose it. A project that is paused says so, and a plan
+the step cannot read is treated as an unknown cost, never as free.
+
+The checklist has a new section 7 for the database.

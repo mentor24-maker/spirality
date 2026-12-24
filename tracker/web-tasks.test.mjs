@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { searchTickets, PRIORITIES } from './pageData.mjs';
-import { renderProjectPicker, renderTopicPicker, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
+import { renderProjectPicker, renderTopicPicker, renderClassFilters, validPicks, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, drawnChoice, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
@@ -664,7 +664,7 @@ test('the Tasks toolbar picks a project from a dropdown, "Project: ", the one in
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
   assert.match(draw, /api\('GET', '\/projects'\),\n  \]\);/);
-  assert.match(draw, /tabs: viewSwitch\(board\.project, view\),\s*projects,\s*project: board\.project,\s*projectName: board\.projectName,\s*filters: renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\),/, 'the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
+  assert.match(draw, /tabs: viewSwitch\(board\.project, view\),\s*projects,\s*project: board\.project,\s*projectName: board\.projectName,\s*filters: renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\),/, 'the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
   assert.doesNotMatch(app, /Change project/);
   assert.match(draw, /querySelector\('\.project-picker select'\)\.addEventListener\('change', \(e\) => \{\s*history\.pushState\(null, '', at\(view, e\.target\.value\)\);\s*route\(\);/);
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
@@ -724,7 +724,7 @@ test('the search finds the demo\'s tickets in every project and names its status
 
 test('the Tasks page\'s toolbar holds the Search field, and Enter opens the results page', () => {
   const app = pageScript();
-  assert.match(app, /pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),/);
+  assert.match(app, /pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),/);
   assert.match(app, /history\.pushState\(null, '', searchAddress\(form\.elements\.q\.value\.trim\(\)\)\)/);
   assert.match(app, /renderSearchResults\(answer\)/);
 });
@@ -1350,4 +1350,93 @@ test('laneFit: a wide +N reserves several slots, and the page measures the cell 
   assert.match(script, /box\.height - edge\('paddingTop', 'paddingBottom'\) - edge\('borderTopWidth'/, 'height is the inner box');
   assert.match(script, /laneFit\(tiles\.length, width, height, gap, reserve\)/, 'the +N room is passed in');
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.lanes \.tile \{ box-sizing: border-box;/, 'a tile draws at the size it is counted at');
+});
+
+// ── Filters kept after a refresh (SP-737) ────────────────────────────────────
+
+const KEPT_CLASSES = [
+  { key: 'kind', label: 'Type', options: [{ value: 'Fix', label: 'Fix' }, { value: 'Feature', label: 'Feature' }] },
+  { key: 'startedBy', label: 'Started By', options: [{ value: 'operator', label: 'Operator' }] },
+];
+const KEPT_TOPICS = [{ id: 4, name: 'Docs' }, { id: 9, name: 'Usage' }];
+
+/** The page's own keeping functions, run against a fake browser storage and a fake picker. */
+function keptPage(stored, { storageOn = true } = {}) {
+  const src = pageScript();
+  const pick = (name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(src)[0];
+  const store = new Map(stored ? [['tracker-task-filters', JSON.stringify(stored)]] : []);
+  const localStorage = storageOn
+    ? { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
+    : { getItem() { throw new Error('off'); }, setItem() { throw new Error('off'); } };
+  const select = { value: '', addEventListener() {} };
+  const main = { querySelector: () => select };
+  const code = `const FILTERS_KEY = 'tracker-task-filters'; const pickedClass = {}; let filtersRead = false; let pickedTopic = '';
+${pick('keptFilters')}\n${pick('keepFilters')}\n${pick('applyKeptFilters')}\n${pick('heldTopic')}\n${pick('keepPickedFilters')}
+return { pickedClass, applyKeptFilters, heldTopic, keepPickedFilters };`;
+  const page = new Function('localStorage', 'main', 'validPicks', code)(localStorage, main, validPicks);
+  return { ...page, select, store };
+}
+
+test('a kept Type, Started By and Topic come back on a fresh draw of the List, and a dropped one falls back to Any (SP-737)', () => {
+  const page = keptPage({ kind: 'Fix', startedBy: 'gone', topic: '9' });
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  assert.deepEqual(page.pickedClass, { kind: 'Fix' }, 'a choice no longer on offer is dropped');
+  const html = renderClassFilters(KEPT_CLASSES, page.pickedClass);
+  assert.match(html, /<option value="Fix" selected>/);
+  assert.doesNotMatch(html, /value="operator" selected/);
+  assert.equal(page.heldTopic(), '9');
+  assert.match(renderTopicPicker(KEPT_TOPICS, page.heldTopic()), /<option value="9" selected>Usage<\/option>/);
+  assert.deepEqual(JSON.parse(page.store.get('tracker-task-filters')), { kind: 'Fix', topic: '9' }, 'what is left is kept');
+});
+
+test('a kept topic that is not on offer shows Any, and Any is kept as Any (SP-737)', () => {
+  const page = keptPage({ kind: 'Fix', topic: '77' });
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  assert.equal(page.heldTopic(), '');
+  page.pickedClass.kind = '';
+  page.keepPickedFilters();
+  const again = keptPage(JSON.parse(page.store.get('tracker-task-filters')));
+  again.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  assert.deepEqual(again.pickedClass, {});
+});
+
+test('with storage turned off a pick survives the redraw it starts (SP-737)', () => {
+  const page = keptPage(null, { storageOn: false });
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  page.pickedClass.kind = 'Fix';
+  page.select.value = '9';
+  page.keepPickedFilters();
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  assert.deepEqual(page.pickedClass, { kind: 'Fix' });
+  assert.equal(page.heldTopic(), '9');
+});
+
+test('a kept topic is drawn as the selected option, so the minute\'s redraw is not held as typing (SP-737)', () => {
+  const html = renderTopicPicker([{ id: 4, name: 'Docs', project: 'beta', projectName: 'B' }, { id: 9, name: 'Usage', project: 'beta', projectName: 'B' }], '9');
+  const options = [...html.matchAll(/<option value="([^"]*)"([^>]*)>/g)].map((m) => ({ value: m[1], defaultSelected: /selected/.test(m[2]) }));
+  assert.equal(drawnChoice(options), '9');
+  assert.equal(redrawHold({ fields: [{ focused: false, value: '9', initial: drawnChoice(options) }] }), null);
+});
+
+test('a redraw writes nothing to storage, and an answer with no filter list keeps every pick (SP-737)', () => {
+  const page = keptPage({ kind: 'Fix', topic: '9' });
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  page.store.set('tracker-task-filters', JSON.stringify({ kind: 'Feature', topic: '4' }));
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
+  assert.deepEqual(JSON.parse(page.store.get('tracker-task-filters')), { kind: 'Feature', topic: '4' }, 'a redraw saved nothing');
+  page.applyKeptFilters(undefined, KEPT_TOPICS);
+  assert.deepEqual(page.pickedClass, { kind: 'Fix' }, 'no classes in the answer: the picks stay');
+});
+
+test('List, Lanes and Console all fill their filters from the kept choices before drawing, and save on each change (SP-737)', () => {
+  const tasks = readFileSync(WEB('page-tasks.mjs'), 'utf8');
+  const consolePage = readFileSync(WEB('page-console.mjs'), 'utf8');
+  const app = readFileSync(WEB('app.mjs'), 'utf8');
+  assert.match(tasks, /if \(!into\) applyKeptFilters\(board\.classes, board\.topics \?\? \[\]\);\n  \/\/ SP-345[^\n]*\n  const columns = filterByClass/);
+  assert.match(tasks, /pickedClass\[select\.name\] = select\.value;\s*keepPickedFilters\(\);/);
+  assert.match(consolePage, /applyKeptFilters\(answer\.classes, topics\);/);
+  assert.match(consolePage, /pickedClass\[select\.name\] = select\.value;\s*keepPickedFilters\(\);/);
+  assert.match(consolePage, /renderTopicPicker\(topics, heldTopic\(\)\)/);
+  assert.match(consolePage, /wireKeptTopic\(\);/);
+  assert.doesNotMatch(app, /tracker-task-filters|pickedClass/, 'the shared helper holds no page\'s name or key');
 });

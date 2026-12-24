@@ -9,7 +9,7 @@
  */
 import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup } from './render.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
-import { pickedClass, searchForm, wireSearch } from './page-tasks.mjs';
+import { pickedClass, searchForm, wireSearch, applyKeptFilters, heldTopic, wireKeptTopic, keepPickedFilters } from './page-tasks.mjs';
 import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
 
 /**
@@ -275,11 +275,13 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     showProject();
   }
   const inProject = consoleForProject(answer, pickedProject);
-  // SP-668: the Type, Started By and How It Ended picks List and Lanes keep (page-tasks.mjs pickedClass) filter the map too.
-  const shown = { ...inProject, tickets: filterByClass([{ tickets: inProject.tickets }], pickedClass)[0].tickets };
   // The Topic picker offers the picked project's topics, or every project's, each naming its project (as on List and Lanes).
   const topics = (answer.topics ?? []).filter((t) => !pickedProject || t.project === pickedProject)
     .map((t) => (pickedProject ? { id: t.id, name: t.name } : t));
+  // SP-737: the choices kept in the browser fill the filters before the map is narrowed.
+  applyKeptFilters(answer.classes, topics);
+  // SP-668: the Type, Started By and How It Ended picks List and Lanes keep (page-tasks.mjs pickedClass) filter the map too.
+  const shown = { ...inProject, tickets: filterByClass([{ tickets: inProject.tickets }], pickedClass)[0].tickets };
   // Where each tile was, read the moment before the map is drawn again (SP-335).
   const before = mapTiles();
   // The standard Tasks header (SP-732); its filter bar is List and Lanes' (SP-383), then the Features key.
@@ -291,7 +293,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     projectName: answer.projects.find((p) => p.slug === pickedProject)?.name ?? 'All Projects',
     filters: renderFilterBar({
       project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
-      pickers: [renderTopicPicker(topics), renderClassFilters(answer.classes, pickedClass)],
+      pickers: [renderTopicPicker(topics, heldTopic()), renderClassFilters(answer.classes, pickedClass)],
       search: searchForm(''),
       after: renderFeatureKey(shown.tickets),
     }),
@@ -334,9 +336,11 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   for (const select of main.querySelectorAll('.class-filters select')) {
     select.addEventListener('change', () => {
       pickedClass[select.name] = select.value;
+      keepPickedFilters();
       drawConsole().catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
     });
   }
+  wireKeptTopic();
   wireSearch();
   placeOnMap();
   showLanesRunning();
