@@ -976,25 +976,30 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   and makes the project through Supabase's management address
   (`https://api.supabase.com`) with an access token kept in the tracker home's
   Doppler config as `SUPABASE_ACCESS_TOKEN`. It stores `SUPABASE_URL`,
-  `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` and (only when it made the
-  project) `SUPABASE_DB_PASSWORD` in the project's `dopplerProject` and
-  `dopplerConfig`. The keys go in through one file made for the upload and
-  removed straight after; none is ever an argument, a log line, a printed line
-  or part of the state file.
+  `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` (Supabase's new
+  `sb_publishable_...` and `sb_secret_...` keys, read with `reveal=true` so
+  the values come back) and (only when it made the project)
+  `SUPABASE_DB_PASSWORD` in the project's `dopplerProject` and `dopplerConfig`.
+  Only when a project has no new pair does it fall back to the legacy
+  `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`, which Supabase retires
+  in early 2027; the done line says which kind was stored. The address and the
+  password are stored the moment the project exists, before the wait and the
+  key read, so a later failure cannot lose the password. The values go in
+  through one file made for the upload and removed straight after; none is
+  ever an argument, a log line, a printed line or part of the state file.
+  The access token needs the permissions "API Keys: Read" and "API Key
+  Secrets: Read" to read the key values; a 403 on that read stops with those
+  words.
 - **Who.** Making the access token is **Dane's, a browser login**: when it is
   missing the step stops (kind `paste`, the page in the stop's `link`) naming
   <https://supabase.com/dashboard/account/tokens> and the Doppler name to save
   it under; nothing is made. The rest is the wizard's, on his one y: it asks
   `Run these now, here, in this Terminal? [y/N]`, and under `--no-prompt` or
   without a Terminal it stops with the rerun command, having made nothing.
-- **What the account is like today (CAS-358, 2026-12-24).** Phoebe's read-only
-  look found that the Supabase key saved for her is a limited one that shows a
-  single organization, on the Pro plan, so it cannot say how many free slots
-  Dane has, nor whether Supabase counts the free limit per person or per
-  organization. The step therefore counts the cautious way: every running
-  project in every organization on the free plan, so a paused one frees its
-  slot. The free limit and the organization are his answers. A wider access
-  token, saved as above, lets the step see all three organizations.
+- **The free slots.** The step counts every running project in every
+  organization on the free plan the token can see; paused projects do not
+  count. A plan it cannot read for any organization makes the cost unknown,
+  which always stops. The free limit and the organization are his answers.
 - **Check.** The cost check runs before anything is made, on every run: a
   project of that name already in the organization is `no charge: already
   there`; the organization on the free plan with a slot left is `no charge`;
@@ -1004,8 +1009,10 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   each back from Doppler. A refusal or a half-made project prints
   `FAILED: database: <what was seen>` (the password and token are taken out of
   Supabase's words first); the rerun finds the project that was made by its
-  name and carries on, never making a second. A project found with its
-  address and keys already in Doppler is `already done`. One the step finds
+  name and carries on, never making a second. A project found paused is a
+  `FAILED` that says so (unpause it in Supabase's dashboard; the step never
+  changes a project). A project found with its address and keys already in
+  Doppler is `already done`. One the step finds
   with no keys stored gets them stored, but not the database password, which
   Supabase only lets the maker see: reset it in Supabase's dashboard if it is
   needed. `npm run onboard:look` has a `Database:` row from the answers alone;

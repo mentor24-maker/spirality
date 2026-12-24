@@ -157,8 +157,8 @@ import { CONFIG_FILE, findConfigFile, loadProjectConfig, ProjectConfigError, wit
 import { AnswersError, answersFile, expandHome, loadAnswers, onboardDir, resolveAnswers, slugFromName } from '../../lib/onboardAnswers.mjs';
 import { machineUserPending } from '../../lib/onboardSettings.mjs';
 import {
-  KEY_NAMES, READY_STATUS, SupabaseError, TOKEN_NAME, TOKEN_PAGE, createSupabase, databaseCost, findOrganization, findProject,
-  makePassword, projectUrl, readKeys, scrub,
+  KEY_NAMES, READY_STATUS, SupabaseError, TOKEN_NAME, TOKEN_PAGE, chooseKeys, createSupabase, databaseCost, findOrganization, findProject,
+  isPaused, makePassword, projectRef, projectUrl, readKeys, scrub,
 } from '../../lib/onboardSupabase.mjs';
 import { ciVerdict, SETUP_BRANCH } from '../../lib/onboardCopy.mjs';
 import { LANES, installerCommand, parseStatus, releasePlan } from '../../lib/onboardLanes.mjs';
@@ -1061,11 +1061,12 @@ export async function onboard(opts, deps) {
       const dopplerArgs = ['--project', answers.dopplerProject, '--config', answers.dopplerConfig, '--no-check-version'];
       const stored = (key) => run('doppler', ['secrets', 'get', key, '--plain', ...dopplerArgs]);
       const present = (key) => { const r = stored(key); return r.code === 0 && r.out.trim() !== ''; };
-      const wanted = [KEY_NAMES.url, KEY_NAMES.anon, KEY_NAMES.service];
       let found = findProject(projects, org, name);
-      if (found && wanted.every(present)) {
+      const keysThere = (pair) => pair.every(present);
+      if (found && present(KEY_NAMES.url) && (keysThere([KEY_NAMES.publishable, KEY_NAMES.secret]) || keysThere([KEY_NAMES.anon, KEY_NAMES.service]))) {
         skip(step, `${name} is in ${org.name ?? org.slug} and its address and keys are in Doppler ${answers.dopplerProject}/${answers.dopplerConfig}`);
       } else {
+        if (found && isPaused(found)) fail(step, `${name} is in ${org.name ?? org.slug} but Supabase says it is paused (${found.status}); unpause it in Supabase's dashboard, then rerun. This step never changes a project`);
         const doing = found ? `${name} is already in ${org.name ?? org.slug}; this stores its address and keys` : `this makes the Supabase project ${name} in ${org.name ?? org.slug} (${answers.supabaseRegion}) and stores its address and keys`;
         const block = [`cd ${shellQuote(spiralityDir)}`, rerunCommand({ ...opts, noPrompt: false })];
         deps.print('');
@@ -1076,42 +1077,54 @@ export async function onboard(opts, deps) {
         const typed = await deps.ask('Run these now, here, in this Terminal? [y/N] ');
         if (typed == null) stop(step, 'not run (no Terminal here to ask in); rerun in a Terminal on the Mini', paste);
         if (!saidYes(typed)) stop(step, 'not run (you did not answer y); nothing was made. Rerun and answer y', paste);
+        // The values reach Doppler through a file made for this one upload and removed
+        // straight after: never an argument (ps shows those) and never the log.
+        const file = join(onboardDir(homeConfig), `${slug}-database.env`);
+        const store = (values, secrets, what, lost) => {
+          try {
+            deps.mkdir?.(dirname(file));
+            deps.writeText(file, `${values.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n')}\n`, 0o600);
+            const up = run('doppler', ['secrets', 'upload', file, ...dopplerArgs, '--silent']);
+            if (up.code !== 0) fail(step, `storing ${what} in Doppler ${answers.dopplerProject}/${answers.dopplerConfig} failed (exit ${up.code}: ${scrub(last(up.err || up.out), secrets) || 'no reason given'})${lost}`);
+          } finally {
+            try { deps.remove?.(file); } catch { /* the next run writes it again */ }
+          }
+          for (const [key, value] of values) {
+            const back = stored(key);
+            if (back.code !== 0 || back.out.trim() !== value) fail(step, `${key} does not read back from Doppler ${answers.dopplerProject}/${answers.dopplerConfig}`);
+          }
+        };
         let madeNow = false;
         if (!found) {
           say(step, `making ${name} in ${org.name ?? org.slug} (${answers.supabaseRegion})`);
           const body = { name, organization_slug: org.slug, db_pass: password, region: answers.supabaseRegion };
           found = await seen('Supabase refused or did not finish making the project; a rerun finds it if it was made', () => supa.createProject(body));
-          if (!found?.id) fail(step, 'Supabase answered the creation with no project reference; a rerun finds the project if it was made');
+          if (!projectRef(found)) fail(step, 'Supabase answered the creation with no project reference; a rerun finds the project if it was made');
           madeNow = true;
         }
-        const ref = found.id;
+        const ref = projectRef(found);
+        const secrets = [password, token];
+        const stored1 = [];
+        // The password is only ever known now, so it is stored the moment the project
+        // exists, before the wait and the key read can fail.
+        if (madeNow) {
+          stored1.push([KEY_NAMES.url, projectUrl(ref)], [KEY_NAMES.password, password]);
+          store(stored1, secrets, 'the new project\'s address and database password', `; ${name} was made, and its database password is lost with this run: reset it in Supabase's dashboard. A rerun stores the address and keys`);
+        }
         let status = found.status ?? null;
         for (let tries = 0; ; tries += 1) {
           if (String(status).toUpperCase() === READY_STATUS) break;
-          if (tries >= 60) fail(step, `${name} was made but Supabase still says ${status ?? 'nothing'} after 5 minutes; rerun carries on with it`);
+          if (tries >= 60) fail(step, `${name} was made but Supabase still says ${status ?? 'nothing'} after 5 minutes; rerun carries on with it${madeNow ? ` (its address and ${KEY_NAMES.password} are already stored)` : ''}`);
           if (tries) await deps.sleep(5000);
           status = (await seen(`reading ${name} back failed`, () => supa.project(ref)))?.status ?? null;
         }
         const keys = readKeys(await seen(`reading ${name}'s keys failed`, () => supa.apiKeys(ref)));
-        if (!keys.anon || !keys.service) fail(step, `${name} is ready, but Supabase gave no ${!keys.anon ? 'anon' : 'service_role'} key for it; rerun to try again`);
-        const values = [[KEY_NAMES.url, projectUrl(ref)], [KEY_NAMES.anon, keys.anon], [KEY_NAMES.service, keys.service], ...(madeNow ? [[KEY_NAMES.password, password]] : [])];
-        const secrets = [password, keys.anon, keys.service, token];
-        const file = join(onboardDir(homeConfig), `${slug}-database.env`);
-        // The keys reach Doppler through a file made for this one upload and removed
-        // straight after: never an argument (ps shows those) and never the log.
-        try {
-          deps.mkdir?.(dirname(file));
-          deps.writeText(file, `${values.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n')}\n`, 0o600);
-          const up = run('doppler', ['secrets', 'upload', file, ...dopplerArgs, '--silent']);
-          if (up.code !== 0) fail(step, `storing the keys in Doppler ${answers.dopplerProject}/${answers.dopplerConfig} failed (exit ${up.code}: ${scrub(last(up.err || up.out), secrets) || 'no reason given'})${madeNow ? `; ${name} was made, and its database password is lost with this run: reset it in Supabase's dashboard. A rerun stores the address and keys` : ''}`);
-        } finally {
-          try { deps.remove?.(file); } catch { /* the next run writes it again */ }
-        }
-        for (const [key, value] of values) {
-          const back = stored(key);
-          if (back.code !== 0 || back.out.trim() !== value) fail(step, `${key} does not read back from Doppler ${answers.dopplerProject}/${answers.dopplerConfig}`);
-        }
-        done(step, `${name} ${madeNow ? 'made' : 'found'} in ${org.name ?? org.slug}, ready; ${values.map(([k]) => k).join(', ')} stored in Doppler ${answers.dopplerProject}/${answers.dopplerConfig} and read back${madeNow ? '' : ` (${KEY_NAMES.password} is only known when the project is made, so it is not stored)`}`);
+        const chosen = chooseKeys(keys);
+        if (!chosen) fail(step, `${name} is ready, but Supabase gave neither a publishable and secret key nor an anon and service_role key with a value for it${madeNow ? `; its address and ${KEY_NAMES.password} are already stored` : ''}; rerun to try again`);
+        const values = [...(madeNow ? [] : [[KEY_NAMES.url, projectUrl(ref)]]), ...chosen.values];
+        store(values, [...secrets, ...chosen.values.map(([, v]) => v)], 'the keys', '');
+        const all = [...stored1, ...values];
+        done(step, `${name} ${madeNow ? 'made' : 'found'} in ${org.name ?? org.slug}, ready; ${all.map(([k]) => k).join(', ')} stored in Doppler ${answers.dopplerProject}/${answers.dopplerConfig} and read back (${chosen.kind === 'new' ? 'the publishable and secret keys' : 'the legacy anon and service_role keys: Supabase retires them in early 2027'})${madeNow ? '' : ` (${KEY_NAMES.password} is only known when the project is made, so it is not stored)`}`);
       }
     }
 
