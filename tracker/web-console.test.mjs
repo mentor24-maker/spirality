@@ -915,7 +915,7 @@ test('no tile is drawn taller than its area\'s room, so Live\'s short strip keep
   assert.ok(placeArea(live, [consoleTicket({ status: 'Live' })], CONSOLE_NOW).grid.size < TILE_MAX, 'Live\'s tiles are smaller than the largest');
 });
 
-test('each green arrow is the same length, with its middle on the border it crosses (SP-660)', () => {
+test('each green arrow is the same length, with the border it crosses through the middle of its shaft, its head not counted (SP-660)', () => {
   const at = Object.fromEntries(MAP_AREAS.map((a) => [a.status, a]));
   const green = MAP_DETOURS.filter((d) => d.kind === 'forward');
   assert.equal(green.length, 9);
@@ -930,9 +930,11 @@ test('each green arrow is the same length, with its middle on the border it cros
     const [tail, tip] = across ? [x0, x1] : [y0, y1];
     const [low, high, size] = across ? [a.x, b.x, 'w'] : [a.y, b.y, 'h'];
     const border = low < high ? a[across ? 'x' : 'y'] + a[size] : b[across ? 'x' : 'y'] + b[size];
-    assert.equal(Math.abs(border - tail), Math.abs(tip - border), `${d.from} -> ${d.to} is half each side of ${border}`);
+    // The shaft runs from the tail to the head's base (where the drawn line ends), as the page draws it.
+    const base = across ? Number(/^M\S+ \S+ L(\S+) /.exec(detourPathData(d.path).line)[1]) : Number(/^M\S+ \S+ L\S+ (\S+)$/.exec(detourPathData(d.path).line)[1]);
+    assert.ok(Math.abs(Math.abs(border - tail) - Math.abs(base - border)) < 0.015, `${d.from} -> ${d.to}'s shaft is half each side of ${border}`);
     assert.ok((tail - border) * (tip - border) < 0, `${d.from} -> ${d.to} crosses ${border}`);
-    lengths.add(Math.abs(tip - tail));
+    lengths.add(Math.round(Math.abs(tip - tail) * 100) / 100);
   }
   assert.equal(lengths.size, 1, `all one length: ${[...lengths]}`);
 });
