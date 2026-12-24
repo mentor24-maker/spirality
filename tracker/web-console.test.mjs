@@ -563,7 +563,7 @@ const consoleDraw = () => /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \
 
 test('the Console has a row under its title: Project picker, then the Features key (SP-383; the pod moved to the title row, SP-650)', () => {
   const draw = consoleDraw();
-  assert.match(draw, /tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',[\s\S]*?filters: renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\),/);
+  assert.match(draw, /tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',[\s\S]*?filters: renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics, heldTopic\(\)\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\),/);
   // The pod is filled and opens Pipeline Status as on List and Lanes.
   assert.match(tasksHeaderSource(pageScript()), /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">[\s\S]*<div class="pipeline-details"><\/div>/);
   assert.match(draw, /wirePipeline\(\);\s*refreshPipeline\(\);/);
@@ -577,7 +577,7 @@ test('the Console\'s row is List and Lanes\' filter bar: Project, Topic, the cla
     assert.ok(draw.includes(present), `the Console draws ${present}`);
   }
   assert.match(draw, /filterByClass\(\[\{ tickets: inProject\.tickets \}\], pickedClass\)/, 'the class filters narrow the map\'s tickets');
-  assert.match(draw, /pickedClass\[select\.name\] = select\.value;\s*drawConsole\(\)/, 'a class filter picked here is the one List and Lanes keep');
+  assert.match(draw, /pickedClass\[select\.name\] = select\.value;\s*keepPickedFilters\(\);\s*drawConsole\(\)/, 'a class filter picked here is the one List and Lanes keep');
 });
 
 test('the Project picker starts on All Projects; choosing a project leaves only its tickets on the map, its counts and its Features key (SP-383)', () => {
