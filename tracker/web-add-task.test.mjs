@@ -79,8 +79,12 @@ test('the Add Task box takes files: the ticket is filed first, then each file go
   const app = pageScript();
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
-  assert.match(draw, /<label for="files">Files<\/label>\s*<input id="files" type="file" multiple aria-describedby="files-hint">/, 'several at once');
-  assert.match(draw, /Files are not kept in the saved draft: after a reload, pick them again\./);
+  assert.match(draw, /<label for="files">Files<\/label><button type="button" class="section-info files-info-open" aria-haspopup="dialog" aria-label="About Files" title="About Files">\$\{INFO_ICON\}<\/button><\/div>\s*<input id="files" type="file" multiple aria-describedby="files-info-text"><\/div>/, 'several at once; the "i" beside the label, no standing instructions (SP-719)');
+  assert.match(draw, /<dialog class="[^"]*files-info"[^>]*>.*<h2 id="files-info-title">Files<\/h2>.*<p id="files-info-text">Screenshots, PDFs or notes, up to 10 MB each\. Files are not kept in the saved draft: after a reload, pick them again\.<\/p>/, 'the words, exactly, in the popup');
+  const form = draw.slice(draw.indexOf('<form class="request fields"'), draw.indexOf('</form>'));
+  assert.doesNotMatch(form, /class="hint"|<dialog/, 'the form shows no instructions, and the popup sits outside it, so it never submits it');
+  assert.match(wire, /addEventListener\('click', \(\) => filesInfo\.showModal\(\)\);/);
+  assert.match(wire, /if \(clickedOutside\(e, filesInfo\) \|\| e\.target\.closest\('button'\)\) filesInfo\.close\(\);/);
   // Filed first, then the files, one at a time; a failure is kept by name and the ticket stands.
   const filed = wire.indexOf("api('POST', `/projects/${encodeURIComponent(into)}/tickets`");
   const sent = wire.indexOf('await uploadFile(ticket.id, file);');

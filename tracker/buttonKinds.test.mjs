@@ -34,7 +34,7 @@ export const EXCEPTIONS = Object.freeze({
   sort: 'a table heading that sorts its column',
   link: 'a button written as a link in a sentence ("Forgot Password?")',
   'feature-pick': 'a Console tile\'s feature chip, a filter that toggles',
-  'section-info': 'the "i" icon beside a Reporting section\'s heading, which opens that section\'s explanation (SP-557)',
+  'section-info': 'the "i" icon beside a Reporting section\'s heading (SP-557) or the Add Task form\'s Files label (SP-719), which opens its explanation',
   'kpi-open': 'a Reporting KPI figure\'s label, a headline that opens a details dialog',
   key: 'an entry in the Tasks by Day chart\'s key, a switch that shows or hides its bars (SP-633)',
   'pipeline-pod': 'the Pipeline Status pod in the Tasks toolbar, a card that opens a dialog',

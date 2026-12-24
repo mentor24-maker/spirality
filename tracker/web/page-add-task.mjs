@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions } from './render.mjs';
+import { INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions } from './render.mjs';
 import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -48,9 +48,8 @@ export function renderAddTask({ projects, project, projectName }) {
         </div>
         <label for="description">Description</label>
         <textarea id="description"></textarea>
-        <div class="beside"><label for="files">Files</label>
-        <input id="files" type="file" multiple aria-describedby="files-hint">
-        <span class="hint" id="files-hint">Screenshots, PDFs or notes, up to 10 MB each. Files are not kept in the saved draft: after a reload, pick them again.</span></div>
+        <div class="beside"><div class="label-info"><label for="files">Files</label><button type="button" class="section-info files-info-open" aria-haspopup="dialog" aria-label="About Files" title="About Files">${INFO_ICON}</button></div>
+        <input id="files" type="file" multiple aria-describedby="files-info-text"></div>
         <fieldset class="title-choices" hidden>
           <legend>Pick a Title</legend>
           <div class="choices"></div>
@@ -61,6 +60,7 @@ export function renderAddTask({ projects, project, projectName }) {
         <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
       </div>
     </details>
+    <dialog class="kpi-details section-info-dialog files-info" aria-labelledby="files-info-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="files-info-title">Files</h2><div class="kpi-details-body"><p id="files-info-text">Screenshots, PDFs or notes, up to 10 MB each. Files are not kept in the saved draft: after a reload, pick them again.</p></div><div class="row"><button type="button" class="btn">Close</button></div></dialog>
     <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">
       <form method="dialog">
         <button type="submit" class="close" aria-label="Close">×</button>
@@ -210,6 +210,10 @@ export function wireAddTask(shown, view, adding) {
   const pickProject = box.querySelector('#add-project');
   // The project the task goes into: the one shown, or the one picked in All Projects (null until one is).
   const target = () => shown ?? (pickProject?.value || null);
+  // The "i" beside Files opens what the picker takes (SP-719): shut by ×, Close, Escape or a click outside, and focus goes back to the "i".
+  const filesInfo = main.querySelector('dialog.files-info');
+  form.querySelector('button.files-info-open').addEventListener('click', () => filesInfo.showModal());
+  filesInfo.addEventListener('click', (e) => { if (clickedOutside(e, filesInfo) || e.target.closest('button')) filesInfo.close(); });
   const draft = savedDraft();
   title.value = draft.title;
   description.value = draft.description;
@@ -886,13 +890,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     info.querySelector('.suggestion-info-body').innerHTML = renderSuggestionInfo(suggestion, { repo });
     info.showModal();
   });
-  // A click on the backdrop lands on the dialog itself; one on its own
-  // padding does too, so only a click beyond its edges closes it.
-  info.addEventListener('click', (e) => {
-    if (e.target !== info) return;
-    const r = info.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) info.close();
-  });
+  info.addEventListener('click', (e) => { if (clickedOutside(e, info)) info.close(); });
   info.addEventListener('close', () => {
     // A redraw since may have replaced the row: focus the i drawn for the same suggestion.
     const index = infoOpener?.dataset.index;
@@ -1128,6 +1126,17 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     show(latest);
     // A run or unfiled rows are drawn, but the box stays shut until he opens it (SP-701).
   })();
+}
+
+/**
+ * Whether a click landed outside an open dialog. One on the backdrop lands on
+ * the dialog itself; one on its own padding does too, so only a click beyond
+ * its edges counts.
+ */
+function clickedOutside(e, dialog) {
+  if (e.target !== dialog) return false;
+  const r = dialog.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
 }
 
 /**
