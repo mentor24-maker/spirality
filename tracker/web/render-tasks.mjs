@@ -450,7 +450,7 @@ export function renderWaitingFilters(rows = [], chosen = {}, statusLabel = (s) =
   const projects = [...new Map(rows.map((t) => [t.project, { slug: t.project, name: t.projectName }])).values()].sort((a, b) => byText(a.name, b.name));
   const statuses = [...new Set(rows.map((t) => t.status))].sort();
   const statusPicker = `<label class="status-picker">Status: <select name="status">${option('', 'Any', !chosen.status)}${statuses.map((s) => option(s, statusLabel(s), s === chosen.status)).join('')}</select></label>`;
-  return `<form class="toolbar tasks-bar waiting-filters">${renderFilterBar({
+  return `<form class="waiting-filters">${renderFilterBar({
     project: renderProjectPicker(projects, chosen.project ?? '', { all: true }),
     pickers: [
       statusPicker,

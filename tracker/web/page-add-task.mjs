@@ -119,9 +119,11 @@ export function openAddTask(open = true) {
 /**
  * Draw the view the Add Task box sits on again: the Console, or Board / List
  * for `slug` (SP-669). Filing and the Suggest side's own redraws use it so the
- * page stays where it was.
+ * page stays where it was. A page that is about more than a project (one
+ * ticket, a search; SP-733) gives its own redraw as `view`, a function taking `opts`.
  */
 function drawView(slug, view, opts) {
+  if (typeof view === 'function') return view(opts);
   if (view === 'waiting') return drawWaiting(opts);
   return view === 'console' ? drawConsole(opts) : drawProject(slug, view, opts);
 }
@@ -428,7 +430,8 @@ export function wireAddTask(shown, view, adding, tasks = null) {
       }
     }
     // Filed in another project: open its board, where the new ticket is. All Projects shows it where it is.
-    if (shown != null && into !== shown) {
+    // So does a page with its own redraw (SP-733): the ticket or the search he was on.
+    if (shown != null && into !== shown && typeof view === 'string') {
       if (view === 'console') { try { localStorage.setItem(PROJECT_KEY, into); } catch { /* the Console draws the project it was shown */ } } else history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
     }
     try {
@@ -446,7 +449,7 @@ let lastTasks = null;
 /**
  * The right column, Closest to Launching (SP-721): the picked project's tasks,
  * or every project's until one is picked, redrawn as the picker changes. A
- * page that read no board (Waiting on You) reads one each time the box opens;
+ * page that read no board (Waiting on You, a ticket, Search) reads one each time the box opens;
  * a read that fails is said in the column, and the form still works.
  */
 function wireClosest(box, shown, tasks) {
@@ -454,7 +457,7 @@ function wireClosest(box, shown, tasks) {
   const pick = box.querySelector('#add-project');
   let known = tasks ?? lastTasks;
   const draw = () => {
-    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick?.value || null }), { named: shown == null });
+    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick?.value || (tasks ? null : shown) }), { named: shown == null });
   };
   pick?.addEventListener('change', draw);
   draw();

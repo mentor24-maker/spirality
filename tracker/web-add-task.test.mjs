@@ -165,7 +165,7 @@ test('the Add Task box checks the project before filing: asks "Did you mean ...?
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   assert.match(app, /\$\{unchecked \? UNCHECKED_NOTE : ''\}/);
   // Filed elsewhere: X's board opens, naming X's new ticket id.
-  assert.match(wire, /if \(shown != null && into !== shown\) \{\s*if \(view === 'console'\) \{ try \{ localStorage\.setItem\(PROJECT_KEY, into\); \}/, 'the Console remembers the project it was filed in');
+  assert.match(wire, /if \(shown != null && into !== shown && typeof view === 'string'\) \{\s*if \(view === 'console'\) \{ try \{ localStorage\.setItem\(PROJECT_KEY, into\); \}/, 'the Console remembers the project it was filed in');
   assert.match(wire, /else history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);/);
   // The question box: the words of the ticket, File in X, Keep in the project shown, and a close.
   assert.match(draw, /<dialog class="project-check"[^>]*>\s*<form method="dialog">/);
@@ -1072,4 +1072,20 @@ test('after a filing the project picker stays locked until the page is drawn aga
   assert.match(wire, /info\.onclick = /);
   assert.match(wire, /info\.onclose = /);
   assert.doesNotMatch(wire, /info\.addEventListener\(/, 'a listener added per pick would pile up');
+});
+
+test('a ticket and a search draw themselves again after a filing, so he stays where he was, and the list beside the form keeps to the ticket\'s project (SP-733)', () => {
+  const app = pageScript();
+  assert.match(/function drawView\([\s\S]*?\n\}/.exec(app)[0], /^function drawView\(slug, view, opts\) \{\s*if \(typeof view === 'function'\) return view\(opts\);/);
+  // The ticket: its own project, and whatever is typed on the ticket carried over the redraw.
+  const ticket = /async function drawTicket\([\s\S]*?\n\}\n/.exec(app)[0];
+  assert.match(ticket, /const again = \(opts\) => drawTicket\(t\.id, null, panel\?\.typed\(\) \?\? null, opts\);\s*wireAddTask\(t\.project, again, false\);\s*wireSuggestSide\(t\.project, again\);/);
+  assert.ok(ticket.indexOf('wireEditPanel(t)') < ticket.indexOf('const again ='));
+  assert.match(app, /return \{\s*typed,/);
+  assert.match(ticket, /location\.hash === '#comments' && !refreshing && !filed/, 'a filing is not scrolled past');
+  // Search: the Project filter's project, or the box asks.
+  const search = /async function drawSearch\([\s\S]*?\n\}\n/.exec(app)[0];
+  assert.match(search, /const again = \(opts\) => drawSearch\(params, opts\);\s*wireAddTask\(within\?\.slug \?\? null, again, false\);\s*wireSuggestSide\(within\?\.slug \?\? null, again\);/);
+  // A page that read no board narrows the every-project list to its own project.
+  assert.match(app, /closestToLaunching\(known, \{ project: pick\?\.value \|\| \(tasks \? null : shown\) \}\)/);
 });

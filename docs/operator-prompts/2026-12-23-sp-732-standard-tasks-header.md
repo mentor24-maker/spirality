@@ -5,3 +5,7 @@ A thread run by hand from Spirality's folder on the MacBook.
 1. > Please fast track sp-732
 
    Led to: [SP-732](http://mac-mini.local:4180/t/SP-732), "Standardizing Tasks header", built by this session ahead of the four tickets it was set to wait on: one shared header for Board, List, Lanes and the Console. Intake had split Task Details, Waiting on You and Search into [SP-733](http://mac-mini.local:4180/t/SP-733), "Standardize headers on Task Details, Waiting on You and Search", which waits for this one.
+
+2. > fast track SP-733 too
+
+   Led to: SP-733 built by this session, stacked on SP-732 because both change the same files; its pull request waits for SP-732's [PR #635](https://github.com/mentor24-maker/spirality/pull/635) to merge.
