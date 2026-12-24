@@ -79,6 +79,9 @@ export async function boardTickets(f, slug) {
 export const unescape = (html) => html.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[e]);
 export const codes = (html) => [...html.matchAll(/<code>([\s\S]*?)<\/code>/g)].map((m) => unescape(m[1]));
 
+/** The standard Tasks header's source (SP-732): app.mjs tasksHeader, the one place its rows are written. */
+export const tasksHeaderSource = (app) => /function tasksHeader\([\s\S]*?\n\}\n/.exec(app)[0];
+
 /**
  * The Add Task box's markup (SP-669): drawn by renderAddTask in page-add-task.mjs, shared
  * by Board, List and the Console. Tests that read "the drawn page" of Board and List add it

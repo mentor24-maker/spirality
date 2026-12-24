@@ -8,9 +8,9 @@
  * same file as a ticket that changes another.
  */
 import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
-import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
+import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch } from './page-tasks.mjs';
-import { renderAddTask, filedNote, filedPod, wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
+import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
 
 /**
  * The Console view (SP-233): every ticket in flight on every project he can
@@ -288,25 +288,25 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     .map((t) => (pickedProject ? { id: t.id, name: t.name } : t));
   // Where each tile was, read the moment before the map is drawn again (SP-335).
   const before = mapTiles();
-  // SP-383: the row under the title holds the same filter bar as Board and List (Project, Topic, class filters, Search), then the Features key (SP-650: the pod is in the title row).
-  main.innerHTML = `
-    <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${all || slug ? viewSwitch(slug, 'console') : ''}</div>
-    ${renderAddTask({ projects: answer.projects, project: pickedProject || null, projectName: answer.projects.find((p) => p.slug === pickedProject)?.name ?? 'All Projects' })}
-    ${filedNote(warned, lastWarning.unchecked, lastWarning.notUploaded)}
-    <div class="toolbar tasks-bar">${renderFilterBar({
-    project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
-    pickers: [renderTopicPicker(topics), renderClassFilters(answer.classes, pickedClass)],
-    search: searchForm(''),
-    after: renderFeatureKey(shown.tickets),
-  })}</div>
-    <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
-      <form method="dialog">
-        <button type="submit" class="close" aria-label="Close">×</button>
-        <h2 id="pipeline-status-title">Pipeline Status</h2>
-        <div class="pipeline-details"></div>
-        <div class="row"><button type="submit" class="btn">Close</button></div>
-      </form>
-    </dialog>
+  // The standard Tasks header (SP-732); its filter bar is Board and List's (SP-383), then the Features key.
+  main.innerHTML = `${tasksHeader({
+    step: 'Console',
+    tabs: all || slug ? viewSwitch(slug, 'console') : '',
+    projects: answer.projects,
+    project: pickedProject || null,
+    projectName: answer.projects.find((p) => p.slug === pickedProject)?.name ?? 'All Projects',
+    filters: renderFilterBar({
+      project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
+      pickers: [renderTopicPicker(topics), renderClassFilters(answer.classes, pickedClass)],
+      search: searchForm(''),
+      after: renderFeatureKey(shown.tickets),
+    }),
+    filed,
+    uploaded,
+    warned,
+    unchecked: lastWarning.unchecked,
+    notUploaded: lastWarning.notUploaded,
+  })}
     <dialog class="route-help" aria-labelledby="route-help-title">
       <form method="dialog">
         <button type="submit" class="close" aria-label="Close">×</button>
@@ -363,5 +363,4 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   }
   slideTiles(before);
   showFeaturePick();
-  putTrail([{ label: 'Tasks' }, { label: 'Console' }]);
 }

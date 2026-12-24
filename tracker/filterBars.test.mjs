@@ -96,9 +96,10 @@ test('the filter bar comes in one order: Project, the other pickers, search, the
   for (const file of ['page-tasks.mjs', 'page-console.mjs', 'page-reporting.mjs']) {
     assert.match(source(file), /renderFilterBar\(\{\s*project: renderProjectPicker\(/, `${file} draws its bar through renderFilterBar, Project first`);
   }
-  // SP-650: the pod is in the title row on Board, List and Console, never in the bar.
+  // SP-650: the pod is in the title row on Board, List and Console, never in the bar; all three draw that row through tasksHeader (SP-732).
+  assert.match(source('app.mjs'), /<h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod"/, 'the pod in the title row');
   for (const file of ['page-tasks.mjs', 'page-console.mjs']) {
-    assert.match(source(file), /<h1>Tasks<\/h1><button type="button" class="pipeline-pod"/, `${file}: the pod in the title row`);
+    assert.match(source(file), /main\.innerHTML = `\$\{tasksHeader\(\{/, `${file}: the shared header`);
     assert.doesNotMatch(source(file), /pod: '/, `${file}: no pod slot in the bar`);
   }
 });

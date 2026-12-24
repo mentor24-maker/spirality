@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { contrast, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
-import { WEB, drawnCss } from './webTestKit.mjs';
+import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
 // ── The Console view (SP-233) ────────────────────────────────────────────────
 
@@ -404,13 +404,14 @@ test('the Console page: /in-flight and the stage colours drawn, a Console link b
   // Each place becomes a CSS value set from the page's code, never a style attribute.
   const place = /function placeOnMap\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(place, /el\.style\.setProperty\(prop, el\.dataset\[key\]\)/);
-  assert.match(draw, /<div class="tasks-head title-row"><h1>Tasks<\/h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\${all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>/, 'the pod then the tabs at the right of the title row, as on Board and List (SP-326, SP-650)');
+  assert.match(tasksHeaderSource(app), /<div class="tasks-head title-row"><h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{tabs\}<\/div>/, 'the pod then the tabs at the right of the title row, as on Board and List (SP-326, SP-650)');
+  assert.match(draw, /tasksHeader\(\{\s*step: 'Console',\s*tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',/);
   // The view switch names all four in Title Case, the current one marked.
   const sw = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(sw, /\['board', 'Board', [^\]]+\], \['list', 'List', [^\]]+\], \['lanes', 'Lanes', [^\]]+\], \['console', 'Console', '\/console'\]/);
   assert.match(sw, /<nav class="tabs" aria-label="View">/, 'a tab bar (UI_DOCTRINE 5, SP-322), not a segmented control');
   assert.match(sw, /v === current \? ' aria-current="page"' : ''/);
-  assert.match(/async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2], /\$\{viewSwitch\(board\.project, view\)\}/);
+  assert.match(/async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2], /tabs: viewSwitch\(board\.project, view\),/);
   // "Tasks" in the header reopens the Console when it was chosen last.
   assert.match(app, /await drawTasks\(savedTasksView\(\)\);/);
   assert.match(/async function drawTasks\(view, opts = \{\}\) \{([\s\S]*?)\n\}/.exec(app)[1], /if \(view === 'console'\) \{\s*history\.replaceState\(null, '', '\/console'\);\s*return drawConsole\(\{ adding: opts\.adding \}\);/);
@@ -535,9 +536,9 @@ const consoleDraw = () => /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \
 
 test('the Console has a row under its title: Project picker, then the Features key (SP-383; the pod moved to the title row, SP-650)', () => {
   const draw = consoleDraw();
-  assert.match(draw, /\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*\$\{renderAddTask\([^\n]*\)\}\s*\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\)\}<\/div>/);
+  assert.match(draw, /tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',[\s\S]*?filters: renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\),/);
   // The pod is filled and opens Pipeline Status as on Board and List.
-  assert.match(draw, /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">[\s\S]*<div class="pipeline-details"><\/div>/);
+  assert.match(tasksHeaderSource(pageScript()), /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">[\s\S]*<div class="pipeline-details"><\/div>/);
   assert.match(draw, /wirePipeline\(\);\s*refreshPipeline\(\);/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.tasks-bar \.feature-key \{ margin: 0; \}/);
@@ -596,7 +597,7 @@ test('the Console\'s project is the one Board and List remember: read on every d
   assert.match(draw, /pickedProject = answer\.projects\.some\(\(p\) => p\.slug === project\) \? project : '';/);
   assert.match(draw, /pickedProject = e\.target\.value;[\s\S]*localStorage\.setItem\(PROJECT_KEY, picked \? picked\.slug : ALL_PROJECTS\);[\s\S]*localStorage\.setItem\(PROJECT_NAME_KEY, picked \? picked\.name : 'All Projects'\);[\s\S]*showProject\(\);\s*route\(\);/);
   // After a project change the Features key is drawn afresh; a pick it no longer lists is released.
-  assert.match(draw, /showFeaturePick\(\);\s*putTrail/);
+  assert.match(draw, /slideTiles\(before\);\s*showFeaturePick\(\);\s*$/);
   const show = /function showFeaturePick\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(show, /if \(!picks\.some\(\(b\) => b\.dataset\.feature === pickedFeature\)\) pickedFeature = null;/);
   assert.match(show, /main\.querySelectorAll\('\.feature-pick'\)/);
@@ -615,7 +616,7 @@ test('a click on a feature in the key dims every other tile, a second click show
   const app = pageScript();
   const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(draw, /pickedFeature = pickedFeature === b\.dataset\.feature \? null : b\.dataset\.feature;/);
-  assert.match(draw, /showFeaturePick\(\);\s*putTrail/, 'the pick is put back after every draw');
+  assert.match(draw, /slideTiles\(before\);\s*showFeaturePick\(\);\s*$/, 'the pick is put back after every draw');
   const show = /function showFeaturePick\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(show, /tile\.classList\.toggle\('dimmed', pickedFeature !== null && !has\)/);
   // A "+N More" tile dims only when none of the tickets it holds is the picked feature.
@@ -999,15 +1000,16 @@ test('SP-669: the Console draws the one shared Add Task box above the filter bar
   const app = pageScript();
   const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   // One box, drawn by the shared function: Board and List call it too, and the markup lives nowhere else.
-  assert.match(draw, /\$\{renderAddTask\(\{ projects: answer\.projects, project: pickedProject \|\| null, projectName: [^}]*\}\)\}/);
+  assert.match(draw, /projects: answer\.projects,\s*project: pickedProject \|\| null,\s*projectName: [^\n]*,\n/);
   assert.equal((app.match(/<section class="add-task"/g) || []).length, 1, 'the box markup is in one place');
-  assert.match(app, /\$\{renderAddTask\(\{ projects, project: board\.project, projectName: board\.projectName \}\)\}/, 'Board and List draw it from the same function');
+  assert.match(tasksHeaderSource(app), /\$\{renderAddTask\(\{ projects, project, projectName \}\)\}/, 'Board, List, Lanes and the Console draw it from the same function');
   // SP-722: the box, the filing note, the filter bar, then the map.
-  assert.ok(draw.indexOf('renderAddTask(') < draw.indexOf('${filedNote(') && draw.indexOf('${filedNote(') < draw.indexOf('renderFilterBar('), 'above the filter bar');
-  assert.ok(draw.indexOf('renderAddTask(') < draw.indexOf('renderConsole(shown'), 'above the map');
+  const header = tasksHeaderSource(app);
+  assert.ok(header.indexOf('renderAddTask(') < header.indexOf('${filedNote(') && header.indexOf('${filedNote(') < header.indexOf('${filters}'), 'above the filter bar');
+  assert.ok(draw.indexOf('tasksHeader({') < draw.indexOf('renderConsole(shown'), 'above the map');
   assert.match(draw, /wireAddTask\(pickedProject \|\| null, 'console', adding, inProject\.tickets\.map\([^\n]+\);\s*wireSuggestSide\(pickedProject \|\| null, 'console'\);/);
   // Filed, or after a Suggest run files, the page draws the Console again with the filed pod.
-  assert.match(draw, /\$\{filed \? filedPod\(filed, uploaded\) : ''\}/);
+  assert.match(draw, /\n    filed,\n    uploaded,\n/);
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   assert.match(add, /function drawView\(slug, view, opts\) \{\s*if \(view === 'waiting'\) return drawWaiting\(opts\);\s*return view === 'console' \? drawConsole\(opts\) : drawProject\(slug, view, opts\);/);
   assert.equal((add.match(/drawProject\(/g) || []).length, 1, 'every redraw goes through drawView');
