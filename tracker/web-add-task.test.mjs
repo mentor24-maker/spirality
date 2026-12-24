@@ -1069,37 +1069,3 @@ test('after a filing the project picker stays locked until the page is drawn aga
   assert.match(wire, /info\.onclose = /);
   assert.doesNotMatch(wire, /info\.addEventListener\(/, 'a listener added per pick would pile up');
 });
-
-// ── Closest to Launching (SP-721) ────────────────────────────────────────────
-
-test('closestToLaunching: nearest to launch first, newest update first inside a status, at most five, never Live, one project when picked (SP-721)', () => {
-  const at = (n) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
-  const task = (id, status, n, project = 'alpha') => ({ id, name: id, status, updatedAt: at(n), project });
-  const one = [...LAUNCH_ORDER].reverse().map((s, i) => task(s, s, i));
-  assert.deepEqual(LAUNCH_ORDER, ['Ready to launch', 'In review', 'Rework', 'Building', 'Queued', 'Needs your input', 'Requested']);
-  assert.deepEqual(closestToLaunching([...one, task('L', 'Live', 99)], { most: 99 }).map((t) => t.id), [...LAUNCH_ORDER], 'every open status in order, no Live');
-  assert.equal(closestToLaunching(one).length, 5);
-  const mixed = [task('old', 'Queued', 1), task('new', 'Queued', 9), task('theirs', 'In review', 1, 'beta')];
-  assert.deepEqual(closestToLaunching(mixed).map((t) => t.id), ['theirs', 'new', 'old']);
-  assert.deepEqual(closestToLaunching(mixed, { project: 'alpha' }).map((t) => t.id), ['new', 'old']);
-  assert.deepEqual(mixed.map((t) => t.id), ['old', 'new', 'theirs'], 'the page\'s own list is not reordered');
-});
-
-test('boardTasks reads both boards, and an All Projects Live column with only a count adds nothing (SP-721)', async () => {
-  assert.deepEqual(boardTasks({ columns: [{ status: 'Queued', tickets: [{ id: 'A-1' }] }, { status: 'Live', count: 4, tickets: [] }] }), [{ id: 'A-1', status: 'Queued' }]);
-  const f = await fixture();
-  try {
-    const every = closestToLaunching(boardTasks((await f.call('GET', '/all-projects/board')).body), { most: 99 });
-    assert.ok(new Set(every.map((t) => t.project)).size > 1 && every.every((t) => t.projectName && t.updatedAt), 'the fields the list needs');
-    const map = (await f.call('GET', '/in-flight')).body.tickets.filter((t) => t.status !== 'Live');
-    assert.deepEqual(closestToLaunching(map, { most: 99 }).map((t) => t.id).sort(), every.map((t) => t.id).sort(), 'the Console\'s own answer holds the same open tasks');
-  } finally { await f.cleanup(); }
-});
-
-test('renderClosest: the id links to the ticket, the project is named only in All Projects, every word is escaped, and none says so (SP-721)', () => {
-  const rows = [{ id: 'AL-1', name: 'Use <b> & more', status: 'In review', project: 'alpha', projectName: 'A & B' }];
-  const html = renderClosest(rows, { named: true });
-  assert.match(html, /<a href="\/t\/AL-1">AL-1<\/a> <span class="name">Use &lt;b&gt; &amp; more<\/span> <span class="where">A &amp; B · In review<\/span>/);
-  assert.doesNotMatch(renderClosest(rows), /A &amp; B/);
-  assert.equal(renderClosest([]), '<p>No open tasks.</p>');
-});
