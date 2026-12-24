@@ -28,4 +28,8 @@ A thread run by hand from Spirality's folder on the MacBook.
 
 7. > SP-721 is Live, open the PR for SP-722
 
-   Led to: SP-722 brought up to date and checked, with the three small notes from the review of #624 fixed in it. SP-721 was still In review and #630 unmerged, so SP-722's pull request waits for it.
+   Led to: SP-722 brought up to date and checked, with the three small notes from the review of #624 fixed in it. SP-721 was still In review and #630 unmerged, so SP-722's pull request waited for it.
+
+8. > yes, merge PR #630 and open the PR for SP-722
+
+   Led to: #630 merged by the relay on his "merge" on the ticket, and SP-722's pull request opened once SP-721 was Live.
