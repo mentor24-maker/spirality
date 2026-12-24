@@ -442,6 +442,12 @@ class Stop extends Error {
  *                                                        on how it was worked out)
  *   { unknown: true, why }, null, or a throw             could not be worked out
  * An unknown cost is never treated as free.
+ *
+ * A check is handed `{ slug, step }` and must itself see whether the thing it
+ * would pay for is already there, and answer `{ free: true, why: 'already
+ * there: ...' }` before it looks up any price. The wizard gates every step that
+ * declares a check, even one the last run finished, because a finished step
+ * (repo, import) can do its work again.
  */
 export function normalizeCost(got) {
   if (got && got.free === true && !got.unknown && !(got.amount > 0)) return { kind: 'free', why: String(got.why ?? 'nothing to pay') };
@@ -494,14 +500,6 @@ export async function onboard(opts, deps) {
   // is renamed over it, and is read back (rule 5).
   const sFile = stateFile(homeConfig, slug);
   const iso = () => new Date(deps.now()).toISOString();
-  // What the last run left for each step (SP-710): a step it finished is not
-  // charged for again, so the cost gate skips it.
-  const priorOutcome = (() => {
-    try {
-      const got = JSON.parse(deps.readText(sFile) ?? 'null');
-      return new Map((Array.isArray(got?.steps) ? got.steps : []).map((s) => [s.step, s.outcome]));
-    } catch { return new Map(); }
-  })();
   const state = initialState(slug, iso());
   let stateBroken = null;
   let stateWarned = false;
@@ -536,7 +534,10 @@ export async function onboard(opts, deps) {
   const readApprovals = () => {
     const text = deps.readText(cFile);
     if (text == null) return [];
-    try { const got = JSON.parse(text); return Array.isArray(got?.approvals) ? got.approvals : []; } catch { return []; }
+    let got;
+    try { got = JSON.parse(text); } catch (err) { fail('cost', `${cFile} is there but does not parse (${err.message}); fix or remove it, your earlier yeses are in it`); }
+    if (!Array.isArray(got?.approvals)) fail('cost', `${cFile} does not hold an approvals list; fix or remove it, your earlier yeses are in it`);
+    return got.approvals;
   };
   const gate = async (name) => {
     const check = deps.costChecks?.[name];
@@ -570,10 +571,9 @@ export async function onboard(opts, deps) {
     record(name, 'cost', `you approved: ${line}`);
   };
   const begin = async (name) => {
-    const before = priorOutcome.get(name);
     mark(name, 'running', null);
-    // A step the last run finished only skips, so it has nothing to charge.
-    if (before === 'done' || before === 'skip') return;
+    // The gate always runs for a step that declares a check: a step the last run
+    // finished may still do the work again (repo, import).
     await gate(name);
   };
   const done = (step, line) => { say(step, line); record(step, 'done', line); mark(step, 'done', line); };

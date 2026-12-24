@@ -2153,9 +2153,6 @@ test('a charge does nothing until Dane says yes; his yes is kept and a rerun doe
   assert.deepEqual({ ...kept.approvals[0], at: 'x' }, { step: 'look', amount: 25, per: 'month', chargedBy: 'Stand-In Cloud', at: 'x' });
   assert.match(kept.approvals[0].at, / MT$/);
   assert.match(readFileSync(c.logFile, 'utf8'), /\| look \| cost \| you approved: \$25\.00 per month/);
-  const stateData = JSON.parse(readFileSync(c.statePath, 'utf8'));
-  stateData.steps.find((s) => s.step === 'look').outcome = 'stopped';
-  writeFileSync(c.statePath, JSON.stringify(stateData));
   const again = c.asker('n');
   c.w.printed = [];
   assert.equal(await costRun(c, COST_CHARGE, {}, { ask: again.ask }), 0, out(c.w));
@@ -2206,10 +2203,6 @@ test('no Terminal to ask in: the charge stops and nothing is kept', async (t) =>
 test('after his yes, a changed amount asks again', async (t) => {
   const c = costWorld(t);
   assert.equal(await costRun(c, COST_CHARGE, {}, { ask: c.asker('y').ask }), 0, out(c.w));
-  // The first run finished its step; put it back as unfinished so the gate applies.
-  const stateData = JSON.parse(readFileSync(c.statePath, 'utf8'));
-  stateData.steps.find((s) => s.step === 'look').outcome = 'stopped';
-  writeFileSync(c.statePath, JSON.stringify(stateData));
   const again = c.asker('n');
   assert.equal(await costRun(c, { ...COST_CHARGE, amount: 40 }, {}, { ask: again.ask }), 3, out(c.w));
   assert.equal(again.seen.length, 1, 'asked again for the new amount');
@@ -2224,13 +2217,37 @@ test('a step with no cost check behaves as before, and the files hold no key', a
   assert.doesNotMatch(out(c.w), /cost:/);
 });
 
-test('a step the last run finished is not gated again, even if the price moved or the check cannot answer', async (t) => {
+test('a finished step whose check answers "already there" carries on, nothing asked, even though the price moved', async (t) => {
   const c = costWorld(t);
   assert.equal(await costRun(c, COST_CHARGE, {}, { ask: c.asker('y').ask }), 0, out(c.w));
   const quiet = c.asker('n');
-  assert.equal(await costRun(c, { ...COST_CHARGE, amount: 99 }, {}, { ask: quiet.ask }), 0, out(c.w));
-  assert.equal(quiet.seen.length, 0, 'nothing asked for a finished step');
-  assert.equal(await costRun(c, () => { throw null; }, {}, { ask: quiet.ask }), 0, out(c.w));
+  c.w.printed = [];
+  assert.equal(await costRun(c, { free: true, why: 'already there: the thing exists' }, {}, { ask: quiet.ask }), 0, out(c.w));
+  assert.equal(quiet.seen.length, 0);
+  assert.match(out(c.w), /cost: no charge: already there/);
+});
+
+test('a step whose saved outcome is skip is still gated when its check reports a new charge', async (t) => {
+  const c = costWorld(t);
+  const repoRun = (check, ask) => c.homeOpts({}, { costChecks: { repo: async () => check }, ask });
+  assert.equal(await repoRun({ free: true, why: 'already there: the repository exists' }, c.asker('n').ask), 0, out(c.w));
+  assert.equal(JSON.parse(readFileSync(c.statePath, 'utf8')).steps.find((x) => x.step === 'repo').outcome, 'skip');
+  c.w.repoExists = false;
+  c.w.calls = [];
+  const no = c.asker('n');
+  assert.equal(await repoRun({ ...COST_CHARGE, amount: 99 }, no.ask), 3, out(c.w));
+  assert.equal(no.seen.length, 1);
+  assert.equal(c.w.calls.some((x) => x.startsWith('gh repo create')), false, 'nothing was created');
+  assert.equal(JSON.parse(readFileSync(c.statePath, 'utf8')).stop.kind, 'cost');
+});
+
+test('an approvals file that does not parse is a FAILED naming it, and is not overwritten', async (t) => {
+  const c = costWorld(t);
+  mkdirSync(dirname(c.costFile), { recursive: true });
+  writeFileSync(c.costFile, '{ not json');
+  assert.equal(await costRun(c, COST_CHARGE, {}, { ask: c.asker('y').ask }), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: cost: .*cost-approvals\.json is there but does not parse/);
+  assert.equal(readFileSync(c.costFile, 'utf8'), '{ not json');
 });
 
 test('an unfinished step whose check throws null stops as an unknown cost, not a crash', async (t) => {

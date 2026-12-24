@@ -75,9 +75,14 @@ not be worked out stops the same way and is never treated as free (there is no
 amount to say yes to, so it always stops). His yes is kept beside the answers,
 in `~/loop-logs/onboard/<slug>.cost-approvals.json` (step, amount, how often,
 who charges, Mountain time; never a key), so a rerun does not ask again; a
-changed amount, schedule or charger asks again. A step the last run finished
-(its saved outcome is done or skip) is not checked again, so a moved price never
-stops a rerun that would only skip it. The setup page shows a charge with the
+changed amount, schedule or charger asks again. Every step that declares a
+check is gated on every run, even one the last run finished, because a finished
+step can do its work again (`repo` makes the repository again if it has gone). A
+check is handed `{ slug, step }` and itself sees whether the thing it would pay
+for is already there, answering `{ free: true, why: 'already there: ...' }`
+before it looks up any price; a rerun of a finished setup then prints
+`no charge: already there` whatever the price did. An approvals file that is
+there but does not parse is a FAILED naming it, never silently replaced. The setup page shows a charge with the
 same command minus `--no-prompt`, to paste into a Terminal on the Mini; for an
 unknown cost it says there is nothing to approve yet. The step log records the cost
 line and his answer. Under `--no-prompt` it never waits: it ends with
