@@ -38,7 +38,7 @@
 import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
-import { renderAddTask, wireAddTask, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
+import { renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
 import { drawReporting } from './page-reporting.mjs';
@@ -712,6 +712,7 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
     ${renderAddTask({ projects, project: null, projectName: 'All Projects' })}
     <div class="waiting-lists">${lists()}</div>`;
   wireAddTask(null, 'waiting', false);
+  wireSuggestSide(null, 'waiting');
   wireFiledPod();
   const bar = main.querySelector('form.waiting-filters');
   const area = main.querySelector('.waiting-lists');

@@ -1275,12 +1275,17 @@ test('in All Projects the Topic picker lists every project\'s topics with its pr
   assert.match(address, /const owner = main\.querySelector\('\.topic-picker select'\)\?\.selectedOptions\[0\]\?\.dataset\.project;\s*if \(owner && !params\.has\('project'\)\) params\.set\('project', owner\);/);
 });
 
-test('in All Projects the Add Task box asks which project first and never guesses; its Suggest side is left out (SP-402)', () => {
+test('in All Projects the Add Task box asks which project first and never guesses, one picker for the form and the Suggest side alike (SP-402, SP-723)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('function wireListPickers(')) + addTaskBox(app);
-  assert.match(draw, /<select id="add-project" required><option value="" selected>Pick a Project<\/option>/);
-  assert.match(draw, /const suggesting = !all && savedSuggestSwitch\(\);/);
-  assert.match(draw, /if \(!all\) \{\s*wireSuggestNext\(board\.project, view\);\s*wireSuggestSwitch\(\);\s*\}/);
+  assert.equal((draw.match(/<option value=""[^>]*>Pick a Project<\/option>/g) || []).length, 1, 'one picker in the box');
+  assert.ok(draw.indexOf('id="add-project"') < draw.indexOf('<form class="request fields"'), 'above the form, so it stays when Suggest is ticked');
+  assert.match(draw, /<div class="suggest-part">\$\{suggestFor == null \? '' : renderSuggestPart\(suggestFor\)\}<\/div>/, 'nothing to run until a project is picked');
+  assert.match(draw, /wireSuggestSide\(board\.project, view\);/);
+  const side = /function wireSuggestSide[\s\S]*?\n\}/.exec(app)[0];
+  assert.match(side, /boxProject = pick\.value \|\| null;\s*[^\n]*\n\s*for \(const o of pick\.options\) o\.defaultSelected = o\.selected;/, 'kept over a redraw, and no reason to hold one back');
+  assert.match(side, /wireSuggestNext\(pick\.value, view, \{ shown: null, keepName:/, 'filing from it stays on All Projects');
+  assert.doesNotMatch(side, /PROJECT_KEY/, 'the page\'s own project filter is left alone');
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   const wire = add.slice(add.indexOf('export function wireAddTask('), add.indexOf('export function savedSuggestSwitch('));
   assert.match(wire, /const target = \(\) => shown \?\? \(pickProject\?\.value \|\| null\);/);
@@ -1289,6 +1294,7 @@ test('in All Projects the Add Task box asks which project first and never guesse
   assert.match(wire, /const askTitles = async \(\) => \{\s*if \(noProject\(\)\) return;/);
   assert.match(wire, /if \(stage === 'ask' && mode === 'suggest'\) return askTitles\(\);\s*if \(noProject\(\)\) return;/);
   assert.match(wire, /drawView\(shown == null \? null : into, view,/);
+  assert.match(wire, /boxProject = null;/, 'after a filing the next task asks again');
 });
 
 test('a List row\'s save in All Projects goes to that ticket in its own project and reads back on both boards (SP-402)', async () => {

@@ -10,7 +10,7 @@
 import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, putTrail, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch } from './page-tasks.mjs';
-import { renderAddTask, filedNote, filedPod, wireFiledPod, wireAddTask, wireSuggestNext, wireSuggestSwitch } from './page-add-task.mjs';
+import { renderAddTask, filedNote, filedPod, wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
 
 /**
  * The Console view (SP-233): every ticket in flight on every project he can
@@ -319,10 +319,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     ${renderConsole(shown, Date.now(), { running: runningAreas(lastPipeline()) })}`;
   // SP-669: the Add Task box, where Board and List have it; its redraws draw the Console again.
   wireAddTask(pickedProject || null, 'console', adding);
-  if (pickedProject) {
-    wireSuggestNext(pickedProject, 'console');
-    wireSuggestSwitch();
-  }
+  wireSuggestSide(pickedProject || null, 'console');
   wireFiledPod();
   wirePipeline();
   refreshPipeline();

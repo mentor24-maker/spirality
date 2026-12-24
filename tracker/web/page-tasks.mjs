@@ -11,7 +11,7 @@ import { canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, AN
 import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
-import { filedPod, wireAddTask, renderAddTask, filedNote, wireSuggestNext, wireSuggestSwitch, wireFiledPod } from './page-add-task.mjs';
+import { filedPod, wireAddTask, renderAddTask, filedNote, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -303,10 +303,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   if (!into) {
     wireSearch();
     wireAddTask(board.project, view, adding);
-    if (!all) {
-      wireSuggestNext(board.project, view);
-      wireSuggestSwitch();
-    }
+    wireSuggestSide(board.project, view);
     wireFiledPod();
     wirePipeline();
     refreshPipeline();
