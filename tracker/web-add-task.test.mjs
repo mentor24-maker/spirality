@@ -55,7 +55,7 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   // Filed: the draft is forgotten and the page redraws, box closed, naming the new id.
   assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
-  assert.match(draw, /<section class="add-task" id="add-task-pane" aria-label="Add Task" hidden>[\s\S]*?<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
+  assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>[\s\S]*?<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
   assert.match(draw, /<button type="submit" class="btn btn-primary submit-task">Suggest Titles<\/button>/, 'the first submit asks for titles (SP-248)');
   assert.match(wire, /button\.textContent = asking \? 'Suggest Titles' : 'Submit Task';/, 'once a title is up for picking (or his own is typed), the button says Submit Task, in his words');
   assert.doesNotMatch(app, /File request/i, 'the old button words are gone');
@@ -202,21 +202,22 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
   // Only the button's click, and not when the form is hidden behind the Suggest side (SP-722).
   assert.match(wire, /querySelector\('\.add-task-open'\)\.addEventListener\('click', \(\) => \{\s*openAddTask\(box\.hidden\);\s*if \(!box\.hidden && !form\.hidden\) firstField\(\)\.focus\(\);/);
   assert.doesNotMatch(wire, /contains\(document\.activeElement\)/, 'the bar focusing itself is no reason to skip the form');
-  // The old New request address opens on the form even with Suggest ticked, and unticks it.
-  assert.match(wire, /if \(adding\) \{\s*const tick = box\.querySelector\('\.suggest-switch input'\);\s*if \(tick\) tick\.checked = false;\s*form\.hidden = false;\s*const part = box\.querySelector\('\.suggest-side'\);\s*if \(part\) part\.hidden = true;\s*try \{ localStorage\.setItem\(SUGGEST_SWITCH_KEY, '0'\); \}/);
+  // The old New request address opens on the form even when the box was left on Suggest.
+  assert.match(wire, /if \(adding\) showSuggestSide\(box, false\);/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /section\.add-task \[hidden\] \{ display: none; \}/, 'a hidden part stays hidden whatever else styles it');
   assert.match(css, /section\.add-task \.title-mode label:has\(input:checked\) \{/, 'the picked side of the toggle stands out');
   assert.match(css, /section\.add-task fieldset\.title-choices \{[^}]*background: var\(--bg-surface\);/, 'the choices sit on white inside the blue box');
 });
 
-test('SP-303: the open Add Task box has a Suggest checkbox at its top right; ticked shows Suggest Next Tasks in the same box, unticked the form; switching keeps both, and the tick is kept in this browser', () => {
+test('SP-303, SP-730: the open Add Task box has a green Suggest button after the Project picker; pressed shows Suggest Next Tasks in the same box, pressed again the form; switching keeps both, and the side is kept in this browser', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
-  // One box: the checkbox sits in its head row.
+  // One box: the button sits in its head row, after the picker when there is one.
   assert.equal((draw.match(/<section class="add-task"/g) || []).length, 1, 'one Add Task box');
-  assert.match(draw, /<div class="pane-head">[\s\S]*?<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"\$\{suggesting \? ' checked' : ''\}><\/label>\s*<\/div>/, 'on every page, All Projects included (SP-723)');
-  // value="on" matches what the browser reads back, so the minute's redraw never takes the checkbox for typing.
+  assert.match(draw, /<div class="pane-head">\s*\$\{all \? `<div class="pane-project fields">[\s\S]*?` : ''\}\s*<button type="button" class="btn btn-save suggest-switch" aria-pressed="\$\{suggesting\}">Suggest<\/button>\s*<\/div>/, 'on every page, All Projects included (SP-723)');
+  assert.doesNotMatch(draw, /suggest-switch[^>]*><input|<label class="suggest-switch"/, 'no checkbox left');
+
   assert.match(draw, /const suggesting = savedSuggestSwitch\(\);/);
   // Drawn on the side he left: the other side hidden from the first paint.
   assert.match(draw, /<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/);
@@ -225,13 +226,21 @@ test('SP-303: the open Add Task box has a Suggest checkbox at its top right; tic
   // Kept in this browser, as the title toggle is.
   assert.match(app, /const SUGGEST_SWITCH_KEY = 'tracker-add-task-suggest';/);
   assert.match(/function savedSuggestSwitch[\s\S]*?\n\}/.exec(app)[0], /return localStorage\.getItem\(SUGGEST_SWITCH_KEY\) === '1';/);
+  // Run it: each press shows the other side, says so, and keeps it.
+  const kept = new Map();
+  const part = () => ({ hidden: null, attributes: {}, setAttribute(k, v) { this.attributes[k] = v; }, getAttribute(k) { return this.attributes[k]; }, addEventListener(_, f) { this.press = f; } });
+  const parts = { '.suggest-switch': part(), 'form.request': part(), '.suggest-side': part() };
+  const box = { querySelector: (q) => parts[q] };
+  const show = /function showSuggestSide\([\s\S]*?\n\}/.exec(app)[0];
   const wire = /function wireSuggestSwitch\(\) \{[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(wire, /localStorage\.setItem\(SUGGEST_SWITCH_KEY, tick\.checked \? '1' : '0'\)/, 'kept at once');
-  // Switching only hides one side and shows the other: nothing is redrawn, so a draft, a picked title, the rows and a run all stay.
-  assert.match(wire, /form\.hidden = tick\.checked;\s*part\.hidden = !tick\.checked;/, 'shows one side and hides the other');
-  assert.doesNotMatch(wire, /innerHTML|box\.open = false|\.value = /, 'switching wipes nothing');
-  const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, /section\.add-task \.suggest-switch \{[^}]*margin: 0 0 0 auto;/, 'at the right of the open box');
+  parts['.suggest-switch'].attributes['aria-pressed'] = 'false';
+  new Function('main', 'localStorage', 'SUGGEST_SWITCH_KEY', `${show}\n${wire}\nwireSuggestSwitch();`)({ querySelector: () => box }, { setItem: (k, v) => kept.set(k, v) }, 'side');
+  const state = () => [parts['.suggest-switch'].attributes['aria-pressed'], parts['form.request'].hidden, parts['.suggest-side'].hidden, kept.get('side')];
+  parts['.suggest-switch'].press();
+  assert.deepEqual(state(), ['true', true, false, '1']);
+  parts['.suggest-switch'].press();
+  assert.deepEqual(state(), ['false', false, true, '0']);
+  assert.doesNotMatch(show + wire, /innerHTML|\.value = /, 'switching wipes nothing');
 });
 
 test('the title toggle is kept in this browser beside the draft and outlives a filing; anything but "own" reads as Suggest a Title', () => {
@@ -1088,4 +1097,18 @@ test('a ticket and a search draw themselves again after a filing, so he stays wh
   assert.match(search, /const again = \(opts\) => drawSearch\(params, opts\);\s*wireAddTask\(within\?\.slug \?\? null, again, false\);\s*wireSuggestSide\(within\?\.slug \?\? null, again\);/);
   // A page that read no board narrows the every-project list to its own project.
   assert.match(app, /closestToLaunching\(known, \{ project: pick\?\.value \|\| \(tasks \? null : shown\) \}\)/);
+});
+
+test('the open box has a heading, an × and a Close that shut it as the Add Task button does, 16px labels, and a submit button green only when it files (SP-730)', () => {
+  const app = pageScript();
+  const draw = addTaskBox(app);
+  assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>\s*<div class="pane-title"><h2 id="add-task-title">Add Task\(s\)<\/h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×<\/button><\/div>/);
+  // At the foot of the box, after both sides, so it is there whichever shows.
+  assert.match(draw, /<div class="suggest-side"[\s\S]*?<div class="pane-foot"><button type="button" class="btn pane-close">Close<\/button><\/div>\s*<\/section>/);
+  const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
+  assert.match(wire, /for \(const shut of box\.querySelectorAll\('\.pane-close'\)\) \{\s*shut\.addEventListener\('click', \(\) => \{\s*openAddTask\(false\);\s*main\.querySelector\('\.add-task-open'\)\.focus\(\{ preventScroll: true \}\);/);
+  assert.match(wire, /button\.classList\.toggle\('btn-save', !asking\);\s*button\.classList\.toggle\('btn-primary', asking\);/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.btn\.add-task-open \{ font-size: var\(--text-md\); \}/);
+  assert.match(css, /section\.add-task :is\(label, legend\) \{ font-size: var\(--text-md\); \}/);
 });
