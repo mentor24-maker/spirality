@@ -25,3 +25,5 @@ a failed key read cannot lose it. A project that is paused says so, and a plan
 the step cannot read is treated as an unknown cost, never as free.
 
 The checklist has a new section 7 for the database.
+
+A price of 0 written for a paid project is refused and never counts as free. An error text from Supabase is cleaned of secrets before it is cut, so no part of a password can leak. A project whose address in Doppler differs is stored again; one that failed to start stops at once; a removed one is not counted as there; and a Doppler failure other than "not found" is no longer reported as a missing token.

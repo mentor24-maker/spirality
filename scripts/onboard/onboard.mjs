@@ -158,7 +158,7 @@ import { AnswersError, answersFile, expandHome, loadAnswers, onboardDir, resolve
 import { machineUserPending } from '../../lib/onboardSettings.mjs';
 import {
   KEY_NAMES, READY_STATUS, SupabaseError, TOKEN_NAME, TOKEN_PAGE, chooseKeys, createSupabase, databaseCost, findOrganization, findProject,
-  isPaused, makePassword, projectRef, projectUrl, readKeys, scrub,
+  isFailed, isPaused, makePassword, projectRef, projectUrl, readKeys, scrub,
 } from '../../lib/onboardSupabase.mjs';
 import { ciVerdict, SETUP_BRANCH } from '../../lib/onboardCopy.mjs';
 import { LANES, installerCommand, parseStatus, releasePlan } from '../../lib/onboardLanes.mjs';
@@ -1035,6 +1035,9 @@ export async function onboard(opts, deps) {
       // tracker home's own Doppler config, read here and never shown.
       const tokenRead = run('doppler', ['secrets', 'get', TOKEN_NAME, '--plain', '--project', homeConfig.dopplerProject, '--config', homeConfig.dopplerConfig, '--no-check-version']);
       const token = tokenRead.code === 0 ? tokenRead.out.trim() : '';
+      if (tokenRead.code !== 0 && !/could not find|not found|does not exist/i.test(`${tokenRead.err ?? ''} ${tokenRead.out ?? ''}`)) {
+        fail(step, `could not read ${TOKEN_NAME} from Doppler ${homeConfig.dopplerProject}/${homeConfig.dopplerConfig} (exit ${tokenRead.code}: ${last(tokenRead.err || tokenRead.out) || 'no reason given'}); nothing was made`);
+      }
       if (!token) {
         stop(step, `there is no Supabase access token yet. Your move, Dane (a browser login): make one at ${TOKEN_PAGE} and save it in Doppler as ${TOKEN_NAME} in ${homeConfig.dopplerProject}/${homeConfig.dopplerConfig}; nothing was made. Then rerun`, { kind: 'paste', link: TOKEN_PAGE });
       }
@@ -1052,18 +1055,21 @@ export async function onboard(opts, deps) {
       if (!org) fail(step, `no Supabase organization named "${answers.supabaseOrg}" (supabaseOrg in ${aFile}); your token sees: ${orgs.map((o) => o.slug ?? o.name).join(', ') || 'none'}`);
       const projects = await seen('reading your Supabase projects failed', () => supa.projects());
       const plans = {};
+      const planWhy = {};
       for (const o of orgs) {
-        try { plans[o.slug] = (await supa.organization(o.slug))?.plan ?? null; } catch { plans[o.slug] = null; }
+        try { plans[o.slug] = (await supa.organization(o.slug))?.plan ?? null; } catch (err) { plans[o.slug] = null; planWhy[o.slug] = err instanceof SupabaseError ? err.message : 'the read failed'; }
       }
       const name = answers.supabaseProjectName;
       // The cost check runs before anything is made, on every run.
-      await gate(step, async () => databaseCost({ answers, org, orgs, projects, plans }));
+      await gate(step, async () => databaseCost({ answers, org, orgs, projects, plans, planWhy }));
       const dopplerArgs = ['--project', answers.dopplerProject, '--config', answers.dopplerConfig, '--no-check-version'];
       const stored = (key) => run('doppler', ['secrets', 'get', key, '--plain', ...dopplerArgs]);
       const present = (key) => { const r = stored(key); return r.code === 0 && r.out.trim() !== ''; };
       let found = findProject(projects, org, name);
       const keysThere = (pair) => pair.every(present);
-      if (found && present(KEY_NAMES.url) && (keysThere([KEY_NAMES.publishable, KEY_NAMES.secret]) || keysThere([KEY_NAMES.anon, KEY_NAMES.service]))) {
+      if (found && isFailed(found)) fail(step, `${name} is in ${org.name ?? org.slug} but Supabase says it is ${found.status}, so it will not come up; remove it in Supabase's dashboard, then rerun. This step never changes a project`);
+      const urlStored = (r) => r.code === 0 && r.out.trim() === projectUrl(projectRef(found));
+      if (found && urlStored(stored(KEY_NAMES.url)) && (keysThere([KEY_NAMES.publishable, KEY_NAMES.secret]) || keysThere([KEY_NAMES.anon, KEY_NAMES.service]))) {
         skip(step, `${name} is in ${org.name ?? org.slug} and its address and keys are in Doppler ${answers.dopplerProject}/${answers.dopplerConfig}`);
       } else {
         if (found && isPaused(found)) fail(step, `${name} is in ${org.name ?? org.slug} but Supabase says it is paused (${found.status}); unpause it in Supabase's dashboard, then rerun. This step never changes a project`);
