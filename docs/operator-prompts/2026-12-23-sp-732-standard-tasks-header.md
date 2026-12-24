@@ -9,3 +9,7 @@ A thread run by hand from Spirality's folder on the MacBook.
 2. > fast track SP-733 too
 
    Led to: SP-733 built by this session, stacked on SP-732 because both change the same files; its pull request waits for SP-732's [PR #635](https://github.com/mentor24-maker/spirality/pull/635) to merge.
+
+3. > fast track SP-730 too
+
+   Led to: [SP-730](http://mac-mini.local:4180/t/SP-730), "More Add Task tweaks", built by this session ahead of SP-729, which it was set to wait on, and stacked on SP-733's [PR #636](https://github.com/mentor24-maker/spirality/pull/636) because both change the same files.

@@ -78,7 +78,7 @@ export const SUGGEST_SHAPE_KEY = 'tracker-suggest-next-shape';
 export const SUGGEST_GUIDANCE_KEY = 'tracker-suggest-next-guidance';
 /** Whether a project's next-tasks runs leave out the operator's own steps. */
 export const SUGGEST_LEAVE_KEY = 'tracker-suggest-next-leave-out';
-/** The Add Task box's Suggest checkbox (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
+/** The side the Add Task box's Suggest button shows (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
 export const SUGGEST_SWITCH_KEY = 'tracker-add-task-suggest';
 export const main = document.getElementById('main');
 const who = document.getElementById('who');
