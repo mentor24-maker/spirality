@@ -56,6 +56,14 @@
  *             made twice. Needs a Supabase access token in Doppler (his
  *             browser step). No key reaches the log, the output or the state
  *             file.
+ *   hosting   SP-712: only for a project whose answers say `needsVercel`:
+ *             make its Vercel project in the team the answers name (cost
+ *             check first), connected to its repository, with its settings
+ *             copied from its Doppler config, in one call. One already
+ *             connected to the repository is found, never changed, never made
+ *             twice. Needs a Vercel access token in Doppler and the
+ *             repository visible to Vercel (his browser steps). No value
+ *             reaches the log, the output or the state file.
  *   bus       SP-204: only for a project whose answers say it has a bus
  *             (`hasBus`, so its settings file names `busProject`,
  *             "<slug>-bus"): make that tracker project if it is missing
@@ -160,6 +168,10 @@ import {
   KEY_NAMES, READY_STATUS, SupabaseError, TOKEN_NAME, TOKEN_PAGE, createSupabase, databaseCost, findOrganization, findProject,
   makePassword, projectUrl, readKeys, scrub,
 } from '../../lib/onboardSupabase.mjs';
+import {
+  VERCEL_GITHUB_PAGE, VERCEL_TOKEN_NAME, VERCEL_TOKEN_PAGE, VercelError, createVercel, findProjects, findTeam, hobbyRefuses, hostingCost,
+  linkedTo, missingSettings, projectBody, projectNamed, seeRepo,
+} from '../../lib/onboardVercel.mjs';
 import { ciVerdict, SETUP_BRANCH } from '../../lib/onboardCopy.mjs';
 import { LANES, installerCommand, parseStatus, releasePlan } from '../../lib/onboardLanes.mjs';
 import { readReleaseTags, releaseRemote } from '../../lib/releases.mjs';
@@ -177,7 +189,7 @@ const { findTicketId, ticketLink } = require('../../lib/clickupTicketLink.js');
 
 export const DEFAULT_MERGE_WAIT_MINUTES = 60;
 
-export const STEPS = Object.freeze(['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'bus', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
+export const STEPS = Object.freeze(['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'hosting', 'bus', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
 
 /** The steps of a project already on ClickUp (SP-159): STEPS with setup-check, stop, snapshot, import and switch-check before copy. */
 export const CLICKUP_RUN_STEPS = Object.freeze(withClickupSteps(STEPS));
@@ -210,6 +222,8 @@ export const DANE_FIELDS = Object.freeze([
   // SP-711. `added`, as hasBus is: a setup begun before it was asked is not stopped for it.
   // With yes, the database step asks the organization, region and free limit (DATABASE_FIELDS).
   { key: 'needsDatabase', label: 'Supabase Database', question: 'Does it need a Supabase database the setup makes for it? (yes or no)', yesNo: true, added: true, fallback: () => 'no' },
+  // SP-712. `added`, as needsDatabase is. With yes, the hosting step asks the team.
+  { key: 'needsVercel', label: 'Vercel Project', question: 'Does it deploy on Vercel, in a project the setup makes for it? (yes or no)', yesNo: true, added: true, fallback: () => 'no' },
   { key: 'description', label: 'What the Project Is', question: 'What the project is, in two or three sentences, for its CLAUDE.md', required: true },
 ]);
 
@@ -510,7 +524,7 @@ const last = (text, n = 4) => String(text || '').split('\n').map((l) => l.trim()
  *   appendText(path, text), mkdir(dir), rename(from, to), remove(path),
  *   removeTree(dir), sleep(ms), now() -> ms
  *   nodeVersion                          this Mac's Node ("v22.23.3"), for the start step
- *   fetch(url, init), randomBytes(n)     the database step's reach to Supabase, and its password's randomness
+ *   fetch(url, init), randomBytes(n)     the database step's reach to Supabase (and the hosting step's to Vercel), and its password's randomness
  * Returns the exit code.
  */
 export async function onboard(opts, deps) {
@@ -1112,6 +1126,108 @@ export async function onboard(opts, deps) {
           if (back.code !== 0 || back.out.trim() !== value) fail(step, `${key} does not read back from Doppler ${answers.dopplerProject}/${answers.dopplerConfig}`);
         }
         done(step, `${name} ${madeNow ? 'made' : 'found'} in ${org.name ?? org.slug}, ready; ${values.map(([k]) => k).join(', ')} stored in Doppler ${answers.dopplerProject}/${answers.dopplerConfig} and read back${madeNow ? '' : ` (${KEY_NAMES.password} is only known when the project is made, so it is not stored)`}`);
+      }
+    }
+
+    // ── hosting (SP-712) ─────────────────────────────────────────────────
+    // Makes the project's Vercel project, connected to its repository, with
+    // its settings copied from its Doppler config, all in one call, when the
+    // answers ask for one. Never changes or removes a Vercel project that is
+    // already there, and never changes a plan. No token or setting value is
+    // printed, logged or written to the state file.
+    step = 'hosting';
+    if (setup.on || !answers.needsVercel) {
+      await begin(step);
+      if (setup.on) skip(step, `the setup is merged: ${setup.why}`);
+      else skip(step, `${slug} asks for no Vercel project (needsVercel is not true in ${aFile})`);
+    } else {
+      mark(step, 'running', null);
+      if (answers.vercelTeam == null) {
+        const later = `still to answer: vercelTeam. Write it in ${aFile}`;
+        if (opts.noPrompt) stop(step, later, { kind: 'answers' });
+        let team = '';
+        for (let tries = 0; !team; tries += 1) {
+          if (tries >= 3) fail(step, '"vercelTeam" has no default and was not answered three times');
+          if (tries) deps.print('  That one has no default; it needs an answer.');
+          const got = await deps.ask('Which Vercel team (its slug, id or name) is the project made in: ');
+          if (got == null) stop(step, `no Terminal to ask in; ${later}, or run this in a Terminal`, { kind: 'answers' });
+          team = String(got).trim();
+        }
+        const next = { ...raw, projectSlug: slug, vercelTeam: team };
+        try { answers = loadAnswersFrom(next); } catch (err) {
+          if (!(err instanceof AnswersError)) throw err;
+          fail(step, `${err.message}. Nothing was written; the rerun asks again`);
+        }
+        const written = `${JSON.stringify(next, null, 2)}\n`;
+        try { deps.writeText(aFile, written); } catch (err) { fail(step, `could not write ${aFile}: ${err.code || err.message}`); }
+        if (deps.readText(aFile) !== written) fail(step, `${aFile} did not read back as written`);
+        raw = next;
+        say(step, `wrote the Vercel team into ${aFile}, read back`);
+      }
+      // The Vercel access token: made once in a browser (his), kept in the
+      // tracker home's own Doppler config, read here and never shown.
+      const tokenRead = run('doppler', ['secrets', 'get', VERCEL_TOKEN_NAME, '--plain', '--project', homeConfig.dopplerProject, '--config', homeConfig.dopplerConfig, '--no-check-version']);
+      const token = tokenRead.code === 0 ? tokenRead.out.trim() : '';
+      if (!token) {
+        stop(step, `there is no Vercel access token yet. Your move, Dane (a browser login): make one at ${VERCEL_TOKEN_PAGE} and save it in Doppler as ${VERCEL_TOKEN_NAME} in ${homeConfig.dopplerProject}/${homeConfig.dopplerConfig}; nothing was made. Then rerun`, { kind: 'paste', link: VERCEL_TOKEN_PAGE });
+      }
+      if (typeof deps.fetch !== 'function') fail(step, 'this run has no way to reach Vercel (no fetch)');
+      const vercel = createVercel({ fetch: deps.fetch, token });
+      const seen = async (what, call) => {
+        try { return await call(); } catch (err) {
+          if (err instanceof VercelError) fail(step, `${what}: ${err.message}`);
+          throw err;
+        }
+      };
+      const repo = answers.githubRepo;
+      const name = answers.vercelProjectName;
+      const teams = await seen('reading your Vercel teams failed', () => vercel.teams());
+      const team = findTeam(teams, answers.vercelTeam);
+      if (!team) fail(step, `no Vercel team named "${answers.vercelTeam}" (vercelTeam in ${aFile}); your token sees: ${teams.map((t) => t.slug ?? t.name).join(', ') || 'none'}`);
+      const where = team.name ?? team.slug;
+      const projects = await seen('reading your Vercel projects failed', () => vercel.projects(team.id));
+      const found = findProjects(projects, repo, name)[0] ?? null;
+      const doppler = `${answers.dopplerProject}/${answers.dopplerConfig}`;
+      const stored = (key) => {
+        const r = run('doppler', ['secrets', 'get', key, '--plain', '--project', answers.dopplerProject, '--config', answers.dopplerConfig, '--no-check-version']);
+        return r.code === 0 && r.out.trim() ? r.out.trim() : null;
+      };
+      // The settings copied across: the names the answers list, else what the
+      // database step stored (all but the database password, which no site needs).
+      const listed = answers.vercelSettings != null;
+      const names = listed ? answers.vercelSettings : answers.needsDatabase ? Object.values(KEY_NAMES).filter((k) => k !== KEY_NAMES.password) : [];
+      const settings = names.map((key) => [key, stored(key)]).filter(([, value]) => value != null);
+      const absent = names.filter((key) => !settings.some(([k]) => k === key));
+      if (listed ? absent.length : names.length && !settings.length) fail(step, `${absent.join(', ')} not in Doppler ${doppler}, so there is nothing to copy; nothing was made. Store ${absent.length === 1 ? 'it' : 'them'} there, then rerun`);
+      const wanted = settings.map(([key]) => key);
+
+      if (!found) {
+        if (projectNamed(projects, name)) fail(step, `Vercel already has a project named ${name} in ${where}, and it is not connected to ${repo}; nothing was made or changed. Write another vercelProjectName in ${aFile}, or connect that one in Vercel yourself`);
+        const repoRow = await seen(`asking whether Vercel can see ${repo} failed`, () => seeRepo(vercel, team.id, repo));
+        if (!repoRow) {
+          stop(step, `Vercel cannot see the GitHub repository ${repo}. Your move, Dane (a browser login): open ${VERCEL_GITHUB_PAGE}, press Configure, choose ${repo.split('/')[0]} and let it see ${repo.split('/')[1]}; nothing was made. Then rerun`, { kind: 'paste', link: VERCEL_GITHUB_PAGE });
+        }
+        if (hobbyRefuses(team, repoRow)) fail(step, `${where} is on Vercel's Hobby plan, which does not deploy a private repository an organization owns (${repo}); nothing was made. Name a team on a paid plan as vercelTeam in ${aFile}`);
+      }
+      // The cost check runs before anything is made, on every run.
+      await gate(step, async () => hostingCost({ answers, team, found }));
+
+      const settingsOf = (id) => seen('reading the project\'s settings back failed', () => vercel.settings(team.id, id));
+      const settled = (project) => `${project.name} in ${where}, connected to ${repo}${wanted.length ? `; ${wanted.join(', ')} set for the live site` : '; no settings to copy'}`;
+      if (found) {
+        const missing = missingSettings(await settingsOf(found.id), wanted);
+        // It may be his own by hand, so it is told, never changed.
+        if (missing.length) stop(step, `${found.name} in ${where} is connected to ${repo}, but its live site has no ${missing.join(', ')}. This setup never changes a Vercel project that is already there. Your move, Dane (a browser login): add ${missing.length === 1 ? 'it' : 'them'} under the project's Settings, Environment Variables, from Doppler ${doppler}, or list only the names it needs as vercelSettings in ${aFile}. Then rerun`, { kind: 'paste', link: team.slug ? `https://vercel.com/${team.slug}/${found.name}/settings/environment-variables` : null });
+        skip(step, settled(found));
+      } else {
+        say(step, `making ${name} in ${where}, connected to ${repo}`);
+        const made = await seen('Vercel refused or did not finish making the project; a rerun finds it if it was made', () => vercel.createProject(team.id, projectBody({ name, repo, settings }), settings.map(([, value]) => value)));
+        if (!made?.id) fail(step, 'Vercel answered the creation with no project id; a rerun finds the project if it was made');
+        const back = await seen(`reading ${name} back failed`, () => vercel.project(team.id, made.id));
+        if (!linkedTo(back, repo)) fail(step, `${name} was made in ${where}, but it does not read back as connected to ${repo}; connect it under the project's Settings, Git, then rerun`);
+        const missing = missingSettings(await settingsOf(made.id), wanted);
+        if (missing.length) fail(step, `${name} was made and connected to ${repo}, but ${missing.join(', ')} did not read back from its settings; the rerun says how to add ${missing.length === 1 ? 'it' : 'them'}`);
+        done(step, `made ${settled(back)}, all read back`);
       }
     }
 

@@ -2512,3 +2512,193 @@ test('a project that asks for no database skips the step', async (t) => {
   assert.equal(await c.go(), 0, out(c.w));
   assert.match(out(c.w), /^database\s+already done \(pressplay asks for no database/m);
 });
+
+// --- The hosting step (SP-712) ----------------------------------------------
+//
+// Stand-ins for Vercel (a fetch) and Doppler. No real call is made.
+
+const V_TOKEN = 'VERCEL-TOKEN-stand-in-31337';
+const V_VALUES = { SITE_KEY: 'SITE-KEY-stand-in-24680', SITE_URL: 'https://stand-in-value.example.com' };
+
+function hostWorld(t, { answers = {}, v = {} } = {}) {
+  const world = makeWorld(t);
+  world.seedAnswers();
+  const raw = JSON.parse(readFileSync(world.answersFile, 'utf8'));
+  const repo = raw.githubRepo;
+  const [owner, repoName] = repo.split('/');
+  writeFileSync(world.answersFile, JSON.stringify({ ...raw, needsVercel: true, vercelTeam: 'crew', vercelSettings: Object.keys(V_VALUES), ...answers }));
+  world.w.signinsMade = true; world.w.laneTokenMade = true; world.w.dopplerProject = true;
+  const state = {
+    token: V_TOKEN, plan: 'hobby', projects: [], envs: {}, owners: [{ id: 7, slug: owner }],
+    repos: [{ slug: repoName, namespace: owner, private: true, ownerType: 'user' }],
+    secrets: { ...V_VALUES }, refuse: null, madeButFailed: false, dropEnv: false, dropLink: false,
+    approve: 'n', team: 'crew', requests: [], posts: [],
+    ...v,
+  };
+  const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
+  const fetch = async (url, init = {}) => {
+    const u = new URL(url);
+    const method = init.method ?? 'GET';
+    state.requests.push(`${method} ${u.pathname}`);
+    if (init.headers?.Authorization !== `Bearer ${V_TOKEN}`) return reply(403, { error: { message: 'bad token' } });
+    if (u.pathname === '/v2/teams') return reply(200, { teams: [{ id: 'team_1', slug: 'crew', name: 'Crew', billing: { plan: state.plan } }], pagination: { next: null } });
+    if (u.pathname === '/v1/integrations/git-namespaces') return reply(200, state.owners);
+    assert.equal(u.searchParams.get('teamId'), 'team_1', `${u.pathname} names the team`);
+    if (u.pathname === '/v1/integrations/search-repo') return reply(200, { repos: state.repos });
+    if (method === 'GET' && u.pathname === '/v10/projects') return reply(200, { projects: state.projects, pagination: { next: null } });
+    if (method === 'POST' && u.pathname === '/v11/projects') {
+      const body = JSON.parse(init.body);
+      state.posts.push(body);
+      if (state.refuse) return reply(400, { error: { message: `${state.refuse}: ${init.body}` } });
+      const made = { id: `prj_${state.posts.length}`, name: body.name, ...(state.dropLink ? {} : { link: { type: 'github', org: owner, repo: repoName } }) };
+      state.projects.push(made);
+      state.envs[made.id] = state.dropEnv ? [] : (body.environmentVariables ?? []).map(({ key, target, type }) => ({ key, target, type }));
+      return state.madeButFailed ? reply(502, { error: { message: 'gateway timeout' } }) : reply(200, made);
+    }
+    const one = /^\/v9\/projects\/([^/]+)$/.exec(u.pathname);
+    if (method === 'GET' && one) return reply(200, state.projects.find((p) => p.id === one[1]));
+    const env = /^\/v10\/projects\/([^/]+)\/env$/.exec(u.pathname);
+    if (method === 'GET' && env) return reply(200, { envs: state.envs[env[1]] ?? [] });
+    return reply(404, { error: { message: `the stand-in does not know ${method} ${u.pathname}` } });
+  };
+  const run = (cmd, args, o = {}) => {
+    if (cmd === 'doppler' && args[0] === 'secrets' && args[1] === 'get') {
+      const project = args[args.indexOf('--project') + 1];
+      const v0 = args[2] === 'VERCEL_TOKEN' ? (project === 'pressplay' ? null : state.token) : project === 'pressplay' ? state.secrets[args[2]] : null;
+      return v0 == null ? { code: 1, out: '', err: 'Could not find requested secret' } : { code: 0, out: v0, err: '' };
+    }
+    return world.run(cmd, args, o);
+  };
+  const ask = async (q) => {
+    if (q.startsWith('Approve this charge')) return state.approve;
+    if (q.startsWith('Which Vercel team')) return state.team;
+    return q.startsWith('Run these now') ? 'y' : '';
+  };
+  const go = (more = {}, over = {}) => world.homeOpts(more, { run, fetch, ask, ...over });
+  const saved = () => JSON.parse(readFileSync(world.statePath, 'utf8'));
+  return { ...world, v: state, repo, link: { type: 'github', org: owner, repo: repoName }, go, saved };
+}
+
+test('hosting asked for, nothing to pay: the project is made with its repository and settings, all read back; a rerun makes nothing', async (t) => {
+  const c = hostWorld(t);
+  c.w.fail = 'copy'; // the setup is not merged, so a rerun comes back to the hosting step
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: copy/);
+  assert.equal(c.v.posts.length, 1);
+  assert.deepEqual(c.v.posts[0], {
+    name: 'pressplay', gitRepository: { type: 'github', repo: c.repo },
+    environmentVariables: Object.entries(V_VALUES).map(([key, value]) => ({ key, value, type: 'sensitive', target: ['production'] })),
+  });
+  assert.match(out(c.w), /^hosting\s+cost: no charge: Crew is on Vercel's free Hobby plan/m);
+  assert.match(out(c.w), /^hosting\s+made pressplay in Crew, connected to .*; SITE_KEY, SITE_URL set for the live site, all read back/m);
+  assert.equal(c.saved().steps.find((s) => s.step === 'hosting').outcome, 'done');
+  c.reset();
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.equal(c.v.posts.length, 1, 'no second project');
+  assert.match(out(c.w), /^hosting\s+already done \(pressplay in Crew, connected to /m);
+});
+
+test('no token or setting value reaches the output, the command lines or any file, even when Vercel echoes them in a refusal', async (t) => {
+  for (const v of [{}, { refuse: 'invalid request' }]) {
+    const c = hostWorld(t, { v });
+    assert.equal(await c.go(), v.refuse ? 1 : 0, out(c.w));
+    const files = [];
+    const walk = (dir) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else if (e.isFile()) files.push(p); } };
+    walk(c.w.dir);
+    const everything = [out(c.w), c.w.calls.join('\n'), ...files.map((f) => readFileSync(f, 'utf8'))].join('\n');
+    for (const s of [V_TOKEN, ...Object.values(V_VALUES)]) assert.ok(!everything.includes(s), `${s.slice(0, 10)}... leaked`);
+    assert.equal(c.v.posts[0].environmentVariables[0].value, V_VALUES.SITE_KEY, 'the call did carry them');
+    if (v.refuse) assert.match(out(c.w), /FAILED: hosting: Vercel refused .*invalid request/);
+  }
+});
+
+test('a paid plan makes nothing until Dane approves the amount; with none written it always stops', async (t) => {
+  const none = hostWorld(t, { v: { plan: 'pro', approve: 'y' } });
+  assert.equal(await none.go(), 3, out(none.w));
+  assert.match(out(none.w), /STOPPED: hosting: cost unknown, so it is not treated as free: .*vercelMonthlyCost/);
+  assert.equal(none.saved().stop.kind, 'cost');
+  const refused = hostWorld(t, { answers: { vercelMonthlyCost: 5 }, v: { plan: 'pro' } });
+  assert.equal(await refused.go(), 3, out(refused.w));
+  assert.equal(none.v.posts.length + refused.v.posts.length, 0);
+  refused.v.approve = 'y';
+  refused.reset();
+  assert.equal(await refused.go(), 0, out(refused.w));
+  assert.match(out(refused.w), /cost: \$5\.00 per month, charged by Vercel \(an estimate/);
+  assert.equal(refused.v.posts.length, 1);
+});
+
+test('a missing token, and a repository Vercel cannot see, each stop with the page to open and make nothing', async (t) => {
+  const noToken = hostWorld(t, { v: { token: null } });
+  assert.equal(await noToken.go(), 3, out(noToken.w));
+  assert.match(out(noToken.w), /STOPPED: hosting: there is no Vercel access token yet\. .*VERCEL_TOKEN in /);
+  assert.equal(noToken.saved().stop.link, 'https://vercel.com/account/settings/tokens');
+  assert.equal(noToken.v.requests.length, 0);
+  for (const v of [{ repos: [] }, { owners: [] }]) {
+    const c = hostWorld(t, { v });
+    assert.equal(await c.go(), 3, out(c.w));
+    assert.match(out(c.w), /STOPPED: hosting: Vercel cannot see the GitHub repository/);
+    assert.deepEqual([c.saved().stop.kind, c.saved().stop.link, c.v.posts.length], ['paste', 'https://github.com/apps/vercel', 0]);
+  }
+});
+
+test('made but unanswered: FAILED, and the rerun finds it by its repository instead of making a second', async (t) => {
+  const c = hostWorld(t, { v: { madeButFailed: true } });
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: hosting: Vercel refused or did not finish .*502: gateway timeout/);
+  c.v.madeButFailed = false;
+  c.reset();
+  assert.equal(await c.go(), 0, out(c.w));
+  assert.equal(c.v.posts.length, 1);
+  assert.match(out(c.w), /^hosting\s+already done/m);
+});
+
+test('a project that does not read back connected, or without its settings, is a FAILED, never a success line', async (t) => {
+  for (const [v, said] of [[{ dropLink: true }, /does not read back as connected/], [{ dropEnv: true }, /SITE_KEY, SITE_URL did not read back/]]) {
+    const c = hostWorld(t, { v });
+    assert.equal(await c.go(), 1, out(c.w));
+    assert.match(out(c.w), /FAILED: hosting: /);
+    assert.match(out(c.w), said);
+  }
+});
+
+test('a Vercel project already there is never changed: its missing settings are named, and a name another project holds is refused', async (t) => {
+  const c = hostWorld(t);
+  c.v.projects.push({ id: 'prj_own', name: 'made-by-hand', link: c.link });
+  c.v.envs.prj_own = [{ key: 'SITE_KEY', target: ['production'] }];
+  assert.equal(await c.go(), 3, out(c.w));
+  assert.match(out(c.w), /STOPPED: hosting: made-by-hand in Crew is connected to .*its live site has no SITE_URL\. This setup never changes/);
+  assert.equal(c.saved().stop.link, 'https://vercel.com/crew/made-by-hand/settings/environment-variables');
+  const taken = hostWorld(t, { v: { projects: [{ id: 'prj_x', name: 'pressplay', link: { type: 'github', org: 'someone', repo: 'else' } }] } });
+  assert.equal(await taken.go(), 1, out(taken.w));
+  assert.match(out(taken.w), /FAILED: hosting: Vercel already has a project named pressplay in Crew, and it is not connected to/);
+  for (const w of [c, taken]) assert.ok(w.v.requests.every((r) => r.startsWith('GET ')), 'read only');
+});
+
+test('Hobby with an organization\'s private repository, a setting Doppler lacks and an unknown team each fail before anything is made', async (t) => {
+  const org = hostWorld(t);
+  org.v.repos[0].ownerType = 'team';
+  const lacks = hostWorld(t, { v: { secrets: { SITE_KEY: 'only-this-one' } } });
+  const team = hostWorld(t, { answers: { vercelTeam: 'nowhere' } });
+  for (const [c, said] of [[org, /Hobby plan, which does not deploy a private repository/], [lacks, /SITE_URL not in Doppler pressplay\/dev/], [team, /no Vercel team named "nowhere".*your token sees: crew/]]) {
+    assert.equal(await c.go(), 1, out(c.w));
+    assert.match(out(c.w), said);
+    assert.equal(c.v.posts.length, 0);
+  }
+});
+
+test('the team is his answer: stopped for under --no-prompt, asked in a Terminal and kept', async (t) => {
+  const c = hostWorld(t, { answers: { vercelTeam: null } });
+  assert.equal(await c.go({ noPrompt: true }, { ask: async () => null }), 3, out(c.w));
+  assert.match(out(c.w), /STOPPED: hosting: still to answer: vercelTeam\. Write it in /);
+  assert.equal(c.saved().stop.kind, 'answers');
+  c.reset();
+  assert.equal(await c.go(), 0, out(c.w));
+  assert.equal(JSON.parse(readFileSync(c.answersFile, 'utf8')).vercelTeam, 'crew');
+});
+
+test('a project that asks for no Vercel project skips the step', async (t) => {
+  const c = hostWorld(t, { answers: { needsVercel: false } });
+  assert.equal(await c.go(), 0, out(c.w));
+  assert.match(out(c.w), /^hosting\s+already done \(pressplay asks for no Vercel project/m);
+  assert.equal(c.v.requests.length, 0);
+});
