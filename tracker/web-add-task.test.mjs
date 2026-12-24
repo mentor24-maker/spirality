@@ -1112,3 +1112,17 @@ test('the open box has a heading, an × and a Close that shut it as the Add Task
   assert.match(css, /\.btn\.add-task-open \{ font-size: var\(--text-md\); \}/);
   assert.match(css, /section\.add-task :is\(label, legend\) \{ font-size: var\(--text-md\); \}/);
 });
+
+test('the Project dropdown wears a 3px green border exactly while it reads Pick a Project, and keeps its size (SP-735)', () => {
+  const css = readFileSync(WEB('app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // The stylesheet reads the dropdown's own choice, so nothing picked, a pick, a set-back and a remembered pick need no code to agree.
+  const rule = /\nselect#add-project:has\(> option\[value=""\]:checked\) \{ ([^}]*) \}/.exec(css)?.[1];
+  assert.ok(rule, 'only while the empty choice is the one chosen');
+  assert.match(rule, /border: 3px solid var\(--btn-green\);/);
+  assert.match(rule, /padding: calc\(var\(--field-pad-y\) - 2px\) calc\(var\(--field-pad-x\) - 2px\);/, 'the padding gives back what the border takes');
+  assert.match(css, /border: 1px solid var\(--border-light\); border-radius: var\(--radius-input\); background: var\(--bg-input\)/, 'the ordinary border is 1px, so 2px is the difference');
+  assert.equal(css.match(/add-project/g).length, 1, 'no other rule draws this dropdown');
+  // The one empty choice is Pick a Project, chosen when the box has no project and not when it has one.
+  const draw = pageScript();
+  assert.match(draw, /<select id="add-project"><option value=""\$\{suggestFor == null \? ' selected' : ''\}>Pick a Project<\/option>\$\{projects\.map\(\(p\) => `<option value="\$\{escapeHtml\(p\.slug\)\}"\$\{p\.slug === suggestFor \? ' selected' : ''\}>/);
+});
