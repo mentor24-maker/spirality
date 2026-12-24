@@ -68,8 +68,8 @@ test('a typed answer: blank takes the default, lists split on commas, "none" is 
 });
 
 test('only the fields that are Dane\'s decisions are asked, and one set to null counts as answered', () => {
-  assert.deepEqual(DANE_FIELDS.map((f) => f.key), ['projectName', 'githubRepo', 'trackerPrefix', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'description']);
-  assert.deepEqual(unanswered({ projectName: 'X', trackerPrefix: null }).map((f) => f.key), ['githubRepo', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'description']);
+  assert.deepEqual(DANE_FIELDS.map((f) => f.key), ['projectName', 'githubRepo', 'trackerPrefix', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'description']);
+  assert.deepEqual(unanswered({ projectName: 'X', trackerPrefix: null }).map((f) => f.key), ['githubRepo', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'description']);
   // SP-204: an answers file from before the bus question has every other
   // answer, so it is not stopped for that one alone: no bus stands.
   const before = { projectName: 'X', githubRepo: 'o/x', trackerPrefix: null, mergePhrases: null, autoMergeLanes: null, extraGovernancePaths: null, description: 'd' };
@@ -522,7 +522,7 @@ test('a first run asks Dane only his answers, stops for the paste block and the 
   assert.deepEqual(answers.autoMergeLanes, []);
   const log = readFileSync(logFile, 'utf8');
   // The repository already has history, so the start step (SP-154) is skipped; every other step is done.
-  for (const step of STEPS.filter((x) => x !== 'start' && x !== 'repo' && x !== 'bus')) assert.match(log, new RegExp(`\\| ${step} \\| done \\|`), step);
+  for (const step of STEPS.filter((x) => x !== 'start' && x !== 'repo' && x !== 'bus' && x !== 'database')) assert.match(log, new RegExp(`\\| ${step} \\| done \\|`), step);
   assert.match(log, /\| start \| skip \| mentor24-maker\/pressplay already has a main branch \(main\)/);
   // The bus question was answered with Enter: no bus, so the step is skipped (SP-204).
   assert.match(log, /\| bus \| skip \| pressplay has no bus/);
@@ -1204,7 +1204,7 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
   assert.equal(state.stop.commands[1], 'doppler projects create pressplay');
   assert.match(state.stop.commands[2], /^TRACKER_DB=.* npm run tracker:signins -- create --name PressPlay --prefix PP --config /);
   for (const line of state.stop.commands) assert.ok(out(w).includes(`  ${line}`), 'the same block is printed');
-  assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', repo: 'skip', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
+  assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', repo: 'skip', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', database: 'pending', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
 
   // Dane pastes the block. Stop 2: the merge, the setup ticket's link in the stop.
   w.signinsMade = true; w.laneTokenMade = true;
@@ -1656,7 +1656,7 @@ test('fromClickup: a lockless job (lock none) is in flight while launchd shows i
 });
 
 test('fromClickup: the ClickUp steps go before copy; only a checkout with its own installer and no settings file is an old loop', (t) => {
-  assert.deepEqual(withClickupSteps(STEPS), ['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'bus', 'setup-check', 'stop', 'snapshot', 'import', 'switch-check', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
+  assert.deepEqual(withClickupSteps(STEPS), ['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'bus', 'setup-check', 'stop', 'snapshot', 'import', 'switch-check', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
   assert.deepEqual(CLICKUP_RUN_STEPS, withClickupSteps(STEPS));
   const have = new Set(['/p/scripts/install_loop_runner.sh']);
   assert.equal(runsOldLoop('/p', (p) => have.has(p)), true);
@@ -2260,4 +2260,337 @@ test('normalizeCost: unknown or a positive amount wins over free', () => {
   assert.equal(normalizeCost({ free: true, unknown: true }).kind, 'unknown');
   assert.notEqual(normalizeCost({ free: true, amount: 25, per: 'month', chargedBy: 'X' }).kind, 'free');
   assert.equal(normalizeCost({ free: true, why: 'ok' }).kind, 'free');
+});
+
+// --- The database step (SP-711) ---------------------------------------------
+//
+// Stand-ins for Supabase (a fetch) and for Doppler (the secrets get and upload
+// commands). No real call is made. The keys, the password and the token are
+// long and odd on purpose, so a test can look for each in everything the run
+// wrote or said.
+
+const DB_ANON = 'ANON-KEY-stand-in-0123456789';
+const DB_SERVICE = 'SERVICE-KEY-stand-in-9876543210';
+const DB_PUB = 'sb_publishable_stand-in-0123456789';
+const DB_SECRET = 'sb_secret' + '_stand-in-9876543210';
+const DB_TOKEN = 'sbp_STAND_IN_ACCESS_TOKEN_42';
+const DB_REF = 'abcdefghijklmnop';
+
+function dbWorld(t, { answers = {}, db = {} } = {}) {
+  const world = makeWorld(t);
+  world.seedAnswers();
+  const raw = JSON.parse(readFileSync(world.answersFile, 'utf8'));
+  writeFileSync(world.answersFile, JSON.stringify({ ...raw, needsDatabase: true, supabaseOrg: 'alphire', supabaseRegion: 'us-west-1', supabaseFreeLimit: 2, ...answers }));
+  world.w.signinsMade = true; world.w.laneTokenMade = true; world.w.dopplerProject = true;
+  const state = {
+    tokenInDoppler: DB_TOKEN,
+    orgs: [{ id: 'org-1', slug: 'alphire', name: 'Alphire' }, { id: 'org-2', slug: 'side', name: 'Side Projects' }],
+    plans: { alphire: 'free', side: 'free' },
+    projects: [],
+    statuses: ['COMING_UP', 'ACTIVE_HEALTHY'],
+    refuse: null, madeButFailed: false, uploadFails: false, approve: 'n', runAnswer: 'y',
+    requests: [], keyCalls: [], keyStyle: 'new', keysForbidden: false, posts: [], secrets: new Map(), uploads: 0, envFileSeen: null,
+    ...db,
+  };
+  const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
+  const fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    const method = init.method ?? 'GET';
+    state.requests.push(`${method} ${path}`);
+    if (init.headers?.Authorization !== `Bearer ${DB_TOKEN}`) return reply(401, { message: 'bad token' });
+    if (method === 'GET' && path === '/v1/organizations') return reply(200, state.orgs);
+    const org = /^\/v1\/organizations\/([^/]+)$/.exec(path);
+    if (method === 'GET' && org) return reply(200, { id: 'x', name: org[1], plan: state.plans[org[1]] });
+    if (method === 'GET' && path === '/v1/projects') return reply(200, state.projects);
+    if (method === 'POST' && path === '/v1/projects') {
+      const body = JSON.parse(init.body);
+      state.posts.push(body);
+      // A real refusal can echo what it was sent: the password must not survive that.
+      if (state.refuse) return reply(400, { message: `${state.refuse} (db_pass ${body.db_pass} was refused)` });
+      const made = { ref: DB_REF, id: 'retired-id', name: body.name, organization_slug: body.organization_slug, region: body.region, status: 'COMING_UP' };
+      state.projects.push(made);
+      if (state.madeButFailed) return reply(500, { message: 'gateway timeout' });
+      return reply(201, made);
+    }
+    const one = /^\/v1\/projects\/([^/]+)$/.exec(path);
+    if (method === 'GET' && one) {
+      const status = state.statuses.length > 1 ? state.statuses.shift() : state.statuses[0];
+      const p = state.projects.find((x) => (x.ref ?? x.id) === one[1]);
+      return p ? reply(200, { ...p, status }) : reply(404, { message: 'not found' });
+    }
+    if (method === 'GET' && /\/api-keys$/.test(path)) {
+      state.keyCalls.push(new URL(url).search);
+      if (state.keysForbidden) return reply(403, { message: 'forbidden' });
+      const reveal = new URL(url).searchParams.get('reveal') === 'true';
+      const v = (x) => (reveal ? x : '');
+      if (state.keyStyle === 'legacy') return reply(200, [{ name: 'anon', type: 'legacy', api_key: v(DB_ANON) }, { name: 'service_role', type: 'legacy', api_key: v(DB_SERVICE) }]);
+      if (state.keyStyle === 'none') return reply(200, [{ name: 'default', type: 'publishable', api_key: '' }]);
+      return reply(200, [{ name: 'default', type: 'publishable', api_key: v(DB_PUB) }, { name: 'default', type: 'secret', api_key: v(DB_SECRET) }, { name: 'anon', type: 'legacy', api_key: v(DB_ANON) }, { name: 'service_role', type: 'legacy', api_key: v(DB_SERVICE) }]);
+    }
+    return reply(404, { message: `the stand-in does not know ${method} ${path}` });
+  };
+  const keyOf = (args) => `${args[args.indexOf('--project') + 1]}/${args[args.indexOf('--config') + 1]}`;
+  const run = (cmd, args, o = {}) => {
+    if (cmd === 'doppler' && args[0] === 'secrets' && args[1] === 'get') {
+      if (args[2] === 'SUPABASE_ACCESS_TOKEN' && state.tokenReadError) return { code: 1, out: '', err: state.tokenReadError };
+      if (args[2] === 'SUPABASE_ACCESS_TOKEN') return state.tokenInDoppler ? { code: 0, out: state.tokenInDoppler, err: '' } : { code: 1, out: '', err: 'Could not find requested secret' };
+      const v = state.secrets.get(keyOf(args))?.get(args[2]);
+      return v == null ? { code: 1, out: '', err: 'Could not find requested secret' } : { code: 0, out: v, err: '' };
+    }
+    if (cmd === 'doppler' && args[0] === 'secrets' && args[1] === 'upload') {
+      world.w.calls.push([cmd, ...args].join(' '));
+      state.uploads += 1;
+      const text = readFileSync(args[2], 'utf8');
+      state.envFileSeen = text;
+      if (state.uploadFails) return { code: 1, out: '', err: `Doppler Error: refused ${text}` };
+      const map = state.secrets.get(keyOf(args)) ?? new Map();
+      for (const line of text.split('\n').filter(Boolean)) { const i = line.indexOf('='); map.set(line.slice(0, i), JSON.parse(line.slice(i + 1))); }
+      state.secrets.set(keyOf(args), map);
+      return { code: 0, out: '', err: '' };
+    }
+    return world.run(cmd, args, o);
+  };
+  const ask = async (q) => {
+    if (q.startsWith('Approve this charge')) return state.approve;
+    if (q.startsWith('Run these now')) return state.runAnswer;
+    if (q.startsWith('Which Supabase organization')) return 'alphire';
+    if (q.startsWith('Which Supabase region')) return 'us-west-1';
+    if (q.startsWith('How many running projects')) return '2';
+    return '';
+  };
+  const go = (more = {}, over = {}) => world.homeOpts(more, { run, fetch, ask, ...over });
+  const files = () => {
+    const found = [];
+    const walk = (dir) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else found.push(p); } };
+    walk(world.w.dir);
+    return found;
+  };
+  return { ...world, db: state, go, files, stored: () => state.secrets.get('pressplay/dev') };
+}
+
+test('a database asked for, with a free slot: the project is made, ready, its keys stored in Doppler and read back; a rerun makes nothing', async (t) => {
+  const c = dbWorld(t);
+  // The copy step is made to fail, so the setup is not merged and a rerun comes back to the database step.
+  c.w.fail = 'copy';
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: copy/);
+  assert.equal(c.db.posts.length, 1);
+  assert.deepEqual({ ...c.db.posts[0], db_pass: 'x' }, { name: 'pressplay', organization_slug: 'alphire', db_pass: 'x', region: 'us-west-1' });
+  assert.match(out(c.w), /cost: no charge: Supabase's free plan: 0 of 2 free projects in use/);
+  assert.match(out(c.w), /^database\s+pressplay made in Alphire, ready; SUPABASE_URL, SUPABASE_DB_PASSWORD, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY stored in Doppler pressplay\/dev and read back \(the publishable and secret keys\)/m);
+  const kept = c.stored();
+  assert.equal(kept.get('SUPABASE_URL'), `https://${DB_REF}.supabase.co`);
+  assert.equal(kept.get('SUPABASE_PUBLISHABLE_KEY'), DB_PUB);
+  assert.equal(kept.get('SUPABASE_SECRET_KEY'), DB_SECRET);
+  assert.equal(kept.has('SUPABASE_ANON_KEY'), false, 'the retiring keys are not stored when the new ones are there');
+  assert.deepEqual(c.db.keyCalls, ['?reveal=true'], 'the keys are read with reveal=true');
+  assert.ok(c.db.requests.includes(`GET /v1/projects/${DB_REF}`), 'the project is read by its ref, not the retired id');
+  assert.equal(kept.get('SUPABASE_DB_PASSWORD'), c.db.posts[0].db_pass);
+  assert.match(kept.get('SUPABASE_DB_PASSWORD'), /^[0-9a-f]{64}$/);
+  assert.ok(c.db.requests.filter((r) => r === `GET /v1/projects/${DB_REF}`).length >= 2, 'waited until Supabase said ready');
+  assert.equal(JSON.parse(readFileSync(c.statePath, 'utf8')).steps.find((s) => s.step === 'database').outcome, 'done');
+
+  assert.equal(c.db.uploads, 2, 'the address and password first, the keys after');
+  // A rerun: it finds the project and its keys, says so and makes nothing.
+  c.reset();
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.equal(c.db.posts.length, 1, 'no second project');
+  assert.equal(c.db.uploads, 2, 'nothing stored again');
+  assert.match(out(c.w), /^database\s+already done \(pressplay is in Alphire and its address and keys are in Doppler pressplay\/dev\)/m);
+  assert.match(out(c.w), /cost: no charge: already there/);
+});
+
+test('no key, password or token reaches the log, the output, the state file, the command lines or any file left behind', async (t) => {
+  const c = dbWorld(t);
+  assert.equal(await c.go(), 0, out(c.w));
+  const secrets = [DB_PUB, DB_SECRET, DB_ANON, DB_SERVICE, DB_TOKEN, c.db.posts[0].db_pass];
+  const everything = [out(c.w), c.w.calls.join('\n'), ...c.files().map((f) => readFileSync(f, 'utf8'))].join('\n');
+  for (const s of secrets) assert.ok(!everything.includes(s), `${s.slice(0, 8)}... leaked`);
+  assert.ok(c.db.envFileSeen.includes(DB_SECRET), 'the upload did carry them');
+  assert.equal(c.files().some((f) => f.endsWith('database.env')), false, 'the upload file is removed');
+});
+
+test('no free slot or a paid plan: nothing is made without his yes to the amount, and with no price written it always stops', async (t) => {
+  for (const db of [{ plans: { alphire: 'pro', side: 'free' } }, { projects: [{ id: 'a1', name: 'one', organization_slug: 'alphire', status: 'ACTIVE_HEALTHY' }, { id: 'b1', name: 'two', organization_slug: 'side', status: 'ACTIVE_HEALTHY' }] }]) {
+    const c = dbWorld(t, { db });
+    assert.equal(await c.go(), 3, out(c.w));
+    assert.match(out(c.w), /STOPPED: database: cost unknown, so it is not treated as free: .*supabaseMonthlyCost/);
+    assert.equal(c.db.posts.length, 0);
+    assert.equal(JSON.parse(readFileSync(c.statePath, 'utf8')).stop.kind, 'cost');
+  }
+  const priced = dbWorld(t, { answers: { supabaseMonthlyCost: 10 }, db: { plans: { alphire: 'pro', side: 'free' } } });
+  assert.equal(await priced.go(), 3, out(priced.w));
+  assert.match(out(priced.w), /STOPPED: database: \$10\.00 per month, charged by Supabase/);
+  assert.equal(priced.db.posts.length, 0, 'he said no, nothing made');
+  priced.db.approve = 'y';
+  priced.reset();
+  assert.equal(await priced.go(), 0, out(priced.w));
+  assert.equal(priced.db.posts.length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(priced.w.homeConfig.logDir, 'onboard', 'pressplay.cost-approvals.json'), 'utf8')).approvals.map((a) => [a.step, a.amount, a.chargedBy]), [['database', 10, 'Supabase']]);
+});
+
+test('a paused project does not use a slot, and a project in an organization on a paid plan does not use a free one', async (t) => {
+  const c = dbWorld(t, { db: { plans: { alphire: 'free', side: 'pro' }, projects: [
+    { id: 'a1', name: 'old', organization_slug: 'alphire', status: 'INACTIVE' },
+    { id: 'a2', name: 'old2', organization_slug: 'alphire', status: 'INACTIVE' },
+    { id: 'b1', name: 'paid-one', organization_slug: 'side', status: 'ACTIVE_HEALTHY' },
+    { id: 'b2', name: 'paid-two', organization_id: 'org-2', status: 'ACTIVE_HEALTHY' },
+  ] } });
+  assert.equal(await c.go(), 0, out(c.w));
+  assert.match(out(c.w), /0 of 2 free projects in use/);
+});
+
+test('a missing access token stops with the page to open and the Doppler name, and makes nothing', async (t) => {
+  const c = dbWorld(t, { db: { tokenInDoppler: null } });
+  assert.equal(await c.go(), 3, out(c.w));
+  assert.match(out(c.w), /STOPPED: database: there is no Supabase access token yet\. .*https:\/\/supabase\.com\/dashboard\/account\/tokens .*SUPABASE_ACCESS_TOKEN in spirality\/dev/);
+  assert.equal(c.db.requests.length, 0, 'Supabase was never called');
+  const stop = JSON.parse(readFileSync(c.statePath, 'utf8')).stop;
+  assert.equal(stop.step, 'database');
+  assert.equal(stop.kind, 'paste');
+  assert.equal(stop.link, 'https://supabase.com/dashboard/account/tokens');
+});
+
+test('a refusal prints FAILED: database with what Supabase said, never the password; a project made but unanswered is found on the rerun, not made twice', async (t) => {
+  const c = dbWorld(t, { db: { refuse: 'You have reached the maximum limit of free projects' } });
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: database: Supabase refused or did not finish making the project; a rerun finds it if it was made: POST \/v1\/projects answered 400: You have reached the maximum limit of free projects \(db_pass \[hidden\] was refused\)/);
+  assert.ok(!out(c.w).includes(c.db.posts[0].db_pass));
+  assert.equal(c.stored(), undefined, 'nothing stored');
+
+  const half = dbWorld(t, { db: { madeButFailed: true } });
+  assert.equal(await half.go(), 1, out(half.w));
+  assert.match(out(half.w), /FAILED: database: .*answered 500/);
+  assert.equal(half.db.projects.length, 1, 'Supabase did make it');
+  half.db.madeButFailed = false;
+  half.reset();
+  assert.equal(await half.go(), 0, out(half.w));
+  assert.equal(half.db.posts.length, 1, 'the rerun found it and made no second one');
+  assert.match(out(half.w), /^database\s+pressplay found in Alphire, ready; SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY stored in Doppler pressplay\/dev and read back \(the publishable and secret keys\) \(SUPABASE_DB_PASSWORD is only known when the project is made/m);
+  assert.equal(half.stored().has('SUPABASE_DB_PASSWORD'), false);
+});
+
+test('Doppler refusing the keys is a FAILED that names the lost password and leaves no key anywhere', async (t) => {
+  const c = dbWorld(t, { db: { uploadFails: true } });
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: database: storing the new project's address and database password in Doppler pressplay\/dev failed \(exit 1: Doppler Error: refused .*\); pressplay was made, and its database password is lost/);
+  const everything = [out(c.w), ...c.files().map((f) => readFileSync(f, 'utf8'))].join('\n');
+  for (const s of [DB_PUB, DB_SECRET, DB_ANON, DB_SERVICE, DB_TOKEN, c.db.posts[0].db_pass]) assert.ok(!everything.includes(s), `${s.slice(0, 8)}... leaked`);
+  assert.equal(c.files().some((f) => f.endsWith('database.env')), false);
+});
+
+test('a project with only the legacy keys stores them and says so', async (t) => {
+  const c = dbWorld(t, { db: { keyStyle: 'legacy' } });
+  assert.equal(await c.go(), 0, out(c.w));
+  assert.match(out(c.w), /SUPABASE_URL, SUPABASE_DB_PASSWORD, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY stored .*\(the legacy anon and service_role keys: Supabase retires them in early 2027\)/);
+  assert.equal(c.stored().get('SUPABASE_ANON_KEY'), DB_ANON);
+  assert.equal(c.stored().get('SUPABASE_SERVICE_ROLE_KEY'), DB_SERVICE);
+  assert.equal(c.stored().has('SUPABASE_SECRET_KEY'), false);
+});
+
+test('keys whose values come back empty fail after the password is already stored, and the rerun carries on without a second project', async (t) => {
+  const c = dbWorld(t, { db: { keyStyle: 'none' } });
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: database: pressplay is ready, but Supabase gave neither a publishable and secret key nor an anon and service_role key with a value for it; its address and SUPABASE_DB_PASSWORD are already stored/);
+  assert.equal(c.stored().get('SUPABASE_DB_PASSWORD'), c.db.posts[0].db_pass, 'the password survives the failure');
+  c.db.keyStyle = 'new';
+  c.reset();
+  assert.equal(await c.go(), 0, out(c.w));
+  assert.equal(c.db.posts.length, 1);
+  assert.equal(c.stored().get('SUPABASE_SECRET_KEY'), DB_SECRET);
+  assert.equal(c.stored().get('SUPABASE_DB_PASSWORD'), c.db.posts[0].db_pass, 'the rerun does not replace the password');
+});
+
+test('a slow start (over 5 minutes) leaves the password stored; a 403 on the keys names the permissions the token needs', async (t) => {
+  const slow = dbWorld(t, { db: { statuses: ['COMING_UP'] } });
+  assert.equal(await slow.go({}, { sleep: async () => {} }), 1, out(slow.w));
+  assert.match(out(slow.w), /pressplay was made but Supabase still says COMING_UP after 5 minutes; rerun carries on with it \(its address and SUPABASE_DB_PASSWORD are already stored\)/);
+  assert.equal(slow.stored().get('SUPABASE_DB_PASSWORD'), slow.db.posts[0].db_pass);
+  const denied = dbWorld(t, { db: { keysForbidden: true } });
+  assert.equal(await denied.go(), 1, out(denied.w));
+  assert.match(out(denied.w), /answered 403: forbidden; the access token needs the permissions "API Keys: Read and API Key Secrets: Read"/);
+  assert.equal(denied.stored().get('SUPABASE_DB_PASSWORD'), denied.db.posts[0].db_pass);
+});
+
+test('a project found paused says it is paused, and a plan that cannot be read makes the cost unknown', async (t) => {
+  const paused = dbWorld(t, { db: { projects: [{ ref: DB_REF, name: 'pressplay', organization_slug: 'alphire', status: 'INACTIVE' }] } });
+  assert.equal(await paused.go(), 1, out(paused.w));
+  assert.match(out(paused.w), /FAILED: database: pressplay is in Alphire but Supabase says it is paused \(INACTIVE\); unpause it in Supabase's dashboard/);
+  const blind = dbWorld(t, { db: { plans: { alphire: 'free' } } });
+  assert.equal(await blind.go(), 3, out(blind.w));
+  assert.match(out(blind.w), /STOPPED: database: cost unknown, so it is not treated as free: Supabase did not say which plan Side Projects is on/);
+  assert.equal(blind.db.posts.length, 0);
+});
+
+test('without his y nothing is made: --no-prompt, no Terminal and an answer of n all stop with the rerun command', async (t) => {
+  const a = dbWorld(t);
+  assert.equal(await a.go({ noPrompt: true }, { ask: async () => { throw new Error('asked under --no-prompt'); } }), 3, out(a.w));
+  const stop = JSON.parse(readFileSync(a.statePath, 'utf8')).stop;
+  assert.equal(stop.kind, 'paste');
+  assert.deepEqual(stop.commands, [`cd ${a.w.homeRoot}`, 'npm run onboard -- --project pressplay']);
+  assert.equal(a.db.posts.length, 0);
+  const b = dbWorld(t);
+  b.db.runAnswer = 'n';
+  assert.equal(await b.go(), 3, out(b.w));
+  assert.match(out(b.w), /STOPPED: database: not run \(you did not answer y\); nothing was made/);
+  assert.equal(b.db.posts.length, 0);
+  const n = dbWorld(t);
+  assert.equal(await n.go({}, { ask: async (q) => (q.startsWith('Run these now') ? null : '') }), 3, out(n.w));
+  assert.match(out(n.w), /no Terminal here to ask in/);
+  assert.equal(n.db.posts.length, 0);
+});
+
+test('the organization, region and free limit come from his answers: stopped for under --no-prompt, asked in a Terminal and kept', async (t) => {
+  const p = dbWorld(t);
+  writeFileSync(p.answersFile, JSON.stringify({ ...JSON.parse(readFileSync(p.answersFile, 'utf8')), supabaseOrg: null, supabaseRegion: null, supabaseFreeLimit: null }));
+  assert.equal(await p.go({ noPrompt: true }), 3, out(p.w));
+  assert.match(out(p.w), /STOPPED: database: still to answer: supabaseOrg, supabaseRegion, supabaseFreeLimit\. Write them in /);
+  assert.equal(JSON.parse(readFileSync(p.statePath, 'utf8')).stop.kind, 'answers');
+  p.reset();
+  assert.equal(await p.go(), 0, out(p.w));
+  const kept = JSON.parse(readFileSync(p.answersFile, 'utf8'));
+  assert.deepEqual([kept.supabaseOrg, kept.supabaseRegion, kept.supabaseFreeLimit], ['alphire', 'us-west-1', 2]);
+  assert.deepEqual({ ...p.db.posts[0], db_pass: 'x' }, { name: 'pressplay', organization_slug: 'alphire', db_pass: 'x', region: 'us-west-1' });
+});
+
+test('an organization the token does not see is a FAILED that names the ones it does; a project name comes from the answers', async (t) => {
+  const c = dbWorld(t, { answers: { supabaseOrg: 'nowhere' } });
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: database: no Supabase organization named "nowhere" .*your token sees: alphire, side/);
+  const named = dbWorld(t, { answers: { supabaseProjectName: 'press-play-db', supabaseOrg: 'Side Projects' } });
+  assert.equal(await named.go(), 0, out(named.w));
+  assert.equal(named.db.posts[0].name, 'press-play-db');
+  assert.equal(named.db.posts[0].organization_slug, 'side');
+});
+
+test('a project that asks for no database skips the step', async (t) => {
+  const c = makeWorld(t);
+  c.seedAnswers();
+  c.w.signinsMade = true; c.w.laneTokenMade = true; c.w.dopplerProject = true;
+  assert.equal(await c.go(), 0, out(c.w));
+  assert.match(out(c.w), /^database\s+already done \(pressplay asks for no database/m);
+});
+
+test('a read of the access token that fails for another reason is not reported as a missing token', async (t) => {
+  const c = dbWorld(t, { db: { tokenReadError: 'Error: you must be signed in' } });
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: database: could not read SUPABASE_ACCESS_TOKEN .*exit 1: Error: you must be signed in\); nothing was made/);
+  assert.doesNotMatch(out(c.w), /no Supabase access token yet/);
+  assert.equal(c.db.requests.length, 0);
+});
+
+test('a project found with another address stored is stored again; a failed start stops at once; a removed project is not there', async (t) => {
+  const there = { ref: DB_REF, name: 'pressplay', organization_slug: 'alphire', status: 'ACTIVE_HEALTHY' };
+  const moved = dbWorld(t, { db: { projects: [{ ...there }], statuses: ['ACTIVE_HEALTHY'] } });
+  moved.db.secrets.set('pressplay/dev', new Map([['SUPABASE_URL', 'https://old-address.supabase.co'], ['SUPABASE_PUBLISHABLE_KEY', DB_PUB], ['SUPABASE_SECRET_KEY', DB_SECRET]]));
+  assert.equal(await moved.go(), 0, out(moved.w));
+  assert.equal(moved.stored().get('SUPABASE_URL'), `https://${DB_REF}.supabase.co`);
+  assert.equal(moved.db.posts.length, 0);
+  const failed = dbWorld(t, { db: { projects: [{ ...there, status: 'INIT_FAILED' }] } });
+  assert.equal(await failed.go(), 1, out(failed.w));
+  assert.match(out(failed.w), /FAILED: database: pressplay is in Alphire but Supabase says it is INIT_FAILED, so it will not come up/);
+  assert.equal(failed.db.posts.length, 0);
+  const removed = dbWorld(t, { db: { projects: [{ ...there, status: 'REMOVED' }] } });
+  assert.equal(await removed.go(), 0, out(removed.w));
+  assert.equal(removed.db.posts.length, 1, 'a removed project is not there, so a new one is made');
 });
