@@ -319,7 +319,7 @@ export function stateFile(homeConfig, slug) {
 export const OUTCOMES = Object.freeze(['done', 'skip', 'failed', 'stopped', 'running', 'pending']);
 
 /** The kinds of stop: what Dane does next. */
-export const STOP_KINDS = Object.freeze(['answers', 'paste', 'merge', 'failed']);
+export const STOP_KINDS = Object.freeze(['answers', 'paste', 'merge', 'cost', 'failed']);
 
 /** A fresh state: every step pending, no stop, not finished. */
 export function initialState(project, at) {
@@ -426,7 +426,48 @@ class Stop extends Error {
     this.kind = kind;
     this.step = step;
     this.next = { kind: kind === 'FAILED' ? 'failed' : next.kind, commands: next.commands ?? [], link: next.link ?? null };
+    // A cost stop (SP-710) also names the charge: amount, how often, who charges.
+    if (next.cost) this.next.cost = next.cost;
   }
+}
+
+// --- The cost check (SP-710) ------------------------------------------------
+
+/**
+ * A step may declare a cost check (`deps.costChecks[step]`), a function that
+ * returns what running it would charge:
+ *   { free: true, why }                                  nothing to pay
+ *   { amount, per, chargedBy, how }                      a charge (US dollars; per "month",
+ *                                                        "year", "once"...; `how` is one line
+ *                                                        on how it was worked out)
+ *   { unknown: true, why }, null, or a throw             could not be worked out
+ * An unknown cost is never treated as free.
+ *
+ * A check is handed `{ slug, step }` and must itself see whether the thing it
+ * would pay for is already there, and answer `{ free: true, why: 'already
+ * there: ...' }` before it looks up any price. The wizard gates every step that
+ * declares a check, even one the last run finished, because a finished step
+ * (repo, import) can do its work again.
+ */
+export function normalizeCost(got) {
+  if (got && got.free === true && !got.unknown && !(got.amount > 0)) return { kind: 'free', why: String(got.why ?? 'nothing to pay') };
+  if (got && typeof got === 'object' && !got.unknown && Number.isFinite(got.amount) && got.amount >= 0 && got.per && got.chargedBy) {
+    if (got.amount === 0) return { kind: 'free', why: String(got.how ?? `${got.chargedBy} charges 0`) };
+    return { kind: 'charge', amount: got.amount, per: String(got.per), chargedBy: String(got.chargedBy), how: String(got.how ?? 'no working given') };
+  }
+  return { kind: 'unknown', why: String(got?.why ?? 'the check gave no amount') };
+}
+
+/** The one line the wizard prints, logs and stops with. */
+export function costLine(cost) {
+  if (cost.kind === 'free') return `no charge: ${cost.why}`;
+  if (cost.kind === 'charge') return `$${cost.amount.toFixed(2)} ${cost.per === 'once' ? 'once' : `per ${cost.per}`}, charged by ${cost.chargedBy} (${cost.how})`;
+  return `cost unknown, so it is not treated as free: ${cost.why}`;
+}
+
+/** Has Dane already said yes to exactly this charge for this step? A changed amount, schedule or charger is not covered. */
+export function costApproved(approvals, step, cost) {
+  return (approvals ?? []).some((a) => a.step === step && a.amount === cost.amount && a.per === cost.per && a.chargedBy === cost.chargedBy);
 }
 
 const last = (text, n = 4) => String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-n).join(' | ');
@@ -487,7 +528,54 @@ export async function onboard(opts, deps) {
     if (entry) Object.assign(entry, { outcome, at: iso(), why: why ?? null });
     if (!saveState()) throw new Stop('FAILED', 'state', stateBroken);
   };
-  const begin = (step) => mark(step, 'running', null);
+  // The cost check (SP-710). Dane's yeses sit beside the answers: step, amount,
+  // how often, who charges and when (Mountain time). Amounts and names only.
+  const cFile = join(onboardDir(homeConfig), `${slug}.cost-approvals.json`);
+  const readApprovals = () => {
+    const text = deps.readText(cFile);
+    if (text == null) return [];
+    let got;
+    try { got = JSON.parse(text); } catch (err) { fail('cost', `${cFile} is there but does not parse (${err.message}); fix or remove it, your earlier yeses are in it`); }
+    if (!Array.isArray(got?.approvals)) fail('cost', `${cFile} does not hold an approvals list; fix or remove it, your earlier yeses are in it`);
+    return got.approvals;
+  };
+  const gate = async (name) => {
+    const check = deps.costChecks?.[name];
+    if (!check) return;
+    let cost;
+    try { cost = normalizeCost(await check({ slug, step: name })); } catch (err) { cost = normalizeCost({ unknown: true, why: `the check failed: ${err?.message ?? String(err)}` }); }
+    const line = costLine(cost);
+    say(name, `cost: ${line}`);
+    record(name, 'cost', line);
+    if (cost.kind === 'free') return;
+    const named = cost.kind === 'charge' ? { amount: cost.amount, per: cost.per, chargedBy: cost.chargedBy } : { amount: null, per: null, chargedBy: null };
+    // Nothing of the step has run: the stop is raised before it does anything.
+    const stopHere = (why) => stop(name, why, { kind: 'cost', cost: named });
+    // An unknown cost has no amount to say yes to, so it always stops.
+    if (cost.kind === 'unknown') stopHere(line);
+    if (costApproved(readApprovals(), name, cost)) {
+      say(name, 'you approved exactly this charge earlier; carrying on');
+      record(name, 'cost', 'approved earlier, same amount');
+      return;
+    }
+    if (opts.noPrompt) stopHere(line);
+    const typed = await deps.ask('Approve this charge? [y/N]: ');
+    if (typed == null) stopHere(`${line}; no Terminal to ask in, so nothing was done`);
+    if (!saidYes(typed)) stopHere(`${line}; you did not approve it, nothing was done`);
+    const written = `${JSON.stringify({ approvals: [...readApprovals(), { step: name, ...named, at: mountainStamp(new Date(deps.now())) }] }, null, 2)}\n`;
+    try {
+      deps.mkdir?.(dirname(cFile));
+      deps.writeText(cFile, written);
+    } catch (err) { fail(name, `could not keep your yes in ${cFile}: ${err.code || err.message}`); }
+    if (deps.readText(cFile) !== written) fail(name, `${cFile} did not read back as written`);
+    record(name, 'cost', `you approved: ${line}`);
+  };
+  const begin = async (name) => {
+    mark(name, 'running', null);
+    // The gate always runs for a step that declares a check: a step the last run
+    // finished may still do the work again (repo, import).
+    await gate(name);
+  };
   const done = (step, line) => { say(step, line); record(step, 'done', line); mark(step, 'done', line); };
   const skip = (step, why) => { say(step, `already done (${why})`); record(step, 'skip', why); mark(step, 'skip', why); };
   const fail = (step, seen) => { throw new Stop('FAILED', step, seen); };
@@ -506,7 +594,7 @@ export async function onboard(opts, deps) {
   let unlocked = null;
   try {
     // ── answers ──────────────────────────────────────────────────────────
-    begin(step);
+    await begin(step);
     const aFile = answersFile(homeConfig, slug);
     let raw = {};
     const text = deps.readText(aFile);
@@ -652,7 +740,7 @@ export async function onboard(opts, deps) {
 
     // ── look ─────────────────────────────────────────────────────────────
     step = 'look';
-    begin(step);
+    await begin(step);
     if (setup.on) skip(step, `the setup is merged: ${setup.why}`);
     else if (loggedDone(deps.readText(logFile), step)) skip(step, `it passed before (${logFile})`);
     else {
@@ -667,7 +755,7 @@ export async function onboard(opts, deps) {
     // Makes the project's empty GitHub repository when GitHub has none of
     // that name; one that exists is only read, never written to.
     step = 'repo';
-    begin(step);
+    await begin(step);
     {
       const seen = gh('repo', 'view', answers.githubRepo, '--json', 'nameWithOwner,visibility');
       if (seen.code === 0) skip(step, `${answers.githubRepo} is there`);
@@ -699,7 +787,7 @@ export async function onboard(opts, deps) {
 
     // ── start ────────────────────────────────────────────────────────────
     step = 'start';
-    begin(step);
+    await begin(step);
     const readRepo = () => {
       const v = gh('repo', 'view', answers.githubRepo, '--json', 'isEmpty,defaultBranchRef');
       if (v.code !== 0) return { error: `gh repo view ${answers.githubRepo} failed: ${last(v.err || v.out) || `exit ${v.code}`}` };
@@ -757,7 +845,7 @@ export async function onboard(opts, deps) {
 
     // ── clone ────────────────────────────────────────────────────────────
     step = 'clone';
-    begin(step);
+    await begin(step);
     if (deps.exists(checkout)) skip(step, `${checkout} is there`);
     else {
       const home = run('git', ['remote', 'get-url', 'origin']);
@@ -787,7 +875,7 @@ export async function onboard(opts, deps) {
 
     // ── settings ─────────────────────────────────────────────────────────
     step = 'settings';
-    begin(step);
+    await begin(step);
     const scratch = join(onboardDir(homeConfig), `${slug}-settings`);
     const settingsFile = join(scratch, CONFIG_FILE);
     const readSettings = () => {
@@ -814,7 +902,7 @@ export async function onboard(opts, deps) {
 
     // ── signins ──────────────────────────────────────────────────────────
     step = 'signins';
-    begin(step);
+    await begin(step);
     if (setup.on) skip(step, `the setup is merged: ${setup.why}`);
     else {
       // A project that does not host the tracker names no trackerDataDir, so
@@ -874,7 +962,7 @@ export async function onboard(opts, deps) {
 
     // ── bus (SP-204) ─────────────────────────────────────────────────────
     step = 'bus';
-    begin(step);
+    await begin(step);
     if (setup.on) skip(step, `the setup is merged: ${setup.why}`);
     else if (!answers.busProject) skip(step, `${slug} has no bus (hasBus is not true in ${aFile})`);
     else {
@@ -953,7 +1041,7 @@ export async function onboard(opts, deps) {
       // while the old loop still runs. Nothing is pushed here; the copy
       // step, after the switch-check, pushes the same branch.
       step = 'setup-check';
-      begin(step);
+      await begin(step);
       // SP-253: the old lanes loaded again after the stop was done (Dane
       // switched the project back to its old loop mid-setup). They may have
       // written to ClickUp since the import, and the project's main may have
@@ -982,7 +1070,7 @@ export async function onboard(opts, deps) {
 
       // ── stop ─────────────────────────────────────────────────────────
       step = 'stop';
-      begin(step);
+      await begin(step);
       let snapshotDryRan = false;
       const skipStop = doneBefore(step);
       if (skipStop) skip(step, skipStop);
@@ -1033,7 +1121,7 @@ export async function onboard(opts, deps) {
 
       // ── snapshot ─────────────────────────────────────────────────────
       step = 'snapshot';
-      begin(step);
+      await begin(step);
       const skipSnap = doneBefore(step);
       if (skipSnap) skip(step, skipSnap);
       else {
@@ -1052,7 +1140,7 @@ export async function onboard(opts, deps) {
 
       // ── import ───────────────────────────────────────────────────────
       step = 'import';
-      begin(step);
+      await begin(step);
       // The import is skipped only once switch-check has said Safe to
       // switch. Until then a rerun imports again: switch-check's NOT YET
       // IMPORTED and STATUS DIFFERS both mean "run the real import again",
@@ -1074,7 +1162,7 @@ export async function onboard(opts, deps) {
 
       // ── switch-check ─────────────────────────────────────────────────
       step = 'switch-check';
-      begin(step);
+      await begin(step);
       const skipCheck = doneBefore(step);
       if (skipCheck) skip(step, skipCheck);
       else {
@@ -1089,7 +1177,7 @@ export async function onboard(opts, deps) {
 
     // ── copy ─────────────────────────────────────────────────────────────
     step = 'copy';
-    begin(step);
+    await begin(step);
     const openPr = () => {
       const l = ghJson('pr', 'list', '--repo', answers.githubRepo, '--head', SETUP_BRANCH, '--state', 'open', '--json', 'url');
       if (!l.ok) fail(step, `could not list ${answers.githubRepo}'s pull requests: ${last(l.r.err || l.r.out)}`);
@@ -1120,7 +1208,7 @@ export async function onboard(opts, deps) {
 
     // ── lanes ────────────────────────────────────────────────────────────
     step = 'lanes';
-    begin(step);
+    await begin(step);
     const linkOpts = config ? { tracker: config.tracker, trackerPrefix: config.trackerPrefix, trackerUrl: config.trackerUrl } : null;
     const linkedTicket = () => {
       const v = ghJson('pr', 'view', prUrl, '--json', 'body');
@@ -1196,7 +1284,7 @@ export async function onboard(opts, deps) {
 
     // ── merge ────────────────────────────────────────────────────────────
     step = 'merge';
-    begin(step);
+    await begin(step);
     if (setup.on) skip(step, setup.why);
     else {
       const link = ticketLink(ticket, linkOpts);
@@ -1229,7 +1317,7 @@ export async function onboard(opts, deps) {
 
     // ── protect ──────────────────────────────────────────────────────────
     step = 'protect';
-    begin(step);
+    await begin(step);
     // GitHub's plan refusing protection (SP-382): its message, else null.
     const planRefused = (r) => {
       const seen = ghApiFailure({ status: r.code, stdout: r.out, stderr: r.err });
@@ -1296,7 +1384,7 @@ export async function onboard(opts, deps) {
     // merge deleted on GitHub, and the relay will not pull a checkout off a
     // clean main. Put it back, read it back, and only then say Done.
     step = 'checkout';
-    begin(step);
+    await begin(step);
     const g = (...args) => run('git', args, { cwd: checkout });
     const must = (r, what) => { if (r.code !== 0) fail(step, `${what} in ${checkout} failed: ${last(r.err || r.out) || `exit ${r.code}`}`); return r.out.trim(); };
     const where = () => ({
@@ -1373,7 +1461,7 @@ export async function onboard(opts, deps) {
     if (err.step !== 'state') {
       const entry = state.steps.find((s) => s.step === err.step);
       if (entry) Object.assign(entry, { outcome: err.kind === 'FAILED' ? 'failed' : 'stopped', at: iso(), why: err.message });
-      state.stop = { step: err.step, kind: err.next.kind, why: err.message, commands: err.next.commands, link: err.next.link };
+      state.stop = { step: err.step, kind: err.next.kind, why: err.message, commands: err.next.commands, link: err.next.link, ...(err.next.cost ? { cost: err.next.cost } : {}) };
       if (!saveState()) {
         deps.print(`FAILED: state: ${stateBroken}`);
         return 1;
