@@ -1,5 +1,5 @@
 /**
- * The Tasks page (/tasks): a project's queue as a board or a list, its sortable headings and list pickers, the Search field and results (/search), and the copy buttons other pages share.
+ * The Tasks page (/tasks): a project's queue as a list or in lanes, its sortable headings and list pickers, the Search field and results (/search), and the copy buttons other pages share.
  *
  * Part of Dane's page: app.mjs is the entry the page loads, holds what
  * every page shares (signing in, the API call, the header, routing and the
@@ -7,8 +7,8 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, ANSWER_IN_NOTE, MERGE_STANDS_NOTE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
-import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, statusName, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
+import { boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
+import { api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
@@ -80,17 +80,17 @@ function wireSortHeadings(stages, root = main) {
 }
 
 /**
- * One project, as a board or as a list. Both draw the same object, the
+ * One project, as a list or in lanes. Both draw the same object, the
  * server's board (pageData.mjs boardOf): the eight statuses in the
  * contract's order, each holding its tickets in `queue` order, so the two
  * views cannot disagree about what is where. Read-only: moves stay with the
  * door and the loops. Every stage folds by a click on its heading, or Enter
- * or Space on it (SP-196); `Live` starts folded in both, its count showing,
+ * or Space on it (SP-196); `Live` starts folded, its count showing,
  * because it only grows, and every other stage starts open.
  *
- * The board is the working statuses as columns of cards, with Live under
- * them as a list section, newest change first (SP-165); the list is the same
- * statuses as groups of rows, with a ticket's priority, tags, assignee and
+ * The lanes are the working statuses across, one lane per project
+ * (renderLanes); the list is every
+ * status as a group of rows, with a ticket's priority, tags, assignee and
  * last change in their own columns, like ClickUp's List, and an Actions
  * column of icons. Each icon goes somewhere that already exists: the ticket,
  * the ticket's reply box, the ticket's pull request on GitHub. The one
@@ -125,8 +125,7 @@ export const pickedClass = {};
 
 /**
  * SP-402: with no `slug`, All Projects: the server's every-project board
- * (pageData.mjs everyProjectBoardOf), drawn the same way. Each card names
- * its project, each List row has a Project column, and each List row's
+ * (pageData.mjs everyProjectBoardOf), drawn the same way. Each List row has a Project column, and each List row's
  * dropdowns offer that row's own project's operator, tags and topics. Live
  * comes as its count only (SP-429): every project's Live tickets at once
  * froze the page (SP-404), so opening it says to pick a single project. The Add Task box asks which project
@@ -162,8 +161,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const all = board.project == null;
   // All Projects: each ticket's own project, by slug, for its name and its List row's choices.
   const projectOf = new Map((board.projects ?? []).map((p) => [p.slug, p]));
-  // A card names its project under its name; a List row has a Project column of its own (SP-429).
-  const projectName = (t) => (all ? `<span class="project-of quiet">${escapeHtml(t.projectName ?? t.project ?? '')}</span>` : '');
+  // All Projects: a List row has a Project column (SP-429).
   const projectCell = (t) => (all ? `<td class="project">${escapeHtml(t.projectName ?? t.project ?? '')}</td>` : '');
   // SP-429: in All Projects the server sends Live as its count only, with no tickets.
   const liveOnlyCounted = (c) => all && c.status === 'Live' && typeof c.count === 'number';
@@ -190,16 +188,6 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     return `<details class="${cls}" data-stage="${escapeHtml(c.status)}"><summary>${head(c)}</summary></details>`;
   };
 
-  const card = (t) => `
-    <a class="card" href="/t/${encodeURIComponent(t.id)}">
-      <span class="name">${escapeHtml(t.name)}</span>
-      ${projectName(t)}
-      <span class="quiet">${escapeHtml(t.id)}${t.priority ? ` · ${escapeHtml(t.priority)}` : ''}</span>
-      ${t.answerIn ? `<span class="answer-in">${escapeHtml(ANSWER_IN_NOTE)}</span>` : t.mergeStands ? `<span class="answer-in">${escapeHtml(MERGE_STANDS_NOTE)}</span>` : ''}
-      ${t.tags.length ? `<span class="tags">${t.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</span>` : ''}
-    </a>`;
-  const column = (c) => block(c, 'column', c.tickets.map(card).join('') || `<p class="quiet">No tickets are in ${escapeHtml(c.status)} right now.</p>`);
-
   const actions = (t, status) => {
     const at = `/t/${encodeURIComponent(t.id)}`;
     return [
@@ -224,10 +212,10 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       <td class="id"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a></td>
       <td class="name"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.name)}</a></td>
       ${projectCell(t)}
-      <td class="priority">${view === 'list' ? renderListPriority(t) : t.priority ? escapeHtml(statusName(t.priority)) : '<span class="quiet">–</span>'}</td>
-      <td class="tags">${view === 'list' ? renderListTags(t, choicesOf(t).tags) : t.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</td>
-      <td class="topics">${view === 'list' ? renderListTopics(t, choicesOf(t).topics) : (t.topics ?? []).map((topic) => `<span class="tag topic">${escapeHtml(topic.name)}</span>`).join('') || '<span class="quiet">–</span>'}</td>
-      <td class="assignee">${view === 'list' ? renderListAssignee(t, choicesOf(t).operator) : t.assignee ? escapeHtml(t.assignee) : '<span class="quiet">nobody</span>'}</td>
+      <td class="priority">${renderListPriority(t)}</td>
+      <td class="tags">${renderListTags(t, choicesOf(t).tags)}</td>
+      <td class="topics">${renderListTopics(t, choicesOf(t).topics)}</td>
+      <td class="assignee">${renderListAssignee(t, choicesOf(t).operator)}</td>
       <td class="when">${escapeHtml(when(t.updatedAt))}</td>
       <td class="actions">${actions(t, status)}</td>
     </tr>`;
@@ -237,14 +225,10 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       ? `<div class="table-wrap"><table class="sortable${all ? ' with-project' : ''}"><thead>${renderSortHeadings(null, { project: all })}</thead><tbody>${c.tickets.map(row(c.status)).join('')}</tbody></table></div>`
       : '');
 
-  // The board's columns are the working stages; Live, which only grows, is a
-  // list section under them (SP-165), newest change first.
   // SP-345: only the tickets the Type, Started By and How It Ended filters let through.
   const columns = filterByClass(board.columns, into ? {} : pickedClass);
   const filtering = !into && Object.values(pickedClass).some(Boolean);
   const working = columns.filter((c) => c.status !== 'Live');
-  const liveColumn = columns.find((c) => c.status === 'Live');
-  const live = liveColumn && { ...liveColumn, tickets: liveColumn.tickets.slice().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)) };
 
   // The error line a refused delete fills, then the stages.
   // Lanes: the working stages across, one lane per project with a task in them, icon tiles only.
@@ -252,13 +236,11 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const laneColumns = working.map((c) => ({ ...c, tickets: c.tickets.map((t) => ({ ...t, project: t.project ?? board.project })) }));
   const stages = `<p class="error list-note" role="alert" hidden></p>${view === 'lanes'
     ? renderLanes(laneColumns, projects, laneHead)
-    : view === 'board'
-    ? `<div class="board">${working.map(column).join('')}</div>${live ? `<div class="list board-live">${group(live)}</div>` : ''}`
     : `<div class="list">${columns.map(group).join('')}</div>`}`;
   // The standard Tasks header (SP-732), then the stages; drawn into another page, the stages alone.
   if (into) into.innerHTML = stages;
   else main.innerHTML = `${tasksHeader({
-    step: view === 'board' ? 'Board' : view === 'lanes' ? 'Lanes' : 'List',
+    step: view === 'lanes' ? 'Lanes' : 'List',
     tabs: viewSwitch(board.project, view),
     projects,
     project: board.project,
@@ -282,8 +264,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     el.style.setProperty('--stage-tint', look.tint);
     el.style.setProperty('--stage-text', look.text);
   }
-  const sortable = view === 'board' ? (live ? [live] : []) : columns;
-  wireSortHeadings(sortable);
+  wireSortHeadings(columns);
   if (view === 'lanes') {
     fitLanes(main);
     wireTilePopups();
@@ -325,7 +306,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       if (body === null) return;
       el.insertAdjacentHTML('beforeend', body);
       body = null;
-      wireSortHeadings(sortable.filter((c) => c.status === el.dataset.stage), el);
+      wireSortHeadings(columns.filter((c) => c.status === el.dataset.stage), el);
       wireRows(el);
       wireDeletes(el);
     };

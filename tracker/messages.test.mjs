@@ -72,10 +72,9 @@ test('the Settings page\'s Stage Colours Save reports in the strip, not beside i
   assert.doesNotMatch(save, /note\.(?:className|textContent)/);
 });
 
-test('an empty board column names what it would hold, never a bare "None."', () => {
+test('nothing empty is a bare "None."', () => {
   const app = pageScript();
   assert.doesNotMatch(app, /None\.</);
-  assert.match(app, /`<p class="quiet">No tickets are in \$\{escapeHtml\(c\.status\)\} right now\.<\/p>`/);
 });
 
 /**

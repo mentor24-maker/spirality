@@ -29,7 +29,7 @@ let pickedFeature = null;
 
 /**
  * The project picked in the Console's Project picker, a slug, or '' for "All
- * Projects". It is the same remembered project Board and List use (SP-668):
+ * Projects". It is the same remembered project List and Lanes use (SP-668):
  * each draw reads it from savedProject(), and choosing one here saves it
  * there, so the choice holds across the three views.
  */
@@ -268,7 +268,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   try { localStorage.setItem(VIEW_KEY, 'console'); } catch { /* the page still works; it is only not remembered */ }
   const looks = stageLooks(colours);
   const project = savedProject();
-  // With All Projects remembered, Board and List are /board and /list, so a tab keeps it (SP-429).
+  // With All Projects remembered, List and Lanes are /list and /lanes, so a tab keeps it (SP-429).
   const all = project === ALL_PROJECTS && answer.projects.length > 0;
   const slug = all ? null : (answer.projects.some((p) => p.slug === project) ? project : answer.projects[0]?.slug);
   setTitle('Console · Tracker');
@@ -281,14 +281,14 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     showProject();
   }
   const inProject = consoleForProject(answer, pickedProject);
-  // SP-668: the Type, Started By and How It Ended picks Board and List keep (page-tasks.mjs pickedClass) filter the map too.
+  // SP-668: the Type, Started By and How It Ended picks List and Lanes keep (page-tasks.mjs pickedClass) filter the map too.
   const shown = { ...inProject, tickets: filterByClass([{ tickets: inProject.tickets }], pickedClass)[0].tickets };
-  // The Topic picker offers the picked project's topics, or every project's, each naming its project (as on Board and List).
+  // The Topic picker offers the picked project's topics, or every project's, each naming its project (as on List and Lanes).
   const topics = (answer.topics ?? []).filter((t) => !pickedProject || t.project === pickedProject)
     .map((t) => (pickedProject ? { id: t.id, name: t.name } : t));
   // Where each tile was, read the moment before the map is drawn again (SP-335).
   const before = mapTiles();
-  // The standard Tasks header (SP-732); its filter bar is Board and List's (SP-383), then the Features key.
+  // The standard Tasks header (SP-732); its filter bar is List and Lanes' (SP-383), then the Features key.
   main.innerHTML = `${tasksHeader({
     step: 'Console',
     tabs: all || slug ? viewSwitch(slug, 'console') : '',
@@ -317,7 +317,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     </dialog>
     ${shown.tickets.some((t) => t.status !== 'Live') ? '' : '<p class="quiet">Nothing is in flight.</p>'}
     ${renderConsole(shown, Date.now(), { running: runningAreas(lastPipeline()) })}`;
-  // SP-669: the Add Task box, where Board and List have it; its redraws draw the Console again.
+  // SP-669: the Add Task box, where List and Lanes have it; its redraws draw the Console again.
   wireAddTask(pickedProject || null, 'console', adding, inProject.tickets.map((t) => ({ ...t, projectName: answer.projects.find((p) => p.slug === t.project)?.name })));
   wireSuggestSide(pickedProject || null, 'console');
   wireFiledPod();
@@ -325,7 +325,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   refreshPipeline();
   wireRouteHelp();
   wireTilePopups();
-  // Picking a project draws the Console again for it, and Board and List open on it too (SP-668).
+  // Picking a project draws the Console again for it, and List and Lanes open on it too (SP-668).
   main.querySelector('.project-picker select').addEventListener('change', (e) => {
     pickedProject = e.target.value;
     const picked = answer.projects.find((p) => p.slug === pickedProject);

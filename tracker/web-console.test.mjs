@@ -393,7 +393,7 @@ test('Live shows the launches the server sends, newest on the right where they a
   assert.match(live, /<span class="count quiet">3<\/span>/);
 });
 
-test('the Console page: /in-flight and the stage colours drawn, a Console link beside Board and List, remembered for "Tasks", redrawn every beat', () => {
+test('the Console page: /in-flight and the stage colours drawn, a Console link beside List and Lanes, remembered for "Tasks", redrawn every beat', () => {
   const app = pageScript();
   const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(draw, /api\('GET', '\/in-flight'\)/);
@@ -406,9 +406,9 @@ test('the Console page: /in-flight and the stage colours drawn, a Console link b
   assert.match(place, /el\.style\.setProperty\(prop, el\.dataset\[key\]\)/);
   assert.match(tasksHeaderSource(app), /<div class="tasks-head title-row"><h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{tabs\}<\/div>/, 'the pod then the tabs at the right of the title row, as on Board and List (SP-326, SP-650)');
   assert.match(draw, /tasksHeader\(\{\s*step: 'Console',\s*tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',/);
-  // The view switch names all four in Title Case, the current one marked.
+  // The view switch names all three in Title Case, the current one marked.
   const sw = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
-  assert.match(sw, /\['board', 'Board', [^\]]+\], \['list', 'List', [^\]]+\], \['lanes', 'Lanes', [^\]]+\], \['console', 'Console', '\/console'\]/);
+  assert.match(sw, /const views = \[\['list', 'List', [^\]]+\], \['lanes', 'Lanes', [^\]]+\], \['console', 'Console', '\/console'\]/);
   assert.match(sw, /<nav class="tabs" aria-label="View">/, 'a tab bar (UI_DOCTRINE 5, SP-322), not a segmented control');
   assert.match(sw, /v === current \? ' aria-current="page"' : ''/);
   assert.match(/async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2], /tabs: viewSwitch\(board\.project, view\),/);
@@ -537,27 +537,27 @@ const consoleDraw = () => /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \
 test('the Console has a row under its title: Project picker, then the Features key (SP-383; the pod moved to the title row, SP-650)', () => {
   const draw = consoleDraw();
   assert.match(draw, /tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',[\s\S]*?filters: renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\),/);
-  // The pod is filled and opens Pipeline Status as on Board and List.
+  // The pod is filled and opens Pipeline Status as on List and Lanes.
   assert.match(tasksHeaderSource(pageScript()), /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">[\s\S]*<div class="pipeline-details"><\/div>/);
   assert.match(draw, /wirePipeline\(\);\s*refreshPipeline\(\);/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.tasks-bar \.feature-key \{ margin: 0; \}/);
 });
 
-test('the Console\'s row is Board and List\'s filter bar: Project, Topic, the class filters, Search, then the Features key (SP-668)', () => {
+test('the Console\'s row is List and Lanes\' filter bar: Project, Topic, the class filters, Search, then the Features key (SP-668)', () => {
   const draw = consoleDraw();
   for (const present of ['renderTopicPicker', 'searchForm', 'renderClassFilters', 'pickedClass', 'wireSearch();']) {
     assert.ok(draw.includes(present), `the Console draws ${present}`);
   }
   assert.match(draw, /filterByClass\(\[\{ tickets: inProject\.tickets \}\], pickedClass\)/, 'the class filters narrow the map\'s tickets');
-  assert.match(draw, /pickedClass\[select\.name\] = select\.value;\s*drawConsole\(\)/, 'a class filter picked here is the one Board and List keep');
+  assert.match(draw, /pickedClass\[select\.name\] = select\.value;\s*drawConsole\(\)/, 'a class filter picked here is the one List and Lanes keep');
 });
 
 test('the Project picker starts on All Projects; choosing a project leaves only its tickets on the map, its counts and its Features key (SP-383)', () => {
   const picker = renderProjectPicker([ALPHA, BETA], '', { all: true });
   assert.match(picker, /^<label class="project-picker">Project: <select name="project"><option value="" selected>All Projects<\/option><option value="alpha">Alpha<\/option><option value="beta">Beta<\/option><\/select><\/label>$/);
   assert.match(renderProjectPicker([ALPHA, BETA], 'beta', { all: true }), /<option value="">All Projects<\/option><option value="alpha">Alpha<\/option><option value="beta" selected>Beta/);
-  // Board and List's picker is unchanged: no All Projects.
+  // List and Lanes' picker is unchanged: no All Projects.
   assert.doesNotMatch(renderProjectPicker([ALPHA, BETA], 'alpha'), /All Projects|value=""/);
   const answer = {
     projects: [ALPHA, BETA],
@@ -590,7 +590,7 @@ test('the Project picker starts on All Projects; choosing a project leaves only 
   assert.ok(draw.indexOf('consoleForProject(answer, pickedProject)') < draw.indexOf('main.innerHTML'));
 });
 
-test('the Console\'s project is the one Board and List remember: read on every draw, saved on a change (SP-668)', () => {
+test('the Console\'s project is the one List and Lanes remember: read on every draw, saved on a change (SP-668)', () => {
   const app = pageScript();
   const draw = consoleDraw();
   assert.match(app, /\nlet pickedProject = '';/);
@@ -977,7 +977,7 @@ test('no tile ever hides a green arrow or a route\'s point, however full an area
   }
 });
 
-test('with All Projects remembered, the Console\'s Board and List tabs open /board and /list, so a click on one keeps All Projects (SP-429)', () => {
+test('with All Projects remembered, the Console\'s List and Lanes tabs open /list and /lanes, so a click on one keeps All Projects (SP-429)', () => {
   const app = pageScript();
   const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   // The lines that choose the tabs' project, run against each thing that can be remembered.
@@ -986,11 +986,11 @@ test('with All Projects remembered, the Console\'s Board and List tabs open /boa
   const tabs = (remembered, projects) => new Function('savedProject', 'ALL_PROJECTS', 'answer', `${sw}\n${pick}\nreturn all || slug ? viewSwitch(slug, 'console') : '';`)(() => remembered, '*', { projects });
   const projects = [{ slug: 'alpha' }, { slug: 'beta' }];
   const all = tabs('*', projects);
-  assert.match(all, /<a href="\/board">Board<\/a><a href="\/list">List<\/a>/, 'All Projects remembered: no project after /board and /list');
-  assert.doesNotMatch(all, /\/board\/alpha|\/list\/alpha/, 'never the first project in its place');
-  assert.match(tabs('beta', projects), /<a href="\/board\/beta">Board<\/a><a href="\/list\/beta">List<\/a>/, 'a remembered project keeps its own tabs');
-  assert.match(tabs(null, projects), /href="\/board\/alpha"/, 'nothing remembered: the first project, as before');
-  assert.match(tabs('gone', projects), /href="\/board\/alpha"/, 'a project no longer listed: the first');
+  assert.match(all, /<a href="\/list">List<\/a><a href="\/lanes">Lanes<\/a>/, 'All Projects remembered: no project after /list and /lanes');
+  assert.doesNotMatch(all, /\/list\/alpha|\/lanes\/alpha/, 'never the first project in its place');
+  assert.match(tabs('beta', projects), /<a href="\/list\/beta">List<\/a><a href="\/lanes\/beta">Lanes<\/a>/, 'a remembered project keeps its own tabs');
+  assert.match(tabs(null, projects), /href="\/list\/alpha"/, 'nothing remembered: the first project, as before');
+  assert.match(tabs('gone', projects), /href="\/list\/alpha"/, 'a project no longer listed: the first');
   assert.equal(tabs('*', []), '', 'no projects at all: no tabs');
 });
 
@@ -999,10 +999,10 @@ test('with All Projects remembered, the Console\'s Board and List tabs open /boa
 test('SP-669: the Console draws the one shared Add Task box above the filter bar, wired, and its filing draws the Console again', () => {
   const app = pageScript();
   const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
-  // One box, drawn by the shared function: Board and List call it too, and the markup lives nowhere else.
+  // One box, drawn by the shared function: List and Lanes call it too, and the markup lives nowhere else.
   assert.match(draw, /projects: answer\.projects,\s*project: pickedProject \|\| null,\s*projectName: [^\n]*,\n/);
   assert.equal((app.match(/<section class="add-task"/g) || []).length, 1, 'the box markup is in one place');
-  assert.match(tasksHeaderSource(app), /\$\{renderAddTask\(\{ projects, project, projectName \}\)\}/, 'Board, List, Lanes and the Console draw it from the same function');
+  assert.match(tasksHeaderSource(app), /\$\{renderAddTask\(\{ projects, project, projectName \}\)\}/, 'List, Lanes and the Console draw it from the same function');
   // SP-722: the box, the filing note, the filter bar, then the map.
   const header = tasksHeaderSource(app);
   assert.ok(header.indexOf('renderAddTask(') < header.indexOf('${filedNote(') && header.indexOf('${filedNote(') < header.indexOf('${filters}'), 'above the filter bar');

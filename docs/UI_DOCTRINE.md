@@ -53,7 +53,7 @@ field labels, in both projects. `npm run verify` checks the rule
   "Details".
 - **Table column headings** (`<th>`), including the Reporting page's ranges:
   "Last Change", "Ticket Prefix", "Assigned To", "Last 7 Days".
-- **Tabs and view switches**: "Board", "List", "Console", the Settings tabs.
+- **Tabs and view switches**: "List", "Lanes", "Console", the Settings tabs.
 - **Form field labels**, the words that name a box, a list or a switch: "Reply
   as Dane", "Invite Someone", "Ticket Prefix". (SP-318; until then they were
   written as sentences. Checked since SP-325, which moved the rest of a
@@ -265,15 +265,15 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
   for the heading section of the entire Tasks section"). Every Tasks page has
   these rows, in this order:
   1. the trail, "Tasks > List", with the green Add Task button at its right;
-  2. the title, the Pipeline Stages pod centred, and the view tabs (Board /
-     List / Lanes / Console) at the right;
+  2. the title, the Pipeline Stages pod centred, and the view tabs (List /
+     Lanes / Console; the Board is retired, SP-729) at the right;
   3. the Add Task box, shut until its button is pressed;
   4. the filter bar: the pickers and the search, in the one order every bar
      uses (SP-403), then the Features key on the Console;
   5. the page itself.
 
   `tasksHeader` in `tracker/web/app.mjs` draws the first four, and a page never
-  writes one of them itself. Board, List, Lanes, the Console, Task Details,
+  writes one of them itself. List, Lanes, the Console, Task Details,
   Waiting on You and Search all use it (SP-733). A row with nothing to show is
   left out, never drawn empty: Task Details has no filter bar. A page that is
   not one of the views marks no tab. A trail there starts at "Tasks", a link to
@@ -302,11 +302,11 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
 ## 5. Tabs
 
 Switching between views of the same thing is a tab, never a button (UI_RULES
-C9, tabs): the Board / List / Console switch and the Settings tabs.
+C9, tabs): the List / Lanes / Console switch and the Settings tabs.
 
 - A tab bar is its own row under the title, with a 2px `--border-strong`
-  bottom border and 16px below it. One exception: the Tasks page's Board /
-  List / Console tabs sit at the right-hand end of its title row, the only
+  bottom border and 16px below it. One exception: the Tasks page's List /
+  Lanes / Console tabs sit at the right-hand end of its title row, the only
   thing on it besides the title (section 4), with no gap below them and the line under them only as wide as
   the tabs (Dane, SP-326, 2026-11-16). The Settings tabs keep their own row.
 - A tab is transparent text, padding 8px 16px, `--text-base`, weight 500,
@@ -395,7 +395,7 @@ C9, tabs): the Board / List / Console switch and the Settings tabs.
 - **A name is never cut short** (T-1); an id is a link (T4); every row carries
   its full set of actions, in the last column, in one row of icons (T3).
 - **A list that grows has search, filter and sort** (T1).
-- **Every filter bar wears the filter colour** (SP-691): light blue `--table-filter-bg` with navy `--table-filter-ink` text, on Board, List, Console, Reporting, API Usage, Waiting on You, Search and the Docs filters (Alphire UX RULEBOOK 8.2).
+- **Every filter bar wears the filter colour** (SP-691): light blue `--table-filter-bg` with navy `--table-filter-ink` text, on List, Lanes, Console, Reporting, API Usage, Waiting on You, Search and the Docs filters (Alphire UX RULEBOOK 8.2).
 - **Sorting is a button in the heading cell, with `aria-sort`.** This is the
   one place the tracker differs from StarCaster on purpose: StarCaster forbids
   a button inside a `<th>` and sorts on a click of the cell itself, while the
@@ -460,10 +460,10 @@ Measured 2026-11-15 on `tracker/web/app.css`, `app.mjs` and `render.mjs`.
 | 1 Capital letters | Followed and checked (SP-325, 2026-11-16): buttons, headings, toggles, columns, tabs, field labels, tab titles and trail. A Settings control has a Title Case `title` for its label and keeps its lower-case `label` for sentences; a setup answer has a Title Case `label` over the wizard's question. | SP-325 |
 | 2 Tokens | Followed and checked (SP-320, 2026-11-15): every colour, font size, corner and gap is a token in `:root`, StarCaster's where it has one. Padding and margins are still literal lengths, near the steps. | SP-320 |
 | 3 Buttons | Followed and checked (SP-321, 2026-11-15): every button is `btn` plus a kind, or a listed exception; 32px and 24px; disabled is a colour; focus ring on every kind. The ticket page's green, Settings' dark blue and the black link are gone. The answer buttons are the Save green (SP-415, 2026-11-26). | SP-321, SP-415 |
-| 4 Title row | Followed and checked (SP-322, 2026-11-15; the Tasks row's title 28px and its pod's heading 24px, SP-727): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except on the Tasks pages, whose header is the standard one, drawn by `tasksHeader` (SP-732, SP-733, 2026-12-23); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with board columns and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650, SP-732 |
-| 5 Tabs | Followed and checked (SP-322, 2026-11-15): Board / List / Console and the Settings tabs are one tab bar (`nav.tabs`), links with `aria-current`. Board / List / Console sit at the right of the Tasks title row (SP-326, 2026-11-16), with nothing but the title beside them (SP-362); the Settings tabs on a row of their own. | SP-322, SP-326, SP-362 |
+| 4 Title row | Followed and checked (SP-322, 2026-11-15; the Tasks row's title 28px and its pod's heading 24px, SP-727): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except on the Tasks pages, whose header is the standard one, drawn by `tasksHeader` (SP-732, SP-733, 2026-12-23); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with List and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650, SP-732 |
+| 5 Tabs | Followed and checked (SP-322, 2026-11-15): List / Lanes / Console and the Settings tabs are one tab bar (`nav.tabs`), links with `aria-current`. List / Lanes / Console sit at the right of the Tasks title row (SP-326, 2026-11-16), with nothing but the title beside them (SP-362); the Settings tabs on a row of their own. | SP-322, SP-326, SP-362 |
 | 6 Forms | Followed and checked (SP-325, 2026-11-16): one box style from the tokens; boxes sized by `--field-w-number`, `--field-w-short` and `--field-w-long`, none full width, and a box in a table keeps its own width in the table's smaller type; a locked box (read-only or disabled) muted; forms laid out as `.fields`, a short setting's label beside it (`.beside`), a text box's above; every box labelled, and the text inside an empty box an example. The search boxes have a visible label now. | SP-325 |
-| 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. Only the Settings page's Stage Colours Save uses it so far; every other button still writes a note beside itself, and the check stops new ones. An empty board column says what it would hold. | SP-323 |
+| 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. Only the Settings page's Stage Colours Save uses it so far; every other button still writes a note beside itself, and the check stops new ones. | SP-323 |
 | 8 Tables | Followed and checked (SP-324, 2026-11-16): black heading rows with white text, every table with headings in a `.table-wrap` with its heading row fixed, sort buttons kept in the heading cell. No table has a filter row yet; the rule for one is in place. | SP-324 |
 | 9 Dialogs | Followed and checked (SP-324): every dialog is `max-content` wide between its own floor and 75% of the screen; text in it at most 56ch. | SP-324 |
 | 10 Small rules | Followed; icon strokes are 1 and checked (SP-320). | SP-320 |
