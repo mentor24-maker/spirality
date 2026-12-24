@@ -970,8 +970,8 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   free plan allows one person). None has a default: each is his decision, and
   none is typed into the code. Optional: `supabaseProjectName` (default the
   slug) and `supabaseMonthlyCost` (a new paid project's monthly price in
-  dollars, which lets a charge be approved; without it a charge is an unknown
-  cost and always stops).
+  dollars, more than 0, which lets a charge be approved; without it, or with 0,
+  a charge is an unknown cost and always stops).
 - **Where.** The wizard's `database` step, after the sign-ins
   (`scripts/onboard/onboard.mjs`), using `lib/onboardSupabase.mjs`. It reads
   and makes the project through Supabase's management address

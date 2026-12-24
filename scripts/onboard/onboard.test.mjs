@@ -2332,6 +2332,7 @@ function dbWorld(t, { answers = {}, db = {} } = {}) {
   const keyOf = (args) => `${args[args.indexOf('--project') + 1]}/${args[args.indexOf('--config') + 1]}`;
   const run = (cmd, args, o = {}) => {
     if (cmd === 'doppler' && args[0] === 'secrets' && args[1] === 'get') {
+      if (args[2] === 'SUPABASE_ACCESS_TOKEN' && state.tokenReadError) return { code: 1, out: '', err: state.tokenReadError };
       if (args[2] === 'SUPABASE_ACCESS_TOKEN') return state.tokenInDoppler ? { code: 0, out: state.tokenInDoppler, err: '' } : { code: 1, out: '', err: 'Could not find requested secret' };
       const v = state.secrets.get(keyOf(args))?.get(args[2]);
       return v == null ? { code: 1, out: '', err: 'Could not find requested secret' } : { code: 0, out: v, err: '' };
@@ -2570,6 +2571,30 @@ test('a project that asks for no database skips the step', async (t) => {
   assert.match(out(c.w), /^database\s+already done \(pressplay asks for no database/m);
 });
 
+test('a read of the access token that fails for another reason is not reported as a missing token', async (t) => {
+  const c = dbWorld(t, { db: { tokenReadError: 'Error: you must be signed in' } });
+  assert.equal(await c.go(), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: database: could not read SUPABASE_ACCESS_TOKEN .*exit 1: Error: you must be signed in\); nothing was made/);
+  assert.doesNotMatch(out(c.w), /no Supabase access token yet/);
+  assert.equal(c.db.requests.length, 0);
+});
+
+test('a project found with another address stored is stored again; a failed start stops at once; a removed project is not there', async (t) => {
+  const there = { ref: DB_REF, name: 'pressplay', organization_slug: 'alphire', status: 'ACTIVE_HEALTHY' };
+  const moved = dbWorld(t, { db: { projects: [{ ...there }], statuses: ['ACTIVE_HEALTHY'] } });
+  moved.db.secrets.set('pressplay/dev', new Map([['SUPABASE_URL', 'https://old-address.supabase.co'], ['SUPABASE_PUBLISHABLE_KEY', DB_PUB], ['SUPABASE_SECRET_KEY', DB_SECRET]]));
+  assert.equal(await moved.go(), 0, out(moved.w));
+  assert.equal(moved.stored().get('SUPABASE_URL'), `https://${DB_REF}.supabase.co`);
+  assert.equal(moved.db.posts.length, 0);
+  const failed = dbWorld(t, { db: { projects: [{ ...there, status: 'INIT_FAILED' }] } });
+  assert.equal(await failed.go(), 1, out(failed.w));
+  assert.match(out(failed.w), /FAILED: database: pressplay is in Alphire but Supabase says it is INIT_FAILED, so it will not come up/);
+  assert.equal(failed.db.posts.length, 0);
+  const removed = dbWorld(t, { db: { projects: [{ ...there, status: 'REMOVED' }] } });
+  assert.equal(await removed.go(), 0, out(removed.w));
+  assert.equal(removed.db.posts.length, 1, 'a removed project is not there, so a new one is made');
+});
+
 // --- The hosting step (SP-712) ----------------------------------------------
 //
 // Stand-ins for Vercel (a fetch) and Doppler. No real call is made.
@@ -2765,7 +2790,7 @@ test('the team is his answer: stopped for under --no-prompt, asked in a Terminal
 });
 
 test('with no names listed, what the database step stored is copied, but never the database password', async (t) => {
-  const db = { SUPABASE_URL: 'https://db.example.com', SUPABASE_PUBLISHABLE_KEY: 'pub-stand-in', SUPABASE_SECRET_KEY: 'secret-stand-in', SUPABASE_DB_PASSWORD: 'password-stand-in' };
+  const db = { SUPABASE_URL: 'https://ref1.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'pub-stand-in', SUPABASE_SECRET_KEY: 'secret-stand-in', SUPABASE_DB_PASSWORD: 'password-stand-in' };
   // The database is already made and its keys stored, so its step has nothing to do but say so.
   const c = hostWorld(t, { answers: { vercelSettings: null, needsDatabase: true, supabaseOrg: 'org', supabaseRegion: 'us-west-1', supabaseFreeLimit: 2 }, v: { secrets: db } });
   const reply = (body) => ({ status: 200, text: async () => JSON.stringify(body) });
