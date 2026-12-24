@@ -1049,6 +1049,8 @@ table.spirality-docs td.date { white-space: nowrap; }
 .map-area.coloured { --area: var(--stage-border); }
 .map-area h2 { font-size: var(--text-base); margin: 0; padding: 0.4rem 0.6rem; display: flex; align-items: baseline; gap: var(--space-3); }
 .map-area h2 .count { margin-left: auto; }
+/* SP-731: the red arrow comes in over this area's top right corner, so its count stands left of the arrowhead. */
+.map-area[data-area="Needs your input"] h2 { padding-right: 12%; }
 .map-area.coloured h2, .map-area.coloured h2 .quiet { color: var(--stage-text); }
 .map-area > .tiles { position: absolute; inset: 0; display: block; pointer-events: none; }
 .console-map .tile { position: absolute; left: calc(var(--at-x) * 100%); top: calc(var(--at-y) * 100%); width: calc(var(--at-size) * 100%); height: auto; aspect-ratio: 1; box-sizing: border-box; pointer-events: auto; z-index: 2; }
@@ -1122,6 +1124,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 @media (max-width: 700px) {
   .console-map { min-width: 0; aspect-ratio: auto; display: flex; flex-direction: column; gap: var(--space-3); }
   .map-area { position: static; width: auto; height: auto; padding-bottom: 0.5rem; }
+  .map-area[data-area="Needs your input"] h2 { padding-right: 0.6rem; }
   .map-area > .tiles { position: static; display: flex; flex-wrap: wrap; gap: var(--space-3); padding: 0 0.5rem; pointer-events: auto; }
   .console-map .tile { position: relative; left: auto; top: auto; width: 8rem; }
   .map-area.running .tile[data-glide-ms] { animation: none; }

@@ -33,3 +33,7 @@ A thread run by hand from Spirality's folder on the MacBook.
 8. > fast track SP-734 too
 
    Led to: [SP-734](http://mac-mini.local:4180/t/SP-734), "Change position of Console Task mouseover popups", built by this session and stacked on SP-735 so the branches of this thread merge one after another.
+
+9. > fast track SP-731 too
+
+   Led to: [SP-731](http://mac-mini.local:4180/t/SP-731), "Fix red arrow on Console", built by this session and stacked on SP-734 because both change the same Console files.

@@ -585,7 +585,11 @@ export function moreFeatures(hidden) {
  * In review's two red arrows
  * leave from one corner: one runs down the border and turns into Rework under
  * its count, the other runs along the border between the rows (its areas do
- * not touch) and joins Building → Needs your input for its last stretch.
+ * not touch) to the corner Queued, Building, Needs your input and Rework
+ * share. Building → Needs your input is one straight line at the same angle,
+ * crossing exactly there (SP-731), and the long line ends along it, so the
+ * two show one arrowhead. The stylesheet keeps the Needs your input count to
+ * the left of it.
  */
 export const MAP_DETOURS = Object.freeze([
   { from: 'Requested', to: 'Needs your input', kind: 'forward', why: 'A new request: its spec waits for your go', help: 'A new request you filed. The intake loop writes it up as a spec, keeps your own words, and asks for your go. Every new ticket takes this route once; there is no way from Requested straight to Queued. Your go then sends it on: [[Needs your input → Queued]].', path: [[27.5, 77], [36.5, 77]] },
@@ -597,8 +601,8 @@ export const MAP_DETOURS = Object.freeze([
   { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', help: 'You answered on a ticket that already has an open pull request. It goes back to Rework, and the build loop takes it before any fresh work: [[Rework → Building]].', path: [[79.5, 77], [88.5, 77]] },
   { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', help: 'You said to close the ticket, or its pull request had already merged. Nothing more is built, and the ticket is Live.', path: [[58, 75.5], [58, 84.5]] },
   { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', help: 'The build loop takes a Rework ticket before any queued one. It fixes what the notes named and pushes to the same pull request. Then the ticket returns to review: [[Building → In review]].', path: [[108, 54.5], [108, 45.5]] },
-  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', help: 'The build loop hit something only you can decide and asked you a question mid-build. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Queued]] or, with a pull request open, [[Needs your input → Rework]].', path: [[89, 47], [86, 50], [72, 54]] },
-  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', help: 'The review loop hit something only you can decide and asked you a question mid-review. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Rework]], or [[Needs your input → Live]] if you close it.', path: [[125, 47], [122, 50], [86, 50], [72, 54]] },
+  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', help: 'The build loop hit something only you can decide and asked you a question mid-build. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Queued]] or, with a pull request open, [[Needs your input → Rework]].', path: [[87, 47], [78.5, 55.5]] },
+  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', help: 'The review loop hit something only you can decide and asked you a question mid-review. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Rework]], or [[Needs your input → Live]] if you close it.', path: [[125, 47], [122, 50], [84, 50], [78.5, 55.5]] },
   { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', help: 'The review loop found something to fix and sent the ticket back with notes. The build loop picks it up next: [[Rework → Building]].', path: [[125, 47], [122, 50], [122, 54.6], [114, 54.6]] },
 ].map((d) => Object.freeze({ ...d, path: Object.freeze(d.path.map((p) => Object.freeze(p))) })));
 
