@@ -318,7 +318,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     ${shown.tickets.some((t) => t.status !== 'Live') ? '' : '<p class="quiet">Nothing is in flight.</p>'}
     ${renderConsole(shown, Date.now(), { running: runningAreas(lastPipeline()) })}`;
   // SP-669: the Add Task box, where Board and List have it; its redraws draw the Console again.
-  wireAddTask(pickedProject || null, 'console', adding);
+  wireAddTask(pickedProject || null, 'console', adding, inProject.tickets.map((t) => ({ ...t, projectName: answer.projects.find((p) => p.slug === t.project)?.name })));
   wireSuggestSide(pickedProject || null, 'console');
   wireFiledPod();
   wirePipeline();

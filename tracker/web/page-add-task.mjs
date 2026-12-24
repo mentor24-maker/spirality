@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions } from './render.mjs';
+import { boardTasks, closestToLaunching, renderClosest, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions } from './render.mjs';
 import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -37,6 +37,7 @@ export function renderAddTask({ projects, project, projectName }) {
       <summary>Add Task<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"${suggesting ? ' checked' : ''}></label></summary>
       ${all ? `<div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>
       <select id="add-project"><option value=""${suggestFor == null ? ' selected' : ''}>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === suggestFor ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div></div>` : ''}
+      <div class="task-columns">
       <form class="request fields"${suggesting ? ' hidden' : ''}>
         <div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">
           <label><input type="radio" name="title-mode" value="suggest"> Suggest a Title</label>
@@ -56,6 +57,8 @@ export function renderAddTask({ projects, project, projectName }) {
         </fieldset>
         <div class="row"><button type="submit" class="btn btn-primary submit-task">Suggest Titles</button><button type="button" class="btn suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
       </form>
+      <section class="closest" aria-labelledby="closest-title"><h2 id="closest-title">Closest to Launching</h2><div class="closest-list" aria-live="polite"></div></section>
+      </div>
       <div class="suggest-side"${suggesting ? '' : ' hidden'}>
         <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
       </div>
@@ -194,8 +197,11 @@ const SUGGEST_UNANSWERED = 'No titles could be suggested: the tracker did not an
  * With no `shown` (All Projects, SP-402) the box has a Project picker of its
  * own, and asks for one before it suggests a title or files: it never
  * guesses. Filed, the page draws All Projects again with the new ticket.
+ *
+ * `tasks` is the open tasks the page already read, for the right column
+ * (wireClosest); null when it read none.
  */
-export function wireAddTask(shown, view, adding) {
+export function wireAddTask(shown, view, adding, tasks = null) {
   const box = main.querySelector('details.add-task');
   const form = box.querySelector('form.request');
   const title = form.querySelector('#title');
@@ -210,6 +216,7 @@ export function wireAddTask(shown, view, adding) {
   const pickProject = box.querySelector('#add-project');
   // The project the task goes into: the one shown, or the one picked in All Projects (null until one is).
   const target = () => shown ?? (pickProject?.value || null);
+  wireClosest(box, shown, tasks);
   // The "i" beside Files opens what the picker takes (SP-719): shut by ×, Close, Escape or a click outside, and focus goes back to the "i".
   const filesInfo = main.querySelector('dialog.files-info');
   form.querySelector('button.files-info-open').addEventListener('click', () => filesInfo.showModal());
@@ -418,6 +425,40 @@ export function wireAddTask(shown, view, adding) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${ticket.id} was filed.`);
       say(`Filed ${ticket.id}, but the page could not be drawn again: ${err.message}`, 'error');
     }
+  });
+}
+
+/** Every project's open tasks as Waiting on You last read them, so a redraw shows the list at once. */
+let lastTasks = null;
+
+/**
+ * The right column, Closest to Launching (SP-721): the picked project's tasks,
+ * or every project's until one is picked, redrawn as the picker changes. A
+ * page that read no board (Waiting on You) reads one each time the box opens;
+ * a read that fails is said in the column, and the form still works.
+ */
+function wireClosest(box, shown, tasks) {
+  const area = box.querySelector('.closest-list');
+  const pick = box.querySelector('#add-project');
+  let known = tasks ?? lastTasks;
+  const draw = () => {
+    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick?.value || null }), { named: shown == null });
+  };
+  pick?.addEventListener('change', draw);
+  draw();
+  if (tasks) return;
+  box.addEventListener('toggle', async () => {
+    if (!box.open) return;
+    if (!known) area.innerHTML = '<p>Reading the tasks…</p>';
+    try {
+      known = boardTasks(await api('GET', '/all-projects/board', undefined, { unrecorded: true }));
+      lastTasks = known;
+    } catch (err) {
+      if (err instanceof SignedOut) { drawSignIn(); return; }
+      known = null;
+      area.innerHTML = `<p>The tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
+    }
+    draw();
   });
 }
 
