@@ -827,7 +827,6 @@ details.add-task > summary .suggest-switch { float: right; display: flex; align-
 /* SP-721: the form and Closest to Launching in two equal halves, stacked on a narrow screen; the Suggest side has the full width. */
 details.add-task .task-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; }
 details.add-task .task-columns:has(> form[hidden]) { display: none; }
-details.add-task .task-columns textarea { width: 100%; }
 details.add-task .closest { min-width: 0; margin-top: 0.75rem; }
 details.add-task .closest h2 { margin: 0 0 var(--space-4); font-size: var(--text-lg); }
 details.add-task .closest p { margin: 0; }
