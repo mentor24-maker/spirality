@@ -1370,7 +1370,7 @@ function keptPage(stored, { storageOn = true } = {}) {
     : { getItem() { throw new Error('off'); }, setItem() { throw new Error('off'); } };
   const select = { value: '', addEventListener() {} };
   const main = { querySelector: () => select };
-  const code = `const FILTERS_KEY = 'tracker-task-filters'; const pickedClass = {};
+  const code = `const FILTERS_KEY = 'tracker-task-filters'; const pickedClass = {}; let filtersRead = false; let pickedTopic = '';
 ${pick('keptFilters')}\n${pick('keepFilters')}\n${pick('applyKeptFilters')}\n${pick('showKeptTopic')}\n${pick('keepPickedFilters')}
 return { pickedClass, applyKeptFilters, showKeptTopic, keepPickedFilters };`;
   const page = new Function('localStorage', 'main', 'validPicks', code)(localStorage, main, validPicks);
@@ -1401,12 +1401,16 @@ test('a kept topic that is not on offer shows Any, and Any is kept as Any (SP-73
   assert.deepEqual(again.pickedClass, {});
 });
 
-test('with storage turned off the Tasks views still draw and keep nothing (SP-737)', () => {
+test('with storage turned off a pick survives the redraw it starts (SP-737)', () => {
   const page = keptPage(null, { storageOn: false });
   page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
   page.pickedClass.kind = 'Fix';
+  page.select.value = '9';
   page.keepPickedFilters();
+  page.applyKeptFilters(KEPT_CLASSES, KEPT_TOPICS);
   assert.deepEqual(page.pickedClass, { kind: 'Fix' });
+  page.showKeptTopic();
+  assert.equal(page.select.value, '9');
 });
 
 test('List, Lanes and Console all fill their filters from the kept choices before drawing, and save on each change (SP-737)', () => {

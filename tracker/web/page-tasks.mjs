@@ -128,27 +128,37 @@ export const pickedClass = {};
 /** SP-737: where the Tasks views keep their filter choices in the browser. */
 const FILTERS_KEY = 'tracker-task-filters';
 
+/** SP-737: set once the kept choices have been read, so only the first draw after a load reads the browser's storage. */
+let filtersRead = false;
+/** SP-737: the Topic pick, held in memory so a redraw keeps it when storage is off. */
+let pickedTopic = '';
+
 /**
- * SP-737: fill `pickedClass` from the kept choices, dropping any the board no
- * longer offers, and keep what is left. Run before each Tasks view is drawn.
+ * SP-737: fill `pickedClass` from the kept choices on the first draw after a
+ * load; later draws only check the picks held in memory (a redraw must not
+ * lose a pick that storage could not keep). Either way, drop any choice the
+ * board no longer offers, and keep what is left.
  */
 export function applyKeptFilters(classes, topics) {
-  const { picks, topic } = validPicks(keptFilters(FILTERS_KEY), classes, topics);
+  const source = filtersRead ? { ...pickedClass, topic: pickedTopic } : keptFilters(FILTERS_KEY);
+  filtersRead = true;
+  const { picks, topic } = validPicks(source, classes, topics);
   for (const key of Object.keys(pickedClass)) delete pickedClass[key];
   Object.assign(pickedClass, picks);
+  pickedTopic = topic;
   keepFilters(FILTERS_KEY, { ...picks, topic });
 }
 
-/** SP-737: after a draw, show the kept topic in the Topic picker (applyKeptFilters already dropped one not on offer). */
+/** SP-737: after a draw, show the held topic in the Topic picker (applyKeptFilters already dropped one not on offer). */
 export function showKeptTopic() {
   const select = main.querySelector('.topic-picker select');
-  const topic = keptFilters(FILTERS_KEY).topic;
-  if (select && topic) select.value = topic;
+  if (select && pickedTopic) select.value = pickedTopic;
 }
 
 /** SP-737: keep the pickers as they stand now: the class choices in `pickedClass` and the Topic picker's. */
 export function keepPickedFilters() {
-  keepFilters(FILTERS_KEY, { ...pickedClass, topic: main.querySelector('.topic-picker select')?.value ?? '' });
+  pickedTopic = main.querySelector('.topic-picker select')?.value ?? '';
+  keepFilters(FILTERS_KEY, { ...pickedClass, topic: pickedTopic });
 }
 
 /** SP-737: a Topic pick is kept like the class picks; it changes nothing else on the board. */
