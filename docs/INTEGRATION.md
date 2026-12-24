@@ -334,9 +334,13 @@ is a ticket in that project's own queue, filed once Spirality's side is Live:
    asks for its skill as `/spirality:<skill>`. The folder's skills are
    `.claude/skills` through a link, so there is one copy; its hooks run from
    Spirality's folder: the no-edits-on-main hook, and
-   `scripts/hooks/door_from_spirality.cjs`, which points each
-   `npm run clickup` in the pass at Spirality's door, so the skills' door
-   lines work unchanged in a project with no door of its own. The plugin
+   `scripts/hooks/door_from_spirality.cjs`, which refuses a bare
+   `npm run clickup` in the pass and names the corrected command
+   (`npm --prefix "<spirality>" run clickup`) to send again, plus a
+   session-start note saying the same up front (SP-725: the hook first
+   rewrote the command, which auto mode's safety check could not review).
+   So the skills' door lines work in a project with no door of its own at the
+   cost of one refused call. The plugin
    name is used because a project's own copy of a skill under the bare name
    (StarCaster's, until move 6) would win over Spirality's. Spirality's own
    passes are started exactly as before. `scripts/dry_project_pass.sh` shows
