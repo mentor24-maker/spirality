@@ -9,7 +9,7 @@ import { settingsDraft, resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import {
   DANE_FIELDS, STEPS, answerValue, fieldNamed, loggedDone, mainVerifyVerdict, mountainStamp, onboard,
   cloneAddress, commandLine, parseOnboardArgs, pasteBlock, saidYes, signinCommands, protectionDropped, protectionGaps, protectionRequest, rerunCommand, shellQuote,
-  unanswered, worktreesOnBranch, CLICKUP_RUN_STEPS,
+  unanswered, worktreesOnBranch, CLICKUP_RUN_STEPS, normalizeCost,
 } from './onboard.mjs';
 import { CLICKUP_STEPS, lanesStepBegun, logSinceOldLanesBack, oldLanesBack, passInFlight, readInstallerStatus, runsOldLoop, safeToSwitch, snapshotArgs, withClickupSteps } from './fromClickup.mjs';
 
@@ -2153,6 +2153,9 @@ test('a charge does nothing until Dane says yes; his yes is kept and a rerun doe
   assert.deepEqual({ ...kept.approvals[0], at: 'x' }, { step: 'look', amount: 25, per: 'month', chargedBy: 'Stand-In Cloud', at: 'x' });
   assert.match(kept.approvals[0].at, / MT$/);
   assert.match(readFileSync(c.logFile, 'utf8'), /\| look \| cost \| you approved: \$25\.00 per month/);
+  const stateData = JSON.parse(readFileSync(c.statePath, 'utf8'));
+  stateData.steps.find((s) => s.step === 'look').outcome = 'stopped';
+  writeFileSync(c.statePath, JSON.stringify(stateData));
   const again = c.asker('n');
   c.w.printed = [];
   assert.equal(await costRun(c, COST_CHARGE, {}, { ask: again.ask }), 0, out(c.w));
@@ -2203,6 +2206,10 @@ test('no Terminal to ask in: the charge stops and nothing is kept', async (t) =>
 test('after his yes, a changed amount asks again', async (t) => {
   const c = costWorld(t);
   assert.equal(await costRun(c, COST_CHARGE, {}, { ask: c.asker('y').ask }), 0, out(c.w));
+  // The first run finished its step; put it back as unfinished so the gate applies.
+  const stateData = JSON.parse(readFileSync(c.statePath, 'utf8'));
+  stateData.steps.find((s) => s.step === 'look').outcome = 'stopped';
+  writeFileSync(c.statePath, JSON.stringify(stateData));
   const again = c.asker('n');
   assert.equal(await costRun(c, { ...COST_CHARGE, amount: 40 }, {}, { ask: again.ask }), 3, out(c.w));
   assert.equal(again.seen.length, 1, 'asked again for the new amount');
@@ -2215,4 +2222,25 @@ test('a step with no cost check behaves as before, and the files hold no key', a
   assert.equal(await c.go(), 0, out(c.w));
   assert.equal(existsSync(c.costFile), false);
   assert.doesNotMatch(out(c.w), /cost:/);
+});
+
+test('a step the last run finished is not gated again, even if the price moved or the check cannot answer', async (t) => {
+  const c = costWorld(t);
+  assert.equal(await costRun(c, COST_CHARGE, {}, { ask: c.asker('y').ask }), 0, out(c.w));
+  const quiet = c.asker('n');
+  assert.equal(await costRun(c, { ...COST_CHARGE, amount: 99 }, {}, { ask: quiet.ask }), 0, out(c.w));
+  assert.equal(quiet.seen.length, 0, 'nothing asked for a finished step');
+  assert.equal(await costRun(c, () => { throw null; }, {}, { ask: quiet.ask }), 0, out(c.w));
+});
+
+test('an unfinished step whose check throws null stops as an unknown cost, not a crash', async (t) => {
+  const c = costWorld(t);
+  assert.equal(await costRun(c, () => { throw null; }, {}, { ask: c.asker('y').ask }), 3, out(c.w));
+  assert.equal(JSON.parse(readFileSync(c.statePath, 'utf8')).stop.kind, 'cost');
+});
+
+test('normalizeCost: unknown or a positive amount wins over free', () => {
+  assert.equal(normalizeCost({ free: true, unknown: true }).kind, 'unknown');
+  assert.notEqual(normalizeCost({ free: true, amount: 25, per: 'month', chargedBy: 'X' }).kind, 'free');
+  assert.equal(normalizeCost({ free: true, why: 'ok' }).kind, 'free');
 });

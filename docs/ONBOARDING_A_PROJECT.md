@@ -75,7 +75,11 @@ not be worked out stops the same way and is never treated as free (there is no
 amount to say yes to, so it always stops). His yes is kept beside the answers,
 in `~/loop-logs/onboard/<slug>.cost-approvals.json` (step, amount, how often,
 who charges, Mountain time; never a key), so a rerun does not ask again; a
-changed amount, schedule or charger asks again. The step log records the cost
+changed amount, schedule or charger asks again. A step the last run finished
+(its saved outcome is done or skip) is not checked again, so a moved price never
+stops a rerun that would only skip it. The setup page shows a charge with the
+same command minus `--no-prompt`, to paste into a Terminal on the Mini; for an
+unknown cost it says there is nothing to approve yet. The step log records the cost
 line and his answer. Under `--no-prompt` it never waits: it ends with
 `STOPPED: <step>: <the cost line>`, exit 3, and the state file's stop has kind
 `cost` with the amount, how often and who charges. The wizard never pays, never

@@ -444,7 +444,7 @@ class Stop extends Error {
  * An unknown cost is never treated as free.
  */
 export function normalizeCost(got) {
-  if (got && got.free === true) return { kind: 'free', why: String(got.why ?? 'nothing to pay') };
+  if (got && got.free === true && !got.unknown && !(got.amount > 0)) return { kind: 'free', why: String(got.why ?? 'nothing to pay') };
   if (got && typeof got === 'object' && !got.unknown && Number.isFinite(got.amount) && got.amount >= 0 && got.per && got.chargedBy) {
     if (got.amount === 0) return { kind: 'free', why: String(got.how ?? `${got.chargedBy} charges 0`) };
     return { kind: 'charge', amount: got.amount, per: String(got.per), chargedBy: String(got.chargedBy), how: String(got.how ?? 'no working given') };
@@ -494,6 +494,14 @@ export async function onboard(opts, deps) {
   // is renamed over it, and is read back (rule 5).
   const sFile = stateFile(homeConfig, slug);
   const iso = () => new Date(deps.now()).toISOString();
+  // What the last run left for each step (SP-710): a step it finished is not
+  // charged for again, so the cost gate skips it.
+  const priorOutcome = (() => {
+    try {
+      const got = JSON.parse(deps.readText(sFile) ?? 'null');
+      return new Map((Array.isArray(got?.steps) ? got.steps : []).map((s) => [s.step, s.outcome]));
+    } catch { return new Map(); }
+  })();
   const state = initialState(slug, iso());
   let stateBroken = null;
   let stateWarned = false;
@@ -534,7 +542,7 @@ export async function onboard(opts, deps) {
     const check = deps.costChecks?.[name];
     if (!check) return;
     let cost;
-    try { cost = normalizeCost(await check({ slug, step: name })); } catch (err) { cost = normalizeCost({ unknown: true, why: `the check failed: ${err.message}` }); }
+    try { cost = normalizeCost(await check({ slug, step: name })); } catch (err) { cost = normalizeCost({ unknown: true, why: `the check failed: ${err?.message ?? String(err)}` }); }
     const line = costLine(cost);
     say(name, `cost: ${line}`);
     record(name, 'cost', line);
@@ -561,7 +569,13 @@ export async function onboard(opts, deps) {
     if (deps.readText(cFile) !== written) fail(name, `${cFile} did not read back as written`);
     record(name, 'cost', `you approved: ${line}`);
   };
-  const begin = async (name) => { mark(name, 'running', null); await gate(name); };
+  const begin = async (name) => {
+    const before = priorOutcome.get(name);
+    mark(name, 'running', null);
+    // A step the last run finished only skips, so it has nothing to charge.
+    if (before === 'done' || before === 'skip') return;
+    await gate(name);
+  };
   const done = (step, line) => { say(step, line); record(step, 'done', line); mark(step, 'done', line); };
   const skip = (step, why) => { say(step, `already done (${why})`); record(step, 'skip', why); mark(step, 'skip', why); };
   const fail = (step, seen) => { throw new Stop('FAILED', step, seen); };
