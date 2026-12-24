@@ -621,7 +621,8 @@ details.group { border: 1px solid var(--border-black); border-radius: var(--radi
 .group td.name a { color: var(--ink-primary); text-decoration: none; font-weight: 500; }
 .group td.name a:hover { text-decoration: underline; }
 .group .tag { margin-left: 0; margin-right: 0.3rem; }
-.group table { table-layout: fixed; }
+/* SP-739: below its narrowest the table scrolls sideways in its wrap, so no column is squeezed away. */
+.group table { table-layout: fixed; min-width: 63rem; }
 .group th.id { width: 5%; }
 .group td.id { white-space: nowrap; }
 .group td.id a { color: var(--ink-secondary); text-decoration: none; }
@@ -646,6 +647,8 @@ details.group { border: 1px solid var(--border-black); border-radius: var(--radi
 .group td.topics button.remove-tag:hover { color: var(--ink-error); }
 .group td.topics select { display: block; width: 100%; font-size: var(--text-sm); margin-top: 0.15rem; }
 .group td.topics .note { display: block; font-size: var(--text-sm); }
+/* SP-739: a time never wraps, so its column is as wide as the longest one, whatever the window; the others share the rest. */
+.group th.when { width: 11rem; }
 .group th.actions { width: 8%; }
 .group td.actions { white-space: nowrap; }
 a.action, button.action { display: inline-flex; padding: 0.2rem; margin-right: 0.15rem; border-radius: var(--radius-sm); color: var(--ink-secondary); }
