@@ -17,3 +17,11 @@ A thread run by hand from Spirality's folder on the MacBook.
 4. > fast track SP-729 too
 
    Led to: [SP-729](http://mac-mini.local:4180/t/SP-729), "Retire the Board view in Tasks", built by this session and stacked on SP-730, "More Add Task tweaks", because both change the same files.
+
+5. > file a ticket for the Last Change overlap
+
+   Led to: [SP-739](http://mac-mini.local:4180/t/SP-739), "Stop Last Change overlapping the Actions icons in Tasks List", filed as Requested. This session had noticed the overlap while testing SP-729.
+
+6. > fast track SP-739 too
+
+   Led to: SP-739 built by this session, ahead of intake's spec, and stacked on SP-729 because both change the same stylesheet.

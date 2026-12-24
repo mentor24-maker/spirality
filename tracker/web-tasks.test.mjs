@@ -1194,6 +1194,12 @@ test('the pod button is named for what it opens and still reads each stage (SP-1
     assert.ok(width('id') > 0 && width('id') < width('name'), 'Ticket # narrower than Ticket');
     const set = ['id', 'name', 'priority', 'tags', 'topics', 'assignee', 'actions'].reduce((sum, k) => sum + width(k), 0);
     assert.ok(set <= 76, `the set widths (${set}%) leave Last Change room for its date`);
+    // SP-739: a time never wraps, so its column is a set size, not what the others leave (it ran under the Actions icons);
+    // and the table scrolls sideways before any column is squeezed away.
+    const rem = (rule) => Number(new RegExp(`\\n${rule}: ([\\d.]+)rem; \\}`).exec(css)?.[1]);
+    assert.ok(rem('\\.group th\\.when \\{ width') >= 11, 'Last Change holds "Nov 28, 12:58 PM MST" (166px) with room to spare');
+    assert.ok(rem('\\.group table \\{ table-layout: fixed; min-width') >= 63, 'three icons still fit the Actions column at the narrowest');
+    assert.match(css, /\ntd\.when, td\.status, td\.project \{ white-space: nowrap; \}/);
   });
 }
 
