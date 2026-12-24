@@ -427,7 +427,9 @@ Three things the log can say that need a person:
 - **`SKIP /loop-build (no work: …; Claude not started)`** is normal (SP-292).
   Before each pass the runner asks the tracker, with no AI, whether the lane
   has anything to do (`scripts/work_check.sh`: claimable tickets for build,
-  `In review` for review, `Requested` for intake), and skips the Claude
+  `In review` for review, `Requested` for intake, leaving out a ticket
+  with a pull request already or one intake's newest note gave up on, unless
+  Dane has written since: `--unbuilt --not-given-up`, SP-724), and skips the Claude
   session when it has nothing, so a short wake time costs no quota on an
   empty queue. A check that cannot tell starts the pass, so a ticket is never
   held up by it. The first pass after a runner starts always runs, and so
