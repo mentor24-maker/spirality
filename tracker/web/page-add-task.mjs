@@ -21,7 +21,7 @@ let boxProject = null;
 /**
  * The Add Task box and the two dialogs it uses (SP-669): drawn by Board,
  * List, the Console and Waiting on You (SP-693) from here, so the views hold one box in one place,
- * under the filter bar. `project` is the slug shown, or null for All Projects
+ * above the filter bar: a green button that opens it (SP-722). `project` is the slug shown, or null for All Projects
  * (SP-402: a Project picker of its own at the top, one for the form and for
  * Suggest Next Tasks alike; SP-723). Wire it with
  * wireAddTask and wireSuggestSide.
@@ -33,10 +33,13 @@ export function renderAddTask({ projects, project, projectName }) {
   // The project Suggest Next Tasks reads: the one shown, or in All Projects the one picked in the box, if any (SP-723).
   const suggestFor = all ? (projects.find((p) => p.slug === boxProject)?.slug ?? null) : project;
   return `
-    <details class="add-task">
-      <summary>Add Task<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"${suggesting ? ' checked' : ''}></label></summary>
+    <div class="add-task-row"><button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task</button></div>
+    <section class="add-task" id="add-task-pane" aria-label="Add Task" hidden>
+      <div class="pane-head">
       ${all ? `<div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>
       <select id="add-project"><option value=""${suggestFor == null ? ' selected' : ''}>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === suggestFor ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div></div>` : ''}
+      <label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"${suggesting ? ' checked' : ''}></label>
+      </div>
       <div class="task-columns">
       <form class="request fields"${suggesting ? ' hidden' : ''}>
         <div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">
@@ -62,7 +65,7 @@ export function renderAddTask({ projects, project, projectName }) {
       <div class="suggest-side"${suggesting ? '' : ' hidden'}>
         <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
       </div>
-    </details>
+    </section>
     <dialog class="kpi-details section-info-dialog files-info" aria-labelledby="files-info-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="files-info-title">Files</h2><div class="kpi-details-body"><p id="files-info-text">Screenshots, PDFs or notes, up to 10 MB each. Files are not kept in the saved draft: after a reload, pick them again.</p></div><div class="row"><button type="button" class="btn">Close</button></div></dialog>
     <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">
       <form method="dialog">
@@ -95,6 +98,20 @@ function renderSuggestPart(project) {
         <div class="row map-row" hidden><button type="button" class="btn btn-primary file-map">File as One Ticket</button><span class="map-filed"></span></div>
         <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button><span class="file-note note" role="status"></span></div>
       </div>`;
+}
+
+/**
+ * Open the Add Task box, or shut it (SP-722): the green button's click, the
+ * old New request address, and a redraw putting it back as he had it. The
+ * button says which it is; the box hears `pane-open` when it opens.
+ */
+export function openAddTask(open = true) {
+  const box = main.querySelector('section.add-task');
+  if (!box) return;
+  const was = !box.hidden;
+  box.hidden = !open;
+  main.querySelector('.add-task-open').setAttribute('aria-expanded', String(open));
+  if (open && !was) box.dispatchEvent(new Event('pane-open'));
 }
 
 /**
@@ -202,7 +219,7 @@ const SUGGEST_UNANSWERED = 'No titles could be suggested: the tracker did not an
  * (wireClosest); null when it read none.
  */
 export function wireAddTask(shown, view, adding, tasks = null) {
-  const box = main.querySelector('details.add-task');
+  const box = main.querySelector('section.add-task');
   const form = box.querySelector('form.request');
   const title = form.querySelector('#title');
   const description = form.querySelector('#description');
@@ -249,20 +266,17 @@ export function wireAddTask(shown, view, adding, tasks = null) {
   };
   const firstField = () => (mode === 'own' ? title : description);
   show();
-  // Opened from the bar (a click or Enter, which focus the <summary>), the
-  // form's first field takes focus; opened by the Suggest checkbox, which
-  // marks the box first (wireSuggestSwitch), focus stays on the checkbox.
-  box.addEventListener('toggle', () => {
-    const bySwitch = box.dataset.openedBySwitch === '1';
-    delete box.dataset.openedBySwitch;
-    const byPage = box.dataset.openedByPage === '1';
-    delete box.dataset.openedByPage;
-    if (box.open && !form.hidden && !bySwitch && !byPage) firstField().focus();
+  // Opened by the button, the form's first field takes focus. The page opening
+  // it itself (openAddTask) moves nothing: a focused field would hold the
+  // Console's beat (SP-669).
+  main.querySelector('.add-task-open').addEventListener('click', () => {
+    openAddTask(box.hidden);
+    if (!box.hidden && !form.hidden) firstField().focus();
   });
   // The old New request address (adding) always opens on the form: it
   // unticks Suggest and keeps that, so the page and the checkbox agree (SP-303).
   if (adding) {
-    const tick = box.querySelector('summary .suggest-switch input');
+    const tick = box.querySelector('.suggest-switch input');
     if (tick) tick.checked = false;
     form.hidden = false;
     const part = box.querySelector('.suggest-side');
@@ -270,11 +284,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     try { localStorage.setItem(SUGGEST_SWITCH_KEY, '0'); } catch { /* the form still shows; a reload shows the kept side */ }
   }
   // Only the old New request address opens the box on load. A kept draft stays in the fields but does not open it (SP-701).
-  // The page opens it itself here, so focus stays where it was: a focused field would hold the Console's beat (SP-669).
-  if (adding) {
-    if (!box.open) box.dataset.openedByPage = '1';
-    box.open = true;
-  }
+  if (adding) openAddTask();
   const keep = () => {
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title.value, description: description.value }));
@@ -447,8 +457,7 @@ function wireClosest(box, shown, tasks) {
   pick?.addEventListener('change', draw);
   draw();
   if (tasks) return;
-  box.addEventListener('toggle', async () => {
-    if (!box.open) return;
+  box.addEventListener('pane-open', async () => {
     if (!known) area.innerHTML = '<p>Reading the tasks…</p>';
     try {
       known = boardTasks(await api('GET', '/all-projects/board', undefined, { unrecorded: true }));
@@ -462,33 +471,28 @@ function wireClosest(box, shown, tasks) {
   });
 }
 
-/** The Add Task bar's kept Suggest checkbox (SP-303): ticked only when it was left ticked. */
+/** The Add Task box's kept Suggest checkbox (SP-303): ticked only when it was left ticked. */
 export function savedSuggestSwitch() {
   try { return localStorage.getItem(SUGGEST_SWITCH_KEY) === '1'; } catch { return false; }
 }
 
 /**
- * SP-303: the Suggest checkbox at the right of the Add Task bar. Ticked, the
+ * SP-303: the Suggest checkbox at the top right of the Add Task box. Ticked, the
  * box shows the Suggest Next Tasks part; unticked, the Add Task form. Both
  * stay drawn and are only hidden, so a typed draft, a picked title, the
  * suggestions' order and ticks, and a run already going are all still there
- * on switching back. Either way the box opens if it was shut, and the click
- * never folds it: a click on a control inside a <summary> (the checkbox, or
- * its label's word) works that control and does not fold the box. The tick is kept in this browser, as the title toggle
+ * on switching back. The tick is kept in this browser, as the title toggle
  * is, so the minute's redraw and a reload keep the side he picked.
  */
 function wireSuggestSwitch() {
-  const box = main.querySelector('details.add-task');
-  const tick = box.querySelector('summary .suggest-switch input');
+  const box = main.querySelector('section.add-task');
+  const tick = box.querySelector('.suggest-switch input');
   const form = box.querySelector('form.request');
   const part = box.querySelector('.suggest-side');
   tick.addEventListener('change', () => {
     try { localStorage.setItem(SUGGEST_SWITCH_KEY, tick.checked ? '1' : '0'); } catch { /* the box still works; a reload shows the Add Task side */ }
     form.hidden = tick.checked;
     part.hidden = !tick.checked;
-    // A shut box opened by the checkbox leaves focus on the checkbox (wireAddTask's toggle).
-    if (!box.open) box.dataset.openedBySwitch = '1';
-    box.open = true;
   });
 }
 
@@ -502,7 +506,7 @@ function wireSuggestSwitch() {
 export function wireSuggestSide(shown, view) {
   wireSuggestSwitch();
   if (shown != null) { wireSuggestNext(shown, view); return; }
-  const box = main.querySelector('details.add-task');
+  const box = main.querySelector('section.add-task');
   const pick = box.querySelector('#add-project');
   const wire = () => { if (pick.value) wireSuggestNext(pick.value, view, { shown: null, keepName: pick.selectedOptions[0].textContent }); };
   pick.addEventListener('change', () => {
@@ -633,8 +637,7 @@ const SUGGEST_NEXT_UNANSWERED = 'the tracker did not answer.';
  */
 function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
   // The Suggest Next Tasks part of the Add Task box (SP-303), and the box it folds in.
-  const box = main.querySelector('details.add-task .suggest-next');
-  const fold = box.closest('details.add-task');
+  const box = main.querySelector('section.add-task .suggest-next');
   const run = box.querySelector('button.suggest-run');
   const runNote = box.querySelector('.run-note');
   const runRow = box.querySelector('.run-row');
@@ -671,7 +674,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
   let polling = false;
   let filing = false;
   // All Projects: the box's project stays put while its rows are being filed (SP-723).
-  const pick = shown == null ? main.querySelector('details.add-task #add-project') : null;
+  const pick = shown == null ? main.querySelector('section.add-task #add-project') : null;
   const setFiling = (on) => {
     filing = on;
     if (pick) pick.disabled = on;
@@ -902,8 +905,8 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     // The new ticket shows in its stage once the page reads again.
     try {
       await drawAgain(() => drawView(shown, view));
-      const again = main.querySelector('details.add-task .suggest-next');
-      if (again) again.closest('details.add-task').open = true;
+      const again = main.querySelector('section.add-task .suggest-next');
+      if (again) openAddTask();
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${ticket.id} was filed.`);
     }
@@ -1031,9 +1034,9 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     // The new ticket shows in its stage once the page reads again; the box keeps its rows and says what was filed.
     try {
       await drawAgain(() => drawView(shown, view));
-      const again = main.querySelector('details.add-task .suggest-next');
+      const again = main.querySelector('section.add-task .suggest-next');
       if (again) {
-        again.closest('details.add-task').open = true;
+        openAddTask();
         const line = again.querySelector('.file-note');
         line.classList.remove('error');
         line.classList.add('quiet');
@@ -1147,9 +1150,9 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     const noteKind = fileNote.classList.contains('error') ? 'error' : 'quiet';
     try {
       await drawAgain(() => drawView(shown, view));
-      const again = main.querySelector('details.add-task .suggest-next');
+      const again = main.querySelector('section.add-task .suggest-next');
       if (again) {
-        again.closest('details.add-task').open = true;
+        openAddTask();
         const n = again.querySelector('.file-note');
         n.classList.remove('quiet', 'error');
         n.classList.add(noteKind);

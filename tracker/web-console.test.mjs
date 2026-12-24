@@ -535,7 +535,7 @@ const consoleDraw = () => /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \
 
 test('the Console has a row under its title: Project picker, then the Features key (SP-383; the pod moved to the title row, SP-650)', () => {
   const draw = consoleDraw();
-  assert.match(draw, /\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\)\}<\/div>/);
+  assert.match(draw, /\$\{all \|\| slug \? viewSwitch\(slug, 'console'\) : ''\}<\/div>\s*\$\{renderAddTask\([^\n]*\)\}\s*\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\)\}<\/div>/);
   // The pod is filled and opens Pipeline Status as on Board and List.
   assert.match(draw, /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">[\s\S]*<div class="pipeline-details"><\/div>/);
   assert.match(draw, /wirePipeline\(\);\s*refreshPipeline\(\);/);
@@ -995,15 +995,15 @@ test('with All Projects remembered, the Console\'s Board and List tabs open /boa
 
 // ── The Add Task bar on the Console (SP-669) ────────────────────────────────
 
-test('SP-669: the Console draws the one shared Add Task box under the filter bar, wired, and its filing draws the Console again', () => {
+test('SP-669: the Console draws the one shared Add Task box above the filter bar, wired, and its filing draws the Console again', () => {
   const app = pageScript();
   const draw = /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \{([\s\S]*?)\n\}/.exec(app)[1];
   // One box, drawn by the shared function: Board and List call it too, and the markup lives nowhere else.
   assert.match(draw, /\$\{renderAddTask\(\{ projects: answer\.projects, project: pickedProject \|\| null, projectName: [^}]*\}\)\}/);
-  assert.equal((app.match(/<details class="add-task">/g) || []).length, 1, 'the box markup is in one place');
+  assert.equal((app.match(/<section class="add-task"/g) || []).length, 1, 'the box markup is in one place');
   assert.match(app, /\$\{renderAddTask\(\{ projects, project: board\.project, projectName: board\.projectName \}\)\}/, 'Board and List draw it from the same function');
-  // Under the filter bar, above the pipeline dialog and the map.
-  assert.ok(draw.indexOf('</div>\n    ${filedNote(') > draw.indexOf('renderFilterBar'), 'under the filter bar');
+  // SP-722: the box, the filing note, the filter bar, then the map.
+  assert.ok(draw.indexOf('renderAddTask(') < draw.indexOf('${filedNote(') && draw.indexOf('${filedNote(') < draw.indexOf('renderFilterBar('), 'above the filter bar');
   assert.ok(draw.indexOf('renderAddTask(') < draw.indexOf('renderConsole(shown'), 'above the map');
   assert.match(draw, /wireAddTask\(pickedProject \|\| null, 'console', adding, inProject\.tickets\.map\([^\n]+\);\s*wireSuggestSide\(pickedProject \|\| null, 'console'\);/);
   // Filed, or after a Suggest run files, the page draws the Console again with the filed pod.

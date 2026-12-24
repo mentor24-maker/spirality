@@ -49,8 +49,8 @@ field labels, in both projects. `npm run verify` checks the rule
   GitHub".
 - **Headings** (`<h1>` to `<h6>`): "Waiting on You", "Tickets by Status",
   "Copy to Another Project", "Some Answers Are Missing".
-- **Toggles** that open a panel (`<summary>`): "Add Task", "Change This
-  Ticket", "Details".
+- **Toggles** that open a panel (`<summary>`): "Change This Ticket",
+  "Details".
 - **Table column headings** (`<th>`), including the Reporting page's ranges:
   "Last Change", "Ticket Prefix", "Assigned To", "Last 7 Days".
 - **Tabs and view switches**: "Board", "List", "Console", the Settings tabs.
@@ -226,6 +226,12 @@ never sets its own height, padding or colour; it takes a kind.
   reply (the mlist page's Something Else Send; the ticket page has none since SP-613) stays secondary:
   it is not the answer the card asked for. `tracker/buttonKinds.test.mjs`
   checks every one of them.
+- **Add Task is green too** (SP-722, 2026-12-23, Dane: "a green 'Add Task'
+  button under the Board/List/Console element"): the one "Add…" button that is
+  `btn btn-save`, on the Tasks views and Waiting on You. It sits at the right on
+  a row of its own under the title row, and opens the blue Add Task box under
+  it; the filter bar comes after the box, right above the tickets. Every other
+  "Add…" button stays blue.
 
 **Not a kind.** These buttons draw themselves in rules of their own, and are
 the only ones the check lets through without `btn` (`EXCEPTIONS` in

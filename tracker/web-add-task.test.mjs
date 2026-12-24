@@ -49,13 +49,13 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   assert.match(wire, /say\(`Not filed: \$\{err\.message\}`, 'error'\);/);
   assert.match(wire, /localStorage\.setItem\(DRAFT_KEY,/);
   assert.match(wire, /title\.value = draft\.title;\s*description\.value = draft\.description;/);
-  assert.match(wire, /if \(adding\) \{\s*if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;\s*\}/, 'only the old /new address opens the box on load (SP-701)');
+  assert.match(wire, /if \(adding\) openAddTask\(\);/, 'only the old /new address opens the box on load (SP-701)');
   assert.doesNotMatch(wire, /draft\.title \|\| draft\.description\) &&/, 'a kept draft stays in the fields but never opens the box (SP-701)');
   assert.match(wire, /drawSignIn\('You were signed out; your request was not filed\. What you typed is kept/);
   // Filed: the draft is forgotten and the page redraws, box closed, naming the new id.
   assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
-  assert.match(draw, /<details class="add-task">\s*<summary>Add Task<label class="suggest-switch">[\s\S]*?<\/label><\/summary>[\s\S]*?<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
+  assert.match(draw, /<section class="add-task" id="add-task-pane" aria-label="Add Task" hidden>[\s\S]*?<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
   assert.match(draw, /<button type="submit" class="btn btn-primary submit-task">Suggest Titles<\/button>/, 'the first submit asks for titles (SP-248)');
   assert.match(wire, /button\.textContent = asking \? 'Suggest Titles' : 'Submit Task';/, 'once a title is up for picking (or his own is typed), the button says Submit Task, in his words');
   assert.doesNotMatch(app, /File request/i, 'the old button words are gone');
@@ -66,13 +66,13 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   assert.match(/async function route\(\{ place = null \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0], /\} else if \(isNew\) \{[\s\S]*?await drawTasks\(savedView\(\), \{ adding: true \}\);/);
   assert.doesNotMatch(readFileSync(WEB('index.html'), 'utf8'), /New request|href="\/new"/);
   const css = readFileSync(WEB('app.css'), 'utf8');
-  const box = /details\.add-task \{([^}]*)\}/.exec(css);
+  const box = /section\.add-task \{([^}]*)\}/.exec(css);
   assert.ok(box, 'the Add Task box has its own rule');
   assert.match(box[1], /background: var\(--brand-blue\);/, 'the box is the logo blue, closed and open');
   assert.match(box[1], /color: var\(--ink-primary\);/, 'dark text on the blue, not white');
-  assert.match(css, /details\.add-task form\.request :is\(input, textarea\) \{[^}]*background: var\(--bg-surface\);/, 'the fields stay white');
+  assert.match(css, /section\.add-task form\.request :is\(input, textarea\) \{[^}]*background: var\(--bg-surface\);/, 'the fields stay white');
   // The status line (Filing…, Not filed: …) keeps its quiet grey and red, so it sits on white, readable on the blue.
-  assert.match(css, /details\.add-task \.note:not\(:empty\) \{[^}]*background: var\(--bg-surface\);/, 'the note sits on a white pill inside the blue box');
+  assert.match(css, /section\.add-task \.note:not\(:empty\) \{[^}]*background: var\(--bg-surface\);/, 'the note sits on a white pill inside the blue box');
 });
 
 test('the Add Task box takes files: the ticket is filed first, then each file goes up as itself, and the note names any that did not (SP-140)', () => {
@@ -198,24 +198,23 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
   assert.match(wire, /const asking = stage === 'ask' && mode === 'suggest';\s*again\.hidden = asking;\s*again\.textContent = stage === 'ask' \? 'Suggest Titles' : 'Suggest Again';/, 'Write My Own Title offers Suggest Titles beside Submit Task');
   // Opening the box puts the cursor in the first field the mode shows.
   assert.match(wire, /const firstField = \(\) => \(mode === 'own' \? title : description\);/);
-  // Not when the form is hidden behind the Suggest side, nor when the Suggest checkbox opened it (SP-303).
-  // Only a mark the checkbox sets says so: clicking the bar or Enter on it focuses the <summary> too, and must still land in the form.
-  assert.match(wire, /const bySwitch = box\.dataset\.openedBySwitch === '1';\s*delete box\.dataset\.openedBySwitch;\s*const byPage = box\.dataset\.openedByPage === '1';\s*delete box\.dataset\.openedByPage;\s*if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);
+  // Only the button's click, and not when the form is hidden behind the Suggest side (SP-722).
+  assert.match(wire, /querySelector\('\.add-task-open'\)\.addEventListener\('click', \(\) => \{\s*openAddTask\(box\.hidden\);\s*if \(!box\.hidden && !form\.hidden\) firstField\(\)\.focus\(\);/);
   assert.doesNotMatch(wire, /contains\(document\.activeElement\)/, 'the bar focusing itself is no reason to skip the form');
   // The old New request address opens on the form even with Suggest ticked, and unticks it.
-  assert.match(wire, /if \(adding\) \{\s*const tick = box\.querySelector\('summary \.suggest-switch input'\);\s*if \(tick\) tick\.checked = false;\s*form\.hidden = false;\s*const part = box\.querySelector\('\.suggest-side'\);\s*if \(part\) part\.hidden = true;\s*try \{ localStorage\.setItem\(SUGGEST_SWITCH_KEY, '0'\); \}/);
+  assert.match(wire, /if \(adding\) \{\s*const tick = box\.querySelector\('\.suggest-switch input'\);\s*if \(tick\) tick\.checked = false;\s*form\.hidden = false;\s*const part = box\.querySelector\('\.suggest-side'\);\s*if \(part\) part\.hidden = true;\s*try \{ localStorage\.setItem\(SUGGEST_SWITCH_KEY, '0'\); \}/);
   const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, /details\.add-task \[hidden\] \{ display: none; \}/, 'a hidden part stays hidden whatever else styles it');
-  assert.match(css, /details\.add-task \.title-mode label:has\(input:checked\) \{/, 'the picked side of the toggle stands out');
-  assert.match(css, /details\.add-task fieldset\.title-choices \{[^}]*background: var\(--bg-surface\);/, 'the choices sit on white inside the blue box');
+  assert.match(css, /section\.add-task \[hidden\] \{ display: none; \}/, 'a hidden part stays hidden whatever else styles it');
+  assert.match(css, /section\.add-task \.title-mode label:has\(input:checked\) \{/, 'the picked side of the toggle stands out');
+  assert.match(css, /section\.add-task fieldset\.title-choices \{[^}]*background: var\(--bg-surface\);/, 'the choices sit on white inside the blue box');
 });
 
-test('SP-303: the Add Task bar has a Suggest checkbox at its right; ticked shows Suggest Next Tasks in the same box, unticked the form; switching keeps both, opens a shut box, and the tick is kept in this browser', () => {
+test('SP-303: the open Add Task box has a Suggest checkbox at its top right; ticked shows Suggest Next Tasks in the same box, unticked the form; switching keeps both, and the tick is kept in this browser', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
-  // One box: the checkbox sits in its bar, after the words Add Task.
-  assert.equal((draw.match(/<details class="add-task">/g) || []).length, 1, 'one Add Task box');
-  assert.match(draw, /<summary>Add Task<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"\$\{suggesting \? ' checked' : ''\}><\/label><\/summary>/, 'on every page, All Projects included (SP-723)');
+  // One box: the checkbox sits in its head row.
+  assert.equal((draw.match(/<section class="add-task"/g) || []).length, 1, 'one Add Task box');
+  assert.match(draw, /<div class="pane-head">[\s\S]*?<label class="suggest-switch">Suggest <input type="checkbox" value="on" aria-label="Suggest Next Tasks"\$\{suggesting \? ' checked' : ''\}><\/label>\s*<\/div>/, 'on every page, All Projects included (SP-723)');
   // value="on" matches what the browser reads back, so the minute's redraw never takes the checkbox for typing.
   assert.match(draw, /const suggesting = savedSuggestSwitch\(\);/);
   // Drawn on the side he left: the other side hidden from the first paint.
@@ -228,10 +227,10 @@ test('SP-303: the Add Task bar has a Suggest checkbox at its right; ticked shows
   const wire = /function wireSuggestSwitch\(\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(wire, /localStorage\.setItem\(SUGGEST_SWITCH_KEY, tick\.checked \? '1' : '0'\)/, 'kept at once');
   // Switching only hides one side and shows the other: nothing is redrawn, so a draft, a picked title, the rows and a run all stay.
-  assert.match(wire, /form\.hidden = tick\.checked;\s*part\.hidden = !tick\.checked;[\s\S]*?if \(!box\.open\) box\.dataset\.openedBySwitch = '1';\s*box\.open = true;/, 'opens a shut box, never folds an open one, and marks the opening as its own');
+  assert.match(wire, /form\.hidden = tick\.checked;\s*part\.hidden = !tick\.checked;/, 'shows one side and hides the other');
   assert.doesNotMatch(wire, /innerHTML|box\.open = false|\.value = /, 'switching wipes nothing');
   const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, /details\.add-task > summary \.suggest-switch \{[^}]*float: right;/, 'right-aligned on the bar');
+  assert.match(css, /section\.add-task \.suggest-switch \{[^}]*margin: 0 0 0 auto;/, 'at the right of the open box');
 });
 
 test('the title toggle is kept in this browser beside the draft and outlives a filing; anything but "own" reads as Suggest a Title', () => {
@@ -704,8 +703,8 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   const { app, wire } = suggestWire();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('function wireListPickers')) + addTaskBox(app) + /function renderSuggestPart[\s\S]*?\n\}/.exec(app)[0];
   // SP-303: inside the Add Task box, after its form; no box of its own.
-  assert.ok(draw.indexOf('</form>', draw.indexOf('<details class="add-task">')) < draw.indexOf('<div class="suggest-part"'), 'inside the Add Task box, after the form');
-  assert.ok(draw.indexOf('<div class="suggest-part"') < draw.indexOf('</details>', draw.indexOf('<details class="add-task">')), 'inside the Add Task box');
+  assert.ok(draw.indexOf('</form>', draw.indexOf('<section class="add-task"')) < draw.indexOf('<div class="suggest-part"'), 'inside the Add Task box, after the form');
+  assert.ok(draw.indexOf('<div class="suggest-part"') < draw.indexOf('</section>\n    <dialog', draw.indexOf('<section class="add-task"')), 'inside the Add Task box');
   assert.doesNotMatch(draw, /<details class="suggest-next">|<summary>Suggest Next Tasks<\/summary>/, 'no separate Suggest Next Tasks bar');
   assert.match(draw, /<div class="row run-row"><label class="suggest-shape">Answer <select>\$\{renderSuggestShapeOptions\(savedSuggestShape\(project\)\)\}<\/select><\/label><label class="suggest-type">Type <select\$\{[^}]+\}>\$\{renderSuggestTypeOptions\(savedSuggestType\(project\)\)\}<\/select><\/label><label class="suggest-leave-out">.*?<\/label><button type="button" class="btn btn-primary suggest-run">Suggest Next Tasks<\/button><span class="run-note note" role="status"><\/span><\/div>/, 'before any suggestions, the run button is at the top');
   assert.match(draw, /<div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order<\/button>/);
@@ -726,11 +725,11 @@ test('the Suggest Next Tasks box sits beside Add Task, in Title Case, and its bu
   // The page opens on the last list, on its own.
   assert.match(wire, /\/\/ On opening the page: the last list, on its own\.\s*\(async \(\) => \{\s*const latest = await read\(\);/);
   const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, /details\.add-task \[hidden\] \{ display: none; \}/, 'the hidden side stays hidden');
+  assert.match(css, /section\.add-task \[hidden\] \{ display: none; \}/, 'the hidden side stays hidden');
   assert.doesNotMatch(css, /details\.suggest-next/, 'no rule for the old separate box');
   // SP-319: the rows lay out as rows (never un-hiding the hidden file row), Suggest Again pushed right, wrapping on a narrow window.
-  assert.match(css, /details\.add-task \.suggest-next \.row:not\(\[hidden\]\) \{ display: flex; flex-wrap: wrap; gap: var\(--space-4\); align-items: center; \}/);
-  assert.match(css, /details\.add-task \.suggest-next \.file-row button\.suggest-run \{ margin-left: auto; \}/);
+  assert.match(css, /section\.add-task \.suggest-next \.row:not\(\[hidden\]\) \{ display: flex; flex-wrap: wrap; gap: var\(--space-4\); align-items: center; \}/);
+  assert.match(css, /section\.add-task \.suggest-next \.file-row button\.suggest-run \{ margin-left: auto; \}/);
 });
 
 test('the Suggest Next Tasks rows move by dropdown, by the arrow keys on the handle, and by dragging, all through moveSuggestion, and the state is kept for a redraw', () => {
@@ -760,10 +759,10 @@ test('a run that answers while File in This Order is filing waits until filing e
   // A failed start while filing leaves Suggest off until filing ends.
   assert.match(wire, /run\.textContent = 'Try Again';\s*run\.disabled = filing;/);
   // SP-701: a run or unfiled rows are drawn but never open the box on load; a check-back never opens a box he closed.
-  assert.doesNotMatch(show, /(box|fold)\.open = true/, 'a check-back never opens a box he closed');
+  assert.doesNotMatch(show, /openAddTask/, 'a check-back never opens a box he closed');
   assert.doesNotMatch(wire, /mayOpen/, 'the page load opens nothing');
   const opening = wire.slice(wire.indexOf('// On opening the page'));
-  assert.doesNotMatch(opening, /fold\.open = true/, 'a Suggest run or unfiled rows leave the box shut');
+  assert.doesNotMatch(opening, /openAddTask/, 'a Suggest run or unfiled rows leave the box shut');
   assert.doesNotMatch(wire, /SUGGEST_SWITCH_KEY|\.checked = true/, 'never flips the checkbox');
 });
 
@@ -1015,15 +1014,16 @@ test('the beat waits only while the Add Task box is past its first step or a row
   assert.equal(redrawHold({ dialog: true, busy: true }), 'dialog');
 });
 
-test('a box the page opens for /new does not take focus, so the Console keeps ticking (SP-669)', () => {
-  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
-  assert.match(wire, /if \(!box\.open\) box\.dataset\.openedByPage = '1';\s*box\.open = true;/);
-  assert.match(wire, /if \(box\.open && !form\.hidden && !bySwitch && !byPage\) firstField\(\)\.focus\(\);/);
-});
-
-test('a redraw that puts the Add Task fold back marks it page-opened, so the cursor never jumps into it (SP-669)', () => {
-  const place = /function keepPlace\(\) \{[\s\S]*?\n\}/.exec(pageScript())[0];
-  assert.match(place, /querySelectorAll\('details\.add-task'\)\) if \(open\.get\(key\(d\)\) && !d\.open\) d\.dataset\.openedByPage = '1';/);
+test('the green Add Task button opens and shuts the box and says which it is; the page opening it moves no focus, so the Console keeps ticking (SP-669, SP-722)', () => {
+  const app = pageScript();
+  const draw = addTaskBox(app);
+  assert.match(draw, /<div class="add-task-row"><button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task<\/button><\/div>\s*<section class="add-task" id="add-task-pane"/);
+  const open = /function openAddTask[\s\S]*?\n\}/.exec(app)[0];
+  assert.match(open, /box\.hidden = !open;\s*main\.querySelector\('\.add-task-open'\)\.setAttribute\('aria-expanded', String\(open\)\);/);
+  assert.doesNotMatch(open, /focus/);
+  const place = /function keepPlace\(\) \{[\s\S]*?\n\}/.exec(app)[0];
+  assert.match(place, /const adding = main\.querySelector\('section\.add-task'\)\?\.hidden === false;[\s\S]*restore\(\) \{[\s\S]*openAddTask\(adding\);/, 'a redraw puts it back as he had it');
+  assert.doesNotMatch(app, /<summary>Add Task/, 'no blue bar');
 });
 
 // ── Closest to Launching (SP-721) ────────────────────────────────────────────
