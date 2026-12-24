@@ -10,13 +10,18 @@
  * project's checkout, where `npm run clickup` is the project's old copy of
  * the door, or nothing at all. So when the runner says the pass works for
  * another project (SPIRALITY_PROJECT names a folder that is not this one),
- * this hook points every `npm run clickup` in the command at Spirality's
- * folder: `npm --prefix "<spirality>" run clickup`. The door then reads the
- * project's manifest because SPIRALITY_PROJECT is still set (SP-270).
+ * this hook REFUSES a command holding a bare `npm run clickup`, and its reason
+ * gives the whole corrected command, `npm --prefix "<spirality>" run clickup`,
+ * for the pass to send again. The door then reads the project's manifest
+ * because SPIRALITY_PROJECT is still set (SP-270).
+ *
+ * It never changes a command (SP-725): auto mode's safety check reviews the
+ * command as sent, and a hook that rewrote it afterwards made the check give
+ * no verdict, so the pass failed with `[auto_mode_unchecked]`.
  *
  * Anything else is left exactly as it was: no SPIRALITY_PROJECT, a
- * SPIRALITY_PROJECT that is Spirality itself, a command with no
- * `npm run clickup`, or input that cannot be read. The hook never blocks.
+ * SPIRALITY_PROJECT that is Spirality itself, a command with no bare
+ * `npm run clickup`, or input that cannot be read.
  */
 
 const fs = require('fs');
@@ -62,12 +67,15 @@ function decide(payload, env, spiralityDir = SPIRALITY) {
   if (!payload || payload.tool_name !== 'Bash') return null;
   if (!worksForAnotherProject(env, spiralityDir)) return null;
   const input = payload.tool_input || {};
-  const rewritten = pointDoorAtSpirality(input.command, spiralityDir);
-  if (rewritten === null) return null;
+  const corrected = pointDoorAtSpirality(input.command, spiralityDir);
+  if (corrected === null) return null;
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      updatedInput: { ...input, command: rewritten },
+      permissionDecision: 'deny',
+      permissionDecisionReason:
+        'In this project\'s pass the tracker door is Spirality\'s, not this folder\'s. Send the same command written as: '
+        + corrected,
     },
   };
 }
