@@ -121,7 +121,8 @@ function wireSortHeadings(stages, root = main) {
  * value ('' for Any). Kept here so the minute's redraw and a save keep them,
  * across projects and all three views. SP-737: they are also kept in the
  * browser (FILTERS_KEY, with the Topic pick), so a reload brings them back:
- * every draw fills this record from what is kept (applyKeptFilters).
+ * the first draw after a load fills this record from what is kept, and later
+ * draws check the picks held here (applyKeptFilters).
  */
 export const pickedClass = {};
 
@@ -142,17 +143,22 @@ let pickedTopic = '';
 export function applyKeptFilters(classes, topics) {
   const source = filtersRead ? { ...pickedClass, topic: pickedTopic } : keptFilters(FILTERS_KEY);
   filtersRead = true;
-  const { picks, topic } = validPicks(source, classes, topics);
+  const checked = validPicks(source, classes, topics);
+  // An answer with no filter list says nothing about the picks: hold them as they are.
+  const offered = Array.isArray(classes) && classes.length > 0;
+  const picks = offered ? checked.picks : Object.fromEntries(Object.entries(source).filter(([k, v]) => k !== 'topic' && typeof v === 'string' && v));
+  const topic = checked.topic;
   for (const key of Object.keys(pickedClass)) delete pickedClass[key];
   Object.assign(pickedClass, picks);
   pickedTopic = topic;
-  keepFilters(FILTERS_KEY, { ...picks, topic });
+  // Save only when a choice was dropped; a pick is saved when it is made (keepPickedFilters), so a redraw writes nothing.
+  const dropped = Object.keys(source).some((k) => (k === 'topic' ? topic : picks[k] ?? '') !== (source[k] ?? ''));
+  if (dropped) keepFilters(FILTERS_KEY, { ...picks, topic });
 }
 
-/** SP-737: after a draw, show the held topic in the Topic picker (applyKeptFilters already dropped one not on offer). */
-export function showKeptTopic() {
-  const select = main.querySelector('.topic-picker select');
-  if (select && pickedTopic) select.value = pickedTopic;
+/** SP-737: the Topic pick held now, for the Topic picker to be drawn with it selected. */
+export function heldTopic() {
+  return pickedTopic;
 }
 
 /** SP-737: keep the pickers as they stand now: the class choices in `pickedClass` and the Topic picker's. */
@@ -292,7 +298,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     projectName: board.projectName,
     filters: renderFilterBar({
       project: renderProjectPicker(projects, board.project, { all: true }),
-      pickers: [renderTopicPicker(board.topics ?? []), renderClassFilters(board.classes, pickedClass)],
+      pickers: [renderTopicPicker(board.topics ?? [], heldTopic()), renderClassFilters(board.classes, pickedClass)],
       search: searchForm(''),
     }),
     filed,
@@ -315,7 +321,6 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     wireTilePopups();
   }
   if (!into) {
-    showKeptTopic();
     wireKeptTopic();
   }
   // A class filter changed: keep it, and draw the project again through it.

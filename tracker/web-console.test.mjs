@@ -563,7 +563,7 @@ const consoleDraw = () => /async function drawConsole\((?:\{[^}]*\} = \{\})?\) \
 
 test('the Console has a row under its title: Project picker, then the Features key (SP-383; the pod moved to the title row, SP-650)', () => {
   const draw = consoleDraw();
-  assert.match(draw, /tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',[\s\S]*?filters: renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\),/);
+  assert.match(draw, /tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',[\s\S]*?filters: renderFilterBar\(\{\s*project: renderProjectPicker\(answer\.projects, pickedProject, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(topics, heldTopic\(\)\), renderClassFilters\(answer\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*after: renderFeatureKey\(shown\.tickets\),\s*\}\),/);
   // The pod is filled and opens Pipeline Status as on List and Lanes.
   assert.match(tasksHeaderSource(pageScript()), /<dialog class="pipeline-status" aria-labelledby="pipeline-status-title">[\s\S]*<div class="pipeline-details"><\/div>/);
   assert.match(draw, /wirePipeline\(\);\s*refreshPipeline\(\);/);

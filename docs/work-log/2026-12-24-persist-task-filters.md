@@ -18,3 +18,11 @@ did nothing, because the page re-read the empty storage on every redraw and
 threw the pick away. The page now reads storage only the first time it draws
 after a load; after that it keeps the picks in memory, so they survive the
 redraw even when nothing can be saved.
+
+A second review found a different gap: a remembered Topic was put into the
+picker after it was drawn, so the page's minute-by-minute refresh thought
+someone was mid-pick and stopped refreshing the Tasks views. The remembered
+Topic is now drawn as the picker's chosen option, the way the other filters
+are. The page also now saves only when you make a pick (or a remembered choice
+is dropped), so a quiet redraw can no longer overwrite a pick made in another
+tab, and an answer with no filter list no longer wipes what was remembered.

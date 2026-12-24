@@ -9,7 +9,7 @@
  */
 import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup } from './render.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
-import { pickedClass, searchForm, wireSearch, applyKeptFilters, showKeptTopic, wireKeptTopic, keepPickedFilters } from './page-tasks.mjs';
+import { pickedClass, searchForm, wireSearch, applyKeptFilters, heldTopic, wireKeptTopic, keepPickedFilters } from './page-tasks.mjs';
 import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
 
 /**
@@ -293,7 +293,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     projectName: answer.projects.find((p) => p.slug === pickedProject)?.name ?? 'All Projects',
     filters: renderFilterBar({
       project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
-      pickers: [renderTopicPicker(topics), renderClassFilters(answer.classes, pickedClass)],
+      pickers: [renderTopicPicker(topics, heldTopic()), renderClassFilters(answer.classes, pickedClass)],
       search: searchForm(''),
       after: renderFeatureKey(shown.tickets),
     }),
@@ -340,7 +340,6 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
       drawConsole().catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
     });
   }
-  showKeptTopic();
   wireKeptTopic();
   wireSearch();
   placeOnMap();
