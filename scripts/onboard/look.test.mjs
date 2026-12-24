@@ -5,7 +5,7 @@ import { resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import { seatsForConfig } from '../../tracker/signins.mjs';
 import {
   BLOCKED, NOTED, READY, UNKNOWN, WILL_DO, checkEnv, planRefusesProtection, readEmptyProtection, cloneFolder, exitCodeFor, formatRow, ghApiFailure, lastLines, look,
-  busRow, databaseRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
+  busRow, databaseRow, hostingRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
   loadHome, makeOwners, projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
 } from './look.mjs';
 import { normalRepo } from '../lib/repoCheck.mjs';
@@ -440,7 +440,7 @@ test('a project already set up: every row ready, exit 0', async () => {
   const rows = await look({ answers, homeConfig, deps: w.deps });
   assert.deepEqual(rows.filter((r) => r.verdict !== READY).map(formatRow), []);
   assert.equal(exitCodeFor(rows), 0);
-  assert.equal(rows.length, 18);
+  assert.equal(rows.length, 19);
 });
 
 test('the bus row: a project with a bus names it; one with none is told plainly the watchdogs have nowhere to post (SP-269)', async () => {
@@ -470,6 +470,21 @@ test('the database row (SP-711): none asked for is ready; a database asked for w
   const rows = await look({ answers: asked, homeConfig, deps: w.deps });
   assert.ok(rows.some((r) => r.item.startsWith('Database:')));
   assert.ok(!/supabase\.(com|co)/i.test(JSON.stringify([w.calls, w.requests])), 'nothing reached Supabase');
+});
+
+test('the hosting row (SP-712): none asked for is ready; a Vercel project asked for will be made, never BLOCKED, and the look does not call Vercel', async () => {
+  const none = hostingRow({ ...answers, hosting: null });
+  assert.equal(none.verdict, READY);
+  assert.match(formatRow(none), /none asked for \(needsVercel is not true\), so the hosting step is skipped\)$/);
+  assert.match(formatRow(hostingRow({ ...answers, hosting: 'a box in the hall' })), /the answers say it deploys on: a box in the hall/);
+  const asked = { ...answers, needsVercel: true, vercelTeam: 'crew', vercelProjectName: 'normie' };
+  assert.equal(hostingRow(asked).verdict, WILL_DO);
+  assert.match(formatRow(hostingRow(asked)), new RegExp(`makes normie in crew and connects it to ${answers.githubRepo} \\(anything that may charge stops for your word\\)`));
+  assert.match(formatRow(hostingRow({ ...asked, vercelTeam: null })), /in the team the step asks you for/);
+  const w = fakeWorld();
+  const rows = await look({ answers: asked, homeConfig, deps: w.deps });
+  assert.ok(rows.some((r) => r.item.startsWith('Hosting:')));
+  assert.ok(!/api\.vercel/i.test(JSON.stringify([w.calls, w.requests])), 'nothing reached Vercel');
 });
 
 test('a new project: the tracker, Doppler and checkout rows say will do, exit 0', async () => {
