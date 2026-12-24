@@ -363,6 +363,38 @@ export function renderSuggestionInfo(suggestion, { repo = null } = {}) {
     + (body || '<p class="quiet">This suggestion came with nothing more to say.</p>');
 }
 
+// ── Closest to Launching (SP-721) ───────────────────────────────────────────
+
+/** The statuses of an open task, nearest to launch first. Live is not open. */
+export const LAUNCH_ORDER = Object.freeze(['Ready to launch', 'In review', 'Rework', 'Building', 'Queued', 'Needs your input', 'Requested']);
+
+/** How many tasks the Add Task box's right column lists. */
+export const CLOSEST_MOST = 5;
+
+/** A board answer's tickets as one list, each with its column's status. */
+export function boardTasks(board) {
+  return (board?.columns ?? []).flatMap((c) => c.tickets.map((t) => ({ ...t, status: c.status })));
+}
+
+/**
+ * The open tasks nearest to going live: by status (LAUNCH_ORDER), and inside
+ * one status the most recently updated first. `project` keeps one project's.
+ */
+export function closestToLaunching(tasks, { project = null, most = CLOSEST_MOST } = {}) {
+  const rank = (t) => LAUNCH_ORDER.indexOf(t.status);
+  return tasks
+    .filter((t) => rank(t) !== -1 && (project == null || t.project === project))
+    .sort((a, b) => rank(a) - rank(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .slice(0, most);
+}
+
+/** The right column's list; `named` adds each task's project (All Projects). Every word is escaped. */
+export function renderClosest(tasks, { named = false } = {}) {
+  if (!tasks.length) return '<p>No open tasks.</p>';
+  return `<ol>${tasks.map((t) => `<li><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a> <span class="name">${escapeHtml(t.name)}</span> `
+    + `<span class="where">${named ? `${escapeHtml(t.projectName ?? t.project ?? '')} · ` : ''}${escapeHtml(t.status)}</span></li>`).join('')}</ol>`;
+}
+
 // ── The message strip (UI_DOCTRINE section 7, SP-323) ──────────────────────
 // What a button reports (Saving…, Saved, Not saved: …) appears once, in one
 // strip between the header and the page, one message at a time. app.mjs's

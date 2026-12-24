@@ -1005,7 +1005,7 @@ test('SP-669: the Console draws the one shared Add Task box under the filter bar
   // Under the filter bar, above the pipeline dialog and the map.
   assert.ok(draw.indexOf('</div>\n    ${filedNote(') > draw.indexOf('renderFilterBar'), 'under the filter bar');
   assert.ok(draw.indexOf('renderAddTask(') < draw.indexOf('renderConsole(shown'), 'above the map');
-  assert.match(draw, /wireAddTask\(pickedProject \|\| null, 'console', adding\);\s*wireSuggestSide\(pickedProject \|\| null, 'console'\);/);
+  assert.match(draw, /wireAddTask\(pickedProject \|\| null, 'console', adding, inProject\.tickets\.map\([^\n]+\);\s*wireSuggestSide\(pickedProject \|\| null, 'console'\);/);
   // Filed, or after a Suggest run files, the page draws the Console again with the filed pod.
   assert.match(draw, /\$\{filed \? filedPod\(filed, uploaded\) : ''\}/);
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
