@@ -1223,6 +1223,8 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .waiting-filters { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-3) var(--space-5); }
 /* Inside the Tasks header's filter bar (SP-733), which draws the box around them. */
 .tasks-bar > :is(.waiting-filters, .search-filters) { margin: 0; padding: 0; }
+/* Search's pickers wrap as items of the bar itself, so the search box shares their last line. */
+.tasks-bar > .search-filters { display: contents; }
 .waiting-filters .status-picker, .waiting-filters .ticket-filter, .waiting-filters .date-picker { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 .waiting-filters input[type="date"] { width: auto; }
 
