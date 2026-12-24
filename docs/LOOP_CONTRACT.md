@@ -760,7 +760,19 @@ The rules `ask` enforces:
   (exit 2, nothing posted) with a message naming the option. Example:
   `A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
   Choices written inline in a sentence ("A (the Mini) or B (a hosted
-  server)") stay allowed and unchecked. Older cards are not rewritten.
+  server)") stay allowed, and this check does not read them. Older cards are
+  not rewritten.
+- **A card that offers choices recommends one** (SP-742; Dane's rule of
+  2026-12-22). Whenever the ticket page would draw the Your Answer dropdown,
+  exactly one option carries a strength digit, ① (close to a coin flip) to ⑤
+  (clear winner), and the card has a `Reason for Recommendation:` paragraph (20 to
+  50 words) and a `Trade-offs:` paragraph, each starting its own line. `ask` reads the
+  card with the page's own functions (`splitStrength`, `reasonBlocks`) and
+  refuses it (exit 2, nothing posted) when any of the three is missing; the
+  word count is guidance and is not checked. End the option with the digit:
+  `A) **Keep it on the Mini.** It stays where it runs today. (Recommended) ④`.
+  **Why (2026-12-24):** the rule lived only in Dane's private instructions, so
+  6 of the 21 cards with choices in its first two days recommended nothing.
 - **No `> ` blockquotes**, in a card or a description. ClickUp deletes
   quoted lines on save, silently, and the ClickUp door still serves a
   project on ClickUp. Quote Dane's words inside a fenced code
