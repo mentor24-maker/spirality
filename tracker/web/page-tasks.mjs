@@ -130,8 +130,7 @@ export const pickedClass = {};
  * dropdowns offer that row's own project's operator, tags and topics. Live
  * comes as its count only (SP-429): every project's Live tickets at once
  * froze the page (SP-404), so opening it says to pick a single project. The Add Task box asks which project
- * the task is for before it files it, and its Suggest side, which reads one
- * project, is left out.
+ * the task is for before it files it or suggests next tasks (SP-723).
  *
  * With `into` (an element already on the page), only the stages are drawn,
  * into it, as the project's Overview page shows them under its two columns:

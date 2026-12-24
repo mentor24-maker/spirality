@@ -679,6 +679,11 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     filing = on;
     if (pick) pick.disabled = on;
   };
+  // The page drawn again after filing. The pick stays put until the new page is up, so what was filed is never said under another project.
+  const redrawFiled = async () => {
+    if (pick) pick.disabled = true;
+    try { await drawAgain(() => drawView(shown, view)); } finally { if (pick) pick.disabled = false; }
+  };
   // A run is going: File in This Order's end must not turn the Suggest button back on.
   let running = false;
   // A run's answer that came while filing: drawn when filing ends, so the
@@ -904,7 +909,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     done(outcome);
     // The new ticket shows in its stage once the page reads again.
     try {
-      await drawAgain(() => drawView(shown, view));
+      await redrawFiled();
       const again = main.querySelector('section.add-task .suggest-next');
       if (again) openAddTask();
     } catch (err) {
@@ -934,14 +939,15 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     info.querySelector('.suggestion-info-body').innerHTML = renderSuggestionInfo(suggestion, { repo });
     info.showModal();
   });
-  info.addEventListener('click', (e) => { if (clickedOutside(e, info)) info.close(); });
-  info.addEventListener('close', () => {
+  // Set, not added: another project picked wires this one shared dialog again.
+  info.onclick = (e) => { if (clickedOutside(e, info)) info.close(); };
+  info.onclose = () => {
     // A redraw since may have replaced the row: focus the i drawn for the same suggestion.
     const index = infoOpener?.dataset.index;
     infoOpener = null;
     const again = index != null ? list.querySelector(`button.suggestion-info-open[data-index="${index}"]`) : null;
     again?.focus();
-  });
+  };
 
   // The dropdown: pick a number, the row goes there.
   list.addEventListener('change', (e) => {
@@ -1033,7 +1039,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     done(said, 'quiet');
     // The new ticket shows in its stage once the page reads again; the box keeps its rows and says what was filed.
     try {
-      await drawAgain(() => drawView(shown, view));
+      await redrawFiled();
       const again = main.querySelector('section.add-task .suggest-next');
       if (again) {
         openAddTask();
@@ -1149,7 +1155,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     const note = fileNote.textContent;
     const noteKind = fileNote.classList.contains('error') ? 'error' : 'quiet';
     try {
-      await drawAgain(() => drawView(shown, view));
+      await redrawFiled();
       const again = main.querySelector('section.add-task .suggest-next');
       if (again) {
         openAddTask();

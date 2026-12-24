@@ -1059,3 +1059,13 @@ test('renderClosest: the id links to the ticket, the project is named only in Al
   assert.doesNotMatch(renderClosest(rows), /A &amp; B/);
   assert.equal(renderClosest([]), '<p>No open tasks.</p>');
 });
+
+test('after a filing the project picker stays locked until the page is drawn again, and the shared About box is wired once however often the pick changes (SP-722)', () => {
+  const { wire } = suggestWire();
+  assert.match(wire, /const redrawFiled = async \(\) => \{\s*if \(pick\) pick\.disabled = true;\s*try \{ await drawAgain\(\(\) => drawView\(shown, view\)\); \} finally \{ if \(pick\) pick\.disabled = false; \}\s*\};/);
+  assert.equal(wire.match(/await redrawFiled\(\);/g).length, 3, 'the map, the checklist and File in This Order');
+  assert.equal(wire.match(/drawAgain\(/g).length, 1, 'no filing redraws around the lock');
+  assert.match(wire, /info\.onclick = /);
+  assert.match(wire, /info\.onclose = /);
+  assert.doesNotMatch(wire, /info\.addEventListener\(/, 'a listener added per pick would pile up');
+});
