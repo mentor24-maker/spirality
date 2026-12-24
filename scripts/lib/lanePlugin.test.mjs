@@ -130,15 +130,24 @@ test('the door hook changes a Bash command only on a pass for another project', 
     assert.equal(door.decide({ tool_name: 'Bash', tool_input: { command: 'npm run verify' } }, { SPIRALITY_PROJECT: project }, REPO), null);
     const answer = door.decide(payload, { SPIRALITY_PROJECT: project }, REPO);
     assert.equal(answer.hookSpecificOutput.hookEventName, 'PreToolUse');
-    assert.equal(answer.hookSpecificOutput.updatedInput.command, `npm --prefix "${REPO}" run clickup -- whoami`);
-    assert.equal(answer.hookSpecificOutput.updatedInput.description, 'd', 'the rest of the input is kept');
-    assert.equal(answer.hookSpecificOutput.permissionDecision, undefined, 'the hook never grants a permission');
+    assert.equal(answer.hookSpecificOutput.permissionDecision, 'deny');
+    assert.equal(answer.hookSpecificOutput.updatedInput, undefined, 'the hook never changes a reviewed command (SP-725)');
+    assert.ok(answer.hookSpecificOutput.permissionDecisionReason.includes(`npm --prefix "${REPO}" run clickup -- whoami`));
+    for (const form of ['npm run --silent clickup -- whoami', 'npm run -s clickup -- whoami', 'cd /x && npm run clickup -- whoami']) {
+      const a = door.decide({ tool_name: 'Bash', tool_input: { command: form } }, { SPIRALITY_PROJECT: project }, REPO);
+      assert.equal(a.hookSpecificOutput.permissionDecision, 'deny', form);
+      assert.ok(a.hookSpecificOutput.permissionDecisionReason.includes(`npm --prefix "${REPO}" run`), form);
+    }
+    assert.equal(door.decide({ tool_name: 'Bash', tool_input: { command: `npm --prefix "${REPO}" run clickup -- whoami` } }, { SPIRALITY_PROJECT: project }, REPO), null);
 
     // The script itself, the way Claude Code runs it: JSON on stdout, exit 0.
     const script = join(REPO, 'scripts/hooks/door_from_spirality.cjs');
     const run = runHook(script, payload, { SPIRALITY_PROJECT: project });
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(JSON.parse(run.stdout).hookSpecificOutput.updatedInput.command, `npm --prefix "${realpathSync(REPO)}" run clickup -- whoami`);
+    const printed = JSON.parse(run.stdout).hookSpecificOutput;
+    assert.equal(printed.permissionDecision, 'deny');
+    assert.equal(printed.updatedInput, undefined);
+    assert.ok(printed.permissionDecisionReason.includes(`npm --prefix "${realpathSync(REPO)}" run clickup -- whoami`));
     const own = runHook(script, payload, {});
     assert.equal(own.status, 0);
     assert.equal(own.stdout, '', 'Spirality\'s own session got an answer');
@@ -147,6 +156,24 @@ test('the door hook changes a Bash command only on a pass for another project', 
   } finally {
     rmSync(project, { recursive: true, force: true });
   }
+});
+
+test('no plugin hook ever prints updatedInput, and the session-start note is for another project only', () => {
+  for (const file of readdirSync(join(REPO, 'scripts/hooks')).filter((f) => f.endsWith('.cjs') && !f.endsWith('.test.cjs'))) {
+    assert.doesNotMatch(readFileSync(join(REPO, 'scripts/hooks', file), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), /updatedInput/, `${file} changes a reviewed command`);
+  }
+  const events = JSON.parse(readFileSync(join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks;
+  const start = events.SessionStart[0].hooks[0].command;
+  assert.ok(existsSync(scriptOf(start, PLUGIN)), start);
+  const note = require('../hooks/door_note_session_start.cjs');
+  assert.equal(note.decide({}, REPO), null);
+  assert.equal(note.decide({ SPIRALITY_PROJECT: REPO }, REPO), null);
+  const a = note.decide({ SPIRALITY_PROJECT: '/tmp' }, REPO);
+  assert.equal(a.hookSpecificOutput.hookEventName, 'SessionStart');
+  assert.ok(a.hookSpecificOutput.additionalContext.includes(`npm --prefix "${REPO}" run clickup`));
+  const run = runHook(scriptOf(start, PLUGIN), {}, { SPIRALITY_PROJECT: '/tmp' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(JSON.parse(run.stdout).hookSpecificOutput.additionalContext, /--prefix/);
 });
 
 test('plugin/ holds only what Claude Code reads from a plugin folder', () => {

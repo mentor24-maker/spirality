@@ -17,6 +17,7 @@
   --text-3xl: 2rem;
   --text-4xl: 2.875rem;
   --page-title-size: var(--text-2xl);
+  --tasks-title-size: 1.75rem;
   --page-desc-size: var(--text-sm);
   --leading-tight: 1.25;
   --leading-normal: 1.5;
@@ -388,11 +389,11 @@ button { font: inherit; padding: 0.4rem 1rem; }
 .title-row .pipeline-pod { display: flex; flex-direction: column; align-items: center; margin: 10px 20px; margin-inline: auto; padding: 0.5rem 1.25rem; border: 1px solid var(--navy); border-radius: var(--radius-input); background: var(--pod-bg); font-size: var(--text-sm); color: var(--ink-primary); white-space: nowrap; cursor: pointer; text-align: center; font-family: inherit; }
 .title-row .pipeline-pod:hover { background: var(--pod-bg-hover); }
 .title-row .pipeline-pod:empty { display: none; }
-.title-row .pipeline-pod .heading { font-size: var(--text-pod-heading); font-weight: 600; margin-bottom: 0.15rem; }
+.title-row .pipeline-pod .heading { font-size: var(--text-2xl); font-weight: 700; margin-bottom: 10px; }
 /* One column per stage, name above time (SP-326), for however many stages there are. */
 .title-row .pipeline-pod .stages { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: 1fr; align-self: stretch; column-gap: var(--space-6); justify-items: center; row-gap: 0; }
-.title-row .pipeline-pod .stage { font-weight: 700; color: var(--ink-primary); }
-.title-row .pipeline-pod .time { color: var(--ink-primary); }
+.title-row .pipeline-pod .stage { font-size: var(--text-md); font-weight: 700; color: var(--ink-primary); }
+.title-row .pipeline-pod .time { font-size: var(--text-md); color: var(--ink-primary); }
 .title-row .pipeline-pod .running { color: var(--pod-running); }
 .title-row .pipeline-pod .soon { color: var(--pod-soon); }
 /* A stage paused on the Settings page (SP-237): quiet, never gold, since nothing is due. */
@@ -883,6 +884,8 @@ section.add-task .suggest-next details.more > summary { cursor: pointer; color: 
 section.add-task .suggest-next details.more p { margin: 0.3rem 0 0; white-space: pre-wrap; }
 p.filed-note { margin: 0 0 1rem; }
 .tasks-head { position: relative; }
+/* The Tasks title row (Board, List, Lanes, Console, Task Details) draws its title one step larger (SP-727); Waiting on You shares the class but has no pod, so keeps the page size. */
+.tasks-head:has(> .pipeline-pod) > h1 { font-size: var(--tasks-title-size); }
 .filed-pod { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; max-width: 90%; padding: 0.5rem 1.25rem; border: 2px solid var(--brand-blue); border-radius: var(--radius-btn); background: var(--brand-blue-tint); color: var(--ink-primary); font-size: var(--text-xl); font-weight: 600; text-align: center; box-shadow: var(--shadow-float); animation: filed-pod-fade 4s linear forwards; }
 @keyframes filed-pod-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
 section.attachments ul { list-style: none; padding: 0; }
