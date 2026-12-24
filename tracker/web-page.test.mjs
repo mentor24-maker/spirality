@@ -60,7 +60,7 @@ test('the drawing is render.mjs and one file per page, every one listed, re-expo
   assert.ok(renderScript().includes('export function renderConsole('), 'renderScript() reads every drawing file');
 });
 
-test('the page is served at /, at a ticket\'s address, at Projects, at Tasks, at the board, at the list, at the Console and at the old New request address without a token, locked to its own scripts', async () => {
+test('the page is served at /, at a ticket\'s address, at Projects, at Tasks, at the retired board, at the list, at the Console and at the old New request address without a token, locked to its own scripts', async () => {
   const f = await fixture();
   try {
     for (const path of ['/', '/t/AL-1', '/tasks', '/board', '/board/alpha', '/list', '/list/alpha', '/console', '/new']) {
@@ -264,7 +264,7 @@ test('every name in the trail is escaped, in its text and in its address', () =>
   assert.match(html, /<span aria-current="page">Task &lt;script&gt;alert\(1\)&lt;\/script&gt;<\/span>/);
 });
 
-test('every page puts its trail at the top: ticket, board, list, Waiting on you, Projects', () => {
+test('every page puts its trail at the top: ticket, list, lanes, Waiting on you, Projects', () => {
   const app = pageScript();
   const body = (name) => new RegExp(`async function ${name}\\(([^)]*)\\) \\{([\\s\\S]*?)\\n\\}`).exec(app)[2];
   // SP-733: the ticket, Waiting on You and Search start at Tasks too.
@@ -272,7 +272,7 @@ test('every page puts its trail at the top: ticket, board, list, Waiting on you,
   assert.match(body('drawSearch'), /step: 'Search',/);
   // SP-732: the Tasks views' trails start at Tasks and end at the view, all from the shared header.
   assert.match(app, /renderTrail\(\[\{ label: 'Tasks', href: '\/tasks' \}, \{ label: step \}\]\)/);
-  assert.match(body('drawProject'), /step: view === 'board' \? 'Board' : view === 'lanes' \? 'Lanes' : 'List',/);
+  assert.match(body('drawProject'), /step: view === 'lanes' \? 'Lanes' : 'List',/);
   assert.match(body('drawConsole'), /step: 'Console',/);
   assert.match(body('drawWaiting'), /step: 'Waiting on You',/);
   assert.match(body('drawProjects'), /putTrail\(\[\{ label: 'Projects' \}\]\)/);

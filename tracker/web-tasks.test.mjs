@@ -67,8 +67,6 @@ test('the list row starts its Actions cell with a check, a clock or an empty slo
   const actions = /const actions = \(t, status\) => \{[\s\S]*?\n {2}\};/.exec(app)?.[0] ?? '';
   assert.match(actions, /return \[\s*statusIcon\(t\),\s*action\(at, 'Open Ticket'/, 'the status icon comes first');
   for (const key of ['answerIn', 'waiting']) assert.match(app, new RegExp(`\\n  ${key}: '<(path|circle) `), `ICONS.${key} is a line drawing`);
-  // The card keeps its words; the ticket page keeps its notice.
-  assert.match(app, /\$\{t\.answerIn \? `<span class="answer-in">\$\{escapeHtml\(ANSWER_IN_NOTE\)\}<\/span>` : t\.mergeStands \? `<span class="answer-in">\$\{escapeHtml\(MERGE_STANDS_NOTE\)\}<\/span>` : ''\}/);
   const css = drawnCss();
   const green = /\nspan\.action\.answer-in-icon \{ color: (#[0-9a-fA-F]{6}); \}/.exec(css)?.[1];
   assert.ok(green, 'the check has its own colour');
@@ -117,7 +115,7 @@ test('within each column the board\'s order is exactly what `queue --status` pri
   } finally { await f.cleanup(); }
 });
 
-test('every stage on the board and the list folds, Live starts folded and the rest open, and every card and row opens its ticket page (SP-196)', () => {
+test('every stage on the list folds, Live starts folded and the rest open, and every row opens its ticket page (SP-196)', () => {
   const app = pageScript();
   const draw = /async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2];
   // One block for every stage: a folding section whose summary is its heading. No stage is drawn unfoldable.
@@ -126,9 +124,7 @@ test('every stage on the board and the list folds, Live starts folded and the re
   assert.match(draw, /folded\.set\(c\.status, body\);\s*return `<details class="\$\{cls\}" data-stage="\$\{escapeHtml\(c\.status\)\}"><summary>\$\{head\(c\)\}<\/summary><\/details>`;/);
   assert.match(draw, /const startsOpen = \(c\) => c\.status !== 'Live';/, 'every stage but Live starts open');
   assert.doesNotMatch(draw, /<section class="\$\{cls\}"/, 'no stage is a plain section any more');
-  assert.match(draw, /block\(c, 'column',/);
   assert.match(draw, /block\(c, 'group',/);
-  assert.match(app, /<a class="card" href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">/);
   assert.match(app, /<td class="name"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">/);
   // Only a stage's block may be drawn open: no other folding section starts open.
   assert.deepEqual(app.match(/<details[^>]*\bopen\b[^>]*>/g), ['<details class="${cls}" data-stage="${escapeHtml(c.status)}" open>']);
@@ -144,7 +140,7 @@ test('a stage heading reads its name, then the count right-aligned, then one arr
   const rules = css.split('}').map((r) => r.split('{')).filter((r) => r.length === 2)
     .map(([sel, body]) => ({ sel: sel.split(',').map((x) => x.trim()), body }));
   const ruleFor = (sel, body) => rules.some((r) => r.sel.includes(sel) && body.test(r.body));
-  for (const stage of ['.column', '.group']) {
+  for (const stage of ['.group']) {
     assert.ok(ruleFor(`${stage} > summary`, /display: flex;/) && ruleFor(`${stage} > summary`, /list-style: none;/), `${stage}: one row, no list marker`);
     assert.ok(ruleFor(`${stage} > summary::-webkit-details-marker`, /display: none;/), `${stage}: the browser's own arrow is hidden`);
     assert.ok(ruleFor(`${stage} > summary h2`, /flex: 1;/), `${stage}: the heading fills the row, so the arrow sits at its right`);
@@ -156,8 +152,6 @@ test('a stage heading reads its name, then the count right-aligned, then one arr
   // A stage's colour tints its whole heading bar, the arrow included, open or folded.
   assert.ok(ruleFor('.coloured > summary', /background: var\(--stage-tint\);/));
   assert.ok(ruleFor('.coloured > summary .fold', /color: var\(--stage-text\);/));
-  // A folded Board column keeps its width: nothing shrinks it.
-  assert.doesNotMatch(css, /details\.column:not\(\[open\]\)\s*\{[^}]*flex-basis/);
 });
 
 test('a stage folded or opened by hand stays that way through the page\'s own redraw, even if its colour changed (SP-196)', () => {
@@ -182,7 +176,7 @@ test('a folded stage builds no rows until it opens; opening it, or the redraw pu
   const fill = /const fill = \(\) => \{([\s\S]*?)\n    \};/.exec(draw)?.[1];
   assert.ok(fill, 'each folded stage has a builder');
   assert.match(fill, /if \(body === null\) return;\s*el\.insertAdjacentHTML\('beforeend', body\);\s*body = null;/, 'built once');
-  assert.match(fill, /wireSortHeadings\(sortable\.filter\(\(c\) => c\.status === el\.dataset\.stage\), el\);/);
+  assert.match(fill, /wireSortHeadings\(columns\.filter\(\(c\) => c\.status === el\.dataset\.stage\), el\);/);
   assert.match(fill, /wireRows\(el\);/);
   assert.match(fill, /wireDeletes\(el\);/);
   assert.match(draw, /el\.addEventListener\('toggle', \(\) => \{ if \(el\.open\) fill\(\); \}\);/, 'a click on its heading builds it');
@@ -198,18 +192,33 @@ test('a folded stage builds no rows until it opens; opening it, or the redraw pu
   assert.match(wire, /wire\(main\);\s*return wire;/);
 });
 
-test('the board has no Live column: Live is a list section below the columns, newest change first, with its count (SP-165)', () => {
+test('no view draws the Board any more: the List draws every stage as rows, Live included, and nothing of the Board\'s cards or columns is left (SP-729)', () => {
   const app = pageScript();
   const draw = /async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2];
   // SP-345: the columns as the class filters leave them; with none chosen, the board's own.
   // Drawn into another page (the Overview, SP-440), none apply: that page shows no filters.
   assert.match(draw, /const columns = filterByClass\(board\.columns, into \? \{\} : pickedClass\);/);
   assert.match(draw, /const working = columns\.filter\(\(c\) => c\.status !== 'Live'\);/);
-  assert.match(draw, /<div class="board">\$\{working\.map\(column\)\.join\(''\)\}<\/div>\$\{live \? `<div class="list board-live">\$\{group\(live\)\}<\/div>` : ''\}/);
-  assert.doesNotMatch(draw, /board\.columns\.map\(column\)/, 'no column is drawn for Live');
-  // Newest change first, without reordering the List view's Live.
-  assert.match(draw, /liveColumn\.tickets\.slice\(\)\.sort\(\(a, b\) => \(a\.updatedAt < b\.updatedAt \? 1 : a\.updatedAt > b\.updatedAt \? -1 : 0\)\)/);
-  assert.match(draw, /<div class="list">\$\{columns\.map\(group\)\.join\(''\)\}<\/div>/, 'the List view is unchanged');
+  assert.match(draw, /<div class="list">\$\{columns\.map\(group\)\.join\(''\)\}<\/div>/, 'the List draws every stage');
+  assert.doesNotMatch(app, /'board'|\bBoard</, 'no Board view, tab or link');
+  assert.doesNotMatch(app, /class="(?:board|card|column)\b|block\(c, 'column'/, 'no card or column markup');
+  assert.doesNotMatch(readFileSync(WEB('app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), /\.(?:board|board-live|column|card)(?![\w-])/, 'and no style for one');
+});
+
+test('an old Board address opens the List of the same project, or of All Projects, and a browser that last used the Board opens the List (SP-729)', () => {
+  const app = pageScript();
+  // The router's own lines, run against each address: what the address bar ends at, and what is drawn.
+  const lines = /(const retired = [\s\S]*?const project = [^\n]*\n)/.exec(app)[1];
+  const open = (pathname) => new Function('location', 'history', `${lines}\nreturn { at: location.pathname, view: project?.[1] ?? null, slug: project?.[2] ?? null };`)(
+    ...((location) => [location, { replaceState: (_state, _title, to) => { location.pathname = to; } }])({ pathname }));
+  assert.deepEqual(open('/board'), { at: '/list', view: 'list', slug: null });
+  assert.deepEqual(open('/board/alpha'), { at: '/list/alpha', view: 'list', slug: 'alpha' });
+  assert.deepEqual(open('/list/alpha'), { at: '/list/alpha', view: 'list', slug: 'alpha' }, 'the other views are left alone');
+  assert.deepEqual(open('/lanes'), { at: '/lanes', view: 'lanes', slug: null });
+  assert.deepEqual(open('/boards'), { at: '/boards', view: null, slug: null });
+  const saved = /function savedView\(\) \{[\s\S]*?\n\}/.exec(app)[0];
+  const view = (kept) => new Function('localStorage', 'VIEW_KEY', `${saved}\nreturn savedView();`)({ getItem: () => kept }, 'tracker-view');
+  assert.deepEqual(['board', 'list', 'lanes', 'console', null].map(view), ['list', 'list', 'lanes', 'list', 'list']);
 });
 
 test('a ticket\'s pull request on the list is the one the merge step would act on, and null without one', async () => {
@@ -236,7 +245,7 @@ test('the list\'s actions only go where the page already goes: the ticket and it
   assert.match(app, /history\.pushState\(null, '', a\.pathname \+ a\.search \+ a\.hash\)/);
 });
 
-test('the list and the board draw one object: the toggle keeps the project and only the view changes', () => {
+test('the List and the Lanes draw one object: the toggle keeps the project and only the view changes', () => {
   const app = pageScript();
   // One fetch serves both views, so they cannot disagree about what is where.
   assert.equal(app.match(/\/board`\)[;,]/g)?.length, 1);
@@ -244,7 +253,7 @@ test('the list and the board draw one object: the toggle keeps the project and o
   assert.match(app, /tabs: viewSwitch\(board\.project, view\),/);
   const views = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(views, /const at = \(v\) => \(slug == null \? `\/\$\{v\}` : `\/\$\{v\}\/\$\{encodeURIComponent\(slug\)\}`\);/);
-  assert.match(views, /\['board', 'Board', at\('board'\)\], \['list', 'List', at\('list'\)\], \['lanes', 'Lanes', at\('lanes'\)\], \['console', 'Console', '\/console'\]/, 'the tabs read Board, List, Lanes, Console');
+  assert.match(views, /const views = \[\['list', 'List', at\('list'\)\], \['lanes', 'Lanes', at\('lanes'\)\], \['console', 'Console', '\/console'\]\];/, 'the tabs read List, Lanes, Console');
 });
 
 // ── The Lanes view ───────────────────────────────────────────────────────────
@@ -309,8 +318,8 @@ test('laneFit: one tile is the largest size; thirty are smaller and all fit; pas
 
 test('Lanes is a Tasks view: routed, remembered, drawn by drawProject, with no inline style written', () => {
   const app = pageScript();
-  assert.match(app, /\^\\\/\(board\|list\|lanes\)\(\?:\\\/\(\[\^\/\]\+\)\)\?\$/, 'the route pattern names lanes');
-  assert.match(app, /v === 'board' \|\| v === 'lanes' \? v : 'list'/, 'Lanes is remembered as the last Tasks view');
+  assert.match(app, /\^\\\/\(list\|lanes\)\(\?:\\\/\(\[\^\/\]\+\)\)\?\$/, 'the route pattern names lanes');
+  assert.match(app, /localStorage\.getItem\(VIEW_KEY\) === 'lanes' \? 'lanes' : 'list'/, 'Lanes is remembered as the last Tasks view');
   assert.match(app, /view === 'lanes'\s*\? renderLanes\(laneColumns, projects, laneHead\)/, 'drawProject draws the lanes');
   assert.doesNotMatch(readFileSync(WEB('render-tasks.mjs'), 'utf8').split('export const LANE_TILE_SIZES')[1], /style="/, 'no inline style="" in the lanes markup');
 });
@@ -390,12 +399,10 @@ test('a List row\'s priority is a dropdown of Urgent, High, Normal, Low with the
   assert.match(renderListPriority({ id: '<b>', priority: 'low' }), /data-priority-of="&lt;b&gt;"/);
 });
 
-test('the List view draws the dropdown in every row; the Board view\'s Live rows and cards stay as text', () => {
+test('the List view draws the priority dropdown in every row', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('async function copyText'));
-  assert.match(draw, /<td class="priority">\$\{view === 'list' \? renderListPriority\(t\) : t\.priority \? escapeHtml\(statusName\(t\.priority\)\)/);
-  const card = /const card = \(t\) => `([\s\S]*?)`;/.exec(app)[1];
-  assert.doesNotMatch(card, /select|renderListPriority/);
+  assert.match(draw, /<td class="priority">\$\{renderListPriority\(t\)\}<\/td>/);
   assert.match(draw, /wireListPickers\(board, said, again\);/);
 });
 
@@ -459,12 +466,10 @@ test('a List row\'s Assigned To is a dropdown with the Change panel\'s choices: 
   }
 });
 
-test('the List view draws the assignee dropdown in every row; the Board view\'s Live rows and cards stay as text', () => {
+test('the List view draws the assignee dropdown in every row', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('async function copyText'));
-  assert.match(draw, /<td class="assignee">\$\{view === 'list' \? renderListAssignee\(t, choicesOf\(t\)\.operator\) : t\.assignee \? escapeHtml\(t\.assignee\)/);
-  const card = /const card = \(t\) => `([\s\S]*?)`;/.exec(app)[1];
-  assert.doesNotMatch(card, /select|renderListAssignee/);
+  assert.match(draw, /<td class="assignee">\$\{renderListAssignee\(t, choicesOf\(t\)\.operator\)\}<\/td>/);
 });
 
 test('an assignee picked through the page\'s save shows on the board and on the ticket; Nobody undoes it; an old version is refused and changes nothing', async () => {
@@ -517,13 +522,11 @@ test('a List row\'s tags are chips with a × each, then Add Tag offering the pro
   assert.match(renderListTags({ id: '<b>', tags: ['x'] }, []), /data-tags-of="&lt;b&gt;"[\s\S]*data-tags-note="&lt;b&gt;"/);
 });
 
-test('the List view draws the tag controls in every row from the project\'s tags; the Board view\'s cards and Live rows stay as chips', () => {
+test('the List view draws the tag controls in every row from the project\'s tags', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('async function copyText'));
   assert.match(draw, /const known = projectTags\(board\);/);
-  assert.match(draw, /<td class="tags">\$\{view === 'list' \? renderListTags\(t, choicesOf\(t\)\.tags\) : t\.tags\.map/);
-  const card = /const card = \(t\) => `([\s\S]*?)`;/.exec(app)[1];
-  assert.doesNotMatch(card, /select|renderListTags|remove-tag/);
+  assert.match(draw, /<td class="tags">\$\{renderListTags\(t, choicesOf\(t\)\.tags\)\}<\/td>/);
   assert.match(app, /wireListTags\(root, tickets, save, noteOf\);/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.group td\.tags input\.new-tag\[hidden\] \{ display: none; \}/, 'the box stays hidden until New Tag… opens it');
@@ -586,9 +589,7 @@ test('a List row\'s topics are chips with a × each (a quiet dash when none), th
 test('the List view draws a Topics cell after Tags from the board\'s topics; picking or × sends the whole new id list through the shared save', () => {
   const app = pageScript();
   const row = /const row = \(status\) => \(t\) => `[\s\S]*?<\/tr>`;/.exec(app)[0];
-  assert.match(row, /<td class="tags">[^\n]*<\/td>\s*<td class="topics">\$\{view === 'list' \? renderListTopics\(t, choicesOf\(t\)\.topics\) :/);
-  const card = /const card = \(t\) => `([\s\S]*?)`;/.exec(app)[1];
-  assert.doesNotMatch(card, /topic/i, 'the Board view\'s cards show no topics');
+  assert.match(row, /<td class="tags">[^\n]*<\/td>\s*<td class="topics">\$\{renderListTopics\(t, choicesOf\(t\)\.topics\)\}<\/td>/);
   assert.match(app, /wireListTopics\(root, tickets, save\);/);
   assert.match(app, /select\[data-topics-of\], button\[data-untopic-of\]'\)\]/, 'held while a save is in flight');
   const wire = /function wireListTopics\(root, tickets, save\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
@@ -645,9 +646,6 @@ test('the list draws the bin on exactly the board\'s Requested and Queued rows, 
   const app = pageScript();
   assert.match(app, /canDelete\(status\) \? actionButton\('Delete Ticket', ICONS\.delete, \{ delete: t\.id \}\) : ''/);
   assert.match(app, /c\.tickets\.map\(row\(c\.status\)\)/);
-  // No bin on the board's cards.
-  const card = /const card = \(t\) => `([\s\S]*?)`;/.exec(app)[1];
-  assert.doesNotMatch(card, /delete/i);
 });
 
 test('the Tasks toolbar picks a project from a dropdown, "Project: ", the one in view selected', () => {
@@ -953,10 +951,10 @@ test('the pod restyled (SP-222): a larger heading, #cceeff with a #000077 border
   assert.match(app, /renderPipelineDetails\(pipelineState, when\)/);
 });
 
-test('the Tasks page puts the pod between the search field and Board/List, fills it on draw and once a minute, and a failed read touches only the pod (SP-168)', () => {
+test('the Tasks page puts the pod in the title row beside the view tabs, fills it on draw and once a minute, and a failed read touches only the pod (SP-168)', () => {
   const app = pageScript();
   const head = tasksHeaderSource(app);
-  // SP-322: Board/List left the toolbar for a tab bar; SP-326 put it at the right end of the title row; SP-362 moved the toolbar to the row under it, SP-650 the pod back up.
+  // SP-322: the view tabs left the toolbar for a tab bar; SP-326 put it at the right end of the title row; SP-362 moved the toolbar to the row under it, SP-650 the pod back up.
   assert.match(head, /<div class="tasks-head title-row"><h1>\$\{escapeHtml\(title\)\}<\/h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"><\/button>\$\{filed \? filedPod\(filed, uploaded\) : ''\}\$\{tabs\}<\/div>/, 'the tabs are the title row\'s last item, and nothing else is on it (SP-362)');
   assert.ok(head.indexOf('${tabs}') < head.indexOf('${filters}'), 'the pod and the tabs on the title row, then the filter bar, search and all (SP-650)');
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('function wireListPickers('));
@@ -1226,9 +1224,9 @@ test('the List view\'s Add Tag dropdown also offers the project\'s saved tags, t
   assert.match(renderListTags({ id: 'SP-1', tags: [] }, projectTags(board)), /<option value="design">design<\/option>/);
 });
 
-// ── All Projects on Board and List (SP-402) ──────────────────────────────────
+// ── All Projects on List and Lanes (SP-402) ──────────────────────────────────
 
-test('Board and List offer All Projects first in the Project picker, at /board and /list with no project, remembered for "Tasks" (SP-402)', () => {
+test('List and Lanes offer All Projects first in the Project picker, at /list and /lanes with no project, remembered for "Tasks" (SP-402)', () => {
   const projects = [{ slug: 'alpha', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }];
   assert.equal(renderProjectPicker(projects, null, { all: true }),
     '<label class="project-picker">Project: <select name="project"><option value="" selected>All Projects</option>'
@@ -1237,31 +1235,26 @@ test('Board and List offer All Projects first in the Project picker, at /board a
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('function wireListPickers('));
   assert.match(draw, /renderProjectPicker\(projects, board\.project, \{ all: true \}\)/);
-  // A pick of All Projects (value '') opens /board or /list; a project opens its own address.
+  // A pick of All Projects (value '') opens /list or /lanes; a project opens its own address.
   assert.match(draw, /const at = \(v, s\) => \(s \? `\/\$\{v\}\/\$\{encodeURIComponent\(s\)\}` : `\/\$\{v\}`\);/);
   // Remembered like a project, by a value no slug can be.
   assert.match(app, /const ALL_PROJECTS = '\*';/);
   assert.match(draw, /localStorage\.setItem\(PROJECT_KEY, board\.project \?\? ALL_PROJECTS\);/);
   const tasks = app.slice(app.indexOf('async function drawTasks('), app.indexOf('const sorted = new WeakMap'));
   assert.match(tasks, /if \(savedProject\(\) === ALL_PROJECTS\) \{\s*history\.replaceState\(null, '', `\/\$\{view\}`\);\s*return drawProject\(null, view, opts\);/);
-  // The address: /board and /list with no project draw All Projects; "Tasks" goes through drawTasks.
+  // The address: /list and /lanes with no project draw All Projects; "Tasks" goes through drawTasks.
   assert.match(app, /\} else if \(tasks\) \{[^}]*await drawTasks\(savedTasksView\(\)\);\s*\} else if \(project && project\[2\] == null\) \{[^}]*await drawProject\(null, project\[1\]\);/);
 });
 
-test('in All Projects each card names its project, each List row has a Project column, and each row offers its own project\'s operator, tags and topics (SP-402, SP-429)', () => {
+test('in All Projects each List row has a Project column, and offers its own project\'s operator, tags and topics (SP-402, SP-429)', () => {
   const app = pageScript();
-  const card = /const card = \(t\) => `([\s\S]*?)`;/.exec(app)[1];
-  assert.match(card, /\$\{projectName\(t\)\}/);
   const row = /const row = \(status\) => \(t\) => `[\s\S]*?<\/tr>`;/.exec(app)[0];
   assert.match(row, /<td class="name"><a [^\n]*<\/a><\/td>\s*\$\{projectCell\(t\)\}/, 'the project has its own cell, not a line under the name');
-  assert.doesNotMatch(row, /projectName\(t\)/);
   // The Project heading comes after Ticket only when asked for; one project's table has none.
   assert.doesNotMatch(renderSortHeadings(null), /data-sort="project"/);
   assert.match(renderSortHeadings(null, { project: true }), /<th class="name">.*?<\/th><th class="project"><button type="button" class="sort" data-sort="project">Project<\/button><\/th><th class="priority">/);
   assert.deepEqual(sortTickets([{ id: 'B-1', projectName: 'Beta' }, { id: 'A-1', projectName: 'Alpha' }], { column: 'project', direction: 'ascending' }).map((t) => t.id), ['A-1', 'B-1']);
-  assert.match(app, /const projectName = \(t\) => \(all \? `<span class="project-of quiet">\$\{escapeHtml\(t\.projectName \?\? t\.project \?\? ''\)\}<\/span>` : ''\);/);
   assert.match(app, /\? \{ tags: knownOf\.get\(t\.project\) \?\? \[\], topics: projectOf\.get\(t\.project\)\?\.topics \?\? \[\], operator: projectOf\.get\(t\.project\)\?\.operator \?\? null \}/);
-  assert.match(drawnCss(), /\.card \.project-of \{ display: block;/);
 });
 
 test('in All Projects the Topic picker lists every project\'s topics with its project\'s name, and a search from one carries that project (SP-402)', () => {
@@ -1336,7 +1329,7 @@ test('in All Projects the Live stage shows the server\'s count and, opened, says
   // Its body is one line, never a table of rows, and it says when the count is before the filters.
   assert.match(draw, /const group = \(c\) => block\(c, 'group', liveOnlyCounted\(c\)\s*\? `<p class="quiet live-pick">Pick a single project to see its Live tasks\.\$\{filtering \? ' The count is every Live task, before the Type, Started By and How It Ended filters\.' : ''\}<\/p>`/);
   assert.match(draw, /const filtering = !into && Object\.values\(pickedClass\)\.some\(Boolean\);/);
-  // Board and List both offer All Projects first again.
+  // List and Lanes both offer All Projects first again.
   assert.match(draw, /renderProjectPicker\(projects, board\.project, \{ all: true \}\)/);
 });
 

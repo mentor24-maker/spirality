@@ -211,12 +211,12 @@ account_links  token hash, purpose (setup|invite|reset), email, actor,
   topic ids, saved with the same version guard as any other field and one
   `topics` event naming the ids before and after, and a topic of another
   project is refused (`bad-topic`). On the Tasks page each ticket's topics
-  show as chips on the Board and the List; the List adds them (Add Topic)
+  show as chips on the List, which adds them (Add Topic)
   and removes them (a chip's ×) (`tracker/web/page-tasks.mjs`, SP-247). The
   ticket's own page shows and changes them too: Change This Ticket has a
   Topics row of chips, each × removing one, and an Add a Topic dropdown of
   the project's other topics, saved the same way (`tracker/web/page-ticket.mjs`,
-  SP-433). The Tasks page's Topic picker does not filter the board: the
+  SP-433). The Tasks page's Topic picker does not filter the page: the
   topic chosen goes into a search as its Topic filter, and the search page
   has a Topic filter of its own. Not built yet: linking topics to each other
   (there is no column or table for it). A deleted project's topics go with it.
@@ -418,18 +418,20 @@ more:
    the page says nothing was overwritten, shows the ticket as stored, and
    does not try again. Any other refusal shows the server's reason beside
    the field and keeps what was typed.
-3. **A board** per project: read-only columns of the seven statuses.
+3. **The Tasks page** (List / Lanes / Console): a project's queue, or every
+   project's, by stage. It had a Board of cards too, until SP-729 retired it;
+   `/board` and `/board/<project>` still answer and open the List.
 
 The page is served by `tracker/server.mjs` at `/` (a ticket at `/t/<id>`)
 from `tracker/web/`. `/projects` is a table of every project: choosing a
 name selects it and opens its tasks, and the View icon in its Actions column
 opens `/projects/<slug>`, that project's details (prefix, operator, open
-count, a count per status) with links to its board and list. The table and
+count, a count per status) with a link to its list. The table and
 the details page show each project's logo, web address, GitHub repository (a link to it on GitHub) and owner.
 Each row's **Project Overview** icon, and an **Overview** link in the
 details page's toolbar, open `/projects/<slug>/overview` (SP-438), the
 project's Overview page: on the left its **overview**, then its **Key
-Links** (web address, GitHub repository, board, list, Docs and its details
+Links** (web address, GitHub repository, list, Docs and its details
 page). A project's overview (SP-439) is its own words about itself, in
 Markdown like a ticket's description, written in the **Overview** box of its
 Edit project form (`/projects/<slug>/edit`), at most 20,000 characters, empty
@@ -451,8 +453,8 @@ a total ("1.9 MB of code") with the top three languages and their share
 repository, a failed read included; a failed read says "Could not be read",
 never a zero, and a project with no repository says "No repository". The
 demo answers a made-up size from a stand-in and never calls GitHub. The two
-columns sit side by side and stack on a narrow screen. Under them, under a **Tasks** heading with links to the
-project's board and list (SP-440), are the project's tickets in the Tasks
+columns sit side by side and stack on a narrow screen. Under them, under a **Tasks** heading with a link to the
+project's list (SP-440), are the project's tickets in the Tasks
 page's List view, drawn by that page's own code (`drawProject` with `into`):
 the same stages, sorting, dropdowns and links, only this project's tickets.
 A save from it reads back as on the Tasks page, then draws the Overview page
@@ -1135,7 +1137,7 @@ so it is done **by a hand-run session, with Dane's word**, never by a loop.
    two.
 5. Check: `https://spirality.alphire.agency/` shows the sign-in screen;
    signed in, `https://spirality.alphire.agency/list/spirality` shows the
-   Board/List page, and opening another page (Projects, a ticket) stays
+   Tasks page's List, and opening another page (Projects, a ticket) stays
    signed in. `curl -sI https://spirality.alphire.agency/me` answers 401 and
    no longer carries `x-site-handler`.
 6. Open a pull request adding

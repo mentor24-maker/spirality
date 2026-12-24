@@ -22,8 +22,8 @@ let boxProject = null;
 export const ADD_TASK_BUTTON = '<button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task</button>';
 
 /**
- * The Add Task box and the two dialogs it uses (SP-669): drawn by Board,
- * List, the Console and Waiting on You (SP-693) from here, so the views hold one box in one place,
+ * The Add Task box and the two dialogs it uses (SP-669): drawn by List,
+ * Lanes, the Console and Waiting on You (SP-693) from here, so the views hold one box in one place,
  * above the filter bar, shut until ADD_TASK_BUTTON opens it (SP-722). `project` is the slug shown, or null for All Projects
  * (SP-402: a Project picker of its own at the top, one for the form and for
  * Suggest Next Tasks alike; SP-723). Wire it with
@@ -119,7 +119,7 @@ export function openAddTask(open = true) {
 }
 
 /**
- * Draw the view the Add Task box sits on again: the Console, or Board / List
+ * Draw the view the Add Task box sits on again: the Console, or List / Lanes
  * for `slug` (SP-669). Filing and the Suggest side's own redraws use it so the
  * page stays where it was. A page that is about more than a project (one
  * ticket, a search; SP-733) gives its own redraw as `view`, a function taking `opts`.
@@ -161,7 +161,7 @@ export function notUploadedNote(notUploaded) {
   return ` <span class="error">Not uploaded: ${notUploaded.map((f) => `<strong>${escapeHtml(f.name)}</strong> (${escapeHtml(f.why)})`).join(', ')}. The ticket is filed without ${notUploaded.length === 1 ? 'it' : 'them'}.</span>`;
 }
 
-/** The line under the filter bar after a filing that had a warning (SP-669: shared by Board, List and the Console), or ''. */
+/** The line under the filter bar after a filing that had a warning (SP-669: shared by List, Lanes and the Console), or ''. */
 export function filedNote(filed, unchecked, notUploaded) {
   return filed && (unchecked || notUploaded.length) ? `<p class="filed-note">${unchecked ? UNCHECKED_NOTE : ''}${notUploadedNote(notUploaded)}</p>` : '';
 }

@@ -157,7 +157,7 @@ test('pageData.mjs re-exports every page\'s data file, and the style check reads
   for (const name of [...pages, 'pageData-common.mjs']) assert.ok(style.includes(`'./${name}'`), `style.test.mjs reads ${name}`);
 });
 
-// everyProjectBoardOf (SP-402): All Projects on Board and List.
+// everyProjectBoardOf (SP-402): All Projects on List and Lanes.
 test('every project\'s board is each project\'s board merged: the same eight columns, each column in the door\'s order across projects, each ticket naming its project (SP-402)', async () => {
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');

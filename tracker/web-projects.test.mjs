@@ -90,8 +90,8 @@ test('the Projects screen is a table whose View icon opens the details page; a n
   // SP-42's behaviour: the name goes to the project's tasks in the last view, and opening it selects it.
   assert.match(app, /<td class="name"><a href="\/\$\{savedView\(\)\}\/\$\{encodeURIComponent\(p\.slug\)\}"/);
   assert.match(app, /localStorage\.setItem\(PROJECT_KEY, board\.project \?\? ALL_PROJECTS\)/);
-  // The details page links to the project's board and list, and says plainly when there is no such project.
-  assert.match(app, /<a href="\$\{at\('board'\)\}">Board<\/a><a href="\$\{at\('list'\)\}">List<\/a>/);
+  // The details page links to the project's list, and says plainly when there is no such project.
+  assert.match(app, /Overview<\/a>\s*<a href="\$\{at\('list'\)\}">List<\/a>\s*<\/div><\/div>/, 'the List alone: the Board is retired (SP-729)');
   assert.match(app, /err\.status !== 404[\s\S]{0,200}There is no project \$\{escapeHtml\(slug\)\}\./);
 });
 
@@ -691,9 +691,10 @@ test('the Overview page has its links on the left and Key Metrics on the right, 
   assert.match(app, /api\('GET', `\/projects\/\$\{encodeURIComponent\(slug\)\}\/overview`\)/);
   assert.match(app, /<section class="overview-text">\s*<h2>Overview<\/h2>\s*\$\{overviewText\}\s*<h3>Key Links<\/h3>/);
   assert.match(app, /<section class="overview-metrics">\s*<h2>Key Metrics<\/h2>/);
-  for (const label of ['Web Address', 'GitHub Repository', 'Board', 'List', 'Docs', 'Details', 'Tasks Completed', 'Open Tasks', 'Waiting on You', 'Median Time to Live, Last 30 Days', 'Sent Back to Rework, Last 30 Days']) {
+  for (const label of ['Web Address', 'GitHub Repository', 'List', 'Docs', 'Details', 'Tasks Completed', 'Open Tasks', 'Waiting on You', 'Median Time to Live, Last 30 Days', 'Sent Back to Rework, Last 30 Days']) {
     assert.ok(app.includes(`<dt>${label}</dt>`), label);
   }
+  assert.doesNotMatch(app, /<dt>Board<\/dt>/, 'no Board link (SP-729)');
   assert.match(app, /<h3>Tasks by Stage<\/h3>/);
   // The same answers as the Details page for a project the reader is not on, or none at all.
   assert.match(app, /\/overview`\);\s*\} catch \(err\) \{\s*if \(notOnProject\(err\)\) return drawNotOnProject\(\{ project: slug \}\);[\s\S]{0,300}There is no project \$\{escapeHtml\(slug\)\}\./);
@@ -740,8 +741,8 @@ test('the Overview page draws the project\'s Tasks under its two columns with th
   const app = pageScript();
   const page = /async function drawProjectOverview\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)?.[2];
   assert.ok(page, 'the Overview page is drawn');
-  // Below the two columns: a Tasks heading with links to the project's Board and List, then the list.
-  assert.match(page, /<\/div>\s*<section class="overview-tasks">\s*<div class="overview-tasks-head"><h2>Tasks<\/h2><span class="overview-tasks-links"><a href="\$\{at\('board'\)\}">Board<\/a><a href="\$\{at\('list'\)\}">List<\/a><\/span><\/div>\s*<div class="overview-list">/);
+  // Below the two columns: a Tasks heading with a link to the project's List, then the list.
+  assert.match(page, /<\/div>\s*<section class="overview-tasks">\s*<div class="overview-tasks-head"><h2>Tasks<\/h2><span class="overview-tasks-links"><a href="\$\{at\('list'\)\}">List<\/a><\/span><\/div>\s*<div class="overview-list">/);
   assert.ok(page.indexOf('class="overview-columns"') < page.indexOf('class="overview-tasks"'), 'under the overview and the metrics');
   // The list is the Tasks page's own drawing, its List view of this project, never a copy.
   assert.match(page, /await drawProject\(p\.slug, 'list', \{ into: list, said, redraw: \(opts\) => drawProjectOverview\(slug, \{ \.\.\.opts, keepScroll: true \}\) \}\);/);
@@ -755,7 +756,7 @@ test('the Overview page draws the project\'s Tasks under its two columns with th
   assert.match(draw, /if \(into\) into\.innerHTML = stages;\s*else main\.innerHTML = `\$\{tasksHeader\(\{/);
   assert.equal(draw.split('tasksHeader({').length, 2, 'the header, trail and all, is drawn only on the Tasks page itself');
   assert.match(draw, /if \(!into\) \{\s*wireSearch\(\);\s*wireAddTask\(/);
-  assert.match(draw, /wireSortHeadings\(sortable\);/, 'its sorting');
+  assert.match(draw, /wireSortHeadings\(columns\);/, 'its sorting');
   assert.match(draw, /const wireRows = wireListPickers\(board, said, again\);/, 'its dropdowns, read back the same way');
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.overview-tasks \{ margin-top: var\(--space-7\); \}/);

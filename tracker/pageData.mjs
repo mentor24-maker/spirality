@@ -607,7 +607,7 @@ export function boardOf(store, slug, { viewerId = null, prStates = null, liveCou
 export const ALL_PROJECTS_NAME = 'All Projects';
 
 /**
- * Every project's board at once (Dane's All Projects on Board and List):
+ * Every project's board at once (Dane's All Projects on List and Lanes):
  * boardOf for each project `only` lets through (visibleProjects; null is
  * every one), merged column by column. The Live column is only its `count`
  * across those projects, with no tickets: drawing every Live ticket of every
@@ -837,7 +837,7 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
           nextChange: nextChangeOf(t.status, projectLanes, move.verdict),
           hold: holdOf(store, t),
           summary: summaryOf(t.description),
-          // SP-668: the Type, Started By and How It Ended the Console's filters read, as on Board and List.
+          // SP-668: the Type, Started By and How It Ended the Console's filters read, as on List and Lanes.
           type: t.type ?? null,
           startedBy: t.startedBy ?? null,
           outcome: t.outcome ?? null,
@@ -850,7 +850,7 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
   return {
     projects: projects.map((p) => ({ slug: p.slug, name: p.name, prefix: p.prefix, logo: p.logo ?? null })),
     tickets: rows.map((r) => r.out),
-    // SP-668: the filter bar's Topic picker and class filters, the same choices Board and List offer.
+    // SP-668: the filter bar's Topic picker and class filters, the same choices List and Lanes offer.
     topics: projects.flatMap((p) => projectTopicsOf(store, p.slug).map((x) => ({ ...x, project: p.slug, projectName: p.name }))),
     classes: CLASS_FILTERS,
   };

@@ -224,7 +224,7 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
     <div class="toolbar">
       <a href="/projects">All projects</a>
       <a href="/projects/${encodeURIComponent(p.slug)}/overview">Overview</a>
-      <a href="${at('board')}">Board</a><a href="${at('list')}">List</a>
+      <a href="${at('list')}">List</a>
     </div></div>
     <dl class="details">
       <dt>Slug</dt><dd>${escapeHtml(p.slug)}</dd>
@@ -295,7 +295,7 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
  * One project's Overview page (/projects/<slug>/overview): on the left its
  * overview, the project's own words from Edit Project rendered as Markdown
  * ("No overview yet." when it has none, with a link to Edit Project for a
- * person, who may write one), then its key links (web address, GitHub repository, Board, List, Docs and its
+ * person, who may write one), then its key links (web address, GitHub repository, List, Docs and its
  * Details page), on the right its Key Metrics: tasks completed all time and
  * in the last 30 days, open tasks and tasks in each stage, waiting on the
  * operator, and the last 30 days' median time from Queued to Live and how
@@ -352,7 +352,6 @@ export async function drawProjectOverview(slug, { said = null, keepScroll = fals
         <dl class="details key-links">
           <dt>Web Address</dt><dd>${addressOf(p)}</dd>
           <dt>GitHub Repository</dt><dd>${repoOf(p)}</dd>
-          <dt>Board</dt><dd><a href="${at('board')}">Board</a></dd>
           <dt>List</dt><dd><a href="${at('list')}">List</a></dd>
           <dt>Docs</dt><dd><a href="/docs" class="project-docs">Docs</a></dd>
           <dt>Details</dt><dd><a href="/projects/${encodeURIComponent(p.slug)}">Details</a></dd>
@@ -375,7 +374,7 @@ export async function drawProjectOverview(slug, { said = null, keepScroll = fals
       </section>
     </div>
     <section class="overview-tasks">
-      <div class="overview-tasks-head"><h2>Tasks</h2><span class="overview-tasks-links"><a href="${at('board')}">Board</a><a href="${at('list')}">List</a></span></div>
+      <div class="overview-tasks-head"><h2>Tasks</h2><span class="overview-tasks-links"><a href="${at('list')}">List</a></span></div>
       <div class="overview-list"><p class="quiet">Loading the tasks…</p></div>
     </section>`;
   putTrail([{ label: p.name, href: '/projects' }, { label: 'Overview' }]);

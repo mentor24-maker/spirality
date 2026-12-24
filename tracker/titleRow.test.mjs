@@ -94,7 +94,7 @@ test('the title and the toolbar share one row, buttons at the right (UI_DOCTRINE
   // Every toolbar sits in the title row of the page it is on: its page's
   // <h1> is the row's first child, the toolbar its last. One exception, at
   // Dane's word (SP-362): the Tasks page's toolbar is a row under
-  // its title row and the Add Task box (SP-722); the title row holds only the title and the Board / List / Console
+  // its title row and the Add Task box (SP-722); the title row holds only the title and the List / Lanes / Console
   // tabs. Any other toolbar, however it is classed, still counts.
   const { loose, tasksBars } = looseToolbars(SOURCES);
   assert.deepEqual(loose, [], 'a toolbar outside a title row');
@@ -135,7 +135,7 @@ test('the standard Tasks header draws its rows in one order: trail and Add Task,
 test('every Tasks page draws the standard header, and none writes a header of its own (SP-732, SP-733)', () => {
   const page = pageScript();
   const body = (name) => new RegExp(`async function ${name}\\([^\\n]*\\) \\{([\\s\\S]*?)\\n\\}\\n`).exec(page)[1];
-  const steps = { drawProject: "step: view === 'board' ? 'Board' : view === 'lanes' ? 'Lanes' : 'List',", drawConsole: "step: 'Console',", drawTicket: "step: 'Task Details',", drawWaiting: "step: 'Waiting on You',", drawSearch: "step: 'Search'," };
+  const steps = { drawProject: "step: view === 'lanes' ? 'Lanes' : 'List',", drawConsole: "step: 'Console',", drawTicket: "step: 'Task Details',", drawWaiting: "step: 'Waiting on You',", drawSearch: "step: 'Search'," };
   for (const [name, step] of Object.entries(steps)) {
     const draw = body(name);
     assert.equal(draw.split('tasksHeader({').length - 1, 1, `${name} draws the shared header`);
@@ -173,7 +173,7 @@ test('headings under the title use only the three sizes, none bigger than it (UI
   assert.deepEqual(wrong, []);
 });
 
-test('Board / List / Console and the Settings tabs are one tab bar (UI_DOCTRINE 5)', () => {
+test('List / Lanes / Console and the Settings tabs are one tab bar (UI_DOCTRINE 5)', () => {
   const bar = rule('nav.tabs');
   assert.equal(bar['border-bottom'], '2px solid var(--border-strong)');
   assert.equal(bar.margin, '0 0 var(--space-5)');
