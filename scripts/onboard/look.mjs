@@ -597,6 +597,21 @@ export function busRow(answers) {
     + 'a lane that stops or a ticket that sticks is said nowhere. Answer hasBus "yes" to give it one');
 }
 
+// --- The database ----------------------------------------------------------
+
+/**
+ * Whether the setup makes the project a Supabase database (SP-711). Read from
+ * the answers only: the look is read-only and never calls Supabase, so the
+ * free slot and the access token are the database step's own checks, made
+ * with the cost check before anything is made. Not BLOCKED either way.
+ */
+export function databaseRow(answers) {
+  const item = 'Database: the project\'s Supabase database';
+  if (!answers.needsDatabase) return row(item, READY, 'none asked for (needsDatabase is not true), so the database step is skipped');
+  const where = answers.supabaseOrg && answers.supabaseRegion ? `in ${answers.supabaseOrg}, region ${answers.supabaseRegion}` : 'in the organization and region the step asks you for';
+  return row(item, WILL_DO, `the database step makes ${answers.supabaseProjectName ?? answers.projectSlug} ${where} if a free slot is there (anything that charges stops for your word), then stores its keys in Doppler on your y; it needs the Supabase access token in the tracker home's Doppler`);
+}
+
 // --- The project's own check ---------------------------------------------
 
 /** The plain environment the project's check runs with: never this process's Doppler keys. */
@@ -793,6 +808,7 @@ export async function look({ answers, homeConfig, runCheck = true, deps }) {
       : null;
     rows.push(releaseRow({ releases, tags, slug: answers.projectSlug, hasToken: Boolean(deps.token) }));
     rows.push(busRow(answers));
+    rows.push(databaseRow(answers));
   } finally {
     if (scratch) deps.removeScratch(scratch);
   }

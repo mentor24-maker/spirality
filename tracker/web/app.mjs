@@ -35,7 +35,7 @@
  * an emailed link's own page. The link's token is sent only in a JSON body,
  * never in an address.
  */
-import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
+import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, validWaitingChoices, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
@@ -663,6 +663,11 @@ function drawForgot(email) {
 /** The filing warnings Waiting on You last showed: the beat redraws it, so they stay until he leaves (SP-693). */
 let lastWaitingWarning = { unchecked: false, notUploaded: [] };
 
+/** Where Waiting on You keeps its filters in the browser. */
+const WAITING_FILTERS_KEY = 'tracker-waiting-filters';
+/** The filters held now: read from the browser once, then kept here so a redraw keeps them even when storage is off. */
+let waitingChosen = null;
+
 export async function drawWaiting({ filed = null, unchecked = false, uploaded = [], notUploaded = [] } = {}) {
   if (filed) lastWaitingWarning = { unchecked, notUploaded };
   else if (!refreshing) lastWaitingWarning = { unchecked: false, notUploaded: [] };
@@ -683,7 +688,11 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
     </tr>`).join('');
   const table = (list) => `<div class="table-wrap"><table class="tickets"><thead><tr><th>Project</th><th>Status</th><th>Ticket</th><th>Last Change</th></tr></thead><tbody>${rows(list)}</tbody></table></div>`;
   // SP-658: the filters run here, on the rows already loaded; the counts above stay the full count.
-  const chosen = { project: '', status: '', ticket: '', from: '', to: '' };
+  // Kept in the browser: the first draw reads them, a choice no longer offered falls back to Any.
+  const held = waitingChosen ?? keptFilters(WAITING_FILTERS_KEY);
+  const chosen = validWaitingChoices(held, [...waiting, ...unsure]);
+  waitingChosen = chosen;
+  if (Object.keys(chosen).some((k) => chosen[k] !== (held?.[k] ?? ''))) keepFilters(WAITING_FILTERS_KEY, chosen);
   const lists = () => {
     const shownWaiting = filterWaiting(waiting, chosen);
     const shownUnsure = filterWaiting(unsure, chosen);
@@ -729,13 +738,16 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
   const area = main.querySelector('.waiting-lists');
   const paint = () => {
     area.innerHTML = lists();
-    area.querySelector('.clear-filters')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      Object.assign(chosen, { project: '', status: '', ticket: '', from: '', to: '' });
-      for (const el of bar.elements) el.value = '';
-      paint();
-    });
   };
+  // One listener on the area, so Clear Filters works on the first draw and after every repaint.
+  area.addEventListener('click', (e) => {
+    if (!e.target.closest?.('.clear-filters')) return;
+    e.preventDefault();
+    Object.assign(chosen, { project: '', status: '', ticket: '', from: '', to: '' });
+    if (bar) for (const el of bar.elements) el.value = '';
+    keepFilters(WAITING_FILTERS_KEY, chosen);
+    paint();
+  });
   if (bar) {
     const read = () => {
       chosen.project = bar.elements.project.value;
@@ -743,6 +755,7 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
       chosen.ticket = bar.elements.ticket.value;
       chosen.from = bar.elements.from.value;
       chosen.to = bar.elements.to.value;
+      keepFilters(WAITING_FILTERS_KEY, chosen);
       paint();
     };
     bar.addEventListener('input', read);

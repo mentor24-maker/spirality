@@ -5,7 +5,7 @@ import { resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import { seatsForConfig } from '../../tracker/signins.mjs';
 import {
   BLOCKED, NOTED, READY, UNKNOWN, WILL_DO, checkEnv, planRefusesProtection, readEmptyProtection, cloneFolder, exitCodeFor, formatRow, ghApiFailure, lastLines, look,
-  busRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
+  busRow, databaseRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
   loadHome, makeOwners, projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
 } from './look.mjs';
 import { normalRepo } from '../lib/repoCheck.mjs';
@@ -440,7 +440,7 @@ test('a project already set up: every row ready, exit 0', async () => {
   const rows = await look({ answers, homeConfig, deps: w.deps });
   assert.deepEqual(rows.filter((r) => r.verdict !== READY).map(formatRow), []);
   assert.equal(exitCodeFor(rows), 0);
-  assert.equal(rows.length, 17);
+  assert.equal(rows.length, 18);
 });
 
 test('the bus row: a project with a bus names it; one with none is told plainly the watchdogs have nowhere to post (SP-269)', async () => {
@@ -455,6 +455,21 @@ test('the bus row: a project with a bus names it; one with none is told plainly 
   assert.match(formatRow(busRow(withBus)), /^Bus: where the pipeline watchdogs post: ready \(normie's own queue, whose noticeboard tag the setup's bus step saves if it is missing\)$/);
   const rows = await look({ answers, homeConfig, deps: fakeWorld().deps });
   assert.match(rows.map(formatRow).join('\n'), /the watchdogs have nowhere to post/);
+});
+
+test('the database row (SP-711): none asked for is ready; a database asked for will be made, never BLOCKED, and the look does not call Supabase', async () => {
+  const none = databaseRow(answers);
+  assert.equal(none.verdict, READY);
+  assert.equal(formatRow(none), "Database: the project's Supabase database: ready (none asked for (needsDatabase is not true), so the database step is skipped)");
+  const asked = { ...answers, needsDatabase: true, supabaseOrg: 'alphire', supabaseRegion: 'us-west-1', supabaseProjectName: 'normie' };
+  const row = databaseRow(asked);
+  assert.equal(row.verdict, WILL_DO);
+  assert.match(formatRow(row), /makes normie in alphire, region us-west-1 if a free slot is there \(anything that charges stops for your word\)/);
+  assert.match(formatRow(databaseRow({ ...asked, supabaseOrg: null })), /in the organization and region the step asks you for/);
+  const w = fakeWorld();
+  const rows = await look({ answers: asked, homeConfig, deps: w.deps });
+  assert.ok(rows.some((r) => r.item.startsWith('Database:')));
+  assert.ok(!/supabase\.(com|co)/i.test(JSON.stringify([w.calls, w.requests])), 'nothing reached Supabase');
 });
 
 test('a new project: the tracker, Doppler and checkout rows say will do, exit 0', async () => {

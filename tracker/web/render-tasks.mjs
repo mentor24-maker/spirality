@@ -460,6 +460,27 @@ export function filterWaiting(list = [], chosen = {}) {
 }
 
 /**
+ * The Waiting on You filters kept in the browser, checked against the rows now
+ * on the page: a project or status no row has any more falls back to Any, a
+ * date that is not a YYYY-MM-DD day to empty, anything that is not text to
+ * empty. With no rows at all nothing is offered to check against, so the
+ * choices are kept as they are. Always the five fields.
+ */
+export function validWaitingChoices(kept, rows = []) {
+  const k = kept && typeof kept === 'object' ? kept : {};
+  const text = (v) => (typeof v === 'string' ? v : '');
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(text(v)) ? v : '');
+  const any = rows.length === 0;
+  return {
+    project: text(k.project) && (any || rows.some((t) => t.project === k.project)) ? k.project : '',
+    status: text(k.status) && (any || rows.some((t) => t.status === k.status)) ? k.status : '',
+    ticket: text(k.ticket),
+    from: day(k.from),
+    to: day(k.to),
+  };
+}
+
+/**
  * Waiting on You's filter bar (SP-658) over every row on the page (`rows`,
  * both tables): the shared project picker with its "All Projects" first, a
  * Status dropdown of the statuses present (`statusLabel` names each), the

@@ -47,6 +47,15 @@
  *             printed and stops, nothing run. Then it reads back with
  *             `tracker:signins check` and fills in machineUserId
  *             (`onboard:settings fill-machine-user`).
+ *   database  SP-711: only for a project whose answers say `needsDatabase`:
+ *             make its Supabase project in the organization the answers name
+ *             (cost check first: a free slot is no charge, anything else
+ *             stops for his word), wait until Supabase says it is ready, and
+ *             store its address and keys in the project's Doppler config on
+ *             his y. A project of that name already there is found, never
+ *             made twice. Needs a Supabase access token in Doppler (his
+ *             browser step). No key reaches the log, the output or the state
+ *             file.
  *   bus       SP-204: only for a project whose answers say it has a bus
  *             (`hasBus`, so its settings file names `busProject`,
  *             "<slug>-bus"): make that tracker project if it is missing
@@ -147,6 +156,10 @@ import { createInterface } from 'node:readline/promises';
 import { CONFIG_FILE, findConfigFile, loadProjectConfig, ProjectConfigError, withProjectNames } from '../../lib/projectConfig.mjs';
 import { AnswersError, answersFile, expandHome, loadAnswers, onboardDir, resolveAnswers, slugFromName } from '../../lib/onboardAnswers.mjs';
 import { machineUserPending } from '../../lib/onboardSettings.mjs';
+import {
+  KEY_NAMES, READY_STATUS, SupabaseError, TOKEN_NAME, TOKEN_PAGE, chooseKeys, createSupabase, databaseCost, findOrganization, findProject,
+  isFailed, isPaused, makePassword, projectRef, projectUrl, readKeys, scrub,
+} from '../../lib/onboardSupabase.mjs';
 import { ciVerdict, SETUP_BRANCH } from '../../lib/onboardCopy.mjs';
 import { LANES, installerCommand, parseStatus, releasePlan } from '../../lib/onboardLanes.mjs';
 import { readReleaseTags, releaseRemote } from '../../lib/releases.mjs';
@@ -164,7 +177,7 @@ const { findTicketId, ticketLink } = require('../../lib/clickupTicketLink.js');
 
 export const DEFAULT_MERGE_WAIT_MINUTES = 60;
 
-export const STEPS = Object.freeze(['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'bus', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
+export const STEPS = Object.freeze(['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'bus', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
 
 /** The steps of a project already on ClickUp (SP-159): STEPS with setup-check, stop, snapshot, import and switch-check before copy. */
 export const CLICKUP_RUN_STEPS = Object.freeze(withClickupSteps(STEPS));
@@ -194,7 +207,21 @@ export const DANE_FIELDS = Object.freeze([
   { key: 'hasBus', label: 'Bus Project', question: 'Does it raise its alarms on a bus, a Team chat ticket in its own queue? (yes or no)', yesNo: true, added: true, fallback: () => 'no' },
   // The repo step makes a missing repository with this visibility; blank is private.
   { key: 'repoVisibility', label: 'Repository Visibility', question: 'Visibility of the GitHub repository if the setup has to make it (private or public)', oneOf: ['private', 'public'], added: true, fallback: () => 'private' },
+  // SP-711. `added`, as hasBus is: a setup begun before it was asked is not stopped for it.
+  // With yes, the database step asks the organization, region and free limit (DATABASE_FIELDS).
+  { key: 'needsDatabase', label: 'Supabase Database', question: 'Does it need a Supabase database the setup makes for it? (yes or no)', yesNo: true, added: true, fallback: () => 'no' },
   { key: 'description', label: 'What the Project Is', question: 'What the project is, in two or three sentences, for its CLAUDE.md', required: true },
+]);
+
+/**
+ * What the database step asks when the answer is yes and these are not in the
+ * answers file yet (SP-711). They have no default: each is his decision, and
+ * none is typed into the code. `whole` is a whole number.
+ */
+export const DATABASE_FIELDS = Object.freeze([
+  { key: 'supabaseOrg', question: 'Which Supabase organization (its slug, id or name) is the database made in' },
+  { key: 'supabaseRegion', question: 'Which Supabase region (as Supabase names it, e.g. us-west-1)' },
+  { key: 'supabaseFreeLimit', question: 'How many running projects does Supabase\'s free plan allow one person (a whole number, from its pricing page)', whole: true },
 ]);
 
 /**
@@ -483,6 +510,7 @@ const last = (text, n = 4) => String(text || '').split('\n').map((l) => l.trim()
  *   appendText(path, text), mkdir(dir), rename(from, to), remove(path),
  *   removeTree(dir), sleep(ms), now() -> ms
  *   nodeVersion                          this Mac's Node ("v22.23.3"), for the start step
+ *   fetch(url, init), randomBytes(n)     the database step's reach to Supabase, and its password's randomness
  * Returns the exit code.
  */
 export async function onboard(opts, deps) {
@@ -539,8 +567,8 @@ export async function onboard(opts, deps) {
     if (!Array.isArray(got?.approvals)) fail('cost', `${cFile} does not hold an approvals list; fix or remove it, your earlier yeses are in it`);
     return got.approvals;
   };
-  const gate = async (name) => {
-    const check = deps.costChecks?.[name];
+  const gate = async (name, own) => {
+    const check = own ?? deps.costChecks?.[name];
     if (!check) return;
     let cost;
     try { cost = normalizeCost(await check({ slug, step: name })); } catch (err) { cost = normalizeCost({ unknown: true, why: `the check failed: ${err?.message ?? String(err)}` }); }
@@ -570,11 +598,11 @@ export async function onboard(opts, deps) {
     if (deps.readText(cFile) !== written) fail(name, `${cFile} did not read back as written`);
     record(name, 'cost', `you approved: ${line}`);
   };
-  const begin = async (name) => {
+  const begin = async (name, own) => {
     mark(name, 'running', null);
     // The gate always runs for a step that declares a check: a step the last run
     // finished may still do the work again (repo, import).
-    await gate(name);
+    await gate(name, own);
   };
   const done = (step, line) => { say(step, line); record(step, 'done', line); mark(step, 'done', line); };
   const skip = (step, why) => { say(step, `already done (${why})`); record(step, 'skip', why); mark(step, 'skip', why); };
@@ -957,6 +985,152 @@ export async function onboard(opts, deps) {
         if (tokenPath && (deps.readText(tokenPath) ?? '').trim() === '') fail(step, `the lanes' Doppler token is still not in ${tokenPath} (scripts/scope_project_lanes.sh's lines above say why)`);
         fillMachine();
         done(step, `every ${slug} sign-in answers as itself (tracker:signins check), machineUserId ${config.machineUserId}${tokenPath ? `, the lanes' Doppler token in ${tokenPath}` : ''}`);
+      }
+    }
+
+    // ── database (SP-711) ────────────────────────────────────────────────
+    // Makes the project's Supabase database in the organization the answers
+    // name, when they ask for one, and stores its address and keys in the
+    // project's Doppler config. Never pauses, changes or removes a project.
+    // No key, token or password is printed, logged or written to the state
+    // file: the keys go to Doppler in a file made, used and removed here.
+    step = 'database';
+    if (setup.on || !answers.needsDatabase) {
+      await begin(step);
+      if (setup.on) skip(step, `the setup is merged: ${setup.why}`);
+      else skip(step, `${slug} asks for no database (needsDatabase is not true in ${aFile})`);
+    } else {
+      mark(step, 'running', null);
+      const missingDb = DATABASE_FIELDS.filter((f) => answers[f.key] == null);
+      if (missingDb.length) {
+        if (opts.noPrompt) stop(step, `still to answer: ${missingDb.map((f) => f.key).join(', ')}. Write them in ${aFile}`, { kind: 'answers' });
+        const typed = {};
+        for (const f of missingDb) {
+          let value = null;
+          for (let tries = 0; value == null; tries += 1) {
+            const got = await deps.ask(`${f.question}: `);
+            if (got == null) stop(step, `no Terminal to ask in; still to answer: ${missingDb.filter((x) => !Object.hasOwn(typed, x.key)).map((x) => x.key).join(', ')}. Write them in ${aFile}, or run this in a Terminal`, { kind: 'answers' });
+            const t = String(got).trim();
+            if (f.whole) value = /^\d+$/.test(t) ? Number(t) : null;
+            else value = t || null;
+            if (value == null) {
+              if (tries >= 2) fail(step, `"${f.key}" has no default and was not answered three times`);
+              deps.print(f.whole ? '  That needs a whole number.' : '  That one has no default; it needs an answer.');
+            }
+          }
+          typed[f.key] = value;
+        }
+        const next = { ...raw, projectSlug: slug, ...typed };
+        try { answers = loadAnswersFrom(next); } catch (err) {
+          if (!(err instanceof AnswersError)) throw err;
+          fail(step, `${err.message}. Nothing was written; the rerun asks again`);
+        }
+        const written = `${JSON.stringify(next, null, 2)}\n`;
+        try { deps.writeText(aFile, written); } catch (err) { fail(step, `could not write ${aFile}: ${err.code || err.message}`); }
+        if (deps.readText(aFile) !== written) fail(step, `${aFile} did not read back as written`);
+        raw = next;
+        say(step, `wrote the database answers into ${aFile}, read back`);
+      }
+      // The Supabase access token: made once in a browser (his), kept in the
+      // tracker home's own Doppler config, read here and never shown.
+      const tokenRead = run('doppler', ['secrets', 'get', TOKEN_NAME, '--plain', '--project', homeConfig.dopplerProject, '--config', homeConfig.dopplerConfig, '--no-check-version']);
+      const token = tokenRead.code === 0 ? tokenRead.out.trim() : '';
+      if (tokenRead.code !== 0 && !/could not find|not found|does not exist/i.test(`${tokenRead.err ?? ''} ${tokenRead.out ?? ''}`)) {
+        fail(step, `could not read ${TOKEN_NAME} from Doppler ${homeConfig.dopplerProject}/${homeConfig.dopplerConfig} (exit ${tokenRead.code}: ${last(tokenRead.err || tokenRead.out) || 'no reason given'}); nothing was made`);
+      }
+      if (!token) {
+        stop(step, `there is no Supabase access token yet. Your move, Dane (a browser login): make one at ${TOKEN_PAGE} and save it in Doppler as ${TOKEN_NAME} in ${homeConfig.dopplerProject}/${homeConfig.dopplerConfig}; nothing was made. Then rerun`, { kind: 'paste', link: TOKEN_PAGE });
+      }
+      if (typeof deps.fetch !== 'function') fail(step, 'this run has no way to reach Supabase (no fetch)');
+      const password = makePassword(deps.randomBytes);
+      const supa = createSupabase({ fetch: deps.fetch, token, hide: [password] });
+      const seen = async (what, call) => {
+        try { return await call(); } catch (err) {
+          if (err instanceof SupabaseError) fail(step, `${what}: ${err.message}`);
+          throw err;
+        }
+      };
+      const orgs = await seen('reading your Supabase organizations failed', () => supa.organizations());
+      const org = findOrganization(orgs, answers.supabaseOrg);
+      if (!org) fail(step, `no Supabase organization named "${answers.supabaseOrg}" (supabaseOrg in ${aFile}); your token sees: ${orgs.map((o) => o.slug ?? o.name).join(', ') || 'none'}`);
+      const projects = await seen('reading your Supabase projects failed', () => supa.projects());
+      const plans = {};
+      const planWhy = {};
+      for (const o of orgs) {
+        try { plans[o.slug] = (await supa.organization(o.slug))?.plan ?? null; } catch (err) { plans[o.slug] = null; planWhy[o.slug] = err instanceof SupabaseError ? err.message : 'the read failed'; }
+      }
+      const name = answers.supabaseProjectName;
+      // The cost check runs before anything is made, on every run.
+      await gate(step, async () => databaseCost({ answers, org, orgs, projects, plans, planWhy }));
+      const dopplerArgs = ['--project', answers.dopplerProject, '--config', answers.dopplerConfig, '--no-check-version'];
+      const stored = (key) => run('doppler', ['secrets', 'get', key, '--plain', ...dopplerArgs]);
+      const present = (key) => { const r = stored(key); return r.code === 0 && r.out.trim() !== ''; };
+      let found = findProject(projects, org, name);
+      const keysThere = (pair) => pair.every(present);
+      if (found && isFailed(found)) fail(step, `${name} is in ${org.name ?? org.slug} but Supabase says it is ${found.status}, so it will not come up; remove it in Supabase's dashboard, then rerun. This step never changes a project`);
+      const urlStored = (r) => r.code === 0 && r.out.trim() === projectUrl(projectRef(found));
+      if (found && urlStored(stored(KEY_NAMES.url)) && (keysThere([KEY_NAMES.publishable, KEY_NAMES.secret]) || keysThere([KEY_NAMES.anon, KEY_NAMES.service]))) {
+        skip(step, `${name} is in ${org.name ?? org.slug} and its address and keys are in Doppler ${answers.dopplerProject}/${answers.dopplerConfig}`);
+      } else {
+        if (found && isPaused(found)) fail(step, `${name} is in ${org.name ?? org.slug} but Supabase says it is paused (${found.status}); unpause it in Supabase's dashboard, then rerun. This step never changes a project`);
+        const doing = found ? `${name} is already in ${org.name ?? org.slug}; this stores its address and keys` : `this makes the Supabase project ${name} in ${org.name ?? org.slug} (${answers.supabaseRegion}) and stores its address and keys`;
+        const block = [`cd ${shellQuote(spiralityDir)}`, rerunCommand({ ...opts, noPrompt: false })];
+        deps.print('');
+        deps.print(`Your move, Dane (real secret values): ${doing} in Doppler ${answers.dopplerProject}/${answers.dopplerConfig}. No key is shown.`);
+        deps.print('');
+        const paste = { kind: 'paste', commands: block };
+        if (opts.noPrompt) stop(step, 'waiting on you to rerun the setup in a Terminal on the Mini (it asks y once); nothing was made', paste);
+        const typed = await deps.ask('Run these now, here, in this Terminal? [y/N] ');
+        if (typed == null) stop(step, 'not run (no Terminal here to ask in); rerun in a Terminal on the Mini', paste);
+        if (!saidYes(typed)) stop(step, 'not run (you did not answer y); nothing was made. Rerun and answer y', paste);
+        // The values reach Doppler through a file made for this one upload and removed
+        // straight after: never an argument (ps shows those) and never the log.
+        const file = join(onboardDir(homeConfig), `${slug}-database.env`);
+        const store = (values, secrets, what, lost) => {
+          try {
+            deps.mkdir?.(dirname(file));
+            deps.writeText(file, `${values.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n')}\n`, 0o600);
+            const up = run('doppler', ['secrets', 'upload', file, ...dopplerArgs, '--silent']);
+            if (up.code !== 0) fail(step, `storing ${what} in Doppler ${answers.dopplerProject}/${answers.dopplerConfig} failed (exit ${up.code}: ${scrub(last(up.err || up.out), secrets) || 'no reason given'})${lost}`);
+          } finally {
+            try { deps.remove?.(file); } catch { /* the next run writes it again */ }
+          }
+          for (const [key, value] of values) {
+            const back = stored(key);
+            if (back.code !== 0 || back.out.trim() !== value) fail(step, `${key} does not read back from Doppler ${answers.dopplerProject}/${answers.dopplerConfig}`);
+          }
+        };
+        let madeNow = false;
+        if (!found) {
+          say(step, `making ${name} in ${org.name ?? org.slug} (${answers.supabaseRegion})`);
+          const body = { name, organization_slug: org.slug, db_pass: password, region: answers.supabaseRegion };
+          found = await seen('Supabase refused or did not finish making the project; a rerun finds it if it was made', () => supa.createProject(body));
+          if (!projectRef(found)) fail(step, 'Supabase answered the creation with no project reference; a rerun finds the project if it was made');
+          madeNow = true;
+        }
+        const ref = projectRef(found);
+        const secrets = [password, token];
+        const stored1 = [];
+        // The password is only ever known now, so it is stored the moment the project
+        // exists, before the wait and the key read can fail.
+        if (madeNow) {
+          stored1.push([KEY_NAMES.url, projectUrl(ref)], [KEY_NAMES.password, password]);
+          store(stored1, secrets, 'the new project\'s address and database password', `; ${name} was made, and its database password is lost with this run: reset it in Supabase's dashboard. A rerun stores the address and keys`);
+        }
+        let status = found.status ?? null;
+        for (let tries = 0; ; tries += 1) {
+          if (String(status).toUpperCase() === READY_STATUS) break;
+          if (tries >= 60) fail(step, `${name} was made but Supabase still says ${status ?? 'nothing'} after 5 minutes; rerun carries on with it${madeNow ? ` (its address and ${KEY_NAMES.password} are already stored)` : ''}`);
+          if (tries) await deps.sleep(5000);
+          status = (await seen(`reading ${name} back failed`, () => supa.project(ref)))?.status ?? null;
+        }
+        const keys = readKeys(await seen(`reading ${name}'s keys failed`, () => supa.apiKeys(ref)));
+        const chosen = chooseKeys(keys);
+        if (!chosen) fail(step, `${name} is ready, but Supabase gave neither a publishable and secret key nor an anon and service_role key with a value for it${madeNow ? `; its address and ${KEY_NAMES.password} are already stored` : ''}; rerun to try again`);
+        const values = [...(madeNow ? [] : [[KEY_NAMES.url, projectUrl(ref)]]), ...chosen.values];
+        store(values, [...secrets, ...chosen.values.map(([, v]) => v)], 'the keys', '');
+        const all = [...stored1, ...values];
+        done(step, `${name} ${madeNow ? 'made' : 'found'} in ${org.name ?? org.slug}, ready; ${all.map(([k]) => k).join(', ')} stored in Doppler ${answers.dopplerProject}/${answers.dopplerConfig} and read back (${chosen.kind === 'new' ? 'the publishable and secret keys' : 'the legacy anon and service_role keys: Supabase retires them in early 2027'})${madeNow ? '' : ` (${KEY_NAMES.password} is only known when the project is made, so it is not stored)`}`);
       }
     }
 
@@ -1546,7 +1720,8 @@ async function main(argv) {
     print: (line) => console.log(line),
     exists: (p) => existsSync(p),
     readText: (p) => { try { return readFileSync(p, 'utf8'); } catch (err) { if (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'EISDIR') return null; throw err; } },
-    writeText: (p, t) => writeFileSync(p, t),
+    writeText: (p, t, mode) => writeFileSync(p, t, mode ? { mode } : undefined),
+    fetch: (url, init) => fetch(url, init),
     appendText: (p, t) => { mkdirSync(dirname(p), { recursive: true }); appendFileSync(p, t); },
     mkdir: (d) => mkdirSync(d, { recursive: true }),
     rename: (from, to) => renameSync(from, to),

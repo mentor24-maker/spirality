@@ -245,6 +245,16 @@ export function filterDocs(rows, { kind = '', text = '' } = {}) {
     && (!needle || String(r.title ?? '').toLowerCase().includes(needle) || String(r.path ?? '').toLowerCase().includes(needle)));
 }
 
+/**
+ * The Reference Docs and Work Log section's kept choices (the Kind pick and
+ * the search text), checked against the kinds now offered: one no longer
+ * offered is All.
+ */
+export function validDocChoices(kept, kinds = []) {
+  const k = kept && typeof kept === 'object' ? kept : {};
+  return { kind: typeof k.kind === 'string' && kinds.includes(k.kind) ? k.kind : '', text: typeof k.text === 'string' ? k.text : '' };
+}
+
 const DOC_COLUMNS = [{ key: 'title', label: 'Title' }, { key: 'kind', label: 'Kind' }, { key: 'date', label: 'Date' }];
 
 /** The section's heading row: Title, Kind and Date each a button that sorts, the sorted one with `aria-sort` and an arrow; Path plain. */
