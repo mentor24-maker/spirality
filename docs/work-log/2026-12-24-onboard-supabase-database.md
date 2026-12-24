@@ -1,0 +1,23 @@
+## 2026-12-24 — Create the project's Supabase database in the onboarding wizard
+
+The setup wizard can now make a new project's Supabase database for it. A new
+question asks whether the project needs one (the default is no). With yes, the
+wizard asks which Supabase organization and region to use and how many running
+projects the free plan allows a person, and keeps the answers.
+
+A new `database` step then looks at Dane's Supabase account. If a project of
+that name is already there it leaves it alone. If a free slot is open it says
+"no charge"; if the organization is on a paid plan or the free slots are used
+up, it stops and asks for his word on the amount first, and with no price
+written it stops for good, because it never treats an unknown cost as free.
+On his one y it makes the project, waits until Supabase says it is ready, then
+saves the project's address and keys in the project's own Doppler config and
+reads each one back. No key, password or token is ever printed, logged or put
+in the state file. Making the Supabase access token stays Dane's step: if it
+is missing the wizard stops and names the page to open and the Doppler name to
+save it under. A refused or half-made project says what happened, and the
+rerun finds the one that was made instead of making a second.
+
+The checklist has a new section 7 for the database, including what the real
+account looked like when Phoebe looked (one organization visible, Pro plan, so
+the free-slot count is cautious until a wider token is saved).
