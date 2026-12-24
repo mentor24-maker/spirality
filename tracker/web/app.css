@@ -808,7 +808,6 @@ details.edit p.locked { margin: 0.3rem 0 0; }
 details.edit p.locked + p { margin: 0.2rem 0 0; font-size: var(--text-base); }
 details.edit .edit-note:empty { display: none; }
 /* SP-722: the green Add Task button at the right, under the view tabs; the box it opens sits under it. */
-.add-task-row { display: flex; justify-content: flex-end; margin-bottom: var(--space-5); }
 section.add-task { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.75rem 1.25rem 1rem; margin-bottom: 1rem; background: var(--brand-blue); color: var(--ink-primary); }
 section.add-task form.request :is(input, textarea) { background: var(--bg-surface); }
 section.add-task .note:not(:empty) { background: var(--bg-surface); border-radius: var(--radius-sm); padding: 0.15rem 0.5rem; }
@@ -887,7 +886,7 @@ section.add-task .suggest-next details.more > summary { cursor: pointer; color: 
 section.add-task .suggest-next details.more p { margin: 0.3rem 0 0; white-space: pre-wrap; }
 p.filed-note { margin: 0 0 1rem; }
 .tasks-head { position: relative; }
-/* The Tasks title row (Board, List, Lanes, Console, Task Details) draws its title one step larger (SP-727); Waiting on You shares the class but has no pod, so keeps the page size. */
+/* The standard Tasks header (SP-732) draws its title one step larger than other pages (SP-727). */
 .tasks-head:has(> .pipeline-pod) > h1 { font-size: var(--tasks-title-size); }
 .filed-pod { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; max-width: 90%; padding: 0.5rem 1.25rem; border: 2px solid var(--brand-blue); border-radius: var(--radius-btn); background: var(--brand-blue-tint); color: var(--ink-primary); font-size: var(--text-xl); font-weight: 600; text-align: center; box-shadow: var(--shadow-float); animation: filed-pod-fade 4s linear forwards; }
 @keyframes filed-pod-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
@@ -1221,7 +1220,9 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .overview-tasks-links { display: flex; gap: var(--space-4); }
 
 /* Waiting on You's filter bar (SP-658) */
-.waiting-filters { flex-wrap: wrap; justify-content: flex-start; gap: var(--space-5) var(--space-7); }
+.waiting-filters { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-3) var(--space-5); }
+/* Inside the Tasks header's filter bar (SP-733), which draws the box around them. */
+.tasks-bar > :is(.waiting-filters, .search-filters) { margin: 0; padding: 0; }
 .waiting-filters .status-picker, .waiting-filters .ticket-filter, .waiting-filters .date-picker { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 .waiting-filters input[type="date"] { width: auto; }
 

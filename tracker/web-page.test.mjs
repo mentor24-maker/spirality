@@ -264,29 +264,17 @@ test('every name in the trail is escaped, in its text and in its address', () =>
   assert.match(html, /<span aria-current="page">Task &lt;script&gt;alert\(1\)&lt;\/script&gt;<\/span>/);
 });
 
-test('the ticket trail leads back to the Console when that was the last Tasks view', () => {
-  const app = pageScript();
-  const fn = /function savedProjectHref\(project\) \{[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(fn, /savedTasksView\(\) === 'console' \? '\/console' : `\/\$\{savedView\(\)\}\/\$\{encodeURIComponent\(project\)\}`/);
-  // Run it against a fake remembered view: Console, Board, List and nothing kept.
-  const run = (kept) => new Function('localStorage', 'VIEW_KEY', `${/function savedView[\s\S]*?\n\}/.exec(app)[0]}\n${/function savedTasksView[\s\S]*?\n\}/.exec(app)[0]}\n${fn}\nreturn savedProjectHref('a b');`)(kept === undefined ? { getItem() { throw new Error('no storage'); } } : { getItem: () => kept }, 'k');
-  assert.equal(run('console'), '/console');
-  assert.equal(run('board'), '/board/a%20b');
-  assert.equal(run('list'), '/list/a%20b');
-  assert.equal(run(null), '/list/a%20b');
-  assert.equal(run(undefined), '/list/a%20b');
-});
-
 test('every page puts its trail at the top: ticket, board, list, Waiting on you, Projects', () => {
   const app = pageScript();
   const body = (name) => new RegExp(`async function ${name}\\(([^)]*)\\) \\{([\\s\\S]*?)\\n\\}`).exec(app)[2];
-  // The ticket: its project in the view last used, then the ticket, then this page of it.
-  assert.match(body('drawTicket'), /putTrail\(\[\s*\{ label: t\.projectName, href: savedProjectHref\(t\.project\) \},\s*\{ label: `Task \$\{t\.id\}`, href: `\/t\/\$\{encodeURIComponent\(t\.id\)\}` \},\s*\{ label: 'Details' \},\s*\]\)/);
+  // SP-733: the ticket, Waiting on You and Search start at Tasks too.
+  assert.match(body('drawTicket'), /step: 'Task Details',/);
+  assert.match(body('drawSearch'), /step: 'Search',/);
   // SP-732: the Tasks views' trails start at Tasks and end at the view, all from the shared header.
   assert.match(app, /renderTrail\(\[\{ label: 'Tasks', href: '\/tasks' \}, \{ label: step \}\]\)/);
   assert.match(body('drawProject'), /step: view === 'board' \? 'Board' : view === 'lanes' \? 'Lanes' : 'List',/);
   assert.match(body('drawConsole'), /step: 'Console',/);
-  assert.match(body('drawWaiting'), /putTrail\(\[\{ label: 'Waiting on You' \}\]\)/);
+  assert.match(body('drawWaiting'), /step: 'Waiting on You',/);
   assert.match(body('drawProjects'), /putTrail\(\[\{ label: 'Projects' \}\]\)/);
   // Each trail goes in after its page is drawn, so it sits first in main.
   assert.match(app, /main\.insertAdjacentHTML\('afterbegin', renderTrail\(steps\)\)/);

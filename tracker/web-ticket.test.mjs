@@ -131,7 +131,7 @@ test('once his answer is in, Close and Go stand down too, and the ticket page, b
 
 test('the ticket page draws no reply box in any status, and the notice is boxed (SP-160, SP-613)', () => {
   const app = pageScript();
-  const draw = /\nasync function drawTicket\(id(?:, said = null(?:, kept = null)?)?\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
+  const draw = /\nasync function drawTicket\(id(?:, said = null(?:, kept = null(?:, \{[^}]*\} = \{\})?)?)?\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
   assert.ok(draw, 'drawTicket found');
   assert.doesNotMatch(app, /<form class="reply">|form\.reply|renderReplyForm|Post Reply|Reply as/, 'no reply box anywhere in the page code');
   assert.doesNotMatch(app, /#reply/, 'no address jumps to a box that is gone');
@@ -333,17 +333,17 @@ test('an operator card draws its NEEDED FROM DANE banner in the red box, as `ask
 
 test('the ticket page opens with the Tasks title row: Task Details, the Pipeline Stages pod and the tabs, none current (SP-700)', () => {
   const src = readFileSync(WEB('page-ticket.mjs'), 'utf8');
-  assert.match(src, /<div class="tasks-head title-row"><h1>Task Details: \$\{escapeHtml\(t\.id\)\}<\/h1><button type="button" class="pipeline-pod"[^>]*><\/button>\$\{viewSwitch\(t\.project, null\)\}<\/div>/);
-  assert.match(src, /<dialog class="pipeline-status"[\s\S]*?<div class="pipeline-details"><\/div>/, 'the Pipeline Status pop-up is on the page');
+  assert.match(src, /tasksHeader\(\{\s*step: 'Task Details',\s*title: `Task Details: \$\{t\.id\}`,\s*tabs: viewSwitch\(t\.project, null\),\s*projects,\s*project: t\.project,\s*projectName: t\.projectName,\s*filed,/, 'the shared header, with no filters: one ticket has none (SP-733)');
+  assert.doesNotMatch(src, /<dialog class="pipeline-status"/, 'the Pipeline Status pop-up comes with the header, not a second copy');
   assert.match(src, /wirePipeline\(\);\s*refreshPipeline\(\);/, 'the pod is wired and filled on every draw, so a redraw keeps it');
-  assert.ok(src.indexOf('tasks-head title-row') < src.indexOf('<section class="quick'), 'the row sits above the ticket');
+  assert.ok(src.indexOf('${tasksHeader({') < src.indexOf('<section class="quick'), 'the row sits above the ticket');
 });
 
 // ── The ticket page's Quick Action section ───────────────────────────────────
 
 test('the ticket page opens on the Quick Action section: in his two statuses one pod on the left to act from, the ticket open on the right (SP-416)', () => {
   const app = pageScript();
-  const page = /const actions = `([\s\S]*?)`;\n  main\.innerHTML = `\s*<div class="tasks-head title-row">[\s\S]*?<\/dialog>\s*<section class="quick\$\{inline \? ' loop-has' : ' his-move'\}">([\s\S]*?)<\/section>\s*\$\{inline \? renderFilesMade\(t\) : ''\}`;/.exec(app);
+  const page = /const actions = `([\s\S]*?)`;\n  main\.innerHTML = `\$\{tasksHeader\(\{[\s\S]*?\n  \}\)\}\s*<section class="quick\$\{inline \? ' loop-has' : ' his-move'\}">([\s\S]*?)<\/section>\s*\$\{inline \? renderFilesMade\(t\) : ''\}`;/.exec(app);
   assert.ok(page, 'Quick Action is the whole page: no Details fold after it');
   const [, actions, quick] = page;
   // His move, in order: the answer-is-in line, Merge, Close, Go, Your Answer (SP-423), a held bug report's Approve and Reject.
@@ -650,7 +650,7 @@ test('the demo data: a Queued ticket gets the comment box and a Needs your input
 
 test('the ticket page puts the details in the right column, open, while a loop has it, and posts Add Comment exactly as typed', () => {
   const app = pageScript();
-  const draw = /\nasync function drawTicket\(id, said = null, kept = null\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
+  const draw = /\nasync function drawTicket\(id, said = null, kept = null, \{[^}]*\} = \{\}\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
   assert.ok(draw, 'drawTicket found');
   assert.match(draw, /const inline = loopHasIt\(t\);/);
   const body = /const ticketBody = `([\s\S]*?)`;\n  const actions/.exec(draw)?.[1] ?? '';
@@ -1433,7 +1433,7 @@ test('clicking Merge and confirming posts exactly the merge phrase as Dane\'s ow
   assert.match(app, /wordButton\('form\.merge-action', mergeQuestion\(t\), t\.mergePhrase,/);
   assert.match(app, /wordButton\('form\.close-action', closeQuestion\(t\), t\.closePhrase,/);
   // Wired inside the ticket page's own drawing, where `t` is that ticket, not at module level.
-  const draw = /\nasync function drawTicket\(id(?:, said = null(?:, kept = null)?)?\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
+  const draw = /\nasync function drawTicket\(id(?:, said = null(?:, kept = null(?:, \{[^}]*\} = \{\})?)?)?\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
   assert.match(draw, /const wordButton = [\s\S]*wordButton\('form\.merge-action'[\s\S]*wordButton\('form\.close-action'/);
   assert.equal(app.match(/const wordButton = /g).length, 1);
   assert.match(app, /const actions = `\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderWordsAction\(t\)\}\s*\$\{renderChatAction\(t\)\}\s*(?:\$\{renderBugReportActions\(t\)\}\s*)?`;/, 'the answer-is-in line, then Merge, Close and Go (in the pod, SP-416)');
@@ -1756,8 +1756,8 @@ test('a save carries over what is typed elsewhere on the page: the reply box, an
   assert.match(typed, /description: field !== 'description' && !editor\.hidden \? area\.value : null/, 'an open edit is kept unless it is what was saved');
   assert.match(typed, /name: field !== 'name' && nameBox && nameBox\.value !== t\.name \? nameBox\.value : null/);
   assert.match(typed, /tag: field === 'tags' \? '' : tagBox\.value/);
-  const draw = /\nasync function drawTicket\(id, said = null, kept = null\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
-  assert.match(draw, /const panel = wireEditPanel\(t\);\s*if \(kept\) \{[^}]*const keptBox = main\.querySelector\('form\.add-comment textarea'\);\s*if \(keptBox\) keptBox\.value = kept\.reply;\s*panel\?\.restore\(kept\);/);
+  const draw = /\nasync function drawTicket\(id, said = null, kept = null, \{[^}]*\} = \{\}\) \{[\s\S]*?\n\}\n/.exec(app)?.[0] ?? '';
+  assert.match(draw, /const panel = wireEditPanel\(t\);[\s\S]*?\n  if \(kept\) \{[^}]*const keptBox = main\.querySelector\('form\.add-comment textarea'\);\s*if \(keptBox\) keptBox\.value = kept\.reply;\s*panel\?\.restore\(kept\);/);
   assert.match(wire, /restore\(kept\) \{[\s\S]*area\.value = kept\.description;\s*openEditor\(\);/, 'the description edit opens again with its text');
 });
 
