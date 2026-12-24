@@ -101,6 +101,7 @@ export function renderSetupNext(setup, { firstTicketId = null } = {}) {
       const link = isLink(stop.link) ? `<p><a href="${escapeHtml(stop.link)}">Open the setup ticket</a>: its Merge button is there.</p>` : '';
       return `<h2>Your Move (A Decision): Merge the Setup</h2><p>${escapeHtml(stop.why)}</p>${link}${resume('Once it has merged, run the setup again:')}`;
     },
+    cost: () => `<h2>Your Move (A Decision): Approve a Charge</h2><p>${escapeHtml(stop.why)}</p>${resume('Nothing was done. To approve it, run the setup again in a Terminal and answer y:')}`,
     failed: () => `<h2>A Step Failed</h2><pre class="failed"><code>${escapeHtml(`FAILED: ${stop.step}: ${stop.why}`)}</code></pre>${resume('Fix it, then run the setup again; it skips every step already done:')}`,
   };
   if (stop && Object.hasOwn(STOPS, stop.kind)) return box(stop.kind, STOPS[stop.kind]());

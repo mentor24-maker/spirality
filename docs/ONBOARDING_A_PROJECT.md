@@ -65,6 +65,23 @@ picks up there and asks nothing twice. A failed step prints
 `~/loop-logs/<slug>-onboard.log`. The steps and what changed from the plan:
 [SETUP_REVIEW.md, part 3](onboarding/SETUP_REVIEW.md#3-the-wizard-design).
 
+**The cost check (SP-710).** A step may declare a cost check: a function that
+says what running it would charge (an amount, how often, who charges, and one
+line on how that was worked out), or that it charges nothing and why. Before
+such a step does anything, the wizard prints the line. `no charge: <why>` and it
+carries on. A charge stops it: in a Terminal it asks `Approve this charge?
+[y/N]`, and anything but y stops the run with nothing done. A cost that could
+not be worked out stops the same way and is never treated as free (there is no
+amount to say yes to, so it always stops). His yes is kept beside the answers,
+in `~/loop-logs/onboard/<slug>.cost-approvals.json` (step, amount, how often,
+who charges, Mountain time; never a key), so a rerun does not ask again; a
+changed amount, schedule or charger asks again. The step log records the cost
+line and his answer. Under `--no-prompt` it never waits: it ends with
+`STOPPED: <step>: <the cost line>`, exit 3, and the state file's stop has kind
+`cost` with the amount, how often and who charges. The wizard never pays, never
+opens a billing screen and never stores a card. No step declares a cost yet;
+the Supabase, Vercel and domain steps will.
+
 With `--no-prompt` (SP-125) it never reads the Terminal, so the tracker's
 setup page can drive it: answers still missing, the sign-ins block and a
 setup not merged yet each end the run with `STOPPED: <step>: ...` and exit 3

@@ -2118,3 +2118,101 @@ for (const [name, set] of Object.entries(OTHER_FAILURES)) {
     assert.equal(state.steps.find((s) => s.step === 'protect').outcome, 'failed');
   });
 }
+
+// --- The cost check (SP-710): a stand-in step, since no real step charges yet ---
+
+const COST_CHARGE = { amount: 25, per: 'month', chargedBy: 'Stand-In Cloud', how: 'its Pro plan list price' };
+const costWorld = (t) => {
+  const world = makeWorld(t);
+  world.seedAnswers();
+  const costFile = join(world.w.homeConfig.logDir, 'onboard', 'pressplay.cost-approvals.json');
+  const asker = (answer) => {
+    const seen = [];
+    return { seen, ask: async (q) => { if (q.startsWith('Approve this charge')) { seen.push(q); return answer; } if (q.startsWith('Run these now')) return 'y'; return ''; } };
+  };
+  return { ...world, costFile, asker };
+};
+const costRun = (world, check, more = {}, over = {}) => world.homeOpts(more, { costChecks: { look: async () => (typeof check === 'function' ? check() : check) }, ...over });
+
+test('a step whose check says free prints "no charge" and carries on, asking nothing', async (t) => {
+  const c = costWorld(t);
+  const a = c.asker('n');
+  assert.equal(await costRun(c, { free: true, why: 'Stand-In Cloud has a free tier for this' }, {}, { ask: a.ask }), 0, out(c.w));
+  assert.match(out(c.w), /cost: no charge: Stand-In Cloud has a free tier for this/);
+  assert.equal(a.seen.length, 0);
+  assert.match(readFileSync(c.logFile, 'utf8'), /\| look \| cost \| no charge: Stand-In Cloud/);
+});
+
+test('a charge does nothing until Dane says yes; his yes is kept and a rerun does not ask again', async (t) => {
+  const c = costWorld(t);
+  const yes = c.asker('y');
+  assert.equal(await costRun(c, COST_CHARGE, {}, { ask: yes.ask }), 0, out(c.w));
+  assert.equal(yes.seen.length, 1);
+  assert.match(out(c.w), /cost: \$25\.00 per month, charged by Stand-In Cloud \(its Pro plan list price\)/);
+  const kept = JSON.parse(readFileSync(c.costFile, 'utf8'));
+  assert.deepEqual({ ...kept.approvals[0], at: 'x' }, { step: 'look', amount: 25, per: 'month', chargedBy: 'Stand-In Cloud', at: 'x' });
+  assert.match(kept.approvals[0].at, / MT$/);
+  assert.match(readFileSync(c.logFile, 'utf8'), /\| look \| cost \| you approved: \$25\.00 per month/);
+  const again = c.asker('n');
+  c.w.printed = [];
+  assert.equal(await costRun(c, COST_CHARGE, {}, { ask: again.ask }), 0, out(c.w));
+  assert.equal(again.seen.length, 0, 'asked nothing the second time');
+  assert.match(out(c.w), /approved exactly this charge earlier/);
+});
+
+test('a charge Dane refuses stops the run with a cost stop and nothing done', async (t) => {
+  const c = costWorld(t);
+  const no = c.asker('n');
+  assert.equal(await costRun(c, COST_CHARGE, {}, { ask: no.ask }), 3, out(c.w));
+  assert.match(out(c.w), /STOPPED: look: \$25\.00 per month, charged by Stand-In Cloud/);
+  const state = JSON.parse(readFileSync(c.statePath, 'utf8'));
+  assert.equal(state.stop.kind, 'cost');
+  assert.deepEqual(state.stop.cost, { amount: 25, per: 'month', chargedBy: 'Stand-In Cloud' });
+  assert.equal(state.steps.find((s) => s.step === 'repo').outcome, 'pending', 'no later step ran');
+  assert.equal(existsSync(c.costFile), false, 'a refusal is not kept');
+});
+
+test('a cost that could not be worked out stops, is never free, and is never kept as a yes', async (t) => {
+  for (const check of [{ unknown: true, why: 'the price page did not answer' }, () => null, () => { throw new Error('boom'); }]) {
+    const c = costWorld(t);
+    const yes = c.asker('y');
+    assert.equal(await costRun(c, check, {}, { ask: yes.ask }), 3, out(c.w));
+    assert.match(out(c.w), /STOPPED: look: cost unknown, so it is not treated as free/);
+    assert.equal(yes.seen.length, 0, 'there is no amount to say yes to');
+    const state = JSON.parse(readFileSync(c.statePath, 'utf8'));
+    assert.equal(state.stop.kind, 'cost');
+    assert.deepEqual(state.stop.cost, { amount: null, per: null, chargedBy: null });
+  }
+});
+
+test('--no-prompt never waits: exit 3, STOPPED with the cost line, a cost stop in the state file', async (t) => {
+  const c = costWorld(t);
+  const code = await costRun(c, COST_CHARGE, { noPrompt: true }, { ask: async () => { throw new Error('asked under --no-prompt'); } });
+  assert.equal(code, 3, out(c.w));
+  assert.match(out(c.w), /STOPPED: look: \$25\.00 per month, charged by Stand-In Cloud \(its Pro plan list price\)/);
+  assert.equal(JSON.parse(readFileSync(c.statePath, 'utf8')).stop.kind, 'cost');
+});
+
+test('no Terminal to ask in: the charge stops and nothing is kept', async (t) => {
+  const c = costWorld(t);
+  assert.equal(await costRun(c, COST_CHARGE, {}, { ask: async (q) => (q.startsWith('Approve') ? null : '') }), 3, out(c.w));
+  assert.match(out(c.w), /no Terminal to ask in/);
+  assert.equal(existsSync(c.costFile), false);
+});
+
+test('after his yes, a changed amount asks again', async (t) => {
+  const c = costWorld(t);
+  assert.equal(await costRun(c, COST_CHARGE, {}, { ask: c.asker('y').ask }), 0, out(c.w));
+  const again = c.asker('n');
+  assert.equal(await costRun(c, { ...COST_CHARGE, amount: 40 }, {}, { ask: again.ask }), 3, out(c.w));
+  assert.equal(again.seen.length, 1, 'asked again for the new amount');
+  assert.match(out(c.w), /\$40\.00 per month/);
+  assert.equal(JSON.parse(readFileSync(c.costFile, 'utf8')).approvals.length, 1, 'only the first yes is kept');
+});
+
+test('a step with no cost check behaves as before, and the files hold no key', async (t) => {
+  const c = costWorld(t);
+  assert.equal(await c.go(), 0, out(c.w));
+  assert.equal(existsSync(c.costFile), false);
+  assert.doesNotMatch(out(c.w), /cost:/);
+});
