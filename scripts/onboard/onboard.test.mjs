@@ -2621,6 +2621,7 @@ function hostWorld(t, { answers = {}, v = {} } = {}) {
   const run = (cmd, args, o = {}) => {
     if (cmd === 'doppler' && args[0] === 'secrets' && args[1] === 'get') {
       if (args[2] === 'SUPABASE_ACCESS_TOKEN') return { code: 0, out: 'supabase-stand-in', err: '' };
+      if (args[2] === state.dopplerDown) return { code: 1, out: '', err: 'Doppler Error: you are not signed in' };
       const project = args[args.indexOf('--project') + 1];
       const v0 = args[2] === 'VERCEL_TOKEN' ? (project === 'pressplay' ? null : state.token) : project === 'pressplay' ? state.secrets[args[2]] : null;
       return v0 == null ? { code: 1, out: '', err: 'Could not find requested secret' } : { code: 0, out: v0, err: '' };
@@ -2696,6 +2697,15 @@ test('a missing token, and a repository Vercel cannot see, each stop with the pa
     assert.equal(await c.go(), 3, out(c.w));
     assert.match(out(c.w), /STOPPED: hosting: Vercel cannot see the GitHub repository/);
     assert.deepEqual([c.saved().stop.kind, c.saved().stop.link, c.v.posts.length], ['paste', 'https://github.com/apps/vercel', 0]);
+  }
+});
+
+test('Doppler failing for another reason is said as itself, never as a missing token or setting', async (t) => {
+  for (const name of ['VERCEL_TOKEN', 'SITE_URL']) {
+    const c = hostWorld(t, { v: { dopplerDown: name } });
+    assert.equal(await c.go(), 1, out(c.w));
+    assert.match(out(c.w), new RegExp(`FAILED: hosting: reading ${name} from Doppler .* failed \\(exit 1: .*not signed in`));
+    assert.equal(c.v.posts.length, 0);
   }
 });
 

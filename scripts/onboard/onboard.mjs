@@ -1179,8 +1179,15 @@ export async function onboard(opts, deps) {
       }
       // The Vercel access token: made once in a browser (his), kept in the
       // tracker home's own Doppler config, read here and never shown.
-      const tokenRead = run('doppler', ['secrets', 'get', VERCEL_TOKEN_NAME, '--plain', '--project', homeConfig.dopplerProject, '--config', homeConfig.dopplerConfig, '--no-check-version']);
-      const token = tokenRead.code === 0 ? tokenRead.out.trim() : '';
+      // Only Doppler's own "no such name" counts as not there: any other failure
+      // (not signed in, no network) is said as itself, never as a missing secret.
+      const secret = (key, project, config) => {
+        const r = run('doppler', ['secrets', 'get', key, '--plain', '--project', project, '--config', config, '--no-check-version']);
+        if (r.code === 0) return r.out.trim() || null;
+        if (/could not find requested secret/i.test(`${r.err} ${r.out}`)) return null;
+        return fail(step, `reading ${key} from Doppler ${project}/${config} failed (exit ${r.code}: ${last(r.err) || 'no reason given'}); nothing was made`);
+      };
+      const token = secret(VERCEL_TOKEN_NAME, homeConfig.dopplerProject, homeConfig.dopplerConfig);
       if (!token) {
         stop(step, `there is no Vercel access token yet. Your move, Dane (a browser login): make one at ${VERCEL_TOKEN_PAGE} and save it in Doppler as ${VERCEL_TOKEN_NAME} in ${homeConfig.dopplerProject}/${homeConfig.dopplerConfig}; nothing was made. Then rerun`, { kind: 'paste', link: VERCEL_TOKEN_PAGE });
       }
@@ -1201,15 +1208,11 @@ export async function onboard(opts, deps) {
       const projects = await seen('reading your Vercel projects failed', () => vercel.projects(team.id));
       const found = findProjects(projects, repo, name)[0] ?? null;
       const doppler = `${answers.dopplerProject}/${answers.dopplerConfig}`;
-      const stored = (key) => {
-        const r = run('doppler', ['secrets', 'get', key, '--plain', '--project', answers.dopplerProject, '--config', answers.dopplerConfig, '--no-check-version']);
-        return r.code === 0 && r.out.trim() ? r.out.trim() : null;
-      };
       // The settings copied across: the names the answers list, else what the
       // database step stored (all but the database password, which no site needs).
       const listed = answers.vercelSettings != null;
       const names = listed ? answers.vercelSettings : answers.needsDatabase ? Object.values(KEY_NAMES).filter((k) => k !== KEY_NAMES.password) : [];
-      const settings = names.map((key) => [key, stored(key)]).filter(([, value]) => value != null);
+      const settings = names.map((key) => [key, secret(key, answers.dopplerProject, answers.dopplerConfig)]).filter(([, value]) => value != null);
       const absent = names.filter((key) => !settings.some(([k]) => k === key));
       if (listed ? absent.length : names.length && !settings.length) fail(step, `${absent.join(', ')} not in Doppler ${doppler}, so there is nothing to copy; nothing was made. Store ${absent.length === 1 ? 'it' : 'them'} there, then rerun`);
       const wanted = settings.map(([key]) => key);
