@@ -165,7 +165,10 @@ section 7; its white text is `--btn-text`), the table
 heading and filter rows (`--table-head-*`, `--table-filter-*`, StarCaster's
 T11 values, which its `_tables.css` writes as literals), shadows and the
 dialog backdrop, the Console's feature colours (`--feature-0` to `--feature-9`),
-the six Reporting tiles' pale backgrounds (`--report-tile-type`, `-efficiency`, `-started`, `-hours`, `-time`, `-open`, SP-743: one colour each, dark ink on all, every tile a black-headed table), small corners for tag chips and icon buttons (`--radius-sm` 4px) and round ones
+the six Reporting tiles' pale backgrounds (`--report-tile-type`,
+`--report-tile-efficiency`, `--report-tile-started`, `--report-tile-hours`,
+`--report-tile-time`, `--report-tile-open`; SP-743: one colour each, dark ink
+on all, every tile a black-headed table), small corners for tag chips and icon buttons (`--radius-sm` 4px) and round ones
 (`--radius-pill`), and code text (`--text-code`, 0.9em of the text around it).
 Colours Dane picked by hand keep their value as a token: the Pipeline Status
 pod's green and gold (`--pod-running`, `--pod-soon`, SP-222). (The ticket

@@ -53,7 +53,7 @@ export function spanOf(ms) {
  *
  * The six small reports (By Type, Efficiency, Who Started, Human Hours,
  * Where the Time Goes and Open Now) are cards in a grid at the top of the
- * left column; a report with only one row of figures is a label/value list.
+ * left column; a report with only one row of figures is a Metric and Value table.
  *
  * The three long lists under the grid (Outcomes, Tasks with the Most Time and
  * Merge Conflicts) are drawn shut to a summary, each with its own Show All
@@ -162,7 +162,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const countRows = (rows, key) => rows.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x[key][k.key]))}</tr>`).join('');
   const hoursFigures = [
     ['Total', (x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : none('no estimates yet in this timeframe'))],
-    ['Tasks with an Estimate', (x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)} estimated` : noneFinished)],
+    ['Estimated', (x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)}` : noneFinished)],
     ['Per Day', (x) => (x.humanHours.estimated ? `<span title="about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day">${Number(x.humanHours.perDay)} h/day</span>` : none('no estimates yet in this timeframe'))],
   ];
   // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, as four tiles in one row.

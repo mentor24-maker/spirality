@@ -1040,7 +1040,7 @@ test('the Reporting page draws Where the Time Goes from the server: four buckets
   assert.match(draw, /sectionHead\(2, 'Where the Time Goes'\)\}\s*\$\{figures\('time-split'/);
   assert.match(app, /'Where the Time Goes': "[^\n]*Working: in Building[^\n]*Waiting on You:[^\n]*Broken:[^\n]*Waiting for a Lane:[^\n]*In review[^\n]*waiting, not broken\."/);
   for (const label of ['Working', 'Waiting for a Lane', 'Waiting on You', 'Broken']) assert.match(draw, new RegExp(`'${label}'\\]`), label);
-  assert.match(draw, /figures\('time-split', splitFigures\)/, 'a label and value per bucket');
+  assert.match(draw, /figures\('time-split', splitFigures\)/, 'a Metric and Value row per bucket');
   assert.match(draw, /x\.timeSplit/, 'figures for the timeframe, from the server');
   assert.match(draw, /<span class="quiet">\$\{text\}<\/span>/);
   assert.match(draw, /none\('none in this timeframe'\)/, 'nothing open is a dash, never 0 hours');
@@ -1171,8 +1171,8 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.match(outcomes, /foldButton\('Show Totals Only', ' outcomes-toggle'\)/, 'a button opens the table past its totals');
   assert.match(app, /'Human Hours': "[^"]*estimate, not a measurement/, 'the human-hours report says where its number comes from');
   assert.match(draw, /x\.humanHours\.estimated \? escapeHtml\(hoursOf\(x\.humanHours\.hours\)\) : none\('no estimates yet in this timeframe'\)/, 'no estimates is a dash, never 0 hours');
-  for (const label of ['Total', 'Tasks with an Estimate', 'Per Day']) assert.match(draw, new RegExp(`\\['${label}', \\(x\\) =>`), label);
-  assert.match(draw, /of \$\{Number\(x\.humanHours\.finished\)\} estimated/);
+  for (const label of ['Total', 'Estimated', 'Per Day']) assert.match(draw, new RegExp(`\\['${label}', \\(x\\) =>`), label);
+  assert.match(draw, /\$\{Number\(x\.humanHours\.estimated\)\} of \$\{Number\(x\.humanHours\.finished\)\}`/);
   assert.match(draw, /about \$\{Number\(x\.humanHours\.perDay\)\} human hour/);
   assert.match(draw, /const noneFinished = none\('none finished in this timeframe'\);/);
   assert.match(draw, /r\.waitingNow/);
@@ -1440,4 +1440,12 @@ test('Reporting starts from the Type and timeframe kept in the browser, working 
   assert.deepEqual(kept({ preset: 'nonsense', type: 7 }, today).range.preset, 'month');
   assert.match(src, /\(\{ range, type \} = keptReportChoices\(reportChosen \?\? keptFilters\(REPORT_FILTERS_KEY\)\)\);/, 'arriving reads them');
   assert.match(src, /reportChosen = \{ type: r\.type \?\? '', preset: range\.preset, from: range\.from, to: range\.to \};\s*keepFilters\(REPORT_FILTERS_KEY, reportChosen\);/, 'every draw keeps what it drew');
+});
+
+test('Reporting tiles: the Metric and Value tables use short labels so they fit a 267 pixel tile on one line (SP-743)', () => {
+  const draw = readFileSync(new URL('./web/page-reporting.mjs', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  for (const label of ['Ops per Feature', 'Ops Time', 'Estimated', 'Working', 'Waiting for a Lane']) assert.ok(draw.includes(`'${label}'`), label);
+  assert.doesNotMatch(draw, /estimated`/, 'the value says "5 of 7", not "5 of 7 estimated"');
+  assert.match(css, /\.report-card table\.counts :is\(th, td\) \{[^}]*white-space: nowrap/, 'cells stay on one line, so the labels must be short');
 });
