@@ -11,3 +11,8 @@ shaft (not counting the arrowhead), where before the middle of the whole arrow
 was on the border. Queued and Building leave a little more room at the bottom
 so no tile can sit under an arrowhead. His pixel distances were turned into map
 units at about 8 pixels to a unit.
+
+Review sent it back once: the arrow down to Live was drawn over the word "Live",
+which is centered in its wide area. It now stands further left (about 6 units),
+still left of the arrow into Rework, and a new test keeps every green arrow out
+of the middle band where an area's name is drawn.

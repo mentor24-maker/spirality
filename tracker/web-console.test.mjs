@@ -252,7 +252,7 @@ test('one straight 45 degree red arrow crosses from Building into Needs your inp
   // The area's count, at its top right, stands left of the arrowhead.
   const a = at['Needs your input'];
   const css = readFileSync(WEB('app.css'), 'utf8');
-  const share = Number(/\n\.map-area\[data-area="Needs your input"\] h2 \{ padding-right: (\d+)%; \}/.exec(css)?.[1]) / 100;
+  const share = Number(/\n\.map-area\[data-area="Needs your input"\] h2 \{ padding-right: (\d+)%; padding-left: \d+%; \}/.exec(css)?.[1]) / 100;
   assert.ok(a.x + a.w - share * a.w < headBox(straight).left - 0.5, 'the arrow does not cover the count');
 });
 
@@ -975,6 +975,22 @@ test('every green arrowhead stands at least 1 unit from every section border and
       const other = headBox(r.path);
       const near = grown(0.999);
       assert.ok(other.right < near.left || other.left > near.right || other.bottom < near.top || other.top > near.bottom, `${d.from} -> ${d.to}'s head is by the head of the red ${r.from} -> ${r.to}`);
+    }
+  }
+});
+
+test('no green arrow, head or shaft, falls in the band where an area\'s centered name is drawn (SP-741)', () => {
+  // The name sits in the middle of its area, in the area's head strip. At the narrowest map (a 1000px window) a letter is about 1.4 units wide.
+  const UNITS_PER_LETTER = 1.4;
+  for (const d of MAP_DETOURS.filter((x) => x.kind === 'forward')) {
+    const [[x0, y0], [x1, y1]] = d.path;
+    const arrow = { left: Math.min(x0, x1, headBox(d.path).left), right: Math.max(x0, x1, headBox(d.path).right), top: Math.min(y0, y1), bottom: Math.max(y0, y1, headBox(d.path).bottom) };
+    for (const a of MAP_AREAS) {
+      const half = (a.status.length * UNITS_PER_LETTER) / 2;
+      const centre = a.x + a.w / 2;
+      const name = { left: centre - half, right: centre + half, top: a.y, bottom: a.y + a.head };
+      const apart = arrow.right <= name.left || arrow.left >= name.right || arrow.bottom <= name.top || arrow.top >= name.bottom;
+      assert.ok(apart, `${d.from} -> ${d.to} runs through ${a.status}'s centered name`);
     }
   }
 });
