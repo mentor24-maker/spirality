@@ -101,6 +101,13 @@ export function renderSetupNext(setup, { firstTicketId = null } = {}) {
       const link = isLink(stop.link) ? `<p><a href="${escapeHtml(stop.link)}">Open the setup ticket</a>: its Merge button is there.</p>` : '';
       return `<h2>Your Move (A Decision): Merge the Setup</h2><p>${escapeHtml(stop.why)}</p>${link}${resume('Once it has merged, run the setup again:')}`;
     },
+    cost: () => {
+      // An unknown cost has no amount to approve: the wizard stops before it asks (SP-710).
+      if (stop.cost?.amount == null) return `<h2>A Cost Could Not Be Worked Out</h2><p>${escapeHtml(stop.why)}</p><p>Nothing was done, and there is nothing to approve yet: an unknown cost is never treated as free. Once the cost can be worked out, run the setup again:</p>${renderCopyRow(commands.resume)}`;
+      // The page's own line ends in --no-prompt, which never asks; approving needs the same line without it, in a Terminal.
+      const asking = commands.resume.replace(/ --no-prompt$/, '');
+      return `<h2>Your Move (A Decision): Approve a Charge</h2><p>${escapeHtml(stop.why)}</p><p>Nothing was done. To approve it, paste this into a Terminal on the Mini and answer y when it asks:</p>${renderCopyRow(asking)}`;
+    },
     failed: () => `<h2>A Step Failed</h2><pre class="failed"><code>${escapeHtml(`FAILED: ${stop.step}: ${stop.why}`)}</code></pre>${resume('Fix it, then run the setup again; it skips every step already done:')}`,
   };
   if (stop && Object.hasOwn(STOPS, stop.kind)) return box(stop.kind, STOPS[stop.kind]());
