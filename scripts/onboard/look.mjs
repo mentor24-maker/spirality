@@ -612,6 +612,19 @@ export function databaseRow(answers) {
   return row(item, WILL_DO, `the database step makes ${answers.supabaseProjectName ?? answers.projectSlug} ${where} if a free slot is there (anything that charges stops for your word), then stores its keys in Doppler on your y; it needs the Supabase access token in the tracker home's Doppler`);
 }
 
+// --- Hosting ---------------------------------------------------------------
+
+/**
+ * Whether the setup makes the project a Vercel project (SP-712). Read from the
+ * answers only, as the database row is: the look never calls Vercel, so the
+ * token, the cost and what Vercel can see are the hosting step's own checks.
+ */
+export function hostingRow(answers) {
+  const item = 'Hosting: the project\'s Vercel project';
+  if (!answers.needsVercel) return row(item, READY, `none asked for (needsVercel is not true), so the hosting step is skipped${answers.hosting ? `; the answers say it deploys on: ${answers.hosting}` : ''}`);
+  return row(item, WILL_DO, `the hosting step makes ${answers.vercelProjectName ?? answers.projectSlug} ${answers.vercelTeam ? `in ${answers.vercelTeam}` : 'in the team the step asks you for'} and connects it to ${answers.githubRepo} (anything that may charge stops for your word); it needs the Vercel access token in the tracker home's Doppler`);
+}
+
 // --- The project's own check ---------------------------------------------
 
 /** The plain environment the project's check runs with: never this process's Doppler keys. */
@@ -809,6 +822,7 @@ export async function look({ answers, homeConfig, runCheck = true, deps }) {
     rows.push(releaseRow({ releases, tags, slug: answers.projectSlug, hasToken: Boolean(deps.token) }));
     rows.push(busRow(answers));
     rows.push(databaseRow(answers));
+    rows.push(hostingRow(answers));
   } finally {
     if (scratch) deps.removeScratch(scratch);
   }

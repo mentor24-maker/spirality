@@ -55,7 +55,8 @@ checkout folder, only when that folder does not exist yet), the settings file, t
 the commands and asks `Run these now? [y/N]`; on Dane's y it runs them in his
 Terminal, on anything else it prints them and stops; the last command makes the
 lanes' own Doppler token, below), the database (only when the answers ask for
-one: section 7), the bus (below), the setup
+one: section 7), the hosting (only when the answers ask for a Vercel project:
+section 8), the bus (below), the setup
 pull request in the project's repository (its settings file and its `verify`
 gate, nothing of the loop's: SP-273), the lanes and the setup ticket, the merge (Dane's merge
 phrase on that ticket: **a decision**), protecting `main`, and last the
@@ -90,7 +91,7 @@ line and his answer. Under `--no-prompt` it never waits: it ends with
 `STOPPED: <step>: <the cost line>`, exit 3, and the state file's stop has kind
 `cost` with the amount, how often and who charges. The wizard never pays, never
 opens a billing screen and never stores a card. The database step (section 7)
-declares one; the Vercel and domain steps will.
+and the hosting step (section 8) each declare one; the domain step will.
 
 With `--no-prompt` (SP-125) it never reads the Terminal, so the tracker's
 setup page can drive it: answers still missing, the sign-ins block and a
@@ -1021,3 +1022,49 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   tables, data or sign-in settings are made inside the new database, and the
   step never pauses, changes or removes a Supabase project or a plan. The
   first real run is Spiral Pictures'.
+
+## 8. The project's Vercel project
+
+- **What.** A Vercel project for the new project's site, connected to its
+  GitHub repository, with its settings copied from its own Doppler config.
+  Only for a project whose answers say `needsVercel` (yes or no; blank is no).
+  With yes the step asks, once, for `vercelTeam` (slug, id or name). It has no
+  default: it is Dane's decision, and none is typed into the code. Optional:
+  `vercelProjectName` (default the slug), `vercelMonthlyCost` (see the check
+  below) and `vercelSettings` (the names to copy; default the database's
+  address and keys when section 7 made one, never its password, else none).
+  A blank `hosting` answer is filled in as Vercel.
+- **Where.** The wizard's `hosting` step, after the database
+  (`scripts/onboard/onboard.mjs`), using `lib/onboardVercel.mjs`. It goes
+  through Vercel's management address (`https://api.vercel.com`) with an access
+  token kept in the tracker home's Doppler config as `VERCEL_TOKEN`. The
+  project, its repository and its settings are made in one call, so a refusal
+  leaves nothing half made. Settings are stored as Vercel's write-only kind and
+  for the live site only: a preview is built from a pull request nobody has
+  merged yet, so it is not handed the live database's keys.
+- **Who.** Two steps are **Dane's, a browser login** each, and the step stops
+  (kind `paste`, the page in the stop's `link`) having made nothing: making the
+  access token, at <https://vercel.com/account/settings/tokens>; and letting
+  Vercel see the repository, at <https://github.com/apps/vercel>, when its
+  GitHub app was given only some repositories. The rest is the wizard's.
+- **Check.** The cost check runs before anything is made, on every run. A
+  project already connected to the repository, or a team on the free Hobby
+  plan, is `no charge`. On a paid plan a project has no price of its own, but
+  its usage is billed once the team's monthly credit is spent, so the step
+  never calls it free: it stops for Dane's word (`kind` `cost`) on
+  `vercelMonthlyCost`, the most he expects the site to add in a month, and with
+  none written it always stops. That figure is his estimate, not a limit Vercel
+  keeps to; Vercel's own spend settings are where a limit is set. A plan Vercel
+  would not name stops too. Hobby does not deploy a private repository an
+  organization owns, so that is refused up front. After making the project the
+  step reads the project, its repository and its setting names back (Vercel
+  never gives a write-only value back, so values are not compared). A refusal
+  prints `FAILED: hosting: <what was seen>`, with the token taken out of
+  Vercel's words, and all of them left out when they repeat a setting; a rerun finds a project by the repository it is
+  connected to and never makes a second. One already there is `already done`
+  and is never changed: when its live site lacks a setting, the step stops and
+  names it. `npm run onboard:look` has a `Hosting:` row from the answers alone;
+  it never calls Vercel.
+- **Today.** **Automated** once the token is saved. No server, build or
+  `vercel.json` is written into the project's repository (its own queue chooses
+  its stack), no domain is set, and no plan is ever changed.
