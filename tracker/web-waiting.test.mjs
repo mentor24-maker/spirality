@@ -182,3 +182,10 @@ test('Waiting on You starts from the filters kept in the browser, drops one no r
   assert.match(draw, /const held = waitingChosen \?\? keptFilters\(WAITING_FILTERS_KEY\);\s*const chosen = validWaitingChoices\(held, \[\.\.\.waiting, \.\.\.unsure\]\);/, 'a fresh draw starts from the kept choices');
   assert.equal((draw.match(/keepFilters\(WAITING_FILTERS_KEY, chosen\)/g) ?? []).length, 3, 'saved when a choice is dropped, on every change and on Clear Filters');
 });
+
+test('Clear Filters works on a first draw whose kept filters hide every row, not only after a repaint', () => {
+  const draw = /async function drawWaiting\(\{[\s\S]*?\n\}/.exec(pageScript())[0];
+  const paint = /const paint = \(\) => \{[\s\S]*?\n  \};/.exec(draw)[0];
+  assert.doesNotMatch(paint, /clear-filters/, 'the link is not wired inside paint(), which a first draw never runs');
+  assert.match(draw, /area\.addEventListener\('click', \(e\) => \{\s*if \(!e\.target\.closest\?\.\('\.clear-filters'\)\) return;[\s\S]*?keepFilters\(WAITING_FILTERS_KEY, chosen\);\s*paint\(\);/, 'one listener on the lists area empties the bar and the kept choices');
+});

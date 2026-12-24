@@ -738,14 +738,16 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
   const area = main.querySelector('.waiting-lists');
   const paint = () => {
     area.innerHTML = lists();
-    area.querySelector('.clear-filters')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      Object.assign(chosen, { project: '', status: '', ticket: '', from: '', to: '' });
-      for (const el of bar.elements) el.value = '';
-      keepFilters(WAITING_FILTERS_KEY, chosen);
-      paint();
-    });
   };
+  // One listener on the area, so Clear Filters works on the first draw and after every repaint.
+  area.addEventListener('click', (e) => {
+    if (!e.target.closest?.('.clear-filters')) return;
+    e.preventDefault();
+    Object.assign(chosen, { project: '', status: '', ticket: '', from: '', to: '' });
+    if (bar) for (const el of bar.elements) el.value = '';
+    keepFilters(WAITING_FILTERS_KEY, chosen);
+    paint();
+  });
   if (bar) {
     const read = () => {
       chosen.project = bar.elements.project.value;
