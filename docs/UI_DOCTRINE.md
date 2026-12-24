@@ -127,7 +127,8 @@ white page, and `body` sets its background explicitly.
 | `--text-md` | 1rem (16px) | emphasised text, inputs |
 | `--text-lg` | 1.1rem (~18px) | a section heading |
 | `--text-xl` | 1.25rem (20px) | a column or card title |
-| `--text-2xl` | 1.5rem (24px) | the page title (`--page-title-size`) |
+| `--text-2xl` | 1.5rem (24px) | the page title (`--page-title-size`), the Pipeline Stages heading |
+| `--tasks-title-size` | 1.75rem (28px) | the Tasks title row's title, the one larger title (SP-727) |
 | `--text-3xl` | 2rem (32px) | large display text |
 | `--text-4xl` | 2.875rem (46px) | the largest display text, a pod's big number |
 
@@ -275,7 +276,11 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
   levels under it** (R10, R12): a column or card title (`--text-xl`, 20px,
   800), a section (`--text-lg`, 700), a sub-section (`--text-base`, 700), all
   `--ink-primary`. The two pods, Pipeline Stages and the Reporting KPI pod,
-  draw their heading at `--text-pod-heading` (1.375rem), still under the title.
+  draw their heading at `--text-pod-heading` (1.375rem), still under the title,
+  except that the Pipeline Stages heading is `--text-2xl` (24px), weight 700,
+  10px above the stages, with the stage names and times at `--text-md` (16px)
+  (Dane, SP-727). Its title row's title ("Tasks", "Task Details") is the one
+  larger title, `--tasks-title-size` 28px, so the heading is still under it.
 - **No spaced capitals and no pill badge as a heading** (R12).
 
 ---
@@ -441,7 +446,7 @@ Measured 2026-11-15 on `tracker/web/app.css`, `app.mjs` and `render.mjs`.
 | 1 Capital letters | Followed and checked (SP-325, 2026-11-16): buttons, headings, toggles, columns, tabs, field labels, tab titles and trail. A Settings control has a Title Case `title` for its label and keeps its lower-case `label` for sentences; a setup answer has a Title Case `label` over the wizard's question. | SP-325 |
 | 2 Tokens | Followed and checked (SP-320, 2026-11-15): every colour, font size, corner and gap is a token in `:root`, StarCaster's where it has one. Padding and margins are still literal lengths, near the steps. | SP-320 |
 | 3 Buttons | Followed and checked (SP-321, 2026-11-15): every button is `btn` plus a kind, or a listed exception; 32px and 24px; disabled is a colour; focus ring on every kind. The ticket page's green, Settings' dark blue and the black link are gone. The answer buttons are the Save green (SP-415, 2026-11-26). | SP-321, SP-415 |
-| 4 Title row | Followed and checked (SP-322, 2026-11-15): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except the Tasks page's, which is the row under its title, pod and tabs (SP-362, 2026-11-16; the Pipeline Stages pod moved up into the title row, SP-650); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with board columns and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650 |
+| 4 Title row | Followed and checked (SP-322, 2026-11-15; the Tasks row's title 28px and its pod's heading 24px, SP-727): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except the Tasks page's, which is the row under its title, pod and tabs (SP-362, 2026-11-16; the Pipeline Stages pod moved up into the title row, SP-650); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with board columns and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650 |
 | 5 Tabs | Followed and checked (SP-322, 2026-11-15): Board / List / Console and the Settings tabs are one tab bar (`nav.tabs`), links with `aria-current`. Board / List / Console sit at the right of the Tasks title row (SP-326, 2026-11-16), with nothing but the title beside them (SP-362); the Settings tabs on a row of their own. | SP-322, SP-326, SP-362 |
 | 6 Forms | Followed and checked (SP-325, 2026-11-16): one box style from the tokens; boxes sized by `--field-w-number`, `--field-w-short` and `--field-w-long`, none full width, and a box in a table keeps its own width in the table's smaller type; a locked box (read-only or disabled) muted; forms laid out as `.fields`, a short setting's label beside it (`.beside`), a text box's above; every box labelled, and the text inside an empty box an example. The search boxes have a visible label now. | SP-325 |
 | 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. Only the Settings page's Stage Colours Save uses it so far; every other button still writes a note beside itself, and the check stops new ones. An empty board column says what it would hold. | SP-323 |
