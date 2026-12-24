@@ -440,7 +440,7 @@ test('a project already set up: every row ready, exit 0', async () => {
   const rows = await look({ answers, homeConfig, deps: w.deps });
   assert.deepEqual(rows.filter((r) => r.verdict !== READY).map(formatRow), []);
   assert.equal(exitCodeFor(rows), 0);
-  assert.equal(rows.length, 18);
+  assert.equal(rows.length, 19);
 });
 
 test('the bus row: a project with a bus names it; one with none is told plainly the watchdogs have nowhere to post (SP-269)', async () => {

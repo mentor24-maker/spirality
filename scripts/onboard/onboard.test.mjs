@@ -68,8 +68,8 @@ test('a typed answer: blank takes the default, lists split on commas, "none" is 
 });
 
 test('only the fields that are Dane\'s decisions are asked, and one set to null counts as answered', () => {
-  assert.deepEqual(DANE_FIELDS.map((f) => f.key), ['projectName', 'githubRepo', 'trackerPrefix', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'description']);
-  assert.deepEqual(unanswered({ projectName: 'X', trackerPrefix: null }).map((f) => f.key), ['githubRepo', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'description']);
+  assert.deepEqual(DANE_FIELDS.map((f) => f.key), ['projectName', 'githubRepo', 'trackerPrefix', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'needsVercel', 'description']);
+  assert.deepEqual(unanswered({ projectName: 'X', trackerPrefix: null }).map((f) => f.key), ['githubRepo', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'needsVercel', 'description']);
   // SP-204: an answers file from before the bus question has every other
   // answer, so it is not stopped for that one alone: no bus stands.
   const before = { projectName: 'X', githubRepo: 'o/x', trackerPrefix: null, mergePhrases: null, autoMergeLanes: null, extraGovernancePaths: null, description: 'd' };
@@ -522,7 +522,7 @@ test('a first run asks Dane only his answers, stops for the paste block and the 
   assert.deepEqual(answers.autoMergeLanes, []);
   const log = readFileSync(logFile, 'utf8');
   // The repository already has history, so the start step (SP-154) is skipped; every other step is done.
-  for (const step of STEPS.filter((x) => x !== 'start' && x !== 'repo' && x !== 'bus' && x !== 'database')) assert.match(log, new RegExp(`\\| ${step} \\| done \\|`), step);
+  for (const step of STEPS.filter((x) => x !== 'start' && x !== 'repo' && x !== 'bus' && x !== 'database' && x !== 'hosting')) assert.match(log, new RegExp(`\\| ${step} \\| done \\|`), step);
   assert.match(log, /\| start \| skip \| mentor24-maker\/pressplay already has a main branch \(main\)/);
   // The bus question was answered with Enter: no bus, so the step is skipped (SP-204).
   assert.match(log, /\| bus \| skip \| pressplay has no bus/);
@@ -1204,7 +1204,7 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
   assert.equal(state.stop.commands[1], 'doppler projects create pressplay');
   assert.match(state.stop.commands[2], /^TRACKER_DB=.* npm run tracker:signins -- create --name PressPlay --prefix PP --config /);
   for (const line of state.stop.commands) assert.ok(out(w).includes(`  ${line}`), 'the same block is printed');
-  assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', repo: 'skip', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', database: 'pending', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
+  assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', repo: 'skip', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', database: 'pending', hosting: 'pending', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
 
   // Dane pastes the block. Stop 2: the merge, the setup ticket's link in the stop.
   w.signinsMade = true; w.laneTokenMade = true;
@@ -1656,7 +1656,7 @@ test('fromClickup: a lockless job (lock none) is in flight while launchd shows i
 });
 
 test('fromClickup: the ClickUp steps go before copy; only a checkout with its own installer and no settings file is an old loop', (t) => {
-  assert.deepEqual(withClickupSteps(STEPS), ['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'bus', 'setup-check', 'stop', 'snapshot', 'import', 'switch-check', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
+  assert.deepEqual(withClickupSteps(STEPS), ['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'hosting', 'bus', 'setup-check', 'stop', 'snapshot', 'import', 'switch-check', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
   assert.deepEqual(CLICKUP_RUN_STEPS, withClickupSteps(STEPS));
   const have = new Set(['/p/scripts/install_loop_runner.sh']);
   assert.equal(runsOldLoop('/p', (p) => have.has(p)), true);
@@ -2620,6 +2620,7 @@ function hostWorld(t, { answers = {}, v = {} } = {}) {
   };
   const run = (cmd, args, o = {}) => {
     if (cmd === 'doppler' && args[0] === 'secrets' && args[1] === 'get') {
+      if (args[2] === 'SUPABASE_ACCESS_TOKEN') return { code: 0, out: 'supabase-stand-in', err: '' };
       const project = args[args.indexOf('--project') + 1];
       const v0 = args[2] === 'VERCEL_TOKEN' ? (project === 'pressplay' ? null : state.token) : project === 'pressplay' ? state.secrets[args[2]] : null;
       return v0 == null ? { code: 1, out: '', err: 'Could not find requested secret' } : { code: 0, out: v0, err: '' };
@@ -2633,7 +2634,7 @@ function hostWorld(t, { answers = {}, v = {} } = {}) {
   };
   const go = (more = {}, over = {}) => world.homeOpts(more, { run, fetch, ask, ...over });
   const saved = () => JSON.parse(readFileSync(world.statePath, 'utf8'));
-  return { ...world, v: state, repo, link: { type: 'github', org: owner, repo: repoName }, go, saved };
+  return { ...world, v: state, repo, link: { type: 'github', org: owner, repo: repoName }, fetch, go, saved };
 }
 
 test('hosting asked for, nothing to pay: the project is made with its repository and settings, all read back; a rerun makes nothing', async (t) => {
@@ -2751,6 +2752,24 @@ test('the team is his answer: stopped for under --no-prompt, asked in a Terminal
   c.reset();
   assert.equal(await c.go(), 0, out(c.w));
   assert.equal(JSON.parse(readFileSync(c.answersFile, 'utf8')).vercelTeam, 'crew');
+});
+
+test('with no names listed, what the database step stored is copied, but never the database password', async (t) => {
+  const db = { SUPABASE_URL: 'https://db.example.com', SUPABASE_PUBLISHABLE_KEY: 'pub-stand-in', SUPABASE_SECRET_KEY: 'secret-stand-in', SUPABASE_DB_PASSWORD: 'password-stand-in' };
+  // The database is already made and its keys stored, so its step has nothing to do but say so.
+  const c = hostWorld(t, { answers: { vercelSettings: null, needsDatabase: true, supabaseOrg: 'org', supabaseRegion: 'us-west-1', supabaseFreeLimit: 2 }, v: { secrets: db } });
+  const reply = (body) => ({ status: 200, text: async () => JSON.stringify(body) });
+  const both = async (url, init) => {
+    const u = new URL(url);
+    if (u.host !== 'api.supabase.com') return c.fetch(url, init);
+    assert.equal(init.method ?? 'GET', 'GET', 'the database is only read');
+    if (u.pathname === '/v1/organizations') return reply([{ id: 'org', slug: 'org', name: 'Org' }]);
+    if (u.pathname === '/v1/projects') return reply([{ id: 'ref1', ref: 'ref1', name: 'pressplay', organization_slug: 'org', status: 'ACTIVE_HEALTHY' }]);
+    return reply({ slug: 'org', plan: 'free' });
+  };
+  assert.equal(await c.go({}, { fetch: both }), 0, out(c.w));
+  assert.deepEqual(c.v.posts[0].environmentVariables.map((e) => e.key), ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY']);
+  assert.ok(!JSON.stringify(c.v.posts).includes('password-stand-in'));
 });
 
 test('a project that asks for no Vercel project skips the step', async (t) => {
