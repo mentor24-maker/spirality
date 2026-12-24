@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket, renderEditPanel } from './web/render.mjs';
+import { LAUNCH_ORDER, boardTasks, closestToLaunching, renderClosest, escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket, renderEditPanel } from './web/render.mjs';
 import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
@@ -60,7 +60,7 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   assert.match(wire, /button\.textContent = asking \? 'Suggest Titles' : 'Submit Task';/, 'once a title is up for picking (or his own is typed), the button says Submit Task, in his words');
   assert.doesNotMatch(app, /File request/i, 'the old button words are gone');
   assert.match(app, /Filed <a href="\/t\/\$\{encodeURIComponent\(filed\)\}">\$\{escapeHtml\(filed\)\}<\/a>/);
-  assert.match(draw, /wireAddTask\(board\.project, view, adding\);/);
+  assert.match(draw, /wireAddTask\(board\.project, view, adding, boardTasks\(board\)\);/);
   assert.doesNotMatch(app, /drawNew/, 'the separate New request page is gone');
   // The old address opens the Tasks page with the box open.
   assert.match(/async function route\(\{ place = null \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0], /\} else if \(isNew\) \{[\s\S]*?await drawTasks\(savedView\(\), \{ adding: true \}\);/);
@@ -1001,7 +1001,7 @@ test('the Console keeps its filing warnings across the beat, opens the box for /
   const con = readFileSync(WEB('page-console.mjs'), 'utf8');
   assert.match(con, /else if \(!refreshing\) lastWarning = \{ unchecked: false, notUploaded: \[\] \};/);
   assert.match(con, /\$\{filedNote\(warned, lastWarning\.unchecked, lastWarning\.notUploaded\)\}/);
-  assert.match(con, /wireAddTask\(pickedProject \|\| null, 'console', adding\);/);
+  assert.match(con, /wireAddTask\(pickedProject \|\| null, 'console', adding, /);
   assert.match(readFileSync(WEB('page-tasks.mjs'), 'utf8'), /return drawConsole\(\{ adding: opts\.adding \}\);/);
   assert.match(readFileSync(WEB('app.mjs'), 'utf8'), /busy: Boolean\(main\.querySelector\('\[data-holds-beat\]'\)\)/);
 });
@@ -1024,4 +1024,38 @@ test('a box the page opens for /new does not take focus, so the Console keeps ti
 test('a redraw that puts the Add Task fold back marks it page-opened, so the cursor never jumps into it (SP-669)', () => {
   const place = /function keepPlace\(\) \{[\s\S]*?\n\}/.exec(pageScript())[0];
   assert.match(place, /querySelectorAll\('details\.add-task'\)\) if \(open\.get\(key\(d\)\) && !d\.open\) d\.dataset\.openedByPage = '1';/);
+});
+
+// ── Closest to Launching (SP-721) ────────────────────────────────────────────
+
+test('closestToLaunching: nearest to launch first, newest update first inside a status, at most five, never Live, one project when picked (SP-721)', () => {
+  const at = (n) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
+  const task = (id, status, n, project = 'alpha') => ({ id, name: id, status, updatedAt: at(n), project });
+  const one = [...LAUNCH_ORDER].reverse().map((s, i) => task(s, s, i));
+  assert.deepEqual(LAUNCH_ORDER, ['Ready to launch', 'In review', 'Rework', 'Building', 'Queued', 'Needs your input', 'Requested']);
+  assert.deepEqual(closestToLaunching([...one, task('L', 'Live', 99)], { most: 99 }).map((t) => t.id), [...LAUNCH_ORDER], 'every open status in order, no Live');
+  assert.equal(closestToLaunching(one).length, 5);
+  const mixed = [task('old', 'Queued', 1), task('new', 'Queued', 9), task('theirs', 'In review', 1, 'beta')];
+  assert.deepEqual(closestToLaunching(mixed).map((t) => t.id), ['theirs', 'new', 'old']);
+  assert.deepEqual(closestToLaunching(mixed, { project: 'alpha' }).map((t) => t.id), ['new', 'old']);
+  assert.deepEqual(mixed.map((t) => t.id), ['old', 'new', 'theirs'], 'the page\'s own list is not reordered');
+});
+
+test('boardTasks reads both boards, and an All Projects Live column with only a count adds nothing (SP-721)', async () => {
+  assert.deepEqual(boardTasks({ columns: [{ status: 'Queued', tickets: [{ id: 'A-1' }] }, { status: 'Live', count: 4, tickets: [] }] }), [{ id: 'A-1', status: 'Queued' }]);
+  const f = await fixture();
+  try {
+    const every = closestToLaunching(boardTasks((await f.call('GET', '/all-projects/board')).body), { most: 99 });
+    assert.ok(new Set(every.map((t) => t.project)).size > 1 && every.every((t) => t.projectName && t.updatedAt), 'the fields the list needs');
+    const map = (await f.call('GET', '/in-flight')).body.tickets.filter((t) => t.status !== 'Live');
+    assert.deepEqual(closestToLaunching(map, { most: 99 }).map((t) => t.id).sort(), every.map((t) => t.id).sort(), 'the Console\'s own answer holds the same open tasks');
+  } finally { await f.cleanup(); }
+});
+
+test('renderClosest: the id links to the ticket, the project is named only in All Projects, every word is escaped, and none says so (SP-721)', () => {
+  const rows = [{ id: 'AL-1', name: 'Use <b> & more', status: 'In review', project: 'alpha', projectName: 'A & B' }];
+  const html = renderClosest(rows, { named: true });
+  assert.match(html, /<a href="\/t\/AL-1">AL-1<\/a> <span class="name">Use &lt;b&gt; &amp; more<\/span> <span class="where">A &amp; B · In review<\/span>/);
+  assert.doesNotMatch(renderClosest(rows), /A &amp; B/);
+  assert.equal(renderClosest([]), '<p>No open tasks.</p>');
 });
