@@ -38,7 +38,7 @@
 import { PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, filterWaiting, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
-import { renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
+import { openAddTask, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
 import { drawReporting } from './page-reporting.mjs';
@@ -78,7 +78,7 @@ export const SUGGEST_SHAPE_KEY = 'tracker-suggest-next-shape';
 export const SUGGEST_GUIDANCE_KEY = 'tracker-suggest-next-guidance';
 /** Whether a project's next-tasks runs leave out the operator's own steps. */
 export const SUGGEST_LEAVE_KEY = 'tracker-suggest-next-leave-out';
-/** The Add Task bar's Suggest checkbox (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
+/** The Add Task box's Suggest checkbox (SP-303): '1' shows Suggest Next Tasks in the box, anything else the Add Task form. */
 export const SUGGEST_SWITCH_KEY = 'tracker-add-task-suggest';
 export const main = document.getElementById('main');
 const who = document.getElementById('who');
@@ -704,12 +704,12 @@ export async function drawWaiting({ filed = null, unchecked = false, uploaded = 
       <p class="quiet">A hand-off that did not finish: the loop cannot tell whether these need you.</p>
       ${table(shownUnsure)}` : ''}`;
   };
-  // SP-693: the shared Add Task box under the filter bar; it covers every project, so it asks which one first.
+  // SP-693: the shared Add Task box above the filter bar (SP-722); it covers every project, so it asks which one first.
   main.innerHTML = `
     <div class="tasks-head title-row"><h1>Waiting on You</h1>${filed ? filedPod(filed, uploaded) : ''}</div>
-    ${waiting.length + unsure.length ? renderWaitingFilters([...waiting, ...unsure], chosen, statusName) : ''}
-    ${filedNote(warned, lastWaitingWarning.unchecked, lastWaitingWarning.notUploaded)}
     ${renderAddTask({ projects, project: null, projectName: 'All Projects' })}
+    ${filedNote(warned, lastWaitingWarning.unchecked, lastWaitingWarning.notUploaded)}
+    ${waiting.length + unsure.length ? renderWaitingFilters([...waiting, ...unsure], chosen, statusName) : ''}
     <div class="waiting-lists">${lists()}</div>`;
   wireAddTask(null, 'waiting', false);
   wireSuggestSide(null, 'waiting');
@@ -1069,6 +1069,8 @@ function keepPlace() {
   // A Settings project box (SP-289) is known by its project the same way.
   const key = (d) => (d.dataset.stage ? `stage|${d.dataset.stage}` : d.dataset.project ? `project|${d.dataset.project}` : d.className);
   const open = new Map([...main.querySelectorAll('details')].map((d) => [key(d), d.open]));
+  // The Add Task box as he left it (SP-722); opening it this way moves no focus (SP-669).
+  const adding = main.querySelector('section.add-task')?.hidden === false;
   const y = window.scrollY;
   // Each stage's sort (SP-174), by stage, put back on the stage's new table.
   const sorts = new Map(sortableTables().filter(({ table }) => sorted.get(table)?.sort).map(({ table, stage }) => [stage, sorted.get(table).sort]));
@@ -1078,8 +1080,7 @@ function keepPlace() {
   return {
     restore() {
       // A folded stage he had opened is built again before its sort goes back (SP-405).
-      // The page reopening the Add Task box is not him opening it: its toggle must not move focus in, which would hold the Console's beat (SP-669).
-      for (const d of main.querySelectorAll('details.add-task')) if (open.get(key(d)) && !d.open) d.dataset.openedByPage = '1';
+      openAddTask(adding);
       for (const d of main.querySelectorAll('details')) if (open.has(key(d))) { d.open = open.get(key(d)); if (d.open) fillStage(d); }
       for (const { table, stage } of sortableTables()) if (sorts.has(stage)) sorted.get(table)?.apply(sorts.get(stage));
       [...main.querySelectorAll(SIDEWAYS)].forEach((el, i) => { if (i < across.length) el.scrollLeft = across[i]; });

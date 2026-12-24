@@ -803,69 +803,69 @@ details.edit button.remove-tag:hover { color: var(--ink-error); }
 details.edit p.locked { margin: 0.3rem 0 0; }
 details.edit p.locked + p { margin: 0.2rem 0 0; font-size: var(--text-base); }
 details.edit .edit-note:empty { display: none; }
-details.add-task { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.5rem 1.25rem; margin-bottom: 1rem; background: var(--brand-blue); color: var(--ink-primary); }
-details.add-task form.request :is(input, textarea) { background: var(--bg-surface); }
-details.add-task[open] { padding-bottom: 1rem; }
-details.add-task .note:not(:empty) { background: var(--bg-surface); border-radius: var(--radius-sm); padding: 0.15rem 0.5rem; }
-details.add-task .hint { color: var(--ink-primary); }
-details.add-task > summary { cursor: pointer; font-weight: 600; }
-details.add-task form.request textarea { min-height: 8rem; }
+/* SP-722: the green Add Task button at the right, under the view tabs; the box it opens sits under it. */
+.add-task-row { display: flex; justify-content: flex-end; margin-bottom: var(--space-5); }
+section.add-task { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.75rem 1.25rem 1rem; margin-bottom: 1rem; background: var(--brand-blue); color: var(--ink-primary); }
+section.add-task form.request :is(input, textarea) { background: var(--bg-surface); }
+section.add-task .note:not(:empty) { background: var(--bg-surface); border-radius: var(--radius-sm); padding: 0.15rem 0.5rem; }
+section.add-task .hint { color: var(--ink-primary); }
+section.add-task form.request textarea { min-height: 8rem; }
 /* The Title box sits in its own wrapper (shown only for Write My Own Title), its label above it like every text box. */
-details.add-task .own-title > label { display: block; margin-bottom: var(--space-3); }
+section.add-task .own-title > label { display: block; margin-bottom: var(--space-3); }
 /* The title toggle and the suggested titles (SP-248): radio buttons sit beside their words, not as full-width fields. */
-details.add-task [hidden] { display: none; }
-details.add-task .title-mode { display: inline-flex; margin-top: 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); overflow: hidden; background: var(--bg-surface); }
-details.add-task .title-mode label { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: 0.35rem 0.85rem; cursor: pointer; font-size: var(--text-base); }
-details.add-task .title-mode label + label { border-left: 1px solid var(--ink-primary); }
-details.add-task .title-mode label:has(input:checked) { background: var(--ink-primary); color: var(--btn-text); }
-details.add-task fieldset.title-choices { margin: 1rem 0 0; padding: 0.5rem 0.85rem 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); background: var(--bg-surface); }
-details.add-task fieldset.title-choices legend { font-weight: 600; padding: 0 0.35rem; background: var(--bg-surface); border-radius: var(--radius-sm); }
-details.add-task form.request label.title-choice { display: flex; align-items: baseline; gap: var(--space-3); margin-top: 0.4rem; font-weight: 400; cursor: pointer; }
+section.add-task [hidden] { display: none; }
+section.add-task .title-mode { display: inline-flex; margin-top: 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); overflow: hidden; background: var(--bg-surface); }
+section.add-task .title-mode label { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: 0.35rem 0.85rem; cursor: pointer; font-size: var(--text-base); }
+section.add-task .title-mode label + label { border-left: 1px solid var(--ink-primary); }
+section.add-task .title-mode label:has(input:checked) { background: var(--ink-primary); color: var(--btn-text); }
+section.add-task fieldset.title-choices { margin: 1rem 0 0; padding: 0.5rem 0.85rem 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); background: var(--bg-surface); }
+section.add-task fieldset.title-choices legend { font-weight: 600; padding: 0 0.35rem; background: var(--bg-surface); border-radius: var(--radius-sm); }
+section.add-task form.request label.title-choice { display: flex; align-items: baseline; gap: var(--space-3); margin-top: 0.4rem; font-weight: 400; cursor: pointer; }
 /* Suggest Next Tasks (SP-251): beside Add Task, the same blue box; each suggestion a white row with its handle, place, Keep and title. */
-/* SP-303: the Suggest checkbox sits at the right end of the Add Task bar; its part shares the one blue box. */
-details.add-task > summary .suggest-switch { float: right; display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: 600; cursor: pointer; }
+/* SP-303, SP-722: the Suggest checkbox sits at the top right of the open box, across from the Project picker when there is one. */
+section.add-task .suggest-switch { flex: none; display: flex; align-items: center; gap: var(--space-2); margin: 0 0 0 auto; font-weight: 600; cursor: pointer; }
 /* SP-721: the form and Closest to Launching in two equal halves, stacked on a narrow screen; the Suggest side has the full width. */
-details.add-task .task-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; }
-details.add-task .task-columns:has(> form[hidden]) { display: none; }
-details.add-task .closest { min-width: 0; margin-top: 0.75rem; }
-details.add-task .closest h2 { margin: 0 0 var(--space-4); font-size: var(--text-lg); }
-details.add-task .closest p { margin: 0; }
-details.add-task .closest ol { list-style: none; margin: 0; padding: 0; }
-details.add-task .closest li { margin: 0 0 0.4rem; padding: 0.4rem 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); background: var(--bg-surface); overflow-wrap: anywhere; }
-details.add-task .closest .where { display: block; font-size: var(--text-sm); color: var(--ink-secondary); }
-@media (max-width: 800px) { details.add-task .task-columns { grid-template-columns: minmax(0, 1fr); } }
+section.add-task .task-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; }
+section.add-task .task-columns:has(> form[hidden]) { display: none; }
+section.add-task .closest { min-width: 0; margin-top: 0.75rem; }
+section.add-task .closest h2 { margin: 0 0 var(--space-4); font-size: var(--text-lg); }
+section.add-task .closest p { margin: 0; }
+section.add-task .closest ol { list-style: none; margin: 0; padding: 0; }
+section.add-task .closest li { margin: 0 0 0.4rem; padding: 0.4rem 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); background: var(--bg-surface); overflow-wrap: anywhere; }
+section.add-task .closest .where { display: block; font-size: var(--text-sm); color: var(--ink-secondary); }
+@media (max-width: 800px) { section.add-task .task-columns { grid-template-columns: minmax(0, 1fr); } }
 /* A label with its "i" button beside it (SP-719). */
-details.add-task .label-info { display: flex; align-items: center; gap: var(--space-2); }
-details.add-task .pane-project { margin-top: 0.75rem; }
-details.add-task .suggest-next > .hint { margin-top: 0.75rem; }
-details.add-task .suggest-next .row:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
-details.add-task .suggest-next .file-row button.suggest-run { margin-left: auto; }
-details.add-task .suggest-next label.suggest-type { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
-details.add-task .suggest-next label.suggest-type select { width: auto; }
-details.add-task .suggest-next label.suggest-leave-out { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
-details.add-task .suggest-next label.suggest-shape { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
-details.add-task .suggest-next label.suggest-shape select { width: auto; }
-details.add-task .suggest-next .file-row label.suggest-shape { margin-left: auto; }
-details.add-task .suggest-next .file-row label.suggest-leave-out + button.suggest-run { margin-left: 0; }
-details.add-task .suggest-next .suggest-map { background: var(--bg-surface); padding: var(--space-4); margin: 0.75rem 0; overflow-wrap: anywhere; }
-details.add-task .suggest-next .suggest-map h2 { margin-top: 0; }
-details.add-task .suggest-next label.suggest-guidance { display: block; margin: 0.75rem 0; }
-details.add-task .suggest-next label.suggest-guidance textarea { min-height: 4rem; margin-top: var(--space-2); background: var(--bg-surface); }
-details.add-task .suggest-next .guided-by { white-space: pre-wrap; overflow-wrap: anywhere; }
-details.add-task .suggest-next ol.suggestions { list-style: none; margin: 0.75rem 0 0; padding: 0; }
-details.add-task .suggest-next ol.suggestions:empty { display: none; }
-details.add-task .suggest-next li.suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0 0 0.4rem; padding: 0.4rem 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); background: var(--bg-surface); }
-details.add-task .suggest-next li.suggestion.dragging { opacity: 0.5; }
-details.add-task .suggest-next .drag-handle { cursor: grab; border: 0; background: transparent; padding: 0 0.2rem; font-size: var(--text-lg); line-height: 1; color: var(--ink-secondary); }
-details.add-task .suggest-next .drag-handle:focus-visible { outline: 2px solid var(--focus-ring-color); color: var(--ink-primary); }
-details.add-task .suggest-next label.keep { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-weight: 400; }
-details.add-task .suggest-next .suggestion-title { flex: 0 1 auto; font-weight: 600; }
-details.add-task .suggest-next .filed { font-size: var(--text-base); }
-details.add-task .suggest-next button.suggestion-info-open { flex: none; display: inline-flex; margin-right: auto; padding: 0.1rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-primary); cursor: pointer; }
-details.add-task .suggest-next button.suggestion-info-open:has(+ .whose) { margin-right: 0; }
-details.add-task .suggest-next .whose { margin-right: auto; padding: 0.05rem 0.5rem; border: 1px solid var(--ink-secondary); border-radius: var(--radius-pill); font-size: var(--text-base); color: var(--ink-secondary); }
-details.add-task .suggest-next button.suggestion-info-open svg { width: 1.25em; height: 1.25em; }
-details.add-task .suggest-next button.suggestion-info-open:hover, details.add-task .suggest-next button.suggestion-info-open:focus-visible { background: var(--brand-blue); }
+section.add-task .label-info { display: flex; align-items: center; gap: var(--space-2); }
+section.add-task .pane-head { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
+section.add-task .suggest-next > .hint { margin-top: 0.75rem; }
+section.add-task .suggest-next .row:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
+section.add-task .suggest-next .file-row button.suggest-run { margin-left: auto; }
+section.add-task .suggest-next label.suggest-type { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+section.add-task .suggest-next label.suggest-type select { width: auto; }
+section.add-task .suggest-next label.suggest-leave-out { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+section.add-task .suggest-next label.suggest-shape { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+section.add-task .suggest-next label.suggest-shape select { width: auto; }
+section.add-task .suggest-next .file-row label.suggest-shape { margin-left: auto; }
+section.add-task .suggest-next .file-row label.suggest-leave-out + button.suggest-run { margin-left: 0; }
+section.add-task .suggest-next .suggest-map { background: var(--bg-surface); padding: var(--space-4); margin: 0.75rem 0; overflow-wrap: anywhere; }
+section.add-task .suggest-next .suggest-map h2 { margin-top: 0; }
+section.add-task .suggest-next label.suggest-guidance { display: block; margin: 0.75rem 0; }
+section.add-task .suggest-next label.suggest-guidance textarea { min-height: 4rem; margin-top: var(--space-2); background: var(--bg-surface); }
+section.add-task .suggest-next .guided-by { white-space: pre-wrap; overflow-wrap: anywhere; }
+section.add-task .suggest-next ol.suggestions { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+section.add-task .suggest-next ol.suggestions:empty { display: none; }
+section.add-task .suggest-next li.suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0 0 0.4rem; padding: 0.4rem 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); background: var(--bg-surface); }
+section.add-task .suggest-next li.suggestion.dragging { opacity: 0.5; }
+section.add-task .suggest-next .drag-handle { cursor: grab; border: 0; background: transparent; padding: 0 0.2rem; font-size: var(--text-lg); line-height: 1; color: var(--ink-secondary); }
+section.add-task .suggest-next .drag-handle:focus-visible { outline: 2px solid var(--focus-ring-color); color: var(--ink-primary); }
+section.add-task .suggest-next label.keep { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-weight: 400; }
+section.add-task .suggest-next .suggestion-title { flex: 0 1 auto; font-weight: 600; }
+section.add-task .suggest-next .filed { font-size: var(--text-base); }
+section.add-task .suggest-next button.suggestion-info-open { flex: none; display: inline-flex; margin-right: auto; padding: 0.1rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-primary); cursor: pointer; }
+section.add-task .suggest-next button.suggestion-info-open:has(+ .whose) { margin-right: 0; }
+section.add-task .suggest-next .whose { margin-right: auto; padding: 0.05rem 0.5rem; border: 1px solid var(--ink-secondary); border-radius: var(--radius-pill); font-size: var(--text-base); color: var(--ink-secondary); }
+section.add-task .suggest-next button.suggestion-info-open svg { width: 1.25em; height: 1.25em; }
+section.add-task .suggest-next button.suggestion-info-open:hover, section.add-task .suggest-next button.suggestion-info-open:focus-visible { background: var(--brand-blue); }
 /* SP-304: a suggestion's About box, the same look as a command's pop-up. */
 dialog.suggestion-info { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(420px, 100%); color: var(--ink-primary); }
 dialog.suggestion-info::backdrop { background: var(--backdrop); }
@@ -878,9 +878,9 @@ dialog.suggestion-info ul { margin: 0; padding-left: 1.25rem; }
 dialog.suggestion-info ul code { font-size: var(--text-code); color: var(--ink-secondary); }
 dialog.suggestion-info button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
 dialog.suggestion-info .row { display: flex; justify-content: flex-end; margin-top: 1rem; }
-details.add-task .suggest-next details.more { flex-basis: 100%; }
-details.add-task .suggest-next details.more > summary { cursor: pointer; color: var(--ink-secondary); font-size: var(--text-base); }
-details.add-task .suggest-next details.more p { margin: 0.3rem 0 0; white-space: pre-wrap; }
+section.add-task .suggest-next details.more { flex-basis: 100%; }
+section.add-task .suggest-next details.more > summary { cursor: pointer; color: var(--ink-secondary); font-size: var(--text-base); }
+section.add-task .suggest-next details.more p { margin: 0.3rem 0 0; white-space: pre-wrap; }
 p.filed-note { margin: 0 0 1rem; }
 .tasks-head { position: relative; }
 .filed-pod { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; max-width: 90%; padding: 0.5rem 1.25rem; border: 2px solid var(--brand-blue); border-radius: var(--radius-btn); background: var(--brand-blue-tint); color: var(--ink-primary); font-size: var(--text-xl); font-weight: 600; text-align: center; box-shadow: var(--shadow-float); animation: filed-pod-fade 4s linear forwards; }

@@ -291,14 +291,14 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   // SP-383: the row under the title holds the same filter bar as Board and List (Project, Topic, class filters, Search), then the Features key (SP-650: the pod is in the title row).
   main.innerHTML = `
     <div class="tasks-head title-row"><h1>Tasks</h1><button type="button" class="pipeline-pod" aria-haspopup="dialog" title="Open Pipeline Status"></button>${filed ? filedPod(filed, uploaded) : ''}${all || slug ? viewSwitch(slug, 'console') : ''}</div>
+    ${renderAddTask({ projects: answer.projects, project: pickedProject || null, projectName: answer.projects.find((p) => p.slug === pickedProject)?.name ?? 'All Projects' })}
+    ${filedNote(warned, lastWarning.unchecked, lastWarning.notUploaded)}
     <div class="toolbar tasks-bar">${renderFilterBar({
     project: renderProjectPicker(answer.projects, pickedProject, { all: true }),
     pickers: [renderTopicPicker(topics), renderClassFilters(answer.classes, pickedClass)],
     search: searchForm(''),
     after: renderFeatureKey(shown.tickets),
   })}</div>
-    ${filedNote(warned, lastWarning.unchecked, lastWarning.notUploaded)}
-    ${renderAddTask({ projects: answer.projects, project: pickedProject || null, projectName: answer.projects.find((p) => p.slug === pickedProject)?.name ?? 'All Projects' })}
     <dialog class="pipeline-status" aria-labelledby="pipeline-status-title">
       <form method="dialog">
         <button type="submit" class="close" aria-label="Close">×</button>

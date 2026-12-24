@@ -666,7 +666,7 @@ test('the Tasks toolbar picks a project from a dropdown, "Project: ", the one in
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
   assert.match(draw, /api\('GET', '\/projects'\),\n  \]\);/);
-  assert.match(draw, /\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\)\}<\/div>/, 'the tabs close the title row; the row under it is the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
+  assert.match(draw, /\$\{viewSwitch\(board\.project, view\)\}<\/div>\s*\$\{renderAddTask\(\{ projects, project: board\.project, projectName: board\.projectName \}\)\}\s*\$\{filedNote\(filed, unchecked, notUploaded\)\}\s*<div class="toolbar tasks-bar">\$\{renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\]\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\)\}<\/div>/, 'the tabs close the title row; the row under it is the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
   assert.doesNotMatch(app, /Change project/);
   assert.match(draw, /querySelector\('\.project-picker select'\)\.addEventListener\('change', \(e\) => \{\s*history\.pushState\(null, '', at\(view, e\.target\.value\)\);\s*route\(\);/);
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
@@ -954,7 +954,7 @@ test('the pod restyled (SP-222): a larger heading, #cceeff with a #000077 border
 test('the Tasks page puts the pod between the search field and Board/List, fills it on draw and once a minute, and a failed read touches only the pod (SP-168)', () => {
   const app = pageScript();
   const tasks = app.indexOf('<h1>Tasks</h1>', app.indexOf('async function drawProject('));
-  const head = app.slice(tasks, app.indexOf('${renderAddTask(', tasks));
+  const head = app.slice(tasks, app.indexOf('<dialog class="pipeline-status"', tasks));
   const search = head.indexOf("search: searchForm('')");
   const pod = head.indexOf('class="pipeline-pod"');
   const views = head.indexOf('${viewSwitch(board.project, view)}');
