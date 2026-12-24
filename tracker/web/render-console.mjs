@@ -247,12 +247,12 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
 export const MAP_UNITS = Object.freeze({ width: 160, height: 100 });
 export const MAP_AREAS = Object.freeze([
   { status: 'Requested', x: 0, y: 0, w: 32, h: 80, exit: 'right', place: 'order', head: 6, foot: 5 },
-  { status: 'Needs your input', x: 32, y: 40, w: 52, h: 40, exit: 'up', place: 'order', head: 6, foot: 5 },
-  { status: 'Queued', x: 32, y: 0, w: 52, h: 40, exit: 'right', place: 'order', head: 9.75, foot: 4.5 },
-  { status: 'Building', x: 84, y: 0, w: 38, h: 40, exit: 'right', place: 'drift', head: 9.75, foot: 4.5 },
-  { status: 'In review', x: 122, y: 0, w: 38, h: 40, exit: 'down', place: 'drift', head: 9.75, foot: 4.5 },
-  { status: 'Rework', x: 84, y: 40, w: 38, h: 40, exit: 'up', place: 'order', head: 6, foot: 5 },
-  { status: 'Ready to launch', x: 122, y: 40, w: 38, h: 40, exit: 'down', place: 'order', head: 6, foot: 4.5 },
+  { status: 'Needs your input', x: 32, y: 50, w: 52, h: 30, exit: 'up', place: 'order', head: 6, foot: 5 },
+  { status: 'Queued', x: 32, y: 0, w: 52, h: 50, exit: 'right', place: 'order', head: 9.75, foot: 4.5 },
+  { status: 'Building', x: 84, y: 0, w: 38, h: 50, exit: 'right', place: 'drift', head: 9.75, foot: 4.5 },
+  { status: 'In review', x: 122, y: 0, w: 38, h: 50, exit: 'down', place: 'drift', head: 9.75, foot: 4.5 },
+  { status: 'Rework', x: 84, y: 50, w: 38, h: 30, exit: 'up', place: 'order', head: 6, foot: 5 },
+  { status: 'Ready to launch', x: 122, y: 50, w: 38, h: 30, exit: 'down', place: 'order', head: 6, foot: 4.5 },
   { status: 'Live', x: 0, y: 80, w: 160, h: 20, exit: 'right', place: 'newest', head: 6, foot: 1.5 },
 ].map((a) => Object.freeze(a)));
 
@@ -574,15 +574,15 @@ export const MAP_DETOURS = Object.freeze([
   { from: 'Requested', to: 'Needs your input', kind: 'forward', why: 'A new request: its spec waits for your go', help: 'A new request you filed. The intake loop writes it up as a spec, keeps your own words, and asks for your go. Every new ticket takes this route once; there is no way from Requested straight to Queued. Your go then sends it on: [[Needs your input → Queued]].', path: [[27.5, 77], [36.5, 77]] },
   { from: 'Queued', to: 'Building', kind: 'forward', why: 'The build loop takes the next queued ticket', help: 'The build loop claims the next queued ticket. It skips a ticket that waits on another ticket, or that shares files with work already open. Sent-back work is taken first: [[Rework → Building]]. When the pull request is open, the ticket moves on: [[Building → In review]].', path: [[79.5, 7.8], [88.5, 7.8]] },
   { from: 'Building', to: 'In review', kind: 'forward', why: 'Built: its pull request is open for review', help: 'The build loop finished its work and opened a pull request, so the ticket goes to the review loop. The review loop either passes it ([[In review → Ready to launch]]) or sends it back ([[In review → Rework]]).', path: [[117.5, 7.8], [126.5, 7.8]] },
-  { from: 'In review', to: 'Ready to launch', kind: 'forward', why: 'Review passes it: it waits for your merge', help: 'The review loop ran the checks, read the code and tried the change, and it passed. The ticket now waits for your merge word, which is the last step: [[Ready to launch → Live]].', path: [[150, 35.5], [150, 44.5]] },
+  { from: 'In review', to: 'Ready to launch', kind: 'forward', why: 'Review passes it: it waits for your merge', help: 'The review loop ran the checks, read the code and tried the change, and it passed. The ticket now waits for your merge word, which is the last step: [[Ready to launch → Live]].', path: [[150, 45.5], [150, 54.5]] },
   { from: 'Ready to launch', to: 'Live', kind: 'forward', why: 'Your merge word: Live', help: 'You gave the merge word. The pull request merges into main and the ticket is Live. Only you take this route; no loop merges on its own.', path: [[143, 75.5], [143, 84.5]] },
-  { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', help: 'You answered, or said go, on a ticket that has no pull request yet. The ticket goes back to Queued and the build loop takes it in turn: [[Queued → Building]].', path: [[60, 44.5], [60, 35.5]] },
+  { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', help: 'You answered, or said go, on a ticket that has no pull request yet. The ticket goes back to Queued and the build loop takes it in turn: [[Queued → Building]].', path: [[60, 54.5], [60, 45.5]] },
   { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', help: 'You answered on a ticket that already has an open pull request. It goes back to Rework, and the build loop takes it before any fresh work: [[Rework → Building]].', path: [[79.5, 77], [88.5, 77]] },
   { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', help: 'You said to close the ticket, or its pull request had already merged. Nothing more is built, and the ticket is Live.', path: [[58, 75.5], [58, 84.5]] },
-  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', help: 'The build loop takes a Rework ticket before any queued one. It fixes what the notes named and pushes to the same pull request. Then the ticket returns to review: [[Building → In review]].', path: [[108, 44.5], [108, 35.5]] },
-  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', help: 'The build loop hit something only you can decide and asked you a question mid-build. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Queued]] or, with a pull request open, [[Needs your input → Rework]].', path: [[89, 37], [86, 40], [72, 44]] },
-  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', help: 'The review loop hit something only you can decide and asked you a question mid-review. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Rework]], or [[Needs your input → Live]] if you close it.', path: [[125, 37], [122, 40], [86, 40], [72, 44]] },
-  { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', help: 'The review loop found something to fix and sent the ticket back with notes. The build loop picks it up next: [[Rework → Building]].', path: [[125, 37], [122, 40], [122, 44.6], [114, 44.6]] },
+  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', help: 'The build loop takes a Rework ticket before any queued one. It fixes what the notes named and pushes to the same pull request. Then the ticket returns to review: [[Building → In review]].', path: [[108, 54.5], [108, 45.5]] },
+  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', help: 'The build loop hit something only you can decide and asked you a question mid-build. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Queued]] or, with a pull request open, [[Needs your input → Rework]].', path: [[89, 47], [86, 50], [72, 54]] },
+  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', help: 'The review loop hit something only you can decide and asked you a question mid-review. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Rework]], or [[Needs your input → Live]] if you close it.', path: [[125, 47], [122, 50], [86, 50], [72, 54]] },
+  { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', help: 'The review loop found something to fix and sent the ticket back with notes. The build loop picks it up next: [[Rework → Building]].', path: [[125, 47], [122, 50], [122, 54.6], [114, 54.6]] },
 ].map((d) => Object.freeze({ ...d, path: Object.freeze(d.path.map((p) => Object.freeze(p))) })));
 
 /** An arrowhead's length and half its width, in map units. */
