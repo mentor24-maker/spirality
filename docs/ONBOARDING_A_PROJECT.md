@@ -1059,8 +1059,8 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   organization owns, so that is refused up front. After making the project the
   step reads the project, its repository and its setting names back (Vercel
   never gives a write-only value back, so values are not compared). A refusal
-  prints `FAILED: hosting: <what was seen>`, with the token and values taken
-  out of Vercel's words first; a rerun finds a project by the repository it is
+  prints `FAILED: hosting: <what was seen>`, with the token taken out of
+  Vercel's words, and all of them left out when they repeat a setting; a rerun finds a project by the repository it is
   connected to and never makes a second. One already there is `already done`
   and is never changed: when its live site lacks a setting, the step stops and
   names it. `npm run onboard:look` has a `Hosting:` row from the answers alone;

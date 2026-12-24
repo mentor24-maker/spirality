@@ -170,7 +170,7 @@ import {
 } from '../../lib/onboardSupabase.mjs';
 import {
   VERCEL_GITHUB_PAGE, VERCEL_TOKEN_NAME, VERCEL_TOKEN_PAGE, VercelError, createVercel, findProjects, findTeam, hobbyRefuses, hostingCost,
-  linkedTo, missingSettings, projectBody, projectNamed, seeRepo,
+  linkedTo, missingSettings, projectBody, projectNamed, seeRepo, teamLabel,
 } from '../../lib/onboardVercel.mjs';
 import { ciVerdict, SETUP_BRANCH } from '../../lib/onboardCopy.mjs';
 import { LANES, installerCommand, parseStatus, releasePlan } from '../../lib/onboardLanes.mjs';
@@ -1208,9 +1208,9 @@ export async function onboard(opts, deps) {
       const repo = answers.githubRepo;
       const name = answers.vercelProjectName;
       const teams = await seen('reading your Vercel teams failed', () => vercel.teams());
-      const team = findTeam(teams, answers.vercelTeam);
+      const team = await seen('finding your Vercel team failed', async () => findTeam(teams, answers.vercelTeam));
       if (!team) fail(step, `no Vercel team named "${answers.vercelTeam}" (vercelTeam in ${aFile}); your token sees: ${teams.map((t) => t.slug ?? t.name).join(', ') || 'none'}`);
-      const where = team.name ?? team.slug;
+      const where = teamLabel(team);
       const projects = await seen('reading your Vercel projects failed', () => vercel.projects(team.id));
       const found = findProjects(projects, repo, name)[0] ?? null;
       const doppler = `${answers.dopplerProject}/${answers.dopplerConfig}`;

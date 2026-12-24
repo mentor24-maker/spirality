@@ -2692,7 +2692,7 @@ test('no token or setting value reaches the output, the command lines or any fil
     const everything = [out(c.w), c.w.calls.join('\n'), ...files.map((f) => readFileSync(f, 'utf8'))].join('\n');
     for (const s of [V_TOKEN, ...Object.values(V_VALUES)]) assert.ok(!everything.includes(s), `${s.slice(0, 10)}... leaked`);
     assert.equal(c.v.posts[0].environmentVariables[0].value, V_VALUES.SITE_KEY, 'the call did carry them');
-    if (v.refuse) assert.match(out(c.w), /FAILED: hosting: Vercel refused .*invalid request/);
+    if (v.refuse) assert.match(out(c.w), /FAILED: hosting: Vercel refused .*answered 400: \(its words are left out/);
   }
 });
 
@@ -2723,6 +2723,13 @@ test('a missing token, and a repository Vercel cannot see, each stop with the pa
     assert.match(out(c.w), /STOPPED: hosting: Vercel cannot see the GitHub repository/);
     assert.deepEqual([c.saved().stop.kind, c.saved().stop.link, c.v.posts.length], ['paste', 'https://github.com/apps/vercel', 0]);
   }
+});
+
+test('a refusal that repeats no setting keeps Vercel\'s own words', async (t) => {
+  const c = hostWorld(t);
+  const refusing = async (url, init) => (init.method === 'POST' ? { status: 402, text: async () => JSON.stringify({ error: { message: 'a payment method is needed' } }) } : c.fetch(url, init));
+  assert.equal(await c.go({}, { fetch: refusing }), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: hosting: Vercel refused .*answered 402: a payment method is needed/);
 });
 
 test('Doppler failing for another reason is said as itself, never as a missing token or setting', async (t) => {
