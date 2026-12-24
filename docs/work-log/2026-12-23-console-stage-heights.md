@@ -1,0 +1,3 @@
+## 2026-12-23 — Adjust stage sizes in Console view
+
+The Console's map now gives the top row (Queued, Building and In review) 10 more map units of height, which is about 100px on a wide window, and takes the same amount from the row under it (Needs your input, Rework and Ready to launch). Those three busy stages usually hold the most tickets, so their tiles stay bigger for longer. Requested and Live keep their size, and every arrow between the two rows moved down with the border so none of them is left in the wrong place. One test also changed: Ready to launch's "+N More" list now opens upward, because that tile sits lower than the map's middle.
