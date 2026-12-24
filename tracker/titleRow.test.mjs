@@ -163,7 +163,8 @@ test('a toolbar on its own row under a closed title row is loose (SP-362)', () =
 
 test('headings under the title use only the three sizes, none bigger than it (UI_DOCTRINE 4)', () => {
   // The Reporting KPI pod's heading is the one h3 at the pod-heading size, as the Pipeline Stages pod's is.
-  const allowed = new Set(['var(--text-xl)', 'var(--text-lg)', 'var(--text-base)', 'var(--text-pod-heading)']);
+  // The Console map's stage names are the other: Dane asked for them 2 points larger than the base size (SP-741).
+  const allowed = new Set(['var(--text-xl)', 'var(--text-lg)', 'var(--text-base)', 'var(--text-pod-heading)', 'var(--text-map-heading)']);
   assert.equal(rule('h2')['font-size'], 'var(--text-lg)');
   assert.equal(rule('h3, h4, h5, h6')['font-size'], 'var(--text-base)');
   const wrong = declarations

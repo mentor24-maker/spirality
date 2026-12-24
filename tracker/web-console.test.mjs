@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
+import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
@@ -252,7 +252,7 @@ test('one straight 45 degree red arrow crosses from Building into Needs your inp
   // The area's count, at its top right, stands left of the arrowhead.
   const a = at['Needs your input'];
   const css = readFileSync(WEB('app.css'), 'utf8');
-  const share = Number(/\n\.map-area\[data-area="Needs your input"\] h2 \{ padding-right: (\d+)%; \}/.exec(css)?.[1]) / 100;
+  const share = Number(/\n\.map-area\[data-area="Needs your input"\] h2 \{ padding-right: (\d+)%; padding-left: \d+%; \}/.exec(css)?.[1]) / 100;
   assert.ok(a.x + a.w - share * a.w < headBox(straight).left - 0.5, 'the arrow does not cover the count');
 });
 
@@ -915,7 +915,7 @@ test('no tile is drawn taller than its area\'s room, so Live\'s short strip keep
   assert.ok(placeArea(live, [consoleTicket({ status: 'Live' })], CONSOLE_NOW).grid.size < TILE_MAX, 'Live\'s tiles are smaller than the largest');
 });
 
-test('each green arrow is the same length, with its middle on the border it crosses (SP-660)', () => {
+test('each green arrow is the same length, with the border it crosses through the middle of its shaft, its head not counted (SP-660)', () => {
   const at = Object.fromEntries(MAP_AREAS.map((a) => [a.status, a]));
   const green = MAP_DETOURS.filter((d) => d.kind === 'forward');
   assert.equal(green.length, 9);
@@ -930,9 +930,11 @@ test('each green arrow is the same length, with its middle on the border it cros
     const [tail, tip] = across ? [x0, x1] : [y0, y1];
     const [low, high, size] = across ? [a.x, b.x, 'w'] : [a.y, b.y, 'h'];
     const border = low < high ? a[across ? 'x' : 'y'] + a[size] : b[across ? 'x' : 'y'] + b[size];
-    assert.equal(Math.abs(border - tail), Math.abs(tip - border), `${d.from} -> ${d.to} is half each side of ${border}`);
+    // The shaft runs from the tail to the head's base (where the drawn line ends), as the page draws it.
+    const base = across ? Number(/^M\S+ \S+ L(\S+) /.exec(detourPathData(d.path).line)[1]) : Number(/^M\S+ \S+ L\S+ (\S+)$/.exec(detourPathData(d.path).line)[1]);
+    assert.ok(Math.abs(Math.abs(border - tail) - Math.abs(base - border)) < 0.015, `${d.from} -> ${d.to}'s shaft is half each side of ${border}`);
     assert.ok((tail - border) * (tip - border) < 0, `${d.from} -> ${d.to} crosses ${border}`);
-    lengths.add(Math.abs(tip - tail));
+    lengths.add(Math.round(Math.abs(tip - tail) * 100) / 100);
   }
   assert.equal(lengths.size, 1, `all one length: ${[...lengths]}`);
 });
@@ -973,6 +975,22 @@ test('every green arrowhead stands at least 1 unit from every section border and
       const other = headBox(r.path);
       const near = grown(0.999);
       assert.ok(other.right < near.left || other.left > near.right || other.bottom < near.top || other.top > near.bottom, `${d.from} -> ${d.to}'s head is by the head of the red ${r.from} -> ${r.to}`);
+    }
+  }
+});
+
+test('no green arrow, head or shaft, falls in the band where an area\'s centered name is drawn (SP-741)', () => {
+  // The name sits in the middle of its area, in the area's head strip. At the narrowest map (a 1000px window) a letter is about 1.4 units wide.
+  const UNITS_PER_LETTER = 1.4;
+  for (const d of MAP_DETOURS.filter((x) => x.kind === 'forward')) {
+    const [[x0, y0], [x1, y1]] = d.path;
+    const arrow = { left: Math.min(x0, x1, headBox(d.path).left), right: Math.max(x0, x1, headBox(d.path).right), top: Math.min(y0, y1), bottom: Math.max(y0, y1, headBox(d.path).bottom) };
+    for (const a of MAP_AREAS) {
+      const half = (a.status.length * UNITS_PER_LETTER) / 2;
+      const centre = a.x + a.w / 2;
+      const name = { left: centre - half, right: centre + half, top: a.y, bottom: a.y + a.head };
+      const apart = arrow.right <= name.left || arrow.left >= name.right || arrow.bottom <= name.top || arrow.top >= name.bottom;
+      assert.ok(apart, `${d.from} -> ${d.to} runs through ${a.status}'s centered name`);
     }
   }
 });
@@ -1135,4 +1153,43 @@ test('the popup opens above its tile, left edges in line; below when there is no
   const show = /function showPopup\(anchor\) \{([\s\S]*?)\n\}/.exec(pageScript())[1];
   assert.match(show, /const \{ top, left \} = placePopup\(a, popup\.getBoundingClientRect\(\), screen\);/);
   assert.match(show, /top: document\.querySelector\('body > header'\)\.getBoundingClientRect\(\)\.bottom/, 'the header stays put and in front');
+});
+
+const blend = (hex, black) => {
+  const rgb = [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - black / 100)));
+  return `#${rgb.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+};
+
+test('a tile darkens one step for each time its ticket went into Rework, 3 or more the same, and says so in words (SP-740)', () => {
+  const classOf = (n) => /^<a class="([^"]*)"/.exec(renderConsoleTile(consoleTicket({ sentBack: n }), ALPHA, CONSOLE_NOW))[1];
+  assert.equal(classOf(0), 'tile');
+  assert.match(classOf(1), /\bsent sent-1\b/);
+  assert.match(classOf(2), /\bsent sent-2\b/);
+  assert.match(classOf(3), /\bsent sent-3\b/);
+  assert.match(classOf(7), /\bsent-3\b/);
+  assert.equal(sentBackText({ sentBack: 0 }), '');
+  assert.equal(sentBackText({ sentBack: 1 }), 'Sent back 1 time');
+  assert.equal(consoleSentBack({}), 0);
+  const zero = renderConsoleTile(consoleTicket({ sentBack: 0 }), ALPHA, CONSOLE_NOW);
+  const two = renderConsoleTile(consoleTicket({ sentBack: 2 }), ALPHA, CONSOLE_NOW);
+  assert.ok(!/ent back/.test(zero));
+  assert.match(two, /aria-label="[^"]*; sent back 2 times\./);
+  assert.match(two, /<span class="pop-line">Sent back 2 times<\/span>/);
+  assert.ok(!/ style=/.test(two));
+});
+
+test('each Rework step has its rule in app.css, a darker shade than the last, and the text reads on every shade and feature colour (SP-740)', () => {
+  const css = drawnCss();
+  const ink = /--ink-primary: (#[0-9a-f]{6})/.exec(css)[1];
+  for (let n = 1; n < SENT_BACK_SHADES.length; n++) {
+    const mix = `color-mix(in srgb, var(--feature, #ffffff), #000000 ${SENT_BACK_SHADES[n]}%)`;
+    assert.ok(css.includes(`.tile.sent-${n} { --tile-glow: ${mix}; background: ${mix}; }`), `rule for step ${n}`);
+    assert.ok(SENT_BACK_SHADES[n] > SENT_BACK_SHADES[n - 1]);
+  }
+  for (const shade of SENT_BACK_SHADES) {
+    for (const base of ['#ffffff', ...FEATURE_PALETTE]) assert.ok(contrast(ink, blend(base, shade)) >= 4.5, `${ink} on ${base} at ${shade}%`);
+  }
+  assert.ok(contrast('#ffffff', blend('#ffffff', 34)) > 1.5, 'the darkest shade is clearly not white');
+  assert.match(css, /\.tile\.sent \.tile-facts \{ background: #ffffff; \}/);
+  assert.match(css, /text-shadow: 0 0 6px var\(--tile-glow, #ffffff\)/);
 });
