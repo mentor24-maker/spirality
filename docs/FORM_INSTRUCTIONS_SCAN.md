@@ -4,7 +4,7 @@ Scanned 2026-12-23 on `main` at `c55c3f8` for SP-720 (sliced from SP-719).
 Nothing was changed: this is a list for Dane to choose from. Each one he
 picks becomes its own later request.
 
-**Count: 54 always-shown instruction lines in forms** (4 more source lines
+**Count: 59 always-shown instruction lines in forms** (4 more source lines
 are left out, see the last section). Add Task's Files line is not
 here: SP-719 already moved it.
 
@@ -12,11 +12,14 @@ here: SP-719 already moved it.
 | --- | ---: |
 | Add Task (Suggest side) | 1 |
 | Ticket page, Copy To box | 1 |
-| Ticket page, Change panel (edit fields) | 5 |
-| Ticket page, action-card captions | 10 |
+| Ticket page, Change panel (edit fields) | 6 |
+| Ticket page, action-card captions | 11 |
 | Docs | 3 |
 | Users | 1 |
 | Sign-in, choose your password | 2 |
+| Sign-in, forgot password | 1 |
+| Settings, Stage Colours | 1 |
+| Usage, Switch Account | 1 |
 | New Project | 7 |
 | Edit Project | 9 |
 | Set Up a Project | 13 (9 always, 4 only for a project coming from ClickUp) |
@@ -47,6 +50,7 @@ the person needs it before typing.
 | Tags | Type a tag and press Enter. | `tracker/web/render-ticket.mjs:1506` | i icon |
 | Topic (has topics) | Pick one of the project's topics. | `tracker/web/render-ticket.mjs:1511` | remove: it is a drop-down |
 | Topic (no topics) | This project has no topics yet: make one on the Topics page. | `tracker/web/render-ticket.mjs:1511` | keep: it is the only way to learn why the box is empty |
+| Name (once a pull request is recorded) | The name cannot change now: a pull request is recorded, and its title must match the name exactly. | `tracker/web/render-ticket.mjs:1494` | shorten: "Locked: a pull request is recorded." (the same kind as Edit Project's "It cannot change" lines) |
 | Files | Any file type, up to 10 MB each. Press Upload; the file then shows under Attachments. | `tracker/web/render-ticket.mjs:1549` | i icon, the same treatment as Add Task's Files |
 
 (The Topic line is one source line with two wordings, so it has two rows.)
@@ -58,6 +62,7 @@ are not `class="hint"` but they are standing instructions.
 
 | Button | Exact words | Where | Recommendation |
 | --- | --- | --- | --- |
+| Delete | Nobody has started this ticket yet, so it can still be deleted, with its comments. | `tracker/web/render-ticket.mjs:1430` | shorten, or remove: the button is only drawn while the ticket is unstarted, so the line explains why it is there |
 | Merge | Posts "<merge phrase>" as your reply; the relay merges it within a few minutes. | `tracker/web/render-ticket.mjs:976` | shorten, or i icon |
 | Close | Posts "<close phrase>" as your reply; <when the relay acts>. | `tracker/web/render-ticket.mjs:1043` | shorten, or i icon |
 | Go | Posts "<go phrase>" as your reply; the relay queues it on its next pass. | `tracker/web/render-ticket.mjs:1077` | shorten, or i icon |
@@ -89,6 +94,24 @@ are not `class="hint"` but they are standing instructions.
 | --- | --- | --- | --- |
 | Password | At least <MIN_PASSWORD> characters. | `tracker/web/render-shell.mjs:320` | keep: a rule the person needs before typing |
 | Confirm Password | The same password again. | `tracker/web/render-shell.mjs:323` | remove: the label says it |
+
+## Sign-in: forgot password
+
+| Field | Exact words | Where | Recommendation |
+| --- | --- | --- | --- |
+| Email | Type your email. If it has an account, a link to set a new password is emailed to it. The link works for 1 hour. | `tracker/web/render-shell.mjs:354` | shorten: "We email a link that works for 1 hour." The "if it has an account" half is deliberate: it does not reveal which emails have accounts, so keep that meaning |
+
+## Settings: Stage Colours
+
+| Field | Exact words | Where | Recommendation |
+| --- | --- | --- | --- |
+| Stage Colours form | Choose a colour for each stage of the loop. The same colours show for everyone. | `tracker/web/page-settings.mjs:49` | shorten: the heading and the table say the first half; keep "shown to everyone" if wanted |
+
+## Usage: Switch Account
+
+| Field | Exact words | Where | Recommendation |
+| --- | --- | --- | --- |
+| Under Switch Account | Adding a new account still takes `claude setup-token` and `bash scripts/claude_token_to_doppler.sh` on the Mini. Hand-run sessions keep their own sign-ins. | `tracker/web/render-usage.mjs:203` | i icon: a setup note most visits do not need |
 
 ## New Project
 
@@ -158,6 +181,18 @@ shortening here means a form-only wording, not an edit of `DANE_FIELDS`.
 ## Left out
 
 Every `class="hint"` element in `tracker/web/` is above or here.
+
+Read and found to hold no standing form instruction (beyond what is listed
+above): the Topics page's Add Topic and Add Tag forms (labels only; the
+sentence under its heading, `render-topics.mjs:103`, describes the page, not a
+field); Reporting's scope form (`page-reporting.mjs:163`, filters only; its
+notes at `:156` and `:173` report a state); Usage's Add Usage, edit and filter
+forms (labels only; `render-usage.mjs:240` and `:251` describe the page);
+Tasks' filter bar and list-row selects (`render-tasks.mjs`, labels only); the
+list page's answer forms (`render-mlist.mjs:122` and `:172`, buttons and
+labels only); Settings' pipeline controls (`page-settings.mjs:43` describes the
+tab, not a field). Page descriptions are left out on purpose: the scope here is
+instructions inside a form.
 
 | Where | Words | Source | Why left out |
 | --- | --- | --- | --- |
