@@ -257,3 +257,23 @@ key off these exact names, matched case-insensitively:
 line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
 `ask` refuses an option without the bold headline. Example:
 `A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
+
+**Every card that offers choices recommends one (SP-742, Dane's rule).** End
+the option you back with `(Recommended)` and a circled digit for how strongly:
+⑤ clear winner, ① close to a coin flip. Exactly one option carries a digit.
+Under the options, each starting its own line with a blank line before it:
+`Reason for Recommendation:` (20 to 50 words) and `Trade-offs:` (what each
+option gains and loses). `ask` refuses the card without all three. Money and
+deletion words here count as part of the ask and call for `@@EVIDENCE`, so keep
+them for real ones ("takes a day", not "we pay a day"):
+
+```
+A) **Keep it on the Mini.** It stays where it runs today; nothing to set up. (Recommended) ④
+B) **Move it to a hosted server.** It costs money each month.
+
+Reason for Recommendation: <20 to 50 words>
+
+Trade-offs: <A against B, both ways>
+
+Your move: Reply A or B.
+```

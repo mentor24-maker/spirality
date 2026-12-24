@@ -98,7 +98,10 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
     '@@ASKED', 'put the tracker somewhere I can reach it',
     '@@WHEN', '2026-10-26, on the tracker plan',
     '@@CONTEXT', CONTEXT,
-    '@@NEEDED', 'Reply A (the Mini) or B (a hosted server).', 'Your move: Reply — A or B.',
+    '@@NEEDED', 'Reply A (the Mini \u2463) or B (a hosted server).',
+    '', 'Reason for Recommendation: the Mini is already running and costs nothing more, and only you need to reach it today.',
+    '', 'Trade-offs: A is free but stops when the Mini does. B is always up but is one more place to set up and look after.',
+    '', 'Your move: Reply — A or B.',
   ].join('\n'));
 
   const asked = file('alpha', 'The tracker has nowhere to run: choose where it lives', 'needs your input',
@@ -182,8 +185,10 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
       + 'A loop must not do it: the setup wizard stops the lanes first, so an unattended pass would cut itself off halfway. '
       + 'It needs a session started by hand on the Mini, which runs `npm run onboard -- --product wavecenter` and answers '
       + 'that WaveCenter is already on ClickUp. Nothing has changed yet.',
-    '@@NEEDED', 'A decision that is yours: when to switch (switching back is in docs/TRACKER_MVP.md). Options: A) "go now": start a session by hand on the Mini and ask it to run the move. B) "later": name a time and it waits here.',
-    'Your move: Reply "go now" or a time.',
+    '@@NEEDED', 'A decision that is yours: when to switch (switching back is in docs/TRACKER_MVP.md). Options: A) "go now": start a session by hand on the Mini and ask it to run the move. \u2463 B) "later": name a time and it waits here.',
+    '', 'Reason for Recommendation: everything it waits on is finished, and every day on ClickUp is another day of two places to look.',
+    '', 'Trade-offs: A needs you at the Mini for a few minutes now. B costs nothing today but leaves WaveCenter behind the other projects.',
+    '', 'Your move: Reply "go now" or a time.',
   ].join('\n')).rendered);
 
   file('beta', 'A question with no comments yet', 'needs your input', { assigned: true }, 'waiting');

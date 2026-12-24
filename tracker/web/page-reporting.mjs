@@ -71,6 +71,8 @@ export function spanOf(ms) {
 let drawn = 0;
 /** What the Weekly Reports panel's picker says, kept while the page redraws itself; null until it is first drawn. */
 let weeklyPick = null;
+/** Which Task Productivity switches Dane turned off (`started`, `finished`), kept so a filter change or a trip to another page does not turn them back on; a reload starts afresh. */
+const chartOff = {};
 export async function drawReporting(chosen, range = timeframeOf('month'), type = '') {
   const mine = ++drawn;
   // Arriving on the page (no project handed in) starts the Weekly Reports panel afresh.
@@ -174,7 +176,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <h2>Task Productivity</h2>
     <div class="productivity-row">
       ${kpiPod}
-      <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom) : ''}</figure>
+      <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom, chartOff) : ''}</figure>
     </div>
     <div class="reporting-columns">
     <div class="reporting-main">
@@ -244,7 +246,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   wireWeekly(main.querySelector('.weekly-reports'));
   const chart = main.querySelector('.productivity-chart');
   if (f && chart) {
-    const off = {};
+    const off = chartOff;
     chart.addEventListener('click', (e) => {
       const button = e.target.closest?.('button[data-series]');
       if (!button) return;

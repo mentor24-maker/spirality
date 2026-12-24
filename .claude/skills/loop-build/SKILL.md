@@ -234,8 +234,12 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
      the files or pages the ticket names that live there. `@@NEEDED` is:
 
      ```
-     A) **Move it to <project slug>.** It goes to that project's queue with its comments, under a new id; the old id still opens it.
+     A) **Move it to <project slug>.** It goes to that project's queue with its comments, under a new id; the old id still opens it. (Recommended) <① to ⑤>
      B) **Keep it here.** This project builds it as written.
+
+     Reason for Recommendation: <why it belongs there, 20 to 50 words>
+
+     Trade-offs: <what moving it and keeping it each gain and lose>
 
      Your move: Reply A or B.
      ```
@@ -556,6 +560,26 @@ refuses on its own. Use `ask`, whose body is the operator card:
 line: `A) **Headline under 10 words.** Fuller description, under 50 words.`
 `ask` refuses an option without the bold headline. Example:
 `A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.`
+
+**Every card that offers choices recommends one (SP-742, Dane's rule).** End
+the option you back with `(Recommended)` and a circled digit for how strongly:
+⑤ clear winner, ① close to a coin flip. Exactly one option carries a digit.
+Under the options, each starting its own line with a blank line before it:
+`Reason for Recommendation:` (20 to 50 words) and `Trade-offs:` (what each
+option gains and loses). `ask` refuses the card without all three. Money and
+deletion words here count as part of the ask and call for `@@EVIDENCE`, so keep
+them for real ones ("takes a day", not "we pay a day"):
+
+```
+A) **Keep it on the Mini.** It stays where it runs today; nothing to set up. (Recommended) ④
+B) **Move it to a hosted server.** It costs money each month.
+
+Reason for Recommendation: <20 to 50 words>
+
+Trade-offs: <A against B, both ways>
+
+Your move: Reply A or B.
+```
 
 **Every Reply card gives him an answer to click (SP-626).** He does not type
 replies. `ask` runs the ticket page's own rule on your card and refuses one

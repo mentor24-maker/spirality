@@ -236,10 +236,11 @@ test('sqlFilesMissingFromNeeded: a block counts unless it opens @@NEEDED; a spac
   assert.deepEqual(sqlBlockFiles(text), ['db/a.sql']);
 });
 
-const optionCard = (opts) => ({ asked: 'x', context: Array(60).fill('word').join(' '), needed: `Pick one.\n${opts}\nYour move: Reply — A or B.` });
+const REASONS = '\nReason for Recommendation: it is the cheaper of the two.\n\nTrade-offs: A is free, B is always up.\n';
+const optionCard = (opts, reasons = REASONS) => ({ asked: 'x', context: Array(60).fill('word').join(' '), needed: `Pick one.\n${opts}\n${reasons}\nYour move: Reply — A or B.` });
 
 test('choices with a bold headline and a short description pass (SP-588)', () => {
-  const opts = 'A) **Keep it on the Mini.** It stays where it runs today; nothing to set up.\nB) **Move it to a hosted server.** It costs money each month.';
+  const opts = 'A) **Keep it on the Mini.** It stays where it runs today; nothing to set up. (Recommended) ④\nB) **Move it to a hosted server.** It costs money each month.';
   assert.deepEqual(validateCard(optionCard(opts)), []);
 });
 
@@ -297,7 +298,7 @@ test('buildCard takes every form the page draws, an SQL block in the ask include
   for (const needed of [
     'Run it.\nYour move: Reply "restarted" once the command has run.',
     'Look.\nYour move: Reply "set" or "missing" after checking.',
-    'Pick.\nA) **Keep it.** Nothing changes.\nB) **Move it.** Takes a day.\nYour move: Reply A or B.',
+    `Pick.\nA) **Keep it.** Nothing changes. (Recommended) ④\nB) **Move it.** Takes a day.\n${REASONS}\nYour move: Reply A or B.`,
     'Reply "go" to queue it as written.\nYour move: Reply \u2014 "go", or what to change.',
     'It is an open question.\nYour move: Reply in VS Code \u2014 it needs talking through.',
     'It is done.\nYour move: Close \u2014 nothing to merge.',
@@ -399,4 +400,35 @@ test('a card linking the Doppler dashboard needs a Check line, or "Check: none" 
 test('validateCard carries the check rules', () => {
   const card = checkCard(`Check: secret A\nYour move: Close, done.`, { context: sixty });
   assert.ok(validateCard(card).some((p) => p.includes('"Check:" line is never allowed')));
+});
+
+const recommendation = (card) => validateCard(card).filter((p) => p.includes('without a full recommendation'));
+
+test('a card with choices and no recommendation is refused, naming all three parts (SP-742)', () => {
+  // SC-1161's options, as posted 2026-12-24.
+  const opts = 'A) **Close it as already built.** Nothing new gets built.\nB) **Keep it for the one case left.** The build covers only that case.';
+  const [problem, ...more] = recommendation(optionCard(opts, ''));
+  assert.deepEqual(more, []);
+  assert.match(problem, /no option carries a strength digit/);
+  assert.match(problem, /no "Reason for Recommendation:" paragraph/);
+  assert.match(problem, /no "Trade-offs:" paragraph/);
+  // The form the refusal prints is itself a card that passes.
+  const form = problem.split('\n').slice(1).map((l) => l.trim()).join('\n');
+  assert.deepEqual(validateCard({ ...optionCard(''), needed: form }), []);
+});
+
+test('each missing part is refused alone, and so are two recommendations (SP-742)', () => {
+  const good = 'A) **Close it.** Done. (Recommended) ⑤\nB) **Keep it.** More.';
+  assert.deepEqual(recommendation(optionCard(good)), []);
+  assert.match(recommendation(optionCard(good, '\nReason for Recommendation: because.\n'))[0], /recommendation: there is no "Trade-offs:" paragraph/);
+  assert.match(recommendation(optionCard(good, '\nTrade-offs: some.\n'))[0], /recommendation: there is no "Reason for Recommendation:" paragraph/);
+  assert.match(recommendation(optionCard('A) **Close it.** Done. ⑤\nB) **Keep it.** More. ②'))[0], /options A and B each carry/);
+});
+
+test('a card with no choices needs no recommendation (SP-742)', () => {
+  const context = Array(60).fill('word').join(' ');
+  for (const needed of ['Reply "go" to queue it.\nYour move: Reply — "go", or what to change.', 'Merge it.\nYour move: Merge — PR #1.',
+    'Restart it.\nYour move: Reply "restarted" once it has run.', 'Talk it over.\nYour move: Reply in VS Code — it needs a conversation.']) {
+    assert.deepEqual(validateCard({ asked: 'x', context, needed }), [], needed);
+  }
 });

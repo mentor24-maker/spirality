@@ -2107,6 +2107,12 @@ test('the recommendation strength badge is drawn as a coloured circle beside the
   }
   assert.deepEqual(splitStrength('x (Recommended) ③'), { words: 'x (Recommended)', strength: 3 });
   assert.deepEqual(splitStrength('plain words'), { words: 'plain words', strength: null });
+  // The other places cards put it (SP-742): after the headline, and inside the brackets.
+  assert.deepEqual(splitStrength('**Close it.** ⑤ Nothing is built.'), { words: '**Close it.** Nothing is built.', strength: 5 });
+  assert.deepEqual(splitStrength('**One menu (Recommended).** ③ Script.'), { words: '**One menu (Recommended).** Script.', strength: 3 });
+  assert.deepEqual(splitStrength('**One more round.** (Recommended) ④ The redraw.'), { words: '**One more round.** (Recommended) The redraw.', strength: 4 });
+  assert.deepEqual(splitStrength('**Shelve it (Recommended ③).** Later.'), { words: '**Shelve it (Recommended).** Later.', strength: 3 });
+  assert.deepEqual(splitStrength('**Do step one.** Then see step ② on the page.'), { words: '**Do step one.** Then see step ② on the page.', strength: null });
   const options = [{ letter: 'A', words: '**Keep it.** Stays put. (Recommended) 🟡③' }, { letter: 'B', words: '**Move it.** Goes.' }];
   const list = renderAnswerList(options);
   assert.match(list, /<strong>Keep it\.<\/strong> Stays put\. \(Recommended\) <span class="strength strength-3">3<\/span><\/li>/);
