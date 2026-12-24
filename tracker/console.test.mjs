@@ -56,7 +56,7 @@ test('consoleOf lists every ticket but one Live for more than a day, in STAGE_OR
   assert.ok(!answer.tickets.some((t) => t.name === 'Done'), 'a ticket Live for two days is off the map');
   assert.deepEqual(answer.tickets.map((t) => t.status), ['Requested', 'Rework', 'Queued', 'Queued', 'Building', 'In review', 'Needs your input', 'Ready to launch']);
   for (const t of answer.tickets) {
-    assert.deepEqual(Object.keys(t).sort(), ['answerIn', 'mergeStands', 'assignee', 'id', 'name', 'nextChange', 'priority', 'project', 'pullRequest', 'stageSince', 'status', 'tags', 'updatedAt', 'waitingOnOperator', 'hold', 'summary', 'type', 'startedBy', 'outcome'].sort());
+    assert.deepEqual(Object.keys(t).sort(), ['answerIn', 'mergeStands', 'assignee', 'id', 'name', 'nextChange', 'priority', 'project', 'pullRequest', 'stageSince', 'sentBack', 'status', 'tags', 'updatedAt', 'waitingOnOperator', 'hold', 'summary', 'type', 'startedBy', 'outcome'].sort());
   }
   const b = answer.tickets.find((t) => t.id === beta.id);
   assert.deepEqual([b.project, b.priority, b.assignee, b.pullRequest], ['beta', 'high', 'Operator', null]);
@@ -270,4 +270,17 @@ test('summaryOf: the Brief line, else the first plain paragraph, cut at a word; 
   const long = summaryOf(`## Brief\n${'word '.repeat(200)}`);
   assert.ok(long.length <= CONSOLE_SUMMARY_MAX + 1 && long.endsWith('…'));
   assert.doesNotMatch(long, /wor…$/);
+});
+
+test('consoleOf: sentBack counts the times a ticket\'s status changed to Rework, 0 for one never sent back (SP-740)', () => {
+  const { store, machine } = fixture();
+  const never = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Never back', status: 'Queued' });
+  const twice = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Back twice', status: 'In review' });
+  for (let i = 0; i < 2; i++) {
+    store.changeTicket(twice.id, { actor: machine.id, status: 'rework' });
+    store.changeTicket(twice.id, { actor: machine.id, status: 'in review' });
+  }
+  const tiles = consoleOf(store, { pipeline: pipelineFor('alpha', ALL_KNOWN) }).tickets;
+  assert.equal(tiles.find((t) => t.id === never.id).sentBack, 0);
+  assert.equal(tiles.find((t) => t.id === twice.id).sentBack, 2, 'the count stays after it leaves Rework');
 });

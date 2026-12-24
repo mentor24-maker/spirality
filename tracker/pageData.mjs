@@ -677,6 +677,11 @@ function stageSinceOf(store, ticket) {
   return at ?? ticket.updatedAt;
 }
 
+/** How many times a ticket's status changed to Rework, from its own history (the count Reporting calls `rounds`). */
+function sentBackOf(store, ticket) {
+  return store.listEvents(ticket.id).filter((e) => (e.field === 'status' || e.field === 'created') && e.to === REWORK).length;
+}
+
 /**
  * A ticket's next change, from the Pipeline Status answer for the project
  * whose loop logs this tracker reads (`lanes`, keyed by job, or null for
@@ -830,6 +835,8 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
           assignee: nameOf(t.assignee),
           updatedAt: t.updatedAt,
           stageSince,
+          // How many times the ticket's status changed to Rework: the Console shades its tile by it.
+          sentBack: sentBackOf(store, t),
           waitingOnOperator: move.waiting,
           answerIn: move.answerIn,
           mergeStands: move.mergeStands,
