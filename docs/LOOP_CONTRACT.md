@@ -772,7 +772,7 @@ The rules `ask` enforces:
   word count is guidance and is not checked. End the option with the digit:
   `A) **Keep it on the Mini.** It stays where it runs today. (Recommended) ④`.
   **Why (2026-12-24):** the rule lived only in Dane's private instructions, so
-  6 of the 21 cards with choices in its first two days recommended nothing.
+  5 of the 22 cards with choices in its first two days recommended nothing.
 - **No `> ` blockquotes**, in a card or a description. ClickUp deletes
   quoted lines on save, silently, and the ClickUp door still serves a
   project on ClickUp. Quote Dane's words inside a fenced code
