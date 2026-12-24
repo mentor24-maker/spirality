@@ -52,6 +52,15 @@ export function filterUsage(rows, { model = '', text = '' } = {}) {
     && (!needle || [r.action, r.ticket, r.model, r.account].some((v) => String(v ?? '').toLowerCase().includes(needle))));
 }
 
+/**
+ * The API Usage table's kept choices (the Model pick and the search text),
+ * checked against the models now offered: one no longer offered is Any.
+ */
+export function validUsageChoices(kept, models = []) {
+  const k = kept && typeof kept === 'object' ? kept : {};
+  return { model: typeof k.model === 'string' && models.includes(k.model) ? k.model : '', text: typeof k.text === 'string' ? k.text : '' };
+}
+
 /** `rows` sorted by `sort` (`{ column, direction }`), ties kept in the order given; as given when there is no sort. */
 export function sortUsage(rows, sort) {
   if (!sort || !USAGE_COLUMNS.some((c) => c.key === sort.column)) return rows.slice();

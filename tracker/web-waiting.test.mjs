@@ -6,6 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './webTestKit.mjs';
+import { validWaitingChoices } from './web/render.mjs';
+import { pageScript } from './pageScripts.mjs';
 
 const idsWhere = (expect, outcome) => Object.keys(expect).filter((id) => expect[id] === outcome).sort();
 
@@ -160,4 +162,23 @@ test('Waiting on You draws the shared Add Task box above the filter bar, for All
   const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   assert.match(wire, /if \(view === 'waiting'\) return drawWaiting\(opts\);/, 'the redraw step knows this page');
   assert.match(draw, /if \(filed\) lastWaitingWarning = /, 'filing warnings outlast the beat');
+});
+
+// ── Kept between visits (SP-738) ─────────────────────────────────────────────
+
+test('Waiting on You starts from the filters kept in the browser, drops one no row offers, and keeps every change and Clear Filters', () => {
+  const rows = [
+    { project: 'alpha', status: 'needs-your-input', name: 'One', id: 'A-1', updatedAt: '2026-12-01T18:00:00Z' },
+    { project: 'beta', status: 'ready-to-launch', name: 'Two', id: 'B-2', updatedAt: '2026-12-02T18:00:00Z' },
+  ];
+  const kept = { project: 'beta', status: 'gone', ticket: 'two', from: '2026-12-01', to: 'junk' };
+  const chosen = validWaitingChoices(kept, rows);
+  assert.deepEqual(chosen, { project: 'beta', status: '', ticket: 'two', from: '2026-12-01', to: '' }, 'a status no row has is Any, a bad day is empty');
+  assert.deepEqual(filterWaiting(rows, chosen).map((t) => t.id), ['B-2'], 'the kept choices narrow the lists');
+  assert.deepEqual(validWaitingChoices(null, rows), { project: '', status: '', ticket: '', from: '', to: '' });
+  assert.equal(validWaitingChoices({ project: 'alpha' }, []).project, 'alpha', 'with no rows there is nothing to check against');
+  const app = pageScript();
+  const draw = /async function drawWaiting\(\{[\s\S]*?\n\}/.exec(app)[0];
+  assert.match(draw, /const held = waitingChosen \?\? keptFilters\(WAITING_FILTERS_KEY\);\s*const chosen = validWaitingChoices\(held, \[\.\.\.waiting, \.\.\.unsure\]\);/, 'a fresh draw starts from the kept choices');
+  assert.equal((draw.match(/keepFilters\(WAITING_FILTERS_KEY, chosen\)/g) ?? []).length, 3, 'saved when a choice is dropped, on every change and on Clear Filters');
 });

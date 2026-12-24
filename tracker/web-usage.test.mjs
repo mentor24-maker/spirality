@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  renderUsage, renderUsageEditRow, usageDeleteQuestion, usageCountLine, filterUsage, sortUsage, readUsageForm, tokens, localInputValue, renderAccountInUse,
+  renderUsage, renderUsageEditRow, usageDeleteQuestion, usageCountLine, filterUsage, validUsageChoices, sortUsage, readUsageForm, tokens, localInputValue, renderAccountInUse,
 } from './web/render.mjs';
 import { pageScript } from './pageScripts.mjs';
 
@@ -140,4 +140,17 @@ test('Claude Account on Settings (SP-665): the Switch Account picker for the ope
   assert.match(off, /<a href="https:\/\/github\.com\/o\/r\/blob\/main\/docs\/LOOP_ENGINEERING\.md"[^>]*>How to set it up<\/a>/);
   assert.match(renderAccountInUse({ ...base, canSwitch: false }), /LOOP_ENGINEERING\.md, under dopplerWriteTokenFile/);
   assert.ok(!/token/i.test(op.replace(/setup-token|claude_token_to_doppler/g, '')), 'no token value or name on the page');
+});
+
+test('API Usage draws its table already narrowed by the Model and search text kept in the browser, a model no longer offered being Any (SP-738)', () => {
+  const rows = [row({ id: 1, model: 'claude-opus-5-5' }), row({ id: 2, model: 'claude-haiku-5-5', ticket: 'SP-99' })];
+  const models = ['claude-haiku-5-5', 'claude-opus-5-5'];
+  const kept = validUsageChoices({ model: 'claude-haiku-5-5', text: 'SP-99' }, models);
+  assert.deepEqual(kept, { model: 'claude-haiku-5-5', text: 'SP-99' });
+  assert.deepEqual(filterUsage(rows, kept).map((r) => r.id), [2]);
+  assert.deepEqual(validUsageChoices({ model: 'claude-gone-1', text: 5 }, models), { model: '', text: '' });
+  assert.deepEqual(validUsageChoices(null, models), { model: '', text: '' });
+  const wire = /function wireRows\([\s\S]*?\n\}/.exec(pageScript())[0];
+  assert.match(wire, /validUsageChoices\(usageChosen \?\? keptFilters\(USAGE_FILTERS_KEY\)[\s\S]*?model\.value = kept\.model;\s*search\.value = kept\.text;/, 'the pickers start from the kept choices');
+  assert.match(wire, /keepFilters\(USAGE_FILTERS_KEY, usageChosen\);[\s\S]*?\n  show\(\);\n/, 'every change is kept, and the first draw is already narrowed');
 });

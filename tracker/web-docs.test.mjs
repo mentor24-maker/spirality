@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { REPORT_SECTIONS, reportSectionFor, renderReportMenu, renderTopFive, renderProgressReports, REPORTS_SHOWN, reportHref, renderMarkdown, unwrapDoc, headingId, renderLoopQueueAnatomy, renderDiagramCut, LOOP_QUEUE_FIGURE_ID, matchCommands, renderCommandList, renderCommandView, renderCommandDetails, commandSummary, commandAbout, commandHref, renderContextDocs, renderLoopQueueDiagram, LOOP_QUEUE_DIAGRAM, LOOP_QUEUE_ARROWS, DIAGRAM_ARROW_HIT_WIDTH, renderArrowDetails, LOOP_QUEUE_STAGES, renderStageDetails, docInfo, docDay, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderDocumentation, DOC_KINDS } from './web/render.mjs';
+import { REPORT_SECTIONS, reportSectionFor, renderReportMenu, renderTopFive, renderProgressReports, REPORTS_SHOWN, reportHref, renderMarkdown, unwrapDoc, headingId, renderLoopQueueAnatomy, renderDiagramCut, LOOP_QUEUE_FIGURE_ID, matchCommands, renderCommandList, renderCommandView, renderCommandDetails, commandSummary, commandAbout, commandHref, renderContextDocs, renderLoopQueueDiagram, LOOP_QUEUE_DIAGRAM, LOOP_QUEUE_ARROWS, DIAGRAM_ARROW_HIT_WIDTH, renderArrowDetails, LOOP_QUEUE_STAGES, renderStageDetails, docInfo, docDay, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderDocumentation, DOC_KINDS, validDocChoices } from './web/render.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
 
@@ -668,4 +668,19 @@ test('a weekly report has a menu drawn from one list of sections, Top Five Devel
   assert.match(src, /REPORT_SECTIONS\.map/, 'the page draws its sections from the list');
   assert.match(src, /Weekly Report, \$\{report\.title\}/);
   assert.match(src, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*const key = reportSectionFor/, 'a menu click stays on the page: no history step, no redraw');
+});
+
+test('Docs draws its table already narrowed by the Kind and search text kept in the browser, a Kind no longer offered being All (SP-738)', () => {
+  const kinds = ['Reference', 'Work Log'];
+  const rows = [{ title: 'UI Doctrine', path: 'docs/UI_DOCTRINE.md', kind: 'Reference' }, { title: 'A change', path: 'docs/work-log/x.md', kind: 'Work Log' }];
+  const kept = validDocChoices({ kind: 'Work Log', text: 'change' }, kinds);
+  assert.deepEqual(kept, { kind: 'Work Log', text: 'change' });
+  assert.equal(filterDocs(rows, kept).length, 1);
+  assert.deepEqual(validDocChoices({ kind: 'Gone', text: 3 }, kinds), { kind: '', text: '' });
+  assert.deepEqual(validDocChoices(undefined, kinds), { kind: '', text: '' });
+  const app = pageScript();
+  const wire = /function wireDocumentation\([\s\S]*?\n\}/.exec(app)[0];
+  assert.match(wire, /validDocChoices\(docChosen \?\? keptFilters\(DOC_FILTERS_KEY\)[\s\S]*?kind\.value = kept\.kind;\s*search\.value = kept\.text;/);
+  assert.match(wire, /keepFilters\(DOC_FILTERS_KEY, docChosen\);[\s\S]*?\n  show\(\);\n/);
+  assert.doesNotMatch(app, /no choice is kept between visits/, 'the comment no longer says otherwise');
 });

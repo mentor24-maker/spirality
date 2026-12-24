@@ -10,9 +10,9 @@
  */
 import {
   renderUsage, renderUsageHeadings, renderUsageBody, renderUsageEditRow, usageDeleteQuestion, usageCountLine,
-  filterUsage, sortUsage, readUsageForm, nextSort,
+  filterUsage, validUsageChoices, sortUsage, readUsageForm, nextSort,
 } from './render.mjs';
-import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, drawAgain, drawSignIn, showError, showMessage, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, putTrail, main, projectToDraw, SignedOut, when, drawAgain, drawSignIn, showError, showMessage, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
 
 /**
  * Draw the report for the project picked here (or on another page, else the
@@ -92,6 +92,10 @@ export async function drawUsage(said = null) {
  * Usage is); Cancel draws the page again. Delete asks first, naming what the
  * row spent.
  */
+/** Where API Usage keeps its table filters in the browser, and the choices held now (so a redraw keeps them when storage is off). */
+const USAGE_FILTERS_KEY = 'tracker-usage-filters';
+let usageChosen = null;
+
 function wireRows(rows, path, { again, fail, readBack }) {
   const table = main.querySelector('table.usage-list');
   if (!table) return;
@@ -100,11 +104,18 @@ function wireRows(rows, path, { again, fail, readBack }) {
   const search = main.querySelector('#usage-search');
   const count = main.querySelector('.usage-count');
   let sort = null;
+  // Kept in the browser: a model no longer offered is Any.
+  const kept = validUsageChoices(usageChosen ?? keptFilters(USAGE_FILTERS_KEY), [...model.options].map((o) => o.value).filter(Boolean));
+  model.value = kept.model;
+  search.value = kept.text;
   const show = () => {
+    usageChosen = { model: model.value, text: search.value };
+    keepFilters(USAGE_FILTERS_KEY, usageChosen);
     const shown = sortUsage(filterUsage(rows, { model: model.value, text: search.value }), sort);
     table.tBodies[0].innerHTML = renderUsageBody(shown, { timeOf: when });
     count.textContent = usageCountLine(shown.length, rows.length);
   };
+  show();
   model.addEventListener('change', show);
   search.addEventListener('input', show);
   table.tHead.addEventListener('click', (e) => {

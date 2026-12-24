@@ -7,8 +7,8 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive, REPORT_SECTIONS, reportSectionFor, renderReportMenu } from './render.mjs';
-import { api, setTitle, main, putTrail, projectToDraw, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused } from './app.mjs';
+import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, validDocChoices, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive, REPORT_SECTIONS, reportSectionFor, renderReportMenu } from './render.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, putTrail, projectToDraw, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused } from './app.mjs';
 
 /**
  * The Docs page (SP-171): the selected project's Context
@@ -329,9 +329,14 @@ function wireDiagramArrows() {
  * drop-down and the search box narrow the rows together as they change, and
  * a click on Title, Kind or Date sorts by it, the other way on a second
  * click. Only the table body and the count line are drawn again; nothing is
- * read again, and no choice is kept between visits. null (the list could
+ * read again. The two choices are kept in the browser (SP-738), a Kind no
+ * longer offered falling back to All. null (the list could
  * not be read) or an empty list has no controls.
  */
+/** Where the Docs section keeps its table filters in the browser, and the choices held now (so a redraw keeps them when storage is off). */
+const DOC_FILTERS_KEY = 'tracker-docs-filters';
+let docChosen = null;
+
 function wireDocumentation(files) {
   const table = main.querySelector('table.spirality-docs');
   if (!files?.length || !table) return;
@@ -340,12 +345,18 @@ function wireDocumentation(files) {
   const search = main.querySelector('#doc-search');
   const count = main.querySelector('.doc-count');
   let sort = null;
+  const kept = validDocChoices(docChosen ?? keptFilters(DOC_FILTERS_KEY), [...kind.options].map((o) => o.value).filter(Boolean));
+  kind.value = kept.kind;
+  search.value = kept.text;
   const show = () => {
+    docChosen = { kind: kind.value, text: search.value };
+    keepFilters(DOC_FILTERS_KEY, docChosen);
     const shown = sortDocs(filterDocs(rows, { kind: kind.value, text: search.value }), sort);
     table.tBodies[0].innerHTML = renderDocBody(shown, docAddress);
     table.hidden = !shown.length;
     count.textContent = docCountLine(shown.length, rows.length);
   };
+  show();
   kind.addEventListener('change', show);
   search.addEventListener('input', show);
   table.tHead.addEventListener('click', (e) => {

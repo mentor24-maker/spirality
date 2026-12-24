@@ -1179,9 +1179,10 @@ test('Reporting: arriving or reloading asks for every project and shows All Proj
   const ask = async (chosen) => {
     const asked = [];
     const api = async (method, path) => { asked.push(path); return path === '/projects' ? { projects } : {}; };
-    const run = new Function('api', 'savedProject', 'timeframeOf', 'reportsPath',
-      `let drawn = 0;\nlet weeklyPick = null;\n${head}return slug;\n}\nreturn drawReporting;`)(
-      api, () => 'beta', () => ({ preset: 'month' }), (slug) => (slug ? `/reports?project=${slug}` : '/reports'));
+    const run = new Function('api', 'savedProject', 'timeframeOf', 'reportsPath', 'keptFilters', 'keptReportChoices', 'SignedOut',
+      `let drawn = 0;\nlet weeklyPick = null;\nlet reportChosen = null;\nconst REPORT_FILTERS_KEY = 'k';\n${head}return slug;\n}\nreturn drawReporting;`)(
+      api, () => 'beta', () => ({ preset: 'month' }), (slug) => (slug ? `/reports?project=${slug}` : '/reports'),
+      () => ({}), () => ({ range: { preset: 'month' }, type: '' }), class SignedOut extends Error {});
     await run(chosen);
     return asked.at(-1);
   };
@@ -1413,4 +1414,20 @@ test('Reporting: the Task Productivity switches live outside drawReporting, so a
   assert.doesNotMatch(fn, /const off = \{\};/, 'a redraw no longer makes a fresh record');
   assert.match(fn, /productivityChart\(f\.days, chartFrom, chartOff\)/, 'the first draw of a redraw uses the kept record');
   assert.match(fn, /const off = chartOff;/, 'a click flips the kept record');
+});
+
+test('Reporting starts from the Type and timeframe kept in the browser, working a preset out again from today (SP-738)', () => {
+  const src = pageScript();
+  const pick = (name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(src)[0];
+  const frames = /const TIMEFRAMES = \[[\s\S]*?\n\];/.exec(src)[0];
+  const code = `${frames}\n${pick('pickerDay')}\n${pick('timeframeOf')}\n${pick('localDay')}\n${pick('keptReportChoices')}\nreturn keptReportChoices;`;
+  const kept = new Function(code)();
+  const today = new Date(2026, 11, 24);
+  assert.deepEqual(kept({ type: 'Fix', preset: 'all', from: '', to: '' }, today), { range: { preset: 'all', from: '', to: '' }, type: 'Fix' });
+  assert.deepEqual(kept({ type: '', preset: 'week', from: '2020-01-01', to: '2020-01-08' }, today), { range: { preset: 'week', from: '2026-12-17', to: '2026-12-24' }, type: '' }, 'a preset is dated from today, not from the day it was picked');
+  assert.deepEqual(kept({ type: 'UX', preset: 'custom', from: '2026-11-01', to: 'junk' }, today), { range: { preset: 'custom', from: '2026-11-01', to: '' }, type: 'UX' }, 'a custom range keeps its days');
+  assert.deepEqual(kept(null, today), { range: { preset: 'month', from: '2026-11-24', to: '2026-12-24' }, type: '' }, 'nothing kept is the usual Last 30 Days');
+  assert.deepEqual(kept({ preset: 'nonsense', type: 7 }, today).range.preset, 'month');
+  assert.match(src, /\(\{ range, type \} = keptReportChoices\(reportChosen \?\? keptFilters\(REPORT_FILTERS_KEY\)\)\);/, 'arriving reads them');
+  assert.match(src, /reportChosen = \{ type: r\.type \?\? '', preset: range\.preset, from: range\.from, to: range\.to \};\s*keepFilters\(REPORT_FILTERS_KEY, reportChosen\);/, 'every draw keeps what it drew');
 });
