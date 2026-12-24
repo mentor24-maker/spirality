@@ -379,6 +379,9 @@ is a ticket in that project's own queue, filed once Spirality's side is Live:
    Upwork Blaster were named onto release-5 (Reel Spinner already ran it),
    because release-4 lacked the usage cutoff (ff10417), and their lane
    runners were restarted.
+   On 2026-12-24, after SP-742, those six and Reel Spinner were named onto
+   release-6. No runner needed a restart: `scripts/loop_runner.sh` had not
+   changed since release-5.
 6. In each project's queue: remove the copied loop (`loop/`, the copied
    `.claude/` skills and hooks) and, in StarCaster, the tracker posting in
    `scripts/lib/clickup.cjs` and the watchdogs in `run_bus_relay.sh`.
