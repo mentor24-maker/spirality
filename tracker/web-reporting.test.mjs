@@ -475,7 +475,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><\/div>\s*<form class="report-scope">/);
   assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
   assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
-  assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom\) : ''\}<\/figure>\s*<\/div>/);
+  assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom, chartOff\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.productivity-row \{ display: flex; align-items: stretch;/);
@@ -1404,4 +1404,13 @@ test('Reporting: the Weekly Reports list shows ten, Show More Reports holds the 
   assert.doesNotMatch(css, /recent-pickers|recent-rows/);
   assert.match(css, /--weekly-gradient-from: #c2f5e6;/);
   assert.match(css, /\.weekly-reports \{[^}]*border: 1px solid var\(--navy\)[^}]*linear-gradient\(to bottom, var\(--weekly-gradient-from\), var\(--bg-surface\)\)/);
+});
+
+test('Reporting: the Task Productivity switches live outside drawReporting, so a filter change keeps them (SP-736)', () => {
+  const app = pageScript();
+  const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
+  assert.match(app, /^const chartOff = \{\};$/m, 'the on/off record is made once, at the top of the file');
+  assert.doesNotMatch(fn, /const off = \{\};/, 'a redraw no longer makes a fresh record');
+  assert.match(fn, /productivityChart\(f\.days, chartFrom, chartOff\)/, 'the first draw of a redraw uses the kept record');
+  assert.match(fn, /const off = chartOff;/, 'a click flips the kept record');
 });
