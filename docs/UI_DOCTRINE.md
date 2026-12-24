@@ -234,6 +234,8 @@ never sets its own height, padding or colour; it takes a kind.
   under the title row. Its words are `--text-md`, the one button larger than
   `--text-sm`. In the box, Suggest and Submit Task are green too (SP-730); the
   submit button is blue while it reads Suggest Titles, as that files nothing.
+  Its Project dropdown has a 3px `--btn-green` border while it reads Pick a
+  Project, and the ordinary one once a project is picked (SP-735).
   Every other "Add…" button stays blue.
 
 **Not a kind.** These buttons draw themselves in rules of their own, and are

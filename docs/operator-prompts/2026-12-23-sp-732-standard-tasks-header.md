@@ -25,3 +25,7 @@ A thread run by hand from Spirality's folder on the MacBook.
 6. > fast track SP-739 too
 
    Led to: SP-739 built by this session, ahead of intake's spec, and stacked on SP-729 because both change the same stylesheet.
+
+7. > fast track SP-735 too
+
+   Led to: [SP-735](http://mac-mini.local:4180/t/SP-735), "On Add Task, put green outline around the Pick a Project field", built by this session and stacked on SP-739 because both change the same stylesheet.

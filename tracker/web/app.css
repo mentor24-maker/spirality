@@ -818,6 +818,8 @@ section.add-task .pane-title h2 { margin: 0; font-size: var(--text-xl); }
 section.add-task .pane-title button.close { border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-primary); }
 section.add-task .pane-foot { margin-top: var(--space-5); }
 section.add-task :is(label, legend) { font-size: var(--text-md); }
+/* SP-735: until a project is picked, the picker wears a 3px green border; the padding gives back the 2px, so nothing moves. */
+select#add-project:has(> option[value=""]:checked) { border: 3px solid var(--btn-green); padding: calc(var(--field-pad-y) - 2px) calc(var(--field-pad-x) - 2px); }
 .suggest-switch[aria-pressed="true"] { background: var(--btn-green-hover); box-shadow: inset 0 0 0 2px var(--ink-primary); }
 /* SP-721: the form and Closest to Launching in two equal halves, stacked on a narrow screen; the Suggest side has the full width. */
 section.add-task .task-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; }
