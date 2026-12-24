@@ -76,6 +76,26 @@ export const FEATURE_PALETTE = Object.freeze([
 ]);
 
 /**
+ * How far a tile's background is darkened toward black, in percent, by how
+ * many times its ticket went into Rework: none, one, two, three or more
+ * (SP-740). app.css has one `.tile.sent-<n>` rule per step; a test holds the
+ * two together and checks the text reads on every shade.
+ */
+export const SENT_BACK_SHADES = Object.freeze([0, 10, 22, 34]);
+
+/** The number of times a tile's ticket was sent back, as a whole number (0 when unknown). */
+export function consoleSentBack(t) {
+  const n = Math.floor(Number(t?.sentBack));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** "Sent back 2 times", or '' for a ticket never sent back. */
+export function sentBackText(t) {
+  const n = consoleSentBack(t);
+  return n ? `Sent back ${n} time${n === 1 ? '' : 's'}` : '';
+}
+
+/**
  * A ticket's feature: its first tag (the loops tag each ticket with its
  * epic's name), passing over `request-form`, which says only where the
  * request came from. Null for a ticket with no such tag, which keeps the
@@ -194,6 +214,7 @@ export function renderTilePopup(t, now = Date.now()) {
   if (held) lines.push([null, `Waiting: ${held}`]);
   if (type) lines.push(['Type', type.charAt(0).toUpperCase() + type.slice(1)]);
   if (feature) lines.push(['Feature', feature]);
+  if (sentBackText(t)) lines.push([null, sentBackText(t)]);
   if (t?.assignee) lines.push(['Assigned To', String(t.assignee)]);
   if (pr) lines.push(['Pull Request', `#${pr}`]);
   return `<strong class="pop-title">${escapeHtml(id)}: ${escapeHtml(t?.name ?? '')}</strong>`
@@ -230,8 +251,9 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   const ready = status === 'Ready to launch';
   const merging = ready && t?.mergeStands === true;
   const stageWord = ready ? (merging ? 'Merging' : 'Ready') : status;
-  const spoken = `${label}. ${status}${merging ? ' (merging)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}.`;
-  const classes = `tile${size ? ` ${size}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
+  const spoken = `${label}. ${status}${merging ? ' (merging)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
+  const sent = consoleSentBack(t);
+  const classes = `tile${size ? ` ${size}` : ''}${sent ? ` sent sent-${Math.min(sent, SENT_BACK_SHADES.length - 1)}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
   return `<a class="${classes}"${marked}${attrs} href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`
     + `<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span>`

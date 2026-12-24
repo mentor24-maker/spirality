@@ -131,6 +131,9 @@
   --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.18);
   --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.15);
   --shadow-float: 0 4px 16px rgba(0, 0, 0, 0.15);
+  /* SP-740: what a tile darkens toward as its ticket is sent back to Rework, and the glow behind its number (a sent-back tile's own shade). */
+  --tile-shade-ink: #000000;
+  --tile-glow: var(--bg-surface);
   --tile-prefix-on-feature: rgba(255, 255, 255, 0.6);
   /* A Console tile's feature colour (SP-234), in render.mjs FEATURE_PALETTE's order. */
   --feature-0: #ffd6d6;
@@ -1141,7 +1144,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-picture { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
 .tile-logo { max-width: 70%; max-height: 4.5rem; object-fit: contain; opacity: 0.45; }
 .tile-prefix { font-size: var(--tile-prefix-size); font-weight: 800; letter-spacing: 0.05em; color: var(--border-light); }
-.tile-number { position: absolute; top: 2.1rem; left: 0; right: 0; text-align: center; font-size: var(--text-lg); font-weight: 700; text-shadow: 0 0 6px var(--bg-surface), 0 0 3px var(--bg-surface), 0 0 1px var(--bg-surface); }
+.tile-number { position: absolute; top: 2.1rem; left: 0; right: 0; text-align: center; font-size: var(--text-lg); font-weight: 700; text-shadow: 0 0 6px var(--tile-glow, var(--bg-surface)), 0 0 3px var(--tile-glow, var(--bg-surface)), 0 0 1px var(--tile-glow, var(--bg-surface)); }
 .tile-facts { display: grid; grid-template-columns: 1fr auto auto; gap: var(--space-1); align-items: center; padding: 0.25rem 0.35rem; border-top: 1px solid var(--border-black); font-size: var(--text-xs); white-space: nowrap; }
 .tile-facts .stage { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .tile-facts .stage.coloured { color: var(--stage-text); }
@@ -1160,6 +1163,12 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile.feature { background: var(--feature); }
 .tile.feature .tile-facts { background: var(--bg-surface); }
 .tile.feature .tile-prefix { color: var(--tile-prefix-on-feature); }
+/* SP-740: each time a ticket goes into Rework its tile darkens one step (render.mjs SENT_BACK_SHADES), over its feature colour if it has one. The facts strip stays white and the glow behind the number takes the tile's shade. */
+.tile.sent-1 { --tile-glow: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 10%); background: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 10%); }
+.tile.sent-2 { --tile-glow: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 22%); background: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 22%); }
+.tile.sent-3 { --tile-glow: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 34%); background: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 34%); }
+.tile.sent .tile-facts { background: var(--bg-surface); }
+.tile.sent .tile-prefix { color: var(--tile-prefix-on-feature); }
 .tile.dimmed { opacity: 0.25; }
 /* On the map a Live tile's fade (.console-map .tile[data-fade]) is as specific as this and comes earlier, so a pick still dims it. */
 .console-map .tile.dimmed { opacity: 0.25; }
