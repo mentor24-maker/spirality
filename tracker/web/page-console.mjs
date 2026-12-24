@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ } from './render.mjs';
+import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup } from './render.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch } from './page-tasks.mjs';
 import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
@@ -201,8 +201,8 @@ function wireRouteHelp() {
  * `.tile-popup-text` holds (renderTilePopup). It opens about POPUP_DELAY_MS
  * after the mouse rests on a tile, or at once when a tile takes keyboard
  * focus; it closes when the mouse or focus leaves, or on Escape. Placed from
- * script (no inline style), below the tile, flipping above or to the left so
- * it stays whole on screen. A tap on a touch screen opens the ticket as ever.
+ * script (no inline style), above the tile, clear of the cursor, their left
+ * edges in line; below it when there is no room (placePopup). A tap on a touch screen opens the ticket as ever.
  */
 const POPUP_DELAY_MS = 300;
 let popup = null;
@@ -226,14 +226,8 @@ function showPopup(anchor) {
   popup.innerHTML = text.innerHTML;
   popup.classList.add('shown');
   const a = anchor.getBoundingClientRect();
-  const { width, height } = popup.getBoundingClientRect();
-  const room = document.documentElement.clientWidth;
-  const high = document.documentElement.clientHeight;
-  const gap = 8;
-  let top = a.bottom + gap;
-  if (top + height > high) top = Math.max(gap, a.top - gap - height);
-  let left = a.left;
-  if (left + width > room - gap) left = Math.max(gap, room - gap - width);
+  const screen = { top: document.querySelector('body > header').getBoundingClientRect().bottom, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
+  const { top, left } = placePopup(a, popup.getBoundingClientRect(), screen);
   popup.style.setProperty('top', `${top + window.scrollY}px`);
   popup.style.setProperty('left', `${left + window.scrollX}px`);
 }

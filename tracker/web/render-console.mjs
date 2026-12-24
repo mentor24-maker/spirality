@@ -151,6 +151,23 @@ export function consoleHeld(t) {
 }
 
 /**
+ * Where a tile's popup goes on screen (SP-734), in pixels from the window's
+ * top left. `tile` is the tile's box, `popup` the popup's size, `screen` the
+ * window's, its `top` the bottom of the page header, which stays in front of
+ * everything as the page scrolls. Above the tile, `gap` clear of it, left edges in line, so the
+ * cursor resting on the tile covers none of it; below the tile when there is
+ * no room above; slid left when it would run off the right edge. With room on
+ * neither side, as low as it can be and stay whole.
+ */
+export function placePopup(tile, popup, screen, gap = 8) {
+  const above = tile.top - gap - popup.height;
+  const below = tile.bottom + gap;
+  const top = above >= screen.top ? above : Math.max(screen.top, Math.min(below, screen.height - popup.height));
+  const left = Math.max(gap, Math.min(tile.left, screen.width - gap - popup.width));
+  return { top, left };
+}
+
+/**
  * What a Console tile's popup holds (SP-686), as HTML from one ticket: its id
  * and full title, its short description (`summary`, already shortened by the
  * server), then one line per detail it has a value for: stage and time in it,
