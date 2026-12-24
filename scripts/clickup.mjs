@@ -46,6 +46,7 @@ import { mergeChoiceStandsOnPass } from '../lib/loopTrail.js';
 import { checkProductionSql } from '../lib/productionSql.mjs';
 import { buildCard, readMergeChoice, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, sqlFilesWithoutBlock, sqlHandoffRefusal, databaseFiles, sqlBlockFor, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, urlPath, CONTEXT_MIN_WORDS, CONTEXT_MAX_WORDS } from './lib/operatorCard.mjs';
 import { isMachineAuthored, isOperatorAuthored, stripMachineMarker } from './lib/machineComment.mjs';
+import { isGivenUp } from './lib/givenUp.mjs';
 import { parseHumanHours, findHumanHours } from '../lib/humanHours.js';
 import { createClickupTracker } from './tracker/clickupTracker.mjs';
 import { createApiTracker, trackerTokenEnv } from './tracker/apiTracker.mjs';
@@ -252,7 +253,9 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   whoami                                          prove the token works and say who it acts as
   repo-check                                      does the tracker project's GitHub repository agree with githubRepo? (exit 1 if not)
   lists [--space <id>]                            resolve list ids by name (default: the project's space)
-  queue [--list <id>] [--claimable [--note-holds] | --status S [--unbuilt]]  the tickets, one per line: id, status, priority, created, name.
+  queue [--list <id>] [--claimable [--note-holds] | --status S [--unbuilt] [--not-given-up]]  the tickets, one per line: id, status, priority, created, name.
+                                                  --not-given-up leaves out a ticket loop-intake's newest note gave up on, unless
+                                                  Dane wrote after it (the intake work check's rule, SP-724)
                                                   --claimable leaves out a Queued ticket that shares a file with an open pull
                                                   request or a ticket in Building (SP-351); --note-holds tells it why, once
   pass-reconcile                                  FIRST in every build pass: the ticket the last runner pass claimed and left
@@ -1589,6 +1592,10 @@ if (cmd === 'whoami') {
     console.error('--unbuilt goes with --status: it drops built tickets from one status\'s list.');
     process.exit(2);
   }
+  if (flag('not-given-up') && !status) {
+    console.error('--not-given-up goes with --status: it drops tickets intake gave up on from one status\'s list.');
+    process.exit(2);
+  }
   // --claimable reads the markdown description, as claim does (waitsOnText).
   const tasks = await fetchAllTasks(list, { markdown: claimable });
   let wanted;
@@ -1638,21 +1645,25 @@ if (cmd === 'whoami') {
   } else {
     wanted = status ? tasks.filter((t) => (t.status?.status ?? '').toLowerCase() === status.toLowerCase()) : tasks.slice();
     wanted.sort(compareWithinStatus);
-    if (flag('unbuilt')) {
-      // A ticket a loop sign-in already opened a pull request for is built
-      // work (a builder job's ticket): leave it out. Comments that cannot
-      // be read keep the ticket, so a real request is never hidden.
+    if (flag('unbuilt') || flag('not-given-up')) {
+      // --unbuilt: a ticket a loop sign-in already opened a pull request for
+      // is built work (a builder job's ticket): leave it out. --not-given-up
+      // (SP-724): leave out one loop-intake gave up on, by the skill's own
+      // step 1 rule (lib/givenUp.mjs). Each ticket's comments are read once.
+      // Comments that cannot be read keep the ticket, so a real request is
+      // never hidden.
       const kept = [];
       for (const t of wanted) {
         const read = await readCommentsOrProblem(t.id);
         if (read.problem) {
-          console.error(`kept ${t.id}: its comments could not be read (${read.problem}), so it is not known to be built`);
+          console.error(`kept ${t.id}: its comments could not be read (${read.problem}), so it is not known to be ${flag('unbuilt') ? 'built' : 'given up on'}`);
           kept.push(t);
           continue;
         }
-        const pr = findPullRequest(read.comments);
-        if (pr) console.error(`skipped ${t.id}: already built, PR opened: ${pr.url}`);
-        else kept.push(t);
+        const pr = flag('unbuilt') ? findPullRequest(read.comments) : null;
+        if (pr) { console.error(`skipped ${t.id}: already built, PR opened: ${pr.url}`); continue; }
+        if (flag('not-given-up') && isGivenUp(read.comments, OPERATOR_ID)) { console.error(`skipped ${t.id}: loop-intake gave up on it`); continue; }
+        kept.push(t);
       }
       wanted = kept;
     }
