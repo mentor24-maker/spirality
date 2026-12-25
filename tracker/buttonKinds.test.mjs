@@ -142,37 +142,37 @@ test('the four kinds and two sizes are drawn as UI_DOCTRINE section 3 lists them
     '--btn-blue': '#0000cc', '--btn-blue-hover': '#0000a3', '--btn-blue-disabled': '#aaaacc',
     '--btn-green': '#00cc00', '--btn-green-hover': '#00a300', '--btn-green-disabled': '#aaccaa',
     '--btn-danger-flat': '#cc0000', '--btn-danger-flat-hover': '#a30000', '--btn-danger-flat-disabled': '#ccaaaa',
-    '--btn-flat-ink': '#ffffff',
+    '--btn-text': '#ffffff',
   };
   for (const [name, value] of Object.entries(fills)) assert.equal(tokens.get(name), value, name);
 
   const base = rule('.btn');
   for (const [p, v] of Object.entries({
-    height: 'var(--btn-height)', padding: '0 0.875rem', border: '1px solid var(--border-strong)',
-    'border-radius': 'var(--radius-btn)', background: 'var(--bg-surface)', color: 'var(--ink-primary)',
+    height: 'var(--btn-height)', padding: '0 var(--btn-pad-x)', border: '1px solid var(--btn-secondary-border)',
+    'border-radius': 'var(--radius-btn)', background: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-ink)',
     'font-size': 'var(--text-sm)', 'font-weight': '600', 'line-height': '1.2', 'white-space': 'nowrap',
     width: 'fit-content', 'min-width': 'fit-content', flex: '0 0 auto',
   })) assert.equal(base[p], v, `.btn ${p}`);
-  assert.equal(rule('.btn:hover:not(:disabled)').background, 'var(--bg-hover)');
-  assert.equal(rule('.btn:hover:not(:disabled)')['border-color'], 'var(--ink-secondary)');
-  assert.equal(rule('.btn:disabled, .btn[aria-disabled="true"]').color, 'var(--ink-muted)');
-  assert.equal(rule('.btn:disabled, .btn[aria-disabled="true"]')['border-color'], 'var(--border-light)');
+  assert.equal(rule('.btn:hover:not(:disabled)').background, 'var(--btn-secondary-hover-bg)');
+  assert.equal(rule('.btn:hover:not(:disabled)')['border-color'], 'var(--btn-secondary-hover-border)');
+  assert.equal(rule('.btn:disabled, .btn[aria-disabled="true"]').color, 'var(--btn-secondary-disabled-ink)');
+  assert.equal(rule('.btn:disabled, .btn[aria-disabled="true"]')['border-color'], 'var(--btn-secondary-disabled-border)');
 
   for (const [kind, fill] of [['btn-primary', '--btn-blue'], ['btn-save', '--btn-green'], ['btn-danger', '--btn-danger-flat']]) {
     assert.equal(rule(`.${kind}`).background, `var(${fill})`, kind);
-    assert.equal(rule(`.${kind}`).color, 'var(--btn-flat-ink)', `${kind}: white text`);
+    assert.equal(rule(`.${kind}`).color, 'var(--btn-text)', `${kind}: white text`);
     assert.equal(rule(`.${kind}:hover:not(:disabled)`).background, `var(${fill}-hover)`, `${kind} hover`);
     assert.equal(rule(`.${kind}:disabled, .${kind}[aria-disabled="true"]`).background, `var(${fill}-disabled)`, `${kind} disabled`);
   }
   // The orange kind (a report that he did the steps himself) has a fill, a hover and a paler disabled look (the page disables word buttons while an answer posts).
   assert.equal(rule('.btn-steps').background, 'var(--btn-orange)');
-  assert.equal(rule('.btn-steps').color, 'var(--btn-flat-ink)');
+  assert.equal(rule('.btn-steps').color, 'var(--btn-text)');
   assert.equal(rule('.btn-steps:hover:not(:disabled)').background, 'var(--btn-orange-hover)');
   assert.equal(rule('.btn-steps:disabled, .btn-steps[aria-disabled="true"]').background, 'var(--btn-orange-disabled)');
   assert.equal(rule('.quick .action-pod:has(.steps-card)').border, '2px solid var(--btn-orange)');
   const small = rule('.btn-sm');
   assert.equal(small.height, 'var(--btn-height-sm)');
-  assert.equal(small.padding, '0 0.625rem');
+  assert.equal(small.padding, '0 var(--btn-pad-x-sm)');
   assert.equal(small['font-size'], 'var(--text-xs)');
 
   const focus = rule('.btn:focus-visible');

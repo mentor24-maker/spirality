@@ -9,7 +9,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { declarationsOf, rootTokens, resolveColour } from './cssTokens.mjs';
+import { contrast } from './web/render-common.mjs';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS, pageScript } from './pageScripts.mjs';
 
 const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
@@ -21,12 +23,12 @@ const DOCTRINE_TOKENS = {
   '--text-lg': '1.1rem', '--text-xl': '1.25rem', '--text-2xl': '1.5rem', '--text-3xl': '2rem', '--text-4xl': '2.875rem',
   '--page-title-size': 'var(--text-2xl)', '--tasks-title-size': '1.75rem', '--page-desc-size': 'var(--text-sm)',
   '--leading-tight': '1.25', '--leading-normal': '1.5',
-  '--ink-primary': '#000000', '--ink-secondary': '#475569', '--ink-muted': '#94a3b8', '--ink-warning': '#b45309',
+  '--ink-primary': '#000000', '--ink-secondary': '#475569', '--ink-muted': '#5f6e85', '--ink-warning': '#b45309',
   '--border-light': '#e2e8f0', '--border-strong': '#cbd5e1', '--border-black': '#000000',
   '--bg-page': '#ffffff', '--bg-surface': '#ffffff', '--bg-input': '#f7f9fc', '--bg-hover': '#f1f5f9',
   '--status-ok': '#16a34a', '--status-ok-bg': '#dcfce7', '--status-ok-ink': '#15803d',
-  '--status-warn': '#d97706', '--status-warn-bg': '#fef3c7', '--status-warn-ink': '#b45309',
-  '--focus-ring-color': '#2563eb', '--tab-selected': '#0b82d4', '--mark-bg': '#fff3b0',
+  '--status-warn': '#d97706', '--status-warn-bg': '#fef3c7', '--status-warn-ink': 'var(--ink-warning)',
+  '--focus-ring-color': '#2563eb', '--tab-selected': '#0a74bd', '--mark-bg': '#fff3b0',
   '--space-1': '4px', '--space-2': '6px', '--space-3': '8px', '--space-4': '12px',
   '--space-5': '16px', '--space-6': '24px', '--space-7': '32px', '--space-8': '48px',
   '--radius-btn': '10px', '--radius-input': '8px', '--radius-container': '20px',
@@ -98,4 +100,149 @@ test('every icon is drawn at stroke 1 (UI_DOCTRINE section 10)', () => {
   }
   assert.deepEqual(found, []);
   assert.ok(pageScript().includes('stroke-width="1"'), 'the icons were found');
+});
+
+// The shared group (docs/UI_DOCTRINE.md section 2): the names and values every
+// Alphire app draws its screens with. Spirality keeps its own list here, never
+// a copy of the shared stylesheet (that repository is private, this one is
+// public). The fingerprint is a SHA-256 of the sorted "name: value" lines; it
+// and the commit below are updated together, in the pull request that brings
+// Spirality to a new shared commit.
+const SHARED_FROM_COMMIT = '648c593cd33138be1b38d6eaa78cfc1c0d451b41';
+const SHARED_FINGERPRINT = '9d1abace1e38c115658e42d1b83492d2990e5e395035e68455dcfcbf54cb3f67';
+const SHARED = {
+  '--font-sans': '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+  '--font-mono': 'ui-monospace, Menlo, monospace',
+  '--text-xs': '0.75rem',
+  '--text-sm': '0.82rem',
+  '--text-base': '0.9rem',
+  '--text-md': '1rem',
+  '--text-lg': '1.1rem',
+  '--text-xl': '1.25rem',
+  '--text-2xl': '1.5rem',
+  '--text-3xl': '2rem',
+  '--text-4xl': '2.875rem',
+  '--text-code': '0.9em',
+  '--page-title-size': 'var(--text-2xl)',
+  '--page-desc-size': 'var(--text-sm)',
+  '--leading-tight': '1.25',
+  '--leading-normal': '1.5',
+  '--ink-primary': '#000000',
+  '--ink-secondary': '#475569',
+  '--ink-muted': '#5f6e85',
+  '--ink-warning': '#b45309',
+  '--ink-error': 'var(--btn-danger-flat)',
+  '--link-ink': '#0066cc',
+  '--border-light': '#e2e8f0',
+  '--border-strong': '#cbd5e1',
+  '--border-black': '#000000',
+  '--bg-page': '#ffffff',
+  '--bg-surface': '#ffffff',
+  '--bg-input': '#f7f9fc',
+  '--bg-hover': '#f1f5f9',
+  '--status-ok': '#16a34a',
+  '--status-ok-bg': '#dcfce7',
+  '--status-ok-ink': '#15803d',
+  '--status-warn': '#d97706',
+  '--status-warn-bg': '#fef3c7',
+  '--status-warn-ink': 'var(--ink-warning)',
+  '--focus-ring-color': '#2563eb',
+  '--tab-selected': '#0a74bd',
+  '--mark-bg': '#fff3b0',
+  '--btn-text': '#ffffff',
+  '--btn-green': '#00cc00',
+  '--btn-green-hover': '#00a300',
+  '--btn-green-disabled': '#aaccaa',
+  '--btn-blue': '#0000cc',
+  '--btn-blue-hover': '#0000a3',
+  '--btn-blue-disabled': '#aaaacc',
+  '--btn-danger-flat': '#cc0000',
+  '--btn-danger-flat-hover': '#a30000',
+  '--btn-danger-flat-disabled': '#ccaaaa',
+  '--btn-secondary-bg': 'var(--bg-surface)',
+  '--btn-secondary-ink': 'var(--ink-primary)',
+  '--btn-secondary-border': 'var(--border-strong)',
+  '--btn-secondary-hover-bg': 'var(--bg-hover)',
+  '--btn-secondary-hover-border': 'var(--ink-secondary)',
+  '--btn-secondary-disabled-ink': '#94a3b8',
+  '--btn-secondary-disabled-border': 'var(--border-light)',
+  '--message-success': '#2f855a',
+  '--message-error': '#c53030',
+  '--message-info': '#1a73e8',
+  '--table-head-bg': '#000000',
+  '--table-head-ink': '#ffffff',
+  '--table-filter-bg': '#b8e0ff',
+  '--table-filter-ink': '#0b3d7a',
+  '--space-1': '4px',
+  '--space-2': '6px',
+  '--space-3': '8px',
+  '--space-4': '12px',
+  '--space-5': '16px',
+  '--space-6': '24px',
+  '--space-7': '32px',
+  '--space-8': '48px',
+  '--radius-sm': '4px',
+  '--radius-input': '8px',
+  '--radius-btn': '10px',
+  '--radius-container': '20px',
+  '--radius-pill': '999px',
+  '--btn-height': '32px',
+  '--btn-height-sm': '24px',
+  '--btn-pad-x': '0.875rem',
+  '--btn-pad-x-sm': '0.625rem',
+  '--icon-btn-size': 'var(--btn-height)',
+  '--icon-btn-size-sm': 'var(--btn-height-sm)',
+  '--field-w-number': 'calc(6ch + 2rem)',
+  '--field-w-short': 'calc(24ch + 2rem)',
+  '--field-w-long': 'calc(48ch + 2rem)',
+  '--field-pad-y': 'calc(0.55rem - 2px)',
+  '--field-pad-x': '0.75rem',
+  '--field-label-min': '140px',
+  '--field-label-max': '16rem',
+  '--table-head-pad-y': 'calc(0.65rem - 2px)',
+  '--table-row-pad-y': '0.5rem',
+  '--table-cell-pad-x': '0.85rem',
+};
+const sharedFingerprint = (entries) => createHash('sha256')
+  .update(entries.slice().sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => `${name}: ${value}\n`).join('')).digest('hex');
+
+test('the shared group in :root has every shared name at its shared value, and says which', () => {
+  const tokens = rootTokens(CSS);
+  const wrong = Object.entries(SHARED)
+    .filter(([name, value]) => tokens.get(name) !== value)
+    .map(([name, value]) => `${name}: shared value ${value}, found ${tokens.get(name) ?? '(missing)'}`);
+  assert.deepEqual(wrong, [], `the shared group differs from the list (commit ${SHARED_FROM_COMMIT.slice(0, 7)})`);
+});
+
+test('the shared list matches its recorded fingerprint, so editing one value in both places is noticed', () => {
+  assert.equal(sharedFingerprint(Object.entries(SHARED)), SHARED_FINGERPRINT,
+    `the list changed: bring Spirality to a new shared commit on purpose, then record that commit and this fingerprint`);
+});
+
+test('the shared group comes first in :root, then Spirality\'s own, and the own group repeats no shared name', () => {
+  const all = CSS.slice(CSS.indexOf(':root {'));
+  const own = all.indexOf("Spirality's own:");
+  assert.ok(own > 0, 'a Spirality own group follows the shared one');
+  const before = new Set([...all.slice(0, own).matchAll(/^\s+(--[\w-]+):/gm)].map((m) => m[1]));
+  const after = [...all.slice(own, all.indexOf('\n}')).matchAll(/^\s+(--[\w-]+):/gm)].map((m) => m[1]);
+  assert.deepEqual([...before].sort(), Object.keys(SHARED).sort(), 'the shared group holds exactly the shared names');
+  assert.deepEqual(after.filter((name) => before.has(name)), []);
+});
+
+test('the colours the shared values darkened can be read on the grounds they are drawn on', () => {
+  const colour = (name) => resolveColour(CSS, `var(${name})`);
+  for (const [ink, ground, least] of [
+    ['--ink-muted', '--bg-surface', 4.5], ['--ink-muted', '--bg-input', 4.5], ['--ink-muted', '--bg-hover', 4.5],
+    ['--tab-selected', '--bg-surface', 4.5],
+    ['--btn-text', '--message-success', 4.5], ['--btn-text', '--message-error', 4.5],
+    ['--status-warn-ink', '--status-warn-bg', 4.5],
+  ]) assert.ok(contrast(colour(ink), colour(ground)) >= least, `${ink} on ${ground}`);
+});
+
+test('--btn-flat-ink is gone from the tracker, and no rule still writes a size the shared tokens name', () => {
+  assert.ok(!rootTokens(CSS).has('--btn-flat-ink'));
+  assert.ok(!CSS.includes('btn-flat-ink'));
+  const same = outsideRoot.filter((d) => (d.selector === '.btn' && d.property === 'padding' && d.value === '0 0.875rem')
+    || (d.selector === 'th, td' && d.property === 'padding' && d.value === '0.5rem 0.85rem'));
+  assert.deepEqual(same, []);
 });

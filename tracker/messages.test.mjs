@@ -43,8 +43,8 @@ test('the strip sits between the header and the page, in normal flow, and starts
   assert.match(message, /font-weight: 500;/);
   assert.match(message, /color: #ffffff;/);
   assert.doesNotMatch(message, /position:/, 'never floating over the work');
-  assert.match(rule('.message-success'), /background: #38a169;/);
-  assert.match(rule('.message-error'), /background: #e53e3e;/);
+  assert.match(rule('.message-success'), /background: #2f855a;/);
+  assert.match(rule('.message-error'), /background: #c53030;/);
   assert.match(rule('.message-info'), /background: #1a73e8;/);
   assert.match(rule('.saved-card'), /animation: saved-card-fade 3s/);
   assert.doesNotMatch(rule('.saved-card'), /position:/);

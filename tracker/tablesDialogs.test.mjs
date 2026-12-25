@@ -52,8 +52,8 @@ test('the heading row is black with bold white text, the filter row light blue, 
   const filter = 'thead tr.table-filter-row th';
   assert.equal(resolveColour(CSS, valueOf(filter, 'background')), '#b8e0ff');
   assert.equal(resolveColour(CSS, valueOf(filter, 'color')), '#0b3d7a');
-  assert.equal(valueOf('thead th', 'padding-top'), 'calc(0.65rem - 2px)');
-  assert.match(valueOf('th, td', 'padding') ?? '', /^0\.5rem 0\.85rem$/, 'body rows are 0.5rem top and bottom');
+  assert.equal(valueOf('thead th', 'padding-top'), 'var(--table-head-pad-y)');
+  assert.match(valueOf('th, td', 'padding') ?? '', /^var\(--table-row-pad-y\) var\(--table-cell-pad-x\)$/, 'body rows are 0.5rem top and bottom');
   // No later rule paints a heading cell another colour: the black row is every table's.
   const repainted = DECLS.filter((d) => /\bth\b/.test(d.selector) && !d.selector.startsWith('thead') && /^(?:color|background(?:-color)?)$/.test(d.property))
     .filter((d) => !/th\[scope="row"\]/.test(d.selector));

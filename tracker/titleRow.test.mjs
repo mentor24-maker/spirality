@@ -189,7 +189,7 @@ test('List / Lanes / Console and the Settings tabs are one tab bar (UI_DOCTRINE 
   assert.equal(chosen['font-weight'], '700');
   assert.equal(chosen['border-bottom-color'], 'var(--tab-selected)');
   assert.match(tab['border-bottom'], /^3px solid /, 'a 3px underline');
-  assert.equal(rootTokens(CSS).get('--tab-selected'), '#0b82d4');
+  assert.equal(rootTokens(CSS).get('--tab-selected'), '#0a74bd');
   // The segmented control is gone, and no page draws one again.
   assert.ok(!declarations.some((d) => /(?:^|[\s,])\.views\b/.test(d.selector)), 'no .views rule left in app.css');
   for (const [file, source] of Object.entries(SOURCES)) {

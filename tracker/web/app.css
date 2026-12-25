@@ -3,7 +3,8 @@
    The names and values are StarCaster's (its src/css/_variables.css), so the two can be compared line for line.
    A literal colour or font size anywhere below :root fails `npm run verify` (tracker/cssTokens.test.mjs). */
 :root {
-  /* Type (UI_DOCTRINE 2, Type scale). */
+  /* The shared group: the values every Alphire app draws its screens with (Alphire UX 2). Spirality keeps its own list of them; tracker/cssTokens.test.mjs holds their fingerprint and fails when one differs. Change a value there and here in the same pull request. */
+  /* Type. */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, Menlo, monospace;
   --text-xs: 0.75rem;
@@ -12,21 +13,21 @@
   --text-md: 1rem;
   --text-lg: 1.1rem;
   --text-xl: 1.25rem;
-  --text-pod-heading: 1.375rem;
-  --text-map-heading: calc(var(--text-base) + 2pt);
   --text-2xl: 1.5rem;
   --text-3xl: 2rem;
   --text-4xl: 2.875rem;
+  --text-code: 0.9em;
   --page-title-size: var(--text-2xl);
-  --tasks-title-size: 1.75rem;
   --page-desc-size: var(--text-sm);
   --leading-tight: 1.25;
   --leading-normal: 1.5;
-  /* Ink, borders, backgrounds (UI_DOCTRINE 2, Colours). */
+  /* Ink, borders, backgrounds. */
   --ink-primary: #000000;
   --ink-secondary: #475569;
-  --ink-muted: #94a3b8;
+  --ink-muted: #5f6e85;
   --ink-warning: #b45309;
+  --ink-error: var(--btn-danger-flat);
+  --link-ink: #0066cc;
   --border-light: #e2e8f0;
   --border-strong: #cbd5e1;
   --border-black: #000000;
@@ -34,9 +35,78 @@
   --bg-surface: #ffffff;
   --bg-input: #f7f9fc;
   --bg-hover: #f1f5f9;
+  /* Status, focus, selection, highlight. */
   --status-ok: #16a34a;
   --status-ok-bg: #dcfce7;
   --status-ok-ink: #15803d;
+  --status-warn: #d97706;
+  --status-warn-bg: #fef3c7;
+  --status-warn-ink: var(--ink-warning);
+  --focus-ring-color: #2563eb;
+  --tab-selected: #0a74bd;
+  --mark-bg: #fff3b0;
+  /* Buttons. */
+  --btn-text: #ffffff;
+  --btn-green: #00cc00;
+  --btn-green-hover: #00a300;
+  --btn-green-disabled: #aaccaa;
+  --btn-blue: #0000cc;
+  --btn-blue-hover: #0000a3;
+  --btn-blue-disabled: #aaaacc;
+  --btn-danger-flat: #cc0000;
+  --btn-danger-flat-hover: #a30000;
+  --btn-danger-flat-disabled: #ccaaaa;
+  --btn-secondary-bg: var(--bg-surface);
+  --btn-secondary-ink: var(--ink-primary);
+  --btn-secondary-border: var(--border-strong);
+  --btn-secondary-hover-bg: var(--bg-hover);
+  --btn-secondary-hover-border: var(--ink-secondary);
+  --btn-secondary-disabled-ink: #94a3b8;
+  --btn-secondary-disabled-border: var(--border-light);
+  /* Messages and tables. */
+  --message-success: #2f855a;
+  --message-error: #c53030;
+  --message-info: #1a73e8;
+  --table-head-bg: #000000;
+  --table-head-ink: #ffffff;
+  --table-filter-bg: #b8e0ff;
+  --table-filter-ink: #0b3d7a;
+  /* Space and corners. */
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --radius-sm: 4px;
+  --radius-input: 8px;
+  --radius-btn: 10px;
+  --radius-container: 20px;
+  --radius-pill: 999px;
+  /* Control sizes. */
+  --btn-height: 32px;
+  --btn-height-sm: 24px;
+  --btn-pad-x: 0.875rem;
+  --btn-pad-x-sm: 0.625rem;
+  --icon-btn-size: var(--btn-height);
+  --icon-btn-size-sm: var(--btn-height-sm);
+  --field-w-number: calc(6ch + 2rem);
+  --field-w-short: calc(24ch + 2rem);
+  --field-w-long: calc(48ch + 2rem);
+  --field-pad-y: calc(0.55rem - 2px);
+  --field-pad-x: 0.75rem;
+  --field-label-min: 140px;
+  --field-label-max: 16rem;
+  --table-head-pad-y: calc(0.65rem - 2px);
+  --table-row-pad-y: 0.5rem;
+  --table-cell-pad-x: 0.85rem;
+
+  /* Spirality's own: parts of the page the shared group has no value for (UI_DOCTRINE 2, The Tracker's Own Tokens). */
+  --text-pod-heading: 1.375rem;
+  --text-map-heading: calc(var(--text-base) + 2pt);
+  --tasks-title-size: 1.75rem;
   --strength-5: #1a7f37;
   --strength-5-bg: #dafbe1;
   --strength-4: #5a8f00;
@@ -47,74 +117,20 @@
   --strength-2-bg: #ffe8d6;
   --strength-1: #cf222e;
   --strength-1-bg: #ffebe9;
-  --status-warn: #d97706;
-  --status-warn-bg: #fef3c7;
-  --status-warn-ink: #b45309;
-  --focus-ring-color: #2563eb;
-  --tab-selected: #0b82d4;
-  --mark-bg: #fff3b0;
-  /* Buttons (UI_DOCTRINE 3; SP-321 gives every button one of the four kinds). */
-  --btn-bg: #000000;
-  --btn-text: #ffffff;
-  --btn-green: #00cc00;
-  --btn-green-hover: #00a300;
-  --btn-green-disabled: #aaccaa;
   --btn-orange: #e8730c;
   --btn-orange-hover: #c25e08;
   --btn-orange-disabled: #e8c4a0;
-  --btn-blue: #0000cc;
-  --btn-blue-hover: #0000a3;
-  --btn-blue-disabled: #aaaacc;
-  --btn-danger-flat: #cc0000;
-  --btn-danger-flat-hover: #a30000;
-  --btn-danger-flat-disabled: #ccaaaa;
-  --btn-flat-ink: #ffffff;
-  --btn-height: 32px;
-  --btn-height-sm: 24px;
-  /* Space and corners (UI_DOCTRINE 2, Space and Corners). */
-  --space-1: 4px;
-  --space-2: 6px;
-  --space-3: 8px;
-  --space-4: 12px;
-  --space-5: 16px;
-  --space-6: 24px;
-  --space-7: 32px;
-  --space-8: 48px;
-  --radius-btn: 10px;
-  --radius-input: 8px;
-  --radius-container: 20px;
   /* Forms (UI_DOCTRINE 6, StarCaster's UI_RULES W7 and W1): a box is as wide as what goes in it, plus 2rem for its padding. */
-  --field-w-number: calc(6ch + 2rem);
-  --field-w-short: calc(24ch + 2rem);
-  --field-w-long: calc(48ch + 2rem);
-  --field-pad-y: calc(0.55rem - 2px);
-  --field-pad-x: 0.75rem;
-  --field-label-min: 140px;
-  --field-label-max: 16rem;
   /* The phone page (/mlist): the smallest a finger can hit (Apple's 44 points). */
   --tap-target: 44px;
-
   /* The tracker's own: parts of the page StarCaster has no token for (UI_DOCTRINE 2, The Tracker's Own Tokens). */
-  --text-code: 0.9em;
   --tile-prefix-size: 3.4rem;
-  --radius-sm: 4px;
-  --radius-pill: 999px;
   --header-bg: #000000;
   --header-ink: #ffffff;
   --header-ink-quiet: #b8b8be;
   --header-warn: #ffcc00;
   --header-alert: #ff453a;
   --header-bus-bg: #ff9f0a;
-  --link-ink: #0066cc;
-  /* The message strip (UI_DOCTRINE 7, SP-323): StarCaster's S9 colours, with white text (--btn-text) on each. */
-  --message-success: #38a169;
-  --message-error: #e53e3e;
-  --message-info: #1a73e8;
-  --table-head-bg: #000000;
-  --table-head-ink: #ffffff;
-  --table-filter-bg: #b8e0ff;
-  --table-filter-ink: #0b3d7a;
-  --ink-error: var(--btn-danger-flat);
   --danger-tint: #fbe9e9;
   --brand-blue: #2b9cf2;
   --brand-blue-tint: #eaf5fe;
@@ -214,7 +230,7 @@ main { box-sizing: border-box; max-width: 1440px; margin: 0 auto; padding: 1.5re
 .message-success { background: var(--message-success); }
 .message-error { background: var(--message-error); }
 .message-info { background: var(--message-info); }
-.message-close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; background: transparent; color: var(--btn-text); border: 1px solid var(--btn-text); border-radius: var(--radius-sm); font-size: var(--text-md); line-height: 1; cursor: pointer; }
+.message-close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: var(--icon-btn-size-sm); height: var(--icon-btn-size-sm); padding: 0; background: transparent; color: var(--btn-text); border: 1px solid var(--btn-text); border-radius: var(--radius-sm); font-size: var(--text-md); line-height: 1; cursor: pointer; }
 .message-close:focus-visible { outline: 2px solid var(--btn-text); outline-offset: 2px; }
 /* After a Save: a small card at the top that fades by itself (UI_DOCTRINE 7). */
 .saved-card { display: flex; gap: var(--space-3); align-items: center; width: fit-content; margin: var(--space-4) auto 0; padding: var(--space-3) var(--space-5); background: var(--bg-surface); color: var(--status-ok-ink); border: 1px solid var(--status-ok); border-radius: var(--radius-input); box-shadow: var(--shadow-card); font-size: var(--text-sm); font-weight: 600; animation: saved-card-fade 3s ease-in forwards; }
@@ -283,9 +299,9 @@ td :is(select, input:not([type="checkbox"], [type="radio"], [type="color"])) { f
    so its heading row stays in sight while the rows scroll under it. The 10rem left free is StarCaster's:
    the heading sticks to the top of the wrap, so the wrap must fit on screen with whatever sits below it. */
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 0.5rem 0.85rem; border-bottom: 1px solid var(--border-light); vertical-align: top; }
+th, td { text-align: left; padding: var(--table-row-pad-y) var(--table-cell-pad-x); border-bottom: 1px solid var(--border-light); vertical-align: top; }
 th { font-size: var(--text-sm); }
-thead th { padding-top: calc(0.65rem - 2px); padding-bottom: calc(0.65rem - 2px); }
+thead th { padding-top: var(--table-head-pad-y); padding-bottom: var(--table-head-pad-y); }
 thead tr:not(.table-filter-row) th { background: var(--table-head-bg); color: var(--table-head-ink); font-weight: 700; border-bottom: 0; }
 thead tr.table-filter-row th { background: var(--table-filter-bg); color: var(--table-filter-ink); font-weight: 400; }
 .table-wrap { box-sizing: border-box; width: 100%; max-height: max(20rem, calc(100vh - 10rem)); overflow: auto; border: 1px solid var(--border-black); border-radius: var(--radius-input); }
@@ -361,26 +377,26 @@ form.sign-in button.link { background: none; border: none; padding: 0; color: in
 button { font: inherit; padding: 0.4rem 1rem; }
 /* The four button kinds and two sizes (UI_DOCTRINE 3, SP-321): every button but the listed exceptions is .btn, plus a kind for a filled one.
    A button never sets its own height, padding or colour; tracker/buttonKinds.test.mjs fails one that has no kind. */
-.btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: 0 0 auto; width: fit-content; min-width: fit-content; height: var(--btn-height); padding: 0 0.875rem; margin: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--bg-surface); color: var(--ink-primary); font-family: inherit; font-size: var(--text-sm); font-weight: 600; line-height: 1.2; white-space: nowrap; text-decoration: none; cursor: pointer; vertical-align: middle; }
+.btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: 0 0 auto; width: fit-content; min-width: fit-content; height: var(--btn-height); padding: 0 var(--btn-pad-x); margin: 0; border: 1px solid var(--btn-secondary-border); border-radius: var(--radius-btn); background: var(--btn-secondary-bg); color: var(--btn-secondary-ink); font-family: inherit; font-size: var(--text-sm); font-weight: 600; line-height: 1.2; white-space: nowrap; text-decoration: none; cursor: pointer; vertical-align: middle; }
 /* .btn's display would beat the browser's own [hidden] { display: none }, so a hidden button (the signed-out page's Sign Out) would still show. */
 .btn[hidden] { display: none; }
-.btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--ink-secondary); }
+.btn:hover:not(:disabled) { background: var(--btn-secondary-hover-bg); border-color: var(--btn-secondary-hover-border); }
 .btn:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
-.btn:disabled, .btn[aria-disabled="true"] { background: var(--bg-surface); border-color: var(--border-light); color: var(--ink-muted); cursor: default; }
-.btn-primary { background: var(--btn-blue); border-color: var(--btn-blue); color: var(--btn-flat-ink); }
+.btn:disabled, .btn[aria-disabled="true"] { background: var(--btn-secondary-bg); border-color: var(--btn-secondary-disabled-border); color: var(--btn-secondary-disabled-ink); cursor: default; }
+.btn-primary { background: var(--btn-blue); border-color: var(--btn-blue); color: var(--btn-text); }
 .btn-primary:hover:not(:disabled) { background: var(--btn-blue-hover); border-color: var(--btn-blue-hover); }
-.btn-primary:disabled, .btn-primary[aria-disabled="true"] { background: var(--btn-blue-disabled); border-color: var(--btn-blue-disabled); color: var(--btn-flat-ink); }
-.btn-save { background: var(--btn-green); border-color: var(--btn-green); color: var(--btn-flat-ink); }
+.btn-primary:disabled, .btn-primary[aria-disabled="true"] { background: var(--btn-blue-disabled); border-color: var(--btn-blue-disabled); color: var(--btn-text); }
+.btn-save { background: var(--btn-green); border-color: var(--btn-green); color: var(--btn-text); }
 .btn-save:hover:not(:disabled) { background: var(--btn-green-hover); border-color: var(--btn-green-hover); }
-.btn-steps { background: var(--btn-orange); border-color: var(--btn-orange); color: var(--btn-flat-ink); }
+.btn-steps { background: var(--btn-orange); border-color: var(--btn-orange); color: var(--btn-text); }
 .btn-steps:hover:not(:disabled) { background: var(--btn-orange-hover); border-color: var(--btn-orange-hover); }
-.btn-steps:disabled, .btn-steps[aria-disabled="true"] { background: var(--btn-orange-disabled); border-color: var(--btn-orange-disabled); color: var(--btn-flat-ink); }
+.btn-steps:disabled, .btn-steps[aria-disabled="true"] { background: var(--btn-orange-disabled); border-color: var(--btn-orange-disabled); color: var(--btn-text); }
 .steps-card { padding: 0.6rem 0.8rem; border: 2px solid var(--btn-orange); border-radius: var(--radius-input); }
-.btn-save:disabled, .btn-save[aria-disabled="true"] { background: var(--btn-green-disabled); border-color: var(--btn-green-disabled); color: var(--btn-flat-ink); }
-.btn-danger { background: var(--btn-danger-flat); border-color: var(--btn-danger-flat); color: var(--btn-flat-ink); }
+.btn-save:disabled, .btn-save[aria-disabled="true"] { background: var(--btn-green-disabled); border-color: var(--btn-green-disabled); color: var(--btn-text); }
+.btn-danger { background: var(--btn-danger-flat); border-color: var(--btn-danger-flat); color: var(--btn-text); }
 .btn-danger:hover:not(:disabled) { background: var(--btn-danger-flat-hover); border-color: var(--btn-danger-flat-hover); }
-.btn-danger:disabled, .btn-danger[aria-disabled="true"] { background: var(--btn-danger-flat-disabled); border-color: var(--btn-danger-flat-disabled); color: var(--btn-flat-ink); }
-.btn-sm { height: var(--btn-height-sm); padding: 0 0.625rem; font-size: var(--text-xs); }
+.btn-danger:disabled, .btn-danger[aria-disabled="true"] { background: var(--btn-danger-flat-disabled); border-color: var(--btn-danger-flat-disabled); color: var(--btn-text); }
+.btn-sm { height: var(--btn-height-sm); padding: 0 var(--btn-pad-x-sm); font-size: var(--text-xs); }
 .toolbar { display: flex; gap: var(--space-7); align-items: center; justify-content: space-between; margin-bottom: 1rem; }
 /* Every filter bar (SP-362, SP-403, UI_DOCTRINE 4): the Tasks page's second row and Reporting's. Project first, the other pickers, search, then the pod widening into the free space, wrapping the same way on a narrow window. */
 .tasks-bar, form.report-scope { flex-wrap: wrap; justify-content: flex-start; gap: var(--space-5) var(--space-7); }
@@ -768,7 +784,7 @@ table.colours input[type="color"] { width: 3rem; height: 2rem; padding: 0; borde
 form.colours .row { display: flex; gap: var(--space-5); align-items: center; margin-top: 1rem; }
 /* The Settings page (SP-289): two tabs under the heading (nav.tabs, SP-322), each project a box that opens and closes; its buttons take the four kinds (UI_DOCTRINE 3). */
 details.pipeline-controls { margin-bottom: 1rem; border: 1px solid var(--navy); border-radius: var(--radius-container); overflow: hidden; }
-details.pipeline-controls > summary { padding: 0.75rem 1.5rem; background: var(--navy); color: var(--btn-flat-ink); font-weight: 700; font-size: var(--text-lg); cursor: pointer; }
+details.pipeline-controls > summary { padding: 0.75rem 1.5rem; background: var(--navy); color: var(--btn-text); font-weight: 700; font-size: var(--text-lg); cursor: pointer; }
 details.pipeline-controls > .project-body { padding: 0.5rem 1.5rem 1.5rem; }
 details.pipeline-controls h4 { margin: 1.25rem 0 0.25rem; }
 table.controls { width: 100%; max-width: 56rem; table-layout: fixed; }
