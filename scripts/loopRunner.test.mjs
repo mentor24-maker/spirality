@@ -1125,7 +1125,7 @@ read_claude_token
 echo "TOKEN_LINE: $TOKEN_LINE"
 echo "USING: $CLAUDE_TOKEN_ACCOUNT"
 ${limitCut}
-echo "KIND: $PASS_KIND SECONDS: $GUARD_SECONDS"`}`;
+echo "KIND: $PASS_KIND SECONDS: $GUARD_SECONDS LIMIT_CLOSED: $LIMIT_CLOSED"`}`;
     const r = spawnSync('bash', ['-c', script], { cwd: join(dir, 'project'), encoding: 'utf8', env: { ...process.env, TMPDIR: dir } });
     const read = (f) => (existsSync(join(logs, f)) ? readFileSync(join(logs, f), 'utf8') : null);
     const probeEnv = existsSync(join(dir, 'probe-env')) ? readFileSync(join(dir, 'probe-env'), 'utf8') : null;
@@ -1139,7 +1139,7 @@ const TWO = { CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN: 'plain-sekret', 
 test('a limit on the switch\'s account records it out, writes no stand-down, and the next pass signs in on the other account (SP-641)', () => {
   const first = rolloverBeat({ secrets: TWO });
   assert.match(first.out, /USING: alpha/);
-  assert.match(first.out, /KIND: ran SECONDS: 0/, 'the lane goes again at its usual wake time');
+  assert.match(first.out, /KIND: ran SECONDS: 0 LIMIT_CLOSED: 1/, 'the lane goes again at its usual wake time, and the pass still counts as closed by a limit (SP-718: no failed-pass alarm)');
   assert.equal(first.standdown, null, 'no project stand-down while beta has quota');
   assert.match(first.log, /account alpha is out until .* MT; the next pass uses another account/);
   assert.ok(Object.keys(JSON.parse(first.record).out).includes('alpha'));
@@ -1156,7 +1156,7 @@ test('with the other account already out, the limit writes the stand-down to the
   assert.equal(stand.account, 'alpha', 'recorded against the switch, so only a hand switch lifts it');
   const left = (Date.parse(stand.until) - Date.now()) / 1000;
   assert.ok(left > 1500 && left <= 1800, `until the earlier reset, not the pass's hour (${left}s)`);
-  assert.match(r.out, /KIND: stood-down SECONDS: 1[78]\d\d/);
+  assert.match(r.out, /KIND: stood-down SECONDS: 1[78]\d\d LIMIT_CLOSED: 1/);
 });
 
 test('a record that is not JSON, or names Doppler will not give, leave the pass on the switch\'s account as before (SP-641)', () => {
