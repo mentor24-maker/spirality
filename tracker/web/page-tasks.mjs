@@ -511,7 +511,7 @@ function wireListPickers(board, said, again) {
    * Live is open again.
    */
   const wire = (root) => {
-    if (said && root === main) showMessage({ kind: said.error ? 'error' : 'success', text: `${calls(said.field, said.id)}: ${said.text}.` });
+    if (said && root === main) showMessage({ kind: said.error ? 'error' : 'success', text: `${calls(said.field, said.id)}: ${said.text}${/[.!?]$/.test(said.text) ? '' : '.'}` });
     for (const select of selectsIn(root)) {
       const field = fieldOf(select);
       const picker = LIST_PICKERS[field];

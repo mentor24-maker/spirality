@@ -56,7 +56,8 @@ test('showMessage shows one message at a time: an error until its ×, others for
   const app = pageScript();
   const show = /function showMessage\(said, \{ afterSave = false \} = \{\}\) \{([\s\S]*?)\n\}/.exec(app)?.[1] ?? '';
   assert.match(show, /window\.scrollTo\(\{ top: 0 \}\);\s*messageTimer = setTimeout\(clearMessage, SAVED_CARD_MS\);/, 'after a Save: the top, the card, three seconds');
-  assert.match(show, /messages\.scrollIntoView\(\{ block: 'nearest' \}\);\s*if \(said\.kind !== 'error'\) messageTimer = setTimeout\(clearMessage, MESSAGE_CLOSES_MS\);/, 'an error waits for its ×');
+  assert.match(app, /function messageStays\(said\) \{\s*return said\.kind === 'error' \|\| \(said\.kind === 'info' && said\.text\.endsWith\('…'\)\);/, 'a progress line is not put on the four-second timer');
+  assert.match(show, /messages\.scrollIntoView\(\{ block: 'nearest' \}\);\s*if \(!messageStays\(said\)\) messageTimer = setTimeout\(clearMessage, MESSAGE_CLOSES_MS\);/, 'an error waits for its ×');
   assert.match(app, /if \(e\.target\.closest\('\.message-close'\)\) clearMessage\(\);/);
   assert.match(app, /async function route\(\{ place = null \} = \{\}\) \{\s*const reads = new Map\(\);\s*drawing \+= 1;\s*\/\/[^\n]*\n\s*if \(!refreshing\) clearMessage\(\);/,
     'a page opened anew starts with nothing said; the half-minute re-read of the same page keeps an error showing');

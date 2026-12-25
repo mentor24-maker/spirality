@@ -1231,6 +1231,11 @@ export function clearMessageIf(text) {
   if (text && messages.querySelector('.message-text')?.textContent === text) clearMessage();
 }
 
+/** An error stays until its ×; a progress line (an info ending in "…") stays until the step it names ends and its result replaces it; only a finished result closes itself. */
+function messageStays(said) {
+  return said.kind === 'error' || (said.kind === 'info' && said.text.endsWith('…'));
+}
+
 /** Show one message (`{ kind: 'success' | 'error' | 'info', text }`) in the strip, in place of whatever it held. */
 export function showMessage(said, { afterSave = false } = {}) {
   clearTimeout(messageTimer);
@@ -1244,7 +1249,7 @@ export function showMessage(said, { afterSave = false } = {}) {
   }
   messages.innerHTML = renderMessage(said);
   messages.scrollIntoView({ block: 'nearest' });
-  if (said.kind !== 'error') messageTimer = setTimeout(clearMessage, MESSAGE_CLOSES_MS);
+  if (!messageStays(said)) messageTimer = setTimeout(clearMessage, MESSAGE_CLOSES_MS);
 }
 messages.addEventListener('click', (e) => {
   if (e.target.closest('.message-close')) clearMessage();
