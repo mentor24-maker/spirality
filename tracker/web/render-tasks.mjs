@@ -264,14 +264,14 @@ export const PRIORITY_ORDER = Object.freeze(['urgent', 'high', 'normal', 'low'])
  * (app.mjs wireListPriorities). The same choices and rule as the Change
  * panel's picker: Urgent, High, Normal, Low, the ticket's own selected; a
  * ticket with none shows "None", and once one is picked "None" is no longer
- * offered. Beside it, the note that says "Saving…", "Saved" or a refusal.
+ * offered. Its result goes to the message strip.
  */
 export function renderListPriority({ id, priority }) {
   const options = [
     ...(priority == null ? [option('', 'None', true)] : []),
     ...PRIORITY_ORDER.map((p) => option(p, capital(p), p === priority)),
   ].join('');
-  return `<select class="list-priority" data-priority-of="${escapeHtml(id)}" aria-label="Priority of ${escapeHtml(id)}">${options}</select><span class="note" data-priority-note="${escapeHtml(id)}" role="status"></span>`;
+  return `<select class="list-priority" data-priority-of="${escapeHtml(id)}" aria-label="Priority of ${escapeHtml(id)}">${options}</select>`;
 }
 
 /**
@@ -279,7 +279,7 @@ export function renderListPriority({ id, priority }) {
  * (app.mjs wireListPickers). The same choices and rule as the Change panel's
  * picker: the project's operator, the current assignee marked "(now)" when
  * it is someone else, and Nobody. `operator` is the board's `{ id, name }`,
- * or null. Beside it, the note that says "Saving…", "Saved" or a refusal.
+ * or null. Its result goes to the message strip.
  */
 export function renderListAssignee({ id, assignee, assigneeId }, operator) {
   const options = [
@@ -287,7 +287,7 @@ export function renderListAssignee({ id, assignee, assigneeId }, operator) {
     ...(assigneeId != null && assigneeId !== operator?.id ? [option(String(assigneeId), `${assignee ?? `actor ${assigneeId}`} (now)`, true)] : []),
     option('', 'Nobody', assigneeId == null),
   ].join('');
-  return `<select class="list-assignee" data-assignee-of="${escapeHtml(id)}" aria-label="Assignee of ${escapeHtml(id)}">${options}</select><span class="note" data-assignee-note="${escapeHtml(id)}" role="status"></span>`;
+  return `<select class="list-assignee" data-assignee-of="${escapeHtml(id)}" aria-label="Assignee of ${escapeHtml(id)}">${options}</select>`;
 }
 
 /**
@@ -313,8 +313,7 @@ export function projectTags(board) {
  * chip with a × that removes it; then an Add Tag dropdown of the project's
  * other tags (`known`, from projectTags), never one the ticket already has,
  * with New Tag… last, which opens the hidden text box beside it (Enter adds,
- * Escape cancels). Beside them, the note that says "Saving…", "Saved" or a
- * refusal.
+ * Escape cancels). Its result goes to the message strip.
  */
 export function renderListTags({ id, tags = [] }, known = []) {
   const own = Array.isArray(tags) ? tags : [];
@@ -324,7 +323,7 @@ export function renderListTags({ id, tags = [] }, known = []) {
     ...known.filter((tag) => !own.includes(tag)).map((tag) => option(tag, tag, false)),
     '<option value="" data-new-tag>New Tag…</option>',
   ].join('');
-  return `${chips}<select class="list-tags" data-tags-of="${escapeHtml(id)}" aria-label="Add a tag to ${escapeHtml(id)}">${options}</select><input type="text" class="new-tag" data-new-tag-of="${escapeHtml(id)}" aria-label="New tag for ${escapeHtml(id)}: type it and press Enter" placeholder="docs" hidden><span class="note" data-tags-note="${escapeHtml(id)}" role="status"></span>`;
+  return `${chips}<select class="list-tags" data-tags-of="${escapeHtml(id)}" aria-label="Add a tag to ${escapeHtml(id)}">${options}</select><input type="text" class="new-tag" data-new-tag-of="${escapeHtml(id)}" aria-label="New tag for ${escapeHtml(id)}: type it and press Enter" placeholder="docs" hidden>`;
 }
 
 /**
@@ -332,8 +331,8 @@ export function renderListTags({ id, tags = [] }, known = []) {
  * the ticket's topics a chip with a × that removes it (a quiet dash when it
  * has none); then an Add Topic dropdown of the project's other topics
  * (`known`, the board's `topics`, each `{ id, name }`), never one the ticket
- * already has. A project with no topics says where they are made. Beside
- * them, the note that says "Saving…", "Saved" or a refusal.
+ * already has. A project with no topics says where they are made. A save
+ * reports in the message strip.
  */
 export function renderListTopics({ id, topics = [] }, known = []) {
   const own = Array.isArray(topics) ? topics.filter((t) => t && Number.isInteger(t.id)) : [];
@@ -347,7 +346,7 @@ export function renderListTopics({ id, topics = [] }, known = []) {
     ...all.filter((t) => !ownIds.has(t.id)).map((t) => option(String(t.id), t.name, false)),
     ...(all.length ? [] : ['<option value="" disabled>No topics yet: make one on the Topics page</option>']),
   ].join('');
-  return `${chips}<select class="list-topics" data-topics-of="${escapeHtml(id)}" aria-label="Add a topic to ${escapeHtml(id)}">${options}</select><span class="note" data-topics-note="${escapeHtml(id)}" role="status"></span>`;
+  return `${chips}<select class="list-topics" data-topics-of="${escapeHtml(id)}" aria-label="Add a topic to ${escapeHtml(id)}">${options}</select>`;
 }
 
 /** The columns a stage's table sorts on, in the order they are drawn, with the class each cell wears. */

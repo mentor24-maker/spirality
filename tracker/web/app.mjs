@@ -1211,9 +1211,10 @@ async function beat() {
 // One strip between the header and the page, one message at a time: an error
 // until its × is pressed, anything else for four seconds, and a Save's success
 // as the small card that fades by itself. A button reports here by calling
-// showMessage, never by writing a note beside itself. So far only the Settings
-// page's Stage Colours Save does; the other pages move onto it ticket by
-// ticket, and messages.test.mjs stops new notes being added meanwhile.
+// showMessage, never by writing a note beside itself. List, Lanes, the
+// Console, Waiting on You, Search, Task Details and the Add Task box are on
+// it; the other pages move onto it ticket by ticket, and messages.test.mjs
+// stops new notes being added meanwhile.
 const messages = document.getElementById('messages');
 let messageTimer = null;
 
@@ -1223,6 +1224,11 @@ function clearMessage() {
   messageTimer = null;
   messages.hidden = true;
   messages.innerHTML = '';
+}
+
+/** Take back a progress line ("Filing…") once the step it names is over: only when the strip still holds exactly it, so an error shown meanwhile stays until its ×. */
+export function clearMessageIf(text) {
+  if (text && messages.querySelector('.message-text')?.textContent === text) clearMessage();
 }
 
 /** Show one message (`{ kind: 'success' | 'error' | 'info', text }`) in the strip, in place of whatever it held. */

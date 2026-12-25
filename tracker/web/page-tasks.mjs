@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
+import { showMessage, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
@@ -281,11 +281,10 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const filtering = !into && Object.values(pickedClass).some(Boolean);
   const working = columns.filter((c) => c.status !== 'Live');
 
-  // The error line a refused delete fills, then the stages.
   // Lanes: the working stages across, one lane per project with a task in them, icon tiles only.
   const laneHead = (c) => `<h2><span class="stage-name">${escapeHtml(c.status)}</span><span class="count quiet">${c.tickets.length}</span></h2>`;
   const laneColumns = working.map((c) => ({ ...c, tickets: c.tickets.map((t) => ({ ...t, project: t.project ?? board.project })) }));
-  const stages = `<p class="error list-note" role="alert" hidden></p>${view === 'lanes'
+  const stages = `${view === 'lanes'
     ? renderLanes(laneColumns, projects, laneHead)
     : `<div class="list">${columns.map(group).join('')}</div>`}`;
   // The standard Tasks header (SP-732), then the stages; drawn into another page, the stages alone.
@@ -347,8 +346,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   }
   const wireRows = wireListPickers(board, said, again);
   // Delete: ask first, naming the ticket; then redraw from the server. A
-  // refusal is said in words and nothing leaves the list until a redraw.
-  const listNote = main.querySelector('.list-note');
+  // refusal is said in the message strip and nothing leaves the list until a redraw.
   const names = new Map(board.columns.flatMap((c) => c.tickets).map((t) => [t.id, t.name]));
   wireDeletes(main);
   // SP-405: a folded stage's rows are built, and wired like the rest, the
@@ -377,17 +375,17 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       const id = button.dataset.delete;
       if (!confirm(deleteQuestion({ id, name: names.get(id) }))) return;
       button.disabled = true;
-      listNote.hidden = true;
+      showMessage({ kind: 'info', text: `Deleting ${id}…` });
       try {
         await api('DELETE', `/tickets/${encodeURIComponent(id)}`);
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${id} was not deleted.`);
-        listNote.textContent = deleteRefusal(id, err);
-        listNote.hidden = false;
+        showMessage({ kind: 'error', text: deleteRefusal(id, err) });
         button.disabled = false;
         return;
       }
       await drawAgain(() => again());
+      showMessage({ kind: 'success', text: `Deleted ${id}.` });
     });
   }
 }
@@ -466,7 +464,8 @@ function wireListPickers(board, said, again) {
   // Read when a save starts, so a folded stage opened since (SP-405) is held too.
   const controls = () => [...selectsIn(main), ...main.querySelectorAll('select[data-tags-of], button[data-untag-of], input[data-new-tag-of], select[data-topics-of], button[data-untopic-of]')];
   const fieldOf = (select) => fields.find((f) => select.hasAttribute(`data-${f}-of`));
-  const noteOf = (field, id) => [...main.querySelectorAll(`[data-${field}-note]`)].find((n) => n.getAttribute(`data-${field}-note`) === id);
+  /** What a save of `field` on `id` is called in a message: "SP-12 priority". */
+  const calls = (field, id) => `${id} ${field}`;
   const tickets = new Map(board.columns.flatMap((c) => c.tickets).map((t) => [t.id, t]));
   let saving = false;
   /** Sends `value` as `field` of ticket `id`; `undo` puts the control back when nothing is sent or it is refused. */
@@ -479,11 +478,9 @@ function wireListPickers(board, said, again) {
     }
     saving = true;
     const was = field === 'tags' || field === 'topics' ? 'were' : 'was';
-    const note = noteOf(field, id);
     const held = controls().filter((c) => !c.disabled);
     for (const c of held) c.disabled = true;
-    note.className = 'note quiet';
-    note.textContent = 'Saving…';
+    showMessage({ kind: 'info', text: `Saving ${calls(field, id)}…` });
     let after;
     try {
       await api('PATCH', `/tickets/${encodeURIComponent(id)}`, { [field]: value, ifVersion: t.version });
@@ -493,8 +490,7 @@ function wireListPickers(board, said, again) {
       if (err instanceof Refused && err.status === 409) {
         after = { id, field, text: MOVED_MESSAGE, error: true };
       } else {
-        note.className = 'note error';
-        note.textContent = `Not saved: ${err.message}`;
+        showMessage({ kind: 'error', text: `Not saved: ${calls(field, id)}: ${err.message}` });
         undo();
         for (const c of held) c.disabled = false;
         saving = false;
@@ -505,8 +501,7 @@ function wireListPickers(board, said, again) {
       await drawAgain(() => again({ said: after }));
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; the ${field} of ${id} ${was} ${after.error ? 'not ' : ''}saved, but the page could not show it.`);
-      note.className = 'note error';
-      note.textContent = `The page could not refresh (${err.message}): the ${field} ${was} ${after.error ? 'not ' : ''}saved. Reload to see the list as stored.`;
+      showMessage({ kind: 'error', text: `The page could not refresh (${err.message}): the ${field} of ${id} ${was} ${after.error ? 'not ' : ''}saved. Reload to see the list as stored.` });
     }
   };
   /**
@@ -516,13 +511,7 @@ function wireListPickers(board, said, again) {
    * Live is open again.
    */
   const wire = (root) => {
-    if (said) {
-      const note = [...root.querySelectorAll(`[data-${said.field}-note]`)].find((n) => n.getAttribute(`data-${said.field}-note`) === said.id);
-      if (note) {
-        note.className = `note${said.error ? ' error' : ' quiet'}`;
-        note.textContent = said.text;
-      }
-    }
+    if (said && root === main) showMessage({ kind: said.error ? 'error' : 'success', text: `${calls(said.field, said.id)}: ${said.text}.` });
     for (const select of selectsIn(root)) {
       const field = fieldOf(select);
       const picker = LIST_PICKERS[field];
@@ -533,7 +522,7 @@ function wireListPickers(board, said, again) {
         save(t.id, field, picker.value(select), () => { select.value = before; });
       });
     }
-    wireListTags(root, tickets, save, noteOf);
+    wireListTags(root, tickets, save);
     wireListTopics(root, tickets, save);
   };
   wire(main);
@@ -572,13 +561,11 @@ function wireListTopics(root, tickets, save) {
  * closes it); a chip's × removes that tag. A tag the ticket already has is
  * said, not sent.
  */
-function wireListTags(root, tickets, save, noteOf) {
+function wireListTags(root, tickets, save) {
   const boxOf = (id) => [...main.querySelectorAll('input[data-new-tag-of]')].find((b) => b.getAttribute('data-new-tag-of') === id);
   const add = (t, tag, undo) => {
     if (t.tags.includes(tag)) {
-      const note = noteOf('tags', t.id);
-      note.className = 'note quiet';
-      note.textContent = `${tag} is already a tag.`;
+      showMessage({ kind: 'info', text: `${t.id}: ${tag} is already a tag.` });
       undo();
       return;
     }

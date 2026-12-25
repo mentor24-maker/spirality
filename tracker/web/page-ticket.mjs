@@ -18,8 +18,8 @@ import { wireCopyButtons } from './page-tasks.mjs';
  * description: each change is sent on its own with the ticket's version as
  * `ifVersion`, and the page is then drawn again from the server, so what it
  * shows is what was stored. `said` is a line to show after that redraw:
- * `{ field, text, error }`, `field` naming the note it goes in (none: the
- * panel's own note at its top), or `{ message }`, a message for the strip
+ * `{ field, text, error }`, `field` naming what was saved (none: the text
+ * alone), or `{ message }`, a message for the strip
  * (showMessage's own shape), as Upload reports. `kept` is what was typed and not saved
  * when a save redrew the page (wireEditPanel's `typed`), put back as it was.
  * The rest is what the Add Task box just filed from this page (SP-733).
@@ -70,7 +70,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
         <div class="row">
           <label for="copy-to">Copy To</label>
           <select id="copy-to" aria-describedby="copy-to-hint">${others.map((p) => `<option value="${escapeHtml(p.slug)}">${escapeHtml(p.name)}</option>`).join('')}</select>
-          <button type="submit" class="btn">Copy</button><span class="note"></span>
+          <button type="submit" class="btn">Copy</button>
         </div>
       </form>` : '<p class="quiet">There is no other project to copy into yet.</p>'}`;
   const actions = `
@@ -120,18 +120,15 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
   copyForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const button = copyForm.querySelector('button');
-    const copyNote = copyForm.querySelector('.note');
     button.disabled = true;
-    copyNote.className = 'note quiet';
-    copyNote.textContent = 'Copying…';
+    showMessage({ kind: 'info', text: 'Copying…' });
     try {
       const copy = await api('POST', `/tickets/${encodeURIComponent(t.id)}/clone`, { project: copyForm.querySelector('#copy-to').value });
       history.pushState(null, '', `/t/${encodeURIComponent(copy.id)}`);
       await route();
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the ticket was not copied.');
-      copyNote.className = 'note error';
-      copyNote.textContent = `Not copied: ${err.message}`;
+      showMessage({ kind: 'error', text: `Not copied: ${err.message}` });
       button.disabled = false;
     }
   });
@@ -151,18 +148,16 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
       e.preventDefault();
       if (!confirm(question)) return;
       const button = form.querySelector('button');
-      const note = form.querySelector('.note');
       button.disabled = true;
-      note.className = 'note quiet';
-      note.textContent = 'Posting…';
+      showMessage({ kind: 'info', text: 'Posting…' });
       try {
         await api('POST', `/tickets/${encodeURIComponent(t.id)}/comments`, { body: word });
         await drawAgain(() => drawTicket(t.id));
         afterPost();
+        showMessage({ kind: 'success', text: `Posted “${word}”.` });
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(signedOut);
-        note.className = 'note error';
-        note.textContent = `Not posted: ${err.message}`;
+        showMessage({ kind: 'error', text: `Not posted: ${err.message}` });
         button.disabled = false;
       }
     });
@@ -240,14 +235,9 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
       e.preventDefault();
       if (!confirm(question)) return;
       const buttons = [...main.querySelectorAll('form.approve-action button, form.reject-action button')];
-      const note = form.querySelector('.note');
       for (const b of buttons) b.disabled = true;
-      note.className = 'note quiet';
-      note.textContent = 'Saving…';
-      const fail = (text) => {
-        note.className = 'note error';
-        note.textContent = text;
-      };
+      showMessage({ kind: 'info', text: 'Saving…' });
+      const fail = (text) => showMessage({ kind: 'error', text });
       let done = 0;
       for (const step of steps) {
         let problem;
@@ -271,6 +261,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
       try {
         await drawAgain(() => drawTicket(t.id));
         afterPost();
+        showMessage({ kind: 'success', text: 'Saved.' });
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn('You were signed out; the change was saved, but the page could not show it.');
         fail(`Saved, but the page could not refresh (${err.message}). Reload to see the ticket as stored.`);
@@ -300,16 +291,13 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     e.preventDefault();
     if (!confirm(deleteQuestion(t))) return;
     const button = deleteForm.querySelector('button');
-    const deleteNote = deleteForm.querySelector('.note');
     button.disabled = true;
-    deleteNote.className = 'note quiet';
-    deleteNote.textContent = 'Deleting…';
+    showMessage({ kind: 'info', text: 'Deleting…' });
     try {
       await api('DELETE', `/tickets/${encodeURIComponent(t.id)}`);
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${t.id} was not deleted.`);
-      deleteNote.className = 'note error';
-      deleteNote.textContent = deleteRefusal(t.id, err);
+      showMessage({ kind: 'error', text: deleteRefusal(t.id, err) });
       button.disabled = false;
       return;
     }
@@ -329,15 +317,8 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     panel?.restore(kept);
   }
   if (said) {
-    const where = said.message ? null : main.querySelector(said.field ? `.edit [data-note="${said.field}"]` : '.edit-note');
-    if (said.message) {
-      showMessage(said.message);
-    } else if (where) {
-      where.className = `note${said.error ? ' error' : ' quiet'}${said.field ? '' : ' edit-note'}`;
-      where.textContent = said.text;
-    } else if (STRIP_FIELDS[said.field]) {
-      showMessage({ kind: said.error ? 'error' : 'success', text: `${STRIP_FIELDS[said.field]}: ${said.text}.` });
-    }
+    if (said.message) showMessage(said.message);
+    else showMessage({ kind: said.error ? 'error' : 'success', text: said.field ? `${STRIP_FIELDS[said.field] ?? said.field}: ${said.text}.` : said.text });
   }
   // Add Comment (SP-291), on a ticket a loop has: posted exactly as typed
   // through the same call as the reply box, the page then drawn again from
@@ -349,26 +330,23 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     commentForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const button = commentForm.querySelector('button');
-      const commentNote = commentForm.querySelector('.note');
       button.disabled = true;
-      commentNote.className = 'note quiet';
-      commentNote.textContent = 'Posting…';
+      showMessage({ kind: 'info', text: 'Posting…' });
       try {
         await api('POST', `/tickets/${encodeURIComponent(t.id)}/comments`, { body: commentBox.value });
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn('You were signed out; your comment was not posted.');
-        commentNote.className = 'note error';
-        commentNote.textContent = `Not posted: ${err.message}`;
+        showMessage({ kind: 'error', text: `Not posted: ${err.message}` });
         button.disabled = false;
         return;
       }
       try {
         await drawAgain(() => drawTicket(t.id));
         main.querySelector('form.add-comment')?.scrollIntoView({ block: 'center' });
+        showMessage({ kind: 'success', text: 'Comment posted.' });
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn('You were signed out; your comment was posted, but the page could not show it.');
-        commentNote.className = 'note error';
-        commentNote.textContent = `Posted, but the page could not refresh (${err.message}). Reload to see it.`;
+        showMessage({ kind: 'error', text: `Posted, but the page could not refresh (${err.message}). Reload to see it.` });
       }
     });
   }
@@ -377,23 +355,9 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
 /**
  * SP-345: the Change panel's class pickers, by field, with the label their
  * messages use. They write nothing beside themselves: a save reports in the
- * message strip (UI_DOCTRINE 7), through stripNote and drawTicket's `said`.
+ * message strip (UI_DOCTRINE 7), through drawTicket's `said`.
  */
-const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outcome: 'How It Ended', topics: 'Topics' });
-
-/**
- * A stand-in for the element a save writes its progress into, for a picker
- * with none: "Saving…" is dropped (the panel is held meanwhile), and a
- * refusal or a failed redraw goes to the message strip as an error.
- */
-function stripNote(field) {
-  return {
-    className: '',
-    set textContent(text) {
-      if (/\berror\b/.test(this.className)) showMessage({ kind: 'error', text: `${STRIP_FIELDS[field] ?? field}: ${text}` });
-    },
-  };
-}
+const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outcome: 'How It Ended', topics: 'Topics', priority: 'Priority', tags: 'Tags', assignee: 'Assigned To', status: 'Status', name: 'Name', description: 'Description' });
 
 /**
  * The Change panel's controls (render.mjs renderEditPanel): selects save on
@@ -424,80 +388,74 @@ function wireEditPanel(t) {
   });
   // Draw the ticket again; if that fails the save already happened (or was
   // refused), so say which, and leave the panel held: it shows an old version.
-  const redraw = async (said, kept, note, outcome) => {
+  const redraw = async (said, kept, outcome) => {
     try {
       await drawAgain(() => drawTicket(t.id, said, kept));
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${outcome}, but the page could not show it.`);
-      note.className = 'note error';
-      note.textContent = `The page could not refresh (${err.message}): ${outcome}. Reload to see the ticket as stored.`;
+      showMessage({ kind: 'error', text: `The page could not refresh (${err.message}): ${outcome}. Reload to see the ticket as stored.` });
     }
   };
   let saving = false;
-  const save = async (field, value, note) => {
+  const save = async (field, value) => {
     if (saving) return;
     saving = true;
     const held = [...panel.querySelectorAll('input, select, textarea, button')].filter((c) => !c.disabled);
     for (const c of held) c.disabled = true;
-    note.className = 'note quiet';
-    note.textContent = 'Saving…';
+    showMessage({ kind: 'info', text: `Saving ${(STRIP_FIELDS[field] ?? field).toLowerCase()}…` });
     try {
       await api('PATCH', `/tickets/${encodeURIComponent(t.id)}`, { [field]: value, ifVersion: t.version });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; the ${field} was not saved.`);
-      if (err instanceof Refused && err.status === 409) return redraw({ text: MOVED_MESSAGE, error: true }, typed(), note, `the ${field} was not saved`);
-      note.className = 'note error';
-      note.textContent = `Not saved: ${err.message}`;
+      if (err instanceof Refused && err.status === 409) return redraw({ text: MOVED_MESSAGE, error: true }, typed(), `the ${field} was not saved`);
+      showMessage({ kind: 'error', text: `Not saved: ${STRIP_FIELDS[field] ?? field}: ${err.message}` });
       for (const c of held) c.disabled = false;
       saving = false;
       return;
     }
-    await redraw({ field, text: 'Saved' }, typed(field), note, `the ${field} was saved`);
+    await redraw({ field, text: 'Saved' }, typed(field), `the ${field} was saved`);
   };
   for (const select of panel.querySelectorAll('select[data-field]')) {
     select.addEventListener('change', () => {
       const { field } = select.dataset;
       const value = field === 'assignee' ? (select.value ? Number(select.value) : null) : (select.value || null);
-      save(field, value, panel.querySelector(`[data-note="${field}"]`) ?? stripNote(field));
+      save(field, value);
     });
   }
-  const tagNote = panel.querySelector('[data-note="tags"]');
   tagBox.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const tag = tagBox.value.trim();
     if (!tag) return;
     if (t.tags.includes(tag)) {
-      tagNote.className = 'note quiet';
-      tagNote.textContent = `${tag} is already a tag.`;
+      showMessage({ kind: 'info', text: `${tag} is already a tag.` });
       return;
     }
-    save('tags', [...t.tags, tag], tagNote);
+    save('tags', [...t.tags, tag]);
   });
   for (const button of panel.querySelectorAll('button.remove-tag[data-tag]')) {
     button.addEventListener('click', () => {
-      save('tags', t.tags.filter((tag) => tag !== button.dataset.tag), tagNote);
+      save('tags', t.tags.filter((tag) => tag !== button.dataset.tag));
     });
   }
   // Topics: the whole new list of the project's topic ids, through the same
   // save, reporting in the message strip (UI_DOCTRINE 7).
-  const topicNote = stripNote('topics');
   const topicIds = (t.topics ?? []).map((tp) => tp.id);
   panel.querySelector('#edit-topic').addEventListener('change', (e) => {
     const id = Number(e.target.value);
     if (!Number.isInteger(id) || !e.target.value) return;
-    save('topics', [...topicIds.filter((x) => x !== id), id], topicNote);
+    save('topics', [...topicIds.filter((x) => x !== id), id]);
   });
   for (const button of panel.querySelectorAll('button.remove-topic[data-topic]')) {
     button.addEventListener('click', () => {
-      save('topics', topicIds.filter((x) => x !== Number(button.dataset.topic)), topicNote);
+      save('topics', topicIds.filter((x) => x !== Number(button.dataset.topic)));
     });
   }
   const nameForm = panel.querySelector('form.edit-name');
   nameForm.addEventListener('submit', (e) => {
     e.preventDefault();
     // Exactly as typed, the same rule as the reply box.
-    if (nameBox) save('name', nameBox.value, nameForm.querySelector('[data-note="name"]'));
+    if (nameBox) save('name', nameBox.value);
   });
   const shown = main.querySelector('section.description');
   const openEditor = () => {
@@ -515,7 +473,7 @@ function wireEditPanel(t) {
   });
   descForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    save('description', area.value, descForm.querySelector('[data-note="description"]'));
+    save('description', area.value);
   });
   // Files (SP-373): each picked file goes up on its own, the same way as the
   // Add Task box, so one that fails is named and the rest still go up. The

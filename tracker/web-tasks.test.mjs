@@ -391,7 +391,7 @@ test('a List row\'s priority is a dropdown of Urgent, High, Normal, Low with the
   assert.match(set, /^<select class="list-priority" data-priority-of="SP-12" aria-label="Priority of SP-12">/);
   const options = [...set.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)].map((m) => [m[1], m[3], Boolean(m[2])]);
   assert.deepEqual(options, [['urgent', 'Urgent', false], ['high', 'High', false], ['normal', 'Normal', true], ['low', 'Low', false]]);
-  assert.match(set, /<span class="note" data-priority-note="SP-12" role="status"><\/span>$/, 'a note beside it for Saving…, Saved or a refusal');
+  assert.doesNotMatch(set, /class="note"/, 'no note beside it: Saving…, Saved and a refusal go to the message strip');
   const none = renderListPriority({ id: 'SP-13', priority: null });
   assert.match(none, /<select[^>]*><option value="" selected>None<\/option><option value="urgent">Urgent<\/option>/);
   assert.equal((none.match(/selected/g) || []).length, 1);
@@ -417,10 +417,10 @@ test('picking a priority or assignee sends only that field with the board\'s ver
   assert.match(wire, /const selectsIn = \(root\) => \[\.\.\.root\.querySelectorAll\(fields\.map/, 'one save at a time across both kinds of dropdown');
   assert.match(wire, /const controls = \(\) => \[\.\.\.selectsIn\(main\), \.\.\.main\.querySelectorAll\('select\[data-tags-of\], button\[data-untag-of\], input\[data-new-tag-of\], select\[data-topics-of\], button\[data-untopic-of\]'\)\];/, 'the tag and topic controls are held with the dropdowns');
   assert.match(wire, /const held = controls\(\)\.filter/);
-  assert.match(wire, /for \(const c of held\) c\.disabled = true;\s*note\.className = 'note quiet';\s*note\.textContent = 'Saving…';/);
+  assert.match(wire, /for \(const c of held\) c\.disabled = true;\s*showMessage\(\{ kind: 'info', text: `Saving \$\{calls\(field, id\)\}…` \}\);/);
   assert.match(wire, /after = \{ id, field, text: 'Saved' \};/);
   assert.match(wire, /err instanceof Refused && err\.status === 409\) \{\s*after = \{ id, field, text: MOVED_MESSAGE, error: true \};/, 'a 409 redraws as stored, with the moved message');
-  assert.match(wire, /note\.textContent = `Not saved: \$\{err\.message\}`;\s*undo\(\);\s*for \(const c of held\) c\.disabled = false;/, 'any other refusal puts the old value back');
+  assert.match(wire, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{calls\(field, id\)\}: \$\{err\.message\}` \}\);\s*undo\(\);\s*for \(const c of held\) c\.disabled = false;/, 'any other refusal puts the old value back');
   assert.match(wire, /await drawAgain\(\(\) => again\(\{ said: after \}\)\);/);
   // `again` is the Tasks page itself, unless the list was drawn into another page (SP-440).
   assert.match(app, /const again = redraw \?\? \(\(opts\) => drawProject\(slug, view, opts\)\);/);
@@ -453,7 +453,7 @@ test('a List row\'s Assigned To is a dropdown with the Change panel\'s choices: 
   const nobody = renderListAssignee({ id: 'SP-12', assignee: null, assigneeId: null }, operator);
   assert.match(nobody, /^<select class="list-assignee" data-assignee-of="SP-12" aria-label="Assignee of SP-12">/);
   assert.deepEqual(optionsOf(nobody), [['1', 'Dane', false], ['', 'Nobody', true]]);
-  assert.match(nobody, /<span class="note" data-assignee-note="SP-12" role="status"><\/span>$/, 'a note beside it for Saving…, Saved or a refusal');
+  assert.doesNotMatch(nobody, /class="note"/, 'no note beside it: Saving…, Saved and a refusal go to the message strip');
   assert.deepEqual(optionsOf(renderListAssignee({ id: 'SP-12', assignee: 'Dane', assigneeId: 1 }, operator)), [['1', 'Dane', true], ['', 'Nobody', false]]);
   assert.deepEqual(optionsOf(renderListAssignee({ id: 'SP-12', assignee: 'Tess', assigneeId: 7 }, operator)), [['1', 'Dane', false], ['7', 'Tess (now)', true], ['', 'Nobody', false]]);
   assert.deepEqual(optionsOf(renderListAssignee({ id: 'SP-12', assignee: null, assigneeId: null }, null)), [['', 'Nobody', true]], 'a project with no operator offers only Nobody');
@@ -506,7 +506,7 @@ test('the project\'s tags are every tag on its board once, alphabetical, skippin
   for (const bad of [null, undefined, {}, { columns: 'x' }, { columns: [null] }]) assert.deepEqual(projectTags(bad), []);
 });
 
-test('a List row\'s tags are chips with a × each, then Add Tag offering the project\'s other tags and New Tag… last, a hidden box and a note', () => {
+test('a List row\'s tags are chips with a × each, then Add Tag offering the project\'s other tags and New Tag… last, a hidden box and no note', () => {
   const html = renderListTags({ id: 'SP-12', tags: ['tracker', 'b"ad'] }, ['alpha', 'b"ad', 'tracker', 'zeta']);
   const chips = [...html.matchAll(/<span class="tag">([^<]*)<button type="button" class="remove-tag" data-untag-of="SP-12" data-tag="([^"]*)"[^>]*aria-label="Remove tag [^"]* from SP-12">×<\/button><\/span>/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(chips, [['tracker', 'tracker'], ['b&quot;ad', 'b&quot;ad']]);
@@ -515,11 +515,11 @@ test('a List row\'s tags are chips with a × each, then Add Tag offering the pro
   const options = [...select.matchAll(/<option value="([^"]*)"( selected)?( data-new-tag)?>([^<]*)<\/option>/g)].map((m) => [m[1], m[4], Boolean(m[2]), Boolean(m[3])]);
   assert.deepEqual(options, [['', 'Add Tag', true, false], ['alpha', 'alpha', false, false], ['zeta', 'zeta', false, false], ['', 'New Tag…', false, true]], 'never a tag the ticket has; New Tag… last');
   assert.match(html, /<input type="text" class="new-tag" data-new-tag-of="SP-12" aria-label="New tag for SP-12: type it and press Enter" placeholder="docs" hidden>/);
-  assert.match(html, /<span class="note" data-tags-note="SP-12" role="status"><\/span>$/);
+  assert.doesNotMatch(html, /class="note"/, 'no note beside the tags: the message strip says what happened');
   const none = renderListTags({ id: 'SP-13', tags: [] }, []);
   assert.doesNotMatch(none, /class="tag"/);
   assert.match(none, /<option value="" selected>Add Tag<\/option><option value="" data-new-tag>New Tag…<\/option>/);
-  assert.match(renderListTags({ id: '<b>', tags: ['x'] }, []), /data-tags-of="&lt;b&gt;"[\s\S]*data-tags-note="&lt;b&gt;"/);
+  assert.match(renderListTags({ id: '<b>', tags: ['x'] }, []), /data-tags-of="&lt;b&gt;"[\s\S]*data-new-tag-of="&lt;b&gt;"/);
 });
 
 test('the List view draws the tag controls in every row from the project\'s tags', () => {
@@ -527,17 +527,17 @@ test('the List view draws the tag controls in every row from the project\'s tags
   const draw = app.slice(app.indexOf('async function drawProject('), app.indexOf('async function copyText'));
   assert.match(draw, /const known = projectTags\(board\);/);
   assert.match(draw, /<td class="tags">\$\{renderListTags\(t, choicesOf\(t\)\.tags\)\}<\/td>/);
-  assert.match(app, /wireListTags\(root, tickets, save, noteOf\);/);
+  assert.match(app, /wireListTags\(root, tickets, save\);/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.group td\.tags input\.new-tag\[hidden\] \{ display: none; \}/, 'the box stays hidden until New Tag… opens it');
 });
 
 test('a tag picked, typed or removed sends the whole new list through the shared save; a blank entry or a tag already there sends nothing', () => {
   const app = pageScript();
-  const wire = /function wireListTags\(root, tickets, save, noteOf\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
+  const wire = /function wireListTags\(root, tickets, save\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
   assert.ok(wire, 'the tag controls are wired');
   assert.match(wire, /save\(t\.id, 'tags', \[\.\.\.t\.tags, tag\], undo\);/, 'adding sends the old tags plus the new one');
-  assert.match(wire, /if \(t\.tags\.includes\(tag\)\) \{[\s\S]*?is already a tag\.`;\s*undo\(\);\s*return;/, 'a tag already there is said, not sent');
+  assert.match(wire, /if \(t\.tags\.includes\(tag\)\) \{[\s\S]*?is already a tag\.` \}\);\s*undo\(\);\s*return;/, 'a tag already there is said, not sent');
   assert.match(wire, /if \(select\.selectedOptions\[0\]\?\.hasAttribute\('data-new-tag'\)\) \{\s*reset\(\);\s*const box = boxOf\(t\.id\);\s*box\.hidden = false;\s*box\.focus\(\);/, 'New Tag… opens the box');
   assert.match(wire, /const tag = box\.value\.trim\(\);\s*if \(!tag\) return close\(\);/, 'a blank entry adds nothing');
   assert.match(wire, /if \(e\.key === 'Escape'\) \{\s*e\.preventDefault\(\);\s*close\(\);/, 'Escape cancels');
@@ -567,7 +567,7 @@ test('tags changed through the page\'s save show on the board and on the ticket;
 
 // ── Changing a ticket's topics from the List view (SP-247) ─────────────────
 
-test('a List row\'s topics are chips with a × each (a quiet dash when none), then Add Topic offering the project\'s other topics, and a note', () => {
+test('a List row\'s topics are chips with a × each (a quiet dash when none), then Add Topic offering the project\'s other topics, and no note', () => {
   const known = [{ id: 3, name: 'Billing' }, { id: 1, name: 'Lo"gin' }, { id: 2, name: 'Search' }];
   const html = renderListTopics({ id: 'SP-12', topics: [{ id: 1, name: 'Lo"gin' }] }, known);
   const chips = [...html.matchAll(/<span class="tag topic">([^<]*)<button type="button" class="remove-tag" data-untopic-of="SP-12" data-topic="(\d+)"[^>]*aria-label="Remove topic [^"]* from SP-12">×<\/button><\/span>/g)].map((m) => [m[1], m[2]]);
@@ -577,13 +577,13 @@ test('a List row\'s topics are chips with a × each (a quiet dash when none), th
   assert.ok(select, 'an Add Topic dropdown');
   const options = [...select.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)].map((m) => [m[1], m[3], Boolean(m[2])]);
   assert.deepEqual(options, [['', 'Add Topic', true], ['3', 'Billing', false], ['2', 'Search', false]], 'never a topic the ticket has');
-  assert.match(html, /<span class="note" data-topics-note="SP-12" role="status"><\/span>$/);
+  assert.doesNotMatch(html, /class="note"/, 'no note beside the topics: the message strip says what happened');
 
   const none = renderListTopics({ id: 'SP-13', topics: [] }, known);
   assert.match(none, /^<span class="quiet">–<\/span><select/, 'a ticket with none shows a quiet dash and the dropdown');
   const empty = renderListTopics({ id: 'SP-14' }, []);
   assert.match(empty, /<option value="" selected>Add Topic<\/option><option value="" disabled>No topics yet: make one on the Topics page<\/option>/);
-  assert.match(renderListTopics({ id: '<b>', topics: [] }, []), /data-topics-of="&lt;b&gt;"[\s\S]*data-topics-note="&lt;b&gt;"/);
+  assert.match(renderListTopics({ id: '<b>', topics: [] }, []), /data-topics-of="&lt;b&gt;"/);
 });
 
 test('the List view draws a Topics cell after Tags from the board\'s topics; picking or × sends the whole new id list through the shared save', () => {
