@@ -235,10 +235,14 @@ never sets its own height, padding or colour; it takes a kind.
   `btn btn-save`, on every Tasks page. In the standard Tasks header (section
   4) it sits at the right of the trail's row and opens the blue Add Task box
   under the title row. Its words are `--text-md`, the one button larger than
-  `--text-sm`. In the box, Suggest and Submit Task are green too (SP-730); the
-  submit button is blue while it reads Suggest Titles, as that files nothing.
-  Its Project dropdown has a 3px `--btn-green` border while it reads Pick a
-  Project, and the ordinary one once a project is picked (SP-735).
+  `--text-sm`. In the box, every button along the bottom is green too: Suggest
+  Titles, Submit Task, Suggest Again and Close (SP-730, SP-748). The Suggest
+  button beside the picker names the side a press shows: Suggest while the
+  form shows, Write while Suggest Next Tasks does. The box's × is `--text-2xl`
+  and bold (SP-748). The Project dropdown is on every Tasks page: on a
+  project's page it starts on that project, in All Projects on Pick a Project.
+  It has a 3px `--btn-green` border while it reads Pick a Project, and the
+  ordinary one once a project is picked (SP-735, SP-748).
   Every other "Add…" button stays blue.
 
 **Not a kind.** These buttons draw themselves in rules of their own, and are

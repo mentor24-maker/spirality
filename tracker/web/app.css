@@ -829,7 +829,7 @@ section.add-task form.request label.title-choice { display: flex; align-items: b
 /* SP-730: the box's heading with the × across from it; under them the Project picker, then the Suggest button; Close at the foot. */
 section.add-task .pane-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
 section.add-task .pane-title h2 { margin: 0; font-size: var(--text-xl); }
-section.add-task .pane-title button.close { border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-primary); }
+section.add-task .pane-title button.close { border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-2xl); font-weight: 700; line-height: 1; color: var(--ink-primary); }
 section.add-task .pane-foot { margin-top: var(--space-5); }
 section.add-task :is(label, legend) { font-size: var(--text-md); }
 /* SP-735: until a project is picked, the picker wears a 3px green border; the padding gives back the 2px, so nothing moves. */

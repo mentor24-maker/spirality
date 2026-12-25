@@ -1280,12 +1280,12 @@ test('in All Projects the Add Task box asks which project first and never guesse
   assert.match(draw, /<div class="suggest-part">\$\{suggestFor == null \? '' : renderSuggestPart\(suggestFor\)\}<\/div>/, 'nothing to run until a project is picked');
   assert.match(draw, /wireSuggestSide\(board\.project, view\);/);
   const side = /function wireSuggestSide[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(side, /boxProject = pick\.value \|\| null;\s*[^\n]*\n\s*for \(const o of pick\.options\) o\.defaultSelected = o\.selected;/, 'kept over a redraw, and no reason to hold one back');
-  assert.match(side, /wireSuggestNext\(pick\.value, view, \{ shown: null, keepName:/, 'filing from it stays on All Projects');
+  assert.match(side, /boxProject = pick\.value \|\| null;\s*boxPage = shown;\s*[^\n]*\n\s*for \(const o of pick\.options\) o\.defaultSelected = o\.selected;/, 'kept over a redraw, and no reason to hold one back');
+  assert.match(side, /wireSuggestNext\(pick\.value, view, \{ shown, keepName:/, 'filing from it stays on the page shown, or follows the pick to its project (SP-748)');
   assert.doesNotMatch(side, /PROJECT_KEY/, 'the page\'s own project filter is left alone');
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   const wire = add.slice(add.indexOf('export function wireAddTask('), add.indexOf('export function savedSuggestSwitch('));
-  assert.match(wire, /const target = \(\) => shown \?\? \(pickProject\?\.value \|\| null\);/);
+  assert.match(wire, /const target = \(\) => pickProject\.value \|\| null;/);
   assert.match(wire, /if \(target\(\)\) return false;\s*say\('Pick the project this task is for first\.', 'error'\);/);
   // Both ways in check first: asking for titles, and filing.
   assert.match(wire, /const askTitles = async \(\) => \{\s*if \(noProject\(\)\) return;/);
