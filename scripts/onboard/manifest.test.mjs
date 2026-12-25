@@ -119,7 +119,8 @@ test('rendered for another project, the CLAUDE.md sections keep none of Spiralit
   assert.doesNotMatch(claude, /\bSP-\d+\b/, 'cites one of Spirality\'s own tickets');
   assert.doesNotMatch(claude, /`loop\/`|loop\/README\.md/, 'names a copy of the loop the project no longer has');
   assert.match(claude, /^## Loop rules$/m, 'the section the loop skills name');
-  assert.match(claude, /SPIRALITY_PROJECT=~\/WebApps\/pressplay/, 'says how to reach Spirality\'s door by hand');
+  assert.match(claude, /`SPIRALITY_PROJECT` set to this project's folder/, 'says how to reach Spirality\'s door by hand');
+  assert.doesNotMatch(claude, /~\/WebApps\/pressplay/, 'names the Mini\'s checkout folder');
   for (const m of claude.matchAll(/\[`(docs\/[\w./-]+\.md)`\]\(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/blob\/main\/(docs\/[\w./-]+\.md)\)/g)) {
     assert.equal(m[1], m[3], `a link named ${m[1]} opens ${m[3]}`);
     assert.equal(m[2], HOME.githubRepo, `a link to ${m[1]} is not in Spirality's repository`);

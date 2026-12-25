@@ -51,6 +51,12 @@ npm run onboard -- --project <slug>
 
 (`--product <slug>`, the option's old name, still works.)
 
+A session started by hand also passes Dane's own words that asked for the
+project, saved in a file: `--asked-file <file>`. The lanes step puts them,
+byte for byte, in the setup ticket's `## Asked` section, and the rerun command
+the wizard prints carries the flag, so a rerun has them too. Without it the
+ticket says the words were not recorded; they are never invented.
+
 It asks Dane only the answers that are his decisions, once (kept in
 `~/loop-logs/onboard/<slug>.answers.json`), then runs every item below in
 order: the read-only look, the repo (makes the GitHub repository when
@@ -192,12 +198,16 @@ unsaved, `HEAD` at `origin/main`. Only then does the wizard print
   is and the step fails naming the branch.
 - **A rerun** on a checkout already on a clean, current `main` says
   `checkout  already done (...)`.
-- **The local `spirality-setup` branch.** The merge is a squash, so git
-  calls the branch "not fully merged". The step deletes it (`git branch -D`)
-  only on proof: GitHub has no `spirality-setup` branch any more, and a
-  merged setup pull request on `main` was made from that very commit.
-  Otherwise it leaves the branch and says why, in its output and the step
-  log (`| checkout | note | ...`); that is not a failure.
+- **The `spirality-setup` branch, on GitHub and in the checkout.** The merge
+  is a squash, so git calls the branch "not fully merged", and a pull request
+  merged by hand leaves GitHub's copy behind. The step removes GitHub's
+  branch (`git push origin --delete`, read back gone) and then the local one
+  (`git branch -D`, read back) only on proof: a merged setup pull request on
+  `main` was made from that very commit and its merge commit is on
+  `origin/main`. Any doubt (a different commit on the branch, a read that
+  fails) leaves both and says why, in its output and the step log
+  (`| checkout | note | ...`); that is not a failure. A deletion that did not
+  happen, read back, is a failure.
 
 ### A project with a bus (StarCaster)
 

@@ -217,7 +217,7 @@ const extra = [
   ...(haveVerify ? [] : [{
     to: '.github/workflows/verify.yml', kind: 'made',
     from: verify.add ? 'runs npm run verify, which the setup adds' : 'runs the answers\' check command',
-    content: verifyWorkflow(answers, { verifyAdded: Boolean(verify.add) }),
+    content: verifyWorkflow(answers, { verifyAdded: Boolean(verify.add), hasNvmrc: (readProject('.nvmrc') ?? '').trim() !== '' }),
   }]),
 ];
 const all = [...planned, ...compareWithProject(extra, readProject)];
