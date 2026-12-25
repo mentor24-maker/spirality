@@ -3,7 +3,7 @@
 # Claude account has its model (SP-762), sourced by scripts/loop_runner.sh and
 # by its test.
 #
-#   report_model_wait <repo> <stamp-file> <lane> <model-family> <sentence>
+#   report_model_wait <repo> <stamp-file> <lane> <model-family> <sentence> [<closing words>]
 #   clear_model_wait <stamp-file>
 #
 # Once per wait, never once per check: <stamp-file> holds the family the lane
@@ -17,10 +17,11 @@
 # It NEVER changes the runner's exit, the pass's code or the next pass: it
 # always returns 0, and a post that did not land is one line saying so.
 report_model_wait() {
-  local repo="$1" stamp="$2" lane="$3" family="$4" sentence="$5" body status
+  local repo="$1" stamp="$2" lane="$3" family="$4" sentence="$5" tail="${6:-}" body status
+  [ -n "$tail" ] || tail="It tries again at least every 15 minutes and starts the moment an account has the model back. To start it sooner, pick another model for it under Model per Lane on the Settings page."
   if [ "$(cat "$stamp" 2>/dev/null)" = "$family" ]; then return 0; fi
   body="$(mktemp "${TMPDIR:-/tmp}/model-wait.XXXXXX")" || return 0
-  printf '%s\n' "The /$lane lane is waiting: $sentence. It tries again at least every 15 minutes and starts the moment an account has the model back. To start it sooner, pick another model for it under Model per Lane on the Settings page." > "$body"
+  printf '%s\n' "The /$lane lane is waiting: $sentence. $tail" > "$body"
   (cd "$repo" && RUN_WITH_TIME_LIMIT_POLL=1 RUN_WITH_TIME_LIMIT_GRACE=5 \
     "$repo/scripts/run_with_time_limit.sh" "${MODEL_WAIT_LIMIT_SECONDS:-90}" -- \
     npm run --silent clickup -- bus-post --body-file "$body")

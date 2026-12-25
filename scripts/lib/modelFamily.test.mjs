@@ -92,3 +92,16 @@ test('the command prints the family on one line, or nothing, and always exits 0'
     rmSync(f.dir, { recursive: true, force: true });
   }
 });
+
+test('--setting prints the raw default setting a default pass would read, or a dash (SP-762)', () => {
+  const set = folders({ home: 'opus[1m]' });
+  const none = folders({});
+  try {
+    const run = (f) => spawnSync(process.execPath, [SCRIPT, 'default', '--setting', '--cwd', f.cwd, '--home', f.home], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(run(set), 'opus[1m]');
+    assert.equal(run(none), '-');
+  } finally {
+    rmSync(set.dir, { recursive: true, force: true });
+    rmSync(none.dir, { recursive: true, force: true });
+  }
+});

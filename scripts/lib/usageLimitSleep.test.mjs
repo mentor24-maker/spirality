@@ -206,8 +206,8 @@ const fableLimit = () => weeklyMessage(2).replace('your weekly limit', 'your Fab
  * a stand-in npm that keeps every bus post, and a stand-in claude that meets the
  * Fable limit when it is asked for Fable and works otherwise.
  */
-function twoAccounts({ models = { 'loop-review': 'claude-fable-5-2', 'loop-build': 'claude-sonnet-5-5' }, home = null, record = null } = {}) {
-  const s = scratch({ env: {}, say: 'unused' });
+function twoAccounts({ models = { 'loop-review': 'claude-fable-5-2', 'loop-build': 'claude-sonnet-5-5' }, home = null, record = null, sleep = true, byToken = false } = {}) {
+  const s = scratch({ env: {}, say: 'unused', sleep });
   s.home = join(s.dir, 'home');
   mkdirSync(join(s.home, '.claude'), { recursive: true });
   if (home) writeFileSync(join(s.home, '.claude', 'settings.json'), JSON.stringify({ model: home }));
@@ -219,7 +219,7 @@ function twoAccounts({ models = { 'loop-review': 'claude-fable-5-2', 'loop-build
     + `try { console.log(readFileSync(${JSON.stringify(s.dir)} + '/model-' + process.argv[2], 'utf8').trim()); } catch { console.log('default'); }\n`);
   const keys = JSON.stringify({ CLAUDE_ACCOUNT: {}, CLAUDE_CODE_OAUTH_TOKEN_ALPHA: {}, CLAUDE_CODE_OAUTH_TOKEN_BETA: {} });
   executable(join(s.dir, 'bin', 'secretstore'), `#!/bin/bash
-if [ "$2" = "--project" ]; then echo '${keys}'; exit 0; fi
+if [ "$2" = "--project" ]; then [ -e ${JSON.stringify(join(s.dir, 'names-fail'))} ] && { echo "Doppler Error: unreachable" >&2; exit 1; }; echo '${keys}'; exit 0; fi
 case "$3" in
   CLAUDE_ACCOUNT) printf 'alpha' ;;
   CLAUDE_CODE_OAUTH_TOKEN_ALPHA) printf 'alpha-token' ;;
@@ -237,6 +237,7 @@ esac
   executable(join(s.dir, 'bin', 'claude'), `#!/bin/bash
 echo "$* | token=$CLAUDE_CODE_OAUTH_TOKEN" >> ${JSON.stringify(join(s.dir, 'claude-called'))}
 case "$*" in *claude-fable*) echo ${JSON.stringify(fableLimit())}; exit 1 ;; esac
+${byToken ? `case "$CLAUDE_CODE_OAUTH_TOKEN" in ${byToken}) echo ${JSON.stringify(fableLimit())}; exit 1 ;; esac` : ''}
 echo "done"; exit 0
 `);
   writeFileSync(join(s.logs, 'proj-claude-accounts'), record ?? JSON.stringify({ out: { alpha: new Date(Date.now() + 2 * 3600_000).toISOString() }, inUse: 'alpha', switchSeen: 'alpha' }));
@@ -244,8 +245,14 @@ echo "done"; exit 0
   s.busPosts = () => (existsSync(join(s.dir, 'bus-posts')) ? readFileSync(join(s.dir, 'bus-posts'), 'utf8').trim().split('\n').filter(Boolean) : []);
   return s;
 }
-const HOLD = (lane) => new RegExp(`SKIP /${lane} \\(no Claude account has fable until [^;]*; Claude not started\\)`, 'g');
+const HOLD = (lane) => new RegExp(`SKIP /${lane} \\(no Claude account has fable until [^)]*; Claude not started\\)`, 'g');
 const holds = (text, lane) => (text.match(HOLD(lane)) || []).length;
+
+/** Wakes `lane` whenever it sleeps, until its log matches `until`. */
+function wakeAlways(s, lane, until) {
+  const wake = join(s.logs, `proj-${lane}.wake`);
+  return { test: (text) => { if (/sleeping \d+s before/.test(text)) writeFileSync(wake, ''); return until(text); } };
+}
 
 /** Wakes `lane`'s sleep, again and again, until its log matches `until`. */
 function wakeUntil(s, lane, until) {
@@ -332,6 +339,62 @@ test("a lane on Claude's default is held on the default model, freed when it is 
     writeFileSync(join(s.home, '.claude', 'settings.json'), '{ not json');
     const unknown = await runUntil(s, 'loop-build', /END \/loop-build \(exit 0/);
     assert.match(unknown, /END \/loop-build \(exit 0/);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a default-model lane with no readable setting remembers the family the limit named, and moves to the account that has it", async () => {
+  // Alpha is closed to Fable; beta works. The settings name no model at all.
+  const s = twoAccounts({ models: {}, byToken: 'alpha-token', record: JSON.stringify({ out: {}, inUse: 'alpha', switchSeen: 'alpha' }) });
+  try {
+    await runUntil(s, 'loop-review', wakeAlways(s, 'loop-review', () => calls(s).length >= 3));
+    const tokens = calls(s).map((c) => /token=(\S+)/.exec(c)[1]);
+    assert.deepEqual(tokens.slice(0, 3), ['alpha-token', 'beta-token', 'beta-token'], `the lane left the closed account: ${tokens}`);
+    assert.equal(existsSync(s.standdown), false);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a default-model lane with no readable setting holds once no account has the model: Claude is not started again, one bus line", async () => {
+  const s = twoAccounts({ models: {}, byToken: 'alpha-token|beta-token', record: JSON.stringify({ out: {}, inUse: 'alpha', switchSeen: 'alpha' }) });
+  try {
+    const log = await runUntil(s, 'loop-review', wakeAlways(s, 'loop-review', (t) => holds(t, 'loop-review') >= 3));
+    assert.ok(holds(log, 'loop-review') >= 3, `held at each check:\n${log}`);
+    assert.equal(calls(s).length, 2, 'each account met the limit once; no pass is started after that');
+    assert.equal(s.busPosts().length, 1, `one line per wait, not one per check: ${s.busPosts().join(' / ')}`);
+    assert.equal(existsSync(s.standdown), false);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('with usageLimitSleep off, model marks in the record hold no lane', async () => {
+  const mark = new Date(Date.now() + 3600_000).toISOString();
+  const s = twoAccounts({ sleep: false, record: JSON.stringify({ out: {}, models: { alpha: { fable: mark }, beta: { fable: mark } }, inUse: 'alpha', switchSeen: 'alpha' }) });
+  try {
+    const log = await runUntil(s, 'loop-review', /END \/loop-review/);
+    assert.match(log, /START \/loop-review \(model: claude-fable-5-2\)/);
+    assert.equal(holds(log, 'loop-review'), 0);
+    assert.equal(calls(s).length, 1, 'the pass ran');
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('when the account names cannot be listed, a lane closed by a model limit holds in 15-minute steps, says so once, and does not sleep to the reset', async () => {
+  const s = twoAccounts({ byToken: 'alpha-token', models: {}, record: JSON.stringify({ out: {}, inUse: 'alpha', switchSeen: 'alpha' }) });
+  try {
+    // The list works for the pick before the pass and fails when the limit is marked.
+    const claude = readFileSync(join(s.dir, 'bin', 'claude'), 'utf8');
+    executable(join(s.dir, 'bin', 'claude'), claude.replace('echo "$* |', `touch ${JSON.stringify(join(s.dir, 'names-fail'))}\necho "$* |`));
+    const log = await runUntil(s, 'loop-review', { test: (t) => /SKIP \/loop-review \(a fable limit closed this pass and the Claude account names could not be read/.test(t) && /sleeping 900s before asking again/.test(t) });
+    assert.match(log, /the Claude account names could not be listed/);
+    assert.doesNotMatch(log, /usage limit — sleeping \d+s/, 'not asleep until a reset days away');
+    assert.equal(existsSync(s.standdown), false);
+    assert.equal(s.busPosts().length, 1);
+    assert.match(s.busPosts()[0], /names could not be read/);
   } finally {
     s.cleanup();
   }

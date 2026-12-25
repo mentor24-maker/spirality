@@ -305,10 +305,19 @@ asks again after at most 15 minutes. It never moves to another model by itself:
 picking another under Model per Lane on the Settings page, or changing Claude's
 default (read before every pass from the project's `.claude/settings.local.json`,
 `.claude/settings.json`, then `~/.claude/settings.json`; a default it cannot work
-out runs, never held on a guess), frees it at the next check. A lane signed in
-with no account name sleeps alone until the reset. The first check of each wait
-puts one plain line on the project's bus naming the lane, the model and the time
-(`scripts/lib/model_wait.sh`; never an ALARM). A runner started before this
+out runs, never held on a guess), frees it at the next check. A default lane
+whose settings name no model uses the family its last limit named, kept for that
+same model choice and default setting and forgotten when either changes. The
+8-hour ceiling on a mark still applies, so a reset days away is tried again at
+8 hours; the sentence then gives the real reset and the next try, and that retry
+is the same wait. A hand switch of the account clears its model marks as well as
+its out mark. The model check applies only with `usageLimitSleep` on. When the
+account names cannot be listed, the lane holds in 15-minute steps; a lane signed
+in with no account name sleeps alone until the reset. The first check of each
+wait puts one plain line on the project's bus naming the lane, the model and the
+time, once until a pass runs without a model limit (`scripts/lib/model_wait.sh`;
+never an ALARM). Two limit lines in one pass: a whole-account limit wins, and a
+model's reset is read from its own line. A runner started before this
 change never asks for the new answers (`--model-aware`, `--model`), so it keeps
 reading every limit as the whole account's until it restarts. WaveCenter runs its
 own copy of this logic and needs its own ticket.

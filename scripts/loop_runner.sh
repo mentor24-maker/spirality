@@ -259,7 +259,7 @@ pick_claude_account() {
     return 0
   fi
   rm -f "$nerr"
-  said="$(printf '%s' "$names" | (cd "$REPO" && node "$REPO/scripts/loop_policy.mjs" account-pick --switch "$1" --dir "$LOG_DIR" --slug "$LANE" ${PASS_FAMILY:+--model "$PASS_FAMILY"}) 2>>"${LOG:-/dev/null}")"
+  said="$(printf '%s' "$names" | (cd "$REPO" && node "$REPO/scripts/loop_policy.mjs" account-pick --switch "$1" --dir "$LOG_DIR" --slug "$LANE" ${USAGE_LIMIT_SLEEP:+${PASS_FAMILY:+--model "$PASS_FAMILY"}}) 2>>"${LOG:-/dev/null}")"
   read -r kind who rest <<< "$said"
   case "$kind" in
     use|all-out) if claude_account_valid "$who"; then PICK_ACCOUNT="$who"; PICK_SENTENCE="$rest"; fi ;;
@@ -316,13 +316,18 @@ mark_model_out() {
   MODEL_OUT_KIND=unknown
   MODEL_OUT_SECONDS=0
   MODEL_OUT_SENTENCE=""
+  local names_failed=""
   [ -n "${CLAUDE_TOKEN_ACCOUNT:-}" ] && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ] || return 0
   out_nerr="$(mktemp "${TMPDIR:-/tmp}/$LANE-names-err.XXXXXX")"
   out_names="$(cd "$REPO" && "$DOPPLER_BIN" secrets --project "$TOKEN_PROJECT" --config "$TOKEN_CONFIG" --only-names --json --no-check-version 2>"$out_nerr" < /dev/null)" \
-    || echo "[loop-runner] $(date "+%H:%M:%S") the Claude account names could not be listed ($(doppler_reason "$out_nerr")); this lane alone waits for the $family limit" >> "$LOG"
+    || { names_failed=yes; echo "[loop-runner] $(date "+%H:%M:%S") the Claude account names could not be listed ($(doppler_reason "$out_nerr")); this lane holds for the $family limit and asks again in 15 minutes" >> "$LOG"; }
   rm -f "$out_nerr"
   out_said="$(printf '%s' "$out_names" | node "$REPO/scripts/loop_policy.mjs" model-out --account "$CLAUDE_TOKEN_ACCOUNT" --model "$family" --seconds "$seconds" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG")"
   read -r out_kind out_seconds out_rest <<< "$out_said"
+  # One failed read of the names is not a reason to sleep until a reset that
+  # may be days away: the lane holds in 15-minute steps, and the next check
+  # marks the account once the names can be read.
+  if [ -n "$names_failed" ]; then MODEL_OUT_KIND=names-failed; return 0; fi
   case "$out_kind" in
     rolled)
       MODEL_OUT_KIND=rolled
@@ -933,6 +938,7 @@ TOKEN_FALLBACK_STAMP="$WATCHDOG_DIR/claude-token-fallback.stamp"
 # shellcheck source=lib/model_wait.sh
 [ -f "$REPO/scripts/lib/model_wait.sh" ] && source "$REPO/scripts/lib/model_wait.sh"
 MODEL_WAIT_STAMP="$WATCHDOG_DIR/model-wait-$SKILL.stamp"
+LIMIT_FAMILY_FILE="$WATCHDOG_DIR/model-limit-family-$SKILL"
 # A project whose lanes reach Doppler unscoped is said on the bus once, and
 # again when fixed (lane_doppler_scope.sh). A copy of this runner without the
 # file runs on without it.
@@ -1123,6 +1129,21 @@ while true; do
   if [ -f "$REPO/scripts/lib/modelFamily.mjs" ]; then
     PASS_FAMILY="$(node "$REPO/scripts/lib/modelFamily.mjs" "$PASS_MODEL" --cwd "$PWD" 2>/dev/null < /dev/null | head -1)"
     case "$PASS_FAMILY" in ""|*[!a-z]*) PASS_FAMILY="" ;; esac
+    # A lane on Claude's default whose settings name no family: the family the
+    # last limit named for this same model choice and default setting is used,
+    # and forgotten when either changes. A lane that has met no limit runs.
+    PASS_LIMIT_KEY=""
+    if [ "$PASS_MODEL" = "default" ]; then
+      PASS_LIMIT_KEY="$PASS_MODEL|$(node "$REPO/scripts/lib/modelFamily.mjs" default --setting --cwd "$PWD" 2>/dev/null < /dev/null | head -1)"
+      if [ -z "$PASS_FAMILY" ] && [ -f "$LIMIT_FAMILY_FILE" ]; then
+        if [ "$(sed -n 1p "$LIMIT_FAMILY_FILE" 2>/dev/null)" = "$PASS_LIMIT_KEY" ]; then
+          PASS_FAMILY="$(sed -n 2p "$LIMIT_FAMILY_FILE" 2>/dev/null)"
+          case "$PASS_FAMILY" in ""|*[!a-z]*) PASS_FAMILY="" ;; esac
+        else
+          rm -f "$LIMIT_FAMILY_FILE"
+        fi
+      fi
+    fi
   fi
   read_claude_token
   # No account has this pass's model (SP-762): hold the lane, start nothing.
@@ -1133,7 +1154,6 @@ while true; do
     hold_for_model "$PICK_NO_MODEL_SECONDS" "$PICK_SENTENCE"
     continue
   fi
-  clear_model_wait "$MODEL_WAIT_STAMP"
   read_lane_doppler_token
   # 5. The usage cutoff (SP-647, with usageLimitSleep on). One tiny Claude run
   #    on the account this pass is about to use reads its usage
@@ -1262,6 +1282,8 @@ while true; do
   GUARD_SECONDS=0
   GUARD_WHY=""
   LIMIT_CLOSED=0
+  MODEL_LIMIT_ALONE=""
+  MODEL_LIMIT_FAMILY=""
   if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ]; then
     GUARD_SAID="$(node "$REPO/scripts/loop_runner_delay.mjs" "$PASS_OUT" --exit "$CODE" --skill "$SKILL" --limit "${LOOP_PASS_LIMIT_SECONDS:-7200}" --model-aware 2>>"$LOG" < /dev/null)"
     read -r PASS_KIND GUARD_SECONDS GUARD_WHY <<< "$GUARD_SAID"
@@ -1273,7 +1295,6 @@ while true; do
     case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
     # A limit that names ONE model (SP-762) is that model's, never the
     # account's, and never the project's stand-down. $GUARD_WHY is the family.
-    MODEL_LIMIT_ALONE=""
     if [ "$PASS_KIND" = "model-limit" ]; then
       MODEL_LIMIT_FAMILY="$GUARD_WHY"
       case "$MODEL_LIMIT_FAMILY" in ""|*[!a-z]*) MODEL_LIMIT_FAMILY="" ;; esac
@@ -1281,9 +1302,15 @@ while true; do
         PASS_KIND=blocked; GUARD_SECONDS=0; GUARD_WHY=""
       else
         LIMIT_CLOSED=1
+        # Remember which family this default-model lane was closed on.
+        if [ -n "${PASS_LIMIT_KEY:-}" ]; then
+          mkdir -p "$WATCHDOG_DIR" 2>/dev/null
+          printf '%s\n%s\n' "$PASS_LIMIT_KEY" "$MODEL_LIMIT_FAMILY" > "$LIMIT_FAMILY_FILE" 2>/dev/null
+        fi
         mark_model_out "$GUARD_SECONDS" "$MODEL_LIMIT_FAMILY"
         case "$MODEL_OUT_KIND" in
           rolled) PASS_KIND=ran; GUARD_SECONDS=0 ;;
+          names-failed) GUARD_SECONDS=900; GUARD_WHY="a $MODEL_LIMIT_FAMILY limit closed this pass and the Claude account names could not be read to mark it; asking again in 15 minutes" ;;
           no-model) GUARD_SECONDS="$MODEL_OUT_SECONDS"; GUARD_WHY="$MODEL_OUT_SENTENCE" ;;
           # No account name to mark (the plain key or this machine's own
           # sign-in): this lane alone sleeps until the reset, no stand-down.
@@ -1348,6 +1375,10 @@ while true; do
   # non-zero is still told apart here by its exit alone: 124 is the time
   # limit, anything else blocked. Only the beat sees that; the sleep below
   # goes on PASS_KIND as before.
+  # A pass that is not held by a model limit ends the wait the bus was told of
+  # (SP-762), so the next wait is said again; a retry that meets the same limit
+  # is the same wait.
+  if [ "$PASS_KIND" != "model-limit" ] && [ -z "$MODEL_LIMIT_ALONE" ]; then clear_model_wait "$MODEL_WAIT_STAMP"; fi
   BEAT_KIND="$PASS_KIND"
   if [ "$CODE" -ne 0 ] && [ "$BEAT_KIND" = "ran" ] && [ -z "$USAGE_LIMIT_SLEEP" ]; then
     if [ "$CODE" -eq 124 ]; then BEAT_KIND=timed-out; else BEAT_KIND=blocked; fi
@@ -1372,6 +1403,9 @@ while true; do
   # stand-down check above then decides.
   if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
     rm -f "$WAKE"
+    if [ -n "$MODEL_LIMIT_ALONE" ] && declare -F report_model_wait >/dev/null; then
+      report_model_wait "$RUN_DIR" "$MODEL_WAIT_STAMP" "$SKILL" "$MODEL_LIMIT_FAMILY" "a $MODEL_LIMIT_FAMILY limit closed this lane's sign-in, which has no account name to mark, so this lane alone sleeps about $(( (GUARD_SECONDS + 59) / 60 )) minutes until it resets" "It starts again when the limit resets, or at the next pass after you pick another model for it under Model per Lane on the Settings page." >> "$LOG" 2>&1 || true
+    fi
     echo "[loop-runner] $(date "+%H:%M:%S") usage limit — sleeping ${GUARD_SECONDS}s before the next /$SKILL, until the limit resets (in place of the ${INTERVAL}s wake time; a wake ends it early)" >> "$LOG"
     sleep_usage_limit "$GUARD_SECONDS"
     continue
