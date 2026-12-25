@@ -397,7 +397,21 @@ test('a Ready to launch tile says "Ready", or "Merging" once his merge word stan
   const merging = renderConsoleTile(consoleTicket({ status: 'Ready to launch', mergeStands: true }), ALPHA, CONSOLE_NOW);
   assert.match(merging, /data-stage="Ready to launch" title="Ready to launch, merging">Merging<\/span>/);
   assert.match(merging, /aria-label="[^"]*Ready to launch \(merging\);/);
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input', mergeStands: true }), ALPHA, CONSOLE_NOW), /data-stage="Needs your input">Needs your input<\/span>/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input', mergeStands: true }), ALPHA, CONSOLE_NOW), /data-stage="Needs your input" title="Needs your input">Needs Input<\/span>/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Queued', answerIn: true }), ALPHA, CONSOLE_NOW), /<span class="fact stage" data-stage="Queued">Queued<\/span>/);
+});
+
+test('a Needs your input tile says "Needs Input", then "Feedback Received" in green once his answer is in (SP-751)', () => {
+  const waiting = renderConsoleTile(consoleTicket({ status: 'Needs your input', answerIn: false }), ALPHA, CONSOLE_NOW);
+  assert.match(waiting, /<span class="fact stage" data-stage="Needs your input" title="Needs your input">Needs Input<\/span>/);
+  assert.match(waiting, /aria-label="[^"]*Needs your input;/);
+  assert.doesNotMatch(waiting, /feedback-in|your answer is in/);
+  const answered = renderConsoleTile(consoleTicket({ status: 'Needs your input', answerIn: true }), ALPHA, CONSOLE_NOW);
+  assert.match(answered, /<span class="fact stage feedback-in" data-stage="Needs your input" title="Needs your input, answer is in">Feedback Received<\/span>/);
+  assert.match(answered, /aria-label="[^"]*Needs your input \(your answer is in\);/);
+  assert.doesNotMatch(answered, /style=/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.tile-facts \.stage\.coloured\.feedback-in \{ color: var\(--status-ok-ink\); \}/);
 });
 
 test('a Live tile shows no next change, and says none aloud: it is finished (SP-333)', () => {

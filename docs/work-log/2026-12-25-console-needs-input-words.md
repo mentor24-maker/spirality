@@ -1,0 +1,3 @@
+## 2026-12-25 — More info in Needs Your Input
+
+On the Console, the little tiles in the Needs Your Input area used to write "Needs your input" along their bottom edge. That is too long for a narrow tile, and the words stayed the same after Dane had answered, until the relay moved the ticket on. Now a tile reads "Needs Input" while it waits for his answer, and "Feedback Received" in green from the moment his answer is in. Hovering a tile still shows the full status (and says the answer is in), and a screen reader still hears the whole status. Every other tile, and the ticket page, List and Lanes, are unchanged. No new data was needed: the page already knew when an answer was in.

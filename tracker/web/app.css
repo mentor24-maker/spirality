@@ -1189,6 +1189,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-facts { display: grid; grid-template-columns: 1fr auto auto; gap: var(--space-1); align-items: center; padding: 0.25rem 0.35rem; border-top: 1px solid var(--border-black); font-size: var(--text-xs); white-space: nowrap; }
 .tile-facts .stage { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .tile-facts .stage.coloured { color: var(--stage-text); }
+.tile-facts .stage.coloured.feedback-in { color: var(--status-ok-ink); }
 .tile-facts .age { color: var(--ink-secondary); }
 /* SP-234: a tile's background is its feature's colour (render.mjs FEATURE_PALETTE, same order); the facts strip stays white so the stage colours read. */
 .feature-0 { --feature: var(--feature-0); }
