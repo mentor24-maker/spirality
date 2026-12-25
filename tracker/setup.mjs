@@ -18,9 +18,10 @@
  */
 
 import { spawn as nodeSpawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AnswersError, answersFile, expandHome, onboardDir, resolveAnswers, slugFromName } from '../lib/onboardAnswers.mjs';
+import { lockHolder, wizardAlive } from '../lib/onboardLock.mjs';
 import { ProjectConfigError, withProjectNames } from '../lib/projectConfig.mjs';
 import { ALL_STEPS, answerValue, DANE_FIELDS, fieldNamed, shellQuote, waitingIndex } from '../scripts/onboard/onboard.mjs';
 import { asksClickup, CLICKUP_FIELDS } from '../scripts/onboard/fromClickup.mjs';
@@ -172,10 +173,9 @@ export function runFile(homeConfig, slug) {
   return join(onboardDir(homeConfig), `${slug}.run.json`);
 }
 
-/** Whether a process is alive (signal 0 sends nothing). */
-function pidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+/** Where the output of the last run the tracker started is kept: beside its answers file. */
+export function runLogFile(homeConfig, slug) {
+  return join(onboardDir(homeConfig), `${slug}.run.log`);
 }
 
 /** The record of the last run the tracker started for `slug`, or null (an unreadable one counts as none). */
@@ -184,17 +184,49 @@ export function readRun(homeConfig, slug) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
 
+/** The last `count` lines of a run's log, or '' when there is none. Only its tail is read. */
+export function logTail(homeConfig, slug, count = 15) {
+  try {
+    const text = readFileSync(runLogFile(homeConfig, slug), 'utf8');
+    return text.split('\n').filter((l) => l.trim()).slice(-count).join('\n').slice(-4000);
+  } catch { return ''; }
+}
+
+/**
+ * The run going now for `slug`, or null: the one the tracker started (its
+ * record has no end and its process is still the wizard), else one a Terminal
+ * started (the wizard's own lock, lib/onboardLock.mjs). Both ways of starting
+ * take that lock, so this is the one guard.
+ */
+export function runningNow(homeConfig, slug, alive = wizardAlive) {
+  const run = readRun(homeConfig, slug);
+  if (run && !run.endedAt && alive(run.pid)) return run;
+  const held = lockHolder(homeConfig, slug, { alive });
+  return held ? { pid: held.pid, startedAt: held.startedAt, by: null, byActor: null, actsFor: null, terminal: true } : null;
+}
+
+/** Write the record of how a run ended into its file, when the file is still that run's. Never throws. */
+function recordEnd(homeConfig, slug, pid, code, signal, now) {
+  try {
+    const run = readRun(homeConfig, slug);
+    if (!run || run.pid !== pid) return;
+    writeFileSync(runFile(homeConfig, slug), `${JSON.stringify({ ...run, endedAt: new Date(now()).toISOString(), exitCode: code ?? null, signal: signal ?? null }, null, 2)}\n`);
+  } catch { /* the page then shows the run as ended without a code */ }
+}
+
 /**
  * Start `slug`'s setup run in the background: the wizard with --no-prompt,
  * from the tracker's own folder, against its own database. Refuses a bad or
  * reserved slug, a project with no saved answers, an unreadable state file
  * and a run already going (naming the step it is at). The slug reaches the
  * command line only as one argument, after checkSlug, never through a shell.
- * `by` is who asked: `{ id, name, actsFor }` (actsFor null for a person),
- * kept in the run's record. `spawn` and `alive` are for tests. Answers the
- * setup as setupOf does, with `run` the record.
+ * The wizard's output goes to `<slug>.run.log`, and how it ended (exit code,
+ * time) into `<slug>.run.json`, so a run that dies at once is shown with its
+ * reason. `by` is who asked: `{ id, name, actsFor }` (actsFor null for a
+ * person), kept in the run's record. `spawn` and `alive` are for tests.
+ * Answers the setup as setupOf does, with `run` the record.
  */
-export function startSetup(setup, slug, { by, spawn = nodeSpawn, alive = pidAlive, now = Date.now } = {}) {
+export function startSetup(setup, slug, { by, spawn = nodeSpawn, alive = wizardAlive, now = Date.now } = {}) {
   const { homeConfig, folder, trackerDb } = setup;
   checkSlug(slug);
   if (RESERVED_SLUGS.includes(slug)) throw new SetupError(400, 'bad-slug', `"${slug}" is a reserved word, not a project slug.`);
@@ -204,36 +236,52 @@ export function startSetup(setup, slug, { by, spawn = nodeSpawn, alive = pidAliv
   if (answers.value == null) throw new SetupError(409, 'no-answers', `${slug} has no saved answers yet; save them first. Nothing was started.`);
   const { state, error: stateError } = readState(homeConfig, slug);
   if (stateError) throw new SetupError(409, 'state-unreadable', `${stateError}; nothing was started, because it cannot tell how far the setup is.`);
-  const last = readRun(homeConfig, slug);
-  if (last && alive(last.pid)) {
-    const at = currentStep(state) ?? 'its first step';
-    throw new SetupError(409, 'already-running', `${slug}'s setup is already running (process ${last.pid}, started ${last.startedAt}), at ${at}; nothing was started.`);
+  const last = runningNow(homeConfig, slug, alive);
+  if (last) {
+    const at = state == null ? 'its first step' : (currentStep(state) ?? 'between steps');
+    throw new SetupError(409, 'already-running', `${slug}'s setup is already running (process ${last.pid}, started ${last.startedAt}${last.terminal ? ', from a Terminal' : ''}), at ${at}; nothing was started.`);
   }
   const wizard = join(folder, 'scripts', 'onboard', 'onboard.mjs');
   if (!existsSync(wizard)) throw new SetupError(500, 'wizard-missing', `the setup wizard is not at ${wizard}; nothing was started.`);
+  // The folder and the log must be writable before anything starts, so a run never goes unrecorded.
+  let log;
+  try {
+    mkdirSync(onboardDir(homeConfig), { recursive: true });
+    log = openSync(runLogFile(homeConfig, slug), 'w');
+  } catch (err) {
+    throw new SetupError(500, 'not-written', `the setup was not started: ${onboardDir(homeConfig)} cannot be written (${err.code || err.message}).`);
+  }
   let child;
   try {
     child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', wizard, '--project', slug, '--no-prompt'], {
       cwd: folder,
       env: { ...process.env, TRACKER_DB: trackerDb },
       detached: true,
-      stdio: 'ignore',
+      stdio: ['ignore', log, log],
     });
   } catch (err) {
     throw new SetupError(500, 'not-started', `the setup could not be started: ${err.code || err.message}.`);
+  } finally {
+    closeSync(log);
   }
   if (!child || !Number.isInteger(child.pid)) throw new SetupError(500, 'not-started', 'the setup could not be started: no process was made.');
-  child.on?.('error', () => {});
+  const pid = child.pid;
+  child.on?.('error', (err) => recordEnd(homeConfig, slug, pid, 127, `could not run: ${err.code || err.message}`, now));
+  child.on?.('exit', (code, signal) => recordEnd(homeConfig, slug, pid, code, signal, now));
   child.unref?.();
-  const run = { pid: child.pid, startedAt: new Date(now()).toISOString(), by: by?.name ?? null, byActor: by?.id ?? null, actsFor: by?.actsFor ?? null };
+  const run = { pid, startedAt: new Date(now()).toISOString(), by: by?.name ?? null, byActor: by?.id ?? null, actsFor: by?.actsFor ?? null };
   const written = `${JSON.stringify(run, null, 2)}\n`;
+  const stopChild = () => { try { child.kill?.('SIGTERM'); } catch { /* already gone */ } };
   try {
-    mkdirSync(onboardDir(homeConfig), { recursive: true });
     writeFileSync(runFile(homeConfig, slug), written);
   } catch (err) {
-    throw new SetupError(500, 'not-written', `the setup started (process ${child.pid}) but its record could not be written: ${err.code || err.message}.`);
+    stopChild();
+    throw new SetupError(500, 'not-written', `the setup was stopped again, because its record could not be written: ${err.code || err.message}.`);
   }
-  if (readOrNull(runFile(homeConfig, slug)) !== written) throw new SetupError(500, 'not-read-back', `${runFile(homeConfig, slug)} did not read back as written.`);
+  if (readOrNull(runFile(homeConfig, slug)) !== written) {
+    stopChild();
+    throw new SetupError(500, 'not-read-back', `${runFile(homeConfig, slug)} did not read back as written; the setup was stopped again.`);
+  }
   return { ...setupOf(setup, slug), run };
 }
 
@@ -294,6 +342,12 @@ export function setupOf(setup, slug) {
   }
   const { state, error: stateError } = readState(homeConfig, slug);
   const command = setupCommand(setup, slug);
+  const running = runningNow(homeConfig, slug, setup.alive ?? wizardAlive);
+  // A run that ended badly (an exit code other than 0, finished, or 3, stopped for him) with the log's end, so it is never silent.
+  const last = running ? null : readRun(homeConfig, slug);
+  const lastRun = last && last.endedAt && (last.signal || (last.exitCode != null && last.exitCode !== 0 && last.exitCode !== 3))
+    ? { startedAt: last.startedAt, endedAt: last.endedAt, exitCode: last.exitCode ?? null, signal: last.signal ?? null, by: last.by ?? null, log: logTail(homeConfig, slug) }
+    : null;
   // The page reads the answers by their new names, also from a file written
   // before the rename (resolveAnswers has already refused one that gives a
   // field under both names with different values).
@@ -312,7 +366,8 @@ export function setupOf(setup, slug) {
     yourSteps: yourStepsOf(state),
     finished: state?.finished === true,
     locked: answersLocked(state),
-    running: (() => { const r = readRun(homeConfig, slug); return r && pidAlive(r.pid) ? r : null; })(),
+    running,
+    lastRun,
     commands: { start: command, resume: command },
   };
 }

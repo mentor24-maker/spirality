@@ -4217,7 +4217,8 @@ test('a delegate allowed setup saves answers and starts the run, recorded under 
     assert.equal(started.body.run.actsFor, f.human.id);
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].args.slice(-3), ['--project', 'press-play', '--no-prompt']);
-    assert.equal(calls[0].opts.stdio, 'ignore', 'the run never waits on a Terminal');
+    assert.equal(calls[0].opts.stdio[0], 'ignore', 'the run never waits on a Terminal');
+    assert.equal(typeof calls[0].opts.stdio[1], 'number', 'its output goes to the run log');
     assert.match(f.lines.join('\n'), new RegExp(`setup started for press-play by Phoebe actor=\\d+ acting for actor ${f.human.id}`));
     // a second start while it runs is refused by name
     running = true;

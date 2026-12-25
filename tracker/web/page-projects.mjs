@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
+import { escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
 import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
@@ -659,8 +659,9 @@ function wireStartButton(slug) {
       button.disabled = false;
       return;
     }
-    showMessage({ kind: 'info', text: 'The setup has started; this page follows it.' });
     await route();
+    // route() clears the message line, so the message goes up after the redraw.
+    showMessage({ kind: 'info', text: 'The setup has started; this page follows it.' });
   });
 }
 
@@ -696,6 +697,7 @@ export async function drawSetup(slug) {
       ${renderYourSteps(setup)}
       <h2>Steps</h2>
       ${renderSetupSteps(setup.state)}
+      ${renderLastRun(setup)}
       ${renderSetupNext(setup, { firstTicketId })}
     </section>`;
   putTrail([{ label: 'Projects', href: '/projects' }, { label: `Set Up ${name}` }]);

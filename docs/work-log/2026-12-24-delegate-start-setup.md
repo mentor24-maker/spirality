@@ -10,3 +10,10 @@ project goes at a time, and each start is recorded under the name of whoever
 made it, with the person it acted for. Dane gets the same thing from a new
 Start Setup button on the setup page. The command that gives Phoebe the
 permission is written in the docs for Dane to run; the loop does not run it.
+
+Review sent it back, and it now also keeps a log of each started run and how
+it ended, so a run that dies at once is shown on the page with the reason
+instead of silently. The wizard takes a lock of its own, so a run started from
+a Terminal and one started from the button can never go together. While a run
+goes the page shows it, with no Start Setup button, and the "has started"
+message now stays on screen.
