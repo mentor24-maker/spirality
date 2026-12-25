@@ -246,6 +246,32 @@ test('Reporting by type: operational tickets per feature finished, and the share
   } finally { r.done(); }
 });
 
+test('Reporting efficiency: sent back per task and the first-pass rate count every type, whatever Type is picked, and nothing finished is null (SP-744)', () => {
+  const r = reportingStore();
+  try {
+    // Sent back twice, once, and never: three tasks finished this week, three send-backs, one clean.
+    r.ticket('alpha', 6, [5, 'building'], [4, 'rework'], [3, 'building'], [2.5, 'rework'], [2, 'building'], [1, 'live']);
+    r.ticket('alpha', 6, [5, 'building'], [4, 'rework'], [3, 'building'], [1, 'live']);
+    r.ticket('beta', 6, [5, 'building'], [1, 'live']);
+    // Finished long ago, so only the month and all time count it; sent back once.
+    r.ticket('alpha', 70, [69, 'building'], [68, 'rework'], [67, 'building'], [60, 'live']);
+    for (const type of [undefined, 'feature', 'fix']) {
+      const week = reportsOf(r.store, { now: r.now, ...(type ? { type } : {}) }).efficiency.week;
+      assert.equal(week.tasksFinished, 3, `type ${type}: every type`);
+      assert.equal(week.sentBackPerTask, 1, `type ${type}: three send-backs over three tasks`);
+      assert.equal(week.firstPassShare, 1 / 3, `type ${type}: one of three never sent back`);
+    }
+    const all = reportsOf(r.store, { now: r.now }).efficiency.all;
+    assert.equal(all.sentBackPerTask, 1, 'four send-backs over four tasks');
+    assert.equal(all.firstPassShare, 1 / 4);
+    const empty = reportingStore();
+    try {
+      const none = reportsOf(empty.store, { now: empty.now }).efficiency.week;
+      assert.deepEqual([none.sentBackPerTask, none.firstPassShare, none.tasksFinished], [null, null, 0], 'nothing finished: null, never NaN or Infinity');
+    } finally { empty.done(); }
+  } finally { r.done(); }
+});
+
 test('Reporting by type: who started what finished, the operator, a client or an agent session, Not Recorded where none', () => {
   const r = reportingStore();
   try {
@@ -1121,7 +1147,7 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /Ops Time/);
   assert.match(draw, /countRows\(r\.starters, 'startedBy'\)/);
   assert.match(draw, /\['Started By', 'Tasks'\]/);
-  assert.match(draw, /figures\('efficiency', \[\['Ops per Feature', perFeature\], \['Ops Time', opTime\]\]\)/);
+  assert.match(draw, /figures\('efficiency', \[\['Ops per Feature', perFeature\], \['Ops Time', opTime\], \['Sent Back per Task', sentBackPer\], \['First-Pass Rate', firstPass\]\]\)/);
   assert.match(draw, /Showing \$\{escapeHtml\(typePicked\.label\)\} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type\./);
   assert.doesNotMatch(draw, /'Feature'|'Operational'|'Agent Session'|"Won't Do"/, 'the types, starters and endings come from the server, never typed out');
   assert.doesNotMatch(draw, /style="/, 'no inline style: the page\'s rules drop them');
@@ -1445,7 +1471,7 @@ test('Reporting starts from the Type and timeframe kept in the browser, working 
 test('Reporting tiles: the Metric and Value tables use short labels so they fit a 267 pixel tile on one line (SP-743)', () => {
   const draw = readFileSync(new URL('./web/page-reporting.mjs', import.meta.url), 'utf8');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
-  for (const label of ['Ops per Feature', 'Ops Time', 'Estimated', 'Working', 'Waiting for a Lane']) assert.ok(draw.includes(`'${label}'`), label);
+  for (const label of ['Ops per Feature', 'Ops Time', 'Sent Back per Task', 'First-Pass Rate', 'Estimated', 'Per Task', 'Working', 'Waiting for a Lane']) assert.ok(draw.includes(`'${label}'`), label);
   assert.doesNotMatch(draw, /estimated`/, 'the value says "5 of 7", not "5 of 7 estimated"');
   assert.match(css, /\.report-card table\.counts :is\(th, td\) \{[^}]*white-space: nowrap/, 'cells stay on one line, so the labels must be short');
 });

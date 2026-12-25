@@ -159,11 +159,20 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     const t = x.efficiency.operationalTime;
     return t.share == null ? none('none in this timeframe') : `${escapeHtml(bucketSpan(t.ms))} (${Math.round(Number(t.share) * 100)}%)`;
   };
+  const sentBackPer = (x) => {
+    const e = x.efficiency;
+    return e.sentBackPerTask == null ? noneFinished : escapeHtml(Number(e.sentBackPerTask).toFixed(1));
+  };
+  const firstPass = (x) => {
+    const e = x.efficiency;
+    return e.firstPassShare == null ? noneFinished : `${Math.round(Number(e.firstPassShare) * 100)}%`;
+  };
   const countRows = (rows, key) => rows.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x[key][k.key]))}</tr>`).join('');
   const hoursFigures = [
     ['Total', (x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : none('no estimates yet in this timeframe'))],
     ['Estimated', (x) => (x.humanHours.finished ? `${Number(x.humanHours.estimated)} of ${Number(x.humanHours.finished)}` : noneFinished)],
     ['Per Day', (x) => (x.humanHours.estimated ? `<span title="about ${Number(x.humanHours.perDay)} human hour${Number(x.humanHours.perDay) === 1 ? '' : 's'} a day">${Number(x.humanHours.perDay)} h/day</span>` : none('no estimates yet in this timeframe'))],
+    ['Per Task', (x) => (x.humanHours.estimated ? `${(Math.round((Number(x.humanHours.hours) / Number(x.humanHours.estimated)) * 10) / 10).toFixed(1)} h/task` : none('no estimates yet in this timeframe'))],
   ];
   // Key Performance Indicators (SP-517): four headline figures for the timeframe picked, as four tiles in one row.
   const kpiFigures = f ? [
@@ -219,7 +228,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     </section>
     <section class="report-card tile-efficiency">
     ${sectionHead(2, 'Efficiency')}
-    ${figures('efficiency', [['Ops per Feature', perFeature], ['Ops Time', opTime]])}
+    ${figures('efficiency', [['Ops per Feature', perFeature], ['Ops Time', opTime], ['Sent Back per Task', sentBackPer], ['First-Pass Rate', firstPass]])}
     </section>
     <section class="report-card tile-started">
     ${sectionHead(2, 'Who Started')}
@@ -463,7 +472,7 @@ function costTiles(f, costs, type) {
 /** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
 const SECTION_INFO = {
   'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. Percent is the share each type has of all the tasks finished in the timeframe, as a whole number, so the column adds up to about 100%. A task not given a type yet is counted as No Type Yet, never guessed.',
-  'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Ops per Feature is operational tasks finished for each feature finished, and Ops Time is their share of all task time, counted as in Where the Time Goes, both in the timeframe picked.',
+  'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Ops per Feature is operational tasks finished for each feature finished. Ops Time is their share of all task time, counted as in Where the Time Goes. Sent Back per Task is review send-backs divided by tasks finished. First-Pass Rate is the percent of finished tasks never sent back. All four are for the timeframe picked.',
   'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
   'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks. The third row is the cost: Monthly Cost is what the AI costs, set for each month in the Monthly Cost popup (each day costs the amount for its month divided by the days in that month), and Cost / Hour is the cost of the timeframe divided by the Human Hours done in it.',
   'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
