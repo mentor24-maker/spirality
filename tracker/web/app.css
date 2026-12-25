@@ -809,7 +809,7 @@ details.edit p.locked + p { margin: 0.2rem 0 0; font-size: var(--text-base); }
 details.edit .edit-note:empty { display: none; }
 /* The green Add Task button, on the trail's row (SP-732), its words one size up (SP-730); the box it opens sits under the title row. */
 .btn.add-task-open { font-size: var(--text-md); }
-section.add-task { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.75rem 1.25rem 1rem; margin-bottom: 1rem; background: var(--brand-blue); color: var(--ink-primary); }
+section.add-task { position: relative; border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.75rem 1.25rem 1rem; margin-bottom: 1rem; background: var(--brand-blue); color: var(--ink-primary); }
 section.add-task form.request :is(input, textarea) { background: var(--bg-surface); }
 section.add-task .note:not(:empty) { background: var(--bg-surface); border-radius: var(--radius-sm); padding: 0.15rem 0.5rem; }
 section.add-task .hint { color: var(--ink-primary); }
@@ -828,8 +828,9 @@ section.add-task form.request label.title-choice { display: flex; align-items: b
 /* Suggest Next Tasks (SP-251): beside Add Task, the same blue box; each suggestion a white row with its handle, place, Keep and title. */
 /* SP-730: the box's heading with the × across from it; under them the Project picker, then the Suggest button; Close at the foot. */
 section.add-task .pane-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
+/* SP-749: the × sits in the box's top right corner, over the right column's padding, so it never meets a heading. */
 section.add-task .pane-title h2 { margin: 0; font-size: var(--text-xl); }
-section.add-task .pane-title button.close { border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-2xl); font-weight: 700; line-height: 1; color: var(--ink-primary); }
+section.add-task .pane-title button.close { position: absolute; top: 0.75rem; right: 1.25rem; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-2xl); font-weight: 700; line-height: 1; color: var(--ink-primary); }
 section.add-task .pane-foot { margin-top: var(--space-5); }
 section.add-task :is(label, legend) { font-size: var(--text-md); }
 /* SP-735: until a project is picked, the picker wears a 3px green border; the padding gives back the 2px, so nothing moves. */
@@ -837,14 +838,17 @@ select#add-project:has(> option[value=""]:checked) { border: 3px solid var(--btn
 .suggest-switch[aria-pressed="true"] { background: var(--btn-green-hover); box-shadow: inset 0 0 0 2px var(--ink-primary); }
 /* SP-721: the form and Closest to Launching in two equal halves, stacked on a narrow screen; the Suggest side has the full width. */
 section.add-task .task-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; }
-section.add-task .task-columns:has(> form[hidden]) { display: none; }
-section.add-task .closest { min-width: 0; margin-top: 0.75rem; }
-section.add-task .closest h2 { margin: 0 0 var(--space-4); font-size: var(--text-lg); }
+section.add-task .task-main { min-width: 0; }
+section.add-task .task-columns:has(.task-main > form[hidden]) { display: block; }
+section.add-task .task-columns:has(.task-main > form[hidden]) > .closest { display: none; }
+/* SP-749: Closest to Launching starts at the top of the box, level with Add Task(s), its heading the same size. */
+section.add-task .closest { min-width: 0; padding-right: var(--space-8); }
+section.add-task .closest h2 { margin: 0 0 var(--space-4); font-size: var(--text-xl); }
 section.add-task .closest p { margin: 0; }
 section.add-task .closest ol { list-style: none; margin: 0; padding: 0; }
 section.add-task .closest li { margin: 0 0 0.4rem; padding: 0.4rem 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); background: var(--bg-surface); overflow-wrap: anywhere; }
 section.add-task .closest .where { display: block; font-size: var(--text-sm); color: var(--ink-secondary); }
-@media (max-width: 800px) { section.add-task .task-columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 800px) { section.add-task .task-columns { grid-template-columns: minmax(0, 1fr); } section.add-task .closest { padding-right: 0; margin-top: var(--space-5); } }
 /* A label with its "i" button beside it (SP-719). */
 section.add-task .label-info { display: flex; align-items: center; gap: var(--space-2); }
 section.add-task .pane-head { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }

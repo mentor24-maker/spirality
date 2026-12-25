@@ -369,7 +369,7 @@ export function renderSuggestionInfo(suggestion, { repo = null } = {}) {
 export const LAUNCH_ORDER = Object.freeze(['Ready to launch', 'In review', 'Rework', 'Building', 'Queued', 'Needs your input', 'Requested']);
 
 /** How many tasks the Add Task box's right column lists. */
-export const CLOSEST_MOST = 5;
+export const CLOSEST_MOST = 7;
 
 /** A board answer's tickets as one list, each with its column's status. */
 export function boardTasks(board) {
