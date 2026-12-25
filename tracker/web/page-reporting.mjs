@@ -80,7 +80,7 @@ let reportChosen = null;
 /**
  * The Type and the timeframe kept in the browser, as `{ range, type }` for a
  * fresh draw. A preset timeframe is worked out again from today (Last 7 Days
- * means the 7 days to now, not the days it was picked on); a custom range
+ * means the 7 whole days to yesterday, not the days it was picked on); a custom range
  * keeps its two days, one that is not a day being left empty; anything not
  * recognised is the page's usual Last 30 Days, every type.
  */
@@ -779,21 +779,24 @@ function pickerDay(date) {
 /**
  * The timeframes the dropdown offers (SP-496), with the days back from today
  * each starts at; All Time has no dates and Custom Range keeps the ones picked.
+ * `whole` marks the two presets that end yesterday, so the last day is a whole
+ * one and never today's partial day.
  */
 const TIMEFRAMES = [
-  { key: 'week', label: 'Last 7 Days', days: 7 },
-  { key: 'month', label: 'Last 30 Days', days: 30 },
+  { key: 'week', label: 'Last 7 Days', days: 7, whole: true },
+  { key: 'month', label: 'Last 30 Days', days: 30, whole: true },
   { key: 'quarter', label: 'Last Quarter', days: 90 },
   { key: 'all', label: 'All Time', days: null },
   { key: 'custom', label: 'Custom Range', days: null },
 ];
 
-/** A preset timeframe as `{ preset, from, to }`: its dates in the browser's own time zone, today last; All Time has none. */
+/** A preset timeframe as `{ preset, from, to }`: its dates in the browser's own time zone, today last (yesterday for the `whole` presets); All Time has none. */
 function timeframeOf(preset, today = new Date()) {
   const t = TIMEFRAMES.find((x) => x.key === preset);
   if (!t || t.days == null) return { preset, from: '', to: '' };
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - t.days);
-  return { preset, from: pickerDay(start), to: pickerDay(today) };
+  const end = t.whole ? new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1) : today;
+  return { preset, from: pickerDay(start), to: pickerDay(end) };
 }
 
 /** A picker's YYYY-MM-DD as a local Date at `hours:minutes:seconds.ms`, or null when it is not one. */
