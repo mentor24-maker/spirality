@@ -1116,15 +1116,17 @@ const fieldsOf = (root) => [...root.querySelectorAll('input, textarea, select')]
 /**
  * Draw the page again in place after a save, keeping what the beat compares
  * against current, so the next beat does not find a "change" that was his
- * own save and wipe its "Saved" note.
+ * own save and wipe its "Saved" note. `moved` says the page's address was
+ * moved on purpose just before (filing into another project, SP-748): the page
+ * now showing is the one the beat should keep refreshing.
  */
-export async function drawAgain(draw) {
+export async function drawAgain(draw, { moved = false } = {}) {
   const reads = new Map();
   drawing += 1;
   recording = reads;
   try {
     await draw();
-    if (recording === reads && lastDrawn?.address === here()) lastDrawn = { address: here(), reads, ...(lastDrawn.ticking ? { ticking: true } : {}) };
+    if (recording === reads && lastDrawn && (moved || lastDrawn.address === here())) lastDrawn = { address: here(), reads, ...(lastDrawn.ticking ? { ticking: true } : {}) };
   } finally {
     if (recording === reads) recording = null;
     drawing -= 1;

@@ -53,7 +53,7 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   assert.doesNotMatch(wire, /draft\.title \|\| draft\.description\) &&/, 'a kept draft stays in the fields but never opens the box (SP-701)');
   assert.match(wire, /drawSignIn\('You were signed out; your request was not filed\. What you typed is kept/);
   // Filed: the draft is forgotten and the page redraws, box closed, naming the new id.
-  assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
+  assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\), \{ moved \}\);/);
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>[\s\S]*?<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
   assert.match(draw, /<button type="submit" class="btn btn-save submit-task">Suggest Titles<\/button>/, 'the first submit asks for titles (SP-248), and is green at every stage (SP-748)');
@@ -161,13 +161,13 @@ test('the Add Task box checks the project before filing: asks "Did you mean ...?
   assert.doesNotMatch(wire.slice(wire.indexOf("else if (choice !== 'keep')"), wire.indexOf('return;', wire.indexOf("else if (choice !== 'keep')"))), /removeItem|title\.value =|description\.value =/, 'closing leaves the form and the draft as they were');
   // A failed check (anything but a sign-out) files into the project shown, and the note says so.
   assert.match(wire, /\} catch \(err\) \{\s*if \(err instanceof SignedOut\) return drawSignIn\([^)]*\);\s*unchecked = true;\s*\}/);
-  assert.match(app, /const UNCHECKED_NOTE = 'The project check could not run, so it went into the project shown\.';/);
+  assert.match(app, /const UNCHECKED_NOTE = 'The project check could not run, so it went into the project picked\.';/);
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   assert.match(app, /\$\{unchecked \? UNCHECKED_NOTE : ''\}/);
   // Filed elsewhere: X's board opens, naming X's new ticket id.
-  assert.match(wire, /openProject\(shown, into, view\);/);
-  assert.match(app, /function openProject\(shown, into, view\) \{\s*if \(shown == null \|\| into === shown \|\| typeof view !== 'string'\) return;\s*if \(view === 'console'\) \{ try \{ localStorage\.setItem\(PROJECT_KEY, into\); \}/, 'the Console remembers the project it was filed in');
-  assert.match(app, /else history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);/);
+  assert.match(wire, /const moved = openProject\(shown, into, view\);/);
+  assert.match(app, /function openProject\(shown, into, view\) \{\s*if \(shown == null \|\| into === shown \|\| typeof view !== 'string'\) return false;\s*if \(view === 'console'\) \{ try \{ localStorage\.setItem\(PROJECT_KEY, into\); \}/, 'the Console remembers the project it was filed in');
+  assert.match(app, /history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);/);
   // The question box: the words of the ticket, File in X, Keep in the project shown, and a close.
   assert.match(draw, /<dialog class="project-check"[^>]*>\s*<form method="dialog">/);
   assert.match(draw, /Did you mean for that to be associated with project <strong class="project-name"><\/strong>\?/);
@@ -1081,7 +1081,7 @@ test('renderClosest: the id links to the ticket, the project is named only in Al
 
 test('after a filing the project picker stays locked until the page is drawn again, and the shared About box is wired once however often the pick changes (SP-722)', () => {
   const { wire } = suggestWire();
-  assert.match(wire, /const redrawFiled = async \(\) => \{\s*pick\.disabled = true;\s*try \{\s*openProject\(shown, slug, view\);\s*await drawAgain\(\(\) => drawView\(shown == null \? null : slug, view\)\);\s*\} finally \{ pick\.disabled = false; \}\s*\};/);
+  assert.match(wire, /const redrawFiled = async \(\) => \{\s*pick\.disabled = true;\s*try \{\s*boxProject = null;\s*boxPage = null;\s*boxAddress = null;\s*const moved = openProject\(shown, slug, view\);\s*await drawAgain\(\(\) => drawView\(shown == null \? null : slug, view\), \{ moved \}\);\s*\} finally \{ pick\.disabled = false; \}\s*\};/);
   assert.equal(wire.match(/await redrawFiled\(\);/g).length, 3, 'the map, the checklist and File in This Order');
   assert.equal(wire.match(/drawAgain\(/g).length, 1, 'no filing redraws around the lock');
   assert.match(wire, /info\.onclick = /);
@@ -1138,4 +1138,25 @@ test('the Project dropdown wears a 3px green border exactly while it reads Pick 
   // The one empty choice is Pick a Project, chosen when the box has no project and not when it has one.
   const draw = pageScript();
   assert.match(draw, /<select id="add-project"><option value=""\$\{suggestFor == null \? ' selected' : ''\}>Pick a Project<\/option>\$\{projects\.map\(\(p\) => `<option value="\$\{escapeHtml\(p\.slug\)\}"\$\{p\.slug === suggestFor \? ' selected' : ''\}>/);
+});
+
+test('a pick in the box lasts only across redraws of the address it was made on, and filing clears it; a move of address renews the page\'s refresh (SP-748)', () => {
+  const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  const app = readFileSync(WEB('app.mjs'), 'utf8');
+  assert.match(add, /const picked = boxPage === project && boxAddress === addressNow\(\) \? projects/, 'another address starts on the page\'s project');
+  assert.match(add, /boxPage = shown;\s*boxAddress = addressNow\(\);/, 'the address is kept with the pick');
+  assert.match(add, /Choosing Pick a Project in the box on a project's page is not kept/, 'the fall-back to the page\'s project is the decision');
+  const filed = /const redrawFiled = async \(\) => \{[\s\S]*?\n  \};/.exec(add)[0];
+  assert.match(filed, /boxProject = null;\s*boxPage = null;\s*boxAddress = null;/, 'the Suggest side\'s filing clears the pick');
+  assert.match(filed, /const moved = openProject\(shown, slug, view\);\s*await drawAgain\(\(\) => drawView\(shown == null \? null : slug, view\), \{ moved \}\);/);
+  assert.match(add, /await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\), \{ moved \}\);/);
+  assert.match(add, /history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);\s*return true;/);
+  assert.match(app, /export async function drawAgain\(draw, \{ moved = false \} = \{\}\)/);
+  assert.match(app, /if \(recording === reads && lastDrawn && \(moved \|\| lastDrawn\.address === here\(\)\)\) lastDrawn = \{ address: here\(\)/, 'the minute\'s refresh follows the page now showing');
+});
+
+test('Closest to Launching names the project when unfiltered and says a failed read when another project is picked (SP-748)', () => {
+  const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(add, /\{ named: shown == null \|\| !pick\.value \}/);
+  assert.match(add, /if \(readFailed && pick\.value && pick\.value !== shown\) \{ area\.innerHTML = readFailed; return; \}/);
 });

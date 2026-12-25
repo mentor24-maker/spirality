@@ -17,8 +17,10 @@ import { drawConsole } from './page-console.mjs';
  * so the page's redraws keep it; a reload, or filing from the form, asks again.
  */
 let boxProject = null;
-// The page the pick was made on: a pick is kept only on that page (a project's page starts on its own project, SP-748).
+// The page the pick was made on, and its address: a pick is kept only across redraws of that one address (a project's page starts on its own project, SP-748).
 let boxPage = null;
+let boxAddress = null;
+const addressNow = () => globalThis.location?.pathname ?? null;
 
 /** The green button that opens the Add Task box: on the trail's row in the standard Tasks header (app.mjs tasksHeader, SP-732). */
 export const ADD_TASK_BUTTON = '<button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task</button>';
@@ -35,7 +37,8 @@ export function renderAddTask({ projects, project, projectName }) {
   // Which side of the Add Task box shows: its Suggest button, the side kept in this browser (SP-303).
   const suggesting = savedSuggestSwitch();
   // The project Suggest Next Tasks reads: the one shown, or in All Projects the one picked in the box, if any (SP-723).
-  const picked = boxPage === project ? projects.find((p) => p.slug === boxProject)?.slug : null;
+  // Choosing Pick a Project in the box on a project's page is not kept: the redraw starts again on the page's project (SP-748).
+  const picked = boxPage === project && boxAddress === addressNow() ? projects.find((p) => p.slug === boxProject)?.slug : null;
   const suggestFor = picked ?? project;
   return `
     <section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>
@@ -169,7 +172,7 @@ export function filedNote(filed, unchecked, notUploaded) {
 }
 
 /** The lasting line's words when the Add Task box's project check could not run. */
-export const UNCHECKED_NOTE = 'The project check could not run, so it went into the project shown.';
+export const UNCHECKED_NOTE = 'The project check could not run, so it went into the project picked.';
 
 /** The draft kept for the Add Task box, or empty fields. */
 function savedDraft() {
@@ -239,7 +242,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
   const button = form.querySelector('button.submit-task');
   const again = form.querySelector('button.suggest-again');
   const pickProject = box.querySelector('#add-project');
-  // The project the task goes into: the one the box's picker names (null until one is picked in All Projects).
+  // The project the task goes into: the one the box's picker names (null while it reads Pick a Project).
   const target = () => pickProject.value || null;
   wireClosest(box, shown, tasks);
   // The "i" beside Files opens what the picker takes (SP-719): shut by ×, Close, Escape or a click outside, and focus goes back to the "i".
@@ -416,6 +419,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     // The next task asks for its project again: never guessed from the last one (SP-402).
     boxProject = null;
     boxPage = null;
+    boxAddress = null;
     // The ticket is filed first; then each file goes up on its own, so one
     // that fails is named and the rest, and the ticket, still stand.
     const uploaded = [];
@@ -436,9 +440,9 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     }
     // Filed in another project: open its board, where the new ticket is. All Projects shows it where it is.
     // So does a page with its own redraw (SP-733): the ticket or the search he was on.
-    openProject(shown, into, view);
+    const moved = openProject(shown, into, view);
     try {
-      await drawAgain(() => drawView(shown == null ? null : into, view, { filed: ticket.id, unchecked, uploaded, notUploaded }));
+      await drawAgain(() => drawView(shown == null ? null : into, view, { filed: ticket.id, unchecked, uploaded, notUploaded }), { moved });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${ticket.id} was filed.`);
       say(`Filed ${ticket.id}, but the page could not be drawn again: ${err.message}`, 'error');
@@ -449,18 +453,25 @@ export function wireAddTask(shown, view, adding, tasks = null) {
 /** Every project's open tasks as Waiting on You last read them, so a redraw shows the list at once. */
 let lastTasks = null;
 
-/** Filed in another project from a project's page: the page's address follows the task there (the Console keeps its project in this browser). */
+/**
+ * Filed in another project from a project's page: the page's address follows
+ * the task there (the Console keeps its project in this browser). True when the
+ * address moved, so drawAgain renews what the minute's refresh compares with.
+ */
 function openProject(shown, into, view) {
-  if (shown == null || into === shown || typeof view !== 'string') return;
-  if (view === 'console') { try { localStorage.setItem(PROJECT_KEY, into); } catch { /* the Console draws the project it was shown */ } } else history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
+  if (shown == null || into === shown || typeof view !== 'string') return false;
+  if (view === 'console') { try { localStorage.setItem(PROJECT_KEY, into); } catch { /* the Console draws the project it was shown */ } return false; }
+  history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
+  return true;
 }
 
 /**
  * The right column, Closest to Launching (SP-721): the picked project's tasks,
  * redrawn as the picker changes. A one-project board's tickets carry no
  * project, so they are stamped with `shown` (SP-748) and the column can start
- * on the page's project at once; the first time the box opens, every
- * project's board is read so a pick of another project has its tasks too. A
+ * on the page's project at once; each time the box opens (and again after a
+ * redraw with it open), every project's board is read so a pick of another
+ * project has its tasks too. A
  * page that read no board (Waiting on You, a ticket, Search) reads it then
  * too; a read that fails is said in the column when it has nothing to show,
  * and the form still works.
@@ -469,8 +480,11 @@ function wireClosest(box, shown, tasks) {
   const area = box.querySelector('.closest-list');
   const pick = box.querySelector('#add-project');
   let known = tasks ? tasks.map((t) => ({ ...t, project: t.project ?? shown })) : lastTasks;
+  // Every project's tasks could not be read: said when the pick is a project the page's own tasks do not cover.
+  let readFailed = null;
   const draw = () => {
-    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick.value || null }), { named: shown == null });
+    if (readFailed && pick.value && pick.value !== shown) { area.innerHTML = readFailed; return; }
+    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick.value || null }), { named: shown == null || !pick.value });
   };
   pick.addEventListener('change', draw);
   draw();
@@ -480,9 +494,11 @@ function wireClosest(box, shown, tasks) {
     try {
       known = boardTasks(await api('GET', '/all-projects/board', undefined, { unrecorded: true }));
       lastTasks = known;
+      readFailed = null;
     } catch (err) {
       if (err instanceof SignedOut) { drawSignIn(); return; }
-      if (!known) area.innerHTML = `<p>The tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
+      readFailed = `<p>The tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
+      if (!known || (pick.value && pick.value !== shown)) area.innerHTML = readFailed;
       return;
     }
     draw();
@@ -538,6 +554,7 @@ export function wireSuggestSide(shown, view) {
   pick.addEventListener('change', () => {
     boxProject = pick.value || null;
     boxPage = shown;
+    boxAddress = addressNow();
     // The picked option is now the drawn one, so the page's own redraw is not held back by it.
     for (const o of pick.options) o.defaultSelected = o.selected;
     box.querySelector('.suggest-part').innerHTML = pick.value ? renderSuggestPart(pick.value) : '';
@@ -710,8 +727,11 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
   const redrawFiled = async () => {
     pick.disabled = true;
     try {
-      openProject(shown, slug, view);
-      await drawAgain(() => drawView(shown == null ? null : slug, view));
+      boxProject = null;
+      boxPage = null;
+      boxAddress = null;
+      const moved = openProject(shown, slug, view);
+      await drawAgain(() => drawView(shown == null ? null : slug, view), { moved });
     } finally { pick.disabled = false; }
   };
   // A run is going: File in This Order's end must not turn the Suggest button back on.
@@ -934,7 +954,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     filingState.mapFiled = { id: ticket.id, project: into };
     keepSuggestState(slug, filingState);
     const outcome = unchecked
-      ? { kind: 'error', text: `Filed ${ticket.id}. The project check could not run, so it went into the project shown.` }
+      ? { kind: 'error', text: `Filed ${ticket.id}. The project check could not run, so it went into the project picked.` }
       : { kind: 'success', text: `Filed ${ticket.id}.` };
     done(outcome);
     // The new ticket shows in its stage once the page reads again.
@@ -1111,7 +1131,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     const unchecked = [];
     const named = () => (filedNow.length ? `Filed ${andList(filedNow)}. ` : '');
     const uncheckedLine = () => (unchecked.length
-      ? `The project check could not run for ${andList(unchecked.map((t) => `"${t}"`))}, so ${unchecked.length === 1 ? 'it' : 'they'} went into the project shown. `
+      ? `The project check could not run for ${andList(unchecked.map((t) => `"${t}"`))}, so ${unchecked.length === 1 ? 'it' : 'they'} went into the project picked. `
       : '');
     for (const i of plan.file) {
       const s = suggestions[i];
