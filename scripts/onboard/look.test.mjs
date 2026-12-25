@@ -5,7 +5,7 @@ import { resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import { seatsForConfig } from '../../tracker/signins.mjs';
 import {
   BLOCKED, NOTED, READY, UNKNOWN, WILL_DO, checkEnv, planRefusesProtection, readEmptyProtection, cloneFolder, exitCodeFor, formatRow, ghApiFailure, lastLines, look,
-  busRow, databaseRow, hostingRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
+  busRow, databaseRow, domainRow, hostingRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
   loadHome, makeOwners, projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
 } from './look.mjs';
 import { normalRepo } from '../lib/repoCheck.mjs';
@@ -440,7 +440,7 @@ test('a project already set up: every row ready, exit 0', async () => {
   const rows = await look({ answers, homeConfig, deps: w.deps });
   assert.deepEqual(rows.filter((r) => r.verdict !== READY).map(formatRow), []);
   assert.equal(exitCodeFor(rows), 0);
-  assert.equal(rows.length, 19);
+  assert.equal(rows.length, 20);
 });
 
 test('the bus row: a project with a bus names it; one with none is told plainly the watchdogs have nowhere to post (SP-269)', async () => {
@@ -484,6 +484,20 @@ test('the hosting row (SP-712): none asked for is ready; a Vercel project asked 
   const w = fakeWorld();
   const rows = await look({ answers: asked, homeConfig, deps: w.deps });
   assert.ok(rows.some((r) => r.item.startsWith('Hosting:')));
+  assert.ok(!/api\.vercel/i.test(JSON.stringify([w.calls, w.requests])), 'nothing reached Vercel');
+});
+
+test('the domain row (SP-713): none or no Vercel project is ready; a domain asked for will be attached, never BLOCKED, and the look calls neither Vercel nor DNS', async () => {
+  assert.match(formatRow(domainRow(answers)), /none named \(domain is blank\), so the domain step is skipped/);
+  const named = { ...answers, domain: 'example.com' };
+  assert.equal(domainRow(named).verdict, READY);
+  assert.match(formatRow(domainRow(named)), /no Vercel project to attach it to \(needsVercel is not true\)/);
+  const asked = { ...named, needsVercel: true, vercelTeam: 'crew' };
+  assert.equal(domainRow(asked).verdict, WILL_DO);
+  assert.match(formatRow(domainRow(asked)), /attaches example\.com to the project's Vercel project, prints the DNS records to set .* never buys or renews a domain/);
+  const w = fakeWorld();
+  const rows = await look({ answers: asked, homeConfig, deps: w.deps });
+  assert.ok(rows.some((r) => r.item.startsWith('Domain:')));
   assert.ok(!/api\.vercel/i.test(JSON.stringify([w.calls, w.requests])), 'nothing reached Vercel');
 });
 

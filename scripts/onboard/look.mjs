@@ -625,6 +625,21 @@ export function hostingRow(answers) {
   return row(item, WILL_DO, `the hosting step makes ${answers.vercelProjectName ?? answers.projectSlug} ${answers.vercelTeam ? `in ${answers.vercelTeam}` : 'in the team the step asks you for'} and connects it to ${answers.githubRepo} (anything that may charge stops for your word); it needs the Vercel access token in the tracker home's Doppler`);
 }
 
+// --- Domain ----------------------------------------------------------------
+
+/**
+ * Whether the setup attaches a domain to the project's Vercel project
+ * (SP-713). Read from the answers only: the look never calls Vercel or DNS, so
+ * whether the domain is on the project and its records are set are the domain
+ * step's own checks.
+ */
+export function domainRow(answers) {
+  const item = 'Domain: the project\'s web address';
+  if (!answers.domain) return row(item, READY, 'none named (domain is blank), so the domain step is skipped; it can be added later');
+  if (!answers.needsVercel) return row(item, READY, `${answers.domain} is named, but there is no Vercel project to attach it to (needsVercel is not true), so the domain step is skipped`);
+  return row(item, WILL_DO, `the domain step attaches ${answers.domain} to the project's Vercel project, prints the DNS records to set where you registered it, and checks they are set; it never buys or renews a domain or changes a record for you`);
+}
+
 // --- The project's own check ---------------------------------------------
 
 /** The plain environment the project's check runs with: never this process's Doppler keys. */
@@ -823,6 +838,7 @@ export async function look({ answers, homeConfig, runCheck = true, deps }) {
     rows.push(busRow(answers));
     rows.push(databaseRow(answers));
     rows.push(hostingRow(answers));
+    rows.push(domainRow(answers));
   } finally {
     if (scratch) deps.removeScratch(scratch);
   }

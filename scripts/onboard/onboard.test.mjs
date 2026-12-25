@@ -68,8 +68,8 @@ test('a typed answer: blank takes the default, lists split on commas, "none" is 
 });
 
 test('only the fields that are Dane\'s decisions are asked, and one set to null counts as answered', () => {
-  assert.deepEqual(DANE_FIELDS.map((f) => f.key), ['projectName', 'githubRepo', 'trackerPrefix', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'needsVercel', 'description']);
-  assert.deepEqual(unanswered({ projectName: 'X', trackerPrefix: null }).map((f) => f.key), ['githubRepo', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'needsVercel', 'description']);
+  assert.deepEqual(DANE_FIELDS.map((f) => f.key), ['projectName', 'githubRepo', 'trackerPrefix', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'needsVercel', 'domain', 'description']);
+  assert.deepEqual(unanswered({ projectName: 'X', trackerPrefix: null }).map((f) => f.key), ['githubRepo', 'mergePhrases', 'autoMergeLanes', 'extraGovernancePaths', 'hasBus', 'repoVisibility', 'needsDatabase', 'needsVercel', 'domain', 'description']);
   // SP-204: an answers file from before the bus question has every other
   // answer, so it is not stopped for that one alone: no bus stands.
   const before = { projectName: 'X', githubRepo: 'o/x', trackerPrefix: null, mergePhrases: null, autoMergeLanes: null, extraGovernancePaths: null, description: 'd' };
@@ -522,7 +522,7 @@ test('a first run asks Dane only his answers, stops for the paste block and the 
   assert.deepEqual(answers.autoMergeLanes, []);
   const log = readFileSync(logFile, 'utf8');
   // The repository already has history, so the start step (SP-154) is skipped; every other step is done.
-  for (const step of STEPS.filter((x) => x !== 'start' && x !== 'repo' && x !== 'bus' && x !== 'database' && x !== 'hosting')) assert.match(log, new RegExp(`\\| ${step} \\| done \\|`), step);
+  for (const step of STEPS.filter((x) => x !== 'start' && x !== 'repo' && x !== 'bus' && x !== 'database' && x !== 'hosting' && x !== 'domain')) assert.match(log, new RegExp(`\\| ${step} \\| done \\|`), step);
   assert.match(log, /\| start \| skip \| mentor24-maker\/pressplay already has a main branch \(main\)/);
   // The bus question was answered with Enter: no bus, so the step is skipped (SP-204).
   assert.match(log, /\| bus \| skip \| pressplay has no bus/);
@@ -1204,7 +1204,7 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
   assert.equal(state.stop.commands[1], 'doppler projects create pressplay');
   assert.match(state.stop.commands[2], /^TRACKER_DB=.* npm run tracker:signins -- create --name PressPlay --prefix PP --config /);
   for (const line of state.stop.commands) assert.ok(out(w).includes(`  ${line}`), 'the same block is printed');
-  assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', repo: 'skip', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', database: 'pending', hosting: 'pending', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
+  assert.deepEqual(outcomes(state), { answers: 'skip', look: 'done', repo: 'skip', start: 'skip', clone: 'done', settings: 'done', signins: 'stopped', database: 'pending', hosting: 'pending', domain: 'pending', bus: 'pending', copy: 'pending', lanes: 'pending', merge: 'pending', protect: 'pending', checkout: 'pending' });
 
   // Dane pastes the block. Stop 2: the merge, the setup ticket's link in the stop.
   w.signinsMade = true; w.laneTokenMade = true;
@@ -1656,7 +1656,7 @@ test('fromClickup: a lockless job (lock none) is in flight while launchd shows i
 });
 
 test('fromClickup: the ClickUp steps go before copy; only a checkout with its own installer and no settings file is an old loop', (t) => {
-  assert.deepEqual(withClickupSteps(STEPS), ['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'hosting', 'bus', 'setup-check', 'stop', 'snapshot', 'import', 'switch-check', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
+  assert.deepEqual(withClickupSteps(STEPS), ['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'hosting', 'domain', 'bus', 'setup-check', 'stop', 'snapshot', 'import', 'switch-check', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
   assert.deepEqual(CLICKUP_RUN_STEPS, withClickupSteps(STEPS));
   const have = new Set(['/p/scripts/install_loop_runner.sh']);
   assert.equal(runsOldLoop('/p', (p) => have.has(p)), true);
@@ -2615,6 +2615,7 @@ function hostWorld(t, { answers = {}, v = {} } = {}) {
     repos: [{ slug: repoName, namespace: owner, private: true, ownerType: 'user' }],
     secrets: { ...V_VALUES }, refuse: null, madeButFailed: false, dropEnv: false, dropLink: false,
     approve: 'n', team: 'crew', requests: [], posts: [],
+    domains: {}, domainPosts: [], verifyCalls: 0, domainTaken: null, domainVerified: true, verifyOk: false, dns: { a: [], cname: [] }, lookups: [],
     ...v,
   };
   const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
@@ -2628,6 +2629,27 @@ function hostWorld(t, { answers = {}, v = {} } = {}) {
     assert.equal(u.searchParams.get('teamId'), 'team_1', `${u.pathname} names the team`);
     if (u.pathname === '/v1/integrations/search-repo') return reply(200, { repos: state.repos });
     if (method === 'GET' && u.pathname === '/v10/projects') return reply(200, { projects: state.projects, pagination: { next: null } });
+    const domainsOf = /^\/v9\/projects\/([^/]+)\/domains$/.exec(u.pathname);
+    if (method === 'GET' && domainsOf) return reply(200, { domains: [...(state.domains[domainsOf[1]] ?? []), { name: 'pressplay.vercel.app', apexName: 'vercel.app', projectId: domainsOf[1], verified: true }], pagination: { next: null } }); // the project's own row is always there, last, and no row has an id
+    const addTo = /^\/v10\/projects\/([^/]+)\/domains$/.exec(u.pathname);
+    if (method === 'POST' && addTo) {
+      const { name } = JSON.parse(init.body);
+      state.domainPosts.push(name);
+      if (state.domainHere) { state.domains[addTo[1]] = [...(state.domains[addTo[1]] ?? []), { name, apexName: name, verified: true }]; return reply(409, { error: { code: 'domain_already_in_use', message: 'already on this project', projectId: addTo[1] } }); }
+      if (state.domainOdd) return reply(409, { error: { code: 'forbidden_domain', message: 'This domain may not be used.' } });
+      if (state.domainTaken) return reply(409, { error: { code: 'domain_already_in_use', message: 'Cannot add it since it is already assigned to another project.', projectId: state.domainTaken } });
+      const apexName = name.split('.').slice(-2).join('.');
+      const row = { name, apexName, verified: state.domainVerified, verification: state.domainVerified ? [] : [{ type: 'TXT', domain: `_vercel.${apexName}`, value: `vc-domain-verify=${name},stand-in`, reason: 'pending' }] };
+      state.domains[addTo[1]] = [...(state.domains[addTo[1]] ?? []), row];
+      return reply(200, row);
+    }
+    if (method === 'POST' && /^\/v9\/projects\/[^/]+\/domains\/[^/]+\/verify$/.test(u.pathname)) {
+      state.verifyCalls += 1;
+      return reply(200, { verified: state.verifyOk });
+    }
+    if (method === 'GET' && /^\/v6\/domains\/[^/]+\/config$/.test(u.pathname)) {
+      return reply(200, { misconfigured: true, recommendedIPv4: [{ rank: 1, value: ['76.76.21.21'] }], recommendedCNAME: [{ rank: 1, value: 'abc123.vercel-dns-017.com.' }] });
+    }
     if (method === 'POST' && u.pathname === '/v11/projects') {
       const body = JSON.parse(init.body);
       state.posts.push(body);
@@ -2658,7 +2680,8 @@ function hostWorld(t, { answers = {}, v = {} } = {}) {
     if (q.startsWith('Which Vercel team')) return state.team;
     return q.startsWith('Run these now') ? 'y' : '';
   };
-  const go = (more = {}, over = {}) => world.homeOpts(more, { run, fetch, ask, ...over });
+  const resolveDns = async (name) => { state.lookups.push(name); return state.dns; };
+  const go = (more = {}, over = {}) => world.homeOpts(more, { run, fetch, ask, resolveDns, ...over });
   const saved = () => JSON.parse(readFileSync(world.statePath, 'utf8'));
   return { ...world, v: state, repo, link: { type: 'github', org: owner, repo: repoName }, fetch, go, saved };
 }
@@ -2818,5 +2841,89 @@ test('a project that asks for no Vercel project skips the step', async (t) => {
   const c = hostWorld(t, { answers: { needsVercel: false } });
   assert.equal(await c.go(), 0, out(c.w));
   assert.match(out(c.w), /^hosting\s+already done \(pressplay asks for no Vercel project/m);
+  assert.equal(c.v.requests.length, 0);
+});
+
+// --- The domain step (SP-713) -----------------------------------------------
+
+test('a domain asked for is attached and read back; records not set stop the run with them listed, and a rerun once they are set says done', async (t) => {
+  const c = hostWorld(t, { answers: { domain: 'example.com' } });
+  assert.equal(await c.go({ noPrompt: true }), 3, out(c.w));
+  assert.deepEqual(c.v.domainPosts, ['example.com']);
+  assert.match(out(c.w), /^domain\s+cost: no charge: attaching example\.com, a domain you already own/m);
+  assert.match(out(c.w), /^domain\s+attaching example\.com to pressplay in Crew/m);
+  assert.match(out(c.w), /^domain\s+  A record: name example\.com, value 76\.76\.21\.21$/m);
+  assert.match(out(c.w), /STOPPED: domain: example\.com is attached, but the records are not set yet\. Your move, Dane \(a browser login at your registrar/);
+  assert.deepEqual(c.saved().stop, { step: 'domain', kind: 'domain', why: c.saved().stop.why, commands: ['A record: name example.com, value 76.76.21.21'], link: null });
+  c.v.dns = { a: ['76.76.21.21'], cname: [] };
+  c.reset();
+  assert.equal(await c.go({ noPrompt: true }), 0, out(c.w));
+  assert.deepEqual(c.v.domainPosts, ['example.com'], 'not attached twice');
+  assert.match(out(c.w), /^domain\s+already done \(example\.com is on pressplay in Crew and resolves to Vercel\)/m);
+  assert.equal(c.saved().steps.find((s) => s.step === 'domain').outcome, 'skip');
+});
+
+test('a Terminal run prints the records and the rerun command; one already pointing at Vercel is attached and done in the same run', async (t) => {
+  const c = hostWorld(t, { answers: { domain: 'photos.example.com' } });
+  assert.equal(await c.go(), 3, out(c.w));
+  assert.match(out(c.w), /CNAME record: name photos\.example\.com, value abc123\.vercel-dns-017\.com/);
+  assert.match(out(c.w), /Rerun when it is done/);
+  assert.match(out(c.w), /npm run onboard -- --project pressplay/);
+  const ready = hostWorld(t, { answers: { domain: 'photos.example.com' }, v: { dns: { a: [], cname: ['ABC123.vercel-dns-017.com.'] } } });
+  assert.equal(await ready.go(), 0, out(ready.w));
+  assert.match(out(ready.w), /^domain\s+attached photos\.example\.com is on pressplay in Crew and resolves to Vercel, read back/m);
+  assert.deepEqual(ready.v.lookups, ['photos.example.com']);
+});
+
+test('a domain Vercel has not verified lists its TXT proof and stops even when DNS already points at Vercel', async (t) => {
+  const c = hostWorld(t, { answers: { domain: 'example.com' }, v: { domainVerified: false, dns: { a: ['76.76.21.21'], cname: [] } } });
+  assert.equal(await c.go({ noPrompt: true }), 3, out(c.w));
+  assert.match(out(c.w), /Vercel has not verified it yet/);
+  assert.match(out(c.w), /TXT record: name _vercel\.example\.com, value vc-domain-verify=example\.com,stand-in/);
+  assert.equal(c.v.verifyCalls, 1, 'Vercel was asked to check again');
+  c.v.domains.prj_1[0].verified = true;
+  c.v.domains.prj_1[0].verification = [];
+  c.reset();
+  assert.equal(await c.go({ noPrompt: true }), 0, out(c.w));
+});
+
+test('a domain on another Vercel project is refused by name, and nothing is moved', async (t) => {
+  const other = { id: 'prj_other', name: 'other-site', link: { type: 'github', org: 'someone', repo: 'else' } };
+  const c = hostWorld(t, { answers: { domain: 'example.com' }, v: { domainTaken: 'prj_other', projects: [other] } });
+  assert.equal(await c.go({ noPrompt: true }), 1, out(c.w));
+  assert.match(out(c.w), /FAILED: domain: example\.com is already on the Vercel project other-site; nothing was moved or changed/);
+  assert.deepEqual(c.v.domains, {}, 'no domain was attached anywhere');
+  assert.ok(c.v.requests.every((r) => r.startsWith('GET ') || r === 'POST /v11/projects' || r.endsWith('/domains')), c.v.requests.join(', '));
+  assert.equal(c.v.requests.filter((r) => /DELETE|PATCH|PUT/.test(r)).length, 0);
+});
+
+test('a 409 for a reason other than another project passes Vercel\'s own words on', async (t) => {
+  const c = hostWorld(t, { answers: { domain: 'example.com' }, v: { domainOdd: true } });
+  assert.equal(await c.go({ noPrompt: true }), 1, out(c.w));
+  assert.match(out(c.w), /Vercel refused to attach example\.com: .*This domain may not be used/);
+  assert.doesNotMatch(out(c.w), /already on/);
+});
+
+test('a 409 naming this very project means it is attached: the step carries on', async (t) => {
+  const c = hostWorld(t, { answers: { domain: 'example.com' }, v: { domainHere: true } });
+  await c.go({ noPrompt: true });
+  assert.doesNotMatch(out(c.w), /FAILED: domain/);
+  assert.doesNotMatch(out(c.w), /does not read back/);
+});
+
+test('no domain answered, or no Vercel project to attach it to: the step is skipped and Vercel is not asked about domains', async (t) => {
+  const none = hostWorld(t);
+  assert.equal(await none.go(), 0, out(none.w));
+  assert.match(out(none.w), /^domain\s+already done \(pressplay names no domain/m);
+  const noVercel = hostWorld(t, { answers: { domain: 'example.com', needsVercel: false } });
+  assert.equal(await noVercel.go(), 0, out(noVercel.w));
+  assert.match(out(noVercel.w), /^domain\s+already done \(pressplay has no Vercel project to attach example\.com to/m);
+  for (const c of [none, noVercel]) assert.ok(!c.v.requests.some((r) => /domains/.test(r)));
+});
+
+test('a text that is not a domain name fails the answers step, naming it', async (t) => {
+  const c = hostWorld(t, { answers: { domain: 'https://example.com/shop' } });
+  assert.equal(await c.go({ noPrompt: true }), 1, out(c.w));
+  assert.match(out(c.w), /"domain" must be a plain domain name such as example\.com/);
   assert.equal(c.v.requests.length, 0);
 });
