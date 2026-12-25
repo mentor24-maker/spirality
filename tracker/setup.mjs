@@ -17,6 +17,7 @@
  * database.
  */
 
+import { spawn as nodeSpawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AnswersError, answersFile, expandHome, onboardDir, resolveAnswers, slugFromName } from '../lib/onboardAnswers.mjs';
@@ -163,6 +164,79 @@ export function setupCommand({ folder, trackerDb }, slug) {
   return `cd ${shellQuote(folder)} && TRACKER_DB=${shellQuote(trackerDb)} npm run onboard -- --project ${shellQuote(slug)} --no-prompt`;
 }
 
+/** Words that are routes, not projects: a start for one is refused before anything runs. */
+export const RESERVED_SLUGS = Object.freeze(['fields', 'new', 'start', 'answers']);
+
+/** Where the record of a project's last started run is kept: beside its answers file. */
+export function runFile(homeConfig, slug) {
+  return join(onboardDir(homeConfig), `${slug}.run.json`);
+}
+
+/** Whether a process is alive (signal 0 sends nothing). */
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+}
+
+/** The record of the last run the tracker started for `slug`, or null (an unreadable one counts as none). */
+export function readRun(homeConfig, slug) {
+  const { value } = readJsonFile(runFile(homeConfig, slug));
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
+/**
+ * Start `slug`'s setup run in the background: the wizard with --no-prompt,
+ * from the tracker's own folder, against its own database. Refuses a bad or
+ * reserved slug, a project with no saved answers, an unreadable state file
+ * and a run already going (naming the step it is at). The slug reaches the
+ * command line only as one argument, after checkSlug, never through a shell.
+ * `by` is who asked: `{ id, name, actsFor }` (actsFor null for a person),
+ * kept in the run's record. `spawn` and `alive` are for tests. Answers the
+ * setup as setupOf does, with `run` the record.
+ */
+export function startSetup(setup, slug, { by, spawn = nodeSpawn, alive = pidAlive, now = Date.now } = {}) {
+  const { homeConfig, folder, trackerDb } = setup;
+  checkSlug(slug);
+  if (RESERVED_SLUGS.includes(slug)) throw new SetupError(400, 'bad-slug', `"${slug}" is a reserved word, not a project slug.`);
+  const aPath = answersFile(homeConfig, slug);
+  const answers = readJsonFile(aPath);
+  if (answers.error) throw new SetupError(409, 'answers-unreadable', `${answers.error}; nothing was started.`);
+  if (answers.value == null) throw new SetupError(409, 'no-answers', `${slug} has no saved answers yet; save them first. Nothing was started.`);
+  const { state, error: stateError } = readState(homeConfig, slug);
+  if (stateError) throw new SetupError(409, 'state-unreadable', `${stateError}; nothing was started, because it cannot tell how far the setup is.`);
+  const last = readRun(homeConfig, slug);
+  if (last && alive(last.pid)) {
+    const at = currentStep(state) ?? 'its first step';
+    throw new SetupError(409, 'already-running', `${slug}'s setup is already running (process ${last.pid}, started ${last.startedAt}), at ${at}; nothing was started.`);
+  }
+  const wizard = join(folder, 'scripts', 'onboard', 'onboard.mjs');
+  if (!existsSync(wizard)) throw new SetupError(500, 'wizard-missing', `the setup wizard is not at ${wizard}; nothing was started.`);
+  let child;
+  try {
+    child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', wizard, '--project', slug, '--no-prompt'], {
+      cwd: folder,
+      env: { ...process.env, TRACKER_DB: trackerDb },
+      detached: true,
+      stdio: 'ignore',
+    });
+  } catch (err) {
+    throw new SetupError(500, 'not-started', `the setup could not be started: ${err.code || err.message}.`);
+  }
+  if (!child || !Number.isInteger(child.pid)) throw new SetupError(500, 'not-started', 'the setup could not be started: no process was made.');
+  child.on?.('error', () => {});
+  child.unref?.();
+  const run = { pid: child.pid, startedAt: new Date(now()).toISOString(), by: by?.name ?? null, byActor: by?.id ?? null, actsFor: by?.actsFor ?? null };
+  const written = `${JSON.stringify(run, null, 2)}\n`;
+  try {
+    mkdirSync(onboardDir(homeConfig), { recursive: true });
+    writeFileSync(runFile(homeConfig, slug), written);
+  } catch (err) {
+    throw new SetupError(500, 'not-written', `the setup started (process ${child.pid}) but its record could not be written: ${err.code || err.message}.`);
+  }
+  if (readOrNull(runFile(homeConfig, slug)) !== written) throw new SetupError(500, 'not-read-back', `${runFile(homeConfig, slug)} did not read back as written.`);
+  return { ...setupOf(setup, slug), run };
+}
+
 /** The states a row of "Your Steps" is in. */
 export const YOUR_STEP_STATES = Object.freeze(['done', 'waiting', 'ahead']);
 
@@ -238,6 +312,7 @@ export function setupOf(setup, slug) {
     yourSteps: yourStepsOf(state),
     finished: state?.finished === true,
     locked: answersLocked(state),
+    running: (() => { const r = readRun(homeConfig, slug); return r && pidAlive(r.pid) ? r : null; })(),
     commands: { start: command, resume: command },
   };
 }

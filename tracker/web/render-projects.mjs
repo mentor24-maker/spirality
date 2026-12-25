@@ -92,6 +92,8 @@ export function firstTicket(board) {
 }
 
 const PASTE_HERE = '<p>Paste this into a Terminal on the Mini:</p>';
+/** The Start Setup button: the page asks the tracker to run the setup now, as the command beside it would (page-projects.mjs wires it). */
+const startButton = (project) => `<p><button type="button" class="btn btn-primary start-setup" data-start="${escapeHtml(project)}">Start Setup</button></p>`;
 const isLink = (v) => typeof v === 'string' && /^https?:\/\//i.test(v);
 
 /**
@@ -114,7 +116,7 @@ export function renderSetupNext(setup, { firstTicketId = null } = {}) {
     return box('unreadable', `<h2>The Setup's State Cannot Be Read</h2><p class="error">${escapeHtml(stateError)}</p>${resume('Running the setup again writes it afresh:')}`);
   }
   if (!state) {
-    return box('start', `<h2>Start the Setup</h2>${PASTE_HERE}${renderCopyRow(commands.start)}<p class="quiet">This page follows it as it runs.</p>`);
+    return box('start', `<h2>Start the Setup</h2>${startButton(project)}${PASTE_HERE}${renderCopyRow(commands.start)}<p class="quiet">This page follows it as it runs.</p>`);
   }
   // What each kind of stop the wizard records (its STOP_KINDS) asks of him.
   const stop = state.stop;
@@ -146,7 +148,7 @@ export function renderSetupNext(setup, { firstTicketId = null } = {}) {
   if (running) {
     return box('running', `<h2>Running: ${escapeHtml(running)}</h2><p class="quiet">This page follows it every few seconds.</p>${resume('If nothing changes for a long while, its run may have ended; run it again:')}`);
   }
-  return box('resume', `<h2>Carry On with the Setup</h2>${resume('Paste this into a Terminal on the Mini; it skips every step already done:')}`);
+  return box('resume', `<h2>Carry On with the Setup</h2>${startButton(project)}${resume('Paste this into a Terminal on the Mini; it skips every step already done:')}`);
 }
 
 /** The Projects page's list of projects mid-setup (`GET /setup`'s answer), each linking to its setup page; '' with none. */

@@ -1479,7 +1479,7 @@ reports its comments' author kind as `delegate`, never `machine`, so a
 "PR opened:" or "REVIEW: PASSED" line it writes carries none of the loop's
 authority (the relay trusts those lines only from a machine author).
 
-It may do only the actions on its allowed list, three for now. Any other
+It may do only the actions on its allowed list, four for now. Any other
 call gets 403 `delegate-not-allowed`, naming the action, before anything is
 read or written (it is an allow list: a call nobody named is refused):
 
@@ -1489,7 +1489,23 @@ read or written (it is an allow list: a call nobody named is refused):
 - `file`: file a ticket in a project (`POST /projects/<slug>/tickets`), which
   **always lands in Requested** whatever status the body names, so nothing
   reaches the build lane without intake and the operator's own "go";
-- `comment`: comment on a ticket (`POST /tickets/<id>/comments`).
+- `comment`: comment on a ticket (`POST /tickets/<id>/comments`);
+- `setup`: read a project's setup, save a new project's answers and start its
+  run (`GET /setup`, `GET /setup/<slug>`, `GET /setup/fields`, `PUT
+  /setup/<slug>`, `POST /setup/<slug>/start`). The person it acts for must be
+  an admin; a loop sign-in never may. `POST /setup/<slug>/start` runs the
+  onboarding wizard for that slug with `--no-prompt`, from the tracker's own
+  folder, in the background, and answers 202 at once with the setup page's
+  address. The run stops, as `--no-prompt` always does, at every step that is
+  Dane's (the sign-ins, a cost approval, the domain records, the merge); the
+  state file says which, and the setup page lists it. Only one run per slug
+  at a time: a start while one is going is 409 `already-running`, naming the
+  step. A slug that is not a slug or is a reserved word (`fields`, `new`,
+  `start`, `answers`) is 400, and a project with no saved answers is 409
+  `no-answers`, before anything runs. The run is recorded in
+  `<logDir>/onboard/<slug>.run.json` (process id, time, and who started it:
+  the delegate by its own name and the person it acts for) and in the log.
+  The same call serves the Start Setup button on the setup page.
 
 A delegate never signs in to the page, and may not say "go" on a ticket in
 `Needs your input` or change any ticket.
@@ -1499,6 +1515,14 @@ Make one on the Mini, and cancel it, with the admin script (`TRACKER_DB` set):
 ```
 node tracker/admin.mjs create-actor --kind machine --name Phoebe --acts-for <person's actor id> --allow read,file,comment
 node tracker/admin.mjs revoke-token --actor <actor id>
+```
+
+To give Phoebe `setup` as well, Dane runs this on the Mini (the loop never
+does) and puts the new token in Phoebe's own Doppler project, then runs
+`revoke-token` on the old actor:
+
+```
+node tracker/admin.mjs create-actor --kind machine --name Phoebe --acts-for <Dane's actor id> --allow read,file,comment,setup
 ```
 
 `--acts-for` must name a person (not a machine) and `--allow` only the

@@ -193,10 +193,12 @@ const ACTOR_KINDS = Object.freeze(['human', 'machine']);
 /**
  * What a delegate sign-in (a machine that acts for one person) may be allowed
  * to do: `read` (list tickets, read a ticket and its thread), `file` (file a
- * request, which always lands in Requested) and `comment`. Nothing else, ever,
+ * request, which always lands in Requested), `comment` and `setup` (read a
+ * project's setup, save its answers and start its run; tracker/setup.mjs).
+ * Nothing else, ever,
  * without a new entry here: the server's gate is an allow list.
  */
-const DELEGATE_ACTIONS = Object.freeze(['read', 'file', 'comment']);
+const DELEGATE_ACTIONS = Object.freeze(['read', 'file', 'comment', 'setup']);
 const IMPORT_KINDS = Object.freeze(['ticket', 'comment', 'actor']);
 
 /** How long a session lasts, and each kind of emailed link, in milliseconds. */

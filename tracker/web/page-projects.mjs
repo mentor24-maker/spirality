@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
-import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route } from './app.mjs';
+import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
 
@@ -645,6 +645,25 @@ export async function drawSetupNew(project) {
   nameBox?.focus();
 }
 
+/** The Start Setup button: ask the tracker to run the setup now, then draw the page again to follow it. */
+function wireStartButton(slug) {
+  const button = main.querySelector('.start-setup');
+  if (!button) return;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      await api('POST', `/setup/${encodeURIComponent(slug)}/start`, {});
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the setup was not started.');
+      showMessage({ kind: 'error', text: `Not started: ${err.message}` });
+      button.disabled = false;
+      return;
+    }
+    showMessage({ kind: 'info', text: 'The setup has started; this page follows it.' });
+    await route();
+  });
+}
+
 /**
  * One project's setup page (SP-127): its steps as the wizard's state file
  * records them, and under them one box saying what is next, with a Copy
@@ -680,6 +699,7 @@ export async function drawSetup(slug) {
       ${renderSetupNext(setup, { firstTicketId })}
     </section>`;
   putTrail([{ label: 'Projects', href: '/projects' }, { label: `Set Up ${name}` }]);
+  wireStartButton(setup.project);
   wireCopyButtons();
   return setupFollows(setup);
 }

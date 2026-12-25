@@ -822,6 +822,23 @@ test('the setup page\'s cost box: a charge shows a command that can ask, an unkn
   } finally { h.cleanup(); }
 });
 
+test('the setup page\'s start and carry-on boxes carry a Start Setup button beside the command to paste; a stop that is his own has none', () => {
+  const h = setupHome();
+  try {
+    saveAnswers(h.setup, 'press-play', { projectName: 'Press Play', githubRepo: 'example-owner/press-play', description: 'A test project.', trackerPrefix: '', mergePhrases: '', autoMergeLanes: 'none', extraGovernancePaths: 'none' });
+    let html = renderSetupNext(h.of('press-play'));
+    assert.match(html, /data-next="start"/);
+    assert.match(html, /<button type="button" class="btn btn-primary start-setup" data-start="press-play">Start Setup<\/button>/);
+    assert.match(html, /npm run onboard -- --project press-play --no-prompt/);
+    h.state('press-play', { outcomes: { look: 'done' } });
+    html = renderSetupNext(h.of('press-play'));
+    assert.match(html, /Carry On with the Setup/);
+    assert.match(html, /start-setup/);
+    h.state('press-play', { outcomes: { look: 'stopped' }, stop: { step: 'look', kind: 'cost', why: '$25.00 per month', commands: [], link: null, cost: { amount: 25, per: 'month', chargedBy: 'Stand-In Cloud' } } });
+    assert.doesNotMatch(renderSetupNext(h.of('press-play')), /start-setup/);
+  } finally { h.cleanup(); }
+});
+
 test('the setup page\'s domain box lists the records to set at the registrar', () => {
   const h = setupHome();
   try {
