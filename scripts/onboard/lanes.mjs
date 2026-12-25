@@ -88,7 +88,8 @@ if (waitMinutes === null) {
   process.exit(2);
 }
 const checkout = resolve(expandHome(checkoutArg));
-const rerun = `npm run onboard:lanes -- ${argv.join(' ')}`;
+const quote = (w) => (/^[A-Za-z0-9_./:=@+-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`);
+const rerun = `npm run onboard:lanes -- ${argv.map(quote).join(' ')}`;
 
 function fail(step, seen) {
   console.error(`\nFAILED: ${step}: ${seen}`);
