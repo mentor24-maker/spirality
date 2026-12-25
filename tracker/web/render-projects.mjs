@@ -108,6 +108,10 @@ export function renderSetupNext(setup, { firstTicketId = null } = {}) {
       const asking = commands.resume.replace(/ --no-prompt$/, '');
       return `<h2>Your Move (A Decision): Approve a Charge</h2><p>${escapeHtml(stop.why)}</p><p>Nothing was done. To approve it, paste this into a Terminal on the Mini and answer y when it asks:</p>${renderCopyRow(asking)}`;
     },
+    domain: () => {
+      const lines = Array.isArray(stop.commands) ? stop.commands : [];
+      return `<h2>Your Move (A Browser Login): Set the Domain's Records</h2><p>${escapeHtml(stop.why)}</p><p>Set these where the domain is registered; the setup never changes a record there:</p>${renderCopyRow(lines.join('\n'))}${resume('Records can take a while to spread. Once they are set, run the setup again:')}`;
+    },
     failed: () => `<h2>A Step Failed</h2><pre class="failed"><code>${escapeHtml(`FAILED: ${stop.step}: ${stop.why}`)}</code></pre>${resume('Fix it, then run the setup again; it skips every step already done:')}`,
   };
   if (stop && Object.hasOwn(STOPS, stop.kind)) return box(stop.kind, STOPS[stop.kind]());
