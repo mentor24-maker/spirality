@@ -75,3 +75,14 @@ test('"by-ticket" is a value for loop-build only (SP-493)', () => {
   }
   assert.ok(!ALLOWED.includes('by-ticket'));
 });
+
+test('Opus 5.6 is offered and accepted for every lane, and the older models stay (SP-761)', () => {
+  assert.deepEqual(MODELS.map((m) => m.id), ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']);
+  assert.equal(MODELS[0].label, 'Opus 5.6');
+  for (const lane of MODEL_LANES) {
+    assert.deepEqual(modelFrom(`model.${lane}=claude-opus-5-6`, lane), { model: 'claude-opus-5-6' }, lane);
+    assert.equal(controls.checkControl(`model.${lane}`, 'claude-opus-5-6'), 'claude-opus-5-6', lane);
+    const ok = () => ({ status: 0, stdout: `model.${lane}=claude-opus-5-6\n`, stderr: '', error: null });
+    assert.deepEqual(readModel(lane, { read: ok }), { code: 0, line: 'claude-opus-5-6' }, lane);
+  }
+});
