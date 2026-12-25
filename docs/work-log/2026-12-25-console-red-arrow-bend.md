@@ -1,0 +1,3 @@
+## 2026-12-25 — Fix the red arrows on the Console
+
+On the Console's map, the red arrows that bring a ticket into Needs your input ended in a slanted line, while the red arrow into Rework turned square: down the border, then across to the arrowhead. They now match. Both red routes into Needs your input (the long one from In review and the short one from Building) cross the corner the four areas share, turn straight down, then run straight across to one arrowhead, with the same drop and run as the Rework end. The area's count moved a little further left so the new line and arrowhead never cover it. The tests that pinned the old slanted shape now pin the new one.

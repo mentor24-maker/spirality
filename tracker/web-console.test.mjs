@@ -208,8 +208,8 @@ test('the routes are drawn as arrows for every way the code moves a ticket betwe
     assert.ok(inArea(d.path[d.path.length - 1], at[d.to]), `${d.from} -> ${d.to} ends in ${d.to}`);
     assert.ok(d.why && d.why.length > 10, `${d.from} -> ${d.to} says when a ticket takes it`);
     if (touch(at[d.from], at[d.to])) continue;
-    // Building and Needs your input meet only at a corner: one straight arrow crosses there (SP-731, its own test).
-    if (d.path.length === 2) { assert.equal(`${d.from} -> ${d.to}`, 'Building -> Needs your input'); continue; }
+    // Building and Needs your input meet only at a corner: the arrow crosses there and finishes down then across (SP-750, its own test).
+    if (d.from === 'Building' && d.to === 'Needs your input') continue;
     // Areas that do not share a border (In review meets Rework only at a corner): the arrow bends along the borders
     // between areas to get there, each bend on the line between the rows or between two columns.
     const columns = new Set(MAP_AREAS.filter((x) => x.y === 0).map((x) => x.x).filter((x) => x > 0));
@@ -231,29 +231,38 @@ test('the green arrows are drawn after every red one, and the red arrows leaving
   for (const d of firsts) assert.equal(slope(d), slope(firsts[0]), `${d.from} -> ${d.to} first stretch`);
 });
 
-test('one straight 45 degree red arrow crosses from Building into Needs your input exactly on the corner the four areas share, and the long red line runs to that corner and ends along it (SP-731)', () => {
+test('both red arrows into Needs your input cross the corner the four areas share, then turn straight down and straight across to one arrowhead, the same shape as the Rework end (SP-750)', () => {
   const at = Object.fromEntries(MAP_AREAS.map((a) => [a.status, a]));
-  const back = (from) => MAP_DETOURS.find((d) => d.kind === 'back' && d.from === from && d.to === 'Needs your input').path;
+  const back = (from, to = 'Needs your input') => MAP_DETOURS.find((d) => d.kind === 'back' && d.from === from && d.to === to).path;
   // The corner, read from the areas themselves.
   const corner = [at.Building.x, at.Building.y + at.Building.h];
   for (const [status, x, y] of [['Queued', 'right', 'bottom'], ['Building', 'left', 'bottom'], ['Needs your input', 'right', 'top'], ['Rework', 'left', 'top']]) {
     const a = at[status];
     assert.deepEqual([x === 'left' ? a.x : a.x + a.w, y === 'top' ? a.y : a.y + a.h], corner, `${status} has the corner`);
   }
-  const straight = back('Building');
-  assert.equal(straight.length, 2, 'no bend');
-  const [[x0, y0], [x1, y1]] = straight;
-  assert.equal(y1 - y0, x0 - x1, '45 degrees, down to the left');
-  assert.equal(corner[1] - y0, x0 - corner[0], 'through the corner itself');
-  assert.ok(x0 > corner[0] && x1 < corner[0], 'with an end on each side of it');
+  const fromBuilding = back('Building');
   const long = back('In review');
-  assert.deepEqual(long.slice(-2), [corner, straight[1]], 'the long line reaches the corner, then the same point: one arrowhead shows');
-  assert.equal(long[long.length - 3][1], corner[1], 'along the border between the rows');
+  for (const path of [fromBuilding, long]) {
+    const [[cx, cy], [dx, dy], [ex, ey]] = path.slice(-4).slice(1);
+    assert.deepEqual(path.slice(-3)[0], corner, 'passes through the corner');
+    assert.equal(cx, dx, 'the next stretch is vertical');
+    assert.ok(dy > cy, 'down');
+    assert.equal(dy, ey, 'the last stretch is horizontal');
+    assert.ok(ex < dx, 'to the left');
+  }
+  assert.deepEqual(fromBuilding.slice(-3), long.slice(-3), 'both end the same way: one arrowhead shows');
+  assert.ok(fromBuilding[0][0] > corner[0] && fromBuilding[0][1] < corner[1], 'the Building route starts on its slant above and right of the corner');
+  assert.deepEqual(fromBuilding[1], corner, 'and reaches the corner next');
+  assert.equal(long[long.length - 4][1], corner[1], 'the long line runs along the border between the rows');
+  // The same drop and run as the Rework end.
+  const rework = back('In review', 'Rework').slice(-3);
+  const size = (p) => [Math.abs(p[1][1] - p[0][1]), Math.abs(p[2][0] - p[1][0])];
+  assert.deepEqual(size(long.slice(-3)), size(rework), 'the same drop and run as the Rework end');
   // The area's count, at its top right, stands left of the arrowhead.
   const a = at['Needs your input'];
   const css = readFileSync(WEB('app.css'), 'utf8');
   const share = Number(/\n\.map-area\[data-area="Needs your input"\] h2 \{ padding-right: (\d+)%; padding-left: \d+%; \}/.exec(css)?.[1]) / 100;
-  assert.ok(a.x + a.w - share * a.w < headBox(straight).left - 0.5, 'the arrow does not cover the count');
+  assert.ok(a.x + a.w - share * a.w < headBox(long).left - 0.5, 'the arrow does not cover the count');
 });
 
 test('the detours SVG: in map units over the map, one titled group per route, the head pointing along the last stretch, and a line under the map (SP-334)', () => {
