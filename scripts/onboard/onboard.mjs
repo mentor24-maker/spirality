@@ -370,7 +370,7 @@ export function stateFile(homeConfig, slug) {
 export const OUTCOMES = Object.freeze(['done', 'skip', 'failed', 'stopped', 'running', 'pending']);
 
 /** The kinds of stop: what Dane does next. */
-export const STOP_KINDS = Object.freeze(['answers', 'paste', 'merge', 'cost', 'failed']);
+export const STOP_KINDS = Object.freeze(['answers', 'paste', 'merge', 'cost', 'domain', 'failed']);
 
 /** A fresh state: every step pending, no stop, not finished. */
 export function initialState(project, at) {
@@ -1304,11 +1304,14 @@ export async function onboard(opts, deps) {
           await vercel.addDomain(team.id, project.id, domain);
         } catch (err) {
           if (!(err instanceof VercelError)) throw err;
-          if (err.code === 'domain_already_in_use' || err.status === 409) {
+          if (err.status === 409 && err.projectId === project.id) {
+            // Vercel says it is already on THIS project: carry on, it is read back below.
+          } else if (err.code === 'domain_already_in_use' || (err.status === 409 && err.projectId)) {
             const other = projects.find((p) => p.id === err.projectId);
             fail(step, `${domain} is already on ${other ? `the Vercel project ${other.name}` : 'another Vercel project or account'}; nothing was moved or changed. Remove it there yourself (your move, Dane: a browser login) or answer another domain in ${aFile}`);
+          } else {
+            fail(step, `Vercel refused to attach ${domain}: ${err.message}; a rerun finds it if it was attached`);
           }
-          fail(step, `Vercel refused to attach ${domain}: ${err.message}; a rerun finds it if it was attached`);
         }
         entry = named(await listed());
         if (!entry) fail(step, `${domain} was attached, but it does not read back from ${project.name}'s domains; a rerun checks again`);

@@ -790,3 +790,16 @@ test('the setup page\'s cost box: a charge shows a command that can ask, an unkn
     assert.doesNotMatch(html, /answer y/);
   } finally { h.cleanup(); }
 });
+
+test('the setup page\'s domain box lists the records to set at the registrar', () => {
+  const h = setupHome();
+  try {
+    saveAnswers(h.setup, 'press-play', { projectName: 'Press Play', githubRepo: 'example-owner/press-play', description: 'A test project.', trackerPrefix: '', mergePhrases: '', autoMergeLanes: 'none', extraGovernancePaths: 'none' });
+    h.state('press-play', { outcomes: { domain: 'stopped' }, stop: { step: 'domain', kind: 'domain', why: 'example.com is attached, but the records are not set yet', commands: ['A record: name @, value 76.76.21.21', 'TXT record: name _vercel.example.com, value vc-domain-verify=x'], link: null } });
+    const html = renderSetupNext(h.of('press-play'));
+    assert.match(html, /data-next="domain"/);
+    assert.match(html, /A record: name @, value 76\.76\.21\.21/);
+    assert.match(html, /TXT record: name _vercel\.example\.com/);
+    assert.doesNotMatch(html, /Carry On with the Setup/);
+  } finally { h.cleanup(); }
+});

@@ -13,3 +13,15 @@ login. A domain that already sits on another Vercel project is refused by that
 project's name, and nothing is moved. A text that is not a plain domain name
 is refused when the answers are read. The look page gains a Domain row, and the
 onboarding checklist gains a section on the step.
+
+Review sent it back once, and it was right. Vercel's list of a project's
+domains gives rows with no `id`, and the code kept each row once by `id`, so
+every row looked the same and only the last survived: the project's own
+`.vercel.app` address, never the domain just attached. On a real project the
+step would have said the domain did not read back, and on every rerun told
+Dane it was on another project. Rows are now kept by `name`. The step also no
+longer reads every "already in use" answer as "on another project": if Vercel
+says it is on this very project the step carries on, and any other reason is
+passed on in Vercel's own words. The setup page now has a box for the domain
+stop that lists the records to set at the registrar, and the stop kind is in
+the wizard's list of kinds.

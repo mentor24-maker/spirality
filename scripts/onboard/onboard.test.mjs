@@ -2630,11 +2630,13 @@ function hostWorld(t, { answers = {}, v = {} } = {}) {
     if (u.pathname === '/v1/integrations/search-repo') return reply(200, { repos: state.repos });
     if (method === 'GET' && u.pathname === '/v10/projects') return reply(200, { projects: state.projects, pagination: { next: null } });
     const domainsOf = /^\/v9\/projects\/([^/]+)\/domains$/.exec(u.pathname);
-    if (method === 'GET' && domainsOf) return reply(200, { domains: state.domains[domainsOf[1]] ?? [], pagination: { next: null } });
+    if (method === 'GET' && domainsOf) return reply(200, { domains: [...(state.domains[domainsOf[1]] ?? []), { name: 'pressplay.vercel.app', apexName: 'vercel.app', projectId: domainsOf[1], verified: true }], pagination: { next: null } }); // the project's own row is always there, last, and no row has an id
     const addTo = /^\/v10\/projects\/([^/]+)\/domains$/.exec(u.pathname);
     if (method === 'POST' && addTo) {
       const { name } = JSON.parse(init.body);
       state.domainPosts.push(name);
+      if (state.domainHere) { state.domains[addTo[1]] = [...(state.domains[addTo[1]] ?? []), { name, apexName: name, verified: true }]; return reply(409, { error: { code: 'domain_already_in_use', message: 'already on this project', projectId: addTo[1] } }); }
+      if (state.domainOdd) return reply(409, { error: { code: 'forbidden_domain', message: 'This domain may not be used.' } });
       if (state.domainTaken) return reply(409, { error: { code: 'domain_already_in_use', message: 'Cannot add it since it is already assigned to another project.', projectId: state.domainTaken } });
       const apexName = name.split('.').slice(-2).join('.');
       const row = { name, apexName, verified: state.domainVerified, verification: state.domainVerified ? [] : [{ type: 'TXT', domain: `_vercel.${apexName}`, value: `vc-domain-verify=${name},stand-in`, reason: 'pending' }] };
@@ -2893,6 +2895,20 @@ test('a domain on another Vercel project is refused by name, and nothing is move
   assert.deepEqual(c.v.domains, {}, 'no domain was attached anywhere');
   assert.ok(c.v.requests.every((r) => r.startsWith('GET ') || r === 'POST /v11/projects' || r.endsWith('/domains')), c.v.requests.join(', '));
   assert.equal(c.v.requests.filter((r) => /DELETE|PATCH|PUT/.test(r)).length, 0);
+});
+
+test('a 409 for a reason other than another project passes Vercel\'s own words on', async (t) => {
+  const c = hostWorld(t, { answers: { domain: 'example.com' }, v: { domainOdd: true } });
+  assert.equal(await c.go({ noPrompt: true }), 1, out(c.w));
+  assert.match(out(c.w), /Vercel refused to attach example\.com: .*This domain may not be used/);
+  assert.doesNotMatch(out(c.w), /already on/);
+});
+
+test('a 409 naming this very project means it is attached: the step carries on', async (t) => {
+  const c = hostWorld(t, { answers: { domain: 'example.com' }, v: { domainHere: true } });
+  await c.go({ noPrompt: true });
+  assert.doesNotMatch(out(c.w), /FAILED: domain/);
+  assert.doesNotMatch(out(c.w), /does not read back/);
 });
 
 test('no domain answered, or no Vercel project to attach it to: the step is skipped and Vercel is not asked about domains', async (t) => {
