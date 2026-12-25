@@ -411,6 +411,20 @@ test('the lane runner\'s hook reports a failed pass, clears the reminder on a go
     assert.match(downed.stdout, /the failed-pass report for \/loop-build did NOT reach the bus \(exit 1/);
     assert.match(downed.stdout, /returned 0/, 'a report that did not land never fails the runner');
 
+    // A pass a usage limit closed is a pause: no report, one log line, the reminder untouched.
+    fs.rmSync(calls, { force: true });
+    fs.writeFileSync(stamp, 'then\n');
+    const limited = bash(`source "${hook}"; report_lane_pass "${repo}" "${stamp}" loop-build 1 /logs/lane.log 1; echo "returned $?"`, { CALLS: calls });
+    assert.match(limited.stdout, /\d{4}-\d\d-\d\d .* \/loop-build exited 1 because a usage limit closed the pass; no failure was reported/);
+    assert.match(limited.stdout, /returned 0/);
+    assert.equal(fs.existsSync(calls), false, 'a usage-limit pass posts no alarm');
+    assert.equal(fs.readFileSync(stamp, 'utf8'), 'then\n', 'and leaves the reminder as found');
+    fs.rmSync(stamp);
+    bash(`source "${hook}"; report_lane_pass "${repo}" "${stamp}" loop-build 1 /logs/lane.log 1`, { CALLS: calls });
+    assert.equal(fs.existsSync(stamp), false, 'and sets none');
+    bash(`source "${hook}"; report_lane_pass "${repo}" "${stamp}" loop-build 1 /logs/lane.log 0`, { CALLS: calls });
+    assert.ok(fs.existsSync(calls), 'any other non-zero exit still reports');
+
     fs.rmSync(path.join(repo, 'scripts', 'report_job_failure.mjs'));
     const missing = run(1);
     assert.match(missing.stdout, /no failed-pass report in this checkout/);
@@ -571,7 +585,7 @@ test('the relay\'s hook runs both watchdogs, passes the pull\'s readings, and ne
 test('the runners source the hooks only when present and never let them change an exit', () => {
   const runner = fs.readFileSync(path.join(REPO, 'scripts', 'loop_runner.sh'), 'utf8');
   assert.match(runner, /\[ -f "\$REPO\/scripts\/lib\/lane_failure\.sh" \] && source "\$REPO\/scripts\/lib\/lane_failure\.sh"/);
-  assert.match(runner, /report_lane_pass "\$RUN_DIR" "\$FAILURE_STAMP" "\$SKILL" "\$CODE" "\$LOG" >> "\$LOG" 2>&1 \|\| true/);
+  assert.match(runner, /report_lane_pass "\$RUN_DIR" "\$FAILURE_STAMP" "\$SKILL" "\$CODE" "\$LOG" "\$LIMIT_CLOSED" >> "\$LOG" 2>&1 \|\| true/);
   assert.match(runner, /\[ -f "\$REPO\/scripts\/lib\/signin_warning\.sh" \] && source "\$REPO\/scripts\/lib\/signin_warning\.sh"/);
   assert.match(runner, /report_signin_warning "\$RUN_DIR" "\$SIGNIN_WARNING_STAMP" "\$PASS_OUT" >> "\$LOG" 2>&1 \|\| true/);
   // After the pass's output is written and before the next pass overwrites it.

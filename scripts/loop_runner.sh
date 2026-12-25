@@ -1180,6 +1180,7 @@ while true; do
   PASS_KIND=ran
   GUARD_SECONDS=0
   GUARD_WHY=""
+  LIMIT_CLOSED=0
   if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ]; then
     GUARD_SAID="$(node "$REPO/scripts/loop_runner_delay.mjs" "$PASS_OUT" --exit "$CODE" --skill "$SKILL" --limit "${LOOP_PASS_LIMIT_SECONDS:-7200}" 2>>"$LOG" < /dev/null)"
     read -r PASS_KIND GUARD_SECONDS GUARD_WHY <<< "$GUARD_SAID"
@@ -1190,6 +1191,7 @@ while true; do
     esac
     case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
     if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
+      LIMIT_CLOSED=1
       mark_account_out "$GUARD_SECONDS" "a usage limit closed a /$SKILL pass"
       if [ "$ACCOUNT_OUT_KIND" = "rolled" ]; then PASS_KIND=ran; GUARD_SECONDS=0; else GUARD_SECONDS="$ACCOUNT_OUT_SECONDS"; fi
     fi
@@ -1197,9 +1199,11 @@ while true; do
   # A pass that exited non-zero: one ALARM on the bus naming the lane and its
   # exit, at most once every 6 hours; a good pass clears that reminder
   # (SP-268). Under its own short time limit, and never allowed to change
-  # CODE, the runner's exit or the next pass.
+  # CODE, the runner's exit or the next pass. A pass the guard read as closed
+  # by a usage limit is a pause, not a failure: the Pipeline Offline strip on
+  # the page says it, so no alarm is posted (the sixth argument).
   if declare -F report_lane_pass >/dev/null; then
-    report_lane_pass "$RUN_DIR" "$FAILURE_STAMP" "$SKILL" "$CODE" "$LOG" >> "$LOG" 2>&1 || true
+    report_lane_pass "$RUN_DIR" "$FAILURE_STAMP" "$SKILL" "$CODE" "$LOG" "$LIMIT_CLOSED" >> "$LOG" 2>&1 || true
   fi
   # The sign-in this pass used ends within a week: one ALARM a day (SP-388).
   # Never allowed to change CODE, the runner's exit or the next pass.
