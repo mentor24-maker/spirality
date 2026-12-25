@@ -383,6 +383,84 @@ export function initialState(project, at) {
   };
 }
 
+/** The four hand-offs that are Dane's (CLAUDE.md): what each row of "Your Steps" asks of him. */
+export const HANDOFFS = Object.freeze(['a real secret value', 'a billing screen', 'a browser login', 'a decision']);
+
+/**
+ * The steps of a setup that need Dane's own touch, in the order the wizard
+ * reaches them (SP-714). Each: `id`, a Title Case `title`, which of his four
+ * hand-offs it is, `what` to do in one line, the wizard `step` it belongs to,
+ * the `stop` kind the wizard records there, and where to do it: a `link` to the
+ * exact page, or `commands` to paste, null until the wizard knows them (the
+ * merge ticket's link and the domain's records come with the stop itself).
+ * `answers` is the resolved answers, null before they are read: then only what
+ * every project needs is listed. A step the project does not need (no
+ * database, no Vercel project, no domain) is left out. No value of any
+ * secret is ever in a row.
+ */
+export function yourSteps({ slug, trackerUrl = '', answers = null }) {
+  const base = String(trackerUrl ?? '').replace(/\/+$/, '');
+  const row = (id, title, handoff, what, step, stopKind, where = {}) => ({ id, title, handoff, what, step, stop: stopKind, link: where.link ?? null, commands: where.commands ?? [] });
+  const rows = [
+    row('answers', 'Fill in the Answers', 'a decision', 'Answer the project questions on the setup page.', 'answers', 'answers', { link: `${base}/setup/${encodeURIComponent(slug)}/answers` }),
+    row('signins', 'Make the Sign-Ins', 'a real secret value', 'Paste the setup\'s commands into a Terminal on the Mini; they write the keys into Doppler and show none.', 'signins', 'paste'),
+  ];
+  if (answers?.needsDatabase) {
+    rows.push(
+      row('database-answers', 'Answer the Database Questions', 'a decision', 'Only if the setup still needs answers here: write them in the answers file (the answers form is closed once the sign-ins are made).', 'database', 'answers'),
+      row('database-token', 'Make a Supabase Access Token', 'a browser login', 'Make a token on Supabase and save it in Doppler.', 'database', 'paste', { link: TOKEN_PAGE }),
+      row('database-cost', 'Approve Any Supabase Charge', 'a billing screen', 'Only if the setup finds a charge: read it and say yes or no.', 'database', 'cost'),
+      row('database-keys', 'Rerun the Setup to Save the Database Keys', 'a real secret value', 'Rerun the setup in a Terminal on the Mini and answer y once; the keys go into Doppler and none is shown.', 'database', 'paste'),
+    );
+  }
+  if (answers?.needsVercel) {
+    rows.push(
+      row('hosting-answers', 'Answer the Hosting Questions', 'a decision', 'Only if the setup still needs answers here: write them in the answers file (the answers form is closed once the sign-ins are made).', 'hosting', 'answers'),
+      row('hosting-token', 'Make a Vercel Access Token', 'a browser login', 'Make a token on Vercel and save it in Doppler.', 'hosting', 'paste', { link: VERCEL_TOKEN_PAGE }),
+      row('hosting-github', 'Let Vercel See the Repository', 'a browser login', 'Press Configure on the Vercel app and let it see the project\'s repository.', 'hosting', 'paste', { link: VERCEL_GITHUB_PAGE }),
+      row('hosting-cost', 'Approve Any Vercel Charge', 'a billing screen', 'Only if the setup finds a charge: read it and say yes or no.', 'hosting', 'cost'),
+      row('hosting-env', 'Add the Live Site\'s Settings on Vercel', 'a browser login', 'Only if the live site lacks settings the setup needs: add them under Environment Variables from Doppler.', 'hosting', 'paste'),
+    );
+  }
+  if (answers?.needsVercel && answers?.domain) {
+    rows.push(
+      row('domain-cost', 'Approve Any Domain Charge', 'a billing screen', 'Only if the setup finds a charge: read it and say yes or no.', 'domain', 'cost'),
+      row('domain-records', 'Set the Domain\'s Records', 'a browser login', 'Set the listed records where the domain is registered; the setup never changes one there.', 'domain', 'domain'),
+    );
+  }
+  rows.push(row('merge', 'Merge the Setup', 'a decision', 'Press Merge on the setup ticket once its checks pass.', 'merge', 'merge'));
+  return rows;
+}
+
+/** Whether a recorded stop is the one `item` is waiting at: same wizard step and kind; a row with its own link matches only that link. */
+export function stopIsFor(item, stop) {
+  if (!item || !stop || item.stop !== stop.kind || item.step !== stop.step) return false;
+  return item.stop === 'paste' && item.link ? stop.link === item.link : true;
+}
+
+/**
+ * The index of the row a stop is waiting at, or -1. A row of that step and
+ * kind first; failing that, an answers stop at a step with no answers row of
+ * its own (the clone, the settings) belongs to the first row, the answers.
+ */
+export function waitingIndex(rows, stop) {
+  if (!stop || !Array.isArray(rows)) return -1;
+  const exact = rows.findIndex((r) => stopIsFor(r, stop));
+  if (exact >= 0 || stop.kind !== 'answers') return exact;
+  return rows.findIndex((r) => r?.id === 'answers');
+}
+
+/** `rows` with the link and commands a stop carries put on the row waiting at it. */
+export function withStopDetails(rows, stop) {
+  if (!stop || !Array.isArray(rows)) return rows;
+  const at = waitingIndex(rows, stop);
+  if (at < 0) return rows;
+  const row = rows[at];
+  const link = row.link ?? (typeof stop.link === 'string' ? stop.link : null);
+  const commands = row.commands?.length ? row.commands : (Array.isArray(stop.commands) ? stop.commands : []);
+  return rows.map((r, i) => (i === at ? { ...r, link, commands } : r));
+}
+
 /** CI's verify on a commit, from `gh api repos/<repo>/commits/<sha>/check-runs`: pass, fail, pending or none. */
 export function mainVerifyVerdict(answer) {
   const runs = (answer?.check_runs ?? []).filter((r) => r && r.name === 'verify');
@@ -554,6 +632,8 @@ export async function onboard(opts, deps) {
   const sFile = stateFile(homeConfig, slug);
   const iso = () => new Date(deps.now()).toISOString();
   const state = initialState(slug, iso());
+  const homeUrl = String(homeConfig.trackerUrl ?? '');
+  state.yourSteps = yourSteps({ slug, trackerUrl: homeUrl });
   let stateBroken = null;
   let stateWarned = false;
   const saveState = () => {
@@ -703,6 +783,8 @@ export async function onboard(opts, deps) {
     let answers;
     try {
       answers = loadAnswers(aFile, { homeConfig, homeRoot: deps.homeRoot });
+      // Now the answers are known: the list of what is his gains or loses the database, Vercel and domain rows.
+      state.yourSteps = yourSteps({ slug, trackerUrl: homeUrl, answers });
     } catch (err) {
       if (!(err instanceof AnswersError)) throw err;
       // A field typed just now that does not check out is taken out again,
@@ -1841,6 +1923,7 @@ export async function onboard(opts, deps) {
       const entry = state.steps.find((s) => s.step === err.step);
       if (entry) Object.assign(entry, { outcome: err.kind === 'FAILED' ? 'failed' : 'stopped', at: iso(), why: err.message });
       state.stop = { step: err.step, kind: err.next.kind, why: err.message, commands: err.next.commands, link: err.next.link, ...(err.next.cost ? { cost: err.next.cost } : {}) };
+      state.yourSteps = withStopDetails(state.yourSteps, state.stop);
       if (!saveState()) {
         deps.print(`FAILED: state: ${stateBroken}`);
         return 1;

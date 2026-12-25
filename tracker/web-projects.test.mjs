@@ -8,10 +8,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { escapeHtml, renderSetupNext, renderSetupSteps, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupFollows, firstTicket } from './web/render.mjs';
+import { escapeHtml, renderYourSteps, renderSetupNext, renderSetupSteps, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupFollows, firstTicket } from './web/render.mjs';
 import { startServer, setupSettingsOf } from './server.mjs';
 import { saveAnswers, setupFields, setupOf } from './setup.mjs';
-import { DANE_FIELDS as SETUP_FIELDS, STEPS as SETUP_STEPS } from '../scripts/onboard/onboard.mjs';
+import { DANE_FIELDS as SETUP_FIELDS, STEPS as SETUP_STEPS, yourSteps } from '../scripts/onboard/onboard.mjs';
 import { slugFromName } from '../lib/onboardAnswers.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import { pageScript } from './pageScripts.mjs';
@@ -415,16 +415,47 @@ function setupHome() {
   const { setup, why } = setupSettingsOf({ db: join(dir, 'tracker.db'), folder: home });
   assert.ok(setup, why);
   const onboard = join(logDir, 'onboard');
-  const state = (slug, { outcomes = {}, stop = null, finished = false } = {}) => {
+  const state = (slug, { outcomes = {}, stop = null, finished = false, list } = {}) => {
     mkdirSync(onboard, { recursive: true });
     const steps = SETUP_STEPS.map((step) => ({ step, outcome: outcomes[step] ?? 'pending', at: null, why: outcomes[step] ? `${step} said so` : null }));
-    writeFileSync(join(onboard, `${slug}.state.json`), JSON.stringify({ project: slug, updatedAt: '2026-11-05T08:15:00.000Z', steps, stop, finished }));
+    writeFileSync(join(onboard, `${slug}.state.json`), JSON.stringify({ project: slug, updatedAt: '2026-11-05T08:15:00.000Z', steps, stop, finished, ...(list ? { yourSteps: list } : {}) }));
   };
   return { dir, setup, state, of: (slug) => setupOf(setup, slug), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 /** The `<code>` texts in a box, and how many Copy buttons sit beside them. */
 const copies = (html) => ({ codes: codes(html), buttons: (html.match(/<button type="button" class="btn copy-command">Copy<\/button>/g) ?? []).length });
+
+test('SP-714: Your Steps marks done, waiting and not-reached rows, links open in a new tab, commands carry a Copy button, and nothing of the state file goes unescaped', () => {
+  const h = setupHome();
+  try {
+    const list = yourSteps({ slug: 'press-play', trackerUrl: 'http://tracker.test:4180', answers: { needsDatabase: true, needsVercel: false, domain: null } });
+    list[1] = { ...list[1], commands: ['doppler login'] };
+    list[3] = { ...list[3], title: 'Make <b>Token</b>' };
+    // No list in the state file (one written before SP-714): no section.
+    h.state('press-play', {});
+    assert.equal(renderYourSteps(h.of('press-play')), '');
+    assert.equal(renderYourSteps(null), '');
+    // Stopped at the sign-ins: answers done, sign-ins waiting, the rest ahead.
+    h.state('press-play', { outcomes: { answers: 'done' }, stop: { step: 'signins', kind: 'paste', why: 'x', commands: [], link: null }, list });
+    const rows = h.of('press-play').yourSteps;
+    assert.deepEqual(rows.map((r) => r.status), ['done', 'waiting', 'ahead', 'ahead', 'ahead', 'ahead', 'ahead']);
+    const html = renderYourSteps(h.of('press-play'));
+    assert.match(html, /<h2>Your Steps<\/h2>/);
+    assert.deepEqual([...html.matchAll(/data-state="([a-z]+)"/g)].map((m) => m[1]), ['done', 'waiting', 'ahead', 'ahead', 'ahead', 'ahead', 'ahead']);
+    assert.match(html, /waiting on you now/);
+    assert.match(html, /<a href="http:\/\/tracker\.test:4180\/setup\/press-play\/answers" rel="noopener noreferrer" target="_blank">Open the Page<\/a>/);
+    assert.deepEqual(copies(html), { codes: ['doppler login'], buttons: 1 });
+    assert.ok(!html.includes('<b>Token</b>') && html.includes('&lt;b&gt;Token&lt;/b&gt;'));
+    assert.ok(!/ style=/.test(html), 'no inline style');
+    // Finished: every row done.
+    h.state('press-play', { finished: true, list });
+    assert.ok(h.of('press-play').yourSteps.every((r) => r.status === 'done'));
+    // A link that is not http(s) is dropped.
+    h.state('press-play', { list: [{ ...list[0], link: 'javascript:alert(1)' }] });
+    assert.equal(h.of('press-play').yourSteps[0].link, null);
+  } finally { h.cleanup(); }
+});
 
 test('the setup page\'s next-step box, for a state file of each kind: every command with a Copy button whose text is exactly it', () => {
   const h = setupHome();

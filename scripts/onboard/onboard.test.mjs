@@ -9,7 +9,7 @@ import { settingsDraft, resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import {
   DANE_FIELDS, STEPS, answerValue, fieldNamed, loggedDone, mainVerifyVerdict, mountainStamp, onboard,
   cloneAddress, commandLine, parseOnboardArgs, pasteBlock, saidYes, signinCommands, protectionDropped, protectionGaps, protectionRequest, rerunCommand, shellQuote,
-  unanswered, worktreesOnBranch, CLICKUP_RUN_STEPS, normalizeCost,
+  unanswered, worktreesOnBranch, waitingIndex, CLICKUP_RUN_STEPS, normalizeCost, yourSteps, stopIsFor, withStopDetails, HANDOFFS,
 } from './onboard.mjs';
 import { CLICKUP_STEPS, lanesStepBegun, logSinceOldLanesBack, oldLanesBack, passInFlight, readInstallerStatus, runsOldLoop, safeToSwitch, snapshotArgs, withClickupSteps } from './fromClickup.mjs';
 
@@ -1090,7 +1090,7 @@ test('the state file has the shape the setup page reads, every step in STEPS ord
   const { w, go, statePath } = makeWorld(t);
   assert.equal(await go(), 0, out(w));
   const state = readState(statePath);
-  assert.deepEqual(Object.keys(state), ['project', 'updatedAt', 'steps', 'stop', 'finished']);
+  assert.deepEqual(Object.keys(state), ['project', 'updatedAt', 'steps', 'stop', 'finished', 'yourSteps']);
   assert.equal(state.project, 'pressplay');
   assert.match(state.updatedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   assert.deepEqual(state.steps.map((s) => s.step), STEPS);
@@ -1236,6 +1236,84 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
   const text = readFileSync(statePath, 'utf8');
   assert.ok(!text.includes('SECRET-TOKEN') && !readFileSync(logFile, 'utf8').includes('SECRET-TOKEN'));
   assert.ok(!/dp\.(st|sa|ct|pt)\./.test(text), 'no Doppler token');
+});
+
+test('SP-714: yourSteps lists what is his in order, leaving out the database, Vercel and domain a project does not need', () => {
+  const ids = (a) => yourSteps({ slug: 'pp', trackerUrl: 'http://tracker.test:4180/', answers: a }).map((r) => r.id);
+  assert.deepEqual(ids(null), ['answers', 'signins', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: false, needsVercel: false, domain: null }), ['answers', 'signins', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: false, domain: 'x.com' }), ['answers', 'signins', 'database-answers', 'database-token', 'database-cost', 'database-keys', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: null }), ['answers', 'signins', 'database-answers', 'database-token', 'database-cost', 'database-keys', 'hosting-answers', 'hosting-token', 'hosting-github', 'hosting-cost', 'hosting-env', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: 'x.com' }), ['answers', 'signins', 'database-answers', 'database-token', 'database-cost', 'database-keys', 'hosting-answers', 'hosting-token', 'hosting-github', 'hosting-cost', 'hosting-env', 'domain-cost', 'domain-records', 'merge']);
+  const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://tracker.test:4180/', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
+  for (const r of rows) {
+    assert.ok(HANDOFFS.includes(r.handoff), `${r.id} names one of his four hand-offs`);
+    assert.match(r.title, /^([A-Z][A-Za-z']*|of|the|a|to|in|and)( |$)/, 'Title Case');
+  }
+  assert.equal(rows[0].link, 'http://tracker.test:4180/setup/pp/answers');
+  // Every link is the exact page, never a front page.
+  for (const r of rows.filter((x) => x.link)) assert.ok(new URL(r.link).pathname.length > 1, `${r.id}: ${r.link}`);
+});
+
+test('SP-714: a stop belongs to one row, and fills in the link and commands only the stop knows', () => {
+  const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://t', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
+  const at = (stop) => rows.findIndex((r) => stopIsFor(r, stop));
+  assert.equal(rows[at({ step: 'merge', kind: 'merge', link: 'http://t/t/PP-1' })].id, 'merge');
+  assert.equal(rows[at({ step: 'signins', kind: 'paste', link: null })].id, 'signins');
+  assert.equal(rows[at({ step: 'hosting', kind: 'paste', link: 'https://github.com/apps/vercel' })].id, 'hosting-github');
+  assert.equal(rows[waitingIndex(rows, { step: 'clone', kind: 'answers', link: null })].id, 'answers', 'an answers stop at a step with no answers row falls to the first row');
+  assert.equal(at({ step: 'look', kind: 'failed' }), -1);
+  const filled = withStopDetails(rows, { step: 'merge', kind: 'merge', link: 'http://t/t/PP-1', commands: [] });
+  assert.equal(filled.find((r) => r.id === 'merge').link, 'http://t/t/PP-1');
+  const dom = withStopDetails(rows, { step: 'domain', kind: 'domain', link: null, commands: ['x.com A 1.2.3.4'] });
+  assert.deepEqual(dom.find((r) => r.id === 'domain-records').commands, ['x.com A 1.2.3.4']);
+});
+
+test('SP-714: every stop the wizard raises for him has exactly one row waiting', () => {
+  const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://t', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
+  const src = readFileSync(new URL('./onboard.mjs', import.meta.url), 'utf8');
+  // Every stop( call's kind and the step it is raised at, read from the wizard's own source.
+  const raised = new Set();
+  let step = 'answers';
+  for (const line of src.split('\n')) {
+    const m = line.match(/^\s*step = '([a-z-]+)';/);
+    if (m) step = m[1];
+    const k = line.match(/\bstop\(.*\{ kind: '(answers|paste|merge|cost|domain)'/) ?? line.match(/const paste = \{ kind: '(paste)'/);
+    if (k) raised.add(`${step}|${k[1]}`);
+  }
+  assert.ok(raised.size >= 8, `found the stops: ${[...raised]}`);
+  const owned = new Set(rows.map((r) => `${r.step}|${r.stop}`));
+  for (const key of raised) {
+    const [st, kind] = key.split('|');
+    // A cost stop is raised at the step it prices; every other stop at a step with no row falls to the answers row only if it is an answers stop.
+    if (!owned.has(key) && kind !== 'answers') continue;
+    const hits = rows.map((r, i) => i).filter((i) => i === waitingIndex(rows, { step: st, kind, link: null }));
+    assert.equal(hits.length, 1, key);
+  }
+  // The stops that matched no row before: the keys rerun, the live site's settings, answers stops at a later step.
+  const rowId = (stop) => rows[waitingIndex(rows, stop)]?.id;
+  assert.equal(rowId({ step: 'database', kind: 'paste', link: null }), 'database-keys');
+  assert.equal(rowId({ step: 'database', kind: 'paste', link: 'https://supabase.com/dashboard/account/tokens' }) !== 'database-keys', true);
+  assert.equal(rowId({ step: 'hosting', kind: 'paste', link: 'https://vercel.com/t/site/settings/environment-variables' }), 'hosting-env');
+  assert.equal(rowId({ step: 'database', kind: 'answers' }), 'database-answers');
+  assert.equal(rowId({ step: 'hosting', kind: 'answers' }), 'hosting-answers');
+  assert.equal(rowId({ step: 'settings', kind: 'answers' }), 'answers');
+  assert.equal(rowId({ step: 'domain', kind: 'domain', link: null }), 'domain-records');
+});
+
+test('SP-714: the state file carries the list: the base rows at an answers stop, the merge row with its ticket link at the merge stop', async (t) => {
+  const { w, homeOpts, reset, seedAnswers, statePath } = makeWorld(t);
+  assert.equal(await noPromptRun(homeOpts), 3, out(w));
+  let state = readState(statePath);
+  assert.deepEqual(state.yourSteps.map((r) => r.id), ['answers', 'signins', 'merge']);
+  seedAnswers();
+  w.signinsMade = true; w.laneTokenMade = true; w.dopplerProject = true;
+  w.mergeAfterPolls = Infinity;
+  reset();
+  assert.equal(await noPromptRun(homeOpts), 3, out(w));
+  state = readState(statePath);
+  assert.equal(state.yourSteps.find((r) => r.id === 'merge').link, 'http://mac-mini.local:4180/t/PP-1');
+  assert.ok(!JSON.stringify(state.yourSteps).includes('SECRET-TOKEN'));
 });
 
 test('--no-prompt: a merge made before the run goes straight on, with no stop', async (t) => {
@@ -2926,4 +3004,23 @@ test('a text that is not a domain name fails the answers step, naming it', async
   assert.equal(await c.go({ noPrompt: true }), 1, out(c.w));
   assert.match(out(c.w), /"domain" must be a plain domain name such as example\.com/);
   assert.equal(c.v.requests.length, 0);
+});
+
+test('SP-714: the database and hosting rows come in the order the wizard raises their stops', () => {
+  const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://t', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
+  const src = readFileSync(new URL('./onboard.mjs', import.meta.url), 'utf8');
+  const lines = src.split('\n');
+  const at = (re, from = 0) => { const i = lines.findIndex((l, n) => n >= from && re.test(l)); assert.ok(i >= 0, String(re)); return i; };
+  const ids = rows.map((r) => r.id);
+  const before = (a, b) => assert.ok(ids.indexOf(a) < ids.indexOf(b), `${a} before ${b}`);
+  const db = at(/^\s*step = 'database';/);
+  const dbCost = at(/gate\(step, async \(\) => databaseCost/, db);
+  const dbKeys = at(/commands: block/, dbCost);
+  assert.ok(dbCost < dbKeys);
+  before('database-cost', 'database-keys');
+  const host = at(/^\s*step = 'hosting';/);
+  const hostCost = at(/gate\(step, async \(\) => hostingCost/, host);
+  const hostEnv = at(/environment-variables/, hostCost);
+  assert.ok(hostCost < hostEnv);
+  before('hosting-cost', 'hosting-env');
 });
