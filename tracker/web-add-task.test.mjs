@@ -1162,6 +1162,11 @@ test('Closest to Launching names the project when unfiltered and says a failed r
   assert.match(add, /if \(readFailed && pick\.value && pick\.value !== shown\) \{ area\.innerHTML = readFailed; return; \}/);
 });
 
+test('the Console\'s project picker drops a pick made in the box (SP-748)', () => {
+  const consolePage = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(consolePage, /pickedProject = e\.target\.value;\s*\/\/[^\n]*\n\s*clearBoxPick\(\);/);
+});
+
 test('a pick in the box is dropped when the address changes, and kept across redraws of the same address (SP-748)', () => {
   const before = globalThis.location;
   try {
@@ -1177,5 +1182,10 @@ test('a pick in the box is dropped when the address changes, and kept across red
     setBoxPick('beta', 'alpha');
     clearBoxPick();
     assert.equal(boxPickFor('alpha'), null, 'filing clears it');
+    // The Console keeps one address while its own picker changes the project: its change handler clears the pick.
+    globalThis.location = { pathname: '/console' };
+    setBoxPick('beta', 'alpha');
+    clearBoxPick();
+    assert.equal(boxPickFor('alpha'), null, 'switching the Console\'s project drops the pick');
   } finally { globalThis.location = before; clearBoxPick(); }
 });

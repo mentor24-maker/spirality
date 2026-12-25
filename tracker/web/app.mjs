@@ -973,10 +973,10 @@ const boardAt = () => { const m = /^\/(?:list|lanes)\/([^/]+)$/.exec(location.pa
 export async function route({ place = null } = {}) {
   const reads = new Map();
   drawing += 1;
-  // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
-  forgetBoxPick();
   // A page opened anew starts with nothing said; a page that only read itself again keeps its message.
   if (!refreshing) clearMessage();
+  // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
+  forgetBoxPick();
   // Before anything is drawn, the sign-in form too: a phone opening /mlist signed out gets it at the phone's width.
   phoneLayout(location.pathname === '/mlist');
   try {
