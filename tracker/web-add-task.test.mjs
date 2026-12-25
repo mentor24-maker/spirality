@@ -1103,6 +1103,12 @@ test('a ticket and a search draw themselves again after a filing, so he stays wh
   assert.match(search, /const again = \(opts\) => drawSearch\(params, opts\);\s*wireAddTask\(within\?\.slug \?\? null, again, false\);\s*wireSuggestSide\(within\?\.slug \?\? null, again\);/);
   // A page that read no board narrows the every-project list to its own project.
   assert.match(app, /closestToLaunching\(known, \{ project: pick\.value \|\| null \}\)/);
+  // A one-project board's tickets carry no project: stamp them with the page's, and read every project's board on opening so another pick has tasks (SP-748).
+  assert.match(app, /let known = tasks \? tasks\.map\(\(t\) => \(\{ \.\.\.t, project: t\.project \?\? shown \}\)\) : lastTasks;/);
+  assert.match(app, /if \(tasks && shown == null\) return;\s*box\.addEventListener\('pane-open'/);
+  const one = [{ id: 'A1', status: 'Queued', updatedAt: '2026-01-01' }, { id: 'A2', status: 'Building', updatedAt: '2026-01-01' }].map((t) => ({ ...t, project: t.project ?? 'alpha' }));
+  assert.deepEqual(closestToLaunching(one, { project: 'alpha' }).map((t) => t.id), ['A2', 'A1']);
+  assert.deepEqual(closestToLaunching(one, { project: 'beta' }), []);
 });
 
 test('the open box has a heading, an × and a Close that shut it as the Add Task button does, 16px labels, and a submit button green at every stage (SP-730, SP-748)', () => {

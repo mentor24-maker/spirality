@@ -239,7 +239,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
   const button = form.querySelector('button.submit-task');
   const again = form.querySelector('button.suggest-again');
   const pickProject = box.querySelector('#add-project');
-  // The project the task goes into: the one shown, or the one picked in All Projects (null until one is).
+  // The project the task goes into: the one the box's picker names (null until one is picked in All Projects).
   const target = () => pickProject.value || null;
   wireClosest(box, shown, tasks);
   // The "i" beside Files opens what the picker takes (SP-719): shut by ×, Close, Escape or a click outside, and focus goes back to the "i".
@@ -449,27 +449,32 @@ export function wireAddTask(shown, view, adding, tasks = null) {
 /** Every project's open tasks as Waiting on You last read them, so a redraw shows the list at once. */
 let lastTasks = null;
 
-/**
- * The right column, Closest to Launching (SP-721): the picked project's tasks,
- * or every project's until one is picked, redrawn as the picker changes. A
- * page that read no board (Waiting on You, a ticket, Search) reads one each time the box opens;
- * a read that fails is said in the column, and the form still works.
- */
+/** Filed in another project from a project's page: the page's address follows the task there (the Console keeps its project in this browser). */
 function openProject(shown, into, view) {
   if (shown == null || into === shown || typeof view !== 'string') return;
   if (view === 'console') { try { localStorage.setItem(PROJECT_KEY, into); } catch { /* the Console draws the project it was shown */ } } else history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
 }
 
+/**
+ * The right column, Closest to Launching (SP-721): the picked project's tasks,
+ * redrawn as the picker changes. A one-project board's tickets carry no
+ * project, so they are stamped with `shown` (SP-748) and the column can start
+ * on the page's project at once; the first time the box opens, every
+ * project's board is read so a pick of another project has its tasks too. A
+ * page that read no board (Waiting on You, a ticket, Search) reads it then
+ * too; a read that fails is said in the column when it has nothing to show,
+ * and the form still works.
+ */
 function wireClosest(box, shown, tasks) {
   const area = box.querySelector('.closest-list');
   const pick = box.querySelector('#add-project');
-  let known = tasks ?? lastTasks;
+  let known = tasks ? tasks.map((t) => ({ ...t, project: t.project ?? shown })) : lastTasks;
   const draw = () => {
     if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick.value || null }), { named: shown == null });
   };
   pick.addEventListener('change', draw);
   draw();
-  if (tasks) return;
+  if (tasks && shown == null) return;
   box.addEventListener('pane-open', async () => {
     if (!known) area.innerHTML = '<p>Reading the tasks…</p>';
     try {
@@ -477,8 +482,8 @@ function wireClosest(box, shown, tasks) {
       lastTasks = known;
     } catch (err) {
       if (err instanceof SignedOut) { drawSignIn(); return; }
-      known = null;
-      area.innerHTML = `<p>The tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
+      if (!known) area.innerHTML = `<p>The tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
+      return;
     }
     draw();
   });
