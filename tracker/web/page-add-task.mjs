@@ -32,13 +32,14 @@ export function renderAddTask({ projects, project, projectName }) {
   const suggestFor = picked ?? project;
   return `
     <section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>
+      <div class="task-columns">
+      <div class="task-main">
       <div class="pane-title"><h2 id="add-task-title">Add Task(s)</h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×</button></div>
       <div class="pane-head">
       <div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>
       <select id="add-project"><option value=""${suggestFor == null ? ' selected' : ''}>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === suggestFor ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div></div>
       <button type="button" class="btn btn-save suggest-switch" aria-pressed="${suggesting}">${suggestSwitchWord(suggesting)}</button>
       </div>
-      <div class="task-columns">
       <form class="request fields"${suggesting ? ' hidden' : ''}>
         <div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">
           <label><input type="radio" name="title-mode" value="suggest"> Suggest a Title</label>
@@ -58,10 +59,11 @@ export function renderAddTask({ projects, project, projectName }) {
         </fieldset>
         <div class="row"><button type="submit" class="btn btn-save submit-task">Suggest Titles</button><button type="button" class="btn btn-save suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
       </form>
-      <section class="closest" aria-labelledby="closest-title"><h2 id="closest-title">Closest to Launching</h2><div class="closest-list" aria-live="polite"></div></section>
-      </div>
       <div class="suggest-side"${suggesting ? '' : ' hidden'}>
         <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
+      </div>
+      </div>
+      <section class="closest" aria-labelledby="closest-title"><h2 id="closest-title">Closest to Launching</h2><div class="closest-list" aria-live="polite"></div></section>
       </div>
       <div class="pane-foot"><button type="button" class="btn btn-save pane-close">Close</button></div>
     </section>

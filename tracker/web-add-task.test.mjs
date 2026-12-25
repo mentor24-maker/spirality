@@ -1048,13 +1048,13 @@ test('the green Add Task button opens and shuts the box and says which it is; th
 
 // ── Closest to Launching (SP-721) ────────────────────────────────────────────
 
-test('closestToLaunching: nearest to launch first, newest update first inside a status, at most five, never Live, one project when picked (SP-721)', () => {
+test('closestToLaunching: nearest to launch first, newest update first inside a status, at most seven, never Live, one project when picked (SP-721)', () => {
   const at = (n) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
   const task = (id, status, n, project = 'alpha') => ({ id, name: id, status, updatedAt: at(n), project });
   const one = [...LAUNCH_ORDER].reverse().map((s, i) => task(s, s, i));
   assert.deepEqual(LAUNCH_ORDER, ['Ready to launch', 'In review', 'Rework', 'Building', 'Queued', 'Needs your input', 'Requested']);
   assert.deepEqual(closestToLaunching([...one, task('L', 'Live', 99)], { most: 99 }).map((t) => t.id), [...LAUNCH_ORDER], 'every open status in order, no Live');
-  assert.equal(closestToLaunching(one).length, 5);
+  assert.equal(closestToLaunching(one).length, 7);
   const mixed = [task('old', 'Queued', 1), task('new', 'Queued', 9), task('theirs', 'In review', 1, 'beta')];
   assert.deepEqual(closestToLaunching(mixed).map((t) => t.id), ['theirs', 'new', 'old']);
   assert.deepEqual(closestToLaunching(mixed, { project: 'alpha' }).map((t) => t.id), ['new', 'old']);
@@ -1115,7 +1115,7 @@ test('a ticket and a search draw themselves again after a filing, so he stays wh
 test('the open box has a heading, an × and a Close that shut it as the Add Task button does, 16px labels, and a submit button green at every stage (SP-730, SP-748)', () => {
   const app = pageScript();
   const draw = addTaskBox(app);
-  assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>\s*<div class="pane-title"><h2 id="add-task-title">Add Task\(s\)<\/h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×<\/button><\/div>/);
+  assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>\s*<div class="task-columns">\s*<div class="task-main">\s*<div class="pane-title"><h2 id="add-task-title">Add Task\(s\)<\/h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×<\/button><\/div>/);
   // At the foot of the box, after both sides, so it is there whichever shows.
   assert.match(draw, /<div class="suggest-side"[\s\S]*?<div class="pane-foot"><button type="button" class="btn btn-save pane-close">Close<\/button><\/div>\s*<\/section>/);
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
