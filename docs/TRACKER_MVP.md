@@ -1504,14 +1504,20 @@ read or written (it is an allow list: a call nobody named is refused):
   at a time, whoever started it: the wizard itself takes a lock,
   `<logDir>/onboard/<slug>.lock`, so a start from a Terminal and a start from
   the button or Phoebe can never both run. A start while one is going is 409
-  `already-running`, naming the step (a lock whose process is no longer the
-  wizard is stale and ignored). A slug that is not a slug or is a reserved word (`fields`, `new`,
+  `already-running`, naming the step (a lock whose process is no longer this
+  project's wizard, by its command line, is stale and ignored; the lock is
+  made exclusively, so two starts in one moment cannot both take it). A
+  setup that is already finished is 409 `already-finished`: a run begins from a
+  fresh state and would unfinish it. A slug that is not a slug or is a reserved word (`fields`, `new`,
   `start`, `answers`) is 400, and a project with no saved answers is 409
   `no-answers`, before anything runs. The run is recorded in
   `<logDir>/onboard/<slug>.run.json` (process id, time, and who started it:
   the delegate by its own name and the person it acts for), the wizard's
   output in `<logDir>/onboard/<slug>.run.log`, and how the run ended (exit
-  code, time) is added to the record. A run that ends with an error shows on
+  code, time) is added to the record by the wizard itself, so a run that
+  outlives a restart of the tracker is still recorded (a record with no end
+  whose process is gone shows as ended, how not known; the box goes when a
+  later run moves the state file on). A run that ends with an error shows on
   the setup page with the end of its log; a start whose record or log cannot
   be written starts nothing.
   The same call serves the Start Setup button on the setup page.

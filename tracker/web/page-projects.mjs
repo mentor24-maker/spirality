@@ -668,7 +668,8 @@ function wireStartButton(slug) {
 /**
  * One project's setup page (SP-127): its steps as the wizard's state file
  * records them, and under them one box saying what is next, with a Copy
- * button for every command to paste on the Mini. The page runs nothing.
+ * button for every command to paste on the Mini, and a Start Setup button that
+ * asks the server to run it.
  * Answers whether it follows the setup (reads again every few seconds):
  * until the setup is finished.
  */

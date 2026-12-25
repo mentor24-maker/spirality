@@ -187,7 +187,7 @@ import { namedFor, readRecord } from '../lib/releaseCheckout.mjs';
 import { normalRepo } from '../lib/repoCheck.mjs';
 import { ghApiFailure, planNote, planRefusesProtection } from './look.mjs';
 import { readEmptiness, starterFiles, starterMessage } from '../../lib/onboardStarter.mjs';
-import { takeLock } from '../../lib/onboardLock.mjs';
+import { recordRunEnd, takeLock } from '../../lib/onboardLock.mjs';
 import {
   CLICKUP_FIELDS, CLICKUP_STEPS, installerPath, lanesStepBegun, logSinceOldLanesBack, OLD_LANES_BACK, oldLanesBack, passInFlight,
   readInstallerStatus, runsOldLoop, safeToSwitch, snapshotArgs, switchDir, switchSettings, withClickupSteps,
@@ -2000,10 +2000,10 @@ async function main(argv) {
   // One run of a project at a time, whoever started it (a Terminal, or the tracker's Start Setup).
   const lock = takeLock(homeConfig, parsed.opts.project);
   if (!lock.ok) {
-    console.error(`FAILED: start: ${parsed.opts.project}'s setup is already running (process ${lock.holder?.pid}, started ${lock.holder?.startedAt}); nothing was started.`);
+    console.error(`FAILED: start: ${parsed.opts.project}'s setup is already running (process ${lock.holder?.pid}, started ${lock.holder?.startedAt ? mountainStamp(new Date(lock.holder.startedAt)) : 'at an unknown time'}); nothing was started.`);
     return 1;
   }
-  process.on('exit', lock.release);
+  process.on('exit', (code) => { recordRunEnd(homeConfig, parsed.opts.project, { code }); lock.release(); });
   const spiralityDir = dirname(file);
   const common = realRun('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: spiralityDir }).out;
   const homeRoot = common ? common.replace(/\/\.git$/, '') : spiralityDir;

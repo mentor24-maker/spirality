@@ -17,3 +17,15 @@ instead of silently. The wizard takes a lock of its own, so a run started from
 a Terminal and one started from the button can never go together. While a run
 goes the page shows it, with no Start Setup button, and the "has started"
 message now stays on screen.
+
+A second review round fixed more. A start whose program could not be launched
+used to take the whole tracker down (the error had nothing listening for it);
+now it answers with a failure and the tracker carries on. A setup already
+finished is refused, so a start can no longer put an onboarded project back
+mid-setup. The wizard writes its own end into the run record, so a run that
+outlives a restart of the tracker is still shown; two starts at the same moment
+can no longer both take the lock; another project's wizard on a reused process
+id no longer blocks a start; the "ended early" box goes once a later run gets
+past it. Times show in Mountain time, and the log is read from its tail only.
+Still not proven: no run was started from the live tracker's own service
+through a real step; only stand-in children were tested.

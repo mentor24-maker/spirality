@@ -5,7 +5,7 @@
  * still names render.mjs. Its rule holds here too: every character of
  * ticket text is escaped before it is drawn.
  */
-import { escapeHtml, link, renderCopyRow } from './render-common.mjs';
+import { escapeHtml, link, mountainTime, renderCopyRow } from './render-common.mjs';
 
 /** A project's slug from its name, the wizard's own rule (lib/onboardAnswers.mjs slugFromName). */
 export function setupSlug(name) {
@@ -117,7 +117,7 @@ export function renderSetupNext(setup, { firstTicketId = null } = {}) {
     const r = setup.running;
     const who = r.terminal ? 'a Terminal on the Mini' : `${r.by ?? 'someone'}${r.actsFor ? ' (for a person)' : ''}`;
     const at = state ? runningStep(state) ?? state.stop?.step ?? null : null;
-    return box('running', `<h2>The Setup Is Running</h2><p>Started by ${escapeHtml(who)} at ${escapeHtml(r.startedAt ?? 'an unknown time')}${at ? `, now at ${escapeHtml(at)}` : ''}.</p><p class="quiet">This page follows it every few seconds. It stops by itself at each step that is yours.</p>`);
+    return box('running', `<h2>The Setup Is Running</h2><p>Started by ${escapeHtml(who)} at ${escapeHtml(r.startedAt ? mountainTime(r.startedAt) : 'an unknown time')}${at ? `, now at ${escapeHtml(at)}` : ''}.</p><p class="quiet">This page follows it every few seconds. It stops by itself at each step that is yours.</p>`);
   }
   if (stateError) {
     return box('unreadable', `<h2>The Setup's State Cannot Be Read</h2><p class="error">${escapeHtml(stateError)}</p>${resume('Running the setup again writes it afresh:')}`);
@@ -162,8 +162,8 @@ export function renderSetupNext(setup, { firstTicketId = null } = {}) {
 export function renderLastRun(setup) {
   const r = setup.lastRun;
   if (!r || setup.running || setup.finished) return '';
-  const how = r.signal ? `was stopped (${r.signal})` : `ended with exit code ${r.exitCode}`;
-  return `<section class="setup-next failed" data-next="last-run"><h2>The Last Run Ended Early</h2><p>The run started by ${escapeHtml(r.by ?? 'someone')} ${escapeHtml(how)} at ${escapeHtml(r.endedAt)}. This is the end of its log:</p>${r.log ? `<pre class="failed"><code>${escapeHtml(r.log)}</code></pre>` : '<p class="quiet">It wrote nothing.</p>'}</section>`;
+  const how = r.signal ? `was stopped (${r.signal})` : r.exitCode == null ? 'ended, and how is not known' : `ended with exit code ${r.exitCode}`;
+  return `<section class="setup-next failed" data-next="last-run"><h2>The Last Run Ended Early</h2><p>The run started by ${escapeHtml(r.by ?? 'someone')} ${escapeHtml(how)}${r.endedAt ? ` at ${escapeHtml(mountainTime(r.endedAt))}` : ''}. This is the end of its log:</p>${r.log ? `<pre class="failed"><code>${escapeHtml(r.log)}</code></pre>` : '<p class="quiet">It wrote nothing.</p>'}</section>`;
 }
 
 /** The Projects page's list of projects mid-setup (`GET /setup`'s answer), each linking to its setup page; '' with none. */
