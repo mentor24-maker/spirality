@@ -635,6 +635,14 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
 - **What.** Doppler holds every secret the loops use; the repository holds
   only their names (it is public). Each project has its own Doppler project,
   named in `dopplerProject`, with the config named in `dopplerConfig`.
+- **A free place.** A Doppler workplace holds only so many projects. The
+  look (`npm run onboard:look`) counts the projects Doppler lists against a
+  limit kept in a setting, `DOPPLER_PROJECT_LIMIT`, a plain whole number stored
+  in the Spirality Doppler project (never written in this repository).
+  When the project is absent and the list is at the limit, the row is BLOCKED
+  before anything is made: remove an unused Doppler project, or raise the
+  limit (a billing screen, Dane's call). Without the setting the row says the
+  look could not tell, and blocks nothing.
 - **Where.** In Doppler. The list of names a project expects is
   `EXPECTED_SECRETS` in `scripts/lib/expectedSecrets.mjs`:
 

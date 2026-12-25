@@ -453,7 +453,18 @@ export function readDopplerMe(r) {
 
 // --- Doppler -------------------------------------------------------------
 
-export function readDoppler(projectsRun, configsRun, { project, config }) {
+/** The setting (kept in Doppler, never in this repository) that says how many projects the workplace may hold. */
+export const DOPPLER_LIMIT_KEY = 'DOPPLER_PROJECT_LIMIT';
+
+/** The limit from the setting: a whole number above 0, or null when it is absent or unreadable. */
+export function dopplerLimitFrom(env) {
+  const text = String((env && env[DOPPLER_LIMIT_KEY]) ?? '').trim();
+  if (!/^\d+$/.test(text)) return null;
+  const n = Number(text);
+  return n > 0 ? n : null;
+}
+
+export function readDoppler(projectsRun, configsRun, { project, config, limit = null }) {
   const pItem = `Doppler: project ${project}`;
   const cItem = `Doppler: config ${project}/${config}`;
   const fail = (r) => (r.error ? `could not run doppler (${r.error.code || r.error.message})` : lastLines(r.stderr, 1)[0] || `doppler exited ${r.status}`);
@@ -465,7 +476,17 @@ export function readDoppler(projectsRun, configsRun, { project, config }) {
     return [row(pItem, UNKNOWN, why), row(cItem, UNKNOWN, why)];
   }
   if (!projects.some((p) => p.slug === project || p.name === project)) {
-    return [row(pItem, WILL_DO, 'absent; made at the setup\'s secret-store step'), row(cItem, WILL_DO, 'made with its project')];
+    const made = 'made with its project';
+    if (!Number.isInteger(limit) || limit <= 0) {
+      return [row(pItem, WILL_DO, `absent; made at the setup's secret-store step (the look could not tell whether the workplace has a free place: ${DOPPLER_LIMIT_KEY} is not set and Doppler does not report its limit)`), row(cItem, WILL_DO, made)];
+    }
+    if (projects.length >= limit) {
+      return [
+        row(pItem, BLOCKED, `absent, and the workplace holds ${projects.length} of ${limit} projects, so there is no free place: remove an unused Doppler project, or raise the limit (a billing screen, Dane's call)`),
+        row(cItem, WILL_DO, made),
+      ];
+    }
+    return [row(pItem, WILL_DO, `absent; made at the setup's secret-store step (${projects.length} of ${limit} places used)`), row(cItem, WILL_DO, made)];
   }
   const configs = !configsRun || configsRun.error || configsRun.status !== 0 ? null : parse(configsRun);
   if (!Array.isArray(configs)) {
@@ -822,7 +843,7 @@ export async function look({ answers, homeConfig, runCheck = true, deps }) {
     try { projectList = projectsRun.status === 0 ? JSON.parse(projectsRun.stdout) : null; } catch { projectList = null; }
     const known = Array.isArray(projectList) && projectList.some((p) => p.slug === answers.dopplerProject || p.name === answers.dopplerProject);
     const configsRun = known ? run('doppler', ['configs', '--project', answers.dopplerProject, '--json', '--no-check-version']) : null;
-    rows.push(...readDoppler(projectsRun, configsRun, { project: answers.dopplerProject, config: answers.dopplerConfig }));
+    rows.push(...readDoppler(projectsRun, configsRun, { project: answers.dopplerProject, config: answers.dopplerConfig, limit: dopplerLimitFrom(lookEnv) }));
 
     // The release (SP-387): the record from the tracker, the tags from the
     // remote of the tracker home's own checkout, never a local copy.
