@@ -4915,6 +4915,28 @@ test('GET /pipeline answers each loop stage from the logs the project config nam
   } finally { await f.cleanup(); }
 });
 
+test('GET /pipeline lists a project offline while its pause file runs to a time still to come, and drops it once the time has passed (SP-717)', async () => {
+  const f = await fixture();
+  try {
+    const logs = join(f.dir, 'logs');
+    mkdirSync(logs);
+    const server = await startServer({ store: f.store, port: 0, pipeline: { logDir: logs, slug: 'alpha' } });
+    try {
+      const at = `http://127.0.0.1:${server.address().port}`;
+      assert.deepEqual((await f.call('GET', '/pipeline', { at })).body.offline, []);
+      const until = new Date(Date.now() + 3_600_000).toISOString();
+      writeFileSync(join(logs, 'alpha-standdown'), JSON.stringify({ until, setBy: 'alpha/loop-build', reason: 'PRIVATE LOG WORDS', writtenAt: new Date().toISOString() }));
+      writeFileSync(join(logs, 'alpha-claude-accounts'), JSON.stringify({ out: { richbenvin: until } }));
+      const answer = await f.call('GET', '/pipeline', { at });
+      assert.equal(answer.body.offline.length, 1);
+      assert.deepEqual([answer.body.offline[0].project, answer.body.offline[0].resumesAt, answer.body.offline[0].accounts], ['alpha', until, [{ account: 'richbenvin', resetsAt: until }]]);
+      assert.doesNotMatch(answer.text, /PRIVATE LOG WORDS/);
+      writeFileSync(join(logs, 'alpha-standdown'), JSON.stringify({ until: new Date(Date.now() - 1000).toISOString() }));
+      assert.deepEqual((await f.call('GET', '/pipeline', { at })).body.offline, []);
+    } finally { await new Promise((r) => server.close(r)); }
+  } finally { await f.cleanup(); }
+});
+
 test('a relay that keeps failing holds up a ticket he already answered: the ticket says so and GET /waiting leaves it out; one passing pass brings it back only if it is still his move (SP-228)', async () => {
   const f = await fixture();
   try {

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { renderTrail, bellColour, bellCount, busLink, contrast, linkProblem, passwordProblem, renderSetPassword, renderPasswordSet, renderSignIn, renderForgot, MIN_PASSWORD, redrawHold, drawnChoice, healthLines, renderHealth, passOutcome, wakesEvery } from './web/render.mjs';
+import { renderTrail, bellColour, bellCount, busLink, contrast, linkProblem, passwordProblem, renderSetPassword, renderPasswordSet, renderSignIn, renderForgot, MIN_PASSWORD, redrawHold, drawnChoice, healthLines, renderHealth, renderOfflineStrip, stripTime, passOutcome, wakesEvery } from './web/render.mjs';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS, pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, fixture } from './webTestKit.mjs';
 
@@ -504,4 +504,32 @@ test('the Production SQL banner names each project, escapes the report and says 
   assert.match(html, /stopped reporting/);
   assert.ok(!html.includes('<b>x</b>'));
   assert.ok(!/close/i.test(html), 'no close button');
+});
+
+test('the Pipeline Offline strip names the project, the stop and resume times in Mountain time and each account out; it is empty with nothing offline and escapes every word (SP-717)', () => {
+  const now = Date.parse('2026-12-24T20:00:00Z'); // 1:00 PM MT
+  const entry = { project: 'sp', name: "Spirality <b>", stoppedAt: '2026-12-24T19:39:00Z', resumesAt: '2026-12-24T22:02:00Z', accounts: [{ account: 'rich<i>', resetsAt: '2026-12-24T22:00:00Z' }, { account: 'mentor24', resetsAt: '2026-12-25T01:10:00Z' }], lane: 'loop-build' };
+  for (const none of [undefined, null, [], {}, [null], [{ name: 5 }]]) assert.equal(renderOfflineStrip(none, now), '');
+  const html = renderOfflineStrip([entry], now);
+  assert.match(html, /<strong>Pipeline Offline:<\/strong>/);
+  assert.match(html, /out of Claude quota since 12:39 PM MT\. Expected to resume 3:02 PM MT/);
+  assert.match(html, /Accounts out: rich&lt;i&gt; \(resets 3:00 PM MT\), mentor24 \(resets 6:10 PM MT\)\./);
+  assert.match(html, /Spirality &lt;b&gt;'s lanes/);
+  assert.doesNotMatch(html, /<b>|<i>/);
+  // Two projects resuming together share one line; different times get a line each.
+  assert.equal((renderOfflineStrip([entry, { ...entry, name: 'Beta' }], now).match(/<p /g) ?? []).length, 1);
+  assert.equal((renderOfflineStrip([entry, { ...entry, name: 'Beta', resumesAt: '2026-12-24T23:00:00Z' }], now).match(/<p /g) ?? []).length, 2);
+  // A resume on another Mountain day says the day.
+  assert.equal(stripTime('2026-12-25T15:00:00Z', now), 'Dec 25, 8:00 AM MT');
+  assert.equal(stripTime('nonsense', now), '');
+});
+
+test('while the strip is up the header leaves out its usage-limit line and keeps every other line (SP-717)', () => {
+  const timeOf = (iso) => `[${iso.slice(11, 16)}]`;
+  const limited = { name: 'Intake', failing: true, failedPasses: 4, failingSince: '2026-12-11T23:56:00.000Z', failingReason: 'is out of its Claude usage limit', limitResets: '4pm' };
+  const down = { name: 'Relay', failing: true, failedPasses: 3, failingSince: '2026-12-11T22:00:00.000Z', failingReason: "can't reach the internet", limitResets: null };
+  assert.equal(healthLines({ stages: [limited, down], offline: [{ name: 'A', resumesAt: '2026-12-24T22:02:00Z' }] }, timeOf).length, 1);
+  assert.deepEqual(healthLines({ stages: [limited, down], offline: [{ name: 'A', resumesAt: '2026-12-24T22:02:00Z' }] }, timeOf), ["Relay can't reach the internet since [22:00]"]);
+  assert.equal(healthLines({ stages: [limited, down], offline: [] }, timeOf).length, 2);
+  assert.equal(healthLines({ stages: [limited, down] }, timeOf).length, 2);
 });

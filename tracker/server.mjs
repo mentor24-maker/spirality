@@ -124,6 +124,8 @@ import { createAccountSwitch, SwitchError } from './claudeAccountSwitch.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, startSetup, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
+import { offlineOf } from './offline.mjs';
+import { visibleProjects } from './pageData-common.mjs';
 import { createLaneWaker, runWakeCommand } from './wakeLanes.mjs';
 import { listCommands, REPO_ROOT } from './commands.mjs';
 import { listDocs, readDoc } from './docsFolder.mjs';
@@ -1233,7 +1235,16 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // runners' logs (tracker/pipeline.mjs). Times and flags only, never log text.
     if (parts.length === 1 && parts[0] === 'pipeline' && method === 'GET') {
       if (!pipeline) throw new HttpError(503, 'no-pipeline', 'this tracker cannot read the loop logs: the project config was not usable when it started (its log says why).');
-      return [200, lanesOf()];
+      // The projects whose lanes are paused for quota, for the red strip (tracker/offline.mjs).
+      const sources = healthSources ? healthSources() : { projects: [pipeline] };
+      const visible = new Map(visibleProjects(store, scopeOf(me)).map((p) => [p.slug, p.name]));
+      let offline = [];
+      try {
+        offline = offlineOf(sources, visible, { now: now() });
+      } catch (err) {
+        log(`pipeline: the quota pause files could not be read, so no offline strip is shown (${err.message}).`);
+      }
+      return [200, { ...lanesOf(), offline }];
     }
 
     // Dane's page: the Console view, every ticket in flight on every
