@@ -35,6 +35,11 @@ A project split out of another: how Reel Spinner left StarCaster, the order
 its tickets went in, and where it held up,
 [docs/onboarding/REEL_SPINNER.md](onboarding/REEL_SPINNER.md).
 
+The first project whose repository, database keys and Vercel project came from
+the wizard: how Spiral Pictures' setup went, where it stopped and what the
+wizard got wrong,
+[docs/onboarding/SPIRAL_PICTURES.md](onboarding/SPIRAL_PICTURES.md).
+
 ## The way in: one command
 
 On the Mini, from Spirality's own folder, in a Terminal that is not one of
