@@ -1189,3 +1189,32 @@ test('a pick in the box is dropped when the address changes, and kept across red
     assert.equal(boxPickFor('alpha'), null, 'switching the Console\'s project drops the pick');
   } finally { globalThis.location = before; clearBoxPick(); }
 });
+
+test('Closest to Launching: its heading is the size of the Add Task(s) heading, and it sits in the top of the box beside the form, the × in the corner (SP-749)', () => {
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  const rule = (selector) => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, `${selector} has a rule`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  const mine = rule('section.add-task .pane-title h2');
+  const closest = rule('section.add-task .closest h2');
+  assert.match(mine, /font-size: var\(--text-xl\)/);
+  assert.match(closest, /font-size: var\(--text-xl\)/, 'the same size token as the Add Task(s) heading');
+  assert.doesNotMatch(mine, /font-weight/);
+  assert.doesNotMatch(closest, /font-weight/, 'neither sets a weight, so both read the same');
+  // Option A: Closest to Launching is the second column of .task-columns, after .task-main closes; the Add Task(s) heading is inside .task-main.
+  const draw = addTaskBox(pageScript());
+  const columns = draw.indexOf('<div class="task-columns">');
+  const main = draw.indexOf('<div class="task-main">');
+  const heading = draw.indexOf('<h2 id="add-task-title">Add Task(s)</h2>');
+  const panel = draw.search(/<section[^>]*class="closest"/);
+  assert.ok(columns >= 0 && columns < main && main < heading && heading < panel, 'columns, then main with the heading, then the panel');
+  assert.match(draw.slice(heading, panel + 40),/<\/div>\s*<section[^>]*class="closest"/, 'the panel follows .task-main directly, as the second column');
+  // The style rules that make A work.
+  assert.match(css, /section\.add-task \.task-columns:has\(\.task-main > form\[hidden\]\) > \.closest \{ display: none; \}/, 'hidden on the Suggest side');
+  assert.match(rule('section.add-task .pane-title button.close'), /position: absolute/, 'the × sits in the box corner');
+  assert.match(css, /section\.add-task \{[^}]*position: relative/, 'the box is the corner the × is placed in');
+  assert.match(rule('section.add-task .closest'), /padding-right: var\(--space-8\)/, 'room kept beside the ×');
+  assert.match(css, /@media \(max-width: 800px\) \{[^\n]*\.closest \{ padding-right: 0;/, 'taken away when stacked');
+});
