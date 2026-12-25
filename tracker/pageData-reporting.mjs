@@ -658,6 +658,8 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
   const startedBy = Object.fromEntries(REPORT_STARTERS.map((k) => [k.key, zero()]));
   const notFinished = Object.fromEntries(REPORT_NOT_FINISHED.map((k) => [k.key, zero()]));
   const typeTime = perWindow(() => ({ operational: 0, total: 0 }));
+  // Every type, whatever Type is picked: finished tasks, send-backs and tasks never sent back, for Efficiency.
+  const sendBacks = perWindow(() => ({ finished: 0, rounds: 0, clean: 0 }));
   /** Add one to `counts` for every window `at` (ISO) falls in. */
   const inRanges = (counts, at) => {
     const when = Date.parse(at);
@@ -704,6 +706,18 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
       if (done) inRanges(byType[ofType].finished, done);
       if (done && customWindow && ofType === 'feature' && within(customWindow, Date.parse(done))) {
         featureRows.push({ id: ticket.id, name: ticket.name, type: ofType, at: Date.parse(done), hours: null });
+      }
+      if (done) {
+        const doneAll = Date.parse(done);
+        if (!Number.isNaN(doneAll)) {
+          const flowAll = flowOf(statusSteps(store, ticket), doneAll);
+          for (const w of windows) {
+            if (!within(w, doneAll)) continue;
+            sendBacks[w.key].finished += 1;
+            sendBacks[w.key].rounds += flowAll.rounds;
+            if (!flowAll.sentBack) sendBacks[w.key].clean += 1;
+          }
+        }
       }
       if (!picked) continue;
       if (!done && ticket.status === LIVE) {
@@ -759,11 +773,15 @@ export function reportsOf(store, { project = null, now = Date.now(), only = null
     const features = byType.feature.finished[key];
     const operational = byType.operational.finished[key];
     const t = typeTime[key];
+    const b = sendBacks[key];
     return {
       features,
       operational,
       operationalPerFeature: features ? Math.round((operational / features) * 100) / 100 : null,
       operationalTime: { ms: t.operational, total: t.total, share: t.total > 0 ? t.operational / t.total : null },
+      sentBackPerTask: b.finished ? Math.round((b.rounds / b.finished) * 10) / 10 : null,
+      firstPassShare: b.finished ? b.clean / b.finished : null,
+      tasksFinished: b.finished,
     };
   };
   const timeSplitFor = (key) => {

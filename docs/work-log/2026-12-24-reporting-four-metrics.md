@@ -1,0 +1,3 @@
+## 2026-12-24 — Show at least four metrics in every Reporting tile
+
+The Efficiency tile on the Reporting page now has four short rows: Ops per Feature, Ops Time, Sent Back per Task (review send-backs divided by tasks finished) and First-Pass Rate (the percent of finished tasks never sent back). The two new figures are worked out by the server over every type, whatever Type is picked, and show a quiet "none finished" note when nothing finished. Human Hours gained a fourth row, Per Task, the hours per estimated task. With this, every tile on the page shows at least four rows, and the Efficiency "i" popup explains all four figures.
