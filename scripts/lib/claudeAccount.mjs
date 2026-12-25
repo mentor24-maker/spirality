@@ -99,3 +99,14 @@ export function claudeAccountsOutNow(recordText, nowMs = Date.now()) {
   if (!record) return [];
   return Object.entries(record.out).filter(([, until]) => Date.parse(until) > nowMs).map(([name]) => name);
 }
+
+/** The accounts the record marks out until a time still to come, soonest reset first: `[{ account, untilMs }]` (empty for a missing or unreadable record). */
+export function claudeAccountsOutUntil(recordText, nowMs = Date.now()) {
+  if (recordText == null) return [];
+  const { record } = policy.readAccountRecord(recordText);
+  if (!record) return [];
+  return Object.entries(record.out)
+    .map(([account, until]) => ({ account, untilMs: Date.parse(until) }))
+    .filter((a) => a.untilMs > nowMs)
+    .sort((a, b) => a.untilMs - b.untilMs);
+}

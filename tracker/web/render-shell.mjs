@@ -166,6 +166,9 @@ export function renderPipelinePod(answer, timeOf, now = Date.now()) {
   return `<span class="heading">Pipeline Stages</span><span class="stages">${stages.map(item).join('')}</span>`;
 }
 
+/** The words tracker/pipeline.mjs FAILING_REASONS.usageLimit gives a stage whose Claude usage limit is spent. */
+const USAGE_LIMIT_REASON = 'is out of its Claude usage limit';
+
 /**
  * The header's lane health lines (SP-218), from GET /pipeline: one sentence
  * per failing stage, "Relay can't reach the internet since 9:00 PM", in the
@@ -179,8 +182,11 @@ export function renderPipelinePod(answer, timeOf, now = Date.now()) {
  */
 export function healthLines(answer, timeOf) {
   const stages = Array.isArray(answer?.stages) ? answer.stages : [];
+  // The Pipeline Offline strip says a spent limit already (SP-717), so the header does not say it twice.
+  const stripUp = Array.isArray(answer?.offline) && answer.offline.length > 0;
   return stages
     .filter((s) => s?.failing === true)
+    .filter((s) => !(stripUp && s.failingReason === USAGE_LIMIT_REASON))
     .map((s) => {
       const reason = typeof s.failingReason === 'string' && s.failingReason ? s.failingReason : 'keeps failing';
       const line = s.failingSince ? `${s.name} ${reason} since ${timeOf(s.failingSince)}` : `${s.name} ${reason}`;
@@ -395,4 +401,45 @@ export function waitingTotal({ waiting = [], productionSql = [] } = {}) {
 export function renderProductionSqlBanner(productionSql = []) {
   return productionSql.map((p) => `
     <p class="production-sql"><strong>🔴 PRODUCTION:</strong> ${escapeHtml(p.projectName)} has database changes waiting to run.${p.stale ? ' The check has stopped reporting, so this may be out of date.' : ''}${p.note ? ` ${escapeHtml(p.note)}` : ''} <a href="/list/${encodeURIComponent(p.project)}">Open ${escapeHtml(p.projectName)}</a></p>`).join('');
+}
+
+/** A moment in Mountain time, "3:02 PM MT"; with the day ("Dec 25, 3:02 PM MT") when it is not the same Mountain day as `now`. */
+export function stripTime(iso, now = Date.now()) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const zone = 'America/Denver';
+  const clock = d.toLocaleTimeString('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
+  const day = (x) => new Date(x).toLocaleDateString('en-US', { timeZone: zone });
+  if (day(d) === day(now)) return `${clock} MT`;
+  return `${d.toLocaleDateString('en-US', { timeZone: zone, month: 'short', day: 'numeric' })}, ${clock} MT`;
+}
+
+/**
+ * The red Pipeline Offline strip (SP-717), from GET /pipeline's `offline`
+ * list: one line per project whose lanes are paused for quota, or one line
+ * naming them all when they resume together. It reads, for example,
+ * "Pipeline Offline: Spirality's lanes are paused, out of Claude quota since
+ * 1:39 PM MT. Expected to resume 3:02 PM MT, and they start again by
+ * themselves. Accounts out: richbenvin (resets 3:00 PM MT)." Empty when no
+ * project is offline or the list is missing. It has no close button: it is
+ * redrawn from each read and goes when the pause ends. Every word is escaped.
+ */
+export function renderOfflineStrip(offline, now = Date.now()) {
+  const list = (Array.isArray(offline) ? offline : []).filter((o) => o && typeof o.name === 'string' && o.resumesAt);
+  if (!list.length) return '';
+  const accountsOf = (o) => {
+    const out = (Array.isArray(o.accounts) ? o.accounts : []).filter((a) => a && typeof a.account === 'string');
+    return out.length ? ` Accounts out: ${out.map((a) => `${a.account}${a.resetsAt ? ` (resets ${stripTime(a.resetsAt, now)})` : ''}`).join(', ')}.` : '';
+  };
+  const since = (o) => (o.stoppedAt ? ` since ${stripTime(o.stoppedAt, now)}` : '');
+  const sameResume = list.length > 1 && list.every((o) => o.resumesAt === list[0].resumesAt);
+  const line = (text) => `
+    <p class="pipeline-offline"><strong>Pipeline Offline:</strong> ${text}</p>`;
+  if (sameResume) {
+    const names = list.map((o) => escapeHtml(o.name)).join(', ');
+    const seen = new Set();
+    const accounts = list.flatMap((o) => (o.accounts ?? [])).filter((a) => a && !seen.has(a.account) && seen.add(a.account));
+    return line(`${names} lanes are paused, out of Claude quota${since(list[0])}. Expected to resume ${escapeHtml(stripTime(list[0].resumesAt, now))}, and they start again by themselves.${escapeHtml(accountsOf({ accounts }))}`);
+  }
+  return list.map((o) => line(`${escapeHtml(o.name)}'s lanes are paused, out of Claude quota${escapeHtml(since(o))}. Expected to resume ${escapeHtml(stripTime(o.resumesAt, now))}, and they start again by themselves.${escapeHtml(accountsOf(o))}`)).join('');
 }
