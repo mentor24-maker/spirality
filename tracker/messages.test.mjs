@@ -176,4 +176,8 @@ test('SP-757: an error stays on the strip across the timed refresh, and a read t
   assert.doesNotMatch(refresh, /showMessage/);
   // A progress line is taken back only while it is the one showing, so an error shown meanwhile stays until its ×.
   assert.match(app, /function clearMessageIf\(text\) \{\s*if \(text && messages\.querySelector\('\.message-text'\)\?\.textContent === text\) clearMessage\(\);/);
+  // A step that ends without putting a result on the strip must not leave its progress line there.
+  assert.match(app, /function drawSignIn\(problem\) \{\s*\/\/[^\n]*\n\s*clearMessage\(\);\s*signedOutHeader\(/, 'drawing the sign-in view empties the strip');
+  const addTask = WEB('page-add-task.mjs');
+  assert.match(addTask, /could not be drawn again: \$\{err\.message\}`, 'error'\);\s*return;\s*\}\s*\/\/[^\n]*\n\s*unsay\(\);\s*\}\);/, 'a successful filing takes its progress line back');
 });

@@ -16,3 +16,5 @@ report. The other pages (Projects, Users, Docs, Topics, Settings, Reporting)
 are the next ticket, and the check that stops new notes now allows fewer.
 
 Review round: a "working on it" line (such as "Suggesting titles…" or "Filing…") now stays on the strip until its step ends, instead of vanishing after four seconds and leaving a blank strip during a slow wait. Only a finished result closes itself. The List's message no longer ends with two full stops when the server's words already end in one.
+
+Second review round: a filed task no longer leaves "Filing…" on the strip after the ticket is filed and the page redrawn, and being signed out in the middle of a step now empties the strip, so a "Posting…" line is never left above the sign-in form.

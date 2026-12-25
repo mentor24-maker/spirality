@@ -612,6 +612,8 @@ function signedOutHeader(title) {
 }
 
 export function drawSignIn(problem) {
+  // The step that was running ended signed out; its progress line would never be replaced. The form's own line says what happened.
+  clearMessage();
   signedOutHeader('Sign in · Tracker');
   main.innerHTML = renderSignIn(problem);
   const form = main.querySelector('form.sign-in');

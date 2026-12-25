@@ -437,7 +437,10 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${ticket.id} was filed.`);
       say(`Filed ${ticket.id}, but the page could not be drawn again: ${err.message}`, 'error');
+      return;
     }
+    // The filing step is over and its result is the "Filed" pod, so take the progress line back.
+    unsay();
   });
 }
 
