@@ -139,13 +139,13 @@ Line height: `--leading-tight` 1.25 for headings and one-line controls,
 
 | Group | Tokens |
 |---|---|
-| Ink | `--ink-primary #000`, `--ink-secondary #475569`, `--ink-muted #94a3b8`, `--ink-warning #b45309` (advisory, not failure) |
+| Ink | `--ink-primary #000`, `--ink-secondary #475569`, `--ink-muted #5f6e85`, `--ink-warning #b45309` (advisory, not failure) |
 | Borders | `--border-light #e2e8f0`, `--border-strong #cbd5e1`, `--border-black #000` |
 | Backgrounds | `--bg-page #fff`, `--bg-surface #fff`, `--bg-input #f7f9fc`, `--bg-hover #f1f5f9` |
 | Status | `--status-ok #16a34a` (bg `#dcfce7`, ink `#15803d`); `--status-warn #d97706` (bg `#fef3c7`, ink `#b45309`) |
 | Buttons | section 3 |
 | Focus | `--focus-ring-color #2563eb` |
-| Tabs | `--tab-selected #0b82d4` (the selected tab, section 5) |
+| Tabs | `--tab-selected #0a74bd` (the selected tab, section 5) |
 | Highlight | `--mark-bg #fff3b0` (a search match) |
 
 **Space.** `--space-1` to `--space-8`: 4, 6, 8, 12, 16, 24, 32, 48px. Gaps and
@@ -189,7 +189,7 @@ never sets its own height, padding or colour; it takes a kind.
 
 | Kind | Class | Fill | Hover | Disabled | Use |
 |---|---|---|---|---|---|
-| Secondary | `btn` | white, `#000` text, `--border-strong` border | `--bg-hover`, `--ink-secondary` border | `--ink-muted` text, `--border-light` border | everything that is not one of the three below: Back, Cancel, Refresh, Import |
+| Secondary | `btn` | white, `#000` text, `--border-strong` border (the `--btn-secondary-*` tokens) | `--bg-hover`, `--ink-secondary` border | `#94a3b8` text, `--border-light` border | everything that is not one of the three below: Back, Cancel, Refresh, Import |
 | Main action | `btn btn-primary` | blue `#0000cc` | `#0000a3` | `#aaaacc` | the one main action on the screen: "Add…", "Create…", Sign In |
 | Save and go-ahead | `btn btn-save` | green `#00cc00` | `#00a300` | `#aaccaa` | every Save, and every button that gives the answer a ticket is waiting on Dane for: Merge, Go, Approve, Close |
 | Delete | `btn btn-danger` | red `#cc0000` | `#a30000` | `#ccaaaa` | anything that removes |
@@ -319,7 +319,7 @@ C9, tabs): the List / Lanes / Console switch and the Settings tabs.
   thing on it besides the title (section 4), with no gap below them and the line under them only as wide as
   the tabs (Dane, SP-326, 2026-11-16). The Settings tabs keep their own row.
 - A tab is transparent text, padding 8px 16px, `--text-base`, weight 500,
-  `--ink-secondary`; the selected one is `#0b82d4`, weight 700, with a 3px
+  `--ink-secondary`; the selected one is `#0a74bd`, weight 700, with a 3px
   underline in the same colour.
 - `role="tablist"` and `role="tab"` with `aria-selected`, or links with
   `aria-current` where each tab is its own address.
@@ -357,7 +357,7 @@ C9, tabs): the List / Lanes / Console switch and the Settings tabs.
   One message at a time; an error stays until its × is pressed, success and
   information close after four seconds, and the page scrolls the strip into
   view. Padding 8px 16px, `--text-sm`, weight 500, white text on success
-  `#38a169`, error `#e53e3e`, information `#1a73e8`.
+  `#2f855a`, error `#c53030`, information `#1a73e8`.
   On the tracker the strip is `div#messages`, right after the header, and a
   button reports there by calling `showMessage` in `tracker/web/app.mjs`
   with its kind (`success`, `error` or `info`) and words; it is never fed by

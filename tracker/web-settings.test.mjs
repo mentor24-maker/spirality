@@ -401,7 +401,7 @@ test('Settings is two tabs, each project a box that stays open across a Save, it
   assert.match(app, /d\.dataset\.project \? `project\|\$\{d\.dataset\.project\}`/);
   // The look: reverse-colour header, 1px border, container corners (SP-320 put the corners on tokens). Its buttons take the four kinds (SP-321): no look of their own.
   assert.match(css, /details\.pipeline-controls \{[^}]*border: 1px solid var\(--navy\); border-radius: var\(--radius-container\); overflow: hidden;/);
-  assert.match(css, /details\.pipeline-controls > summary \{[^}]*background: var\(--navy\); color: var\(--btn-flat-ink\); font-weight: 700;/);
+  assert.match(css, /details\.pipeline-controls > summary \{[^}]*background: var\(--navy\); color: var\(--btn-text\); font-weight: 700;/);
   assert.doesNotMatch(css, /div\.settings-tab button/);
   assert.match(settings, /<button type="submit" class="btn btn-save">Save<\/button>/, 'Stage Colours\' Save is a Save');
 });
