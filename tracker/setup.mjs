@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import { AnswersError, answersFile, expandHome, onboardDir, resolveAnswers, slugFromName } from '../lib/onboardAnswers.mjs';
 import { ProjectConfigError, withProjectNames } from '../lib/projectConfig.mjs';
-import { ALL_STEPS, answerValue, DANE_FIELDS, fieldNamed, shellQuote } from '../scripts/onboard/onboard.mjs';
+import { ALL_STEPS, answerValue, DANE_FIELDS, fieldNamed, shellQuote, stopIsFor } from '../scripts/onboard/onboard.mjs';
 import { asksClickup, CLICKUP_FIELDS } from '../scripts/onboard/fromClickup.mjs';
 
 /** A setup refusal: the HTTP status it answers with, a code, and a message. */
@@ -163,6 +163,45 @@ export function setupCommand({ folder, trackerDb }, slug) {
   return `cd ${shellQuote(folder)} && TRACKER_DB=${shellQuote(trackerDb)} npm run onboard -- --project ${shellQuote(slug)} --no-prompt`;
 }
 
+/** The states a row of "Your Steps" is in. */
+export const YOUR_STEP_STATES = Object.freeze(['done', 'waiting', 'ahead']);
+
+const text = (v) => (typeof v === 'string' ? v : '');
+
+/**
+ * "Your Steps" for the setup page:the list the wizard wrote into the
+ * state file, each row with where it stands. The row the stop is at is
+ * `waiting`; rows before it are `done`, rows after it `ahead`. With no stop
+ * that matches a row, a row is `done` once its wizard step is done or skipped,
+ * and every row is once the setup has finished. A state file written before the
+ * list, or a list that is not one, gives null: the page shows no list.
+ * Everything is returned as plain text; the page escapes it.
+ */
+export function yourStepsOf(state) {
+  if (!state || !Array.isArray(state.yourSteps) || !state.yourSteps.length) return null;
+  const rows = state.yourSteps
+    .filter((r) => r && typeof r === 'object' && text(r.id) && text(r.title))
+    .map((r) => ({
+      id: text(r.id),
+      title: text(r.title),
+      handoff: text(r.handoff),
+      what: text(r.what),
+      step: text(r.step),
+      stop: text(r.stop),
+      link: /^https?:\/\//i.test(text(r.link)) ? r.link : null,
+      commands: Array.isArray(r.commands) ? r.commands.filter((c) => typeof c === 'string') : [],
+    }));
+  if (!rows.length) return null;
+  const waitingAt = state.finished === true || !state.stop ? -1 : rows.findIndex((r) => stopIsFor(r, state.stop));
+  const behind = (r) => state.finished === true || state.steps.some((s) => s.step === r.step && FINISHED_OUTCOMES.has(s.outcome));
+  return rows.map((r, i) => {
+    let status;
+    if (waitingAt >= 0) status = i < waitingAt ? 'done' : i === waitingAt ? 'waiting' : 'ahead';
+    else status = behind(r) ? 'done' : 'ahead';
+    return { ...r, status };
+  });
+}
+
 /** One project's setup: its answers as written, as checked, its state file, and the command. */
 export function setupOf(setup, slug) {
   const { homeConfig, homeRoot } = setup;
@@ -196,6 +235,7 @@ export function setupOf(setup, slug) {
     state,
     stateError,
     step: currentStep(state),
+    yourSteps: yourStepsOf(state),
     finished: state?.finished === true,
     locked: answersLocked(state),
     commands: { start: command, resume: command },

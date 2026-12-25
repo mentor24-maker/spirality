@@ -9,7 +9,7 @@ import { settingsDraft, resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import {
   DANE_FIELDS, STEPS, answerValue, fieldNamed, loggedDone, mainVerifyVerdict, mountainStamp, onboard,
   cloneAddress, commandLine, parseOnboardArgs, pasteBlock, saidYes, signinCommands, protectionDropped, protectionGaps, protectionRequest, rerunCommand, shellQuote,
-  unanswered, worktreesOnBranch, CLICKUP_RUN_STEPS, normalizeCost,
+  unanswered, worktreesOnBranch, CLICKUP_RUN_STEPS, normalizeCost, yourSteps, stopIsFor, withStopDetails, HANDOFFS,
 } from './onboard.mjs';
 import { CLICKUP_STEPS, lanesStepBegun, logSinceOldLanesBack, oldLanesBack, passInFlight, readInstallerStatus, runsOldLoop, safeToSwitch, snapshotArgs, withClickupSteps } from './fromClickup.mjs';
 
@@ -1090,7 +1090,7 @@ test('the state file has the shape the setup page reads, every step in STEPS ord
   const { w, go, statePath } = makeWorld(t);
   assert.equal(await go(), 0, out(w));
   const state = readState(statePath);
-  assert.deepEqual(Object.keys(state), ['project', 'updatedAt', 'steps', 'stop', 'finished']);
+  assert.deepEqual(Object.keys(state), ['project', 'updatedAt', 'steps', 'stop', 'finished', 'yourSteps']);
   assert.equal(state.project, 'pressplay');
   assert.match(state.updatedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   assert.deepEqual(state.steps.map((s) => s.step), STEPS);
@@ -1236,6 +1236,52 @@ test('--no-prompt: answers filled in, the rerun stops for the paste block, then 
   const text = readFileSync(statePath, 'utf8');
   assert.ok(!text.includes('SECRET-TOKEN') && !readFileSync(logFile, 'utf8').includes('SECRET-TOKEN'));
   assert.ok(!/dp\.(st|sa|ct|pt)\./.test(text), 'no Doppler token');
+});
+
+test('SP-714: yourSteps lists what is his in order, leaving out the database, Vercel and domain a project does not need', () => {
+  const ids = (a) => yourSteps({ slug: 'pp', trackerUrl: 'http://tracker.test:4180/', answers: a }).map((r) => r.id);
+  assert.deepEqual(ids(null), ['answers', 'signins', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: false, needsVercel: false, domain: null }), ['answers', 'signins', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: false, domain: 'x.com' }), ['answers', 'signins', 'database-token', 'database-cost', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: null }), ['answers', 'signins', 'database-token', 'database-cost', 'hosting-token', 'hosting-github', 'hosting-cost', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: 'x.com' }), ['answers', 'signins', 'database-token', 'database-cost', 'hosting-token', 'hosting-github', 'hosting-cost', 'domain-cost', 'domain-records', 'merge']);
+  const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://tracker.test:4180/', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
+  for (const r of rows) {
+    assert.ok(HANDOFFS.includes(r.handoff), `${r.id} names one of his four hand-offs`);
+    assert.match(r.title, /^([A-Z][A-Za-z']*|of|the|a|to|in|and)( |$)/, 'Title Case');
+  }
+  assert.equal(rows[0].link, 'http://tracker.test:4180/setup/pp/answers');
+  // Every link is the exact page, never a front page.
+  for (const r of rows.filter((x) => x.link)) assert.ok(new URL(r.link).pathname.length > 1, `${r.id}: ${r.link}`);
+});
+
+test('SP-714: a stop belongs to one row, and fills in the link and commands only the stop knows', () => {
+  const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://t', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
+  const at = (stop) => rows.findIndex((r) => stopIsFor(r, stop));
+  assert.equal(rows[at({ step: 'merge', kind: 'merge', link: 'http://t/t/PP-1' })].id, 'merge');
+  assert.equal(rows[at({ step: 'signins', kind: 'paste', link: null })].id, 'signins');
+  assert.equal(rows[at({ step: 'hosting', kind: 'paste', link: 'https://github.com/apps/vercel' })].id, 'hosting-github');
+  assert.equal(rows[at({ step: 'clone', kind: 'answers', link: null })].id, 'answers', 'an answers stop may come at any step');
+  assert.equal(at({ step: 'look', kind: 'failed' }), -1);
+  const filled = withStopDetails(rows, { step: 'merge', kind: 'merge', link: 'http://t/t/PP-1', commands: [] });
+  assert.equal(filled.find((r) => r.id === 'merge').link, 'http://t/t/PP-1');
+  const dom = withStopDetails(rows, { step: 'domain', kind: 'domain', link: null, commands: ['x.com A 1.2.3.4'] });
+  assert.deepEqual(dom.find((r) => r.id === 'domain-records').commands, ['x.com A 1.2.3.4']);
+});
+
+test('SP-714: the state file carries the list: the base rows at an answers stop, the merge row with its ticket link at the merge stop', async (t) => {
+  const { w, homeOpts, reset, seedAnswers, statePath } = makeWorld(t);
+  assert.equal(await noPromptRun(homeOpts), 3, out(w));
+  let state = readState(statePath);
+  assert.deepEqual(state.yourSteps.map((r) => r.id), ['answers', 'signins', 'merge']);
+  seedAnswers();
+  w.signinsMade = true; w.laneTokenMade = true; w.dopplerProject = true;
+  w.mergeAfterPolls = Infinity;
+  reset();
+  assert.equal(await noPromptRun(homeOpts), 3, out(w));
+  state = readState(statePath);
+  assert.equal(state.yourSteps.find((r) => r.id === 'merge').link, 'http://mac-mini.local:4180/t/PP-1');
+  assert.ok(!JSON.stringify(state.yourSteps).includes('SECRET-TOKEN'));
 });
 
 test('--no-prompt: a merge made before the run goes straight on, with no stop', async (t) => {

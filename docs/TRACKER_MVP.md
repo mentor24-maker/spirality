@@ -1569,6 +1569,11 @@ already runs as a service on the Mini. How it finds the lanes and which settings
 scripts read: [ONBOARDING_A_PROJECT.md, "A project already on
 ClickUp"](ONBOARDING_A_PROJECT.md#a-project-already-on-clickup-wavecenter-starcaster).
 
+The setup page (`/setup/<slug>`) opens with "Your Steps", the wizard's list of what
+is Dane's, each row with a link to the exact page; where the list comes from
+is in [ONBOARDING_A_PROJECT.md, section
+10](ONBOARDING_A_PROJECT.md#10-your-steps-the-list-of-what-is-danes).
+
 **Before the day.** A small pull request (the "switch PR") is open and green,
 not merged. It changes the project config, and only that, plus the
 "where tickets live" wording in `CLAUDE.md` and the skills:

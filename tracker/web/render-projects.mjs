@@ -47,6 +47,33 @@ export function runningStep(state) {
   return state?.steps?.find((s) => s.outcome === 'running')?.step ?? null;
 }
 
+/** Each state a row of "Your Steps" may be in, as the page says it. */
+export const YOUR_STEP_WORDS = Object.freeze({
+  done: 'done',
+  waiting: 'waiting on you now',
+  ahead: 'not reached yet',
+});
+
+/**
+ * "Your Steps" (SP-714): every step that needs Dane, in the order the wizard
+ * reaches them (`setup.yourSteps`, from tracker/setup.mjs yourStepsOf), the
+ * one waiting now marked. Each links its exact page in a new tab, or shows its
+ * commands with a Copy button. '' when the setup has no list (a state file
+ * written before it). Every word of the state file is escaped.
+ */
+export function renderYourSteps(setup) {
+  const rows = setup?.yourSteps;
+  if (!Array.isArray(rows) || !rows.length) return '';
+  const item = (r) => {
+    const status = Object.hasOwn(YOUR_STEP_WORDS, r.status) ? r.status : 'ahead';
+    const open = isLink(r.link) ? `<p>${link(r.link, 'Open the Page')}</p>` : '';
+    const commands = Array.isArray(r.commands) && r.commands.length ? renderCopyRow(r.commands.join('\n')) : '';
+    const handoff = r.handoff ? `<span class="handoff quiet">${escapeHtml(r.handoff)}</span>` : '';
+    return `<li class="your-step ${status}" data-state="${status}"><span class="step-name">${escapeHtml(r.title)}</span> <span class="outcome">${escapeHtml(YOUR_STEP_WORDS[status])}</span>${handoff}<span class="why quiet">${escapeHtml(r.what)}</span>${open}${commands}</li>`;
+  };
+  return `<section class="your-steps"><h2>Your Steps</h2><ol class="setup-steps">${rows.map(item).join('')}</ol></section>`;
+}
+
 /** The project's name as its answers give it; its slug until they do. */
 export function setupName(setup) {
   return setup?.resolved?.projectName ?? setup?.answers?.projectName ?? setup?.project ?? '';
