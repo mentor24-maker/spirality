@@ -61,7 +61,10 @@ test('showMessage shows one message at a time: an error until its ×, others for
   assert.match(app, /if \(e\.target\.closest\('\.message-close'\)\) clearMessage\(\);/);
   // SP-757: a row save keeps the reader's place; the strip sticks to the window top instead of scrolling the page.
   assert.match(show, /messages\.classList\.toggle\('in-place', inPlace\);/);
-  assert.match(WEB('app.css'), /\.messages\.in-place \{ position: sticky; top: 0;/, 'an in-place message stays in view');
+  const css = WEB('app.css');
+  const headerHeight = /\nheader \{[^}]*?height: ([\d.]+rem);/.exec(css)?.[1];
+  assert.ok(headerHeight, 'the site header has a fixed height');
+  assert.ok(css.includes(`.messages.in-place { position: sticky; top: ${headerHeight};`), 'an in-place message sticks just under the header, never behind it');
   assert.match(app, /async function route\(\{ place = null \} = \{\}\) \{\s*const reads = new Map\(\);\s*drawing \+= 1;\s*\/\/[^\n]*\n\s*if \(!refreshing\) clearMessage\(\);/,
     'a page opened anew starts with nothing said; the half-minute re-read of the same page keeps an error showing');
   assert.doesNotMatch(app, /MutationObserver\([^)]*\)[\s\S]{0,400}messageOf/, 'notes are not copied into the strip behind the page\'s back: a button calls showMessage');

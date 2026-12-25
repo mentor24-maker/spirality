@@ -221,7 +221,7 @@ header #bell .bell-count[hidden] { display: none; }
 main { box-sizing: border-box; max-width: 1440px; margin: 0 auto; padding: 1.5rem 2rem 4rem; }
 /* One message strip between the header and the page, in normal flow (UI_DOCTRINE 7, SP-323). */
 .messages[hidden] { display: none; }
-.messages.in-place { position: sticky; top: 0; z-index: 5; }
+.messages.in-place { position: sticky; top: 3.5rem; z-index: 5; }
 /* Production SQL waiting: a red band above every page, no close button, until the project's check reads all clear. */
 .production-sql-banner[hidden], .pipeline-offline-banner[hidden] { display: none; }
 .pipeline-offline { display: block; margin: 0; padding: 8px 16px; background: var(--message-error); color: var(--btn-text); font-size: var(--text-sm); font-weight: 600; line-height: var(--leading-normal); overflow-wrap: anywhere; }

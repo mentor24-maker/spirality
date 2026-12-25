@@ -375,12 +375,12 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       const id = button.dataset.delete;
       if (!confirm(deleteQuestion({ id, name: names.get(id) }))) return;
       button.disabled = true;
-      showMessage({ kind: 'info', text: `Deleting ${id}…` });
+      showMessage({ kind: 'info', text: `Deleting ${id}…` }, { inPlace: true });
       try {
         await api('DELETE', `/tickets/${encodeURIComponent(id)}`);
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${id} was not deleted.`);
-        showMessage({ kind: 'error', text: deleteRefusal(id, err) });
+        showMessage({ kind: 'error', text: deleteRefusal(id, err) }, { inPlace: true });
         button.disabled = false;
         return;
       }
@@ -388,10 +388,10 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
         await drawAgain(() => again());
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${id} was deleted, but the page could not show it.`);
-        showMessage({ kind: 'error', text: `Deleted ${id}, but the page could not refresh (${err.message}). Reload to see the list as stored.` });
+        showMessage({ kind: 'error', text: `Deleted ${id}, but the page could not refresh (${err.message}). Reload to see the list as stored.` }, { inPlace: true });
         return;
       }
-      showMessage({ kind: 'success', text: `Deleted ${id}.` });
+      showMessage({ kind: 'success', text: `Deleted ${id}.` }, { inPlace: true });
     });
   }
 }
@@ -576,7 +576,7 @@ function wireListTags(root, tickets, save) {
   const boxOf = (id) => [...main.querySelectorAll('input[data-new-tag-of]')].find((b) => b.getAttribute('data-new-tag-of') === id);
   const add = (t, tag, undo) => {
     if (t.tags.includes(tag)) {
-      showMessage({ kind: 'info', text: `${t.id}: ${tag} is already a tag.` });
+      showMessage({ kind: 'info', text: `${t.id}: ${tag} is already a tag.` }, { inPlace: true });
       undo();
       return;
     }
