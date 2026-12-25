@@ -269,7 +269,7 @@ test('the ticket page offers every other project to copy into, opens the copy, a
   assert.match(draw, /const others = projects\.filter\(\(p\) => p\.slug !== t\.project\);/);
   assert.match(draw, /api\('POST', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}\/clone`, \{ project: copyForm\.querySelector\('#copy-to'\)\.value \}\)/);
   assert.match(draw, /history\.pushState\(null, '', `\/t\/\$\{encodeURIComponent\(copy\.id\)\}`\)/);
-  assert.match(draw, /copyNote\.textContent = `Not copied: \$\{err\.message\}`;/);
+  assert.match(draw, /showMessage\(\{ kind: 'error', text: `Not copied: \$\{err\.message\}` \}\);/);
   assert.match(draw, /There is no other project to copy into yet\./);
   assert.match(draw, /escapeHtml\(p\.name\)/, 'project names are escaped');
 });
@@ -619,7 +619,7 @@ test('while a loop has the ticket there is no reply box, and an Add Comment box 
     assert.match(box, /^<form class="add-comment">/, status);
     assert.match(box, /<label for="add-comment">Add a Note for the Loop<\/label>/);
     assert.match(box, /<textarea id="add-comment" required><\/textarea>/);
-    assert.match(box, /<button type="submit" class="btn">Add Comment<\/button><span class="note"><\/span>/);
+    assert.match(box, /<button type="submit" class="btn">Add Comment<\/button>/);
   }
   for (const status of ['needs your input', 'ready to launch', undefined, 'something new']) {
     const t = { status, comments: [] };
@@ -664,7 +664,7 @@ test('the ticket page puts the details in the right column, open, while a loop h
   // The box posts its words untouched; a failed post says so and keeps them; a post that landed never says it did not.
   const wire = draw.slice(draw.indexOf("const commentForm = main.querySelector('form.add-comment');"), draw.indexOf('\n}\n', draw.indexOf("const commentForm = main.querySelector('form.add-comment');")) + 1);
   assert.match(wire, /api\('POST', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}\/comments`, \{ body: commentBox\.value \}\)/);
-  assert.match(wire, /commentNote\.textContent = `Not posted: \$\{err\.message\}`;\s*button\.disabled = false;\s*return;/);
+  assert.match(wire, /showMessage\(\{ kind: 'error', text: `Not posted: \$\{err\.message\}` \}\);\s*button\.disabled = false;\s*return;/);
   assert.doesNotMatch(wire, /commentBox\.value = ''/, 'the words are never cleared by hand: the redraw draws a fresh box');
   assert.match(wire, /await drawAgain\(\(\) => drawTicket\(t\.id\)\);[\s\S]*Posted, but the page could not refresh/);
   // Two columns that stack under 800px, as the docs page's do; his two statuses' layout untouched.
@@ -677,8 +677,8 @@ test('the ticket page puts the details in the right column, open, while a loop h
 test('a held bug report shows Approve and Reject and a quiet line in place of the reply box; anything else is unchanged', () => {
   const held = { name: 'Bug report: x', tags: ['bug-report'], status: 'needs your input', comments: [], description: bugDescription() };
   const html = renderBugReportActions(held);
-  assert.match(html, /<form class="approve-action">\s*<button type="submit" class="btn btn-save">Approve<\/button><span class="note"><\/span>/);
-  assert.match(html, /<form class="reject-action">\s*<button type="submit" class="btn btn-danger">Reject<\/button><span class="note"><\/span>/);
+  assert.match(html, /<form class="approve-action">\s*<button type="submit" class="btn btn-save">Approve<\/button>/);
+  assert.match(html, /<form class="reject-action">\s*<button type="submit" class="btn btn-danger">Reject<\/button>/);
   assert.ok(html.indexOf('approve-action') < html.indexOf('reject-action'), 'Approve first');
   assert.match(html, /Moves it to Requested; the intake lane writes it up/);
   assert.match(html, /Moves it to Live with the wont-do tag and a note that nothing shipped/);
@@ -1427,7 +1427,7 @@ test('clicking Merge and confirming posts exactly the merge phrase as Dane\'s ow
   // The same call the reply box makes, with the word the server sent, the button held while it posts.
   assert.match(handler, /button\.disabled = true;[\s\S]*api\('POST', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}\/comments`, \{ body: word \}\)/);
   // A failed post says so, in red, and frees the button; no success line.
-  assert.match(handler, /catch \(err\) \{[\s\S]*note\.className = 'note error';\s*note\.textContent = `Not posted: \$\{err\.message\}`;\s*button\.disabled = false;/);
+  assert.match(handler, /catch \(err\) \{[\s\S]*showMessage\(\{ kind: 'error', text: `Not posted: \$\{err\.message\}` \}\);\s*button\.disabled = false;/);
   assert.doesNotMatch(handler, /Merged|merged!|Closed/);
   assert.match(app, /wordButton\('form\.merge-action', mergeQuestion\(t\), t\.mergePhrase,/);
   assert.match(app, /wordButton\('form\.close-action', closeQuestion\(t\), t\.closePhrase,/);
@@ -1459,7 +1459,7 @@ test('after a reply, Merge, Close or Go posts, the page stays at the top with no
   const word = /const wordButton = \(selector, question, word, signedOut\) => \{([\s\S]*?)\n  \};/.exec(app)?.[1];
   for (const [name, body] of [['word buttons', word]]) {
     assert.ok(body, name);
-    assert.match(body, /await drawAgain\(\(\) => drawTicket\(t\.id\)\);\s*afterPost\(\);\s*\} catch \(err\) \{/, name);
+    assert.match(body, /await drawAgain\(\(\) => drawTicket\(t\.id\)\);\s*afterPost\(\);\s*showMessage\(\{ kind: 'success', text: `Posted “\$\{word\}”\.` \}\);\s*\} catch \(err\) \{/, name);
     assert.doesNotMatch(body.split('catch (err)')[1], /afterPost/, `${name}: the page does not jump on failure`);
   }
 });
@@ -1500,13 +1500,13 @@ test('both Deletes confirm before any request, show a refusal on the page, and k
   const listHandler = /button\.addEventListener\('click', async \(\) => \{\s*const id = button\.dataset\.delete;([\s\S]*?)\n    \}\);/.exec(app)?.[1];
   assert.ok(listHandler, 'the bin has a click handler');
   assert.match(listHandler, /^\s*if \(!confirm\(deleteQuestion\(\{ id, name: names\.get\(id\) \}\)\)\) return;/);
-  assert.match(listHandler, /catch \(err\) \{[\s\S]*listNote\.textContent = deleteRefusal\(id, err\);\s*listNote\.hidden = false;\s*button\.disabled = false;\s*return;/);
-  assert.match(listHandler, /\}\s*await drawAgain\(\(\) => again\(\)\);$/, 'only a delete that succeeded redraws the list (the Tasks page, or the Overview it is drawn into, SP-440)');
+  assert.match(listHandler, /catch \(err\) \{[\s\S]*showMessage\(\{ kind: 'error', text: deleteRefusal\(id, err\) \}, \{ inPlace: true \}\);\s*button\.disabled = false;\s*return;/);
+  assert.match(listHandler, /\}\s*try \{\s*await drawAgain\(\(\) => again\(\)\);\s*\} catch \(err\) \{[\s\S]*?return;\s*\}\s*showMessage\(\{ kind: 'success', text: `Deleted \$\{id\}\.` \}, \{ inPlace: true \}\);$/, 'only a delete that succeeded redraws the list (the Tasks page, or the Overview it is drawn into, SP-440)');
   const pageHandler = /deleteForm\?\.addEventListener\('submit', async \(e\) => \{([\s\S]*?)\n  \}\);/.exec(app)?.[1];
   assert.ok(pageHandler, 'the Delete button has a submit handler');
   assert.match(pageHandler, /^\s*e\.preventDefault\(\);\s*if \(!confirm\(deleteQuestion\(t\)\)\) return;/);
-  assert.match(pageHandler, /catch \(err\) \{[\s\S]*deleteNote\.className = 'note error';\s*deleteNote\.textContent = deleteRefusal\(t\.id, err\);\s*button\.disabled = false;\s*return;/);
-  assert.match(pageHandler, /history\.pushState\(null, '', `\/list\/\$\{encodeURIComponent\(t\.project\)\}`\);\s*await route\(\);$/);
+  assert.match(pageHandler, /catch \(err\) \{[\s\S]*showMessage\(\{ kind: 'error', text: deleteRefusal\(t\.id, err\) \}\);\s*button\.disabled = false;\s*return;/);
+  assert.match(pageHandler, /history\.pushState\(null, '', `\/list\/\$\{encodeURIComponent\(t\.project\)\}`\);\s*await route\(\);\s*clearMessageIf\('Deleting…'\);$/);
   for (const handler of [listHandler, pageHandler]) {
     assert.equal(handler.match(/api\('DELETE', `\/tickets\/\$\{encodeURIComponent\((?:id|t\.id)\)\}`\)/g)?.length, 1);
     assert.ok(handler.indexOf('confirm(') < handler.indexOf("api('DELETE'"), 'asks before it sends');
@@ -1598,8 +1598,8 @@ test('SP-373: Upload sends through uploadFile to this ticket, holds the panel, r
   assert.match(up, /if \(signedOut\) return drawSignIn\(`You were signed out\. \$\{message\.text\}`\);/);
   assert.match(up, /drawAgain\(\(\) => drawTicket\(t\.id, \{ message \}, typed\('files'\)\)\)/, 'drawn again so the files show, keeping what was typed');
   assert.doesNotMatch(up, /note\.(?:className|textContent)/, 'nothing beside the button');
-  const draw = app.slice(app.indexOf('async function drawTicket'), app.indexOf('function stripNote'));
-  assert.match(draw, /if \(said\.message\) \{\s*showMessage\(said\.message\);/);
+  const draw = app.slice(app.indexOf('async function drawTicket'), app.indexOf('function wireEditPanel'));
+  assert.match(draw, /if \(said\.message\) showMessage\(said\.message\);/);
 });
 
 test('SP-592: duplicateUploads names picked files the ticket already has; Upload asks first, clears the picker and says where the file went', () => {
@@ -1639,10 +1639,10 @@ test('SP-433: the ticket page saves topics as the whole new list of ids through 
   const wire = /function wireEditPanel\(t\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
   assert.match(wire, /panel\.querySelectorAll\('button\.remove-tag\[data-tag\]'\)/);
   assert.match(wire, /const topicIds = \(t\.topics \?\? \[\]\)\.map\(\(tp\) => tp\.id\);/);
-  assert.match(wire, /save\('topics', \[\.\.\.topicIds\.filter\(\(x\) => x !== id\), id\], topicNote\);/);
-  assert.match(wire, /save\('topics', topicIds\.filter\(\(x\) => x !== Number\(button\.dataset\.topic\)\), topicNote\);/);
-  assert.match(wire, /const topicNote = stripNote\('topics'\);/, 'a refusal goes to the message strip');
-  assert.match(app, /STRIP_FIELDS = Object\.freeze\(\{[^}]*topics: 'Topics' \}\)/, '"Topics: Saved." shows in the strip after the redraw');
+  assert.match(wire, /save\('topics', \[\.\.\.topicIds\.filter\(\(x\) => x !== id\), id\]\);/);
+  assert.match(wire, /save\('topics', topicIds\.filter\(\(x\) => x !== Number\(button\.dataset\.topic\)\)\);/);
+  assert.doesNotMatch(wire, /topicNote|stripNote/, 'a refusal goes to the message strip through the one save');
+  assert.match(app, /STRIP_FIELDS = Object\.freeze\(\{[^}]*topics: 'Topics'[^}]*\}\)/, '"Topics: Saved." shows in the strip after the redraw');
 });
 
 test('SP-433: a topic added or removed through the ticket\'s save reads back on its thread and on the board; another project\'s topic and a stale version are refused', async () => {
@@ -1727,9 +1727,9 @@ test('the page sends each change with ifVersion, redraws from the server after a
   assert.ok(wire, 'the panel has its wiring');
   assert.equal(wire.match(/api\('PATCH'/g).length, 1, 'one save path for every field');
   assert.match(wire, /api\('PATCH', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}`, \{ \[field\]: value, ifVersion: t\.version \}\)/);
-  assert.match(wire, /err\.status === 409\) return redraw\(\{ text: MOVED_MESSAGE, error: true \}, typed\(\), note, /);
-  assert.match(wire, /note\.textContent = `Not saved: \$\{err\.message\}`;\s*for \(const c of held\) c\.disabled = false;\s*saving = false;\s*return;/, 'a refusal shows the reason, redraws nothing and frees the panel');
-  assert.match(wire, /await redraw\(\{ field, text: 'Saved' \}, typed\(field\), note, /);
+  assert.match(wire, /err\.status === 409\) return redraw\(\{ text: MOVED_MESSAGE, error: true \}, typed\(\), /);
+  assert.match(wire, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{STRIP_FIELDS\[field\] \?\? field\}: \$\{err\.message\}` \}\);\s*for \(const c of held\) c\.disabled = false;\s*saving = false;\s*return;/, 'a refusal shows the reason, redraws nothing and frees the panel');
+  assert.match(wire, /await redraw\(\{ field, text: 'Saved' \}, typed\(field\), /);
   assert.match(wire, /await drawAgain\(\(\) => drawTicket\(t\.id, said, kept\)\);/, 'the one redraw, carrying what was typed');
   assert.match(app, /\$\{me\?\.kind === 'human' \? renderEditPanel\(t\) : ''\}\s*<section class="description">/, 'a person only, above the description');
   assert.match(MOVED_MESSAGE, /nothing was overwritten/);
@@ -1766,7 +1766,7 @@ test('a save whose redraw fails says what happened instead of sitting on "Saving
   const redraw = wire.slice(wire.indexOf('const redraw ='), wire.indexOf('let saving'));
   assert.match(redraw, /try \{\s*await drawAgain\(\(\) => drawTicket\(t\.id, said, kept\)\);\s*\} catch \(err\) \{/);
   assert.match(redraw, /if \(err instanceof SignedOut\) return drawSignIn\(/);
-  assert.match(redraw, /note\.textContent = `The page could not refresh \(\$\{err\.message\}\): \$\{outcome\}\. Reload to see the ticket as stored\.`/);
+  assert.match(redraw, /showMessage\(\{ kind: 'error', text: `The page could not refresh \(\$\{err\.message\}\): \$\{outcome\}\. Reload to see the ticket as stored\.` \}\)/);
   assert.match(wire, /`the \$\{field\} was saved`/);
   assert.match(wire, /`the \$\{field\} was not saved`/);
 });

@@ -1,0 +1,3 @@
+## 2026-12-25 — Show results on Spirality's Tasks and ticket pages in the message strip
+
+Round 6, the one Dane approved (A). When you changed a row on the List, its "Saving…" and result stuck to the top of the window, but the black header sits there too and covered them, so a refused save looked like a dropdown that quietly snapped back. The strip now sticks just under the header. A test ties its offset to the header's own height, so the two cannot drift apart again. Adding a tag the ticket already has and deleting a row also jumped the page to the top; they now keep your place like the row saves do.

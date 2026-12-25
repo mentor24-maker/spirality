@@ -475,7 +475,7 @@ test('the Console page: /in-flight and the stage colours drawn, a Console link b
   assert.match(app, /const changed = drawn\.ticking \|\|/);
   // That beat does not read every answer first only to throw it away: one read of /in-flight a minute, not two.
   const refresh = /async function refreshPage\(\) \{[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(refresh, /const now = drawn\.ticking \? \[\] : await Promise\.all\(/);
+  assert.match(refresh, /const paths = drawn\.ticking \? \[\] : \[\.\.\.drawn\.reads\]\.map\(\(\[path\]\) => path\);\s*const answers = await Promise\.allSettled\(paths\.map/);
 });
 
 test('the Console map\'s look: areas at 20% of their colour, a set stage colour taking over, the map one shape that scales, a narrow screen stacked (SP-333)', () => {

@@ -612,6 +612,8 @@ function signedOutHeader(title) {
 }
 
 export function drawSignIn(problem) {
+  // The step that was running ended signed out; its progress line would never be replaced. The form's own line says what happened.
+  clearMessage();
   signedOutHeader('Sign in · Tracker');
   main.innerHTML = renderSignIn(problem);
   const form = main.querySelector('form.sign-in');
@@ -963,6 +965,9 @@ const ticketAt = () => { const m = /^\/t\/([^/]+)$/.exec(location.pathname); ret
 /** The project slug a `/list/<slug>` or `/lanes/<slug>` address opens, or null. */
 const boardAt = () => { const m = /^\/(?:list|lanes)\/([^/]+)$/.exec(location.pathname); return m ? decodeURIComponent(m[1]) : null; };
 
+/** Counts draws, so a late failure can tell whether a newer one has begun. */
+let drawSeq = 0;
+
 /**
  * Draw the page the address names. Waiting on you, a list or lanes and a
  * ticket keep themselves current (refreshPage): every read of their draw is
@@ -977,6 +982,8 @@ export async function route({ place = null } = {}) {
   if (!refreshing) clearMessage();
   // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
   forgetBoxPick();
+  // A draw that fails late speaks only if it is still the newest draw on the address it began on.
+  const began = { seq: ++drawSeq, address: here() };
   // Before anything is drawn, the sign-in form too: a phone opening /mlist signed out gets it at the phone's width.
   phoneLayout(location.pathname === '/mlist');
   try {
@@ -1094,7 +1101,7 @@ export async function route({ place = null } = {}) {
     // A setup page under way follows it every few seconds (the fast beat below).
     if (kept && following) lastDrawn = { address: here(), reads, fast: true };
   } catch (err) {
-    if (place && !(err instanceof SignedOut)) return;
+    if (place && !(err instanceof SignedOut)) return began.seq === drawSeq && began.address === here() ? showStale([`the page itself (${err.message})`]) : undefined;
     lastDrawn = null;
     if (err instanceof SignedOut) drawSignIn();
     else if (notOnProject(err) && ticketAt()) drawNotOnProject({ ticket: ticketAt() });
@@ -1187,7 +1194,16 @@ async function refreshPage() {
   checking = true;
   try {
     // A page drawn every beat anyway (the Console) is not read twice to compare.
-    const now = drawn.ticking ? [] : await Promise.all([...drawn.reads].map(([path]) => api('GET', path)));
+    // Every read is waited for, so two failing together are both named, not only the first.
+    const paths = drawn.ticking ? [] : [...drawn.reads].map(([path]) => path);
+    const answers = await Promise.allSettled(paths.map((path) => api('GET', path)));
+    if (answers.some((a) => a.status === 'rejected' && a.reason instanceof SignedOut)) throw new SignedOut();
+    const failed = [...new Set(paths.flatMap((path, i) => (answers[i].status === 'rejected' ? [`${readName(path)} (${answers[i].reason.message})`] : [])))];
+    // He may have moved on while it read; the page then has its own line.
+    if (lastDrawn !== drawn || drawn.address !== here()) return;
+    if (failed.length) return showStale(failed);
+    clearStale();
+    const now = answers.map((a) => a.value);
     const changed = drawn.ticking || [...drawn.reads].some(([, before], i) => JSON.stringify(now[i]) !== before);
     // He may have moved on, or started typing, while it read.
     if (!changed || lastDrawn !== drawn || drawn.address !== here() || hold()) return;
@@ -1201,6 +1217,29 @@ async function refreshPage() {
   }
 }
 
+/** What a read's address is called in the line beside the page. */
+export function readName(path) {
+  const names = [[/^\/tickets\/[^/]+\/comments/, 'the comments'], [/^\/tickets\//, 'the ticket'], [/^\/projects\/[^/]+\/(tickets|board)|^\/all-projects\/board/, 'the list'], [/^\/projects/, 'the projects'], [/^\/lanes|^\/console/, 'the lanes'], [/^\/in-flight/, 'the work in flight'], [/^\/stage-colours/, 'the stage colours'], [/^\/waiting/, 'the waiting list']];
+  return names.find(([pattern]) => pattern.test(path))?.[1] ?? `the data at ${path.split('?')[0]}`;
+}
+
+/** Beside the page, never on the strip, so several failing together are all visible: the page stays as drawn and this line says what could not be read. */
+function showStale(failed) {
+  let line = main.querySelector('p.stale');
+  if (!line) {
+    line = document.createElement('p');
+    line.className = 'error stale';
+    line.setAttribute('role', 'alert');
+    main.prepend(line);
+  }
+  line.textContent = `Could not refresh ${failed.join(' or ')}. What shows may be out of date.`;
+}
+
+/** A refresh that read everything takes the line away. */
+function clearStale() {
+  main.querySelector('p.stale')?.remove();
+}
+
 /** One beat: the count in the tab title, then the page itself while it is in view. */
 async function beat() {
   await refreshCount();
@@ -1211,9 +1250,10 @@ async function beat() {
 // One strip between the header and the page, one message at a time: an error
 // until its × is pressed, anything else for four seconds, and a Save's success
 // as the small card that fades by itself. A button reports here by calling
-// showMessage, never by writing a note beside itself. So far only the Settings
-// page's Stage Colours Save does; the other pages move onto it ticket by
-// ticket, and messages.test.mjs stops new notes being added meanwhile.
+// showMessage, never by writing a note beside itself. List, Lanes, the
+// Console, Waiting on You, Search, Task Details and the Add Task box are on
+// it; the other pages move onto it ticket by ticket, and messages.test.mjs
+// stops new notes being added meanwhile.
 const messages = document.getElementById('messages');
 let messageTimer = null;
 
@@ -1222,23 +1262,44 @@ function clearMessage() {
   clearTimeout(messageTimer);
   messageTimer = null;
   messages.hidden = true;
+  messages.classList.remove('in-place');
   messages.innerHTML = '';
 }
 
-/** Show one message (`{ kind: 'success' | 'error' | 'info', text }`) in the strip, in place of whatever it held. */
-export function showMessage(said, { afterSave = false } = {}) {
+/** True while the strip holds exactly this text. */
+export function messageIs(text) {
+  return Boolean(text) && messages.querySelector('.message-text')?.textContent === text;
+}
+
+/** Take back a progress line ("Filing…") once the step it names is over: only when the strip still holds exactly it, so an error shown meanwhile stays until its ×. */
+export function clearMessageIf(text) {
+  if (messageIs(text)) clearMessage();
+}
+
+/** An error stays until its ×; a progress line (an info ending in "…") stays until the step it names ends and its result replaces it; only a finished result closes itself. */
+function messageStays(said) {
+  return said.kind === 'error' || (said.kind === 'info' && said.text.endsWith('…'));
+}
+
+/**
+ * Show one message (`{ kind: 'success' | 'error' | 'info', text }`) in the strip, in place of whatever it held.
+ * `inPlace` (a save on a List row) leaves the reader where they are: the page does not scroll, and the strip
+ * sticks to the top of the window instead, so the message is still in view (UI_DOCTRINE section 7).
+ */
+export function showMessage(said, { afterSave = false, inPlace = false } = {}) {
   clearTimeout(messageTimer);
   messageTimer = null;
   messages.hidden = false;
+  messages.classList.toggle('in-place', inPlace);
   if (afterSave && said.kind === 'success') {
     messages.innerHTML = renderSavedCard(said.text);
-    window.scrollTo({ top: 0 });
+    if (!inPlace) window.scrollTo({ top: 0 });
     messageTimer = setTimeout(clearMessage, SAVED_CARD_MS);
     return;
   }
   messages.innerHTML = renderMessage(said);
-  messages.scrollIntoView({ block: 'nearest' });
-  if (said.kind !== 'error') messageTimer = setTimeout(clearMessage, MESSAGE_CLOSES_MS);
+  if (!inPlace) messages.scrollIntoView({ block: 'nearest' });
+  if (!messageStays(said)) messageTimer = setTimeout(clearMessage, MESSAGE_CLOSES_MS);
 }
 messages.addEventListener('click', (e) => {
   if (e.target.closest('.message-close')) clearMessage();
