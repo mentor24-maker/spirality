@@ -2,10 +2,11 @@
  * setup.mjs — what the tracker's server tells the "Set up a project" page,
  * and the one file it writes for it (the routes are in tracker/server.mjs).
  *
- * The page never runs the setup: Dane copies a command and pastes it on the
- * Mini, and the page reads where it stands. So this module only reads files
- * and writes one: a project's answers file, `<logDir>/onboard/<slug>.answers.json`.
- * The wizard (scripts/onboard/onboard.mjs) owns everything else, including
+ * Dane can paste the setup's command on the Mini, or press Start Setup (or
+ * Phoebe's card can): `startSetup` below runs the wizard in the background
+ * with --no-prompt. Apart from that this module reads files and writes three:
+ * a project's answers file, `<logDir>/onboard/<slug>.answers.json`, and a run's
+ * record and log (`<slug>.run.json`, `<slug>.run.log`). The wizard (scripts/onboard/onboard.mjs) owns everything else, including
  * the state file it leaves beside the answers file,
  * `<logDir>/onboard/<slug>.state.json`, which this module only reads.
  *
@@ -17,11 +18,13 @@
  * database.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn as nodeSpawn } from 'node:child_process';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AnswersError, answersFile, expandHome, onboardDir, resolveAnswers, slugFromName } from '../lib/onboardAnswers.mjs';
+import { lockHolder, wizardAlive } from '../lib/onboardLock.mjs';
 import { ProjectConfigError, withProjectNames } from '../lib/projectConfig.mjs';
-import { ALL_STEPS, answerValue, DANE_FIELDS, fieldNamed, shellQuote, waitingIndex } from '../scripts/onboard/onboard.mjs';
+import { ALL_STEPS, answerValue, DANE_FIELDS, fieldNamed, mountainStamp, shellQuote, waitingIndex } from '../scripts/onboard/onboard.mjs';
 import { asksClickup, CLICKUP_FIELDS } from '../scripts/onboard/fromClickup.mjs';
 
 /** A setup refusal: the HTTP status it answers with, a code, and a message. */
@@ -163,6 +166,144 @@ export function setupCommand({ folder, trackerDb }, slug) {
   return `cd ${shellQuote(folder)} && TRACKER_DB=${shellQuote(trackerDb)} npm run onboard -- --project ${shellQuote(slug)} --no-prompt`;
 }
 
+/** Words that are routes, not projects: a start for one is refused before anything runs. */
+export const RESERVED_SLUGS = Object.freeze(['fields', 'new', 'start', 'answers']);
+
+/** Where the record of a project's last started run is kept: beside its answers file. */
+export function runFile(homeConfig, slug) {
+  return join(onboardDir(homeConfig), `${slug}.run.json`);
+}
+
+/** Where the output of the last run the tracker started is kept: beside its answers file. */
+export function runLogFile(homeConfig, slug) {
+  return join(onboardDir(homeConfig), `${slug}.run.log`);
+}
+
+/** A file's last-written time in milliseconds, or 0 when it is not there. */
+function mtimeOf(path) {
+  try { return statSync(path).mtimeMs; } catch { return 0; }
+}
+
+/** The record of the last run the tracker started for `slug`, or null (an unreadable one counts as none). */
+export function readRun(homeConfig, slug) {
+  const { value } = readJsonFile(runFile(homeConfig, slug));
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
+/** The last `count` lines of a run's log, or '' when there is none. Only its tail is read. */
+export function logTail(homeConfig, slug, count = 15) {
+  try {
+    const fd = openSync(runLogFile(homeConfig, slug), 'r');
+    let text;
+    try {
+      const size = fstatSync(fd).size;
+      const len = Math.min(size, 8192);
+      const buf = Buffer.alloc(len);
+      readSync(fd, buf, 0, len, size - len);
+      text = buf.toString('utf8');
+    } finally { closeSync(fd); }
+    return text.split('\n').filter((l) => l.trim()).slice(-count).join('\n').slice(-4000);
+  } catch { return ''; }
+}
+
+/**
+ * The run going now for `slug`, or null: the one the tracker started (its
+ * record has no end and its process is still the wizard), else one a Terminal
+ * started (the wizard's own lock, lib/onboardLock.mjs). Both ways of starting
+ * take that lock, so this is the one guard.
+ */
+export function runningNow(homeConfig, slug, alive = (pid) => wizardAlive(pid, undefined, slug)) {
+  const run = readRun(homeConfig, slug);
+  if (run && !run.endedAt && alive(run.pid)) return run;
+  const held = lockHolder(homeConfig, slug, { alive });
+  return held ? { pid: held.pid, startedAt: held.startedAt, by: null, byActor: null, actsFor: null, terminal: true } : null;
+}
+
+/** Write the record of how a run ended into its file, when the file is still that run's. Never throws. */
+function recordEnd(homeConfig, slug, pid, code, signal, now) {
+  try {
+    const run = readRun(homeConfig, slug);
+    if (!run || run.pid !== pid || run.endedAt) return;
+    writeFileSync(runFile(homeConfig, slug), `${JSON.stringify({ ...run, endedAt: new Date(now()).toISOString(), exitCode: code ?? null, signal: signal ?? null }, null, 2)}\n`);
+  } catch { /* the page then shows the run as ended without a code */ }
+}
+
+/**
+ * Start `slug`'s setup run in the background: the wizard with --no-prompt,
+ * from the tracker's own folder, against its own database. Refuses a bad or
+ * reserved slug, a project with no saved answers, an unreadable state file
+ * and a run already going (naming the step it is at). The slug reaches the
+ * command line only as one argument, after checkSlug, never through a shell.
+ * The wizard's output goes to `<slug>.run.log`, and how it ended (exit code,
+ * time) into `<slug>.run.json`, so a run that dies at once is shown with its
+ * reason. `by` is who asked: `{ id, name, actsFor }` (actsFor null for a
+ * person), kept in the run's record. `spawn` and `alive` are for tests.
+ * Answers the setup as setupOf does, with `run` the record.
+ */
+export function startSetup(setup, slug, { by, spawn = nodeSpawn, alive = (pid) => wizardAlive(pid, undefined, slug), now = Date.now } = {}) {
+  const { homeConfig, folder, trackerDb } = setup;
+  checkSlug(slug);
+  if (RESERVED_SLUGS.includes(slug)) throw new SetupError(400, 'bad-slug', `"${slug}" is a reserved word, not a project slug.`);
+  const aPath = answersFile(homeConfig, slug);
+  const answers = readJsonFile(aPath);
+  if (answers.error) throw new SetupError(409, 'answers-unreadable', `${answers.error}; nothing was started.`);
+  if (answers.value == null) throw new SetupError(409, 'no-answers', `${slug} has no saved answers yet; save them first. Nothing was started.`);
+  // An unreadable state file does not refuse a start: the wizard writes it afresh.
+  const { state } = readState(homeConfig, slug);
+  // A finished setup is never run again: every run begins from a fresh state, which would unfinish it.
+  if (state?.finished === true) throw new SetupError(409, 'already-finished', `${slug}'s setup is already finished; nothing was started.`);
+  const last = runningNow(homeConfig, slug, alive);
+  if (last) {
+    const at = state == null ? 'an unknown step' : (currentStep(state) ?? 'between steps');
+    throw new SetupError(409, 'already-running', `${slug}'s setup is already running (process ${last.pid}, started ${last.startedAt ? mountainStamp(new Date(last.startedAt)) : 'at an unknown time'}${last.terminal ? ', from a Terminal' : ''}), at ${at}; nothing was started.`);
+  }
+  const wizard = join(folder, 'scripts', 'onboard', 'onboard.mjs');
+  if (!existsSync(wizard)) throw new SetupError(500, 'wizard-missing', `the setup wizard is not at ${wizard}; nothing was started.`);
+  // The folder and the log must be writable before anything starts, so a run never goes unrecorded.
+  let log;
+  try {
+    mkdirSync(onboardDir(homeConfig), { recursive: true });
+    log = openSync(runLogFile(homeConfig, slug), 'w');
+  } catch (err) {
+    throw new SetupError(500, 'not-written', `the setup was not started: ${onboardDir(homeConfig)} cannot be written (${err.code || err.message}).`);
+  }
+  let child;
+  try {
+    child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', wizard, '--project', slug, '--no-prompt'], {
+      cwd: folder,
+      env: { ...process.env, TRACKER_DB: trackerDb },
+      detached: true,
+      stdio: ['ignore', log, log],
+    });
+  } catch (err) {
+    throw new SetupError(500, 'not-started', `the setup could not be started: ${err.code || err.message}.`);
+  } finally {
+    closeSync(log);
+  }
+  // First of all, an error listener: a program that cannot be launched sends an 'error' event
+  // a moment after spawn returns, and with no listener it would take the whole tracker down.
+  let pid = null;
+  child?.on?.('error', (err) => { if (pid != null) recordEnd(homeConfig, slug, pid, 127, `could not run: ${err.code || err.message}`, now); });
+  if (!child || !Number.isInteger(child.pid)) throw new SetupError(500, 'not-started', 'the setup could not be started: no process was made.');
+  pid = child.pid;
+  child.on?.('exit', (code, signal) => recordEnd(homeConfig, slug, pid, code, signal, now));
+  child.unref?.();
+  const run = { pid, startedAt: new Date(now()).toISOString(), by: by?.name ?? null, byActor: by?.id ?? null, actsFor: by?.actsFor ?? null };
+  const written = `${JSON.stringify(run, null, 2)}\n`;
+  const stopChild = () => { try { child.kill?.('SIGTERM'); } catch { /* already gone */ } };
+  try {
+    writeFileSync(runFile(homeConfig, slug), written);
+  } catch (err) {
+    stopChild();
+    throw new SetupError(500, 'not-written', `the setup was stopped again, because its record could not be written: ${err.code || err.message}.`);
+  }
+  if (readOrNull(runFile(homeConfig, slug)) !== written) {
+    stopChild();
+    throw new SetupError(500, 'not-read-back', `${runFile(homeConfig, slug)} did not read back as written; the setup was stopped again.`);
+  }
+  return { ...setupOf(setup, slug), run };
+}
+
 /** The states a row of "Your Steps" is in. */
 export const YOUR_STEP_STATES = Object.freeze(['done', 'waiting', 'ahead']);
 
@@ -220,6 +361,17 @@ export function setupOf(setup, slug) {
   }
   const { state, error: stateError } = readState(homeConfig, slug);
   const command = setupCommand(setup, slug);
+  const running = runningNow(homeConfig, slug, setup.alive ?? wizardAlive);
+  // A run that ended badly (an exit code other than 0, finished, or 3, stopped for him) with the log's end, so it is never silent.
+  // A record with no end whose process is gone ended without the wizard writing it (killed): shown with an unknown code.
+  const last = running ? null : readRun(homeConfig, slug);
+  const badEnd = last && (last.endedAt ? (last.signal || (last.exitCode != null && last.exitCode !== 0 && last.exitCode !== 3)) : true);
+  // Gone once the state file is newer than the run's end (or its last output): a later run got on from it.
+  const endedMs = last ? (last.endedAt ? Date.parse(last.endedAt) : mtimeOf(runLogFile(homeConfig, slug))) : null;
+  const superseded = endedMs != null && mtimeOf(stateFile(homeConfig, slug)) > endedMs;
+  const lastRun = badEnd && !superseded
+    ? { startedAt: last.startedAt, endedAt: last.endedAt ?? null, exitCode: last.exitCode ?? null, signal: last.signal ?? null, by: last.by ?? null, log: logTail(homeConfig, slug) }
+    : null;
   // The page reads the answers by their new names, also from a file written
   // before the rename (resolveAnswers has already refused one that gives a
   // field under both names with different values).
@@ -238,6 +390,8 @@ export function setupOf(setup, slug) {
     yourSteps: yourStepsOf(state),
     finished: state?.finished === true,
     locked: answersLocked(state),
+    running,
+    lastRun,
     commands: { start: command, resume: command },
   };
 }

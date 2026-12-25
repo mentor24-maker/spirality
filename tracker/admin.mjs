@@ -4,7 +4,7 @@
  * and the projects their tickets belong to. The store is at TRACKER_DB.
  *
  *   node tracker/admin.mjs create-actor --kind human|machine --name <name> [--site-url <https page address>]
- *   node tracker/admin.mjs create-actor --kind machine --name <name> --acts-for <person's actor id> --allow read,file,comment
+ *   node tracker/admin.mjs create-actor --kind machine --name <name> --acts-for <person's actor id> --allow read,file,comment[,setup]
  *   node tracker/admin.mjs revoke-token --actor <actor id>
  *   node tracker/admin.mjs create-project --slug <slug> --name <name> --prefix <PREFIX> [--operator <actor id>]
  *
@@ -29,7 +29,7 @@ import { openStore } from './store.mjs';
 
 const USAGE = `usage:
   node tracker/admin.mjs create-actor --kind human|machine --name <name> [--site-url <https page address>]
-  node tracker/admin.mjs create-actor --kind machine --name <name> --acts-for <person's actor id> --allow read,file,comment
+  node tracker/admin.mjs create-actor --kind machine --name <name> --acts-for <person's actor id> --allow read,file,comment[,setup]
   node tracker/admin.mjs revoke-token --actor <actor id>
   node tracker/admin.mjs create-project --slug <slug> --name <name> --prefix <PREFIX> [--operator <actor id>]
 The store is opened at TRACKER_DB.`;

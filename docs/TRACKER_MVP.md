@@ -1479,7 +1479,7 @@ reports its comments' author kind as `delegate`, never `machine`, so a
 "PR opened:" or "REVIEW: PASSED" line it writes carries none of the loop's
 authority (the relay trusts those lines only from a machine author).
 
-It may do only the actions on its allowed list, three for now. Any other
+It may do only the actions on its allowed list, four for now. Any other
 call gets 403 `delegate-not-allowed`, naming the action, before anything is
 read or written (it is an allow list: a call nobody named is refused):
 
@@ -1489,7 +1489,38 @@ read or written (it is an allow list: a call nobody named is refused):
 - `file`: file a ticket in a project (`POST /projects/<slug>/tickets`), which
   **always lands in Requested** whatever status the body names, so nothing
   reaches the build lane without intake and the operator's own "go";
-- `comment`: comment on a ticket (`POST /tickets/<id>/comments`).
+- `comment`: comment on a ticket (`POST /tickets/<id>/comments`);
+- `setup`: read a project's setup, save a project's answers (the same form
+  and checks as the page; allowed until the sign-ins step is done, so a
+  delegate may also rewrite answers Dane saved earlier) and start its
+  run (`GET /setup`, `GET /setup/<slug>`, `GET /setup/fields`, `PUT
+  /setup/<slug>`, `POST /setup/<slug>/start`). The person it acts for must be
+  an admin; a loop sign-in never may. `POST /setup/<slug>/start` runs the
+  onboarding wizard for that slug with `--no-prompt`, from the tracker's own
+  folder, in the background, and answers 202 at once with the setup page's
+  address. The run stops, as `--no-prompt` always does, at every step that is
+  Dane's (the sign-ins, a cost approval, the domain records, the merge); the
+  state file says which, and the setup page lists it. Only one run per slug
+  at a time, whoever started it: the wizard itself takes a lock,
+  `<logDir>/onboard/<slug>.lock`, so a start from a Terminal and a start from
+  the button or Phoebe can never both run. A start while one is going is 409
+  `already-running`, naming the step (a lock whose process is no longer this
+  project's wizard, by its command line, is stale and ignored; the lock is
+  made exclusively, so two starts in one moment cannot both take it). A
+  setup that is already finished is 409 `already-finished`: a run begins from a
+  fresh state and would unfinish it. A slug that is not a slug or is a reserved word (`fields`, `new`,
+  `start`, `answers`) is 400, and a project with no saved answers is 409
+  `no-answers`, before anything runs. The run is recorded in
+  `<logDir>/onboard/<slug>.run.json` (process id, time, and who started it:
+  the delegate by its own name and the person it acts for), the wizard's
+  output in `<logDir>/onboard/<slug>.run.log`, and how the run ended (exit
+  code, time) is added to the record by the wizard itself, so a run that
+  outlives a restart of the tracker is still recorded (a record with no end
+  whose process is gone shows as ended, how not known; the box goes when a
+  later run moves the state file on). A run that ends with an error shows on
+  the setup page with the end of its log; a start whose record or log cannot
+  be written starts nothing.
+  The same call serves the Start Setup button on the setup page.
 
 A delegate never signs in to the page, and may not say "go" on a ticket in
 `Needs your input` or change any ticket.
@@ -1499,6 +1530,14 @@ Make one on the Mini, and cancel it, with the admin script (`TRACKER_DB` set):
 ```
 node tracker/admin.mjs create-actor --kind machine --name Phoebe --acts-for <person's actor id> --allow read,file,comment
 node tracker/admin.mjs revoke-token --actor <actor id>
+```
+
+To give Phoebe `setup` as well, Dane runs this on the Mini (the loop never
+does) and puts the new token in Phoebe's own Doppler project, then runs
+`revoke-token` on the old actor:
+
+```
+node tracker/admin.mjs create-actor --kind machine --name Phoebe --acts-for <Dane's actor id> --allow read,file,comment,setup
 ```
 
 `--acts-for` must name a person (not a machine) and `--allow` only the

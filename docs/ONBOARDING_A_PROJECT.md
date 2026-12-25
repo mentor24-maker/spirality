@@ -98,6 +98,14 @@ line and his answer. Under `--no-prompt` it never waits: it ends with
 opens a billing screen and never stores a card. The database step (section 7)
 the hosting step (section 8) and the domain step (section 9) each declare one.
 
+**Starting it without a Terminal.** The setup page has a Start Setup button,
+beside the command to paste, and a delegate sign-in allowed `setup` (Phoebe,
+for Dane) may save a new project's answers and start the run through the
+tracker (`POST /setup/<slug>/start`; `docs/TRACKER_MVP.md`, "Delegate
+sign-ins"). Either runs the wizard in the background with `--no-prompt`, so it
+stops at each step that is Dane's and never waits on a Terminal; one run per
+slug at a time. It never makes a Doppler write, approves a charge or merges.
+
 With `--no-prompt` (SP-125) it never reads the Terminal, so the tracker's
 setup page can drive it: answers still missing, the sign-ins block and a
 setup not merged yet each end the run with `STOPPED: <step>: ...` and exit 3

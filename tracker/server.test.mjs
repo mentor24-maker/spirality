@@ -4184,6 +4184,103 @@ test('every setup call is a person\'s only: a machine gets 403 and nothing is wr
   } finally { await f.cleanup(); }
 });
 
+/** Put an empty file where the wizard would be in the scratch tracker home, so the missing-wizard check passes. */
+function stubWizard(f) {
+  mkdirSync(join(f.home, 'scripts', 'onboard'), { recursive: true });
+  writeFileSync(join(f.home, 'scripts', 'onboard', 'onboard.mjs'), '');
+}
+
+/** A stand-in for the wizard's spawn: records each call and answers a fake child. Never runs anything. */
+function fakeSpawn(calls, pid = 424242) {
+  return (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
+    return { pid, on() {}, unref() {} };
+  };
+}
+
+test('a delegate allowed setup saves answers and starts the run, recorded under its own name; one without it, a loop and a non-admin are refused and nothing starts', async () => {
+  const f = await setupFixture();
+  try {
+    stubWizard(f);
+    const calls = [];
+    let running = false;
+    f.setup.spawn = fakeSpawn(calls);
+    f.setup.alive = () => running;
+    const { token } = makeDelegate(f, ['read', 'setup']);
+    const bare = makeDelegate(f, ['read']);
+    const ok = await f.call('PUT', '/setup/press-play', { token, at: f.at, body: GOOD_ANSWERS });
+    assert.equal(ok.status, 200);
+    const started = await f.call('POST', '/setup/press-play/start', { token, at: f.at, body: {} });
+    assert.equal(started.status, 202, JSON.stringify(started.body));
+    assert.match(started.body.page, /\/setup\/press-play$/);
+    assert.equal(started.body.run.by, 'Phoebe');
+    assert.equal(started.body.run.actsFor, f.human.id);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].args.slice(-3), ['--project', 'press-play', '--no-prompt']);
+    assert.equal(calls[0].opts.stdio[0], 'ignore', 'the run never waits on a Terminal');
+    assert.equal(typeof calls[0].opts.stdio[1], 'number', 'its output goes to the run log');
+    assert.match(f.lines.join('\n'), new RegExp(`setup started for press-play by Phoebe actor=\\d+ acting for actor ${f.human.id}`));
+    // a second start while it runs is refused by name
+    running = true;
+    const twice = await f.call('POST', '/setup/press-play/start', { token, at: f.at, body: {} });
+    assert.equal(twice.status, 409);
+    assert.equal(twice.body.error, 'already-running');
+    assert.match(twice.body.message, /press-play/);
+    assert.equal(calls.length, 1);
+    // after it stopped, a start goes on
+    running = false;
+    assert.equal((await f.call('POST', '/setup/press-play/start', { token, at: f.at, body: {} })).status, 202);
+    assert.equal(calls.length, 2);
+    // refusals
+    const refused = [
+      [bare.token, 'delegate-not-allowed'],
+      [f.machineToken, 'people-only'],
+    ];
+    for (const [t, code] of refused) {
+      const r = await f.call('POST', '/setup/press-play/start', { token: t, at: f.at, body: {} });
+      assert.equal(r.status, 403);
+      assert.equal(r.body.error, code);
+    }
+    const editor = f.store.createActor({ kind: 'human', name: 'Eddie' });
+    const other = f.store.createActor({ kind: 'machine', name: 'Other bot', actsFor: editor.id, allowed: ['setup'] });
+    const otherToken = f.store.issueToken(other.id);
+    const notAdmin = await f.call('POST', '/setup/press-play/start', { token: otherToken, at: f.at, body: {} });
+    assert.equal(notAdmin.status, 403);
+    assert.equal(notAdmin.body.error, 'admin-only');
+    assert.equal(calls.length, 2, 'no refused call started anything');
+  } finally { await f.cleanup(); }
+});
+
+test('POST /setup/:slug/start refuses a bad slug, a reserved word and a project with no answers before anything runs, and answers a spawn failure with the failure', async () => {
+  const f = await setupFixture();
+  try {
+    stubWizard(f);
+    const calls = [];
+    f.setup.spawn = fakeSpawn(calls);
+    for (const slug of ['Bad%20Slug', 'a;rm%20-rf', 'fields', 'new']) {
+      const r = await f.call('POST', `/setup/${slug}/start`, { token: f.humanToken, at: f.at, body: {} });
+      assert.equal(r.status, 400, slug);
+      assert.equal(r.body.error, 'bad-slug');
+    }
+    const none = await f.call('POST', '/setup/press-play/start', { token: f.humanToken, at: f.at, body: {} });
+    assert.equal(none.status, 409);
+    assert.equal(none.body.error, 'no-answers');
+    assert.equal(calls.length, 0);
+    await f.call('PUT', '/setup/press-play', { token: f.humanToken, at: f.at, body: GOOD_ANSWERS });
+    f.setup.spawn = () => ({ pid: undefined, on() {}, unref() {} });
+    const failed = await f.call('POST', '/setup/press-play/start', { token: f.humanToken, at: f.at, body: {} });
+    assert.equal(failed.status, 500);
+    assert.equal(failed.body.error, 'not-started');
+    assert.equal(existsSync(join(f.onboard, 'press-play.run.json')), false, 'no record of a run that did not start');
+    f.setup.spawn = () => { throw Object.assign(new Error('boom'), { code: 'ENOENT' }); };
+    assert.equal((await f.call('POST', '/setup/press-play/start', { token: f.humanToken, at: f.at, body: {} })).status, 500);
+    rmSync(join(f.home, 'scripts'), { recursive: true });
+    const missing = await f.call('POST', '/setup/press-play/start', { token: f.humanToken, at: f.at, body: {} });
+    assert.equal(missing.status, 500);
+    assert.equal(missing.body.error, 'wizard-missing');
+  } finally { await f.cleanup(); }
+});
+
 test('a server started without a usable tracker home answers the setup calls 503 and reads nothing', async () => {
   const f = await fixture();
   try {

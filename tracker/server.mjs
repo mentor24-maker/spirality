@@ -121,7 +121,7 @@ import { dopplerAccess, dopplerWriteAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
 import { createClaudeSignIn, SIGN_IN_CACHE_MS } from './claudeSignIn.mjs';
 import { createAccountSwitch, SwitchError } from './claudeAccountSwitch.mjs';
-import { saveAnswers, setupFields, setupList, setupOf, SetupError } from './setup.mjs';
+import { saveAnswers, setupFields, setupList, setupOf, startSetup, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
 import { createLaneWaker, runWakeCommand } from './wakeLanes.mjs';
@@ -1155,14 +1155,21 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       return [200, me];
     }
 
-    // Dane's page: "Set up a project" (tracker/setup.mjs). An admin's only;
-    // the server reads the wizard's files and writes one, the answers file,
-    // and never runs the setup itself: the page shows the command to paste.
-    if (parts[0] === 'setup' && parts.length <= 2) {
-      if (me.kind !== 'human') {
-        throw new HttpError(403, 'people-only', 'only a person signed in to the tracker may read or change a project\'s setup; a machine may not.');
+    // Dane's page: "Set up a project" (tracker/setup.mjs). An admin's only, or
+    // a delegate sign-in allowed `setup` that acts for one. The server reads
+    // the wizard's files, writes the answers file and, on POST
+    // /setup/<slug>/start, starts the wizard in the background with
+    // --no-prompt, which stops at every step that is the person's own.
+    if (parts[0] === 'setup' && parts.length <= 3) {
+      // A person, or a delegate acting for one; a loop is refused. A delegate's
+      // action was checked against its allowed list before the route ran.
+      const delegate = me.kind === 'human' ? null : store.delegateOf(me.id);
+      if (me.kind !== 'human' && !delegate) {
+        throw new HttpError(403, 'people-only', 'only a person signed in to the tracker, or a delegate sign-in allowed "setup", may read or change a project\'s setup; a loop may not.');
       }
-      requireAdmin(me, 'read or change a project\'s setup');
+      const principal = delegate ? store.getActor(delegate.actsFor) : me;
+      if (!principal) throw new HttpError(403, 'people-only', 'the person this sign-in acts for is not known; nothing was read or changed.');
+      requireAdmin(principal, 'read or change a project\'s setup');
       if (!setup) throw new HttpError(503, 'no-setup', 'this tracker cannot read setups: its settings file was not usable when it started (its log says why).');
       try {
         if (parts.length === 1 && method === 'GET') return [200, setupList(setup)];
@@ -1174,6 +1181,11 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (parts.length === 2 && parts[1] !== 'fields' && method === 'PUT') {
           const body = await readJson(req);
           return [200, saveAnswers(setup, parts[1], body)];
+        }
+        if (parts.length === 3 && parts[2] === 'start' && method === 'POST') {
+          const started = startSetup(setup, parts[1], { by: { id: me.id, name: me.name, actsFor: delegate ? delegate.actsFor : null }, ...(setup.spawn ? { spawn: setup.spawn } : {}), ...(setup.alive ? { alive: setup.alive } : {}) });
+          log(`setup started for ${parts[1]} by ${me.name} actor=${me.id}${delegate ? ` acting for actor ${delegate.actsFor}` : ''}, process ${started.run.pid}`);
+          return [202, { ...started, page: `${publicUrl ?? ''}/setup/${encodeURIComponent(parts[1])}` }];
         }
       } catch (err) {
         if (err instanceof SetupError) throw new HttpError(err.status, err.code, err.message, err.field ? { field: err.field } : {});
@@ -2602,7 +2614,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
 /**
  * Which delegate action a call is, or null when it is none of them:
  * `read` (the calls an outside site reads with), `file` (a request into a
- * project) or `comment`. Anything not named here is not an action a delegate
+ * project), `comment` or `setup` (a project's setup: read, save, start). Anything not named here is not an action a delegate
  * can be allowed.
  */
 function delegateActionOf(method, pathname) {
@@ -2610,6 +2622,12 @@ function delegateActionOf(method, pathname) {
   try {
     parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   } catch {
+    return null;
+  }
+  if (parts[0] === 'setup') {
+    if (method === 'GET' && parts.length <= 2) return 'setup';
+    if (method === 'PUT' && parts.length === 2) return 'setup';
+    if (method === 'POST' && parts.length === 3 && parts[2] === 'start') return 'setup';
     return null;
   }
   if (method === 'GET') {

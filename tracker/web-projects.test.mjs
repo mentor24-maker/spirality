@@ -5,12 +5,14 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, utimesSync, writeFileSync, rmSync } from 'node:fs';
+import { spawn as realSpawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { escapeHtml, renderYourSteps, renderSetupNext, renderSetupSteps, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupFollows, firstTicket } from './web/render.mjs';
+import { escapeHtml, renderYourSteps, renderSetupNext, renderLastRun, renderSetupSteps, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupFollows, firstTicket } from './web/render.mjs';
 import { startServer, setupSettingsOf } from './server.mjs';
-import { saveAnswers, setupFields, setupOf } from './setup.mjs';
+import { runFile, runLogFile, saveAnswers, setupFields, setupOf, startSetup } from './setup.mjs';
+import { lockFile, recordRunEnd, takeLock, wizardAlive } from '../lib/onboardLock.mjs';
 import { DANE_FIELDS as SETUP_FIELDS, STEPS as SETUP_STEPS, yourSteps } from '../scripts/onboard/onboard.mjs';
 import { slugFromName } from '../lib/onboardAnswers.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
@@ -822,6 +824,23 @@ test('the setup page\'s cost box: a charge shows a command that can ask, an unkn
   } finally { h.cleanup(); }
 });
 
+test('the setup page\'s start and carry-on boxes carry a Start Setup button beside the command to paste; a stop that is his own has none', () => {
+  const h = setupHome();
+  try {
+    saveAnswers(h.setup, 'press-play', { projectName: 'Press Play', githubRepo: 'example-owner/press-play', description: 'A test project.', trackerPrefix: '', mergePhrases: '', autoMergeLanes: 'none', extraGovernancePaths: 'none' });
+    let html = renderSetupNext(h.of('press-play'));
+    assert.match(html, /data-next="start"/);
+    assert.match(html, /<button type="button" class="btn btn-primary start-setup" data-start="press-play">Start Setup<\/button>/);
+    assert.match(html, /npm run onboard -- --project press-play --no-prompt/);
+    h.state('press-play', { outcomes: { look: 'done' } });
+    html = renderSetupNext(h.of('press-play'));
+    assert.match(html, /Carry On with the Setup/);
+    assert.match(html, /start-setup/);
+    h.state('press-play', { outcomes: { look: 'stopped' }, stop: { step: 'look', kind: 'cost', why: '$25.00 per month', commands: [], link: null, cost: { amount: 25, per: 'month', chargedBy: 'Stand-In Cloud' } } });
+    assert.doesNotMatch(renderSetupNext(h.of('press-play')), /start-setup/);
+  } finally { h.cleanup(); }
+});
+
 test('the setup page\'s domain box lists the records to set at the registrar', () => {
   const h = setupHome();
   try {
@@ -832,5 +851,194 @@ test('the setup page\'s domain box lists the records to set at the registrar', (
     assert.match(html, /A record: name @, value 76\.76\.21\.21/);
     assert.match(html, /TXT record: name _vercel\.example\.com/);
     assert.doesNotMatch(html, /Carry On with the Setup/);
+  } finally { h.cleanup(); }
+});
+
+/** A stand-in wizard file and a fake child that hands its handlers to the test. Never runs anything. */
+function runKit(h) {
+  mkdirSync(join(h.setup.folder, 'scripts', 'onboard'), { recursive: true });
+  writeFileSync(join(h.setup.folder, 'scripts', 'onboard', 'onboard.mjs'), '');
+  const handlers = {};
+  const kills = [];
+  const spawn = (cmd, args, opts) => ({ pid: 424242, on(name, fn) { handlers[name] = fn; }, unref() {}, kill(sig) { kills.push(sig); } , opts });
+  return { handlers, kills, spawn };
+}
+const PRESS_PLAY = { projectName: 'Press Play', githubRepo: 'example-owner/press-play', description: 'A test project.', trackerPrefix: '', mergePhrases: '', autoMergeLanes: 'none', extraGovernancePaths: 'none' };
+const BY = { id: 7, name: 'Phoebe', actsFor: 1 };
+
+test('a run that exits at once is recorded with its exit code and the end of its log, and the page shows it', () => {
+  const h = setupHome();
+  try {
+    const k = runKit(h);
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    startSetup(h.setup, 'press-play', { by: BY, spawn: k.spawn, alive: () => true });
+    writeFileSync(runLogFile(h.setup.homeConfig, 'press-play'), 'FAILED: start: the settings file is not usable\n');
+    h.setup.alive = () => true;
+    let page = h.of('press-play');
+    assert.equal(page.lastRun, null, 'a run still going is not an ended one');
+    k.handlers.exit(1, null);
+    h.setup.alive = () => true; // even if the id is still answering, an ended record is not a live run
+    page = h.of('press-play');
+    assert.equal(page.running, null);
+    assert.equal(page.lastRun.exitCode, 1);
+    assert.match(page.lastRun.log, /settings file is not usable/);
+    const html = renderLastRun(page);
+    assert.match(html, /The Last Run Ended Early/);
+    assert.match(html, /exit code 1/);
+    assert.match(html, /settings file is not usable/);
+    // a run that stopped for him (exit 3) is not shown as a failure
+    // (an end is written once; this is a second run's record)
+    writeFileSync(runFile(h.setup.homeConfig, 'press-play'), JSON.stringify({ pid: 424242, startedAt: '2026-12-24T10:00:00.000Z', by: 'Phoebe' }));
+    k.handlers.exit(3, null);
+    assert.equal(renderLastRun(h.of('press-play')), '');
+  } finally { h.cleanup(); }
+});
+
+test('a start is refused while a Terminal-started run holds the lock, and a lock whose process is no longer the wizard does not block', () => {
+  const h = setupHome();
+  try {
+    const k = runKit(h);
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    writeFileSync(lockFile(h.setup.homeConfig, 'press-play'), JSON.stringify({ pid: 31337, startedAt: '2026-12-24T10:00:00.000Z' }));
+    assert.throws(() => startSetup(h.setup, 'press-play', { by: BY, spawn: k.spawn, alive: (pid) => pid === 31337 }), (err) => err.code === 'already-running' && /from a Terminal/.test(err.message) && /31337/.test(err.message));
+    h.setup.alive = (pid) => pid === 31337;
+    assert.equal(h.of('press-play').running.terminal, true);
+    h.setup.alive = undefined;
+    // the id is now some other program: no longer a live wizard
+    const started = startSetup(h.setup, 'press-play', { by: BY, spawn: k.spawn, alive: () => false });
+    assert.equal(started.run.pid, 424242);
+  } finally { h.cleanup(); }
+});
+
+test('wizardAlive needs the command to be the wizard, not just the id to answer', () => {
+  assert.equal(wizardAlive(1, () => 'node --disable-warning=ExperimentalWarning /x/scripts/onboard/onboard.mjs --project a --no-prompt'), true);
+  assert.equal(wizardAlive(1, () => '/usr/bin/vim notes.txt'), false);
+  assert.equal(wizardAlive(1, () => null), false);
+});
+
+test('the wizard takes the lock itself: a second take is refused while the first holds it, and release frees it', () => {
+  const h = setupHome();
+  try {
+    const live = () => true;
+    const first = takeLock(h.setup.homeConfig, 'press-play', { pid: 111, alive: live });
+    assert.equal(first.ok, true);
+    const second = takeLock(h.setup.homeConfig, 'press-play', { pid: 222, alive: live });
+    assert.equal(second.ok, false);
+    assert.equal(second.holder.pid, 111);
+    first.release();
+    assert.equal(takeLock(h.setup.homeConfig, 'press-play', { pid: 222, alive: live }).ok, true);
+    // a stale lock is taken over
+    assert.equal(takeLock(h.setup.homeConfig, 'press-play', { pid: 333, alive: () => false }).ok, true);
+  } finally { h.cleanup(); }
+});
+
+test('a record that cannot be written stops the run it just made and answers with the failure', () => {
+  const h = setupHome();
+  try {
+    const k = runKit(h);
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    // a folder appears where the record goes once the child is made: the write fails
+    const spawn = (...a) => { const c = k.spawn(...a); mkdirSync(runFile(h.setup.homeConfig, 'press-play')); return c; };
+    assert.throws(() => startSetup(h.setup, 'press-play', { by: BY, spawn, alive: () => false }), (err) => err.status === 500 && err.code === 'not-written');
+    assert.deepEqual(k.kills, ['SIGTERM']);
+  } finally { h.cleanup(); }
+});
+
+test('already-running says where a setup with no open step is, not "its first step"', () => {
+  const h = setupHome();
+  try {
+    const k = runKit(h);
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    h.state('press-play', { outcomes: Object.fromEntries(SETUP_STEPS.map((s) => [s, 'done'])) });
+    writeFileSync(lockFile(h.setup.homeConfig, 'press-play'), JSON.stringify({ pid: 31337, startedAt: '2026-12-24T10:00:00.000Z' }));
+    assert.throws(() => startSetup(h.setup, 'press-play', { by: BY, spawn: k.spawn, alive: () => true }), (err) => /between steps/.test(err.message) && !/first step/.test(err.message));
+  } finally { h.cleanup(); }
+});
+
+test('while a run is going the setup page draws the running box with no Start Setup button, and the start message goes up after the redraw', () => {
+  const h = setupHome();
+  try {
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    h.state('press-play', { outcomes: { look: 'done' } });
+    const page = { ...h.of('press-play'), running: { pid: 5, startedAt: '2026-12-24T10:00:00.000Z', by: 'Phoebe', actsFor: 1 } };
+    const html = renderSetupNext(page);
+    assert.match(html, /data-next="running"/);
+    assert.match(html, /Started by Phoebe/);
+    assert.doesNotMatch(html, /start-setup/);
+    const app = readFileSync(new URL('./web/page-projects.mjs', import.meta.url), 'utf8');
+    const press = app.slice(app.indexOf('/start`'));
+    assert.ok(press.indexOf('await route();') < press.indexOf('The setup has started'), 'route() clears the message, so it is shown after it');
+  } finally { h.cleanup(); }
+});
+
+test('a program that cannot be launched answers with a failure and does not take the tracker down', async () => {
+  const h = setupHome();
+  try {
+    runKit(h);
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    // the real spawn, with a program that is not there: no process id, and an 'error' event a moment later
+    const spawn = (cmd, args, opts) => realSpawn(join(h.dir, 'no-such-node'), args, opts);
+    assert.throws(() => startSetup(h.setup, 'press-play', { by: BY, spawn, alive: () => false }), (err) => err.status === 500 && err.code === 'not-started');
+    await new Promise((resolve) => setTimeout(resolve, 100)); // an unhandled 'error' event would end this process here
+  } finally { h.cleanup(); }
+});
+
+test('a start on a finished setup is refused with 409 and nothing starts', () => {
+  const h = setupHome();
+  try {
+    const k = runKit(h);
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    h.state('press-play', { outcomes: Object.fromEntries(SETUP_STEPS.map((s) => [s, 'done'])), finished: true });
+    assert.throws(() => startSetup(h.setup, 'press-play', { by: BY, spawn: k.spawn, alive: () => false }), (err) => err.status === 409 && err.code === 'already-finished');
+  } finally { h.cleanup(); }
+});
+
+test('wizardAlive with a slug accepts only that project\'s wizard', () => {
+  const cmd = (slug) => () => `node /x/scripts/onboard/onboard.mjs --project ${slug} --no-prompt`;
+  assert.equal(wizardAlive(1, cmd('press-play'), 'press-play'), true);
+  assert.equal(wizardAlive(1, cmd('other-one'), 'press-play'), false);
+  assert.equal(wizardAlive(1, cmd('press-play-two'), 'press-play'), false);
+});
+
+test('the wizard writes its own end into the run record; a record whose process is gone shows as ended, until a later run moves the state on', () => {
+  const h = setupHome();
+  try {
+    const k = runKit(h);
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    startSetup(h.setup, 'press-play', { by: BY, spawn: k.spawn, alive: () => true });
+    recordRunEnd(h.setup.homeConfig, 'press-play', { pid: 424242, code: 1, now: () => Date.parse('2026-12-24T11:00:00Z') });
+    let run = JSON.parse(readFileSync(runFile(h.setup.homeConfig, 'press-play'), 'utf8'));
+    assert.equal(run.exitCode, 1);
+    assert.equal(run.endedAt, '2026-12-24T11:00:00.000Z');
+    assert.equal(h.of('press-play').lastRun.exitCode, 1);
+    // a record of someone else's pid is left alone
+    recordRunEnd(h.setup.homeConfig, 'press-play', { pid: 99, code: 0 });
+    assert.equal(JSON.parse(readFileSync(runFile(h.setup.homeConfig, 'press-play'), 'utf8')).exitCode, 1);
+    // a later run got on: the state file is newer than the end
+    h.state('press-play', { outcomes: { look: 'done' } });
+    utimesSync(join(h.setup.homeConfig.logDir, 'onboard', 'press-play.state.json'), new Date('2026-12-24T12:00:00Z'), new Date('2026-12-24T12:00:00Z'));
+    assert.equal(h.of('press-play').lastRun, null);
+    // a record with no end, and no process: ended, how not known
+    writeFileSync(runFile(h.setup.homeConfig, 'press-play'), JSON.stringify({ pid: 424242, startedAt: '2026-12-24T10:00:00.000Z', by: 'Phoebe' }));
+    utimesSync(join(h.setup.homeConfig.logDir, 'onboard', 'press-play.state.json'), new Date('2020-01-01T00:00:00Z'), new Date('2020-01-01T00:00:00Z'));
+    h.setup.alive = () => false;
+    const page = h.of('press-play');
+    assert.equal(page.lastRun.exitCode, null);
+    assert.match(renderLastRun(page), /how is not known/);
+  } finally { h.cleanup(); }
+});
+
+test('an unreadable state file does not refuse a start, and times are shown in Mountain time', () => {
+  const h = setupHome();
+  try {
+    const k = runKit(h);
+    saveAnswers(h.setup, 'press-play', PRESS_PLAY);
+    writeFileSync(join(h.setup.homeConfig.logDir, 'onboard', 'press-play.state.json'), '{not json');
+    writeFileSync(lockFile(h.setup.homeConfig, 'press-play'), JSON.stringify({ pid: 31337, startedAt: '2026-12-25T03:50:06.980Z' }));
+    assert.throws(() => startSetup(h.setup, 'press-play', { by: BY, spawn: k.spawn, alive: () => true }), (err) => err.code === 'already-running' && /an unknown step/.test(err.message) && /2026-12-24 20:50:06 MT/.test(err.message) && !/Z\b/.test(err.message));
+    h.setup.alive = () => true;
+    h.state('press-play', {});
+    const html = renderSetupNext(h.of('press-play'));
+    assert.doesNotMatch(html, /2026-12-25T03/);
   } finally { h.cleanup(); }
 });
