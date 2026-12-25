@@ -166,7 +166,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve4, resolveCname } from 'node:dns/promises';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { CONFIG_FILE, findConfigFile, loadProjectConfig, ProjectConfigError, withProjectNames } from '../../lib/projectConfig.mjs';
@@ -723,6 +723,7 @@ export async function onboard(opts, deps) {
     try { return { ok: true, json: JSON.parse(r.out || 'null') }; } catch { return { ok: false, r: { ...r, err: 'not JSON' } }; }
   };
 
+  const askedSavedFile = join(onboardDir(homeConfig), `${slug}.asked.txt`);
   let step = 'answers';
   // The protect step's note when GitHub's plan will not lock main (SP-382), else null.
   let unlocked = null;
@@ -730,6 +731,19 @@ export async function onboard(opts, deps) {
     // ── answers ──────────────────────────────────────────────────────────
     await begin(step);
     const aFile = answersFile(homeConfig, slug);
+    // Dane's words, kept beside the answers so a rerun without the flag (the
+    // setup page's resume command has none) still files them on the ticket.
+    if (opts.askedFile) {
+      const given = resolve(expandHome(opts.askedFile));
+      const words = deps.readText(given);
+      if (words == null) fail(step, `--asked-file ${given} does not exist (or is not a file)`);
+      if (!words.trim()) fail(step, `--asked-file ${given} is empty; it must hold Dane's words`);
+      try {
+        deps.mkdir?.(dirname(askedSavedFile));
+        deps.writeText(askedSavedFile, words);
+      } catch (err) { fail(step, `could not keep Dane's words in ${askedSavedFile}: ${err.code || err.message}`); }
+      if (deps.readText(askedSavedFile) !== words) fail(step, `${askedSavedFile} did not read back as written`);
+    }
     let raw = {};
     const text = deps.readText(aFile);
     if (text != null) {
@@ -1734,7 +1748,9 @@ export async function onboard(opts, deps) {
         }
         const left = holders();
         if (left.length) fail(step, `${SETUP_BRANCH} is still held by the worktree at ${left.join(', ')} after removing it`);
-        const r = npm('onboard:lanes', ['--checkout', checkout, '--branch', SETUP_BRANCH, '--pr', prUrl, ...(opts.askedFile ? ['--asked-file', opts.askedFile] : [])], { show: true });
+        // The file given this run, else the copy a first run saved beside the answers (the setup page resumes without the flag).
+        const askedForLanes = opts.askedFile ? resolve(expandHome(opts.askedFile)) : (deps.exists(askedSavedFile) ? askedSavedFile : null);
+        const r = npm('onboard:lanes', ['--checkout', checkout, '--branch', SETUP_BRANCH, '--pr', prUrl, ...(askedForLanes ? ['--asked-file', askedForLanes] : [])], { show: true });
         if (r.code !== 0) fail(step, `onboard:lanes exit ${r.code} (its FAILED line is above)`);
         ticket = linkedTicket();
         if (!ticket) fail(step, `onboard:lanes finished, but ${prUrl} does not link a ticket`);
@@ -1880,7 +1896,9 @@ export async function onboard(opts, deps) {
     // commit, and its merge commit is on origin/main. GitHub's copy goes first
     // (read back), then the local one. Any doubt leaves both, with a note.
     const local = g('rev-parse', '--verify', '--quiet', `refs/heads/${SETUP_BRANCH}`);
-    const remote = g('ls-remote', '--exit-code', '--heads', 'origin', SETUP_BRANCH);
+    // The full ref name: the short one also matches a branch such as backup/spirality-setup.
+    const SETUP_REF = `refs/heads/${SETUP_BRANCH}`;
+    const remote = g('ls-remote', '--exit-code', '--heads', 'origin', SETUP_REF);
     const notes = [];
     if (remote.code !== 0 && remote.code !== 2) {
       notes.push(`could not tell whether origin still has ${SETUP_BRANCH}: ${last(remote.err || remote.out) || `exit ${remote.code}`}`);
@@ -1903,13 +1921,19 @@ export async function onboard(opts, deps) {
         const doubt = why(remoteTip, "GitHub's");
         if (doubt) notes.push(`GitHub's ${SETUP_BRANCH} branch was left: ${doubt}`);
         else {
-          const del = g('push', 'origin', '--delete', SETUP_BRANCH);
-          const after = g('ls-remote', '--exit-code', '--heads', 'origin', SETUP_BRANCH);
+          // A lease on the proven commit: if the branch moved since it was read, GitHub refuses and it is left.
+          const del = g('push', `--force-with-lease=${SETUP_REF}:${remoteTip}`, 'origin', `:${SETUP_REF}`);
+          const after = g('ls-remote', '--exit-code', '--heads', 'origin', SETUP_REF);
           if (after.code === 2) {
             remoteGone = true;
             didHere.push(`GitHub's ${SETUP_BRANCH} branch deleted (${prFor(remoteTip).url} merged it from that commit), read back gone`);
+          } else if (after.code === 0 && after.out.trim().split(/\s+/)[0] !== remoteTip) {
+            // The branch moved after its commit was proven merged: the lease refused, nothing was removed.
+            notes.push(`GitHub's ${SETUP_BRANCH} branch was left: it moved from ${remoteTip.slice(0, 7)} (proven merged) to ${after.out.trim().split(/\s+/)[0].slice(0, 7)} before it could be removed`);
+          } else if (after.code === 0) {
+            fail(step, `git push origin --delete ${SETUP_BRANCH} in ${checkout} did not remove it from GitHub: origin still has it`);
           } else {
-            fail(step, `git push origin --delete ${SETUP_BRANCH} in ${checkout} did not remove it from GitHub: ${last(del.err || del.out) || (after.code === 0 ? 'origin still has it' : `read-back exit ${after.code}`)}`);
+            fail(step, `git push origin --delete ${SETUP_BRANCH} in ${checkout} ran, but GitHub could not be read back to see whether it is gone: ${last(after.err || after.out) || `read-back exit ${after.code}`}`);
           }
         }
       }
@@ -1985,7 +2009,7 @@ export function parseOnboardArgs(argv) {
     else if (a === '--no-prompt') opts.noPrompt = true;
     else if (a === '--asked-file') {
       opts.askedFile = argv[++i];
-      if (!opts.askedFile) return { error: '--asked-file needs the file that holds Dane\'s words' };
+      if (!opts.askedFile || opts.askedFile.startsWith('--')) return { error: '--asked-file needs the file that holds Dane\'s words' };
     }
     else if (a === '--merge-wait-minutes') {
       const n = Number(argv[++i]);

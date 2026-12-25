@@ -313,11 +313,16 @@ function makeWorld(t) {
       if (args[0] === 'ls-remote' && args[1] === '--tags') {
         return ok(w.cut.map((name, i) => `${String(i + 1).repeat(40)}\trefs/tags/${name}`).join('\n'));
       }
-      if (args[0] === 'ls-remote') return w.remoteSetup ? ok(`${SETUP_TIP}\trefs/heads/spirality-setup`) : no('', 2);
-      if (args[0] === 'push' && args.join(' ') === 'push origin --delete spirality-setup') {
+      if (args[0] === 'ls-remote') {
+        if (w.readBackFails && w.deleted) return no('fatal: unable to access origin: could not resolve host', 128);
+        return w.remoteSetup ? ok(`${w.deleted && w.movedTo ? w.movedTo : SETUP_TIP}\trefs/heads/spirality-setup`) : no('', 2);
+      }
+      if (args[0] === 'push' && args.join(' ') === `push --force-with-lease=refs/heads/spirality-setup:${SETUP_TIP} origin :refs/heads/spirality-setup`) {
+        w.deleted = true;
         if (w.deleteRefused) return no(w.deleteRefused, 1);
+        if (w.movedTo) return no('! [rejected] spirality-setup (stale info)', 1);
         if (!w.deleteSticks) w.remoteSetup = false;
-        return ok();
+        return ok(' - [deleted] spirality-setup');
       }
       if (args[0] === 'branch' && args[1] === '-D' && args[2] === 'spirality-setup') { w.localSetup = false; return ok(); }
       if (args[0] === 'worktree' && args[1] === 'list') {
@@ -700,12 +705,12 @@ test('GitHub keeps the setup branch (a hand merge) and both copies go on proof, 
   const { w, go, logFile } = makeWorld(t);
   w.keepRemote = true;
   assert.equal(await go(), 0, out(w));
-  const push = w.calls.indexOf('git push origin --delete spirality-setup');
+  const push = w.calls.findIndex((c) => c.startsWith('git push --force-with-lease=refs/heads/spirality-setup:'));
   const local = w.calls.indexOf('git branch -D spirality-setup');
   assert.ok(push >= 0 && local > push, 'GitHub first, then the local copy');
   assert.equal(w.remoteSetup, false);
   assert.equal(w.localSetup, false);
-  assert.ok(w.calls.slice(push + 1).some((c) => c.startsWith('git ls-remote --exit-code --heads origin spirality-setup')), 'read back from GitHub');
+  assert.ok(w.calls.slice(push + 1).some((c) => c.startsWith('git ls-remote --exit-code --heads origin refs/heads/spirality-setup')), 'read back from GitHub');
   assert.match(checkoutLine(w), /GitHub's spirality-setup branch deleted .* read back gone; the local spirality-setup branch deleted/);
 });
 
@@ -714,7 +719,7 @@ test('both copies of the setup branch stay, each with its reason, when no merged
   w.keepRemote = true;
   w.mergedFrom = 'fff0000aaa';
   assert.equal(await go(), 0, out(w));
-  assert.ok(!w.calls.includes('git push origin --delete spirality-setup'));
+  assert.ok(!w.calls.some((c) => c.startsWith('git push --force-with-lease')));
   assert.ok(!w.calls.includes('git branch -D spirality-setup'));
   assert.equal(w.remoteSetup, true);
   assert.equal(w.localSetup, true);
@@ -734,21 +739,77 @@ test('a GitHub deletion that did not happen is a failure, never done', async (t)
   }
 });
 
-test('the lanes step is handed --asked-file on a first run and again on a rerun after a failure', async (t) => {
+test('a setup branch that moved after the proof is refused by the lease and left, with a note', async (t) => {
+  const { w, go } = makeWorld(t);
+  w.keepRemote = true;
+  w.movedTo = '9'.repeat(40);
+  assert.equal(await go(), 0, out(w));
+  assert.equal(w.remoteSetup, true, 'GitHub keeps it');
+  assert.equal(w.localSetup, true);
+  assert.ok(!w.calls.includes('git branch -D spirality-setup'));
+  assert.ok(w.printed.some((l) => /GitHub's spirality-setup branch was left: it moved from def5678 \(proven merged\) to 9999999/.test(l)), out(w));
+});
+
+test('a read-back that cannot reach GitHub says so, not that the delete failed', async (t) => {
+  const { w, go } = makeWorld(t);
+  w.keepRemote = true;
+  w.readBackFails = true;
+  assert.equal(await go(), 1, out(w));
+  assert.match(out(w), /^FAILED: checkout: .* GitHub could not be read back .*could not resolve host/m);
+  assert.ok(!out(w).includes('[deleted]'));
+});
+
+test('the removal is leased on the proven commit and asks for the exact ref', async (t) => {
+  const { w, go } = makeWorld(t);
+  w.keepRemote = true;
+  assert.equal(await go(), 0, out(w));
+  assert.ok(w.calls.some((c) => c.startsWith('git push --force-with-lease=refs/heads/spirality-setup:') && c.endsWith(' origin :refs/heads/spirality-setup')));
+  assert.ok(w.calls.filter((c) => c.startsWith('git ls-remote --exit-code')).every((c) => c.endsWith('refs/heads/spirality-setup')));
+});
+
+test('the lanes step is handed --asked-file on a first run, a rerun with it, and a rerun without it (the setup page resumes with no flag)', async (t) => {
   const { w, go, homeOpts, reset } = makeWorld(t);
+  const dir = w.dir;
   const lanesCall = () => w.calls.find((c) => c.includes('onboard:lanes'));
+  const words = join(dir, 'his-words.txt');
+  writeFileSync(words, 'go ahead, and keep it small\n');
   w.fail = 'lanes';
-  assert.equal(await homeOpts({ askedFile: '/tmp/his-words.txt' }), 1, out(w));
-  assert.match(lanesCall(), /--asked-file \/tmp\/his-words\.txt/);
-  assert.match(out(w), /npm run onboard -- --project pressplay --asked-file '?\/tmp\/his-words\.txt'?/, 'the rerun line carries it');
+  assert.equal(await homeOpts({ askedFile: words }), 1, out(w));
+  assert.ok(lanesCall().includes(`--asked-file ${words}`), lanesCall());
+  assert.match(out(w), /npm run onboard -- --project pressplay --asked-file '?.*his-words\.txt'?/, 'the rerun line carries it');
   w.fail = null;
   reset();
-  assert.equal(await homeOpts({ askedFile: '/tmp/his-words.txt' }), 0, out(w));
-  assert.match(lanesCall(), /--asked-file \/tmp\/his-words\.txt/);
-  // With none given, no flag: the ticket says the words were not recorded.
+  assert.equal(await homeOpts({ askedFile: words }), 0, out(w));
+  assert.ok(lanesCall().includes(`--asked-file ${words}`));
+  // A rerun with NO flag still has the words: the first run kept a copy.
+  const again = makeWorld(t);
+  const words2 = join(again.w.dir, 'w.txt');
+  writeFileSync(words2, 'his exact words\n');
+  again.w.fail = 'lanes';
+  assert.equal(await again.homeOpts({ askedFile: words2 }), 1, out(again.w));
+  rmSync(words2);
+  again.w.fail = null;
+  again.reset();
+  assert.equal(await again.go(), 0, out(again.w));
+  const call = again.w.calls.find((c) => c.includes('onboard:lanes'));
+  const saved = call.split('--asked-file ')[1].split(' ')[0];
+  assert.equal(readFileSync(saved, 'utf8'), 'his exact words\n', 'byte for byte');
+  // With none ever given, no flag: the ticket says the words were not recorded.
   const other = makeWorld(t);
   assert.equal(await other.go(), 0, out(other.w));
   assert.ok(!other.w.calls.find((c) => c.includes('onboard:lanes')).includes('--asked-file'));
+});
+
+test('--asked-file is checked at the start: a missing or empty file stops the setup before anything is made', async (t) => {
+  for (const [what, make] of [['missing', () => null], ['empty', (p) => writeFileSync(p, '  \n')]]) {
+    const { w, homeOpts } = makeWorld(t);
+    const file = join(w.dir, 'nope.txt');
+    make(file);
+    assert.equal(await homeOpts({ askedFile: file }), 1, what);
+    assert.match(out(w), /^FAILED: answers: --asked-file .*(does not exist|is empty)/m, what);
+    assert.ok(!w.calls.some((c) => c.startsWith('npm') || c.startsWith('gh')), `${what}: nothing ran`);
+  }
+  assert.match(parseOnboardArgs(['--project', 'pressplay', '--asked-file', '--no-prompt']).error, /--asked-file needs/);
 });
 
 test('a failure at answers: an answer that does not check out is taken back out, and the rerun asks only that one', async (t) => {
