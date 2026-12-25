@@ -7,20 +7,10 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { boardTasks, closestToLaunching, renderClosest, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions } from './render.mjs';
+import { boardTasks, closestToLaunching, renderClosest, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions, setBoxPick, clearBoxPick, boxPickFor } from './render.mjs';
 import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
-
-/**
- * The project picked in the box in All Projects, or null (SP-723). Held here
- * so the page's redraws keep it; a reload, or filing from the form, asks again.
- */
-let boxProject = null;
-// The page the pick was made on, and its address: a pick is kept only across redraws of that one address (a project's page starts on its own project, SP-748).
-let boxPage = null;
-let boxAddress = null;
-const addressNow = () => globalThis.location?.pathname ?? null;
 
 /** The green button that opens the Add Task box: on the trail's row in the standard Tasks header (app.mjs tasksHeader, SP-732). */
 export const ADD_TASK_BUTTON = '<button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task</button>';
@@ -38,7 +28,7 @@ export function renderAddTask({ projects, project, projectName }) {
   const suggesting = savedSuggestSwitch();
   // The project Suggest Next Tasks reads: the one shown, or in All Projects the one picked in the box, if any (SP-723).
   // Choosing Pick a Project in the box on a project's page is not kept: the redraw starts again on the page's project (SP-748).
-  const picked = boxPage === project && boxAddress === addressNow() ? projects.find((p) => p.slug === boxProject)?.slug : null;
+  const picked = projects.find((p) => p.slug === boxPickFor(project))?.slug ?? null;
   const suggestFor = picked ?? project;
   return `
     <section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>
@@ -417,9 +407,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     }
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* nothing kept */ }
     // The next task asks for its project again: never guessed from the last one (SP-402).
-    boxProject = null;
-    boxPage = null;
-    boxAddress = null;
+    clearBoxPick();
     // The ticket is filed first; then each file goes up on its own, so one
     // that fails is named and the rest, and the ticket, still stand.
     const uploaded = [];
@@ -544,7 +532,7 @@ function wireSuggestSwitch() {
  * `shown`, the project the page shows. With no `shown` (All Projects,
  * SP-723) it reads the project picked in the box's own picker: nothing can
  * be run until one is, and picking another draws that project's part in its
- * place. The pick (boxProject) never changes the page's own project filter.
+ * place. The pick (render.mjs) never changes the page's own project filter.
  */
 export function wireSuggestSide(shown, view) {
   wireSuggestSwitch();
@@ -552,9 +540,7 @@ export function wireSuggestSide(shown, view) {
   const pick = box.querySelector('#add-project');
   const wire = () => { if (pick.value) wireSuggestNext(pick.value, view, { shown, keepName: pick.selectedOptions[0].textContent }); };
   pick.addEventListener('change', () => {
-    boxProject = pick.value || null;
-    boxPage = shown;
-    boxAddress = addressNow();
+    setBoxPick(pick.value || null, shown);
     // The picked option is now the drawn one, so the page's own redraw is not held back by it.
     for (const o of pick.options) o.defaultSelected = o.selected;
     box.querySelector('.suggest-part').innerHTML = pick.value ? renderSuggestPart(pick.value) : '';
@@ -727,9 +713,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
   const redrawFiled = async () => {
     pick.disabled = true;
     try {
-      boxProject = null;
-      boxPage = null;
-      boxAddress = null;
+      clearBoxPick();
       const moved = openProject(shown, slug, view);
       await drawAgain(() => drawView(shown == null ? null : slug, view), { moved });
     } finally { pick.disabled = false; }

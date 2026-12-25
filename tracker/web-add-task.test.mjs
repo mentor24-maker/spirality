@@ -15,6 +15,7 @@ import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { pageScript } from './pageScripts.mjs';
+import { setBoxPick, clearBoxPick, boxPickFor, forgetBoxPick } from './web/render.mjs';
 import { WEB, fixture, addTaskBox, tasksHeaderSource } from './webTestKit.mjs';
 
 // ── A new request ────────────────────────────────────────────────────────────
@@ -1081,7 +1082,7 @@ test('renderClosest: the id links to the ticket, the project is named only in Al
 
 test('after a filing the project picker stays locked until the page is drawn again, and the shared About box is wired once however often the pick changes (SP-722)', () => {
   const { wire } = suggestWire();
-  assert.match(wire, /const redrawFiled = async \(\) => \{\s*pick\.disabled = true;\s*try \{\s*boxProject = null;\s*boxPage = null;\s*boxAddress = null;\s*const moved = openProject\(shown, slug, view\);\s*await drawAgain\(\(\) => drawView\(shown == null \? null : slug, view\), \{ moved \}\);\s*\} finally \{ pick\.disabled = false; \}\s*\};/);
+  assert.match(wire, /const redrawFiled = async \(\) => \{\s*pick\.disabled = true;\s*try \{\s*clearBoxPick\(\);\s*const moved = openProject\(shown, slug, view\);\s*await drawAgain\(\(\) => drawView\(shown == null \? null : slug, view\), \{ moved \}\);\s*\} finally \{ pick\.disabled = false; \}\s*\};/);
   assert.equal(wire.match(/await redrawFiled\(\);/g).length, 3, 'the map, the checklist and File in This Order');
   assert.equal(wire.match(/drawAgain\(/g).length, 1, 'no filing redraws around the lock');
   assert.match(wire, /info\.onclick = /);
@@ -1143,11 +1144,11 @@ test('the Project dropdown wears a 3px green border exactly while it reads Pick 
 test('a pick in the box lasts only across redraws of the address it was made on, and filing clears it; a move of address renews the page\'s refresh (SP-748)', () => {
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   const app = readFileSync(WEB('app.mjs'), 'utf8');
-  assert.match(add, /const picked = boxPage === project && boxAddress === addressNow\(\) \? projects/, 'another address starts on the page\'s project');
-  assert.match(add, /boxPage = shown;\s*boxAddress = addressNow\(\);/, 'the address is kept with the pick');
+  assert.match(add, /const picked = projects.find\(\(p\) => p\.slug === boxPickFor\(project\)\)/, 'another address starts on the page\'s project');
+  assert.match(add, /setBoxPick\(pick\.value \|\| null, shown\);/, 'the address is kept with the pick');
   assert.match(add, /Choosing Pick a Project in the box on a project's page is not kept/, 'the fall-back to the page\'s project is the decision');
   const filed = /const redrawFiled = async \(\) => \{[\s\S]*?\n  \};/.exec(add)[0];
-  assert.match(filed, /boxProject = null;\s*boxPage = null;\s*boxAddress = null;/, 'the Suggest side\'s filing clears the pick');
+  assert.match(filed, /clearBoxPick\(\);/, 'the Suggest side\'s filing clears the pick');
   assert.match(filed, /const moved = openProject\(shown, slug, view\);\s*await drawAgain\(\(\) => drawView\(shown == null \? null : slug, view\), \{ moved \}\);/);
   assert.match(add, /await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\), \{ moved \}\);/);
   assert.match(add, /history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);\s*return true;/);
@@ -1159,4 +1160,22 @@ test('Closest to Launching names the project when unfiltered and says a failed r
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   assert.match(add, /\{ named: shown == null \|\| !pick\.value \}/);
   assert.match(add, /if \(readFailed && pick\.value && pick\.value !== shown\) \{ area\.innerHTML = readFailed; return; \}/);
+});
+
+test('a pick in the box is dropped when the address changes, and kept across redraws of the same address (SP-748)', () => {
+  const before = globalThis.location;
+  try {
+    globalThis.location = { pathname: '/list/alpha' };
+    setBoxPick('beta', 'alpha');
+    forgetBoxPick();
+    assert.equal(boxPickFor('alpha'), 'beta', 'a redraw on the same address keeps the pick');
+    globalThis.location = { pathname: '/docs' };
+    forgetBoxPick();
+    globalThis.location = { pathname: '/list/alpha' };
+    forgetBoxPick();
+    assert.equal(boxPickFor('alpha'), null, 'coming back starts on the page\'s own project');
+    setBoxPick('beta', 'alpha');
+    clearBoxPick();
+    assert.equal(boxPickFor('alpha'), null, 'filing clears it');
+  } finally { globalThis.location = before; clearBoxPick(); }
 });
