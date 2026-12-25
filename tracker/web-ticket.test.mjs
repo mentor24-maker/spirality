@@ -1501,7 +1501,7 @@ test('both Deletes confirm before any request, show a refusal on the page, and k
   assert.ok(listHandler, 'the bin has a click handler');
   assert.match(listHandler, /^\s*if \(!confirm\(deleteQuestion\(\{ id, name: names\.get\(id\) \}\)\)\) return;/);
   assert.match(listHandler, /catch \(err\) \{[\s\S]*showMessage\(\{ kind: 'error', text: deleteRefusal\(id, err\) \}\);\s*button\.disabled = false;\s*return;/);
-  assert.match(listHandler, /\}\s*await drawAgain\(\(\) => again\(\)\);\s*showMessage\(\{ kind: 'success', text: `Deleted \$\{id\}\.` \}\);$/, 'only a delete that succeeded redraws the list (the Tasks page, or the Overview it is drawn into, SP-440)');
+  assert.match(listHandler, /\}\s*try \{\s*await drawAgain\(\(\) => again\(\)\);\s*\} catch \(err\) \{[\s\S]*?return;\s*\}\s*showMessage\(\{ kind: 'success', text: `Deleted \$\{id\}\.` \}\);$/, 'only a delete that succeeded redraws the list (the Tasks page, or the Overview it is drawn into, SP-440)');
   const pageHandler = /deleteForm\?\.addEventListener\('submit', async \(e\) => \{([\s\S]*?)\n  \}\);/.exec(app)?.[1];
   assert.ok(pageHandler, 'the Delete button has a submit handler');
   assert.match(pageHandler, /^\s*e\.preventDefault\(\);\s*if \(!confirm\(deleteQuestion\(t\)\)\) return;/);

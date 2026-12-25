@@ -384,7 +384,13 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
         button.disabled = false;
         return;
       }
-      await drawAgain(() => again());
+      try {
+        await drawAgain(() => again());
+      } catch (err) {
+        if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${id} was deleted, but the page could not show it.`);
+        showMessage({ kind: 'error', text: `Deleted ${id}, but the page could not refresh (${err.message}). Reload to see the list as stored.` });
+        return;
+      }
       showMessage({ kind: 'success', text: `Deleted ${id}.` });
     });
   }
@@ -511,7 +517,7 @@ function wireListPickers(board, said, again) {
    * Live is open again.
    */
   const wire = (root) => {
-    if (said && root === main) showMessage({ kind: said.error ? 'error' : 'success', text: `${calls(said.field, said.id)}: ${said.text}${/[.!?]$/.test(said.text) ? '' : '.'}` });
+    if (said && root === main) showMessage({ kind: said.error ? 'error' : 'success', text: `${calls(said.field, said.id)}: ${said.text}${/[.!?]$/.test(said.text) ? '' : '.'}` }, { afterSave: true });
     for (const select of selectsIn(root)) {
       const field = fieldOf(select);
       const picker = LIST_PICKERS[field];

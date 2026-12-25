@@ -181,3 +181,34 @@ test('SP-757: an error stays on the strip across the timed refresh, and a read t
   const addTask = WEB('page-add-task.mjs');
   assert.match(addTask, /could not be drawn again: \$\{err\.message\}`, 'error'\);\s*return;\s*\}\s*\/\/[^\n]*\n\s*unsay\(\);\s*\}\);/, 'a successful filing takes its progress line back');
 });
+
+test('SP-757: a delete whose redraw fails says the ticket was deleted and never leaves "Deleting…" on the strip', () => {
+  const tasks = WEB('page-tasks.mjs');
+  const del = tasks.slice(tasks.indexOf('function wireDelete'), tasks.indexOf('Size each Lanes cell'));
+  assert.match(del, /try \{\s*await drawAgain\(\(\) => again\(\)\);\s*\} catch \(err\) \{\s*if \(err instanceof SignedOut\) return drawSignIn\(`You were signed out; \$\{id\} was deleted, but the page could not show it\.`\);\s*showMessage\(\{ kind: 'error', text: `Deleted \$\{id\}, but the page could not refresh \(\$\{err\.message\}\)\. Reload to see the list as stored\.` \}\);\s*return;\s*\}/);
+});
+
+test('SP-757: every success that says Saved on Task Details and the List is the small card', () => {
+  const tasks = WEB('page-tasks.mjs');
+  assert.match(tasks, /\$\{said\.text\}\$\{\/\[\.!\?\]\$\/\.test\(said\.text\) \? '' : '\.'\}` \}, \{ afterSave: true \}\);/, 'the List\'s Save');
+  const ticket = WEB('page-ticket.mjs');
+  assert.match(ticket, /showMessage\(\{ kind: 'success', text: 'Saved\.' \}, \{ afterSave: true \}\);/, 'Approve and Reject');
+  assert.match(ticket, /: said\.text \}, \{ afterSave: Boolean\(said\.field\) \}\);/, 'the Name, Description and field Saves');
+  // Posted, deleted and filed results stay on the plain strip.
+  assert.doesNotMatch(ticket, /Comment posted[^\n]*afterSave/);
+});
+
+test('SP-757: a read that fails on the timed refresh says so beside the page, names every read that failed, and goes when a refresh works', () => {
+  const app = pageScript();
+  const refresh = app.slice(app.indexOf('async function refreshPage'), app.indexOf('/** What a read\'s address'));
+  assert.match(refresh, /Promise\.allSettled\(/, 'every read is waited for, so two failing together are both seen');
+  assert.match(refresh, /if \(failed\.length\) return showStale\(failed\);\s*clearStale\(\);/, 'a failure is shown; a clean refresh takes the line away');
+  assert.doesNotMatch(refresh, /showMessage/, 'never on the strip');
+  assert.doesNotMatch(refresh, /Promise\.all\(/);
+  // A redraw that fails (route called with a place) is not silent either.
+  assert.match(app, /if \(place && !\(err instanceof SignedOut\)\) return showStale\(\[`the page itself \(\$\{err\.message\}\)`\]\);/);
+  const stale = app.slice(app.indexOf('function showStale'), app.indexOf('/** One beat'));
+  assert.match(stale, /line\.textContent = `Could not refresh \$\{failed\.join\(' or '\)\}\./, 'all failures are named in one line');
+  assert.match(stale, /main\.querySelector\('p\.stale'\)\?\.remove\(\)/);
+  assert.doesNotMatch(stale, /showMessage|clearMessage/, 'the strip is untouched');
+});

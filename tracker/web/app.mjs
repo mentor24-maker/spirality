@@ -1096,7 +1096,7 @@ export async function route({ place = null } = {}) {
     // A setup page under way follows it every few seconds (the fast beat below).
     if (kept && following) lastDrawn = { address: here(), reads, fast: true };
   } catch (err) {
-    if (place && !(err instanceof SignedOut)) return;
+    if (place && !(err instanceof SignedOut)) return showStale([`the page itself (${err.message})`]);
     lastDrawn = null;
     if (err instanceof SignedOut) drawSignIn();
     else if (notOnProject(err) && ticketAt()) drawNotOnProject({ ticket: ticketAt() });
@@ -1189,7 +1189,16 @@ async function refreshPage() {
   checking = true;
   try {
     // A page drawn every beat anyway (the Console) is not read twice to compare.
-    const now = drawn.ticking ? [] : await Promise.all([...drawn.reads].map(([path]) => api('GET', path)));
+    // Every read is waited for, so two failing together are both named, not only the first.
+    const paths = drawn.ticking ? [] : [...drawn.reads].map(([path]) => path);
+    const answers = await Promise.allSettled(paths.map((path) => api('GET', path)));
+    if (answers.some((a) => a.status === 'rejected' && a.reason instanceof SignedOut)) throw new SignedOut();
+    const failed = [...new Set(paths.flatMap((path, i) => (answers[i].status === 'rejected' ? [`${readName(path)} (${answers[i].reason.message})`] : [])))];
+    // He may have moved on while it read; the page then has its own line.
+    if (lastDrawn !== drawn || drawn.address !== here()) return;
+    if (failed.length) return showStale(failed);
+    clearStale();
+    const now = answers.map((a) => a.value);
     const changed = drawn.ticking || [...drawn.reads].some(([, before], i) => JSON.stringify(now[i]) !== before);
     // He may have moved on, or started typing, while it read.
     if (!changed || lastDrawn !== drawn || drawn.address !== here() || hold()) return;
@@ -1201,6 +1210,29 @@ async function refreshPage() {
     refreshing = false;
     checking = false;
   }
+}
+
+/** What a read's address is called in the line beside the page. */
+export function readName(path) {
+  const names = [[/^\/tickets\/[^/]+\/comments/, 'the comments'], [/^\/tickets\//, 'the ticket'], [/^\/projects\/[^/]+\/tickets/, 'the list'], [/^\/projects/, 'the projects'], [/^\/lanes|^\/console/, 'the lanes'], [/^\/waiting/, 'the waiting list']];
+  return names.find(([pattern]) => pattern.test(path))?.[1] ?? `the data at ${path.split('?')[0]}`;
+}
+
+/** Beside the page, never on the strip, so several failing together are all visible: the page stays as drawn and this line says what could not be read. */
+function showStale(failed) {
+  let line = main.querySelector('p.stale');
+  if (!line) {
+    line = document.createElement('p');
+    line.className = 'error stale';
+    line.setAttribute('role', 'alert');
+    main.prepend(line);
+  }
+  line.textContent = `Could not refresh ${failed.join(' or ')}. What shows may be out of date.`;
+}
+
+/** A refresh that read everything takes the line away. */
+function clearStale() {
+  main.querySelector('p.stale')?.remove();
 }
 
 /** One beat: the count in the tab title, then the page itself while it is in view. */

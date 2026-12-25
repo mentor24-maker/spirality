@@ -261,7 +261,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
       try {
         await drawAgain(() => drawTicket(t.id));
         afterPost();
-        showMessage({ kind: 'success', text: 'Saved.' });
+        showMessage({ kind: 'success', text: 'Saved.' }, { afterSave: true });
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn('You were signed out; the change was saved, but the page could not show it.');
         fail(`Saved, but the page could not refresh (${err.message}). Reload to see the ticket as stored.`);
@@ -318,7 +318,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
   }
   if (said) {
     if (said.message) showMessage(said.message);
-    else showMessage({ kind: said.error ? 'error' : 'success', text: said.field ? `${STRIP_FIELDS[said.field] ?? said.field}: ${said.text}.` : said.text });
+    else showMessage({ kind: said.error ? 'error' : 'success', text: said.field ? `${STRIP_FIELDS[said.field] ?? said.field}: ${said.text}.` : said.text }, { afterSave: Boolean(said.field) });
   }
   // Add Comment (SP-291), on a ticket a loop has: posted exactly as typed
   // through the same call as the reply box, the page then drawn again from
