@@ -32,7 +32,7 @@ is Spirality work, filed in Spirality's project; never mixed.
 - Every ticket touch goes through Spirality's door, `npm run clickup --
   <command>`. In a lane's pass a hook points that command at Spirality's
   folder; by hand, run it from Spirality's folder with
-  `SPIRALITY_PROJECT={{checkoutDir}}` in front. It talks to whichever tracker
+  `SPIRALITY_PROJECT` set to this project's folder in front. It talks to whichever tracker
   `spirality.project.json` names, and Doppler (project `{{dopplerProject}}`)
   supplies the token. Off the Mini, put `TRACKER_API_URL={{trackerUrl}}` in
   front of it too. Never the claude.ai connector. A session started by hand
