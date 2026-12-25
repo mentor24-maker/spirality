@@ -411,7 +411,12 @@ test('a Needs your input tile says "Needs Input", then "Feedback Received" in gr
   assert.match(answered, /aria-label="[^"]*Needs your input \(your answer is in\);/);
   assert.doesNotMatch(answered, /style=/);
   const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, /\.tile-facts \.stage\.coloured\.feedback-in \{ color: var\(--status-ok-ink\); \}/);
+  assert.match(css, /\.tile-facts \.stage\.feedback-in \{ color: var\(--status-ok-ink\); \}/);
+  // The words get a full-width line of their own on a Needs your input tile only, so they are not cut off.
+  assert.match(waiting, /<span class="tile-facts asking">/);
+  assert.match(answered, /<span class="tile-facts asking">/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Queued' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts">/);
+  assert.match(css, /\.tile-facts\.asking \.stage \{ grid-column: 1 \/ -1; overflow: visible; white-space: normal;/);
 });
 
 test('a Live tile shows no next change, and says none aloud: it is finished (SP-333)', () => {

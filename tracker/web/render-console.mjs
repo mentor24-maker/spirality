@@ -264,7 +264,7 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
     + `<span class="tile-picture">${picture}</span>`
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
-    + '<span class="tile-facts">'
+    + `<span class="tile-facts${asking ? ' asking' : ''}">`
     + `<span class="fact stage${answered ? ' feedback-in' : ''}" data-stage="${escapeHtml(status)}"${stageTitle ? ` title="${escapeHtml(stageTitle)}"` : ''}>${escapeHtml(stageWord)}</span>`
     + (done ? '' : `<span class="fact next">${escapeHtml(next.text)}</span>`)
     + `<span class="fact age">${escapeHtml(age)}</span>`
