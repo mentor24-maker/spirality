@@ -1126,7 +1126,9 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
 - **What it lists.** The answers, the sign-ins, the Supabase token and cost
   approval, the Vercel token, repository access and cost approval, the
   domain's cost approval and records, and the merge of the setup pull
-  request. A step the project does not need (no database, no Vercel
+  request. Rows follow the order the wizard reaches them: at the database
+  and hosting steps the cost approval comes before the keys rerun and the
+  live site's settings. A step the project does not need (no database, no Vercel
   project, no domain) is left out. It also lists the stops that come
   between: the rerun in a Terminal that saves the database's keys, the live
   site's missing settings on Vercel, and answers still missing at the

@@ -409,8 +409,8 @@ export function yourSteps({ slug, trackerUrl = '', answers = null }) {
     rows.push(
       row('database-answers', 'Answer the Database Questions', 'a decision', 'Only if the setup still needs answers here: write them in the answers file (the answers form is closed once the sign-ins are made).', 'database', 'answers'),
       row('database-token', 'Make a Supabase Access Token', 'a browser login', 'Make a token on Supabase and save it in Doppler.', 'database', 'paste', { link: TOKEN_PAGE }),
-      row('database-keys', 'Rerun the Setup to Save the Database Keys', 'a real secret value', 'Rerun the setup in a Terminal on the Mini and answer y once; the keys go into Doppler and none is shown.', 'database', 'paste'),
       row('database-cost', 'Approve Any Supabase Charge', 'a billing screen', 'Only if the setup finds a charge: read it and say yes or no.', 'database', 'cost'),
+      row('database-keys', 'Rerun the Setup to Save the Database Keys', 'a real secret value', 'Rerun the setup in a Terminal on the Mini and answer y once; the keys go into Doppler and none is shown.', 'database', 'paste'),
     );
   }
   if (answers?.needsVercel) {
@@ -418,8 +418,8 @@ export function yourSteps({ slug, trackerUrl = '', answers = null }) {
       row('hosting-answers', 'Answer the Hosting Questions', 'a decision', 'Only if the setup still needs answers here: write them in the answers file (the answers form is closed once the sign-ins are made).', 'hosting', 'answers'),
       row('hosting-token', 'Make a Vercel Access Token', 'a browser login', 'Make a token on Vercel and save it in Doppler.', 'hosting', 'paste', { link: VERCEL_TOKEN_PAGE }),
       row('hosting-github', 'Let Vercel See the Repository', 'a browser login', 'Press Configure on the Vercel app and let it see the project\'s repository.', 'hosting', 'paste', { link: VERCEL_GITHUB_PAGE }),
-      row('hosting-env', 'Add the Live Site\'s Settings on Vercel', 'a browser login', 'Only if the live site lacks settings the setup needs: add them under Environment Variables from Doppler.', 'hosting', 'paste'),
       row('hosting-cost', 'Approve Any Vercel Charge', 'a billing screen', 'Only if the setup finds a charge: read it and say yes or no.', 'hosting', 'cost'),
+      row('hosting-env', 'Add the Live Site\'s Settings on Vercel', 'a browser login', 'Only if the live site lacks settings the setup needs: add them under Environment Variables from Doppler.', 'hosting', 'paste'),
     );
   }
   if (answers?.needsVercel && answers?.domain) {

@@ -1242,9 +1242,9 @@ test('SP-714: yourSteps lists what is his in order, leaving out the database, Ve
   const ids = (a) => yourSteps({ slug: 'pp', trackerUrl: 'http://tracker.test:4180/', answers: a }).map((r) => r.id);
   assert.deepEqual(ids(null), ['answers', 'signins', 'merge']);
   assert.deepEqual(ids({ needsDatabase: false, needsVercel: false, domain: null }), ['answers', 'signins', 'merge']);
-  assert.deepEqual(ids({ needsDatabase: true, needsVercel: false, domain: 'x.com' }), ['answers', 'signins', 'database-answers', 'database-token', 'database-keys', 'database-cost', 'merge']);
-  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: null }), ['answers', 'signins', 'database-answers', 'database-token', 'database-keys', 'database-cost', 'hosting-answers', 'hosting-token', 'hosting-github', 'hosting-env', 'hosting-cost', 'merge']);
-  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: 'x.com' }), ['answers', 'signins', 'database-answers', 'database-token', 'database-keys', 'database-cost', 'hosting-answers', 'hosting-token', 'hosting-github', 'hosting-env', 'hosting-cost', 'domain-cost', 'domain-records', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: false, domain: 'x.com' }), ['answers', 'signins', 'database-answers', 'database-token', 'database-cost', 'database-keys', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: null }), ['answers', 'signins', 'database-answers', 'database-token', 'database-cost', 'database-keys', 'hosting-answers', 'hosting-token', 'hosting-github', 'hosting-cost', 'hosting-env', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: 'x.com' }), ['answers', 'signins', 'database-answers', 'database-token', 'database-cost', 'database-keys', 'hosting-answers', 'hosting-token', 'hosting-github', 'hosting-cost', 'hosting-env', 'domain-cost', 'domain-records', 'merge']);
   const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://tracker.test:4180/', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
   for (const r of rows) {
     assert.ok(HANDOFFS.includes(r.handoff), `${r.id} names one of his four hand-offs`);
@@ -3004,4 +3004,23 @@ test('a text that is not a domain name fails the answers step, naming it', async
   assert.equal(await c.go({ noPrompt: true }), 1, out(c.w));
   assert.match(out(c.w), /"domain" must be a plain domain name such as example\.com/);
   assert.equal(c.v.requests.length, 0);
+});
+
+test('SP-714: the database and hosting rows come in the order the wizard raises their stops', () => {
+  const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://t', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
+  const src = readFileSync(new URL('./onboard.mjs', import.meta.url), 'utf8');
+  const lines = src.split('\n');
+  const at = (re, from = 0) => { const i = lines.findIndex((l, n) => n >= from && re.test(l)); assert.ok(i >= 0, String(re)); return i; };
+  const ids = rows.map((r) => r.id);
+  const before = (a, b) => assert.ok(ids.indexOf(a) < ids.indexOf(b), `${a} before ${b}`);
+  const db = at(/^\s*step = 'database';/);
+  const dbCost = at(/gate\(step, async \(\) => databaseCost/, db);
+  const dbKeys = at(/commands: block/, dbCost);
+  assert.ok(dbCost < dbKeys);
+  before('database-cost', 'database-keys');
+  const host = at(/^\s*step = 'hosting';/);
+  const hostCost = at(/gate\(step, async \(\) => hostingCost/, host);
+  const hostEnv = at(/environment-variables/, hostCost);
+  assert.ok(hostCost < hostEnv);
+  before('hosting-cost', 'hosting-env');
 });
