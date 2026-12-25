@@ -1091,8 +1091,8 @@ table.spirality-docs td.date { white-space: nowrap; }
 .map-area h2 { font-size: var(--text-map-heading); margin: 0; padding: 0.4rem 0.6rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: var(--space-3); }
 .map-area h2 .stage-name { grid-column: 2; text-align: center; }
 .map-area h2 .count { grid-column: 3; justify-self: end; }
-/* SP-731: the red arrow comes in over this area's top right corner, so its count stands left of the arrowhead. */
-.map-area[data-area="Needs your input"] h2 { padding-right: 12%; padding-left: 12%; }
+/* SP-731, SP-750: the red arrow comes in down this area's right border and across under the count, so the count stands left of the arrowhead. */
+.map-area[data-area="Needs your input"] h2 { padding-right: 17%; padding-left: 17%; }
 .map-area.coloured h2, .map-area.coloured h2 .quiet { color: var(--stage-text); }
 .map-area > .tiles { position: absolute; inset: 0; display: block; pointer-events: none; }
 .console-map .tile { position: absolute; left: calc(var(--at-x) * 100%); top: calc(var(--at-y) * 100%); width: calc(var(--at-size) * 100%); height: auto; aspect-ratio: 1; box-sizing: border-box; pointer-events: auto; z-index: 2; }
