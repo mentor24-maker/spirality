@@ -380,7 +380,7 @@ C9, tabs): the List / Lanes / Console switch and the Settings tabs.
   `showMessage(…, { afterSave: true })`. **A Save on a List row is the
   exception** (SP-757): the reader is in the middle of a list, so the page
   does not scroll. Its "Saving…" and its result pass `inPlace: true`, which
-  sticks the strip to the top of the window, so the message is in view where
+  sticks the strip to the window just under the header, so the message is in view where
   the reader is.
 - **An error says what happened and what to do, in terms of the thing the
   reader touches, and names the specific thing**; a message that cannot tell
