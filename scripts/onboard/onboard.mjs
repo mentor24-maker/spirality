@@ -407,14 +407,18 @@ export function yourSteps({ slug, trackerUrl = '', answers = null }) {
   ];
   if (answers?.needsDatabase) {
     rows.push(
+      row('database-answers', 'Answer the Database Questions', 'a decision', 'Only if the setup still needs answers here: write them in the answers file (the answers form is closed once the sign-ins are made).', 'database', 'answers'),
       row('database-token', 'Make a Supabase Access Token', 'a browser login', 'Make a token on Supabase and save it in Doppler.', 'database', 'paste', { link: TOKEN_PAGE }),
+      row('database-keys', 'Rerun the Setup to Save the Database Keys', 'a real secret value', 'Rerun the setup in a Terminal on the Mini and answer y once; the keys go into Doppler and none is shown.', 'database', 'paste'),
       row('database-cost', 'Approve Any Supabase Charge', 'a billing screen', 'Only if the setup finds a charge: read it and say yes or no.', 'database', 'cost'),
     );
   }
   if (answers?.needsVercel) {
     rows.push(
+      row('hosting-answers', 'Answer the Hosting Questions', 'a decision', 'Only if the setup still needs answers here: write them in the answers file (the answers form is closed once the sign-ins are made).', 'hosting', 'answers'),
       row('hosting-token', 'Make a Vercel Access Token', 'a browser login', 'Make a token on Vercel and save it in Doppler.', 'hosting', 'paste', { link: VERCEL_TOKEN_PAGE }),
       row('hosting-github', 'Let Vercel See the Repository', 'a browser login', 'Press Configure on the Vercel app and let it see the project\'s repository.', 'hosting', 'paste', { link: VERCEL_GITHUB_PAGE }),
+      row('hosting-env', 'Add the Live Site\'s Settings on Vercel', 'a browser login', 'Only if the live site lacks settings the setup needs: add them under Environment Variables from Doppler.', 'hosting', 'paste'),
       row('hosting-cost', 'Approve Any Vercel Charge', 'a billing screen', 'Only if the setup finds a charge: read it and say yes or no.', 'hosting', 'cost'),
     );
   }
@@ -428,18 +432,28 @@ export function yourSteps({ slug, trackerUrl = '', answers = null }) {
   return rows;
 }
 
-/** Whether a recorded stop is the one `item` is waiting at: an answers stop may come at any step; a row with its own link matches only that link. */
+/** Whether a recorded stop is the one `item` is waiting at: same wizard step and kind; a row with its own link matches only that link. */
 export function stopIsFor(item, stop) {
-  if (!item || !stop || item.stop !== stop.kind) return false;
-  if (stop.kind === 'answers') return true;
-  if (item.step !== stop.step) return false;
+  if (!item || !stop || item.stop !== stop.kind || item.step !== stop.step) return false;
   return item.stop === 'paste' && item.link ? stop.link === item.link : true;
+}
+
+/**
+ * The index of the row a stop is waiting at, or -1. A row of that step and
+ * kind first; failing that, an answers stop at a step with no answers row of
+ * its own (the clone, the settings) belongs to the first row, the answers.
+ */
+export function waitingIndex(rows, stop) {
+  if (!stop || !Array.isArray(rows)) return -1;
+  const exact = rows.findIndex((r) => stopIsFor(r, stop));
+  if (exact >= 0 || stop.kind !== 'answers') return exact;
+  return rows.findIndex((r) => r?.id === 'answers');
 }
 
 /** `rows` with the link and commands a stop carries put on the row waiting at it. */
 export function withStopDetails(rows, stop) {
   if (!stop || !Array.isArray(rows)) return rows;
-  const at = rows.findIndex((r) => stopIsFor(r, stop));
+  const at = waitingIndex(rows, stop);
   if (at < 0) return rows;
   const row = rows[at];
   const link = row.link ?? (typeof stop.link === 'string' ? stop.link : null);

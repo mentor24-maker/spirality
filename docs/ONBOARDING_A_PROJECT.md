@@ -1127,6 +1127,12 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   approval, the Vercel token, repository access and cost approval, the
   domain's cost approval and records, and the merge of the setup pull
   request. A step the project does not need (no database, no Vercel
-  project, no domain) is left out.
+  project, no domain) is left out. It also lists the stops that come
+  between: the rerun in a Terminal that saves the database's keys, the live
+  site's missing settings on Vercel, and answers still missing at the
+  database or hosting step (written in the answers file, because the form
+  closes once the sign-ins are made). Every stop the wizard raises for him
+  marks exactly one row (`waitingIndex`); an answers stop at a step with no
+  answers row of its own marks the first row.
 - **Never.** No secret value is in a row or on the page, and the page never
   runs the setup. A state file written before the list shows no section.

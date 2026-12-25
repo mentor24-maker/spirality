@@ -431,7 +431,7 @@ test('SP-714: Your Steps marks done, waiting and not-reached rows, links open in
   try {
     const list = yourSteps({ slug: 'press-play', trackerUrl: 'http://tracker.test:4180', answers: { needsDatabase: true, needsVercel: false, domain: null } });
     list[1] = { ...list[1], commands: ['doppler login'] };
-    list[2] = { ...list[2], title: 'Make <b>Token</b>' };
+    list[3] = { ...list[3], title: 'Make <b>Token</b>' };
     // No list in the state file (one written before SP-714): no section.
     h.state('press-play', {});
     assert.equal(renderYourSteps(h.of('press-play')), '');
@@ -439,10 +439,10 @@ test('SP-714: Your Steps marks done, waiting and not-reached rows, links open in
     // Stopped at the sign-ins: answers done, sign-ins waiting, the rest ahead.
     h.state('press-play', { outcomes: { answers: 'done' }, stop: { step: 'signins', kind: 'paste', why: 'x', commands: [], link: null }, list });
     const rows = h.of('press-play').yourSteps;
-    assert.deepEqual(rows.map((r) => r.status), ['done', 'waiting', 'ahead', 'ahead', 'ahead']);
+    assert.deepEqual(rows.map((r) => r.status), ['done', 'waiting', 'ahead', 'ahead', 'ahead', 'ahead', 'ahead']);
     const html = renderYourSteps(h.of('press-play'));
     assert.match(html, /<h2>Your Steps<\/h2>/);
-    assert.deepEqual([...html.matchAll(/data-state="([a-z]+)"/g)].map((m) => m[1]), ['done', 'waiting', 'ahead', 'ahead', 'ahead']);
+    assert.deepEqual([...html.matchAll(/data-state="([a-z]+)"/g)].map((m) => m[1]), ['done', 'waiting', 'ahead', 'ahead', 'ahead', 'ahead', 'ahead']);
     assert.match(html, /waiting on you now/);
     assert.match(html, /<a href="http:\/\/tracker\.test:4180\/setup\/press-play\/answers" rel="noopener noreferrer" target="_blank">Open the Page<\/a>/);
     assert.deepEqual(copies(html), { codes: ['doppler login'], buttons: 1 });

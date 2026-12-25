@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import { AnswersError, answersFile, expandHome, onboardDir, resolveAnswers, slugFromName } from '../lib/onboardAnswers.mjs';
 import { ProjectConfigError, withProjectNames } from '../lib/projectConfig.mjs';
-import { ALL_STEPS, answerValue, DANE_FIELDS, fieldNamed, shellQuote, stopIsFor } from '../scripts/onboard/onboard.mjs';
+import { ALL_STEPS, answerValue, DANE_FIELDS, fieldNamed, shellQuote, waitingIndex } from '../scripts/onboard/onboard.mjs';
 import { asksClickup, CLICKUP_FIELDS } from '../scripts/onboard/fromClickup.mjs';
 
 /** A setup refusal: the HTTP status it answers with, a code, and a message. */
@@ -192,7 +192,7 @@ export function yourStepsOf(state) {
       commands: Array.isArray(r.commands) ? r.commands.filter((c) => typeof c === 'string') : [],
     }));
   if (!rows.length) return null;
-  const waitingAt = state.finished === true || !state.stop ? -1 : rows.findIndex((r) => stopIsFor(r, state.stop));
+  const waitingAt = state.finished === true || !state.stop ? -1 : waitingIndex(rows, state.stop);
   const behind = (r) => state.finished === true || state.steps.some((s) => s.step === r.step && FINISHED_OUTCOMES.has(s.outcome));
   return rows.map((r, i) => {
     let status;

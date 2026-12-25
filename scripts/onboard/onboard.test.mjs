@@ -9,7 +9,7 @@ import { settingsDraft, resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import {
   DANE_FIELDS, STEPS, answerValue, fieldNamed, loggedDone, mainVerifyVerdict, mountainStamp, onboard,
   cloneAddress, commandLine, parseOnboardArgs, pasteBlock, saidYes, signinCommands, protectionDropped, protectionGaps, protectionRequest, rerunCommand, shellQuote,
-  unanswered, worktreesOnBranch, CLICKUP_RUN_STEPS, normalizeCost, yourSteps, stopIsFor, withStopDetails, HANDOFFS,
+  unanswered, worktreesOnBranch, waitingIndex, CLICKUP_RUN_STEPS, normalizeCost, yourSteps, stopIsFor, withStopDetails, HANDOFFS,
 } from './onboard.mjs';
 import { CLICKUP_STEPS, lanesStepBegun, logSinceOldLanesBack, oldLanesBack, passInFlight, readInstallerStatus, runsOldLoop, safeToSwitch, snapshotArgs, withClickupSteps } from './fromClickup.mjs';
 
@@ -1242,9 +1242,9 @@ test('SP-714: yourSteps lists what is his in order, leaving out the database, Ve
   const ids = (a) => yourSteps({ slug: 'pp', trackerUrl: 'http://tracker.test:4180/', answers: a }).map((r) => r.id);
   assert.deepEqual(ids(null), ['answers', 'signins', 'merge']);
   assert.deepEqual(ids({ needsDatabase: false, needsVercel: false, domain: null }), ['answers', 'signins', 'merge']);
-  assert.deepEqual(ids({ needsDatabase: true, needsVercel: false, domain: 'x.com' }), ['answers', 'signins', 'database-token', 'database-cost', 'merge']);
-  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: null }), ['answers', 'signins', 'database-token', 'database-cost', 'hosting-token', 'hosting-github', 'hosting-cost', 'merge']);
-  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: 'x.com' }), ['answers', 'signins', 'database-token', 'database-cost', 'hosting-token', 'hosting-github', 'hosting-cost', 'domain-cost', 'domain-records', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: false, domain: 'x.com' }), ['answers', 'signins', 'database-answers', 'database-token', 'database-keys', 'database-cost', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: null }), ['answers', 'signins', 'database-answers', 'database-token', 'database-keys', 'database-cost', 'hosting-answers', 'hosting-token', 'hosting-github', 'hosting-env', 'hosting-cost', 'merge']);
+  assert.deepEqual(ids({ needsDatabase: true, needsVercel: true, domain: 'x.com' }), ['answers', 'signins', 'database-answers', 'database-token', 'database-keys', 'database-cost', 'hosting-answers', 'hosting-token', 'hosting-github', 'hosting-env', 'hosting-cost', 'domain-cost', 'domain-records', 'merge']);
   const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://tracker.test:4180/', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
   for (const r of rows) {
     assert.ok(HANDOFFS.includes(r.handoff), `${r.id} names one of his four hand-offs`);
@@ -1261,12 +1261,44 @@ test('SP-714: a stop belongs to one row, and fills in the link and commands only
   assert.equal(rows[at({ step: 'merge', kind: 'merge', link: 'http://t/t/PP-1' })].id, 'merge');
   assert.equal(rows[at({ step: 'signins', kind: 'paste', link: null })].id, 'signins');
   assert.equal(rows[at({ step: 'hosting', kind: 'paste', link: 'https://github.com/apps/vercel' })].id, 'hosting-github');
-  assert.equal(rows[at({ step: 'clone', kind: 'answers', link: null })].id, 'answers', 'an answers stop may come at any step');
+  assert.equal(rows[waitingIndex(rows, { step: 'clone', kind: 'answers', link: null })].id, 'answers', 'an answers stop at a step with no answers row falls to the first row');
   assert.equal(at({ step: 'look', kind: 'failed' }), -1);
   const filled = withStopDetails(rows, { step: 'merge', kind: 'merge', link: 'http://t/t/PP-1', commands: [] });
   assert.equal(filled.find((r) => r.id === 'merge').link, 'http://t/t/PP-1');
   const dom = withStopDetails(rows, { step: 'domain', kind: 'domain', link: null, commands: ['x.com A 1.2.3.4'] });
   assert.deepEqual(dom.find((r) => r.id === 'domain-records').commands, ['x.com A 1.2.3.4']);
+});
+
+test('SP-714: every stop the wizard raises for him has exactly one row waiting', () => {
+  const rows = yourSteps({ slug: 'pp', trackerUrl: 'http://t', answers: { needsDatabase: true, needsVercel: true, domain: 'x.com' } });
+  const src = readFileSync(new URL('./onboard.mjs', import.meta.url), 'utf8');
+  // Every stop( call's kind and the step it is raised at, read from the wizard's own source.
+  const raised = new Set();
+  let step = 'answers';
+  for (const line of src.split('\n')) {
+    const m = line.match(/^\s*step = '([a-z-]+)';/);
+    if (m) step = m[1];
+    const k = line.match(/\bstop\(.*\{ kind: '(answers|paste|merge|cost|domain)'/) ?? line.match(/const paste = \{ kind: '(paste)'/);
+    if (k) raised.add(`${step}|${k[1]}`);
+  }
+  assert.ok(raised.size >= 8, `found the stops: ${[...raised]}`);
+  const owned = new Set(rows.map((r) => `${r.step}|${r.stop}`));
+  for (const key of raised) {
+    const [st, kind] = key.split('|');
+    // A cost stop is raised at the step it prices; every other stop at a step with no row falls to the answers row only if it is an answers stop.
+    if (!owned.has(key) && kind !== 'answers') continue;
+    const hits = rows.map((r, i) => i).filter((i) => i === waitingIndex(rows, { step: st, kind, link: null }));
+    assert.equal(hits.length, 1, key);
+  }
+  // The stops that matched no row before: the keys rerun, the live site's settings, answers stops at a later step.
+  const rowId = (stop) => rows[waitingIndex(rows, stop)]?.id;
+  assert.equal(rowId({ step: 'database', kind: 'paste', link: null }), 'database-keys');
+  assert.equal(rowId({ step: 'database', kind: 'paste', link: 'https://supabase.com/dashboard/account/tokens' }) !== 'database-keys', true);
+  assert.equal(rowId({ step: 'hosting', kind: 'paste', link: 'https://vercel.com/t/site/settings/environment-variables' }), 'hosting-env');
+  assert.equal(rowId({ step: 'database', kind: 'answers' }), 'database-answers');
+  assert.equal(rowId({ step: 'hosting', kind: 'answers' }), 'hosting-answers');
+  assert.equal(rowId({ step: 'settings', kind: 'answers' }), 'answers');
+  assert.equal(rowId({ step: 'domain', kind: 'domain', link: null }), 'domain-records');
 });
 
 test('SP-714: the state file carries the list: the base rows at an answers stop, the merge row with its ticket link at the merge stop', async (t) => {
