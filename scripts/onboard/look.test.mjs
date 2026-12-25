@@ -5,7 +5,7 @@ import { resolveAnswers } from '../../lib/onboardAnswers.mjs';
 import { seatsForConfig } from '../../tracker/signins.mjs';
 import {
   BLOCKED, NOTED, READY, UNKNOWN, WILL_DO, checkEnv, planRefusesProtection, readEmptyProtection, cloneFolder, exitCodeFor, formatRow, ghApiFailure, lastLines, look,
-  busRow, databaseRow, domainRow, hostingRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, readNode, readProtection,
+  busRow, databaseRow, domainRow, hostingRow, releaseRow, readCheck, readCheckout, readClaude, pickClaudeToken, inSsh, readDoppler, readDopplerMe, dopplerLimitFrom, readNode, readProtection,
   loadHome, makeOwners, projectMismatch, readRepo, withoutSignIn, nodeNeedOf, samePathOnDisk, summaryLine, trackerRows,
 } from './look.mjs';
 import { normalRepo } from '../lib/repoCheck.mjs';
@@ -291,6 +291,29 @@ test('Doppler: a missing project or config will be made; an unreadable list coul
   assert.deepEqual(readDoppler(ok('[]'), null, at).map((r) => r.verdict), [WILL_DO, WILL_DO]);
   assert.deepEqual(readDoppler(failed(1, 'Doppler Error: down'), null, at).map((r) => r.verdict), [UNKNOWN, UNKNOWN]);
   assert.deepEqual(readDoppler(projects, failed(1, 'boom'), at).map((r) => r.verdict), [READY, UNKNOWN]);
+});
+
+test('Doppler: a full workplace blocks a new project; an existing one and an unknown limit do not', () => {
+  const three = ok(JSON.stringify([{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }]));
+  const at = { project: 'newbie', config: 'dev' };
+  const full = readDoppler(three, null, { ...at, limit: 3 })[0];
+  assert.equal(full.verdict, BLOCKED);
+  assert.match(full.why, /remove an unused Doppler project/);
+  assert.match(full.why, /raise the limit/);
+  assert.match(full.why, /billing screen, Dane's call/);
+  assert.equal(readDoppler(three, null, { ...at, limit: 4 })[0].verdict, WILL_DO);
+  const known = readDoppler(three, ok(JSON.stringify([{ name: 'dev' }])), { project: 'a', config: 'dev', limit: 3 });
+  assert.equal(known[0].verdict, READY);
+  const unknown = readDoppler(three, null, at)[0];
+  assert.equal(unknown.verdict, WILL_DO);
+  assert.match(unknown.why, /could not tell whether the workplace has a free place/);
+});
+
+test('the Doppler limit is read from the setting, and only a whole number above 0 counts', () => {
+  assert.equal(dopplerLimitFrom({ DOPPLER_PROJECT_LIMIT: '7' }), 7);
+  assert.equal(dopplerLimitFrom({ DOPPLER_PROJECT_LIMIT: ' 12 ' }), 12);
+  for (const bad of ['', '0', 'ten', '-3', '2.5']) assert.equal(dopplerLimitFrom({ DOPPLER_PROJECT_LIMIT: bad }), null);
+  assert.equal(dopplerLimitFrom({}), null);
 });
 
 /** A fake tracker answering the four GETs the look makes. */
