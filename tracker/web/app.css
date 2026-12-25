@@ -952,6 +952,13 @@ ol.setup-steps .done .outcome, ol.setup-steps .skip .outcome { border-color: var
 ol.setup-steps .failed .outcome { border-color: var(--ink-error); color: var(--ink-error); }
 ol.setup-steps .stopped .outcome, ol.setup-steps .running .outcome { border-color: var(--status-warn-ink); color: var(--status-warn-ink); }
 ol.setup-steps .why { display: block; font-size: var(--text-sm); }
+.your-steps { margin-bottom: 1.5rem; }
+ol.setup-steps .your-step.done .outcome { border-color: var(--status-ok-ink); color: var(--status-ok-ink); }
+ol.setup-steps .your-step.waiting .outcome { border-color: var(--status-warn-ink); color: var(--status-warn-ink); }
+ol.setup-steps .your-step.waiting .step-name { text-decoration: underline; }
+ol.setup-steps .handoff { margin-left: 0.4rem; font-size: var(--text-sm); }
+.your-step .command { display: flex; gap: var(--space-3); align-items: flex-start; margin-bottom: 0.5rem; }
+.your-step .command pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; }
 .setup-next { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--border-light); border-radius: var(--radius-input); }
 .setup-next h2 { margin-top: 0; }
 .setup-next .command { display: flex; gap: var(--space-3); align-items: flex-start; margin-bottom: 0.5rem; }
