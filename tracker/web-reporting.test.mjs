@@ -587,8 +587,13 @@ test('Reporting: one Timeframe dropdown with Start Date and End Date beside Proj
   const { TIMEFRAMES, timeframeOf, reportsPath, rangeProblem } = new Function(`${helpers}\n${body}\nreturn { TIMEFRAMES, timeframeOf, reportsPath, rangeProblem };`)();
   assert.deepEqual(TIMEFRAMES.map((t) => t.label), ['Last 7 Days', 'Last 30 Days', 'Last Quarter', 'All Time', 'Custom Range']);
   const today = new Date(2026, 10, 13, 15, 0);
-  assert.deepEqual(timeframeOf('month', today), { preset: 'month', from: '2026-10-14', to: '2026-11-13' });
-  assert.deepEqual(timeframeOf('week', today), { preset: 'week', from: '2026-11-06', to: '2026-11-13' });
+  assert.deepEqual(timeframeOf('month', today), { preset: 'month', from: '2026-10-14', to: '2026-11-12' });
+  assert.deepEqual(timeframeOf('week', today), { preset: 'week', from: '2026-11-06', to: '2026-11-12' });
+  const first = new Date(2026, 11, 1);
+  assert.equal(timeframeOf('week', first).to, '2026-11-30', 'on the first of a month, yesterday is in the month before');
+  assert.equal(timeframeOf('month', first).to, '2026-11-30');
+  assert.notEqual(timeframeOf('week', today).to, '2026-11-13');
+  assert.notEqual(timeframeOf('month', today).to, '2026-11-13');
   assert.deepEqual(timeframeOf('quarter', today), { preset: 'quarter', from: '2026-08-15', to: '2026-11-13' }, '90 days ago and today');
   assert.deepEqual(timeframeOf('all', today), { preset: 'all', from: '', to: '' }, 'All Time empties the dates');
   // A range over two years is refused here, before the server is asked.
@@ -1460,9 +1465,9 @@ test('Reporting starts from the Type and timeframe kept in the browser, working 
   const kept = new Function(code)();
   const today = new Date(2026, 11, 24);
   assert.deepEqual(kept({ type: 'Fix', preset: 'all', from: '', to: '' }, today), { range: { preset: 'all', from: '', to: '' }, type: 'Fix' });
-  assert.deepEqual(kept({ type: '', preset: 'week', from: '2020-01-01', to: '2020-01-08' }, today), { range: { preset: 'week', from: '2026-12-17', to: '2026-12-24' }, type: '' }, 'a preset is dated from today, not from the day it was picked');
+  assert.deepEqual(kept({ type: '', preset: 'week', from: '2020-01-01', to: '2020-01-08' }, today), { range: { preset: 'week', from: '2026-12-17', to: '2026-12-23' }, type: '' }, 'a preset is dated from today, not from the day it was picked');
   assert.deepEqual(kept({ type: 'UX', preset: 'custom', from: '2026-11-01', to: 'junk' }, today), { range: { preset: 'custom', from: '2026-11-01', to: '' }, type: 'UX' }, 'a custom range keeps its days');
-  assert.deepEqual(kept(null, today), { range: { preset: 'month', from: '2026-11-24', to: '2026-12-24' }, type: '' }, 'nothing kept is the usual Last 30 Days');
+  assert.deepEqual(kept(null, today), { range: { preset: 'month', from: '2026-11-24', to: '2026-12-23' }, type: '' }, 'nothing kept is the usual Last 30 Days, ending yesterday');
   assert.deepEqual(kept({ preset: 'nonsense', type: 7 }, today).range.preset, 'month');
   assert.match(src, /\(\{ range, type \} = keptReportChoices\(reportChosen \?\? keptFilters\(REPORT_FILTERS_KEY\)\)\);/, 'arriving reads them');
   assert.match(src, /reportChosen = \{ type: r\.type \?\? '', preset: range\.preset, from: range\.from, to: range\.to \};\s*keepFilters\(REPORT_FILTERS_KEY, reportChosen\);/, 'every draw keeps what it drew');
