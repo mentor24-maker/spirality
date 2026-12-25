@@ -1,0 +1,3 @@
+## 2026-12-25 — Update right panel of Add Tasks
+
+The Closest to Launching list in the Add Task box now starts at the very top of the box, on the same line as the Add Task(s) heading, instead of sitting a little lower beside the form. Its heading is the same size as the Add Task(s) heading, and it lists seven tasks instead of five, so it fills the space beside the form. The × stays in the box's top right corner and the list leaves room so nothing overlaps it. On a narrow screen the list still drops under the form, and on the Suggest side it stays hidden. Dane chose "the top of the whole box" on the ticket. Nothing about which tasks count, their order or what each row shows changed.

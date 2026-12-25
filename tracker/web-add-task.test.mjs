@@ -1048,13 +1048,13 @@ test('the green Add Task button opens and shuts the box and says which it is; th
 
 // ── Closest to Launching (SP-721) ────────────────────────────────────────────
 
-test('closestToLaunching: nearest to launch first, newest update first inside a status, at most five, never Live, one project when picked (SP-721)', () => {
+test('closestToLaunching: nearest to launch first, newest update first inside a status, at most seven, never Live, one project when picked (SP-721)', () => {
   const at = (n) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
   const task = (id, status, n, project = 'alpha') => ({ id, name: id, status, updatedAt: at(n), project });
   const one = [...LAUNCH_ORDER].reverse().map((s, i) => task(s, s, i));
   assert.deepEqual(LAUNCH_ORDER, ['Ready to launch', 'In review', 'Rework', 'Building', 'Queued', 'Needs your input', 'Requested']);
   assert.deepEqual(closestToLaunching([...one, task('L', 'Live', 99)], { most: 99 }).map((t) => t.id), [...LAUNCH_ORDER], 'every open status in order, no Live');
-  assert.equal(closestToLaunching(one).length, 5);
+  assert.equal(closestToLaunching(one).length, 7);
   const mixed = [task('old', 'Queued', 1), task('new', 'Queued', 9), task('theirs', 'In review', 1, 'beta')];
   assert.deepEqual(closestToLaunching(mixed).map((t) => t.id), ['theirs', 'new', 'old']);
   assert.deepEqual(closestToLaunching(mixed, { project: 'alpha' }).map((t) => t.id), ['new', 'old']);
@@ -1115,7 +1115,7 @@ test('a ticket and a search draw themselves again after a filing, so he stays wh
 test('the open box has a heading, an × and a Close that shut it as the Add Task button does, 16px labels, and a submit button green at every stage (SP-730, SP-748)', () => {
   const app = pageScript();
   const draw = addTaskBox(app);
-  assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>\s*<div class="pane-title"><h2 id="add-task-title">Add Task\(s\)<\/h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×<\/button><\/div>/);
+  assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>\s*<div class="task-columns">\s*<div class="task-main">\s*<div class="pane-title"><h2 id="add-task-title">Add Task\(s\)<\/h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×<\/button><\/div>/);
   // At the foot of the box, after both sides, so it is there whichever shows.
   assert.match(draw, /<div class="suggest-side"[\s\S]*?<div class="pane-foot"><button type="button" class="btn btn-save pane-close">Close<\/button><\/div>\s*<\/section>/);
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
@@ -1188,4 +1188,33 @@ test('a pick in the box is dropped when the address changes, and kept across red
     clearBoxPick();
     assert.equal(boxPickFor('alpha'), null, 'switching the Console\'s project drops the pick');
   } finally { globalThis.location = before; clearBoxPick(); }
+});
+
+test('Closest to Launching: its heading is the size of the Add Task(s) heading, and it sits in the top of the box beside the form, the × in the corner (SP-749)', () => {
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  const rule = (selector) => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, `${selector} has a rule`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  const mine = rule('section.add-task .pane-title h2');
+  const closest = rule('section.add-task .closest h2');
+  assert.match(mine, /font-size: var\(--text-xl\)/);
+  assert.match(closest, /font-size: var\(--text-xl\)/, 'the same size token as the Add Task(s) heading');
+  assert.doesNotMatch(mine, /font-weight/);
+  assert.doesNotMatch(closest, /font-weight/, 'neither sets a weight, so both read the same');
+  // Option A: Closest to Launching is the second column of .task-columns, after .task-main closes; the Add Task(s) heading is inside .task-main.
+  const draw = addTaskBox(pageScript());
+  const columns = draw.indexOf('<div class="task-columns">');
+  const main = draw.indexOf('<div class="task-main">');
+  const heading = draw.indexOf('<h2 id="add-task-title">Add Task(s)</h2>');
+  const panel = draw.search(/<section[^>]*class="closest"/);
+  assert.ok(columns >= 0 && columns < main && main < heading && heading < panel, 'columns, then main with the heading, then the panel');
+  assert.match(draw.slice(heading, panel + 40),/<\/div>\s*<section[^>]*class="closest"/, 'the panel follows .task-main directly, as the second column');
+  // The style rules that make A work.
+  assert.match(css, /section\.add-task \.task-columns:has\(\.task-main > form\[hidden\]\) > \.closest \{ display: none; \}/, 'hidden on the Suggest side');
+  assert.match(rule('section.add-task .pane-title button.close'), /position: absolute/, 'the × sits in the box corner');
+  assert.match(css, /section\.add-task \{[^}]*position: relative/, 'the box is the corner the × is placed in');
+  assert.match(rule('section.add-task .closest'), /padding-right: var\(--space-8\)/, 'room kept beside the ×');
+  assert.match(css, /@media \(max-width: 800px\) \{[^\n]*\.closest \{ padding-right: 0;/, 'taken away when stacked');
 });
