@@ -6,7 +6,7 @@
 // stand-in Settings page pause check that always says "running".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -46,10 +46,10 @@ function scratch({ sleep = true, say = limitMessage(), exit = 1, env: extraEnv =
   mkdirSync(join(dir, 'bin'));
   mkdirSync(logs);
   for (const f of ['loop_runner.sh', 'run_with_time_limit.sh', 'loop_runner_delay.mjs', 'loop_policy.mjs']) copyFileSync(join(SCRIPTS, f), join(repo, 'scripts', f));
-  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
+  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'claude_account.sh', 'model_wait.sh', 'modelFamily.mjs', 'laneModels.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
   for (const f of ['loopRunnerGuard.js', 'loopPolicy.js', 'passClaim.js', 'pipelinePause.js', 'projectConfig.mjs', 'package.json']) copyFileSync(join(ROOT, 'lib', f), join(repo, 'lib', f));
   writeFileSync(join(repo, 'scripts', 'project_config.mjs'),
-    `const v = { projectSlug: 'proj', laneName: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', usageLimitSleep: ${sleep} };\n`
+    `const v = { projectSlug: 'proj', laneName: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', dopplerProject: 'proj', dopplerConfig: 'cfg', usageLimitSleep: ${sleep} };\n`
     + 'console.log(v[process.argv[2]] ?? "");\n');
   executable(join(repo, 'scripts', 'pause_check.sh'), '#!/bin/bash\necho "running"\nexit 0\n');
   executable(join(dir, 'bin', 'claude'),
@@ -193,6 +193,188 @@ test('on: a pass that exits 0 is never read for a limit, even when it writes abo
   } finally {
     s.cleanup();
   }
+});
+
+// SP-762: a limit on ONE model holds back only the lanes on that model.
+/** Fable's own words, its reset two days from now. */
+const fableLimit = () => weeklyMessage(2).replace('your weekly limit', 'your Fable limit');
+
+/**
+ * A scratch with two stored accounts, account alpha already out (a whole-account
+ * limit, as at 1:03pm on 2026-12-25), a stand-in secret store that holds them, a
+ * stand-in Settings page answering each lane's model from `model-<lane>` files,
+ * a stand-in npm that keeps every bus post, and a stand-in claude that meets the
+ * Fable limit when it is asked for Fable and works otherwise.
+ */
+function twoAccounts({ models = { 'loop-review': 'claude-fable-5-2', 'loop-build': 'claude-sonnet-5-5' }, home = null, record = null } = {}) {
+  const s = scratch({ env: {}, say: 'unused' });
+  s.home = join(s.dir, 'home');
+  mkdirSync(join(s.home, '.claude'), { recursive: true });
+  if (home) writeFileSync(join(s.home, '.claude', 'settings.json'), JSON.stringify({ model: home }));
+  s.env.HOME = s.home;
+  s.env.DOPPLER_BIN = join(s.dir, 'bin', 'secretstore');
+  for (const [lane, id] of Object.entries(models)) writeFileSync(join(s.dir, `model-${lane}`), id);
+  executable(join(s.repo, 'scripts', 'lib', 'modelSetting.mjs'),
+    "import { readFileSync } from 'node:fs';\n"
+    + `try { console.log(readFileSync(${JSON.stringify(s.dir)} + '/model-' + process.argv[2], 'utf8').trim()); } catch { console.log('default'); }\n`);
+  const keys = JSON.stringify({ CLAUDE_ACCOUNT: {}, CLAUDE_CODE_OAUTH_TOKEN_ALPHA: {}, CLAUDE_CODE_OAUTH_TOKEN_BETA: {} });
+  executable(join(s.dir, 'bin', 'secretstore'), `#!/bin/bash
+if [ "$2" = "--project" ]; then echo '${keys}'; exit 0; fi
+case "$3" in
+  CLAUDE_ACCOUNT) printf 'alpha' ;;
+  CLAUDE_CODE_OAUTH_TOKEN_ALPHA) printf 'alpha-token' ;;
+  CLAUDE_CODE_OAUTH_TOKEN_BETA) printf 'beta-token' ;;
+  *) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;;
+esac
+`);
+  // The runner puts the real npm first on PATH, so the stand-in door is the
+  // scratch checkout's own `clickup` script, which keeps every bus post.
+  writeFileSync(join(s.repo, 'package.json'), JSON.stringify({ name: 'scratch', scripts: { clickup: 'node scripts/clickup_stub.mjs' } }));
+  writeFileSync(join(s.repo, 'scripts', 'clickup_stub.mjs'),
+    "import { appendFileSync, readFileSync } from 'node:fs';\n"
+    + "const a = process.argv.slice(2);\n"
+    + `if (a[0] === 'bus-post') appendFileSync(${JSON.stringify(join(s.dir, 'bus-posts'))}, readFileSync(a[a.indexOf('--body-file') + 1], 'utf8') + '\\n');\n`);
+  executable(join(s.dir, 'bin', 'claude'), `#!/bin/bash
+echo "$* | token=$CLAUDE_CODE_OAUTH_TOKEN" >> ${JSON.stringify(join(s.dir, 'claude-called'))}
+case "$*" in *claude-fable*) echo ${JSON.stringify(fableLimit())}; exit 1 ;; esac
+echo "done"; exit 0
+`);
+  writeFileSync(join(s.logs, 'proj-claude-accounts'), record ?? JSON.stringify({ out: { alpha: new Date(Date.now() + 2 * 3600_000).toISOString() }, inUse: 'alpha', switchSeen: 'alpha' }));
+  s.record = () => JSON.parse(readFileSync(join(s.logs, 'proj-claude-accounts'), 'utf8'));
+  s.busPosts = () => (existsSync(join(s.dir, 'bus-posts')) ? readFileSync(join(s.dir, 'bus-posts'), 'utf8').trim().split('\n').filter(Boolean) : []);
+  return s;
+}
+const HOLD = (lane) => new RegExp(`SKIP /${lane} \\(no Claude account has fable until [^;]*; Claude not started\\)`, 'g');
+const holds = (text, lane) => (text.match(HOLD(lane)) || []).length;
+
+/** Wakes `lane`'s sleep, again and again, until its log matches `until`. */
+function wakeUntil(s, lane, until) {
+  const wake = join(s.logs, `proj-${lane}.wake`);
+  return { test: (text) => { if (holds(text, lane) > 0) writeFileSync(wake, ''); return until(text); } };
+}
+
+test('a limit on one model leaves the lanes on other models running', async () => {
+  const s = twoAccounts();
+  try {
+    const review = await runUntil(s, 'loop-review', { test: (t) => holds(t, 'loop-review') >= 1 });
+    assert.match(review, /START \/loop-review \(model: claude-fable-5-2\)/);
+    assert.equal(existsSync(s.standdown), false, 'a model limit writes no stand-down');
+    const rec = s.record();
+    assert.deepEqual(Object.keys(rec.out), ['alpha'], 'beta is not marked out');
+    assert.ok(Date.parse(rec.models.beta.fable) > Date.now() + 7 * 3600_000, 'Fable is held off beta to the ceiling');
+    assert.equal(calls(s).length, 1, 'the review lane met the limit once');
+    assert.match(calls(s)[0], /--model claude-fable-5-2 .*token=beta-token/);
+    // The review lane does not start Claude again; its SKIP line names Fable and when it resumes.
+    assert.match(review, /SKIP \/loop-review \(no Claude account has fable until [A-Z][a-z]{2} \d+ \d+(:\d\d)?[ap]m MT; Claude not started\)/);
+    // A build lane on Sonnet starts its next pass on beta.
+    const build = await runUntil(s, 'loop-build', /END \/loop-build \(exit 0/);
+    assert.match(build, /START \/loop-build \(model: claude-sonnet-5-5\)/);
+    assert.match(build, /signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN_BETA \(account beta\)/);
+    assert.match(calls(s)[1], /--model claude-sonnet-5-5 .*token=beta-token/);
+    assert.equal(existsSync(s.standdown), false);
+    assert.deepEqual(Object.keys(s.record().out), ['alpha']);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('a held lane says it once on the bus, never as an ALARM, and starts Claude once its model is changed on the Settings page', async () => {
+  const s = twoAccounts();
+  try {
+    const log = await runUntil(s, 'loop-review', wakeUntil(s, 'loop-review', (t) => holds(t, 'loop-review') >= 3));
+    assert.ok(holds(log, 'loop-review') >= 3, 'asked again at each check');
+    assert.match(log, /sleeping 900s before asking again whether \/loop-review may start/, 'a check at least every 15 minutes');
+    assert.equal(calls(s).length, 1, 'Claude is not started again while the model is out');
+    const posts = s.busPosts();
+    assert.equal(posts.length, 1, `one line per wait, not one per check: ${posts.join(' / ')}`);
+    assert.match(posts[0], /\/loop-review lane is waiting: no Claude account has fable until/);
+    assert.match(posts[0], /Model per Lane on the Settings page/);
+    assert.doesNotMatch(posts[0], /ALARM/);
+    // Dane picks Sonnet for the lane: the next check starts a pass on it.
+    writeFileSync(join(s.dir, 'model-loop-review'), 'claude-sonnet-5-5');
+    const after = await runUntil(s, 'loop-review', /END \/loop-review \(exit 0/);
+    assert.match(after, /START \/loop-review \(model: claude-sonnet-5-5\)/);
+    assert.equal(calls(s).length, 2);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("with a second account that still has the model, the held lane's next pass runs on that account", async () => {
+  // Fable is held off beta only; alpha is back in.
+  const record = JSON.stringify({ out: {}, models: { beta: { fable: new Date(Date.now() + 3600_000).toISOString() } }, inUse: 'alpha', switchSeen: 'alpha' });
+  const s = twoAccounts({ record });
+  try {
+    const log = await runUntil(s, 'loop-review', /END \/loop-review \(exit 1/);
+    assert.match(log, /signs in to Claude with CLAUDE_CODE_OAUTH_TOKEN_ALPHA \(account alpha\)/);
+    assert.match(calls(s)[0], /token=alpha-token/);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a lane on Claude's default is held on the default model, freed when it is changed, and runs when the default cannot be worked out", async () => {
+  const s = twoAccounts({ models: {}, home: 'fable' });
+  try {
+    // Fable is held off beta already, and alpha is out: a default of Fable waits.
+    writeFileSync(join(s.logs, 'proj-claude-accounts'), JSON.stringify({
+      out: { alpha: new Date(Date.now() + 2 * 3600_000).toISOString() },
+      models: { beta: { fable: new Date(Date.now() + 3600_000).toISOString() } }, inUse: 'beta', switchSeen: 'alpha',
+    }));
+    const held = await runUntil(s, 'loop-review', { test: (t) => holds(t, 'loop-review') >= 1 });
+    assert.ok(holds(held, 'loop-review') >= 1);
+    assert.equal(calls(s).length, 0, 'held before Claude started');
+    // Changing the default by hand frees it at the next check.
+    writeFileSync(join(s.home, '.claude', 'settings.json'), JSON.stringify({ model: 'sonnet' }));
+    const freed = await runUntil(s, 'loop-review', /END \/loop-review \(exit 0/);
+    assert.match(freed, /END \/loop-review \(exit 0/);
+    // A default that cannot be worked out is never held on a guess.
+    writeFileSync(join(s.home, '.claude', 'settings.json'), '{ not json');
+    const unknown = await runUntil(s, 'loop-build', /END \/loop-build \(exit 0/);
+    assert.match(unknown, /END \/loop-build \(exit 0/);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('a lane signed in with no account name that meets a model limit sleeps alone until the reset and writes no stand-down', async () => {
+  const s = scratch({ say: fableLimit(), env: {} });
+  executable(join(s.repo, 'scripts', 'lib', 'modelSetting.mjs'), "console.log('claude-fable-5-2');\n");
+  try {
+    const log = await runUntil(s, 'loop-build', LIMIT_SLEEP);
+    const m = LIMIT_SLEEP.exec(log);
+    assert.ok(m && Number(m[1]) > 24 * 3600, `sleeps to Fable's reset, got ${m && m[1]}s`);
+    assert.equal(existsSync(s.standdown), false, 'no stand-down for the project');
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('a lane runner started before this change still gets answers it understands from the new scripts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'old-runner-'));
+  try {
+    const out = join(dir, 'pass.log');
+    writeFileSync(out, `===== 2026-12-25 13:03:00 START /loop-review =====\n${fableLimit()}\n`);
+    // An old runner passes neither --model-aware nor --model.
+    const old = spawnSync('node', [join(SCRIPTS, 'loop_runner_delay.mjs'), out, '--exit', '1', '--skill', 'loop-review'], { encoding: 'utf8' });
+    assert.match(old.stdout, /^stood-down \d+\n$/, 'the whole-account answer it always got');
+    const aware = spawnSync('node', [join(SCRIPTS, 'loop_runner_delay.mjs'), out, '--exit', '1', '--skill', 'loop-review', '--model-aware'], { encoding: 'utf8' });
+    assert.match(aware.stdout, /^model-limit \d+ fable\n$/);
+    const keys = JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN_ALPHA: {}, CLAUDE_CODE_OAUTH_TOKEN_BETA: {} });
+    const policy = (...args) => spawnSync('node', [join(SCRIPTS, 'loop_policy.mjs'), ...args, '--dir', dir, '--slug', 'proj'], { input: keys, encoding: 'utf8' });
+    assert.match(policy('model-out', '--account', 'alpha', '--model', 'fable', '--seconds', '3600').stdout, /^rolled 0 /);
+    // The record now carries a mark; an old runner's calls name no model and are answered as before.
+    assert.match(policy('account-pick', '--switch', 'alpha').stdout, /^use alpha\n$/);
+    assert.match(policy('account-out', '--account', 'beta', '--seconds', '3600').stdout, /^rolled 0 /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the runner and its helpers name no model, account or project (SP-762)', () => {
+  const code = (f) => readFileSync(join(SCRIPTS, f), 'utf8').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.doesNotMatch(code('loop_runner.sh'), /fable|sonnet|opus|haiku/i);
+  assert.doesNotMatch(code('lib/model_wait.sh'), /fable|sonnet|opus|haiku|starcaster|wavecenter|spirality/i);
 });
 
 test('the moved guard code names no project, tracker address or home folder (CLAUDE.md rule 2)', () => {

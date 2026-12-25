@@ -18,6 +18,11 @@
  * the marker is the one record of what it was stuck on. The runner reads the
  * line with `read -r kind seconds why`, so the first two fields are unchanged.
  *
+ * A LIMIT ON ONE MODEL (SP-762). With `--model-aware`, a limit whose words name
+ * a model family ("You've hit your Fable limit") answers `model-limit <seconds>
+ * <family>` instead of `stood-down`. Without the flag the answer is what it
+ * always was, so a runner started before this existed still gets one it knows.
+ *
  * TWO FIELDS, NOT ONE, SINCE 2026-09-20 (task 86bc3t0n1, round 2). This used to
  * print only the seconds, so the runner had nothing to record about a pass
  * except "it came back" — and from 2026-09-18 both lanes came back 278 times
@@ -52,6 +57,17 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const guard = require('../lib/loopRunnerGuard.js');
 
+/**
+ * The families the Settings page's models belong to (claude-<family>-5-5), from
+ * the one list. Loaded here and never required: a copy of this script beside no
+ * list reads every limit as the whole account's, as it did before SP-762.
+ */
+let FAMILIES = [];
+try {
+  const { MODELS } = await import('./lib/laneModels.mjs');
+  FAMILIES = [...new Set(MODELS.map((m) => String(m.id).split('-')[1]).filter(Boolean))];
+} catch { /* no list: no model limits are read */ }
+
 // The checkout whose claim marker names the pass's ticket: the folder this is
 // run in. Spirality's runner runs it in the project's checkout (where the
 // project's door wrote the marker), never in Spirality's own folder, which is
@@ -85,6 +101,7 @@ function parseArgs(argv) {
   let exitCode = null;
   let skill = '';
   let limitSeconds = null;
+  let modelAware = false;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--exit') {
       const raw = Number(argv[i + 1]);
@@ -103,9 +120,13 @@ function parseArgs(argv) {
       i += 1;
       continue;
     }
+    if (argv[i] === '--model-aware') {
+      modelAware = true;
+      continue;
+    }
     if (!argv[i].startsWith('--') && !file) file = argv[i];
   }
-  return { file, exitCode, skill, limitSeconds };
+  return { file, exitCode, skill, limitSeconds, modelAware };
 }
 
 /**
@@ -144,7 +165,7 @@ function say(kind, seconds, why = '') {
 }
 
 try {
-  const { file, exitCode: fromFlag, skill, limitSeconds } = parseArgs(process.argv.slice(2));
+  const { file, exitCode: fromFlag, skill, limitSeconds, modelAware } = parseArgs(process.argv.slice(2));
   if (!file) {
     console.error('[loop_runner_delay] no log file given — answering "blocked 0": no pass was read, so none can be called healthy');
     say(guard.PASS_BLOCKED, 0);
@@ -161,12 +182,14 @@ try {
       : `[loop_runner_delay] no --exit given; read exit ${exitCode} back off this pass's own END banner`);
   }
 
-  const outcome = guard.passOutcome({ text: scoped, exitCode, nowMs: Date.now() });
+  const outcome = guard.passOutcome({ text: scoped, exitCode, nowMs: Date.now(), modelFamilies: modelAware ? FAMILIES : undefined });
   if (outcome.reason) console.error(`[loop_runner_delay] ${outcome.reason}`);
   if (outcome.kind === guard.PASS_TIMED_OUT) {
     say(outcome.kind, outcome.sleepSeconds, guard.timedOutWhy({ limitSeconds, ...claimedTicket(skill) }));
   }
-  say(outcome.kind, outcome.sleepSeconds);
+  // `model-limit <seconds> <family>` (SP-762) only for a runner that said
+  // `--model-aware`; any other runner is never given a kind it does not know.
+  say(outcome.kind, outcome.sleepSeconds, outcome.kind === guard.PASS_MODEL_LIMIT ? outcome.model : '');
 } catch (err) {
   console.error(`[loop_runner_delay] could not read the log (${err?.message || err}) — answering "blocked 0" (normal pacing, and not recorded as a healthy pass)`);
   say(guard.PASS_BLOCKED, 0);

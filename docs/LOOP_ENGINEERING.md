@@ -287,6 +287,32 @@ the plain key in use leaves the pass exactly as before; delete the record file
 to make the lanes forget what they marked out. Each project's lanes find an
 out account for themselves on their first pass.
 
+**A limit on one model holds back only the lanes on that model (SP-762).**
+Claude names which limit it was: "You've hit your Fable limit" closes one model,
+"your weekly limit" or "session limit" closes the whole account. On 2026-12-25 a
+Fable limit stopped every lane of two projects while the Sonnet lanes still had
+quota. The guard now reads the words between "your" and "limit" and, when they
+name a model family from the Settings page's list (`scripts/lib/laneModels.mjs`),
+the runner marks that model on that account in the same record (`models`: for
+each account, each family, until when), apart from `out`: the account is not out,
+no stand-down is written, and the tracker's own Claude runs and the lanes on
+other models go on using it. Before each pass the account pick takes the pass's
+model into account: it skips an account holding a mark for that model; if none
+has it, the lane alone waits. A held lane starts no Claude, writes a dated `SKIP`
+line naming the model and when it resumes (`SKIP /loop-review (no Claude account
+has fable until Dec 27 5pm MT; Claude not started)`), beats as stood down, and
+asks again after at most 15 minutes. It never moves to another model by itself:
+picking another under Model per Lane on the Settings page, or changing Claude's
+default (read before every pass from the project's `.claude/settings.local.json`,
+`.claude/settings.json`, then `~/.claude/settings.json`; a default it cannot work
+out runs, never held on a guess), frees it at the next check. A lane signed in
+with no account name sleeps alone until the reset. The first check of each wait
+puts one plain line on the project's bus naming the lane, the model and the time
+(`scripts/lib/model_wait.sh`; never an ALARM). A runner started before this
+change never asks for the new answers (`--model-aware`, `--model`), so it keeps
+reading every limit as the whole account's until it restarts. WaveCenter runs its
+own copy of this logic and needs its own ticket.
+
 **A usage cutoff stops an account before the wall (SP-647).** With
 `usageLimitSleep` on, each pass is preceded by one tiny Claude run (Haiku, no
 tools, no MCP servers, in an empty folder) on the token the pass is about to
