@@ -250,8 +250,12 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   // A Ready to launch tile says the short word, "Ready", or "Merging" once his merge word stands; the stage colour and the spoken label keep the full status.
   const ready = status === 'Ready to launch';
   const merging = ready && t?.mergeStands === true;
-  const stageWord = ready ? (merging ? 'Merging' : 'Ready') : status;
-  const spoken = `${label}. ${status}${merging ? ' (merging)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
+  // A Needs your input tile says "Needs Input" while his answer is not in, then "Feedback Received" (drawn green by the `feedback-in` class) until the ticket leaves the area.
+  const asking = status === 'Needs your input';
+  const answered = asking && t?.answerIn === true;
+  const stageWord = ready ? (merging ? 'Merging' : 'Ready') : asking ? (answered ? 'Feedback Received' : 'Needs Input') : status;
+  const stageTitle = ready ? `${status}${merging ? ', merging' : ''}` : asking ? `${status}${answered ? ', answer is in' : ''}` : '';
+  const spoken = `${label}. ${status}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
   const sent = consoleSentBack(t);
   const classes = `tile${size ? ` ${size}` : ''}${sent ? ` sent sent-${Math.min(sent, SENT_BACK_SHADES.length - 1)}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
@@ -260,8 +264,8 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
     + `<span class="tile-picture">${picture}</span>`
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
-    + '<span class="tile-facts">'
-    + `<span class="fact stage" data-stage="${escapeHtml(status)}"${ready ? ` title="${escapeHtml(status)}${merging ? ', merging' : ''}"` : ''}>${escapeHtml(stageWord)}</span>`
+    + `<span class="tile-facts${asking ? ' asking' : ''}">`
+    + `<span class="fact stage${answered ? ' feedback-in' : ''}" data-stage="${escapeHtml(status)}"${stageTitle ? ` title="${escapeHtml(stageTitle)}"` : ''}>${escapeHtml(stageWord)}</span>`
     + (done ? '' : `<span class="fact next">${escapeHtml(next.text)}</span>`)
     + `<span class="fact age">${escapeHtml(age)}</span>`
     + '</span></a>';
