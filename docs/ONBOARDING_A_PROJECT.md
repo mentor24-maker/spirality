@@ -56,7 +56,7 @@ the commands and asks `Run these now? [y/N]`; on Dane's y it runs them in his
 Terminal, on anything else it prints them and stops; the last command makes the
 lanes' own Doppler token, below), the database (only when the answers ask for
 one: section 7), the hosting (only when the answers ask for a Vercel project:
-section 8), the bus (below), the setup
+section 8), the domain (only when the answers name one: section 9), the bus (below), the setup
 pull request in the project's repository (its settings file and its `verify`
 gate, nothing of the loop's: SP-273), the lanes and the setup ticket, the merge (Dane's merge
 phrase on that ticket: **a decision**), protecting `main`, and last the
@@ -91,7 +91,7 @@ line and his answer. Under `--no-prompt` it never waits: it ends with
 `STOPPED: <step>: <the cost line>`, exit 3, and the state file's stop has kind
 `cost` with the amount, how often and who charges. The wizard never pays, never
 opens a billing screen and never stores a card. The database step (section 7)
-and the hosting step (section 8) each declare one; the domain step will.
+the hosting step (section 8) and the domain step (section 9) each declare one.
 
 With `--no-prompt` (SP-125) it never reads the Terminal, so the tracker's
 setup page can drive it: answers still missing, the sign-ins block and a
@@ -1068,3 +1068,41 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
 - **Today.** **Automated** once the token is saved. No server, build or
   `vercel.json` is written into the project's repository (its own queue chooses
   its stack), no domain is set, and no plan is ever changed.
+
+## 9. The project's domain
+
+- **What.** The project's web address, attached to its Vercel project, with
+  the exact DNS records to set printed and checked. Only for a project whose
+  answers name a `domain` (a plain name he already owns, such as
+  `example.com` or `photos.example.com`: no `https://`, path, port, wildcard
+  or trailing dot, which the answers check refuses by name) and say
+  `needsVercel`. Blank, the default, means none, added later: the step is
+  skipped, and so is a domain with no Vercel project to attach it to.
+- **Where.** The wizard's `domain` step, after `hosting`
+  (`scripts/onboard/onboard.mjs`), using `lib/onboardVercel.mjs` and the same
+  Vercel access token as section 8. It finds the project by its repository,
+  lists the project's domains, attaches the domain if it is not there, and
+  reads the list back. It then asks Vercel what the domain's DNS must hold
+  and looks the domain up in DNS (`deps.resolveDns`; tests hand it a
+  stand-in).
+- **Who.** **Buying a domain is Dane's, a billing screen**: the wizard never
+  buys, renews or transfers one. **Setting the records is Dane's, a browser
+  login** at the registrar: the wizard never changes a record there (it has
+  no registrar it can reach), it names them and checks them.
+- **Check.** The cost check runs first, on every run. A domain already on the
+  project, or one attached on a team whose plan Vercel names, is `no charge`
+  (Vercel charges nothing to attach a domain you own); a plan Vercel will not
+  name is an unknown cost and always stops for his word. Then: the domain
+  attached and resolving to Vercel (any of Vercel's addresses, or its CNAME
+  target) and verified is `done` (`already done` on a rerun). Otherwise the
+  step prints the records (an apex name takes an A record, any other name a
+  CNAME, and a domain Vercel has not verified also its TXT proof) and stops
+  with kind `domain`, the records as the stop's `commands`, exit 3; in a
+  Terminal it prints them and the rerun command the same way. Records can
+  take a while to spread, so the rerun after he has set them says `done`. A
+  domain already on another Vercel project is a `FAILED` naming that project;
+  nothing is moved or removed. `npm run onboard:look` has a `Domain:` row from
+  the answers alone; it calls neither Vercel nor DNS.
+- **Today.** **Automated** up to the records: attaching, reading back and
+  checking are the wizard's; buying the domain and setting its records at the
+  registrar are Dane's. No mail records, no redirects between domains.

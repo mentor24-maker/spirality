@@ -64,6 +64,13 @@
  *             twice. Needs a Vercel access token in Doppler and the
  *             repository visible to Vercel (his browser steps). No value
  *             reaches the log, the output or the state file.
+ *   domain    SP-713: only for a project whose answers name a `domain` and
+ *             have a Vercel project: attach the domain to that project (cost
+ *             check first), print the exact DNS records to set where it is
+ *             registered, and check it resolves to Vercel. Records not set
+ *             yet stop the run (kind `domain`, the records in the stop); a
+ *             rerun after they are set is `done`. Never buys a domain, never
+ *             moves one off another project, never touches a registrar.
  *   bus       SP-204: only for a project whose answers say it has a bus
  *             (`hasBus`, so its settings file names `busProject`,
  *             "<slug>-bus"): make that tracker project if it is missing
@@ -157,6 +164,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve4, resolveCname } from 'node:dns/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -169,8 +177,8 @@ import {
   isFailed, isPaused, makePassword, projectRef, projectUrl, readKeys, scrub,
 } from '../../lib/onboardSupabase.mjs';
 import {
-  VERCEL_GITHUB_PAGE, VERCEL_TOKEN_NAME, VERCEL_TOKEN_PAGE, VercelError, createVercel, findProjects, findTeam, hobbyRefuses, hostingCost,
-  linkedTo, missingSettings, projectBody, projectNamed, seeRepo, teamLabel,
+  VERCEL_GITHUB_PAGE, VERCEL_TOKEN_NAME, VERCEL_TOKEN_PAGE, VercelError, createVercel, domainCost, domainRecords, findProjects, findTeam, hobbyRefuses, hostingCost,
+  linkedTo, missingSettings, pointsAtVercel, projectBody, projectNamed, recordLine, seeRepo, teamLabel,
 } from '../../lib/onboardVercel.mjs';
 import { ciVerdict, SETUP_BRANCH } from '../../lib/onboardCopy.mjs';
 import { LANES, installerCommand, parseStatus, releasePlan } from '../../lib/onboardLanes.mjs';
@@ -189,7 +197,7 @@ const { findTicketId, ticketLink } = require('../../lib/clickupTicketLink.js');
 
 export const DEFAULT_MERGE_WAIT_MINUTES = 60;
 
-export const STEPS = Object.freeze(['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'hosting', 'bus', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
+export const STEPS = Object.freeze(['answers', 'look', 'repo', 'start', 'clone', 'settings', 'signins', 'database', 'hosting', 'domain', 'bus', 'copy', 'lanes', 'merge', 'protect', 'checkout']);
 
 /** The steps of a project already on ClickUp (SP-159): STEPS with setup-check, stop, snapshot, import and switch-check before copy. */
 export const CLICKUP_RUN_STEPS = Object.freeze(withClickupSteps(STEPS));
@@ -224,6 +232,8 @@ export const DANE_FIELDS = Object.freeze([
   { key: 'needsDatabase', label: 'Supabase Database', question: 'Does it need a Supabase database the setup makes for it? (yes or no)', yesNo: true, added: true, fallback: () => 'no' },
   // SP-712. `added`, as needsDatabase is. With yes, the hosting step asks the team.
   { key: 'needsVercel', label: 'Vercel Project', question: 'Does it deploy on Vercel, in a project the setup makes for it? (yes or no)', yesNo: true, added: true, fallback: () => 'no' },
+  // SP-713. `added`. Blank means none, added later: the domain step is skipped.
+  { key: 'domain', label: 'Domain', question: 'Its web address, a domain you already own (blank for none, added later)', added: true, fallback: () => null },
   { key: 'description', label: 'What the Project Is', question: 'What the project is, in two or three sentences, for its CLAUDE.md', required: true },
 ]);
 
@@ -524,6 +534,7 @@ const last = (text, n = 4) => String(text || '').split('\n').map((l) => l.trim()
  *   appendText(path, text), mkdir(dir), rename(from, to), remove(path),
  *   removeTree(dir), sleep(ms), now() -> ms
  *   nodeVersion                          this Mac's Node ("v22.23.3"), for the start step
+ *   resolveDns(name)                     the domain step's lookup: { a: [...], cname: [...] }
  *   fetch(url, init), randomBytes(n)     the database step's reach to Supabase (and the hosting step's to Vercel), and its password's randomness
  * Returns the exit code.
  */
@@ -1148,6 +1159,32 @@ export async function onboard(opts, deps) {
       }
     }
 
+    // ── Vercel helpers, shared by the hosting and domain steps ────────────
+    // The Vercel access token: made once in a browser (his), kept in the
+    // tracker home's own Doppler config, read here and never shown.
+    // Only Doppler's own "no such name" counts as not there: any other failure
+    // (not signed in, no network) is said as itself, never as a missing secret.
+    const secret = (key, project, config) => {
+      const r = run('doppler', ['secrets', 'get', key, '--plain', '--project', project, '--config', config, '--no-check-version']);
+      if (r.code === 0) return r.out.trim() || null;
+      if (/could not find requested secret/i.test(`${r.err} ${r.out}`)) return null;
+      return fail(step, `reading ${key} from Doppler ${project}/${config} failed (exit ${r.code}: ${last(r.err) || 'no reason given'}); nothing was made`);
+    };
+    const vercelClient = () => {
+      const token = secret(VERCEL_TOKEN_NAME, homeConfig.dopplerProject, homeConfig.dopplerConfig);
+      if (!token) {
+        stop(step, `there is no Vercel access token yet. Your move, Dane (a browser login): make one at ${VERCEL_TOKEN_PAGE} and save it in Doppler as ${VERCEL_TOKEN_NAME} in ${homeConfig.dopplerProject}/${homeConfig.dopplerConfig}; nothing was made. Then rerun`, { kind: 'paste', link: VERCEL_TOKEN_PAGE });
+      }
+      if (typeof deps.fetch !== 'function') fail(step, 'this run has no way to reach Vercel (no fetch)');
+      return createVercel({ fetch: deps.fetch, token });
+    };
+    const seen = async (what, call) => {
+      try { return await call(); } catch (err) {
+        if (err instanceof VercelError) fail(step, `${what}: ${err.message}`);
+        throw err;
+      }
+    };
+
     // ── hosting (SP-712) ─────────────────────────────────────────────────
     // Makes the project's Vercel project, connected to its repository, with
     // its settings copied from its Doppler config, all in one call, when the
@@ -1183,28 +1220,7 @@ export async function onboard(opts, deps) {
         raw = next;
         say(step, `wrote the Vercel team into ${aFile}, read back`);
       }
-      // The Vercel access token: made once in a browser (his), kept in the
-      // tracker home's own Doppler config, read here and never shown.
-      // Only Doppler's own "no such name" counts as not there: any other failure
-      // (not signed in, no network) is said as itself, never as a missing secret.
-      const secret = (key, project, config) => {
-        const r = run('doppler', ['secrets', 'get', key, '--plain', '--project', project, '--config', config, '--no-check-version']);
-        if (r.code === 0) return r.out.trim() || null;
-        if (/could not find requested secret/i.test(`${r.err} ${r.out}`)) return null;
-        return fail(step, `reading ${key} from Doppler ${project}/${config} failed (exit ${r.code}: ${last(r.err) || 'no reason given'}); nothing was made`);
-      };
-      const token = secret(VERCEL_TOKEN_NAME, homeConfig.dopplerProject, homeConfig.dopplerConfig);
-      if (!token) {
-        stop(step, `there is no Vercel access token yet. Your move, Dane (a browser login): make one at ${VERCEL_TOKEN_PAGE} and save it in Doppler as ${VERCEL_TOKEN_NAME} in ${homeConfig.dopplerProject}/${homeConfig.dopplerConfig}; nothing was made. Then rerun`, { kind: 'paste', link: VERCEL_TOKEN_PAGE });
-      }
-      if (typeof deps.fetch !== 'function') fail(step, 'this run has no way to reach Vercel (no fetch)');
-      const vercel = createVercel({ fetch: deps.fetch, token });
-      const seen = async (what, call) => {
-        try { return await call(); } catch (err) {
-          if (err instanceof VercelError) fail(step, `${what}: ${err.message}`);
-          throw err;
-        }
-      };
+      const vercel = vercelClient();
       const repo = answers.githubRepo;
       const name = answers.vercelProjectName;
       const teams = await seen('reading your Vercel teams failed', () => vercel.teams());
@@ -1250,6 +1266,73 @@ export async function onboard(opts, deps) {
         const missing = missingSettings(await settingsOf(made.id), wanted);
         if (missing.length) fail(step, `${name} was made and connected to ${repo}, but ${missing.join(', ')} did not read back from its settings; the rerun says how to add ${missing.length === 1 ? 'it' : 'them'}`);
         done(step, `made ${settled(back)}, all read back`);
+      }
+    }
+
+    // ── domain (SP-713) ──────────────────────────────────────────────────
+    // Attaches the answered domain to the project's Vercel project, prints
+    // the DNS records Vercel asks for, and checks the domain resolves to
+    // Vercel. Never buys, renews or transfers a domain, never moves one off
+    // another project and never changes a record at a registrar.
+    step = 'domain';
+    if (setup.on || !answers.domain || !answers.needsVercel) {
+      await begin(step);
+      if (setup.on) skip(step, `the setup is merged: ${setup.why}`);
+      else if (!answers.domain) skip(step, `${slug} names no domain (domain is blank in ${aFile})`);
+      else skip(step, `${slug} has no Vercel project to attach ${answers.domain} to (needsVercel is not true in ${aFile})`);
+    } else {
+      mark(step, 'running', null);
+      const domain = answers.domain;
+      if (answers.vercelTeam == null) fail(step, `"vercelTeam" is not answered in ${aFile}, so the project ${domain} belongs to is not known; the hosting step asks it`);
+      const vercel = vercelClient();
+      const teams = await seen('reading your Vercel teams failed', () => vercel.teams());
+      const team = await seen('finding your Vercel team failed', async () => findTeam(teams, answers.vercelTeam));
+      if (!team) fail(step, `no Vercel team named "${answers.vercelTeam}" (vercelTeam in ${aFile}); your token sees: ${teams.map((t) => t.slug ?? t.name).join(', ') || 'none'}`);
+      const where = teamLabel(team);
+      const projects = await seen('reading your Vercel projects failed', () => vercel.projects(team.id));
+      const project = findProjects(projects, answers.githubRepo, answers.vercelProjectName)[0] ?? null;
+      if (!project) fail(step, `no Vercel project in ${where} is connected to ${answers.githubRepo}, so there is nothing to attach ${domain} to; run the hosting step first`);
+      const listed = () => seen(`reading ${project.name}'s domains failed`, () => vercel.projectDomains(team.id, project.id));
+      const named = (list) => list.find((d) => String(d.name).toLowerCase() === domain) ?? null;
+      let entry = named(await listed());
+      const wasThere = Boolean(entry);
+      // The cost check runs before anything is attached, on every run.
+      await gate(step, async () => domainCost({ team, domain, onProject: wasThere }));
+      if (!entry) {
+        say(step, `attaching ${domain} to ${project.name} in ${where}`);
+        try {
+          await vercel.addDomain(team.id, project.id, domain);
+        } catch (err) {
+          if (!(err instanceof VercelError)) throw err;
+          if (err.code === 'domain_already_in_use' || err.status === 409) {
+            const other = projects.find((p) => p.id === err.projectId);
+            fail(step, `${domain} is already on ${other ? `the Vercel project ${other.name}` : 'another Vercel project or account'}; nothing was moved or changed. Remove it there yourself (your move, Dane: a browser login) or answer another domain in ${aFile}`);
+          }
+          fail(step, `Vercel refused to attach ${domain}: ${err.message}; a rerun finds it if it was attached`);
+        }
+        entry = named(await listed());
+        if (!entry) fail(step, `${domain} was attached, but it does not read back from ${project.name}'s domains; a rerun checks again`);
+      }
+      // Ask Vercel to check its ownership proof again; a refusal is only "not yet".
+      if (entry.verified === false) {
+        try { entry = { ...entry, ...(await vercel.verifyDomain(team.id, project.id, domain)) }; } catch (err) { if (!(err instanceof VercelError)) throw err; }
+      }
+      const config = await seen(`reading what Vercel asks of ${domain}'s DNS failed`, () => vercel.domainConfig(team.id, project.id, domain));
+      const need = domainRecords({ domain, entry, config });
+      if (typeof deps.resolveDns !== 'function') fail(step, 'this run has no way to look up DNS (no resolveDns)');
+      let dns;
+      try { dns = await deps.resolveDns(domain); } catch (err) { fail(step, `looking up ${domain} in DNS failed (${err?.code || err?.message}); nothing was changed, a rerun looks again`); }
+      const proven = entry.verified !== false;
+      const points = pointsAtVercel(dns, need);
+      if (proven && points) {
+        const line = `${domain} is on ${project.name} in ${where} and resolves to Vercel`;
+        if (wasThere) skip(step, line);
+        else done(step, `attached ${line}, read back`);
+      } else {
+        const lines = need.records.map(recordLine);
+        say(step, `${domain} is on ${project.name}, but ${proven ? 'its DNS does not point at Vercel yet' : 'Vercel has not verified it yet'}. Set these where the domain is registered:`);
+        for (const l of lines) say(step, `  ${l}`);
+        stop(step, `${domain} is attached, but the records are not set yet. Your move, Dane (a browser login at your registrar; this setup never changes a record there): set ${lines.join('; ')}. Records can take a while to spread. Then rerun`, { kind: 'domain', commands: lines });
       }
     }
 
@@ -1841,6 +1924,12 @@ async function main(argv) {
     readText: (p) => { try { return readFileSync(p, 'utf8'); } catch (err) { if (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'EISDIR') return null; throw err; } },
     writeText: (p, t, mode) => writeFileSync(p, t, mode ? { mode } : undefined),
     fetch: (url, init) => fetch(url, init),
+    resolveDns: async (name) => {
+      // No such record is an empty list; any other failure is passed on, never read as "not set".
+      const some = (p) => p.catch((err) => { if (['ENODATA', 'ENOTFOUND', 'ENOENT'].includes(err?.code)) return []; throw err; });
+      const [a, cname] = await Promise.all([some(resolve4(name)), some(resolveCname(name))]);
+      return { a, cname };
+    },
     appendText: (p, t) => { mkdirSync(dirname(p), { recursive: true }); appendFileSync(p, t); },
     mkdir: (d) => mkdirSync(d, { recursive: true }),
     rename: (from, to) => renameSync(from, to),
