@@ -965,6 +965,9 @@ const ticketAt = () => { const m = /^\/t\/([^/]+)$/.exec(location.pathname); ret
 /** The project slug a `/list/<slug>` or `/lanes/<slug>` address opens, or null. */
 const boardAt = () => { const m = /^\/(?:list|lanes)\/([^/]+)$/.exec(location.pathname); return m ? decodeURIComponent(m[1]) : null; };
 
+/** Counts draws, so a late failure can tell whether a newer one has begun. */
+let drawSeq = 0;
+
 /**
  * Draw the page the address names. Waiting on you, a list or lanes and a
  * ticket keep themselves current (refreshPage): every read of their draw is
@@ -979,6 +982,8 @@ export async function route({ place = null } = {}) {
   if (!refreshing) clearMessage();
   // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
   forgetBoxPick();
+  // A draw that fails late speaks only if it is still the newest draw on the address it began on.
+  const began = { seq: ++drawSeq, address: here() };
   // Before anything is drawn, the sign-in form too: a phone opening /mlist signed out gets it at the phone's width.
   phoneLayout(location.pathname === '/mlist');
   try {
@@ -1096,7 +1101,7 @@ export async function route({ place = null } = {}) {
     // A setup page under way follows it every few seconds (the fast beat below).
     if (kept && following) lastDrawn = { address: here(), reads, fast: true };
   } catch (err) {
-    if (place && !(err instanceof SignedOut)) return showStale([`the page itself (${err.message})`]);
+    if (place && !(err instanceof SignedOut)) return began.seq === drawSeq && began.address === here() ? showStale([`the page itself (${err.message})`]) : undefined;
     lastDrawn = null;
     if (err instanceof SignedOut) drawSignIn();
     else if (notOnProject(err) && ticketAt()) drawNotOnProject({ ticket: ticketAt() });
@@ -1214,7 +1219,7 @@ async function refreshPage() {
 
 /** What a read's address is called in the line beside the page. */
 export function readName(path) {
-  const names = [[/^\/tickets\/[^/]+\/comments/, 'the comments'], [/^\/tickets\//, 'the ticket'], [/^\/projects\/[^/]+\/tickets/, 'the list'], [/^\/projects/, 'the projects'], [/^\/lanes|^\/console/, 'the lanes'], [/^\/waiting/, 'the waiting list']];
+  const names = [[/^\/tickets\/[^/]+\/comments/, 'the comments'], [/^\/tickets\//, 'the ticket'], [/^\/projects\/[^/]+\/(tickets|board)|^\/all-projects\/board/, 'the list'], [/^\/projects/, 'the projects'], [/^\/lanes|^\/console/, 'the lanes'], [/^\/in-flight/, 'the work in flight'], [/^\/stage-colours/, 'the stage colours'], [/^\/waiting/, 'the waiting list']];
   return names.find(([pattern]) => pattern.test(path))?.[1] ?? `the data at ${path.split('?')[0]}`;
 }
 

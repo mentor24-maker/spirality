@@ -206,9 +206,27 @@ test('SP-757: a read that fails on the timed refresh says so beside the page, na
   assert.doesNotMatch(refresh, /showMessage/, 'never on the strip');
   assert.doesNotMatch(refresh, /Promise\.all\(/);
   // A redraw that fails (route called with a place) is not silent either.
-  assert.match(app, /if \(place && !\(err instanceof SignedOut\)\) return showStale\(\[`the page itself \(\$\{err\.message\}\)`\]\);/);
+  assert.match(app, /if \(place && !\(err instanceof SignedOut\)\) return began\.seq === drawSeq && began\.address === here\(\) \? showStale\(\[`the page itself \(\$\{err\.message\}\)`\]\) : undefined;/);
   const stale = app.slice(app.indexOf('function showStale'), app.indexOf('/** One beat'));
   assert.match(stale, /line\.textContent = `Could not refresh \$\{failed\.join\(' or '\)\}\./, 'all failures are named in one line');
   assert.match(stale, /main\.querySelector\('p\.stale'\)\?\.remove\(\)/);
   assert.doesNotMatch(stale, /showMessage|clearMessage/, 'the strip is untouched');
+});
+
+test('SP-757: readName gives the board and the projects different names, and the Console reads plain ones', () => {
+  const app = pageScript();
+  const src = app.slice(app.indexOf('function readName'), app.indexOf('/** Beside the page, never on the strip'));
+  const readName = new Function(`${src}; return readName;`)();
+  assert.equal(readName('/projects/alpha/board'), 'the list');
+  assert.equal(readName('/all-projects/board'), 'the list');
+  assert.equal(readName('/projects'), 'the projects');
+  assert.notEqual(readName('/projects/alpha/board'), readName('/projects'), 'two failing reads are two names');
+  assert.equal(readName('/in-flight'), 'the work in flight');
+  assert.equal(readName('/stage-colours'), 'the stage colours');
+});
+
+test('SP-757: a redraw that fails late says so only on the page it began on, and only if no newer draw began', () => {
+  const app = pageScript();
+  assert.match(app, /const began = \{ seq: \+\+drawSeq, address: here\(\) \};/, 'every draw notes its number and address');
+  assert.match(app, /return began\.seq === drawSeq && began\.address === here\(\) \? showStale\(/, 'the stale line is written only for the newest draw on the same address');
 });
