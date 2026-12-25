@@ -399,3 +399,32 @@ export function renderClosest(tasks, { named = false } = {}) {
 // What a button reports (Saving…, Saved, Not saved: …) appears once, in one
 // strip between the header and the page, one message at a time. app.mjs's
 // showMessage puts it there; these draw what it shows.
+
+/**
+ * The project picked in the Add Task box, kept only for the address it was
+ * made on (SP-748). The page's redraws on that address keep the pick; the route
+ * forgets it the moment the address changes, so coming back later starts on
+ * the page's own project.
+ */
+let boxPickState = { project: null, page: null, address: null };
+const boxAddressNow = () => globalThis.location?.pathname ?? null;
+
+/** Remember a pick made on `page` (the project shown, or null for All Projects) at the current address. */
+export function setBoxPick(project, page) {
+  boxPickState = { project, page, address: boxAddressNow() };
+}
+
+/** Drop the pick (filing clears it). */
+export function clearBoxPick() {
+  boxPickState = { project: null, page: null, address: null };
+}
+
+/** The picked slug when it was made on this page at this address, else null. */
+export function boxPickFor(page) {
+  return boxPickState.page === page && boxPickState.address === boxAddressNow() ? boxPickState.project : null;
+}
+
+/** Called by the route on every draw: drops the pick once the address is not the one it was made on. */
+export function forgetBoxPick() {
+  if (boxPickState.address !== null && boxPickState.address !== boxAddressNow()) clearBoxPick();
+}

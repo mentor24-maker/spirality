@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup } from './render.mjs';
+import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick } from './render.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch, applyKeptFilters, heldTopic, wireKeptTopic, keepPickedFilters } from './page-tasks.mjs';
 import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
@@ -324,6 +324,8 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   // Picking a project draws the Console again for it, and List and Lanes open on it too (SP-668).
   main.querySelector('.project-picker select').addEventListener('change', (e) => {
     pickedProject = e.target.value;
+    // The Console keeps its address when its project changes, so a pick in the Add Task box is dropped here (SP-748).
+    clearBoxPick();
     const picked = answer.projects.find((p) => p.slug === pickedProject);
     try {
       localStorage.setItem(PROJECT_KEY, picked ? picked.slug : ALL_PROJECTS);

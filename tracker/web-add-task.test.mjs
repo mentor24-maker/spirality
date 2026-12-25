@@ -15,6 +15,7 @@ import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { pageScript } from './pageScripts.mjs';
+import { setBoxPick, clearBoxPick, boxPickFor, forgetBoxPick } from './web/render.mjs';
 import { WEB, fixture, addTaskBox, tasksHeaderSource } from './webTestKit.mjs';
 
 // ── A new request ────────────────────────────────────────────────────────────
@@ -53,10 +54,10 @@ test('the Add Task box on the Tasks page files into the project shown, in Reques
   assert.doesNotMatch(wire, /draft\.title \|\| draft\.description\) &&/, 'a kept draft stays in the fields but never opens the box (SP-701)');
   assert.match(wire, /drawSignIn\('You were signed out; your request was not filed\. What you typed is kept/);
   // Filed: the draft is forgotten and the page redraws, box closed, naming the new id.
-  assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\)\);/);
+  assert.match(wire, /localStorage\.removeItem\(DRAFT_KEY\);[\s\S]*await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\), \{ moved \}\);/);
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>[\s\S]*?<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>/, 'drawn closed, on the board and the list alike');
-  assert.match(draw, /<button type="submit" class="btn btn-primary submit-task">Suggest Titles<\/button>/, 'the first submit asks for titles (SP-248)');
+  assert.match(draw, /<button type="submit" class="btn btn-save submit-task">Suggest Titles<\/button>/, 'the first submit asks for titles (SP-248), and is green at every stage (SP-748)');
   assert.match(wire, /button\.textContent = asking \? 'Suggest Titles' : 'Submit Task';/, 'once a title is up for picking (or his own is typed), the button says Submit Task, in his words');
   assert.doesNotMatch(app, /File request/i, 'the old button words are gone');
   assert.match(app, /Filed <a href="\/t\/\$\{encodeURIComponent\(filed\)\}">\$\{escapeHtml\(filed\)\}<\/a>/);
@@ -157,16 +158,17 @@ test('the Add Task box checks the project before filing: asks "Did you mean ...?
   // No suggestion: files into the project shown, as before.
   assert.match(wire, /let into = slug;\s*if \(suggest\) \{/);
   // A suggestion: File in X files there; Keep in files here; closing files nothing and keeps the text.
-  assert.match(wire, /const choice = await askProject\(question, suggest, shown == null \? pickProject\.selectedOptions\[0\]\?\.textContent : null\);\s*if \(choice === 'move'\) into = suggest\.slug;\s*else if \(choice !== 'keep'\) \{[^}]*busy\(false\);[^}]*return;\s*\}/);
+  assert.match(wire, /const choice = await askProject\(question, suggest, pickProject\.selectedOptions\[0\]\?\.textContent\);\s*if \(choice === 'move'\) into = suggest\.slug;\s*else if \(choice !== 'keep'\) \{[^}]*busy\(false\);[^}]*return;\s*\}/);
   assert.doesNotMatch(wire.slice(wire.indexOf("else if (choice !== 'keep')"), wire.indexOf('return;', wire.indexOf("else if (choice !== 'keep')"))), /removeItem|title\.value =|description\.value =/, 'closing leaves the form and the draft as they were');
   // A failed check (anything but a sign-out) files into the project shown, and the note says so.
   assert.match(wire, /\} catch \(err\) \{\s*if \(err instanceof SignedOut\) return drawSignIn\([^)]*\);\s*unchecked = true;\s*\}/);
-  assert.match(app, /const UNCHECKED_NOTE = 'The project check could not run, so it went into the project shown\.';/);
+  assert.match(app, /const UNCHECKED_NOTE = 'The project check could not run, so it went into the project picked\.';/);
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   assert.match(app, /\$\{unchecked \? UNCHECKED_NOTE : ''\}/);
   // Filed elsewhere: X's board opens, naming X's new ticket id.
-  assert.match(wire, /if \(shown != null && into !== shown && typeof view === 'string'\) \{\s*if \(view === 'console'\) \{ try \{ localStorage\.setItem\(PROJECT_KEY, into\); \}/, 'the Console remembers the project it was filed in');
-  assert.match(wire, /else history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);/);
+  assert.match(wire, /const moved = openProject\(shown, into, view\);/);
+  assert.match(app, /function openProject\(shown, into, view\) \{\s*if \(shown == null \|\| into === shown \|\| typeof view !== 'string'\) return false;\s*if \(view === 'console'\) \{ try \{ localStorage\.setItem\(PROJECT_KEY, into\); \}/, 'the Console remembers the project it was filed in');
+  assert.match(app, /history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);/);
   // The question box: the words of the ticket, File in X, Keep in the project shown, and a close.
   assert.match(draw, /<dialog class="project-check"[^>]*>\s*<form method="dialog">/);
   assert.match(draw, /Did you mean for that to be associated with project <strong class="project-name"><\/strong>\?/);
@@ -194,7 +196,7 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
   assert.match(wire, /const typing = mode === 'own' \|\| stage === 'type';\s*ownTitle\.hidden = !typing;\s*title\.required = typing;\s*description\.required = mode === 'suggest';/);
   // The choice list and Suggest Again, both hidden until titles come back.
   assert.match(draw, /<fieldset class="title-choices" hidden>\s*<legend>Pick a Title<\/legend>\s*<div class="choices"><\/div>\s*<\/fieldset>/);
-  assert.match(draw, /<button type="button" class="btn suggest-again" hidden>Suggest Again<\/button>/);
+  assert.match(draw, /<button type="button" class="btn btn-save suggest-again" hidden>Suggest Again<\/button>/);
   assert.match(wire, /choices\.hidden = stage !== 'pick';/);
   assert.match(wire, /const asking = stage === 'ask' && mode === 'suggest';\s*again\.hidden = asking;\s*again\.textContent = stage === 'ask' \? 'Suggest Titles' : 'Suggest Again';/, 'Write My Own Title offers Suggest Titles beside Submit Task');
   // Opening the box puts the cursor in the first field the mode shows.
@@ -215,7 +217,8 @@ test('SP-303, SP-730: the open Add Task box has a green Suggest button after the
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   // One box: the button sits in its head row, after the picker when there is one.
   assert.equal((draw.match(/<section class="add-task"/g) || []).length, 1, 'one Add Task box');
-  assert.match(draw, /<div class="pane-head">\s*\$\{all \? `<div class="pane-project fields">[\s\S]*?` : ''\}\s*<button type="button" class="btn btn-save suggest-switch" aria-pressed="\$\{suggesting\}">Suggest<\/button>\s*<\/div>/, 'on every page, All Projects included (SP-723)');
+  assert.match(draw, /<div class="pane-head">\s*<div class="pane-project fields">[\s\S]*?<\/div><\/div>\s*<button type="button" class="btn btn-save suggest-switch" aria-pressed="\$\{suggesting\}">\$\{suggestSwitchWord\(suggesting\)\}<\/button>\s*<\/div>/, 'the picker is on every page, a project\'s too (SP-723, SP-748)');
+  assert.doesNotMatch(addTaskBox(app), /\$\{all \?/, 'no page is drawn without the picker');
   assert.doesNotMatch(draw, /suggest-switch[^>]*><input|<label class="suggest-switch"/, 'no checkbox left');
 
   assert.match(draw, /const suggesting = savedSuggestSwitch\(\);/);
@@ -233,13 +236,17 @@ test('SP-303, SP-730: the open Add Task box has a green Suggest button after the
   const box = { querySelector: (q) => parts[q] };
   const show = /function showSuggestSide\([\s\S]*?\n\}/.exec(app)[0];
   const wire = /function wireSuggestSwitch\(\) \{[\s\S]*?\n\}/.exec(app)[0];
+  const word = /function suggestSwitchWord\([\s\S]*?\n\}/.exec(app)[0];
   parts['.suggest-switch'].attributes['aria-pressed'] = 'false';
-  new Function('main', 'localStorage', 'SUGGEST_SWITCH_KEY', `${show}\n${wire}\nwireSuggestSwitch();`)({ querySelector: () => box }, { setItem: (k, v) => kept.set(k, v) }, 'side');
+  new Function('main', 'localStorage', 'SUGGEST_SWITCH_KEY', `${word}\n${show}\n${wire}\nwireSuggestSwitch();`)({ querySelector: () => box }, { setItem: (k, v) => kept.set(k, v) }, 'side');
   const state = () => [parts['.suggest-switch'].attributes['aria-pressed'], parts['form.request'].hidden, parts['.suggest-side'].hidden, kept.get('side')];
   parts['.suggest-switch'].press();
   assert.deepEqual(state(), ['true', true, false, '1']);
+  // SP-748: the button names the side a press shows.
+  assert.equal(parts['.suggest-switch'].textContent, 'Write', 'while Suggest Next Tasks shows, the button says Write');
   parts['.suggest-switch'].press();
   assert.deepEqual(state(), ['false', false, true, '0']);
+  assert.equal(parts['.suggest-switch'].textContent, 'Suggest', 'while the form shows, it says Suggest');
   assert.doesNotMatch(show + wire, /innerHTML|\.value = /, 'switching wipes nothing');
 });
 
@@ -1075,7 +1082,7 @@ test('renderClosest: the id links to the ticket, the project is named only in Al
 
 test('after a filing the project picker stays locked until the page is drawn again, and the shared About box is wired once however often the pick changes (SP-722)', () => {
   const { wire } = suggestWire();
-  assert.match(wire, /const redrawFiled = async \(\) => \{\s*if \(pick\) pick\.disabled = true;\s*try \{ await drawAgain\(\(\) => drawView\(shown, view\)\); \} finally \{ if \(pick\) pick\.disabled = false; \}\s*\};/);
+  assert.match(wire, /const redrawFiled = async \(\) => \{\s*pick\.disabled = true;\s*try \{\s*clearBoxPick\(\);\s*const moved = openProject\(shown, slug, view\);\s*await drawAgain\(\(\) => drawView\(shown == null \? null : slug, view\), \{ moved \}\);\s*\} finally \{ pick\.disabled = false; \}\s*\};/);
   assert.equal(wire.match(/await redrawFiled\(\);/g).length, 3, 'the map, the checklist and File in This Order');
   assert.equal(wire.match(/drawAgain\(/g).length, 1, 'no filing redraws around the lock');
   assert.match(wire, /info\.onclick = /);
@@ -1096,19 +1103,26 @@ test('a ticket and a search draw themselves again after a filing, so he stays wh
   const search = /async function drawSearch\([\s\S]*?\n\}\n/.exec(app)[0];
   assert.match(search, /const again = \(opts\) => drawSearch\(params, opts\);\s*wireAddTask\(within\?\.slug \?\? null, again, false\);\s*wireSuggestSide\(within\?\.slug \?\? null, again\);/);
   // A page that read no board narrows the every-project list to its own project.
-  assert.match(app, /closestToLaunching\(known, \{ project: pick\?\.value \|\| \(tasks \? null : shown\) \}\)/);
+  assert.match(app, /closestToLaunching\(known, \{ project: pick\.value \|\| null \}\)/);
+  // A one-project board's tickets carry no project: stamp them with the page's, and read every project's board on opening so another pick has tasks (SP-748).
+  assert.match(app, /let known = tasks \? tasks\.map\(\(t\) => \(\{ \.\.\.t, project: t\.project \?\? shown \}\)\) : lastTasks;/);
+  assert.match(app, /if \(tasks && shown == null\) return;\s*box\.addEventListener\('pane-open'/);
+  const one = [{ id: 'A1', status: 'Queued', updatedAt: '2026-01-01' }, { id: 'A2', status: 'Building', updatedAt: '2026-01-01' }].map((t) => ({ ...t, project: t.project ?? 'alpha' }));
+  assert.deepEqual(closestToLaunching(one, { project: 'alpha' }).map((t) => t.id), ['A2', 'A1']);
+  assert.deepEqual(closestToLaunching(one, { project: 'beta' }), []);
 });
 
-test('the open box has a heading, an × and a Close that shut it as the Add Task button does, 16px labels, and a submit button green only when it files (SP-730)', () => {
+test('the open box has a heading, an × and a Close that shut it as the Add Task button does, 16px labels, and a submit button green at every stage (SP-730, SP-748)', () => {
   const app = pageScript();
   const draw = addTaskBox(app);
   assert.match(draw, /<section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>\s*<div class="pane-title"><h2 id="add-task-title">Add Task\(s\)<\/h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×<\/button><\/div>/);
   // At the foot of the box, after both sides, so it is there whichever shows.
-  assert.match(draw, /<div class="suggest-side"[\s\S]*?<div class="pane-foot"><button type="button" class="btn pane-close">Close<\/button><\/div>\s*<\/section>/);
+  assert.match(draw, /<div class="suggest-side"[\s\S]*?<div class="pane-foot"><button type="button" class="btn btn-save pane-close">Close<\/button><\/div>\s*<\/section>/);
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
   assert.match(wire, /for \(const shut of box\.querySelectorAll\('\.pane-close'\)\) \{\s*shut\.addEventListener\('click', \(\) => \{\s*openAddTask\(false\);\s*main\.querySelector\('\.add-task-open'\)\.focus\(\{ preventScroll: true \}\);/);
-  assert.match(wire, /button\.classList\.toggle\('btn-save', !asking\);\s*button\.classList\.toggle\('btn-primary', asking\);/);
+  assert.doesNotMatch(wire, /classList\.toggle\('btn-(save|primary)'/, 'the submit button is green at every stage (SP-748)');
   const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /section\.add-task \.pane-title button\.close \{[^}]*font-size: var\(--text-2xl\); font-weight: 700;/, 'the box\'s own × is larger and bold (SP-748)');
   assert.match(css, /\.btn\.add-task-open \{ font-size: var\(--text-md\); \}/);
   assert.match(css, /section\.add-task :is\(label, legend\) \{ font-size: var\(--text-md\); \}/);
 });
@@ -1125,4 +1139,53 @@ test('the Project dropdown wears a 3px green border exactly while it reads Pick 
   // The one empty choice is Pick a Project, chosen when the box has no project and not when it has one.
   const draw = pageScript();
   assert.match(draw, /<select id="add-project"><option value=""\$\{suggestFor == null \? ' selected' : ''\}>Pick a Project<\/option>\$\{projects\.map\(\(p\) => `<option value="\$\{escapeHtml\(p\.slug\)\}"\$\{p\.slug === suggestFor \? ' selected' : ''\}>/);
+});
+
+test('a pick in the box lasts only across redraws of the address it was made on, and filing clears it; a move of address renews the page\'s refresh (SP-748)', () => {
+  const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  const app = readFileSync(WEB('app.mjs'), 'utf8');
+  assert.match(add, /const picked = projects.find\(\(p\) => p\.slug === boxPickFor\(project\)\)/, 'another address starts on the page\'s project');
+  assert.match(add, /setBoxPick\(pick\.value \|\| null, shown\);/, 'the address is kept with the pick');
+  assert.match(add, /Choosing Pick a Project in the box on a project's page is not kept/, 'the fall-back to the page\'s project is the decision');
+  const filed = /const redrawFiled = async \(\) => \{[\s\S]*?\n  \};/.exec(add)[0];
+  assert.match(filed, /clearBoxPick\(\);/, 'the Suggest side\'s filing clears the pick');
+  assert.match(filed, /const moved = openProject\(shown, slug, view\);\s*await drawAgain\(\(\) => drawView\(shown == null \? null : slug, view\), \{ moved \}\);/);
+  assert.match(add, /await drawAgain\(\(\) => drawView\(shown == null \? null : into, view, \{ filed: ticket\.id, unchecked, uploaded, notUploaded \}\), \{ moved \}\);/);
+  assert.match(add, /history\.pushState\(null, '', `\/\$\{view\}\/\$\{encodeURIComponent\(into\)\}`\);\s*return true;/);
+  assert.match(app, /export async function drawAgain\(draw, \{ moved = false \} = \{\}\)/);
+  assert.match(app, /if \(recording === reads && lastDrawn && \(moved \|\| lastDrawn\.address === here\(\)\)\) lastDrawn = \{ address: here\(\)/, 'the minute\'s refresh follows the page now showing');
+});
+
+test('Closest to Launching names the project when unfiltered and says a failed read when another project is picked (SP-748)', () => {
+  const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(add, /\{ named: shown == null \|\| !pick\.value \}/);
+  assert.match(add, /if \(readFailed && pick\.value && pick\.value !== shown\) \{ area\.innerHTML = readFailed; return; \}/);
+});
+
+test('the Console\'s project picker drops a pick made in the box (SP-748)', () => {
+  const consolePage = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(consolePage, /pickedProject = e\.target\.value;\s*\/\/[^\n]*\n\s*clearBoxPick\(\);/);
+});
+
+test('a pick in the box is dropped when the address changes, and kept across redraws of the same address (SP-748)', () => {
+  const before = globalThis.location;
+  try {
+    globalThis.location = { pathname: '/list/alpha' };
+    setBoxPick('beta', 'alpha');
+    forgetBoxPick();
+    assert.equal(boxPickFor('alpha'), 'beta', 'a redraw on the same address keeps the pick');
+    globalThis.location = { pathname: '/docs' };
+    forgetBoxPick();
+    globalThis.location = { pathname: '/list/alpha' };
+    forgetBoxPick();
+    assert.equal(boxPickFor('alpha'), null, 'coming back starts on the page\'s own project');
+    setBoxPick('beta', 'alpha');
+    clearBoxPick();
+    assert.equal(boxPickFor('alpha'), null, 'filing clears it');
+    // The Console keeps one address while its own picker changes the project: its change handler clears the pick.
+    globalThis.location = { pathname: '/console' };
+    setBoxPick('beta', 'alpha');
+    clearBoxPick();
+    assert.equal(boxPickFor('alpha'), null, 'switching the Console\'s project drops the pick');
+  } finally { globalThis.location = before; clearBoxPick(); }
 });

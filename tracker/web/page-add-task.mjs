@@ -7,16 +7,10 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { boardTasks, closestToLaunching, renderClosest, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions } from './render.mjs';
+import { boardTasks, closestToLaunching, renderClosest, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions, setBoxPick, clearBoxPick, boxPickFor } from './render.mjs';
 import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
-
-/**
- * The project picked in the box in All Projects, or null (SP-723). Held here
- * so the page's redraws keep it; a reload, or filing from the form, asks again.
- */
-let boxProject = null;
 
 /** The green button that opens the Add Task box: on the trail's row in the standard Tasks header (app.mjs tasksHeader, SP-732). */
 export const ADD_TASK_BUTTON = '<button type="button" class="btn btn-save add-task-open" aria-expanded="false" aria-controls="add-task-pane">Add Task</button>';
@@ -30,18 +24,19 @@ export const ADD_TASK_BUTTON = '<button type="button" class="btn btn-save add-ta
  * wireAddTask and wireSuggestSide.
  */
 export function renderAddTask({ projects, project, projectName }) {
-  const all = project == null;
   // Which side of the Add Task box shows: its Suggest button, the side kept in this browser (SP-303).
   const suggesting = savedSuggestSwitch();
   // The project Suggest Next Tasks reads: the one shown, or in All Projects the one picked in the box, if any (SP-723).
-  const suggestFor = all ? (projects.find((p) => p.slug === boxProject)?.slug ?? null) : project;
+  // Choosing Pick a Project in the box on a project's page is not kept: the redraw starts again on the page's project (SP-748).
+  const picked = projects.find((p) => p.slug === boxPickFor(project))?.slug ?? null;
+  const suggestFor = picked ?? project;
   return `
     <section class="add-task" id="add-task-pane" aria-labelledby="add-task-title" hidden>
       <div class="pane-title"><h2 id="add-task-title">Add Task(s)</h2><button type="button" class="close pane-close" aria-label="Close" title="Close">×</button></div>
       <div class="pane-head">
-      ${all ? `<div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>
-      <select id="add-project"><option value=""${suggestFor == null ? ' selected' : ''}>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === suggestFor ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div></div>` : ''}
-      <button type="button" class="btn btn-save suggest-switch" aria-pressed="${suggesting}">Suggest</button>
+      <div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>
+      <select id="add-project"><option value=""${suggestFor == null ? ' selected' : ''}>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === suggestFor ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div></div>
+      <button type="button" class="btn btn-save suggest-switch" aria-pressed="${suggesting}">${suggestSwitchWord(suggesting)}</button>
       </div>
       <div class="task-columns">
       <form class="request fields"${suggesting ? ' hidden' : ''}>
@@ -61,14 +56,14 @@ export function renderAddTask({ projects, project, projectName }) {
           <legend>Pick a Title</legend>
           <div class="choices"></div>
         </fieldset>
-        <div class="row"><button type="submit" class="btn btn-primary submit-task">Suggest Titles</button><button type="button" class="btn suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
+        <div class="row"><button type="submit" class="btn btn-save submit-task">Suggest Titles</button><button type="button" class="btn btn-save suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
       </form>
       <section class="closest" aria-labelledby="closest-title"><h2 id="closest-title">Closest to Launching</h2><div class="closest-list" aria-live="polite"></div></section>
       </div>
       <div class="suggest-side"${suggesting ? '' : ' hidden'}>
         <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
       </div>
-      <div class="pane-foot"><button type="button" class="btn pane-close">Close</button></div>
+      <div class="pane-foot"><button type="button" class="btn btn-save pane-close">Close</button></div>
     </section>
     <dialog class="kpi-details section-info-dialog files-info" aria-labelledby="files-info-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="files-info-title">Files</h2><div class="kpi-details-body"><p id="files-info-text">Screenshots, PDFs or notes, up to 10 MB each. Files are not kept in the saved draft: after a reload, pick them again.</p></div><div class="row"><button type="button" class="btn">Close</button></div></dialog>
     <dialog class="suggestion-info" aria-labelledby="suggestion-info-title">
@@ -167,7 +162,7 @@ export function filedNote(filed, unchecked, notUploaded) {
 }
 
 /** The lasting line's words when the Add Task box's project check could not run. */
-export const UNCHECKED_NOTE = 'The project check could not run, so it went into the project shown.';
+export const UNCHECKED_NOTE = 'The project check could not run, so it went into the project picked.';
 
 /** The draft kept for the Add Task box, or empty fields. */
 function savedDraft() {
@@ -237,8 +232,8 @@ export function wireAddTask(shown, view, adding, tasks = null) {
   const button = form.querySelector('button.submit-task');
   const again = form.querySelector('button.suggest-again');
   const pickProject = box.querySelector('#add-project');
-  // The project the task goes into: the one shown, or the one picked in All Projects (null until one is).
-  const target = () => shown ?? (pickProject?.value || null);
+  // The project the task goes into: the one the box's picker names (null while it reads Pick a Project).
+  const target = () => pickProject.value || null;
   wireClosest(box, shown, tasks);
   // The "i" beside Files opens what the picker takes (SP-719): shut by ×, Close, Escape or a click outside, and focus goes back to the "i".
   const filesInfo = main.querySelector('dialog.files-info');
@@ -269,9 +264,6 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     again.hidden = asking;
     again.textContent = stage === 'ask' ? 'Suggest Titles' : 'Suggest Again';
     button.textContent = asking ? 'Suggest Titles' : 'Submit Task';
-    // Green when it files, blue while it only asks for titles (SP-730).
-    button.classList.toggle('btn-save', !asking);
-    button.classList.toggle('btn-primary', asking);
   };
   const firstField = () => (mode === 'own' ? title : description);
   show();
@@ -390,7 +382,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     }
     let into = slug;
     if (suggest) {
-      const choice = await askProject(question, suggest, shown == null ? pickProject.selectedOptions[0]?.textContent : null);
+      const choice = await askProject(question, suggest, pickProject.selectedOptions[0]?.textContent);
       if (choice === 'move') into = suggest.slug;
       else if (choice !== 'keep') {
         // Closed: nothing filed, the text and the choice stay in the form.
@@ -415,7 +407,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     }
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* nothing kept */ }
     // The next task asks for its project again: never guessed from the last one (SP-402).
-    boxProject = null;
+    clearBoxPick();
     // The ticket is filed first; then each file goes up on its own, so one
     // that fails is named and the rest, and the ticket, still stand.
     const uploaded = [];
@@ -436,11 +428,9 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     }
     // Filed in another project: open its board, where the new ticket is. All Projects shows it where it is.
     // So does a page with its own redraw (SP-733): the ticket or the search he was on.
-    if (shown != null && into !== shown && typeof view === 'string') {
-      if (view === 'console') { try { localStorage.setItem(PROJECT_KEY, into); } catch { /* the Console draws the project it was shown */ } } else history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
-    }
+    const moved = openProject(shown, into, view);
     try {
-      await drawAgain(() => drawView(shown == null ? null : into, view, { filed: ticket.id, unchecked, uploaded, notUploaded }));
+      await drawAgain(() => drawView(shown == null ? null : into, view, { filed: ticket.id, unchecked, uploaded, notUploaded }), { moved });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${ticket.id} was filed.`);
       say(`Filed ${ticket.id}, but the page could not be drawn again: ${err.message}`, 'error');
@@ -452,30 +442,52 @@ export function wireAddTask(shown, view, adding, tasks = null) {
 let lastTasks = null;
 
 /**
+ * Filed in another project from a project's page: the page's address follows
+ * the task there (the Console keeps its project in this browser). True when the
+ * address moved, so drawAgain renews what the minute's refresh compares with.
+ */
+function openProject(shown, into, view) {
+  if (shown == null || into === shown || typeof view !== 'string') return false;
+  if (view === 'console') { try { localStorage.setItem(PROJECT_KEY, into); } catch { /* the Console draws the project it was shown */ } return false; }
+  history.pushState(null, '', `/${view}/${encodeURIComponent(into)}`);
+  return true;
+}
+
+/**
  * The right column, Closest to Launching (SP-721): the picked project's tasks,
- * or every project's until one is picked, redrawn as the picker changes. A
- * page that read no board (Waiting on You, a ticket, Search) reads one each time the box opens;
- * a read that fails is said in the column, and the form still works.
+ * redrawn as the picker changes. A one-project board's tickets carry no
+ * project, so they are stamped with `shown` (SP-748) and the column can start
+ * on the page's project at once; each time the box opens (and again after a
+ * redraw with it open), every project's board is read so a pick of another
+ * project has its tasks too. A
+ * page that read no board (Waiting on You, a ticket, Search) reads it then
+ * too; a read that fails is said in the column when it has nothing to show,
+ * and the form still works.
  */
 function wireClosest(box, shown, tasks) {
   const area = box.querySelector('.closest-list');
   const pick = box.querySelector('#add-project');
-  let known = tasks ?? lastTasks;
+  let known = tasks ? tasks.map((t) => ({ ...t, project: t.project ?? shown })) : lastTasks;
+  // Every project's tasks could not be read: said when the pick is a project the page's own tasks do not cover.
+  let readFailed = null;
   const draw = () => {
-    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick?.value || (tasks ? null : shown) }), { named: shown == null });
+    if (readFailed && pick.value && pick.value !== shown) { area.innerHTML = readFailed; return; }
+    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick.value || null }), { named: shown == null || !pick.value });
   };
-  pick?.addEventListener('change', draw);
+  pick.addEventListener('change', draw);
   draw();
-  if (tasks) return;
+  if (tasks && shown == null) return;
   box.addEventListener('pane-open', async () => {
     if (!known) area.innerHTML = '<p>Reading the tasks…</p>';
     try {
       known = boardTasks(await api('GET', '/all-projects/board', undefined, { unrecorded: true }));
       lastTasks = known;
+      readFailed = null;
     } catch (err) {
       if (err instanceof SignedOut) { drawSignIn(); return; }
-      known = null;
-      area.innerHTML = `<p>The tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
+      readFailed = `<p>The tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
+      if (!known || (pick.value && pick.value !== shown)) area.innerHTML = readFailed;
+      return;
     }
     draw();
   });
@@ -495,10 +507,17 @@ export function savedSuggestSwitch() {
  * toggle is, so the minute's redraw and a reload keep the one he picked.
  */
 function showSuggestSide(box, on) {
-  box.querySelector('.suggest-switch').setAttribute('aria-pressed', String(on));
+  const toggle = box.querySelector('.suggest-switch');
+  toggle.setAttribute('aria-pressed', String(on));
+  toggle.textContent = suggestSwitchWord(on);
   box.querySelector('form.request').hidden = on;
   box.querySelector('.suggest-side').hidden = !on;
   try { localStorage.setItem(SUGGEST_SWITCH_KEY, on ? '1' : '0'); } catch { /* the box still works; a reload shows the Add Task side */ }
+}
+
+/** The Suggest button names the side a press shows (SP-748): Write while Suggest Next Tasks shows, Suggest while the form does. */
+function suggestSwitchWord(suggesting) {
+  return suggesting ? 'Write' : 'Suggest';
 }
 
 /** The Suggest button: each press shows the other side. */
@@ -513,16 +532,15 @@ function wireSuggestSwitch() {
  * `shown`, the project the page shows. With no `shown` (All Projects,
  * SP-723) it reads the project picked in the box's own picker: nothing can
  * be run until one is, and picking another draws that project's part in its
- * place. The pick (boxProject) never changes the page's own project filter.
+ * place. The pick (render.mjs) never changes the page's own project filter.
  */
 export function wireSuggestSide(shown, view) {
   wireSuggestSwitch();
-  if (shown != null) { wireSuggestNext(shown, view); return; }
   const box = main.querySelector('section.add-task');
   const pick = box.querySelector('#add-project');
-  const wire = () => { if (pick.value) wireSuggestNext(pick.value, view, { shown: null, keepName: pick.selectedOptions[0].textContent }); };
+  const wire = () => { if (pick.value) wireSuggestNext(pick.value, view, { shown, keepName: pick.selectedOptions[0].textContent }); };
   pick.addEventListener('change', () => {
-    boxProject = pick.value || null;
+    setBoxPick(pick.value || null, shown);
     // The picked option is now the drawn one, so the page's own redraw is not held back by it.
     for (const o of pick.options) o.defaultSelected = o.selected;
     box.querySelector('.suggest-part').innerHTML = pick.value ? renderSuggestPart(pick.value) : '';
@@ -686,15 +704,19 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
   let polling = false;
   let filing = false;
   // All Projects: the box's project stays put while its rows are being filed (SP-723).
-  const pick = shown == null ? main.querySelector('section.add-task #add-project') : null;
+  const pick = main.querySelector('section.add-task #add-project');
   const setFiling = (on) => {
     filing = on;
-    if (pick) pick.disabled = on;
+    pick.disabled = on;
   };
   // The page drawn again after filing. The pick stays put until the new page is up, so what was filed is never said under another project.
   const redrawFiled = async () => {
-    if (pick) pick.disabled = true;
-    try { await drawAgain(() => drawView(shown, view)); } finally { if (pick) pick.disabled = false; }
+    pick.disabled = true;
+    try {
+      clearBoxPick();
+      const moved = openProject(shown, slug, view);
+      await drawAgain(() => drawView(shown == null ? null : slug, view), { moved });
+    } finally { pick.disabled = false; }
   };
   // A run is going: File in This Order's end must not turn the Suggest button back on.
   let running = false;
@@ -916,7 +938,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     filingState.mapFiled = { id: ticket.id, project: into };
     keepSuggestState(slug, filingState);
     const outcome = unchecked
-      ? { kind: 'error', text: `Filed ${ticket.id}. The project check could not run, so it went into the project shown.` }
+      ? { kind: 'error', text: `Filed ${ticket.id}. The project check could not run, so it went into the project picked.` }
       : { kind: 'success', text: `Filed ${ticket.id}.` };
     done(outcome);
     // The new ticket shows in its stage once the page reads again.
@@ -1093,7 +1115,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     const unchecked = [];
     const named = () => (filedNow.length ? `Filed ${andList(filedNow)}. ` : '');
     const uncheckedLine = () => (unchecked.length
-      ? `The project check could not run for ${andList(unchecked.map((t) => `"${t}"`))}, so ${unchecked.length === 1 ? 'it' : 'they'} went into the project shown. `
+      ? `The project check could not run for ${andList(unchecked.map((t) => `"${t}"`))}, so ${unchecked.length === 1 ? 'it' : 'they'} went into the project picked. `
       : '');
     for (const i of plan.file) {
       const s = suggestions[i];
