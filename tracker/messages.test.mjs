@@ -191,7 +191,7 @@ test('SP-757: an error stays on the strip across the timed refresh, and a read t
 test('SP-757: a delete whose redraw fails says the ticket was deleted and never leaves "Deleting…" on the strip', () => {
   const tasks = WEB('page-tasks.mjs');
   const del = tasks.slice(tasks.indexOf('function wireDelete'), tasks.indexOf('Size each Lanes cell'));
-  assert.match(del, /try \{\s*await drawAgain\(\(\) => again\(\)\);\s*\} catch \(err\) \{\s*if \(err instanceof SignedOut\) return drawSignIn\(`You were signed out; \$\{id\} was deleted, but the page could not show it\.`\);\s*showMessage\(\{ kind: 'error', text: `Deleted \$\{id\}, but the page could not refresh \(\$\{err\.message\}\)\. Reload to see the list as stored\.` \}\);\s*return;\s*\}/);
+  assert.match(del, /try \{\s*await drawAgain\(\(\) => again\(\)\);\s*\} catch \(err\) \{\s*if \(err instanceof SignedOut\) return drawSignIn\(`You were signed out; \$\{id\} was deleted, but the page could not show it\.`\);\s*showMessage\(\{ kind: 'error', text: `Deleted \$\{id\}, but the page could not refresh \(\$\{err\.message\}\)\. Reload to see the list as stored\.` \}, \{ inPlace: true \}\);\s*return;\s*\}/);
 });
 
 test('SP-757: every success that says Saved on Task Details and the List is the small card', () => {

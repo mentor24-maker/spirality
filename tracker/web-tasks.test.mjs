@@ -537,7 +537,7 @@ test('a tag picked, typed or removed sends the whole new list through the shared
   const wire = /function wireListTags\(root, tickets, save\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
   assert.ok(wire, 'the tag controls are wired');
   assert.match(wire, /save\(t\.id, 'tags', \[\.\.\.t\.tags, tag\], undo\);/, 'adding sends the old tags plus the new one');
-  assert.match(wire, /if \(t\.tags\.includes\(tag\)\) \{[\s\S]*?is already a tag\.` \}\);\s*undo\(\);\s*return;/, 'a tag already there is said, not sent');
+  assert.match(wire, /if \(t\.tags\.includes\(tag\)\) \{[\s\S]*?is already a tag\.` \}, \{ inPlace: true \}\);\s*undo\(\);\s*return;/, 'a tag already there is said, not sent');
   assert.match(wire, /if \(select\.selectedOptions\[0\]\?\.hasAttribute\('data-new-tag'\)\) \{\s*reset\(\);\s*const box = boxOf\(t\.id\);\s*box\.hidden = false;\s*box\.focus\(\);/, 'New Tag… opens the box');
   assert.match(wire, /const tag = box\.value\.trim\(\);\s*if \(!tag\) return close\(\);/, 'a blank entry adds nothing');
   assert.match(wire, /if \(e\.key === 'Escape'\) \{\s*e\.preventDefault\(\);\s*close\(\);/, 'Escape cancels');
