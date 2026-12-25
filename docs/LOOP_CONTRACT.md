@@ -418,6 +418,16 @@ Closed Without Finishing, `stage-counts` as `notFinishedInWindow`, and the
 throughput watchdog not at all, since a dropped ticket closing is not the
 queue moving. A ticket with no ending recorded still counts as finished.
 
+**When it finished** is the moment the ticket last moved to `Live`
+(`finishedAt` in `tracker/pageData-reporting.mjs`): not Dane's click on
+Merge, which only posts his merge word, and not the merge on GitHub. The move
+usually follows the merge at once; it comes later when `Live` waits for the
+running tracker, and not at all when a `Next slice:` line sends the ticket
+back to `Queued` (both under "Merge phrases"). The Reporting page's Tasks by
+Day chart puts a ticket on that moment's Mountain-time date, so a merge word
+given just before midnight can count on the next day. A ticket moved back out
+of `Live` counts nowhere until it returns, and then once, at its latest move.
+
 Where they are set and read:
 
 - `npm run clickup -- task ... --type t --started-by s` at filing (and
