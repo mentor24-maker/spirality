@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { closeQuestion, deleteQuestion, deleteRefusal, escapeHtml, mergeQuestion, renderCommands, renderComment, renderFilesMade, renderDeleteAction, renderEditPanel, loopHasIt, renderCommentForm, MOVED_MESSAGE, renderMarkdown, renderCloseAction, renderGoAction, goQuestion, renderPickAction, renderWordsAction, renderChatAction, renderBugReportActions, approveQuestion, rejectQuestion, changeProblem, REJECT_COMMENT, WONT_DO_TAG, renderMergeAction, renderAnswerIn, renderHeldUp, renderSharedFiles, statusLabel, renderQuickAction, renderUploadForm, uploadEach, duplicateUploads } from './render.mjs';
-import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, tasksHeader, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, MAX_FILE, uploadFile, viewSwitch, wirePipeline, refreshPipeline } from './app.mjs';
+import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing, tasksHeader, route, SignedOut, drawSignIn, drawAgain, Refused, showMessage, clearMessageIf, MAX_FILE, uploadFile, viewSwitch, wirePipeline, refreshPipeline } from './app.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
@@ -126,6 +126,8 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
       const copy = await api('POST', `/tickets/${encodeURIComponent(t.id)}/clone`, { project: copyForm.querySelector('#copy-to').value });
       history.pushState(null, '', `/t/${encodeURIComponent(copy.id)}`);
       await route();
+      // A timed redraw running meanwhile makes route() keep the strip; the progress line goes once the step ends.
+      clearMessageIf('Copying…');
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the ticket was not copied.');
       showMessage({ kind: 'error', text: `Not copied: ${err.message}` });
@@ -303,6 +305,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     }
     history.pushState(null, '', `/list/${encodeURIComponent(t.project)}`);
     await route();
+    clearMessageIf('Deleting…');
   });
   const panel = wireEditPanel(t);
   // The Add Task box (SP-733) files into this ticket's project and stays on this ticket, with whatever is typed on it.

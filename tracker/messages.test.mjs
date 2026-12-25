@@ -54,11 +54,14 @@ test('the strip sits between the header and the page, in normal flow, and starts
 
 test('showMessage shows one message at a time: an error until its ×, others for four seconds, a Save\'s success as the card', () => {
   const app = pageScript();
-  const show = /function showMessage\(said, \{ afterSave = false \} = \{\}\) \{([\s\S]*?)\n\}/.exec(app)?.[1] ?? '';
-  assert.match(show, /window\.scrollTo\(\{ top: 0 \}\);\s*messageTimer = setTimeout\(clearMessage, SAVED_CARD_MS\);/, 'after a Save: the top, the card, three seconds');
+  const show = /function showMessage\(said, \{ afterSave = false, inPlace = false \} = \{\}\) \{([\s\S]*?)\n\}/.exec(app)?.[1] ?? '';
+  assert.match(show, /if \(!inPlace\) window\.scrollTo\(\{ top: 0 \}\);\s*messageTimer = setTimeout\(clearMessage, SAVED_CARD_MS\);/, 'after a Save: the top, the card, three seconds');
   assert.match(app, /function messageStays\(said\) \{\s*return said\.kind === 'error' \|\| \(said\.kind === 'info' && said\.text\.endsWith\('…'\)\);/, 'a progress line is not put on the four-second timer');
-  assert.match(show, /messages\.scrollIntoView\(\{ block: 'nearest' \}\);\s*if \(!messageStays\(said\)\) messageTimer = setTimeout\(clearMessage, MESSAGE_CLOSES_MS\);/, 'an error waits for its ×');
+  assert.match(show, /if \(!inPlace\) messages\.scrollIntoView\(\{ block: 'nearest' \}\);\s*if \(!messageStays\(said\)\) messageTimer = setTimeout\(clearMessage, MESSAGE_CLOSES_MS\);/, 'an error waits for its ×');
   assert.match(app, /if \(e\.target\.closest\('\.message-close'\)\) clearMessage\(\);/);
+  // SP-757: a row save keeps the reader's place; the strip sticks to the window top instead of scrolling the page.
+  assert.match(show, /messages\.classList\.toggle\('in-place', inPlace\);/);
+  assert.match(WEB('app.css'), /\.messages\.in-place \{ position: sticky; top: 0;/, 'an in-place message stays in view');
   assert.match(app, /async function route\(\{ place = null \} = \{\}\) \{\s*const reads = new Map\(\);\s*drawing \+= 1;\s*\/\/[^\n]*\n\s*if \(!refreshing\) clearMessage\(\);/,
     'a page opened anew starts with nothing said; the half-minute re-read of the same page keeps an error showing');
   assert.doesNotMatch(app, /MutationObserver\([^)]*\)[\s\S]{0,400}messageOf/, 'notes are not copied into the strip behind the page\'s back: a button calls showMessage');
@@ -175,7 +178,7 @@ test('SP-757: an error stays on the strip across the timed refresh, and a read t
   const refresh = app.slice(app.indexOf('async function refreshPage'), app.indexOf('/** One beat'));
   assert.doesNotMatch(refresh, /showMessage/);
   // A progress line is taken back only while it is the one showing, so an error shown meanwhile stays until its ×.
-  assert.match(app, /function clearMessageIf\(text\) \{\s*if \(text && messages\.querySelector\('\.message-text'\)\?\.textContent === text\) clearMessage\(\);/);
+  assert.match(app, /function clearMessageIf\(text\) \{\s*if \(messageIs\(text\)\) clearMessage\(\);/);
   // A step that ends without putting a result on the strip must not leave its progress line there.
   assert.match(app, /function drawSignIn\(problem\) \{\s*\/\/[^\n]*\n\s*clearMessage\(\);\s*signedOutHeader\(/, 'drawing the sign-in view empties the strip');
   const addTask = WEB('page-add-task.mjs');
@@ -190,7 +193,7 @@ test('SP-757: a delete whose redraw fails says the ticket was deleted and never 
 
 test('SP-757: every success that says Saved on Task Details and the List is the small card', () => {
   const tasks = WEB('page-tasks.mjs');
-  assert.match(tasks, /\$\{said\.text\}\$\{\/\[\.!\?\]\$\/\.test\(said\.text\) \? '' : '\.'\}` \}, \{ afterSave: true \}\);/, 'the List\'s Save');
+  assert.match(tasks, /\$\{r\.text\}\$\{\/\[\.!\?\]\$\/\.test\(r\.text\) \? '' : '\.'\}` \}, \{ afterSave: true, inPlace: true \}\);/, 'the List\'s Save');
   const ticket = WEB('page-ticket.mjs');
   assert.match(ticket, /showMessage\(\{ kind: 'success', text: 'Saved\.' \}, \{ afterSave: true \}\);/, 'Approve and Reject');
   assert.match(ticket, /: said\.text \}, \{ afterSave: Boolean\(said\.field\) \}\);/, 'the Name, Description and field Saves');
@@ -229,4 +232,13 @@ test('SP-757: a redraw that fails late says so only on the page it began on, and
   const app = pageScript();
   assert.match(app, /const began = \{ seq: \+\+drawSeq, address: here\(\) \};/, 'every draw notes its number and address');
   assert.match(app, /return began\.seq === drawSeq && began\.address === here\(\) \? showStale\(/, 'the stale line is written only for the newest draw on the same address');
+});
+
+test('SP-757: a progress line never outlives its step, and a row save keeps the reader\'s place', () => {
+  const ticket = WEB('page-ticket.mjs');
+  assert.match(ticket, /await route\(\);\s*\/\/[^\n]*\n\s*clearMessageIf\('Copying…'\);/, 'Copy takes its line back after the redraw, even when a timed redraw made route() keep the strip');
+  assert.match(ticket, /await route\(\);\s*clearMessageIf\('Deleting…'\);/, 'Delete does the same');
+  const tasks = WEB('page-tasks.mjs');
+  assert.match(tasks, /if \(messageIs\(progress\)\) showResult\(after\);/, 'a row save whose list read failed still shows its result');
+  assert.doesNotMatch(tasks, /showMessage\(\{ kind: 'info', text: progress \}\);/, 'the row save\'s Saving… never scrolls the page');
 });

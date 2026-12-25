@@ -1262,12 +1262,18 @@ function clearMessage() {
   clearTimeout(messageTimer);
   messageTimer = null;
   messages.hidden = true;
+  messages.classList.remove('in-place');
   messages.innerHTML = '';
+}
+
+/** True while the strip holds exactly this text. */
+export function messageIs(text) {
+  return Boolean(text) && messages.querySelector('.message-text')?.textContent === text;
 }
 
 /** Take back a progress line ("Filing…") once the step it names is over: only when the strip still holds exactly it, so an error shown meanwhile stays until its ×. */
 export function clearMessageIf(text) {
-  if (text && messages.querySelector('.message-text')?.textContent === text) clearMessage();
+  if (messageIs(text)) clearMessage();
 }
 
 /** An error stays until its ×; a progress line (an info ending in "…") stays until the step it names ends and its result replaces it; only a finished result closes itself. */
@@ -1275,19 +1281,24 @@ function messageStays(said) {
   return said.kind === 'error' || (said.kind === 'info' && said.text.endsWith('…'));
 }
 
-/** Show one message (`{ kind: 'success' | 'error' | 'info', text }`) in the strip, in place of whatever it held. */
-export function showMessage(said, { afterSave = false } = {}) {
+/**
+ * Show one message (`{ kind: 'success' | 'error' | 'info', text }`) in the strip, in place of whatever it held.
+ * `inPlace` (a save on a List row) leaves the reader where they are: the page does not scroll, and the strip
+ * sticks to the top of the window instead, so the message is still in view (UI_DOCTRINE section 7).
+ */
+export function showMessage(said, { afterSave = false, inPlace = false } = {}) {
   clearTimeout(messageTimer);
   messageTimer = null;
   messages.hidden = false;
+  messages.classList.toggle('in-place', inPlace);
   if (afterSave && said.kind === 'success') {
     messages.innerHTML = renderSavedCard(said.text);
-    window.scrollTo({ top: 0 });
+    if (!inPlace) window.scrollTo({ top: 0 });
     messageTimer = setTimeout(clearMessage, SAVED_CARD_MS);
     return;
   }
   messages.innerHTML = renderMessage(said);
-  messages.scrollIntoView({ block: 'nearest' });
+  if (!inPlace) messages.scrollIntoView({ block: 'nearest' });
   if (!messageStays(said)) messageTimer = setTimeout(clearMessage, MESSAGE_CLOSES_MS);
 }
 messages.addEventListener('click', (e) => {

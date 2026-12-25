@@ -417,11 +417,11 @@ test('picking a priority or assignee sends only that field with the board\'s ver
   assert.match(wire, /const selectsIn = \(root\) => \[\.\.\.root\.querySelectorAll\(fields\.map/, 'one save at a time across both kinds of dropdown');
   assert.match(wire, /const controls = \(\) => \[\.\.\.selectsIn\(main\), \.\.\.main\.querySelectorAll\('select\[data-tags-of\], button\[data-untag-of\], input\[data-new-tag-of\], select\[data-topics-of\], button\[data-untopic-of\]'\)\];/, 'the tag and topic controls are held with the dropdowns');
   assert.match(wire, /const held = controls\(\)\.filter/);
-  assert.match(wire, /for \(const c of held\) c\.disabled = true;\s*showMessage\(\{ kind: 'info', text: `Saving \$\{calls\(field, id\)\}…` \}\);/);
+  assert.match(wire, /for \(const c of held\) c\.disabled = true;\s*const progress = `Saving \$\{calls\(field, id\)\}…`;\s*showMessage\(\{ kind: 'info', text: progress \}, \{ inPlace: true \}\);/);
   assert.match(wire, /after = \{ id, field, text: 'Saved' \};/);
   assert.match(wire, /err instanceof Refused && err\.status === 409\) \{\s*after = \{ id, field, text: MOVED_MESSAGE, error: true \};/, 'a 409 redraws as stored, with the moved message');
-  assert.match(wire, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{calls\(field, id\)\}: \$\{err\.message\}` \}\);\s*undo\(\);\s*for \(const c of held\) c\.disabled = false;/, 'any other refusal puts the old value back');
-  assert.match(wire, /await drawAgain\(\(\) => again\(\{ said: after \}\)\);/);
+  assert.match(wire, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{calls\(field, id\)\}: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*undo\(\);\s*for \(const c of held\) c\.disabled = false;/, 'any other refusal puts the old value back');
+  assert.match(wire, /await drawAgain\(\(\) => again\(\{ said: after \}\)\);\s*\/\/[^\n]*\n\s*if \(messageIs\(progress\)\) showResult\(after\);/, 'a page that drew without the result still gets it from save(), so "Saving…" never stays');
   // `again` is the Tasks page itself, unless the list was drawn into another page (SP-440).
   assert.match(app, /const again = redraw \?\? \(\(opts\) => drawProject\(slug, view, opts\)\);/);
 });

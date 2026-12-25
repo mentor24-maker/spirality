@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
-import { showMessage, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
+import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
@@ -472,6 +472,8 @@ function wireListPickers(board, said, again) {
   const fieldOf = (select) => fields.find((f) => select.hasAttribute(`data-${f}-of`));
   /** What a save of `field` on `id` is called in a message: "SP-12 priority". */
   const calls = (field, id) => `${id} ${field}`;
+  /** A save's result on the strip, where the reader is. */
+  const showResult = (r) => showMessage({ kind: r.error ? 'error' : 'success', text: `${calls(r.field, r.id)}: ${r.text}${/[.!?]$/.test(r.text) ? '' : '.'}` }, { afterSave: true, inPlace: true });
   const tickets = new Map(board.columns.flatMap((c) => c.tickets).map((t) => [t.id, t]));
   let saving = false;
   /** Sends `value` as `field` of ticket `id`; `undo` puts the control back when nothing is sent or it is refused. */
@@ -486,7 +488,8 @@ function wireListPickers(board, said, again) {
     const was = field === 'tags' || field === 'topics' ? 'were' : 'was';
     const held = controls().filter((c) => !c.disabled);
     for (const c of held) c.disabled = true;
-    showMessage({ kind: 'info', text: `Saving ${calls(field, id)}…` });
+    const progress = `Saving ${calls(field, id)}…`;
+    showMessage({ kind: 'info', text: progress }, { inPlace: true });
     let after;
     try {
       await api('PATCH', `/tickets/${encodeURIComponent(id)}`, { [field]: value, ifVersion: t.version });
@@ -496,7 +499,7 @@ function wireListPickers(board, said, again) {
       if (err instanceof Refused && err.status === 409) {
         after = { id, field, text: MOVED_MESSAGE, error: true };
       } else {
-        showMessage({ kind: 'error', text: `Not saved: ${calls(field, id)}: ${err.message}` });
+        showMessage({ kind: 'error', text: `Not saved: ${calls(field, id)}: ${err.message}` }, { inPlace: true });
         undo();
         for (const c of held) c.disabled = false;
         saving = false;
@@ -505,9 +508,11 @@ function wireListPickers(board, said, again) {
     }
     try {
       await drawAgain(() => again({ said: after }));
+      // A page that drew without showing the result (its list read failed and it said so itself) still owes it: the progress line does not stay.
+      if (messageIs(progress)) showResult(after);
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; the ${field} of ${id} ${was} ${after.error ? 'not ' : ''}saved, but the page could not show it.`);
-      showMessage({ kind: 'error', text: `The page could not refresh (${err.message}): the ${field} of ${id} ${was} ${after.error ? 'not ' : ''}saved. Reload to see the list as stored.` });
+      showMessage({ kind: 'error', text: `The page could not refresh (${err.message}): the ${field} of ${id} ${was} ${after.error ? 'not ' : ''}saved. Reload to see the list as stored.` }, { inPlace: true });
     }
   };
   /**
@@ -517,7 +522,7 @@ function wireListPickers(board, said, again) {
    * Live is open again.
    */
   const wire = (root) => {
-    if (said && root === main) showMessage({ kind: said.error ? 'error' : 'success', text: `${calls(said.field, said.id)}: ${said.text}${/[.!?]$/.test(said.text) ? '' : '.'}` }, { afterSave: true });
+    if (said && root === main) showResult(said);
     for (const select of selectsIn(root)) {
       const field = fieldOf(select);
       const picker = LIST_PICKERS[field];

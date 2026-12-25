@@ -1506,7 +1506,7 @@ test('both Deletes confirm before any request, show a refusal on the page, and k
   assert.ok(pageHandler, 'the Delete button has a submit handler');
   assert.match(pageHandler, /^\s*e\.preventDefault\(\);\s*if \(!confirm\(deleteQuestion\(t\)\)\) return;/);
   assert.match(pageHandler, /catch \(err\) \{[\s\S]*showMessage\(\{ kind: 'error', text: deleteRefusal\(t\.id, err\) \}\);\s*button\.disabled = false;\s*return;/);
-  assert.match(pageHandler, /history\.pushState\(null, '', `\/list\/\$\{encodeURIComponent\(t\.project\)\}`\);\s*await route\(\);$/);
+  assert.match(pageHandler, /history\.pushState\(null, '', `\/list\/\$\{encodeURIComponent\(t\.project\)\}`\);\s*await route\(\);\s*clearMessageIf\('Deleting…'\);$/);
   for (const handler of [listHandler, pageHandler]) {
     assert.equal(handler.match(/api\('DELETE', `\/tickets\/\$\{encodeURIComponent\((?:id|t\.id)\)\}`\)/g)?.length, 1);
     assert.ok(handler.indexOf('confirm(') < handler.indexOf("api('DELETE'"), 'asks before it sends');
