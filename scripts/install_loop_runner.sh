@@ -370,7 +370,7 @@ next_pass_line() {
   if [ "$start" -gt $((mtime + 60)) ]; then start=$((start - 86400)); fi
   due=$((start + secs)); now="$(date '+%s')"
   if [ "$due" -le "$now" ]; then echo "the next start time is not known (the last sleeping line, ${secs}s from $stamp, is already past)"; return 0; fi
-  echo "next pass due about $(date -r "$due" '+%Y-%m-%d %H:%M') (in $(( (due - now + 59) / 60 )) min, from the log's last sleeping line)"
+  echo "next pass due about $(date -r "$due" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$due" '+%Y-%m-%d %H:%M') (in $(( (due - now + 59) / 60 )) min, from the log's last sleeping line)"
 }
 
 status_one() {
