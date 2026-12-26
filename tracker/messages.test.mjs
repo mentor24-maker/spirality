@@ -1,8 +1,10 @@
 // The message strip (docs/UI_DOCTRINE.md section 7, SP-323): what a button
 // reports appears once, in one strip between the header and the page. The
-// Settings page's Stage Colours Save is its first user; every other page
-// still writes a note beside its button until its own ticket moves it, and
-// the last test here stops a new one being added meanwhile.
+// Settings page's Stage Colours Save was its first user; the Tasks pages
+// (List, Lanes, Console, Search), Waiting on You, Task Details and the Add
+// Task box are on it now. The remaining pages still write a note beside their
+// button until their own ticket moves them, and the last test here stops a
+// new one being added meanwhile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -52,10 +54,17 @@ test('the strip sits between the header and the page, in normal flow, and starts
 
 test('showMessage shows one message at a time: an error until its ×, others for four seconds, a Save\'s success as the card', () => {
   const app = pageScript();
-  const show = /function showMessage\(said, \{ afterSave = false \} = \{\}\) \{([\s\S]*?)\n\}/.exec(app)?.[1] ?? '';
-  assert.match(show, /window\.scrollTo\(\{ top: 0 \}\);\s*messageTimer = setTimeout\(clearMessage, SAVED_CARD_MS\);/, 'after a Save: the top, the card, three seconds');
-  assert.match(show, /messages\.scrollIntoView\(\{ block: 'nearest' \}\);\s*if \(said\.kind !== 'error'\) messageTimer = setTimeout\(clearMessage, MESSAGE_CLOSES_MS\);/, 'an error waits for its ×');
+  const show = /function showMessage\(said, \{ afterSave = false, inPlace = false \} = \{\}\) \{([\s\S]*?)\n\}/.exec(app)?.[1] ?? '';
+  assert.match(show, /if \(!inPlace\) window\.scrollTo\(\{ top: 0 \}\);\s*messageTimer = setTimeout\(clearMessage, SAVED_CARD_MS\);/, 'after a Save: the top, the card, three seconds');
+  assert.match(app, /function messageStays\(said\) \{\s*return said\.kind === 'error' \|\| \(said\.kind === 'info' && said\.text\.endsWith\('…'\)\);/, 'a progress line is not put on the four-second timer');
+  assert.match(show, /if \(!inPlace\) messages\.scrollIntoView\(\{ block: 'nearest' \}\);\s*if \(!messageStays\(said\)\) messageTimer = setTimeout\(clearMessage, MESSAGE_CLOSES_MS\);/, 'an error waits for its ×');
   assert.match(app, /if \(e\.target\.closest\('\.message-close'\)\) clearMessage\(\);/);
+  // SP-757: a row save keeps the reader's place; the strip sticks to the window top instead of scrolling the page.
+  assert.match(show, /messages\.classList\.toggle\('in-place', inPlace\);/);
+  const css = WEB('app.css');
+  const headerHeight = /\nheader \{[^}]*?height: ([\d.]+rem);/.exec(css)?.[1];
+  assert.ok(headerHeight, 'the site header has a fixed height');
+  assert.ok(css.includes(`.messages.in-place { position: sticky; top: ${headerHeight};`), 'an in-place message sticks just under the header, never behind it');
   assert.match(app, /async function route\(\{ place = null \} = \{\}\) \{\s*const reads = new Map\(\);\s*drawing \+= 1;\s*\/\/[^\n]*\n\s*if \(!refreshing\) clearMessage\(\);/,
     'a page opened anew starts with nothing said; the half-minute re-read of the same page keeps an error showing');
   assert.doesNotMatch(app, /MutationObserver\([^)]*\)[\s\S]{0,400}messageOf/, 'notes are not copied into the strip behind the page\'s back: a button calls showMessage');
@@ -100,10 +109,10 @@ function noteSites(source) {
 const NOTE_SITES = {
   'app.mjs': 7,
   'page-projects.mjs': 19,
-  'page-tasks.mjs': 5,
+  'page-tasks.mjs': 0,
   'page-console.mjs': 0,
-  'page-ticket.mjs': 16,
-  'page-add-task.mjs': 5,
+  'page-ticket.mjs': 0,
+  'page-add-task.mjs': 1,
   'page-reporting.mjs': 2,
   'page-settings.mjs': 2,
   'page-users.mjs': 4,
@@ -112,8 +121,8 @@ const NOTE_SITES = {
   'render.mjs': 0,
   'render-common.mjs': 0,
   'render-shell.mjs': 2,
-  'render-ticket.mjs': 15,
-  'render-tasks.mjs': 4,
+  'render-ticket.mjs': 1,
+  'render-tasks.mjs': 0,
   'render-console.mjs': 0,
   'render-add-task.mjs': 0,
   'render-settings.mjs': 0,
@@ -129,4 +138,110 @@ test('no new note is added beside a button: a button reports in the message stri
     assert.ok(found <= allowed, `tracker/web/${file} gives ${found} elements the note class, more than the ${allowed} it had: report through showMessage (the message strip, UI_DOCTRINE 7), not a note beside the button`);
     assert.equal(found, allowed, `tracker/web/${file} now has ${found} note sites, fewer than ${allowed}: lower NOTE_SITES in tracker/messages.test.mjs to ${found} so none comes back`);
   }
+});
+
+test('SP-757: the Tasks pages, Task Details and the Add Task box report through the strip, and each says it once', () => {
+  for (const file of ['page-tasks.mjs', 'page-ticket.mjs']) {
+    const source = WEB(file);
+    assert.doesNotMatch(source, /\.className = 'note|note\.textContent|Note\.textContent|listNote/, `${file}: no note beside a button`);
+    assert.match(source, /showMessage\(/, `${file}: reports through the strip`);
+  }
+  const add = WEB('page-add-task.mjs');
+  assert.match(add, /const say = \(text, kind = 'info'\) => \{[^}]*showMessage\(\{ kind, text \}\);/, 'the Add Task box says what it does in the strip');
+  assert.doesNotMatch(add, /fileNote|note\.className/, 'no filing note beside the buttons');
+});
+
+test('SP-757: a failed answer, comment or new task says it failed and keeps what was typed', () => {
+  const ticket = WEB('page-ticket.mjs');
+  // Answer (the lettered buttons and the pick list): a failed post says so, frees the buttons, and never redraws over the page.
+  const pick = ticket.slice(ticket.indexOf("pickForm?.addEventListener('submit'"), ticket.indexOf('// The answers the card names'));
+  assert.match(pick, /pickSelect\.disabled = false;\s*pickSelect\.value = '';\s*return showMessage\(\{ kind: 'error', text: `Not posted: \$\{err\.message\}` \}\);/);
+  const words = ticket.slice(ticket.indexOf('const wordButtons'), ticket.indexOf('// A held bug report'));
+  assert.match(words, /for \(const b of wordButtons\) b\.disabled = false;\s*return showMessage\(\{ kind: 'error', text: `Not posted: \$\{err\.message\}` \}\);/);
+  // Comment: the words stay in the box (no redraw, no clearing) and the button comes back.
+  const comment = ticket.slice(ticket.indexOf("const commentForm = main.querySelector('form.add-comment');"));
+  assert.match(comment, /showMessage\(\{ kind: 'error', text: `Not posted: \$\{err\.message\}` \}\);\s*button\.disabled = false;\s*return;/);
+  assert.doesNotMatch(comment, /commentBox\.value = ''/);
+  // New task: the title and description are kept by the draft (keep()), the box is not redrawn, and the buttons come back.
+  const add = WEB('page-add-task.mjs');
+  assert.match(add, /say\(`Not filed: \$\{err\.message\}`, 'error'\);\s*busy\(false\);\s*return;/);
+  assert.match(add, /form\.addEventListener\('submit', async \(e\) => \{\s*e\.preventDefault\(\);\s*keep\(\);/, 'what was typed is saved before anything is sent');
+});
+
+test('SP-757: an error stays on the strip across the timed refresh, and a read that fails is never put on the strip', () => {
+  const app = pageScript();
+  // A page redrawn by the timed refresh keeps the message; only a page opened anew empties the strip.
+  assert.match(app, /if \(!refreshing\) clearMessage\(\);/);
+  // drawAgain (a save's own redraw) never empties it either.
+  const again = app.slice(app.indexOf('export async function drawAgain'), app.indexOf('/** Why this beat must leave the page alone'));
+  assert.doesNotMatch(again, /clearMessage/);
+  // A failed page read stands in place of the page (showError) or leaves the page as it was; none is a strip message, so several failing together are all visible.
+  const route = app.slice(app.indexOf('export async function route'), app.indexOf('/** The page\'s text boxes and choosers'));
+  assert.doesNotMatch(route, /showMessage/);
+  const refresh = app.slice(app.indexOf('async function refreshPage'), app.indexOf('/** One beat'));
+  assert.doesNotMatch(refresh, /showMessage/);
+  // A progress line is taken back only while it is the one showing, so an error shown meanwhile stays until its ×.
+  assert.match(app, /function clearMessageIf\(text\) \{\s*if \(messageIs\(text\)\) clearMessage\(\);/);
+  // A step that ends without putting a result on the strip must not leave its progress line there.
+  assert.match(app, /function drawSignIn\(problem\) \{\s*\/\/[^\n]*\n\s*clearMessage\(\);\s*signedOutHeader\(/, 'drawing the sign-in view empties the strip');
+  const addTask = WEB('page-add-task.mjs');
+  assert.match(addTask, /could not be drawn again: \$\{err\.message\}`, 'error'\);\s*return;\s*\}\s*\/\/[^\n]*\n\s*unsay\(\);\s*\}\);/, 'a successful filing takes its progress line back');
+});
+
+test('SP-757: a delete whose redraw fails says the ticket was deleted and never leaves "Deleting…" on the strip', () => {
+  const tasks = WEB('page-tasks.mjs');
+  const del = tasks.slice(tasks.indexOf('function wireDelete'), tasks.indexOf('Size each Lanes cell'));
+  assert.match(del, /try \{\s*await drawAgain\(\(\) => again\(\)\);\s*\} catch \(err\) \{\s*if \(err instanceof SignedOut\) return drawSignIn\(`You were signed out; \$\{id\} was deleted, but the page could not show it\.`\);\s*showMessage\(\{ kind: 'error', text: `Deleted \$\{id\}, but the page could not refresh \(\$\{err\.message\}\)\. Reload to see the list as stored\.` \}, \{ inPlace: true \}\);\s*return;\s*\}/);
+});
+
+test('SP-757: every success that says Saved on Task Details and the List is the small card', () => {
+  const tasks = WEB('page-tasks.mjs');
+  assert.match(tasks, /\$\{r\.text\}\$\{\/\[\.!\?\]\$\/\.test\(r\.text\) \? '' : '\.'\}` \}, \{ afterSave: true, inPlace: true \}\);/, 'the List\'s Save');
+  const ticket = WEB('page-ticket.mjs');
+  assert.match(ticket, /showMessage\(\{ kind: 'success', text: 'Saved\.' \}, \{ afterSave: true \}\);/, 'Approve and Reject');
+  assert.match(ticket, /: said\.text \}, \{ afterSave: Boolean\(said\.field\) \}\);/, 'the Name, Description and field Saves');
+  // Posted, deleted and filed results stay on the plain strip.
+  assert.doesNotMatch(ticket, /Comment posted[^\n]*afterSave/);
+});
+
+test('SP-757: a read that fails on the timed refresh says so beside the page, names every read that failed, and goes when a refresh works', () => {
+  const app = pageScript();
+  const refresh = app.slice(app.indexOf('async function refreshPage'), app.indexOf('/** What a read\'s address'));
+  assert.match(refresh, /Promise\.allSettled\(/, 'every read is waited for, so two failing together are both seen');
+  assert.match(refresh, /if \(failed\.length\) return showStale\(failed\);\s*clearStale\(\);/, 'a failure is shown; a clean refresh takes the line away');
+  assert.doesNotMatch(refresh, /showMessage/, 'never on the strip');
+  assert.doesNotMatch(refresh, /Promise\.all\(/);
+  // A redraw that fails (route called with a place) is not silent either.
+  assert.match(app, /if \(place && !\(err instanceof SignedOut\)\) return began\.seq === drawSeq && began\.address === here\(\) \? showStale\(\[`the page itself \(\$\{err\.message\}\)`\]\) : undefined;/);
+  const stale = app.slice(app.indexOf('function showStale'), app.indexOf('/** One beat'));
+  assert.match(stale, /line\.textContent = `Could not refresh \$\{failed\.join\(' or '\)\}\./, 'all failures are named in one line');
+  assert.match(stale, /main\.querySelector\('p\.stale'\)\?\.remove\(\)/);
+  assert.doesNotMatch(stale, /showMessage|clearMessage/, 'the strip is untouched');
+});
+
+test('SP-757: readName gives the board and the projects different names, and the Console reads plain ones', () => {
+  const app = pageScript();
+  const src = app.slice(app.indexOf('function readName'), app.indexOf('/** Beside the page, never on the strip'));
+  const readName = new Function(`${src}; return readName;`)();
+  assert.equal(readName('/projects/alpha/board'), 'the list');
+  assert.equal(readName('/all-projects/board'), 'the list');
+  assert.equal(readName('/projects'), 'the projects');
+  assert.notEqual(readName('/projects/alpha/board'), readName('/projects'), 'two failing reads are two names');
+  assert.equal(readName('/in-flight'), 'the work in flight');
+  assert.equal(readName('/stage-colours'), 'the stage colours');
+});
+
+test('SP-757: a redraw that fails late says so only on the page it began on, and only if no newer draw began', () => {
+  const app = pageScript();
+  assert.match(app, /const began = \{ seq: \+\+drawSeq, address: here\(\) \};/, 'every draw notes its number and address');
+  assert.match(app, /return began\.seq === drawSeq && began\.address === here\(\) \? showStale\(/, 'the stale line is written only for the newest draw on the same address');
+});
+
+test('SP-757: a progress line never outlives its step, and a row save keeps the reader\'s place', () => {
+  const ticket = WEB('page-ticket.mjs');
+  assert.match(ticket, /await route\(\);\s*\/\/[^\n]*\n\s*clearMessageIf\('Copying…'\);/, 'Copy takes its line back after the redraw, even when a timed redraw made route() keep the strip');
+  assert.match(ticket, /await route\(\);\s*clearMessageIf\('Deleting…'\);/, 'Delete does the same');
+  const tasks = WEB('page-tasks.mjs');
+  assert.match(tasks, /if \(messageIs\(progress\)\) showResult\(after\);/, 'a row save whose list read failed still shows its result');
+  assert.doesNotMatch(tasks, /showMessage\(\{ kind: 'info', text: progress \}\);/, 'the row save\'s Saving… never scrolls the page');
 });
