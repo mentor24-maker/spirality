@@ -22,6 +22,16 @@
  *       a usage limit closed a pass on that account: mark it out until it
  *       resets. prints `rolled 0 <sentence>` (another account has quota: write
  *       no stand-down), `all-out <seconds> <sentence>` or `unknown 0`.
+ *   <doppler secrets --only-names --json> | node scripts/loop_policy.mjs account-pick --switch <name> --model <family>
+ *       the same, for a pass on that model family (SP-762): an account holding
+ *       a mark for it is skipped. Also prints `no-model <seconds> <sentence>`
+ *       when some account has quota but none has the model. Without --model
+ *       the answer is exactly what it was before.
+ *   <doppler secrets --only-names --json> | node scripts/loop_policy.mjs model-out --account <name> --model <family> --seconds <n>
+ *       a usage limit named ONE model and closed a pass on that account: hold
+ *       that model off that account until it resets (never `out`, never a
+ *       stand-down). prints `rolled 0 <sentence>`, `no-model <seconds>
+ *       <sentence>` or `unknown 0`.
  *   node scripts/loop_policy.mjs status
  *       the `policy:` line install_loop_runner.sh --status shows.
  *
@@ -139,15 +149,17 @@ try {
       const until = Date.parse(JSON.parse(text).until);
       console.error(`[loop-policy] recorded a stand-down for every lane until ${policy.instantText(until)} (set by ${lane})`);
     }
-  } else if (cmd === 'account-pick' || cmd === 'account-out') {
+  } else if (cmd === 'account-pick' || cmd === 'account-out' || cmd === 'model-out') {
     // The key NAMES Doppler holds arrive on stdin as its --only-names JSON.
     let keys = [];
     try { keys = Object.keys(JSON.parse(fs.readFileSync(0, 'utf8'))); } catch { keys = []; }
     const before = readOrNull(ACCOUNTS_FILE);
     const common = { keys, recordText: before, nowMs: nowMs() };
     const r = cmd === 'account-pick'
-      ? policy.accountPick({ ...common, switchAccount: arg('switch') })
-      : policy.accountOut({ ...common, account: arg('account'), seconds: Number(arg('seconds')) });
+      ? policy.accountPick({ ...common, switchAccount: arg('switch'), model: arg('model') })
+      : cmd === 'model-out'
+        ? policy.modelOut({ ...common, account: arg('account'), model: arg('model'), seconds: Number(arg('seconds')) })
+        : policy.accountOut({ ...common, account: arg('account'), seconds: Number(arg('seconds')) });
     if (r.note) console.error(`[loop-policy] ${r.note}`);
     // Only when the text changed, so two lanes reading at once do not trade
     // writes that lose an out mark.
@@ -157,7 +169,8 @@ try {
       fs.writeFileSync(tmp, r.recordText);
       fs.renameSync(tmp, ACCOUNTS_FILE);
     }
-    if (cmd === 'account-pick') console.log(r.kind === 'none' ? 'none' : `${r.kind} ${r.account} ${r.sentence}`.trimEnd());
+    if (cmd === 'account-pick' && r.kind === 'no-model') console.log(`no-model ${r.seconds} ${r.sentence}`);
+    else if (cmd === 'account-pick') console.log(r.kind === 'none' ? 'none' : `${r.kind} ${r.account} ${r.sentence}`.trimEnd());
     else console.log(`${r.kind} ${r.seconds || 0} ${r.sentence || ''}`.trimEnd());
   } else if (cmd === 'status') {
     console.log(policy.describePolicy({ policyText: readOrNull(POLICY_FILE), markerText: readOrNull(MARKER_FILE), nowMs: nowMs() }));
@@ -165,11 +178,11 @@ try {
     console.error('usage: loop_policy.mjs check --lane <name> | stand-down --lane <name> --seconds <n> [--reason ...] | status');
   }
 } catch (err) {
-  const answer = cmd === 'account-pick' ? 'none' : cmd === 'account-out' ? 'unknown 0' : 'run 0';
-  const meaning = cmd === 'account-pick' || cmd === 'account-out' ? "the switch's account is used as before" : 'an unreadable rule runs the loops as before';
+  const answer = cmd === 'account-pick' ? 'none' : cmd === 'account-out' || cmd === 'model-out' ? 'unknown 0' : 'run 0';
+  const meaning = cmd === 'account-pick' || cmd === 'account-out' || cmd === 'model-out' ? "the switch's account is used as before" : 'an unreadable rule runs the loops as before';
   console.error(`[loop-policy] failed (${err?.message || err}) — answering "${answer}": ${meaning}`);
   if (cmd === 'check') console.log('run 0');
   if (cmd === 'account-pick') console.log('none');
-  if (cmd === 'account-out') console.log('unknown 0');
+  if (cmd === 'account-out' || cmd === 'model-out') console.log('unknown 0');
 }
 process.exit(0);
