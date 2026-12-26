@@ -258,7 +258,7 @@ test('a timed redraw already reading when the question opens gives up on its nex
   const src = read('app.mjs');
   assert.match(src, /if \(!write\) giveUpIfAsking\(reads\);\n  if \(!write\) reads\?\.set\(path/, 'api() checks each read before it is kept');
   assert.match(src, /if \(err instanceof HeldByQuestion\) return false;/, 'route() ends quietly: no stale line, the page as it was');
-  assert.match(src, /if \(!timed\) \{\n    closeAsk\(\);[\s\S]*?leavingPage\(true\);\n    recording = null;\n  \} else markTimed\(reads\);/);
+  assert.match(src, /if \(!timed\) \{\n    closeAsk\(\);[\s\S]*?leavingPage\(true\);\n    leaving = true;\n    recording = null;\n  \} else markTimed\(reads\);/);
 });
 
 test('a question open when the session ends is closed before the sign-in form draws', () => {
@@ -302,6 +302,23 @@ test('a read a page may do without still stops a timed redraw behind an open que
 
 test('an ordinary route() forgets the timed redraw\'s reads and ends its leaving count even when the draw fails', () => {
   const src = read('app.mjs');
-  assert.match(src, /leavingPage\(true\);\n    recording = null;/, 'its own /me read is never taken for the timed redraw\'s');
-  assert.match(src, /if \(!timed\) leavingPage\(false\);\n    drawing -= 1;/, 'the count ends in finally');
+  assert.match(src, /leavingPage\(true\);\n    leaving = true;\n    recording = null;/, 'its own /me read is never taken for the timed redraw\'s');
+  assert.match(src, /if \(leaving\) leavingPage\(false\);\n    drawing -= 1;/, 'the count ends in finally, if the draw never reached its page');
+});
+
+test('the leaving count ends once the new page is drawn, while the header counts are still reading, and only once', async () => {
+  const src = read('app.mjs');
+  assert.match(src, /place\?\.restore\(\);\n[^\n]*\n    if \(leaving\) \{ leaving = false; leavingPage\(false\); \}\n    const kept/, 'ended right after the page is drawn, before the count reads');
+  assert.ok(src.indexOf('if (leaving) { leaving = false; leavingPage(false); }') < src.indexOf('if (!waiting) await refreshCount();'), 'before any await of the header counts');
+  // The order of events: link pressed, page drawn, count still reading, Merge pressed.
+  const { doc, shown } = page();
+  leavingPage(true);
+  let leaving = true;
+  const endOnce = () => { if (leaving) { leaving = false; leavingPage(false); } };
+  endOnce(); // page drawn
+  const asked = askFirst({ question: 'Merge PR #12?', button: 'Merge', tone: 'go', doc }); // count still reading
+  assert.equal(isAsking(), true, 'the drawn page\'s Merge button opens its question');
+  endOnce(); // finally runs: a second end changes nothing
+  buttonNamed(shown(), 'Cancel').click();
+  assert.equal(await asked, false);
 });

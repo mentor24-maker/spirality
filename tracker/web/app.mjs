@@ -989,10 +989,12 @@ export async function route({ place = null } = {}) {
   if (!refreshing) clearMessage();
   // A question open over the old address is answered no, unless this is the timed refresh's own call (only it passes `place`), never the shared flag.
   const timed = place !== null;
+  let leaving = false;
   if (!timed) {
     closeAsk();
     // The old page is on its way out: a question asked of it now answers no, and the timed redraw's reads are never taken for this draw's.
     leavingPage(true);
+    leaving = true;
     recording = null;
   } else markTimed(reads);
   // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
@@ -1104,6 +1106,8 @@ export async function route({ place = null } = {}) {
       await drawWaiting();
     }
     place?.restore();
+    // The new page is on screen: a question asked of it now is asked of this page, not of one on its way out.
+    if (leaving) { leaving = false; leavingPage(false); }
     const kept = recording === reads;
     if (kept) recording = null;
     // Waiting on you read the count as it drew; every other page reads it now.
@@ -1130,7 +1134,7 @@ export async function route({ place = null } = {}) {
     return false;
   } finally {
     if (recording === reads) recording = null;
-    if (!timed) leavingPage(false);
+    if (leaving) leavingPage(false);
     drawing -= 1;
   }
 }
