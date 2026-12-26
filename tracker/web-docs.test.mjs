@@ -403,7 +403,7 @@ test('Reference Docs and Work Log is folded, counted, sortable by Title, Kind an
 test('the Docs page puts Reference Docs and Work Log last in the right column, with or without projects, and wires its controls (SP-195, SP-212)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawDocs'), app.indexOf('/** The command a `/docs/commands/<name>` address opens'));
-  assert.match(draw, /\$\{docsColumns\(`<h2>Task Files<\/h2><p class="quiet">There are no projects, so there is nothing to show here yet\. Set one up on the Projects page\.<\/p>\$\{documentation\}`\)\}`;\s*showCommands\(commands\);\s*wireDocumentation\(files\);/, 'no projects: last too');
+  assert.match(draw, /\$\{docsColumns\(`<h2>Task Files<\/h2><p class="quiet">\$\{escapeHtml\(noProjectsLine\(yourProjectsOnly\)\)\}<\/p>\$\{documentation\}`\)\}`;\s*showCommands\(commands\);\s*wireDocumentation\(files\);/, 'no projects: last too');
   assert.match(draw, /has a file yet\.<\/p>`\}\n    \$\{documentation\}`\)\}`;/, 'below Task Files, last on the right');
   assert.equal((draw.match(/\$\{documentation\}/g) ?? []).length, 2, 'drawn once in each case, never above');
   assert.equal((draw.match(/wireDocumentation\(files\);/g) ?? []).length, 2);
@@ -644,7 +644,7 @@ test('the Dev Progress Reports pod lists the newest ten reports and keeps the re
   assert.match(draw, /<h2 id="reports-pod-title">Dev Progress Reports<\/h2>/);
   assert.match(draw, /api\('GET', `\/projects\/\$\{encodeURIComponent\(project\.slug\)\}\/progress-reports`\)\.catch\(\(\) => null\)/, 'a failed call leaves the rest of the page drawn');
   assert.match(draw, /list\.hidden = false;\s*more\.setAttribute\('aria-expanded', 'true'\);/, 'View More Reports opens the list in the same pod');
-  assert.match(draw, /showReports\(null\);/, 'no projects says so in the pod');
+  assert.match(draw, /showReports\(null, yourProjectsOnly\);/, 'no projects says so in the pod');
   assert.match(draw, /showReports\(project\);/);
   const one = app.slice(app.indexOf('async function drawDoc('), app.indexOf('function scrollToNamed('));
   assert.match(one, /const report = reportAt\(\);\s*if \(!path && report\) return drawReport\(report, back\);/, 'a report opens at its own address under Docs');

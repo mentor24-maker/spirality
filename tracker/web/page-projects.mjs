@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
+import { noProjectsLine, escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
 import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
@@ -72,7 +72,7 @@ export async function changeMember({ control, slug, person, name, projectName, v
  * the table.
  */
 export async function drawProjects(done = '', problem = '') {
-  const [{ projects, canEditMembers = false }, setups] = await Promise.all([
+  const [{ projects, canEditMembers = false, yourProjectsOnly = false }, setups] = await Promise.all([
     api('GET', '/projects'),
     // Projects mid-setup; a tracker that cannot read setups (or a loop's sign-in) shows none.
     me?.kind === 'human' ? api('GET', '/setup').catch((err) => { if (err instanceof SignedOut) throw err; return { setups: [] }; }) : { setups: [] },
@@ -125,7 +125,7 @@ export async function drawProjects(done = '', problem = '') {
     ${projects.length
     ? `<p class="quiet">Choose a project's name to see its tasks.</p>
       <div class="table-wrap"><table class="projects"><thead><tr><th class="logo"><span class="hidden">Logo</span></th><th class="name">Name</th><th class="slug">Slug</th><th class="prefix">Ticket Prefix</th><th class="url">Web Address</th><th class="repo">GitHub Repository</th><th class="owner">Owner</th><th class="members">Members</th><th class="open">Open Tickets</th><th class="actions">Actions</th></tr></thead><tbody>${projects.map(row).join('')}</tbody></table></div>`
-    : '<p class="quiet">No projects are set up yet, so this table has no rows. Set Up a Project adds the first.</p>'}`;
+    : `<p class="quiet">${escapeHtml(noProjectsLine(yourProjectsOnly, 'this table has no rows', true))}</p>`}`;
   putTrail([{ label: 'Projects' }]);
   report(done, problem);
   if (editing) {

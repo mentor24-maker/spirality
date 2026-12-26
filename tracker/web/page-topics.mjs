@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable } from './render.mjs';
+import { escapeHtml, noProjectsLine, renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable } from './render.mjs';
 import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, resultSaid, drawSignIn, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
 import { askFirst } from './page-dialog.mjs';
@@ -24,11 +24,11 @@ import { askFirst } from './page-dialog.mjs';
  * `problemIn` which form it came from.
  */
 export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
-  const { projects } = await api('GET', '/projects');
+  const { projects, yourProjectsOnly } = await api('GET', '/projects');
   setTitle('Topics · Tracker');
   putTrail([{ label: 'Topics' }]);
   if (!projects.length) {
-    main.innerHTML = '<h1>Topics</h1><p class="quiet">There are no projects, so there is nothing to show here yet. Set one up on the Projects page.</p>';
+    main.innerHTML = `<h1>Topics</h1><p class="quiet">${escapeHtml(noProjectsLine(yourProjectsOnly))}</p>`;
     return;
   }
   const project = projectToDraw(projects);

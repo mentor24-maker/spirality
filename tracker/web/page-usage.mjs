@@ -9,7 +9,7 @@
  * same file as one that changes another page.
  */
 import {
-  renderUsage, renderUsageHeadings, renderUsageBody, renderUsageEditRow, usageDeleteQuestion, usageCountLine,
+  escapeHtml, noProjectsLine, renderUsage, renderUsageHeadings, renderUsageBody, renderUsageEditRow, usageDeleteQuestion, usageCountLine,
   filterUsage, validUsageChoices, sortUsage, readUsageForm, nextSort,
 } from './render.mjs';
 import { keptFilters, keepFilters, api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, drawSignIn, showMessage, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
@@ -23,10 +23,10 @@ import { askFirst } from './page-dialog.mjs';
  * shown once the page is drawn again.
  */
 export async function drawUsage(said = null) {
-  const { projects } = await api('GET', '/projects');
+  const { projects, yourProjectsOnly } = await api('GET', '/projects');
   setTitle('API Usage · Tracker');
   if (!projects.length) {
-    main.innerHTML = '<h1>API Usage</h1><p class="quiet">There are no projects, so there is nothing to show here yet. Set one up on the Projects page.</p>';
+    main.innerHTML = `<h1>API Usage</h1><p class="quiet">${escapeHtml(noProjectsLine(yourProjectsOnly))}</p>`;
     putTrail([{ label: 'Reporting', href: '/reporting' }, { label: 'API Usage' }]);
     return;
   }
