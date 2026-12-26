@@ -153,8 +153,10 @@
   --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.18);
   --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.15);
   --shadow-float: 0 4px 16px rgba(0, 0, 0, 0.15);
-  /* SP-740: what a tile darkens toward as its ticket is sent back to Rework, and the glow behind its number (a sent-back tile's own shade). */
-  --tile-shade-ink: #000000;
+  /* SP-766: the true grey of a tile whose ticket was sent back to Rework once, twice, three or more times (render.mjs SENT_BACK_SHADES), and the glow behind its number. */
+  --tile-sent-1: #e6e6e6;
+  --tile-sent-2: #c7c7c7;
+  --tile-sent-3: #a8a8a8;
   --tile-glow: var(--bg-surface);
   --tile-prefix-on-feature: rgba(255, 255, 255, 0.6);
   /* A Console tile's feature colour (SP-234), in render.mjs FEATURE_PALETTE's order. */
@@ -1212,10 +1214,10 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile.feature { background: var(--feature); }
 .tile.feature .tile-facts { background: var(--bg-surface); }
 .tile.feature .tile-prefix { color: var(--tile-prefix-on-feature); }
-/* SP-740: each time a ticket goes into Rework its tile darkens one step (render.mjs SENT_BACK_SHADES), over its feature colour if it has one. The facts strip stays white and the glow behind the number takes the tile's shade. */
-.tile.sent-1 { --tile-glow: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 10%); background: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 10%); }
-.tile.sent-2 { --tile-glow: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 22%); background: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 22%); }
-.tile.sent-3 { --tile-glow: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 34%); background: color-mix(in srgb, var(--feature, var(--bg-surface)), var(--tile-shade-ink) 34%); }
+/* SP-740, SP-766: each time a ticket goes into Rework its tile takes the next, darker true grey (render.mjs SENT_BACK_SHADES), whatever feature colour it has; these rules sit after .tile.feature so the grey wins. The facts strip stays white and the glow behind the number takes the tile's grey. */
+.tile.sent-1 { --tile-glow: var(--tile-sent-1); background: var(--tile-sent-1); }
+.tile.sent-2 { --tile-glow: var(--tile-sent-2); background: var(--tile-sent-2); }
+.tile.sent-3 { --tile-glow: var(--tile-sent-3); background: var(--tile-sent-3); }
 .tile.sent .tile-facts { background: var(--bg-surface); }
 .tile.sent .tile-prefix { color: var(--tile-prefix-on-feature); }
 .tile.dimmed { opacity: 0.25; }
