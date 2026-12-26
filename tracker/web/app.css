@@ -1339,3 +1339,12 @@ dialog.ask-dialog button.close { float: right; border: 0; background: transparen
 dialog.ask-dialog .ask-question { margin: 0 2rem 1rem 0; overflow-wrap: anywhere; }
 dialog.ask-dialog .ask-input { box-sizing: border-box; width: 100%; margin: 0 0 1rem; }
 dialog.ask-dialog .row { display: flex; justify-content: flex-end; gap: var(--space-3); }
+
+/* The Filters button and its panel (SP-771, UI_DOCTRINE 4, Alphire UX 8.10): when sizing alone cannot keep a bar on one row (the Console, Search), page-filter-fit.mjs moves the pickers into a small panel under the bar, leaving Search, Filters and Clear. */
+.tasks-bar.fits-one-row { position: relative; align-items: center; }
+.filters-panel { position: absolute; top: calc(100% + var(--space-1)); left: 0; z-index: 20; box-sizing: border-box; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); padding: var(--space-3) var(--space-4); background: var(--table-filter-bg); color: var(--table-filter-ink); border: 1px solid var(--border-strong); border-radius: var(--radius-input); box-shadow: var(--shadow-pop); }
+.filters-panel[hidden] { display: none; }
+.filters-panel .search-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin: 0; padding: 0; }
+.filters-panel .feature-key { margin: 0; }
+/* The Project picker on Search keeps the width of its choices: the id inside the Project rule's :is() made that rule stronger than the one above, so a long project name was cut. */
+.tasks-bar .search-filters select[name] { width: auto; }

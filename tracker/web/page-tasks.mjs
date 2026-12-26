@@ -13,6 +13,7 @@ import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
 import { askFirst, keepHeld } from './page-dialog.mjs';
+import { wireFilterFit } from './page-filter-fit.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -758,6 +759,16 @@ export async function drawSearch(params, { filed = null, unchecked = false, uplo
   wirePipeline();
   refreshPipeline();
   wireSearch();
+  // SP-771: when the bar cannot fit one row, every filter folds into the Filters panel, leaving Search, Filters and Clear (Alphire UX 8.10).
+  wireFilterFit({
+    key: 'search',
+    fold: ['.search-filters'],
+    clear: () => {
+      for (const select of main.querySelectorAll('.search-filters select')) select.value = '';
+      history.pushState(null, '', searchAddress(''));
+      route();
+    },
+  });
   wireTicketLookup({ ...answer, tickets: answer.tickets ?? [] });
   if (!answer.query) main.querySelector('form.search input').focus();
 }

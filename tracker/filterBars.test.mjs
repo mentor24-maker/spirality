@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, ALL_PROJECTS_CHOICE } from './web/render.mjs';
 import { WEB } from './webTestKit.mjs';
+import { filtersLabel, filterCount, wrapped, clearSelects } from './web/page-filter-fit.mjs';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
 
 /** The pages with a project picker (SP-403's Scope), each by the file that draws its bar. */
@@ -161,4 +162,37 @@ test('the List, Lanes, Waiting on You, Reporting and API Usage bars fit on one r
   // A cut-short choice shows in full on hover.
   assert.match(source('app.mjs'), /pick\.title = pick\.selectedOptions\[0\]\?\.textContent/);
   assert.doesNotMatch(source('app.css'), /\bstyle="/);
+});
+
+test('the Filters button counts the filters in use, Clear puts every picker back to Any, and a wrapped bar is told from a centred one (SP-771, Alphire UX 8.10)', () => {
+  assert.equal(filtersLabel(0), 'Filters');
+  assert.equal(filtersLabel(2), 'Filters (2)');
+  const pickers = [{ value: 'alpha' }, { value: '' }, { value: 'feature' }, { value: 'x', disabled: true }];
+  assert.equal(filterCount(pickers), 2, 'Any and a greyed-out picker are not in use');
+  clearSelects(pickers);
+  assert.deepEqual(pickers.map((p) => p.value), ['', '', '', ''], 'every picker is back to Any');
+  assert.equal(filterCount(pickers), 0);
+  // A short label and a tall box on one row start at different heights but overlap: one row. A second row starts below the first.
+  assert.equal(wrapped([{ top: 4, bottom: 28 }, { top: 0, bottom: 32 }]), false);
+  assert.equal(wrapped([{ top: 0, bottom: 28 }, { top: 36, bottom: 64 }]), true);
+  assert.equal(wrapped([]), false);
+});
+
+test('the Console and Search fold their pickers into the one shared Filters panel, and the panel is keyboard-reachable (SP-771)', () => {
+  const fit = source('page-filter-fit.mjs');
+  assert.ok(PAGE_SCRIPTS.includes('page-filter-fit.mjs'), 'the server serves the shared file');
+  assert.doesNotMatch(fit, /^import /m, 'no imports, so no import cycle');
+  assert.match(fit, /aria-expanded/);
+  assert.match(fit, /aria-controls/);
+  assert.match(fit, /e\.key !== 'Escape'/);
+  assert.match(fit, /button\.focus\(\)/, 'Escape returns focus to the button');
+  assert.match(fit, /document\.addEventListener\('click', outside\)/, 'a click outside closes it');
+  assert.match(fit, /new ResizeObserver\(fit\)/, 'the fit is worked out again when the window changes size');
+  assert.doesNotMatch(fit, /\.style\b|style=/, 'no inline style');
+  // The Console folds the Project, Topic and class pickers and the Features key; Search folds all its filters (Ticket Number is inside them).
+  assert.match(source('page-console.mjs'), /wireFilterFit\(\{\s*key: 'console',\s*fold: \['\.project-picker', '\.topic-picker', '\.class-filters', '\.feature-key'\]/);
+  assert.match(source('page-tasks.mjs'), /wireFilterFit\(\{\s*key: 'search',\s*fold: \['\.search-filters'\]/);
+  const css = source('app.css');
+  assert.match(css, /\.filters-panel\[hidden\] \{ display: none; \}/);
+  assert.match(css, /\.tasks-bar \.search-filters select\[name\] \{ width: auto; \}/, 'Search\'s Project picker keeps the width of its choices');
 });
