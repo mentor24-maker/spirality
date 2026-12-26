@@ -138,13 +138,16 @@ test('every filter bar sits on the filter colour with navy text, from the tokens
 test('the List, Lanes, Waiting on You, Reporting and API Usage bars fit on one row at 1024 pixels by sizing alone (SP-769, Alphire UX 8.10)', () => {
   const css = source('app.css');
   // Steps 3 to 5: the smallest text, smaller gaps, and a set width for every picker, cut with an ellipsis so a long name never widens the bar.
-  assert.match(css, /\.tasks-bar, form\.report-scope, \.report-head form\.report-scope, form\.usage-filter, \.waiting-filters \{ font-size: var\(--text-xs\); gap: var\(--space-2\) var\(--space-3\); \}/);
+  assert.match(css, /\.tasks-bar, form\.report-scope, \.report-head form\.report-scope, form\.usage-filter, \.waiting-filters \{ font-size: var\(--text-xs\); gap: var\(--space-2\); \}/);
   assert.match(css, /select \{ width: var\(--field-w-pick\); text-overflow: ellipsis; \}/);
-  assert.match(css, /--field-w-pick: 5\.5rem;/);
+  assert.match(css, /--field-w-pick: 5rem;/);
   // The default choices show whole: Project and Timeframe get a wider set width, the labels keep the small text, and Reporting's boxes take the smaller padding.
-  assert.match(css, /select\[name="project"\], #report-timeframe, select\[aria-label="Project"\]\) \{ width: calc\(var\(--field-w-pick\) \+ 2\.5rem\); \}/);
-  assert.match(css, /form\.report-scope :is\(select, input\), \.waiting-filters :is\(select, input\) \{ padding: var\(--space-1\) var\(--space-2\); \}/);
+  assert.match(css, /select\[name="project"\], #report-timeframe, select\[aria-label="Project"\]\) \{ width: calc\(var\(--field-w-pick\) \+ 3\.5rem\); \}/);
+  assert.match(css, /form\.report-scope :is\(select, input\), \.waiting-filters :is\(select, input\) \{ padding: var\(--space-1\); \}/);
   assert.match(css, /form\.usage-filter, \.waiting-filters\) label \{ font-size: var\(--text-xs\); \}/);
+  // Fixed choices show whole: Status on Waiting on You at every width, Type and Started once the window is 1280 wide. At 1024 a smaller gap and box padding keep List and Lanes on one row even with a 15px page scroll bar.
+  assert.match(css, /\.waiting-filters select\[name="status"\] \{ width: calc\(var\(--field-w-pick\) \+ 5rem\); \}/);
+  assert.match(css, /@media \(min-width: 1280px\) \{\n  :is\(\.tasks-bar, form\.report-scope\) :is\(select\[name="type"\], select\[name="startedBy"\]\) \{ width: calc\(var\(--field-w-pick\) \+ 4\.5rem\); \}/);
   // Step 1: Search keeps room for 16 characters.
   assert.match(css, /\.tasks-bar form\.search input \{ width: calc\(16ch \+ 1rem\); \}/);
   // Step 2: the shortened labels keep their full words on hover and for a screen reader.
