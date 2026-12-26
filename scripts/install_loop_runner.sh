@@ -350,27 +350,44 @@ runner_working_child() {
   return 1
 }
 
-# next_pass_line LOG: when a sleeping lane's next pass is due, from the log's
-# newest line, which must be a `sleeping <n>s` line (the runner writes nothing
-# more while it sleeps). That line carries a clock time and no date: the date
-# is the log's last-modified day (a time later than that moment belongs to the
-# day before). A start already past is never given. Prints a short phrase;
-# "not known" when it cannot be worked out.
+# next_pass_line LOG: when a sleeping lane's next pass is due, from the newest
+# line in the log's tail that says how long the lane sleeps: a `sleeping <n>s`
+# line (a clock time, no date: the date is the log's last-modified day, and a
+# time later than that moment belongs to the day before) or the usage-limit
+# SKIP line (`===== <date> <time> SKIP ... usage limit, <n>s left ...`, which
+# has its own date and is rewritten every few minutes). Other lines, such as a
+# project's heartbeat output, are skipped; a START or "woken early" line after
+# it means the sleep is over, so the time is not known. A start already past
+# is never given. Prints a short phrase; "not known" when it cannot be worked out.
 next_pass_line() {
-  local log="$1" last stamp secs mtime day start due now
+  local log="$1" line kind="" stamp="" secs="" sdate="" mtime day start due now
   [ -f "$log" ] || { echo "the next start time is not known (no log)"; return 0; }
-  last="$(tail -n 1 "$log" 2>/dev/null || true)"
-  stamp="$(printf '%s\n' "$last" | sed -n 's/^\[loop-runner\] \([0-9][0-9]:[0-9][0-9]:[0-9][0-9]\) .*sleeping \([0-9][0-9]*\)s.*$/\1/p')"
-  secs="$(printf '%s\n' "$last" | sed -n 's/^\[loop-runner\] \([0-9][0-9]:[0-9][0-9]:[0-9][0-9]\) .*sleeping \([0-9][0-9]*\)s.*$/\2/p')"
-  if [ -z "$stamp" ] || [ -z "$secs" ]; then echo "the next start time is not known (the log's last line is not a sleeping line)"; return 0; fi
+  while IFS= read -r line; do
+    case "$line" in
+      "===== START /"*|"===== "*" START /"*|*"woken early after"*) kind="" ;;
+      "[loop-runner] "*" sleeping "*"s "*)
+        stamp="$(printf '%s\n' "$line" | sed -n 's/^\[loop-runner\] \([0-9][0-9]:[0-9][0-9]:[0-9][0-9]\) .*sleeping \([0-9][0-9]*\)s.*$/\1/p')"
+        secs="$(printf '%s\n' "$line" | sed -n 's/^\[loop-runner\] \([0-9][0-9]:[0-9][0-9]:[0-9][0-9]\) .*sleeping \([0-9][0-9]*\)s.*$/\2/p')"
+        sdate=""; if [ -n "$stamp" ] && [ -n "$secs" ]; then kind=sleeping; else kind=""; fi ;;
+      "===== "*" SKIP /"*"usage limit, "*"s left until it resets"*)
+        sdate="$(printf '%s\n' "$line" | sed -n 's/^===== \([0-9-]* [0-9:]*\) SKIP .*usage limit, \([0-9][0-9]*\)s left.*$/\1/p')"
+        secs="$(printf '%s\n' "$line" | sed -n 's/^===== \([0-9-]* [0-9:]*\) SKIP .*usage limit, \([0-9][0-9]*\)s left.*$/\2/p')"
+        stamp="${sdate#* }"; if [ -n "$sdate" ] && [ -n "$secs" ]; then kind=skip; else kind=""; fi ;;
+    esac
+  done < <(tail -n 60 "$log" 2>/dev/null || true)
+  if [ -z "$kind" ]; then echo "the next start time is not known (the log's newest sleep line is missing or has been followed by a new pass)"; return 0; fi
   mtime="$(date -r "$log" '+%s' 2>/dev/null || true)"
-  day="$(date -r "$log" '+%Y-%m-%d' 2>/dev/null || true)"
-  start="$(date -j -f '%Y-%m-%d %H:%M:%S' "$day $stamp" '+%s' 2>/dev/null || date -d "$day $stamp" '+%s' 2>/dev/null || true)"
+  if [ "$kind" = skip ]; then
+    start="$(date -j -f '%Y-%m-%d %H:%M:%S' "$sdate" '+%s' 2>/dev/null || date -d "$sdate" '+%s' 2>/dev/null || true)"
+  else
+    day="$(date -r "$log" '+%Y-%m-%d' 2>/dev/null || true)"
+    start="$(date -j -f '%Y-%m-%d %H:%M:%S' "$day $stamp" '+%s' 2>/dev/null || date -d "$day $stamp" '+%s' 2>/dev/null || true)"
+    if [ -n "$mtime" ] && [ -n "$start" ] && [ "$start" -gt $((mtime + 60)) ]; then start=$((start - 86400)); fi
+  fi
   if [ -z "$mtime" ] || [ -z "$start" ]; then echo "the next start time is not known"; return 0; fi
-  if [ "$start" -gt $((mtime + 60)) ]; then start=$((start - 86400)); fi
   due=$((start + secs)); now="$(date '+%s')"
-  if [ "$due" -le "$now" ]; then echo "the next start time is not known (the last sleeping line, ${secs}s from $stamp, is already past)"; return 0; fi
-  echo "next pass due about $(date -r "$due" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$due" '+%Y-%m-%d %H:%M') (in $(( (due - now + 59) / 60 )) min, from the log's last sleeping line)"
+  if [ "$due" -le "$now" ]; then echo "the next start time is not known (the last sleep line, ${secs}s from $stamp, is already past)"; return 0; fi
+  echo "next pass due about $(date -r "$due" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$due" '+%Y-%m-%d %H:%M') (in $(( (due - now + 59) / 60 )) min, from the log's last sleep line)"
 }
 
 status_one() {
