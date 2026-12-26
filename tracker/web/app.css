@@ -1291,8 +1291,10 @@ form.usage-filter select { width: auto; max-width: calc(var(--field-w-pick) * 2)
 /* Pickers whose fixed choices are longer than the standard width show them whole: Status on Waiting on You at every width, Type and Started where the window has room. At 1024 on List and Lanes a cut choice keeps its full words in the title. */
 .waiting-filters select[name="status"] { width: calc(var(--field-w-pick) + 5rem); }
 @media (min-width: 1280px) {
-  :is(.tasks-bar, form.report-scope) :is(select[name="type"], select[name="startedBy"]) { width: calc(var(--field-w-pick) + 4.5rem); }
+  :is(.tasks-bar, form.report-scope) :is(select[name="type"], #report-type, select[name="startedBy"]) { width: calc(var(--field-w-pick) + 4.5rem); }
 }
+/* Search's pickers sit inside the tasks bar but belong to Search: they keep the width of their choices. */
+.tasks-bar .search-filters select { width: auto; }
 
 /* Waiting on You's filter bar (SP-658) */
 .waiting-filters { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-3) var(--space-5); }

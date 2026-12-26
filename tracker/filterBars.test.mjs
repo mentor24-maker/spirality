@@ -147,7 +147,10 @@ test('the List, Lanes, Waiting on You, Reporting and API Usage bars fit on one r
   assert.match(css, /form\.usage-filter, \.waiting-filters\) label \{ font-size: var\(--text-xs\); \}/);
   // Fixed choices show whole: Status on Waiting on You at every width, Type and Started once the window is 1280 wide. At 1024 a smaller gap and box padding keep List and Lanes on one row even with a 15px page scroll bar.
   assert.match(css, /\.waiting-filters select\[name="status"\] \{ width: calc\(var\(--field-w-pick\) \+ 5rem\); \}/);
-  assert.match(css, /@media \(min-width: 1280px\) \{\n  :is\(\.tasks-bar, form\.report-scope\) :is\(select\[name="type"\], select\[name="startedBy"\]\) \{ width: calc\(var\(--field-w-pick\) \+ 4\.5rem\); \}/);
+  assert.match(css, /@media \(min-width: 1280px\) \{\n  :is\(\.tasks-bar, form\.report-scope\) :is\(select\[name="type"\], #report-type, select\[name="startedBy"\]\) \{ width: calc\(var\(--field-w-pick\) \+ 4\.5rem\); \}/);
+  // The rule must match something: Reporting's Type picker is found by its id, so that id has to be in the page's source.
+  assert.ok(readFileSync(new URL('./web/page-reporting.mjs', import.meta.url), 'utf8').includes('id="report-type"'), 'Reporting draws the picker the widening rule names');
+  assert.match(css, /\.tasks-bar \.search-filters select \{ width: auto; \}/);
   // Step 1: Search keeps room for 16 characters.
   assert.match(css, /\.tasks-bar form\.search input \{ width: calc\(16ch \+ 1rem\); \}/);
   // Step 2: the shortened labels keep their full words on hover and for a screen reader.
