@@ -17,3 +17,10 @@ it later.
 
 This also fixes the leftover from the last filter-bar change: the Project picker
 on Search was held at a fixed width and would have cut a long project name.
+
+**Review fixes.** The Project width fix on Search had not actually taken effect,
+because an id in the Project rule's selector made that rule stronger; the id is
+gone from it and the width now frees up for real. Escape now closes the panel
+wherever the keyboard focus is, a pick in the panel keeps focus on the same
+control after the page redraws, and resizing the window no longer drops focus
+out of an open panel.

@@ -143,7 +143,7 @@ test('the List, Lanes, Waiting on You, Reporting and API Usage bars fit on one r
   assert.match(css, /select \{ width: var\(--field-w-pick\); text-overflow: ellipsis; \}/);
   assert.match(css, /--field-w-pick: 5rem;/);
   // The default choices show whole: Project and Timeframe get a wider set width, the labels keep the small text, and Reporting's boxes take the smaller padding.
-  assert.match(css, /select\[name="project"\], #report-timeframe, select\[aria-label="Project"\]\) \{ width: calc\(var\(--field-w-pick\) \+ 3\.5rem\); \}/);
+  assert.match(css, /select\[name="project"\], select\[aria-label="Project"\]\), form\.report-scope #report-timeframe \{ width: calc\(var\(--field-w-pick\) \+ 3\.5rem\); \}/);
   assert.match(css, /form\.report-scope :is\(select, input\), \.waiting-filters :is\(select, input\) \{ padding: var\(--space-1\); \}/);
   assert.match(css, /form\.usage-filter, \.waiting-filters\) label \{ font-size: var\(--text-xs\); \}/);
   // Fixed choices show whole: Status on Waiting on You at every width, Type and Started once the window is 1280 wide. At 1024 a smaller gap and box padding keep List and Lanes on one row even with a 15px page scroll bar.
@@ -195,4 +195,12 @@ test('the Console and Search fold their pickers into the one shared Filters pane
   const css = source('app.css');
   assert.match(css, /\.filters-panel\[hidden\] \{ display: none; \}/);
   assert.match(css, /\.tasks-bar \.search-filters select\[name\] \{ width: auto; \}/, 'Search\'s Project picker keeps the width of its choices');
+  // An id inside the Project rule's :is() made it stronger than the rule above (SP-771 rework): none may come back.
+  const projectRule = css.split('\n').find((l) => l.includes('select[name="project"]') && l.includes('select[aria-label="Project"]'));
+  assert.ok(projectRule, 'the Project width rule is there');
+  assert.doesNotMatch(projectRule.split('{')[0].replace(/form\.report-scope #report-timeframe/, ''), /#/, 'no id in the Project width selector');
+  // Escape works wherever focus is, and a redraw or a resize puts focus back.
+  assert.match(fit, /document\.addEventListener\('keydown', escape\)/);
+  assert.match(fit, /refocus\(focused\)/);
+  assert.match(fit, /focusName/);
 });

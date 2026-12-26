@@ -48,6 +48,8 @@ export function clearSelects(selects) {
 /** The bar whose panel was open, so a redraw of the page (the Console draws itself every minute) keeps it open. */
 let openFor = null;
 let watching = null;
+/** The name of the picker (or box) in the panel that had focus, so a redraw puts focus back on it. */
+let focusName = null;
 
 /**
  * Wire the page's filter bar (the Tasks header's `.tasks-bar`). `fold` lists the selectors of the controls that go into the
@@ -60,7 +62,10 @@ export function wireFilterFit({ fold, key, clear }) {
   if (!bar) return;
   // A redraw wires a new bar: let go of the old one's watchers.
   watching?.observer.disconnect();
-  if (watching) document.removeEventListener('click', watching.outside);
+  if (watching) {
+    document.removeEventListener('click', watching.outside);
+    document.removeEventListener('keydown', watching.escape);
+  }
   if (openFor !== key) openFor = null;
   const id = `filters-panel-${key}`;
   // Drawn as HTML, like every other button on the page (UI_DOCTRINE 3): the standard kind, no size of its own.
@@ -92,16 +97,22 @@ export function wireFilterFit({ fold, key, clear }) {
   const fit = () => {
     if (!bar.isConnected) return;
     const wasOpen = !panel.hidden;
+    // Moving controls drops focus: keep the one that had it and focus it again after.
+    const focused = bar.contains(document.activeElement) ? document.activeElement : null;
     unfold();
     // Search's pickers sit in a box drawn as `display: contents`, so it is their own items that wrap, not the box.
     const items = [...bar.children].flatMap((c) => (getComputedStyle(c).display === 'contents' ? [...c.children] : [c]));
     const shown = items.filter((c) => c.getClientRects().length > 0);
-    if (!wrapped(shown.map((c) => ({ top: c.offsetTop, bottom: c.offsetTop + c.offsetHeight })))) return;
+    if (!wrapped(shown.map((c) => ({ top: c.offsetTop, bottom: c.offsetTop + c.offsetHeight })))) { refocus(focused); return; }
     for (const [el] of marks) panel.append(el);
     button.hidden = false;
     clearButton.hidden = false;
     say();
     setOpen(wasOpen || openFor === key);
+    refocus(focused);
+  };
+  const refocus = (el) => {
+    if (el?.isConnected && !el.closest('[hidden]') && document.activeElement !== el) el.focus();
   };
 
   button.addEventListener('click', () => setOpen(panel.hidden));
@@ -110,11 +121,16 @@ export function wireFilterFit({ fold, key, clear }) {
     clear();
   });
   panel.addEventListener('change', say);
-  bar.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || panel.hidden) return;
+  // Remember which control in the panel has focus: a pick redraws the page, and the new bar puts focus back there.
+  panel.addEventListener('focusin', (e) => { focusName = e.target.name || e.target.getAttribute('aria-label') || null; });
+  // Escape closes the panel wherever focus is (after a redraw it may be on the page body).
+  const escape = (e) => {
+    if (e.key !== 'Escape' || !folded() || panel.hidden) return;
     setOpen(false);
+    focusName = null;
     button.focus();
-  });
+  };
+  document.addEventListener('keydown', escape);
   // A click anywhere else closes the panel.
   const outside = (e) => {
     if (!folded() || panel.hidden || panel.contains(e.target) || button.contains(e.target)) return;
@@ -123,8 +139,13 @@ export function wireFilterFit({ fold, key, clear }) {
   document.addEventListener('click', outside);
 
   fit();
+  // A redraw dropped focus from the control the person was using: put it back on the same one (or the button).
+  if (focusName && folded() && !panel.hidden && !bar.contains(document.activeElement)) {
+    const again = [...panel.querySelectorAll('select, input')].find((c) => (c.name || c.getAttribute('aria-label')) === focusName);
+    (again || button).focus();
+  }
   // The window changing size, and a redraw (which wires a new bar), both fit again.
   const observer = new ResizeObserver(fit);
   observer.observe(bar);
-  watching = { observer, outside };
+  watching = { observer, outside, escape };
 }
