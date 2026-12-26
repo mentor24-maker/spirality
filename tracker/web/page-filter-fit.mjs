@@ -48,8 +48,8 @@ export function clearSelects(selects) {
 /** The bar whose panel was open, so a redraw of the page (the Console draws itself every minute) keeps it open. */
 let openFor = null;
 let watching = null;
-/** The name of the picker (or box) in the panel that had focus, so a redraw puts focus back on it. */
-let focusName = null;
+/** Whether focus was last inside the panel, so a redraw (which drops it) can put it back on the Filters button, which does not hold the Console's minute refresh the way a picker does. */
+let focusInPanel = false;
 
 /**
  * Wire the page's filter bar (the Tasks header's `.tasks-bar`). `fold` lists the selectors of the controls that go into the
@@ -63,6 +63,7 @@ export function wireFilterFit({ fold, key, clear }) {
   // A redraw wires a new bar: let go of the old one's watchers.
   watching?.observer.disconnect();
   if (watching) {
+    document.removeEventListener('focusin', watching.track);
     document.removeEventListener('click', watching.outside);
     document.removeEventListener('keydown', watching.escape);
   }
@@ -92,6 +93,7 @@ export function wireFilterFit({ fold, key, clear }) {
     panel.hidden = !on;
     button.setAttribute('aria-expanded', String(on));
     openFor = on ? key : null;
+    if (!on) focusInPanel = false;
   };
   const folded = () => !button.hidden;
   const fit = () => {
@@ -121,13 +123,13 @@ export function wireFilterFit({ fold, key, clear }) {
     clear();
   });
   panel.addEventListener('change', say);
-  // Remember which control in the panel has focus: a pick redraws the page, and the new bar puts focus back there.
-  panel.addEventListener('focusin', (e) => { focusName = e.target.name || e.target.getAttribute('aria-label') || null; });
+  // Remember whether focus is in the panel: a pick redraws the page, and the new bar puts focus on the Filters button.
+  const track = (e) => { focusInPanel = panel.contains(e.target); };
+  document.addEventListener('focusin', track);
   // Escape closes the panel wherever focus is (after a redraw it may be on the page body).
   const escape = (e) => {
     if (e.key !== 'Escape' || !folded() || panel.hidden) return;
     setOpen(false);
-    focusName = null;
     button.focus();
   };
   document.addEventListener('keydown', escape);
@@ -139,13 +141,10 @@ export function wireFilterFit({ fold, key, clear }) {
   document.addEventListener('click', outside);
 
   fit();
-  // A redraw dropped focus from the control the person was using: put it back on the same one (or the button).
-  if (focusName && folded() && !panel.hidden && !bar.contains(document.activeElement)) {
-    const again = [...panel.querySelectorAll('select, input')].find((c) => (c.name || c.getAttribute('aria-label')) === focusName);
-    (again || button).focus();
-  }
+  // A redraw dropped focus from a control in the open panel: put it on the Filters button.
+  if (focusInPanel && folded() && !panel.hidden && !bar.contains(document.activeElement)) button.focus();
   // The window changing size, and a redraw (which wires a new bar), both fit again.
   const observer = new ResizeObserver(fit);
   observer.observe(bar);
-  watching = { observer, outside, escape };
+  watching = { observer, outside, escape, track };
 }

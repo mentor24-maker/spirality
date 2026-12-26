@@ -202,5 +202,11 @@ test('the Console and Search fold their pickers into the one shared Filters pane
   // Escape works wherever focus is, and a redraw or a resize puts focus back.
   assert.match(fit, /document\.addEventListener\('keydown', escape\)/);
   assert.match(fit, /refocus\(focused\)/);
-  assert.match(fit, /focusName/);
+  // After a pick the redraw puts focus on the Filters button, which does not hold the Console's refresh; a moved focus is forgotten.
+  assert.doesNotMatch(fit, /focusName/);
+  assert.match(fit, /focusInPanel = panel\.contains\(e\.target\)/);
+  assert.match(fit, /focusInPanel && folded\(\) && !panel\.hidden[^\n]*\n?[^\n]*button\.focus\(\)|button\.focus\(\);\n  \/\/ The window/);
+  const tasks = source('page-tasks.mjs');
+  assert.match(tasks, /filters-button\[aria-expanded="true"\]/, 'a ticket-lookup note closes the open panel');
+  assert.match(tasks, /\.filters-panel'\)\?\.hidden !== false\) main\.querySelector\('form\.search input'\)\.focus\(\)/, 'the Search box is not focused over an open panel');
 });

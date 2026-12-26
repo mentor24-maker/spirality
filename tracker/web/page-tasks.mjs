@@ -696,6 +696,9 @@ function wireTicketLookup(answer) {
       route();
     } else if (!quiet) {
       main.querySelector('.search-answer').innerHTML = `<p class="quiet search-note">${escapeHtml(found.note)}</p>`;
+      // The note sits under the bar: close an open Filters panel so it does not cover it.
+      const open = main.querySelector('.filters-button[aria-expanded="true"]');
+      if (open) { open.click(); open.focus(); }
     }
   };
   form.addEventListener('submit', (e) => {
@@ -770,7 +773,7 @@ export async function drawSearch(params, { filed = null, unchecked = false, uplo
     },
   });
   wireTicketLookup({ ...answer, tickets: answer.tickets ?? [] });
-  if (!answer.query) main.querySelector('form.search input').focus();
+  if (!answer.query && main.querySelector('.filters-panel')?.hidden !== false) main.querySelector('form.search input').focus();
 }
 
 /**

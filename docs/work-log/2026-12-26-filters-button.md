@@ -21,6 +21,11 @@ on Search was held at a fixed width and would have cut a long project name.
 **Review fixes.** The Project width fix on Search had not actually taken effect,
 because an id in the Project rule's selector made that rule stronger; the id is
 gone from it and the width now frees up for real. Escape now closes the panel
-wherever the keyboard focus is, a pick in the panel keeps focus on the same
-control after the page redraws, and resizing the window no longer drops focus
+wherever the keyboard focus is, a pick in the panel puts focus back on the Filters
+button after the page redraws (a picker holding focus stopped the Console's
+minute refresh), and resizing the window no longer drops focus
 out of an open panel.
+
+**Second review.** A ticket number that finds nothing now closes the open panel
+so its message is not hidden behind it, and Search's own box is no longer given
+focus over an open panel.
