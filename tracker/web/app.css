@@ -252,6 +252,10 @@ nav.tabs a:hover { color: var(--ink-primary); }
 nav.tabs a[aria-current] { color: var(--tab-selected); font-weight: 700; border-bottom-color: var(--tab-selected); }
 /* The Tasks page's List / Lanes / Console tabs sit at the right of its title row (SP-326): no gap under them there, and the line under them only as wide as the tabs. */
 .title-row > nav.tabs { margin: 0; }
+/* The Tasks tabs' own look (SP-752): one size up, bold, logo blue, the darker tab blue on hover or focus; the underline alone marks the chosen one. The Settings and phone list tabs keep the shared rule above. */
+.title-row > nav.tabs a { font-size: var(--text-md); font-weight: 700; color: var(--brand-blue); }
+.title-row > nav.tabs a:hover { color: var(--tab-selected); }
+.title-row > nav.tabs a:focus-visible { color: var(--tab-selected); }
 .quiet { color: var(--ink-secondary); }
 .error { color: var(--ink-error); font-weight: 600; }
 /* Forms (UI_DOCTRINE 6, SP-325): one box style everywhere, each box sized by a width token and never wider than its container.

@@ -326,7 +326,11 @@ C9, tabs): the List / Lanes / Console switch and the Settings tabs.
   the tabs (Dane, SP-326, 2026-11-16). The Settings tabs keep their own row.
 - A tab is transparent text, padding 8px 16px, `--text-base`, weight 500,
   `--ink-secondary`; the selected one is `#0a74bd`, weight 700, with a 3px
-  underline in the same colour.
+  underline in the same colour. The Tasks page's own three tabs are the
+  exception (Dane, SP-752): `--text-md`, weight 700 and `--brand-blue` on all
+  three, chosen or not, turning `--tab-selected` on hover and keyboard focus;
+  the 3px underline alone marks the chosen one. The Settings tabs and the
+  phone list tabs keep the look above.
 - `role="tablist"` and `role="tab"` with `aria-selected`, or links with
   `aria-current` where each tab is its own address.
 
@@ -537,7 +541,7 @@ own words.
 | 4.4 Three heading levels, none bigger than the title | Exception: the pods' headings (the Pipeline Stages pod's 24px, SP-727) are bigger than the sections under them, and at 28px the Tasks title is above them. Everything else is met. | `titleRow.test.mjs` |
 | 4.5 No spaced capitals, no pill as a heading | Met. | The walk |
 | 4.6 A toolbar under the title is one row | Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console (its Features buttons) and Search (its Search box) are two rows at both 1440 and 1024 (SP-771). | The walk |
-| 5.1 and 5.2 The tab bar and the tab | Exception: List / Lanes / Console sit at the right of the Tasks title row, their line as wide as the tabs (SP-326, SP-362); the Settings tabs have a row of their own. | `titleRow.test.mjs` |
+| 5.1 and 5.2 The tab bar and the tab | Exception: List / Lanes / Console sit at the right of the Tasks title row, their line as wide as the tabs (SP-326, SP-362), drawn bold, one size up and logo blue, darker on hover (SP-752); the Settings tabs have a row of their own and the shared look. | `titleRow.test.mjs` |
 | 5.3 Tabs reachable from the keyboard | Met: the tabs are links with `aria-current`. | `titleRow.test.mjs` |
 | 6.1 A permanent label on every box | Met: a visible label, or an `aria-label`. | `forms.test.mjs` |
 | 6.2 and 6.3 Label beside or above; left-aligned | Met. | `forms.test.mjs` |
