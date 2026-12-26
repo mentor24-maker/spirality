@@ -1018,7 +1018,7 @@ export function renderPullRequestState({ status, pullRequest = null, pullRequest
   return '';
 }
 
-/** The one question the Merge button asks before it posts. Plain text, for confirm(). */
+/** The one question the Merge button asks before it posts. Plain text, for the confirmation dialog. */
 export function mergeQuestion({ name, pullRequest }) {
   const number = /\/pull\/(\d+)/.exec(pullRequest ?? '')?.[1];
   return `Merge ${number ? `PR #${number}` : 'the pull request'} for ${name}?`;
@@ -1056,7 +1056,7 @@ export function offersClose({ status, closePhrase, comments = [], answerIn = fal
   return Boolean(card) && cardMove(card.body) === 'Close';
 }
 
-/** The one question the Close button asks before it posts. Plain text, for confirm(). */
+/** The one question the Close button asks before it posts. Plain text, for the confirmation dialog. */
 export function closeQuestion({ name }) {
   return `Close ${name}?`;
 }
@@ -1094,7 +1094,7 @@ export function offersGo({ status, goPhrase, comments = [], answerIn = false }) 
   return new RegExp(`["\u201c]${word}["\u201d]`, 'i').test(cardAsk(card.body) ?? '');
 }
 
-/** The one question the Go button asks before it posts. Plain text, for confirm(). */
+/** The one question the Go button asks before it posts. Plain text, for the confirmation dialog. */
 export function goQuestion({ name }) {
   return `Send ${name} to the build queue?`;
 }
@@ -1385,12 +1385,12 @@ export function renderBugReportActions(t) {
       <p class="held-report quiet">${escapeHtml(HELD_REPORT_LINE)}</p>`;
 }
 
-/** The one question Approve asks before it writes. Plain text, for confirm(). */
+/** The one question Approve asks before it writes. Plain text, for the confirmation dialog. */
 export function approveQuestion({ name }) {
   return `Approve ${name} and send it to intake?`;
 }
 
-/** The one question Reject asks before it writes. Plain text, for confirm(). */
+/** The one question Reject asks before it writes. Plain text, for the confirmation dialog. */
 export function rejectQuestion({ name }) {
   return `Reject ${name}? It moves to Live with the ${WONT_DO_TAG} tag, and nothing is built.`;
 }
@@ -1421,7 +1421,7 @@ export function canDelete(status) {
   return DELETABLE.includes(String(status ?? '').toLowerCase());
 }
 
-/** The one question a Delete asks before it sends anything. Plain text, for confirm(). */
+/** The one question a Delete asks before it sends anything. Plain text, for the confirmation dialog. */
 export function deleteQuestion({ id, name }) {
   return `Delete ${id} "${name}"? This cannot be undone.`;
 }

@@ -52,7 +52,7 @@ test('the Docs table adds, renames and removes task files, each read back, a rem
   assert.match(draw, /api\('PATCH', `\/tickets\/\$\{encodeURIComponent\(ticket\)\}\/attachments\/\$\{encodeURIComponent\(file\)\}`, \{ name: typed \}\)/);
   // Remove: a confirmation naming the file and its task; cancelled, no call.
   assert.match(draw, />Remove<\/button>/);
-  assert.match(draw, /if \(!confirm\(`Remove \$\{name\} from \$\{ticket\} \$\{taskName\}\?[^`]*`\)\) return;\s*button\.disabled = true;/);
+  assert.match(draw, /if \(!await askFirst\(\{ question: `Remove \$\{name\} from \$\{ticket\} \$\{taskName\}\?[^`]*`, button: 'Remove', tone: 'danger' \}\)\) return;\s*button\.disabled = true;/);
   assert.match(draw, /api\('DELETE', `\/tickets\/\$\{encodeURIComponent\(ticket\)\}\/attachments\/\$\{encodeURIComponent\(file\)\}`\)/);
   // Every change is read back from the table's own list before the page says it worked, and a failure is said.
   assert.equal((draw.match(/await listedNow\(\)/g) ?? []).length, 3);
@@ -106,8 +106,8 @@ test('the Docs page uploads one context document as the file itself, asks before
   assert.match(wire, /is over 10 MB\. Upload a smaller file; nothing was saved\./);
   assert.match(wire, /await uploadFile\(null, file, docsPath\);/, 'the same raw-file upload a ticket\'s attachment uses');
   assert.match(wire, /Not uploaded: \$\{err\.message\}/);
-  assert.match(wire, /if \(!confirm\(`Remove \$\{name\} from \$\{project\.name\}\? It cannot be brought back\.`\)\) return;/, 'asks first, naming the file; cancelled, nothing is sent');
-  assert.ok(wire.indexOf('confirm(') < wire.indexOf("api('DELETE'"), 'asks before it removes');
+  assert.match(wire, /if \(!await askFirst\(\{ question: `Remove \$\{name\} from \$\{project\.name\}\? It cannot be brought back\.`, button: 'Remove', tone: 'danger' \}\)\) return;/, 'asks first, naming the file; cancelled, nothing is sent');
+  assert.ok(wire.indexOf('askFirst(') < wire.indexOf("api('DELETE'"), 'asks before it removes');
   assert.match(wire, /await api\('DELETE', `\$\{docsPath\}\/\$\{encodeURIComponent\(id\)\}`\);/);
   assert.match(wire, /Not removed: \$\{err\.message\}/);
   assert.match(wire, /const back = await api\('GET', docsPath\)\.catch\(\(\) => null\);/, 'the removal is read back');

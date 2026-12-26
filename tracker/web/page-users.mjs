@@ -10,6 +10,7 @@
 import { escapeHtml } from './render.mjs';
 import { api, setTitle, me, when, main, putTrail, SignedOut, drawSignIn, showMessage, redrawAfter, resultSaid } from './app.mjs';
 import { changeMember, report } from './page-projects.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /**
  * The Users page: everyone who has an account (name and email), the open
@@ -155,9 +156,9 @@ export async function drawUsers(done = '', problem = '') {
       });
     }
     for (const button of main.querySelectorAll('button.remove-member')) {
-      button.addEventListener('click', () => {
+      button.addEventListener('click', async () => {
         const { removeFrom: slug, project, person: id, name } = button.dataset;
-        if (!confirm(`Remove ${name} from ${project}?`)) return;
+        if (!await askFirst({ question: `Remove ${name} from ${project}?`, button: 'Remove', tone: 'danger' })) return;
         changeMember({ control: button, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
       });
     }
@@ -165,7 +166,7 @@ export async function drawUsers(done = '', problem = '') {
   for (const button of main.querySelectorAll('button[data-cancel]')) {
     button.addEventListener('click', async () => {
       const { cancel: id, email } = button.dataset;
-      if (!confirm(`Cancel the invite to ${email}? Its link will stop working.`)) return;
+      if (!await askFirst({ question: `Cancel the invite to ${email}? Its link will stop working.`, button: 'Cancel Invite', tone: 'danger' })) return;
       button.disabled = true;
       busy(`Cancelling the invite to ${email}…`);
       try {

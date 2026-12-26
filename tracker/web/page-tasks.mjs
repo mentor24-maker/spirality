@@ -12,6 +12,7 @@ import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, 
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -373,7 +374,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   function wireDelete(button) {
     button.addEventListener('click', async () => {
       const id = button.dataset.delete;
-      if (!confirm(deleteQuestion({ id, name: names.get(id) }))) return;
+      if (!await askFirst({ question: deleteQuestion({ id, name: names.get(id) }), button: 'Delete', tone: 'danger' })) return;
       button.disabled = true;
       showMessage({ kind: 'info', text: `Deleting ${id}…` }, { inPlace: true });
       try {

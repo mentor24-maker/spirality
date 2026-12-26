@@ -10,6 +10,7 @@
 import { renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable } from './render.mjs';
 import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, resultSaid, drawSignIn, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /**
  * The Topics page (SP-243): the topics of the project picked here (or on
@@ -157,7 +158,7 @@ function wireTagRows(project, tags, tagsPath, say, again) {
       const tag = byName.get(button.dataset.deleteTag);
       if (!tag) return;
       if (unsendable(tag)) return say(`Not deleted: ${unsendable(tag)}`, true);
-      if (!confirm(tagDeleteQuestion(tag))) return;
+      if (!await askFirst({ question: tagDeleteQuestion(tag), button: 'Delete', tone: 'danger' })) return;
       button.disabled = true;
       say(`Deleting ${tag.name}…`);
       let gone;
@@ -224,7 +225,7 @@ function wireTopicRows(project, topics, topicsPath, say, again) {
   for (const button of main.querySelectorAll('button[data-delete-topic]')) {
     button.addEventListener('click', async () => {
       const topic = byId.get(button.dataset.deleteTopic);
-      if (!topic || !confirm(topicDeleteQuestion(topic))) return;
+      if (!topic || !await askFirst({ question: topicDeleteQuestion(topic), button: 'Delete', tone: 'danger' })) return;
       button.disabled = true;
       say(`Deleting ${topic.name}…`);
       let gone;

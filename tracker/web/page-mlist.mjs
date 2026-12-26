@@ -10,6 +10,7 @@
  */
 import { closeQuestion, goQuestion, linkPicks, mergeQuestion, mlistAnswer, mlistHref, mlistPlace, openTasks, renderMlist, renderMlistTicket } from './render.mjs';
 import { api, setTitle, main, route, SignedOut, drawSignIn, showMessage } from './app.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /** The class the stylesheet keys the phone layout on, set on <body> only while /mlist is open. */
 export const PHONE_CLASS = 'mlist-page';
@@ -81,7 +82,7 @@ function wireAnswers(ticket, view) {
         : kind === 'text' ? form.querySelector('input').value.trim()
           : answer.word;
       if (!body) return showMessage({ kind: 'error', text: 'Not posted: there is nothing to send.' });
-      if (questions[kind] && !confirm(questions[kind])) return;
+      if (questions[kind] && !await askFirst({ question: questions[kind], button: form.querySelector('button').textContent.trim(), tone: 'go' })) return;
       const buttons = [...main.querySelectorAll('form.mlist-answer button, form.mlist-pick select')];
       if (buttons.some((b) => b.disabled)) return;
       for (const b of buttons) b.disabled = true;
