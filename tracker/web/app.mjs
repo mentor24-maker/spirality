@@ -1250,10 +1250,9 @@ async function beat() {
 // One strip between the header and the page, one message at a time: an error
 // until its × is pressed, anything else for four seconds, and a Save's success
 // as the small card that fades by itself. A button reports here by calling
-// showMessage, never by writing a note beside itself. List, Lanes, the
-// Console, Waiting on You, Search, Task Details and the Add Task box are on
-// it; the other pages move onto it ticket by ticket, and messages.test.mjs
-// stops new notes being added meanwhile.
+// showMessage, never by writing a note beside itself. Every signed-in page is
+// on it (SP-757, SP-758), and messages.test.mjs fails on any note beside a
+// button apart from its named exceptions.
 const messages = document.getElementById('messages');
 let messageTimer = null;
 
@@ -1274,6 +1273,36 @@ export function messageIs(text) {
 /** Take back a progress line ("Filing…") once the step it names is over: only when the strip still holds exactly it, so an error shown meanwhile stays until its ×. */
 export function clearMessageIf(text) {
   if (messageIs(text)) clearMessage();
+}
+
+/** The words of an error the strip is showing now, or null: for a step that must not let its own result replace one that has not been closed. */
+export function errorInStrip() {
+  return messages.querySelector('.message-error .message-text')?.textContent ?? null;
+}
+
+/** What a redraw was asked to say, as the strip takes it: `text` as a success, or as an error when `failed`; nothing when there are no words. */
+export const resultSaid = (text, failed = false) => (text ? { kind: failed ? 'error' : 'success', text } : null);
+
+/**
+ * Draw a page again after a step that changed something, and say how it went, once, for every page
+ * (SP-758). `draw` shows the step's result itself when it draws; if the redraw FAILS, the step's own
+ * result (`said`, `{ kind, text }`, or null when no change was made) is put on the strip together with
+ * "the page could not be read again", in place of the progress line, so "Saving…" never outlives its
+ * step and a change that was made is never lost. A step that made no change says nothing about one.
+ * `inPlace` keeps the reader where they are: the page is put back to the same height afterwards.
+ */
+export async function redrawAfter(draw, said = null, { inPlace = false, moved = false } = {}) {
+  const y = window.scrollY;
+  try {
+    await drawAgain(draw, { moved });
+  } catch (err) {
+    if (err instanceof SignedOut) return drawSignIn();
+    showError(err);
+    const trouble = `The page could not be read again: ${err.message}`;
+    showMessage({ kind: 'error', text: said ? `${said.text} ${trouble}` : trouble }, { inPlace });
+    return;
+  }
+  if (inPlace) window.scrollTo({ top: y });
 }
 
 /** An error stays until its ×; a progress line (an info ending in "…") stays until the step it names ends and its result replaces it; only a finished result closes itself. */

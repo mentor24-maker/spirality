@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, validDocChoices, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive, REPORT_SECTIONS, reportSectionFor, renderReportMenu } from './render.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, putTrail, projectToDraw, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused, showMessage } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, putTrail, projectToDraw, sizeOf, when, redrawAfter, resultSaid, SignedOut, drawSignIn, MAX_FILE, uploadFile, Refused, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
 
 /**
@@ -94,10 +94,9 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
     : `<p class="quiet">No task in ${escapeHtml(project.name)} has a file yet.</p>`}
     ${documentation}`)}`;
   report(fileLine.done, fileLine.problem);
-  const busy = (text) => showMessage({ kind: 'info', text });
-  const refused = (control, text) => { showMessage({ kind: 'error', text }); if (control) control.disabled = false; };
-  const again = (text, failed) => drawAgain(() => drawDocs(failed ? '' : text, failed ? text : '', 'files'))
-    .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  const busy = (text) => showMessage({ kind: 'info', text }, { inPlace: true });
+  const refused = (control, text) => { showMessage({ kind: 'error', text }, { inPlace: true }); if (control) control.disabled = false; };
+  const again = (text, failed) => redrawAfter(() => drawDocs(failed ? '' : text, failed ? text : '', 'files'), resultSaid(text, failed), { inPlace: true });
   // The table's own list, read again: what each change is checked against.
   const listedNow = async () => (await api('GET', listPath, undefined, { unrecorded: true })).attachments;
   const form = main.querySelector('form.add-file');
@@ -401,9 +400,8 @@ export async function drawCommand(name) {
  */
 function wireContextDocs(project, docsPath, done, problem) {
   report(done, problem);
-  const say = (text, failed = false) => showMessage({ kind: failed ? 'error' : 'info', text });
-  const again = (text, failed) => drawDocs(failed ? '' : text, failed ? text : '', 'docs')
-    .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  const say = (text, failed = false) => showMessage({ kind: failed ? 'error' : 'info', text }, { inPlace: true });
+  const again = (text, failed) => redrawAfter(() => drawDocs(failed ? '' : text, failed ? text : '', 'docs'), resultSaid(text, failed), { inPlace: true });
   const picker = main.querySelector('input.doc-file');
   const upload = main.querySelector('button.upload-doc');
   upload.addEventListener('click', () => picker.click());

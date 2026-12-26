@@ -65,9 +65,9 @@ test('the Docs table adds, renames and removes task files, each read back, a rem
   assert.match(draw, /async function drawDocs\(done = '', problem = '', section = 'files'\)/);
   assert.match(draw, /const fileLine = section === 'files' \? \{ done, problem \} : \{ done: '', problem: '' \};/);
   assert.match(draw, /report\(fileLine\.done, fileLine\.problem\);/, 'what a change said goes on the message strip, only for the section it came from');
-  assert.match(draw, /drawAgain\(\(\) => drawDocs\(failed \? '' : text, failed \? text : '', 'files'\)\)/);
+  assert.match(draw, /redrawAfter\(\(\) => drawDocs\(failed \? '' : text, failed \? text : '', 'files'\)/);
   assert.match(draw, /wireContextDocs\(project, docsPath, section === 'docs' \? done : '', section === 'docs' \? problem : ''\);/);
-  assert.match(draw, /const again = \(text, failed\) => drawDocs\(failed \? '' : text, failed \? text : '', 'docs'\)/);
+  assert.match(draw, /const again = \(text, failed\) => redrawAfter\(\(\) => drawDocs\(failed \? '' : text, failed \? text : '', 'docs'\)/);
 });
 
 test('the Docs page\'s Context Documents list the project\'s own files, each a download and a Remove button, every name escaped; an empty one says so (SP-176)', () => {
@@ -112,7 +112,7 @@ test('the Docs page uploads one context document as the file itself, asks before
   assert.match(wire, /Not removed: \$\{err\.message\}/);
   assert.match(wire, /const back = await api\('GET', docsPath\)\.catch\(\(\) => null\);/, 'the removal is read back');
   assert.match(wire, /but \$\{back \? 'it is still listed when read back' : 'the list could not be read back'\}/);
-  assert.match(wire, /const say = \(text, failed = false\) => showMessage\(\{ kind: failed \? 'error' : 'info', text \}\);/, 'what it says goes on the message strip, which escapes it');
+  assert.match(wire, /const say = \(text, failed = false\) => showMessage\(\{ kind: failed \? 'error' : 'info', text \}, \{ inPlace: true \}\);/, 'what it says goes on the message strip, which escapes it');
   const up = /async function uploadFile[\s\S]*?\n\}/.exec(app)[0];
   assert.match(up, /to = `\/tickets\/\$\{encodeURIComponent\(ticketId\)\}\/attachments`/, 'a ticket\'s upload still goes to its own address');
   assert.match(up, /res = await fetch\(to, \{/);

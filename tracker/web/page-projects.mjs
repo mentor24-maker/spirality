@@ -8,14 +8,14 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
-import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage } from './app.mjs';
+import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, redrawAfter, resultSaid } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
 
 /** What a redraw was asked to say (`done` or `problem`) goes on the message strip, once, after the page is drawn. */
 export function report(done, problem) {
-  if (problem) showMessage({ kind: 'error', text: problem });
-  else if (done) showMessage({ kind: 'success', text: done });
+  if (problem) showMessage({ kind: 'error', text: problem }, { inPlace: true });
+  else if (done) showMessage({ kind: 'success', text: done }, { inPlace: true });
 }
 
 /**
@@ -34,7 +34,7 @@ export async function changeMember({ control, slug, person, name, projectName, v
   const done = adding ? 'added' : 'removed';
   const where = `${adding ? 'to' : 'from'} ${projectName}`;
   control.disabled = true;
-  showMessage({ kind: 'info', text: `${adding ? 'Adding' : 'Removing'} ${name} ${where}…` });
+  showMessage({ kind: 'info', text: `${adding ? 'Adding' : 'Removing'} ${name} ${where}…` }, { inPlace: true });
   try {
     if (adding) await api('POST', `/projects/${encodeURIComponent(slug)}/members`, { person: Number(person) });
     else await api('DELETE', `/projects/${encodeURIComponent(slug)}/members/${encodeURIComponent(person)}`);
@@ -42,7 +42,7 @@ export async function changeMember({ control, slug, person, name, projectName, v
     if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${name} was not ${done} ${where}.`);
     if (control.tagName === 'SELECT') control.value = '';
     control.disabled = false;
-    showMessage({ kind: 'error', text: `Not ${done}: ${err.message}` });
+    showMessage({ kind: 'error', text: `Not ${done}: ${err.message}` }, { inPlace: true });
     return;
   }
   // Read back before saying it worked.
@@ -128,8 +128,7 @@ export async function drawProjects(done = '', problem = '') {
   putTrail([{ label: 'Projects' }]);
   report(done, problem);
   if (editing) {
-    const again = (text, failed) => drawProjects(failed ? '' : text, failed ? text : '')
-      .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+    const again = (text, failed) => redrawAfter(() => drawProjects(failed ? '' : text, failed ? text : ''), resultSaid(text, failed), { inPlace: true });
     // Read the project's members back from GET /projects: on it (true), off it (false), gone (null).
     const listedNow = (slug, person) => async () => {
       const back = (await api('GET', '/projects')).projects?.find((x) => x.slug === slug);
@@ -156,12 +155,12 @@ export async function drawProjects(done = '', problem = '') {
       const { delete: slug, name } = button.dataset;
       if (!confirm(`Delete ${name}?`)) return;
       button.disabled = true;
-      showMessage({ kind: 'info', text: `Deleting ${name}…` });
+      showMessage({ kind: 'info', text: `Deleting ${name}…` }, { inPlace: true });
       try {
         await api('DELETE', `/projects/${encodeURIComponent(slug)}`);
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${name} was not deleted.`);
-        showMessage({ kind: 'error', text: `Not deleted: ${err.message}` });
+        showMessage({ kind: 'error', text: `Not deleted: ${err.message}` }, { inPlace: true });
         button.disabled = false;
         return;
       }
@@ -251,9 +250,8 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
   putTrail([{ label: p.name, href: '/projects' }, { label: 'Details' }]);
   report(done, problem);
   if (!editing) return;
-  const busy = (text) => showMessage({ kind: 'info', text });
-  const again = (text, failed) => drawProjectDetails(slug, failed ? '' : text, failed ? text : '')
-    .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  const busy = (text) => showMessage({ kind: 'info', text }, { inPlace: true });
+  const again = (text, failed) => redrawAfter(() => drawProjectDetails(slug, failed ? '' : text, failed ? text : ''), resultSaid(text, failed), { inPlace: true });
   // Send one change, then read the project back before saying it worked.
   const change = async (control, name, send, wanted, said, verb) => {
     control.disabled = true;
@@ -263,7 +261,7 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${name} was not ${verb === 'add' ? 'added' : 'removed'}.`);
       control.disabled = false;
-      showMessage({ kind: 'error', text: `Not ${verb === 'add' ? 'added' : 'removed'}: ${err.message}` });
+      showMessage({ kind: 'error', text: `Not ${verb === 'add' ? 'added' : 'removed'}: ${err.message}` }, { inPlace: true });
       return;
     }
     const back = await api('GET', `/projects/${encodeURIComponent(slug)}`).catch(() => null);
@@ -450,7 +448,7 @@ export async function drawCreateProject() {
     e.preventDefault();
     const button = form.querySelector('button');
     button.disabled = true;
-    showMessage({ kind: 'info', text: 'Adding…' });
+    showMessage({ kind: 'info', text: 'Adding…' }, { inPlace: true });
     try {
       const made = await api('POST', '/projects', {
         name: value('name'), slug: value('slug'), prefix: value('prefix'),
@@ -460,10 +458,10 @@ export async function drawCreateProject() {
       history.pushState(null, '', `/projects/${encodeURIComponent(made.slug)}`);
       await route();
       // route() empties the strip for a page opened anew, so the result goes up after the redraw.
-      showMessage({ kind: 'success', text: `Added ${made.name ?? made.slug}.` });
+      showMessage({ kind: 'success', text: `Added ${made.name ?? made.slug}.` }, { inPlace: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the project was not added.');
-      showMessage({ kind: 'error', text: `Not added: ${err.message}` });
+      showMessage({ kind: 'error', text: `Not added: ${err.message}` }, { inPlace: true });
       button.disabled = false;
     }
   });
@@ -526,7 +524,7 @@ export async function drawEditProject(slug) {
     e.preventDefault();
     const button = form.querySelector('button');
     button.disabled = true;
-    showMessage({ kind: 'info', text: 'Saving…' });
+    showMessage({ kind: 'info', text: 'Saving…' }, { inPlace: true });
     try {
       const overview = value('overview');
       const saved = await api('PATCH', `/projects/${encodeURIComponent(p.slug)}`, {
@@ -538,10 +536,10 @@ export async function drawEditProject(slug) {
       if ((saved.overview ?? '') !== (overview.trim() ? overview : '')) throw new Error('the overview did not read back as typed. Try again.');
       history.pushState(null, '', `/projects/${encodeURIComponent(saved.slug)}`);
       await route();
-      showMessage({ kind: 'success', text: `Saved ${saved.name ?? saved.slug}.` }, { afterSave: true });
+      showMessage({ kind: 'success', text: `Saved ${saved.name ?? saved.slug}.` }, { afterSave: true, inPlace: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the project was not changed.');
-      showMessage({ kind: 'error', text: `Not saved: ${err.message}` });
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}` }, { inPlace: true });
       button.disabled = false;
     }
   });
@@ -611,13 +609,13 @@ export async function drawSetupNew(project) {
     const slug = slugOf();
     const problem = setupSlugProblem(slug);
     if (problem) {
-      showMessage({ kind: 'error', text: `Not saved: ${problem}` });
+      showMessage({ kind: 'error', text: `Not saved: ${problem}` }, { inPlace: true });
       return;
     }
     const values = Object.fromEntries(fields.map((f) => [f.key, form.querySelector(`[name="${f.key}"]`)?.value ?? '']));
     const button = form.querySelector('button');
     button.disabled = true;
-    showMessage({ kind: 'info', text: 'Saving…' });
+    showMessage({ kind: 'info', text: 'Saving…' }, { inPlace: true });
     try {
       await api('PUT', `/setup/${encodeURIComponent(slug)}`, setupBody(fields, values));
     } catch (err) {
@@ -627,13 +625,13 @@ export async function drawSetupNew(project) {
         beside.className = 'note field-note error';
         beside.textContent = err.message;
       }
-      showMessage({ kind: 'error', text: beside ? 'Not saved: see the note beside the field.' : `Not saved: ${err.message}` });
+      showMessage({ kind: 'error', text: beside ? 'Not saved: see the note beside the field.' : `Not saved: ${err.message}` }, { inPlace: true });
       button.disabled = false;
       return;
     }
     history.pushState(null, '', `/setup/${encodeURIComponent(slug)}`);
     await route();
-    showMessage({ kind: 'success', text: 'Saved: the answers are stored on the tracker.' }, { afterSave: true });
+    showMessage({ kind: 'success', text: 'Saved: the answers are stored on the tracker.' }, { afterSave: true, inPlace: true });
   });
   nameBox?.focus();
 }
@@ -648,13 +646,13 @@ function wireStartButton(slug) {
       await api('POST', `/setup/${encodeURIComponent(slug)}/start`, {});
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the setup was not started.');
-      showMessage({ kind: 'error', text: `Not started: ${err.message}` });
+      showMessage({ kind: 'error', text: `Not started: ${err.message}` }, { inPlace: true });
       button.disabled = false;
       return;
     }
     await route();
     // route() clears the message line, so the message goes up after the redraw.
-    showMessage({ kind: 'info', text: 'The setup has started; this page follows it.' });
+    showMessage({ kind: 'info', text: 'The setup has started; this page follows it.' }, { inPlace: true });
   });
 }
 

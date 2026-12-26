@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable } from './render.mjs';
-import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, drawAgain, drawSignIn, showError, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
+import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, resultSaid, drawSignIn, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
 
 /**
@@ -39,9 +39,8 @@ export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
   ]);
   main.innerHTML = renderTopics({ projects, project, topics, tags }, { timeOf: when, done, problem, problemIn });
   report(done, problem);
-  const say = (text, failed = false) => showMessage({ kind: failed ? 'error' : 'info', text });
-  const again = (text, failed, from = 'topic') => drawAgain(() => drawTopics(failed ? '' : text, failed ? text : '', from))
-    .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  const say = (text, failed = false) => showMessage({ kind: failed ? 'error' : 'info', text }, { inPlace: true });
+  const again = (text, failed, from = 'topic') => redrawAfter(() => drawTopics(failed ? '' : text, failed ? text : '', from), resultSaid(text, failed), { inPlace: true });
   main.querySelector('.project-picker select').addEventListener('change', (e) => {
     const chosen = projects.find((p) => p.slug === e.target.value);
     if (!chosen) return;

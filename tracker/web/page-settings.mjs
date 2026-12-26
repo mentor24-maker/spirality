@@ -117,7 +117,7 @@ async function drawClaudeAccount(box, slug) {
     let account;
     try { account = await read(); } catch { return drawSignIn(); }
     box.innerHTML = renderAccountInUse(account, { heading: 'Claude Account', setupHref });
-    if (said) showMessage(said, { afterSave: Boolean(said.afterSave) });
+    if (said) showMessage(said, { afterSave: Boolean(said.afterSave), inPlace: true });
     wireSwitchAccount(box, slug, draw);
   };
   await draw();
@@ -154,10 +154,27 @@ function showSettingsTab(id) {
  * the message strip, never beside the button (SP-758).
  */
 function drawPipelineControls(box, views) {
+  // A row whose Save was refused (SP-758): what was typed and the refusal, kept until that row is saved again. A later Save on
+  // another row redraws the section and replaces the strip, so the typed value is put back and the refusal written again,
+  // in red, beside its own row; it is never lost without its × or a new try of the same Save.
+  const unsaved = new Map();
   const draw = () => {
     // A box open before the redraw stays open after it (SP-289).
     const open = new Set([...box.querySelectorAll('details.pipeline-controls[open]')].map((d) => d.dataset.project));
     box.innerHTML = views.map((v) => renderPipelineControls(v, open.has(v.project.slug))).join('');
+    for (const [id, { value, text }] of unsaved) {
+      const [slug, key] = id.split('|');
+      const section = [...box.querySelectorAll('details.pipeline-controls')].find((d) => d.dataset.project === slug);
+      const target = key === 'release' ? section?.querySelector('.release-actions') : section?.querySelector(`tr[data-control="${CSS.escape(key)}"]`);
+      if (!target) continue;
+      const input = target.querySelector?.('input, select');
+      if (key !== 'release' && input) input.value = value;
+      const refusal = document.createElement('span');
+      refusal.className = 'error row-error';
+      refusal.setAttribute('role', 'alert');
+      refusal.textContent = text;
+      (key === 'release' ? target : target.querySelector('td.save'))?.append(refusal);
+    }
     for (const section of box.querySelectorAll('details.pipeline-controls')) {
       const slug = section.dataset.project;
       for (const tr of section.querySelectorAll('tr[data-control]')) {
@@ -178,7 +195,9 @@ function drawPipelineControls(box, views) {
     const buttons = [...section.querySelectorAll('button[data-release-action]')];
     const wasOff = buttons.map((b) => b.disabled);
     for (const b of buttons) b.disabled = true;
-    showMessage({ kind: 'info', text: 'Saving…' });
+    unsaved.delete(`${slug}|release`);
+    section.querySelector('.release-actions .row-error')?.remove();
+    showMessage({ kind: 'info', text: 'Saving…' }, { inPlace: true });
     try {
       const answer = await api('POST', `/releases/${encodeURIComponent(slug)}/${action}`, {});
       const to = answer.saved?.to;
@@ -187,13 +206,15 @@ function drawPipelineControls(box, views) {
       const now = back.release?.current?.release ?? null;
       if (!to || now !== to) throw new Error(`the tracker read it back as ${now ?? 'no release'}, not ${to ?? 'the one asked for'}.`);
       views = views.map((v) => (v.project.slug === slug ? back : v));
+      unsaved.delete(`${slug}|release`);
       draw();
-      showMessage({ kind: 'success', text: answer.saved.changed ? `Saved: it now runs ${to}.` : `Saved (it already ran ${to}).` }, { afterSave: true });
+      showMessage({ kind: 'success', text: answer.saved.changed ? `Saved: it now runs ${to}.` : `Saved (it already ran ${to}).` }, { afterSave: true, inPlace: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the release was not changed.');
       // Nothing is redrawn: the page stays as it was and the buttons come back.
       buttons.forEach((b, i) => { b.disabled = wasOff[i]; });
-      showMessage({ kind: 'error', text: `Not saved: ${err.message}` });
+      unsaved.set(`${slug}|release`, { value: '', text: `Not saved: ${err.message}` });
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}` }, { inPlace: true });
     }
   };
   const save = async (slug, tr, button) => {
@@ -202,21 +223,25 @@ function drawPipelineControls(box, views) {
     const numeric = ['seconds', 'count', 'days', 'gigabytes', 'percent', 'hours'].includes(tr.dataset.kind);
     const sent = numeric && /^-?[0-9]+$/.test(raw) ? String(Number(raw)) : raw;
     button.disabled = true;
-    showMessage({ kind: 'info', text: 'Saving…' });
+    unsaved.delete(`${slug}|${key}`);
+    tr.querySelector('.row-error')?.remove();
+    showMessage({ kind: 'info', text: 'Saving…' }, { inPlace: true });
     try {
       const answer = await api('PUT', `/pipeline-controls/${encodeURIComponent(slug)}`, { setting: key, value: sent });
       // Read back before saying it worked: the stored value must be the one sent.
       const stored = answer.controls?.find((c) => c.key === key)?.value;
       if (stored !== sent || answer.saved?.to !== sent) throw new Error(`the tracker read it back as ${stored ?? 'nothing'}, not ${sent}.`);
       views = views.map((v) => (v.project.slug === slug ? answer : v));
+      unsaved.delete(`${slug}|${key}`);
       draw();
       const label = tr.querySelector('label')?.textContent ?? key;
-      showMessage({ kind: 'success', text: answer.saved.changed ? `Saved ${label}.` : `Saved ${label} (it already had that value).` }, { afterSave: true });
+      showMessage({ kind: 'success', text: answer.saved.changed ? `Saved ${label}.` : `Saved ${label} (it already had that value).` }, { afterSave: true, inPlace: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the setting was not saved.');
       // Nothing is redrawn: what was typed stays in its box and the Save comes back.
       button.disabled = false;
-      showMessage({ kind: 'error', text: `Not saved: ${err.message}` });
+      unsaved.set(`${slug}|${key}`, { value: raw, text: `Not saved: ${err.message}` });
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}` }, { inPlace: true });
     }
   };
   draw();

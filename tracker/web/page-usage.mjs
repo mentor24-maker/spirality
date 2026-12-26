@@ -12,7 +12,7 @@ import {
   renderUsage, renderUsageHeadings, renderUsageBody, renderUsageEditRow, usageDeleteQuestion, usageCountLine,
   filterUsage, validUsageChoices, sortUsage, readUsageForm, nextSort,
 } from './render.mjs';
-import { keptFilters, keepFilters, api, setTitle, putTrail, main, projectToDraw, SignedOut, when, drawAgain, drawSignIn, showError, showMessage, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, drawSignIn, showMessage, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
 
 /**
  * Draw the report for the project picked here (or on another page, else the
@@ -36,14 +36,10 @@ export async function drawUsage(said = null) {
   const account = await api('GET', `/projects/${encodeURIComponent(project.slug)}/claude-account`, undefined, { unrecorded: true }).catch((err) => { if (err instanceof SignedOut) throw err; return null; });
   main.innerHTML = renderUsage({ projects, project, usage, account }, { timeOf: when });
   putTrail([{ label: 'Reporting', href: '/reporting' }, { label: 'API Usage' }]);
-  if (said) showMessage(said, { afterSave: Boolean(said.afterSave) });
-  // The change was made; if the page then cannot be read again, say so in place of the progress line, never leave "Saving…" showing.
-  const again = (message) => drawAgain(() => drawUsage(message)).catch((err) => {
-    if (err instanceof SignedOut) return drawSignIn();
-    showError(err);
-    showMessage({ kind: 'error', text: `${message?.kind === 'error' ? 'The change may not have been made, and the' : 'The change was made, but the'} page could not be read again: ${err.message}` });
-  });
-  const fail = (text) => showMessage({ kind: 'error', text });
+  if (said) showMessage(said, { afterSave: Boolean(said.afterSave), inPlace: true });
+  // If the page then cannot be read again, redrawAfter puts the row's own result and that trouble on the strip in place of the progress line; no change is claimed when none was made.
+  const again = (message) => redrawAfter(() => drawUsage(message), message, { inPlace: true });
+  const fail = (text) => showMessage({ kind: 'error', text }, { inPlace: true });
   const readBack = () => api('GET', path, undefined, { unrecorded: true }).catch((err) => { if (err instanceof SignedOut) throw err; return null; });
 
   main.querySelector('.project-picker select').addEventListener('change', (e) => {
@@ -70,7 +66,7 @@ export async function drawUsage(said = null) {
     if (problem) return fail(problem);
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
-    showMessage({ kind: 'info', text: 'Saving…' });
+    showMessage({ kind: 'info', text: 'Saving…' }, { inPlace: true });
     let made;
     try {
       made = await api('POST', path, body);
@@ -150,7 +146,7 @@ function wireRows(rows, path, { again, fail, readBack }) {
         const { body, problem } = readUsageForm((name) => form.elements[name]?.value);
         if (problem) return fail(problem);
         for (const control of form.querySelectorAll('button')) control.disabled = true;
-        showMessage({ kind: 'info', text: 'Saving…' });
+        showMessage({ kind: 'info', text: 'Saving…' }, { inPlace: true });
         try {
           await api('PATCH', rowPath(r), body);
         } catch (err) {
@@ -172,7 +168,7 @@ function wireRows(rows, path, { again, fail, readBack }) {
       const r = byId.get(remove.dataset.deleteUsage);
       if (!r || !confirm(usageDeleteQuestion(r))) return;
       remove.disabled = true;
-      showMessage({ kind: 'info', text: 'Deleting…' });
+      showMessage({ kind: 'info', text: 'Deleting…' }, { inPlace: true });
       try {
         await api('DELETE', rowPath(r));
       } catch (err) {

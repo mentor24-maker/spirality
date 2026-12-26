@@ -374,7 +374,12 @@ C9, tabs): the List / Lanes / Console switch and the Settings tabs.
   Set Your Password pages, a setup field's own note, and the Add Task box's
   live Suggest Next Tasks line. A failed read stays beside its list, and a
   page that cannot be drawn at all says so in place of the page. A failed
-  Save redraws nothing, so what was typed stays.
+  Save redraws nothing, so what was typed stays. A save that worked whose
+  page then cannot be read again is said once, with its own words and "The
+  page could not be read again", through `redrawAfter` in `app.mjs`, the one
+  redraw every page uses (SP-758); a read that made no change claims none. On
+  Settings a refused Save that another row's Save displaces from the strip is
+  written again in red beside its own row, with what was typed.
 - **After a Save**, the page scrolls to the top and a small card says it
   saved, then fades by itself after three seconds, with nothing to close
   (MODULE_UI_DOCTRINE §2, Feedback, 2026-11-04). On the tracker it takes the strip's

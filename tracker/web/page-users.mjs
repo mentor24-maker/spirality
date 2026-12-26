@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml } from './render.mjs';
-import { api, setTitle, me, when, main, putTrail, SignedOut, drawSignIn, showError, showMessage } from './app.mjs';
+import { api, setTitle, me, when, main, putTrail, SignedOut, drawSignIn, showMessage, redrawAfter, resultSaid } from './app.mjs';
 import { changeMember, report } from './page-projects.mjs';
 
 /**
@@ -92,9 +92,8 @@ export async function drawUsers(done = '', problem = '') {
     <div class="table-wrap"><table class="projects roles"><thead><tr><th class="name">Role</th>${permissions.map((x) => `<th class="has" title="${escapeHtml(x.name)}">${escapeHtml(x.description)}</th>`).join('')}</tr></thead><tbody>${roles.map(roleRow).join('')}</tbody></table></div>`;
   putTrail([{ label: 'Users' }]);
   report(done, problem);
-  const busy = (text) => showMessage({ kind: 'info', text });
-  const again = (text, failed) => drawUsers(failed ? '' : text, failed ? text : '')
-    .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  const busy = (text) => showMessage({ kind: 'info', text }, { inPlace: true });
+  const again = (text, failed) => redrawAfter(() => drawUsers(failed ? '' : text, failed ? text : ''), resultSaid(text, failed), { inPlace: true });
   const form = main.querySelector('form.invite');
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -109,7 +108,7 @@ export async function drawUsers(done = '', problem = '') {
       sent = await api('POST', '/invites', site ? { email, site: Number(site) } : { email });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${email} was not invited.`);
-      showMessage({ kind: 'error', text: err.message });
+      showMessage({ kind: 'error', text: err.message }, { inPlace: true });
       button.disabled = false;
       return;
     }
@@ -131,7 +130,7 @@ export async function drawUsers(done = '', problem = '') {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${name}'s role was not changed.`);
         select.value = was;
         select.disabled = false;
-        showMessage({ kind: 'error', text: `Not changed: ${err.message}` });
+        showMessage({ kind: 'error', text: `Not changed: ${err.message}` }, { inPlace: true });
         return;
       }
       // Read back before saying it worked.
@@ -173,7 +172,7 @@ export async function drawUsers(done = '', problem = '') {
         await api('DELETE', `/invites/${encodeURIComponent(id)}`);
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; the invite to ${email} was not cancelled.`);
-        showMessage({ kind: 'error', text: `Not cancelled: ${err.message}` });
+        showMessage({ kind: 'error', text: `Not cancelled: ${err.message}` }, { inPlace: true });
         button.disabled = false;
         return;
       }

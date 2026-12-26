@@ -139,23 +139,99 @@ test('SP-758: a failed Save on Settings and on Projects says so and keeps what w
   const settings = WEB('page-settings.mjs');
   const save = settings.slice(settings.indexOf('const save = async'), settings.indexOf('  draw();\n  // While a pause is draining'));
   // The page is redrawn only after a success; a failure frees the button and leaves every box as typed.
-  assert.match(save, /views = views\.map\(\(v\) => \(v\.project\.slug === slug \? answer : v\)\);\s*draw\(\);/);
-  assert.match(save, /catch \(err\) \{[^}]*?button\.disabled = false;\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}\);\s*\}/);
+  assert.match(save, /views = views\.map\(\(v\) => \(v\.project\.slug === slug \? answer : v\)\);\s*unsaved\.delete\(`\$\{slug\}\|\$\{key\}`\);\s*draw\(\);/);
+  assert.match(save, /catch \(err\) \{[^}]*?button\.disabled = false;\s*unsaved\.set\(`\$\{slug\}\|\$\{key\}`, \{ value: raw, text: `Not saved: \$\{err\.message\}` \}\);\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*\}/);
   assert.doesNotMatch(save.slice(save.indexOf('catch (err)')), /draw\(\)/, 'a failed Save never redraws over what was typed');
   const move = settings.slice(settings.indexOf('const moveRelease'), settings.indexOf('const save = async'));
   assert.doesNotMatch(move.slice(move.indexOf('catch (err)')), /draw\(\)/, 'a failed release move never redraws');
-  assert.match(move, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}\);/);
+  assert.match(move, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
   const projects = WEB('page-projects.mjs');
   const edit = projects.slice(projects.indexOf("const saved = await api('PATCH'"));
-  assert.match(edit, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}\);\s*button\.disabled = false;/);
+  assert.match(edit, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*button\.disabled = false;/);
   assert.doesNotMatch(edit.slice(edit.indexOf('catch (err)'), edit.indexOf('form.querySelector(\'#name\').focus()')), /route\(\)|main\.innerHTML/, 'a failed Project Save redraws nothing');
   const answers = projects.slice(projects.indexOf("await api('PUT', `/setup/"));
-  assert.match(answers, /showMessage\(\{ kind: 'error', text: beside \? 'Not saved: see the note beside the field\.' : `Not saved: \$\{err\.message\}` \}\);\s*button\.disabled = false;\s*return;/);
+  assert.match(answers, /showMessage\(\{ kind: 'error', text: beside \? 'Not saved: see the note beside the field\.' : `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*button\.disabled = false;\s*return;/);
 });
 
-test('SP-758: a row saved on API Usage whose page cannot then be read again says so, never "Saving…"', () => {
-  const usage = WEB('page-usage.mjs');
-  assert.match(usage, /showError\(err\);\s*showMessage\(\{ kind: 'error', text: `\$\{message\?\.kind === 'error'[^`]*page could not be read again: \$\{err\.message\}` \}\);/);
+test('SP-758: on Settings a refused Save is written again beside its row, with what was typed, when another row\'s Save takes the strip', () => {
+  const settings = WEB('page-settings.mjs');
+  const draw = settings.slice(settings.indexOf('const unsaved = new Map();'), settings.indexOf('/**\n   * Move to Newest or Roll Back'));
+  assert.match(draw, /for \(const \[id, \{ value, text \}\] of unsaved\) \{/, 'every refused row is put back');
+  assert.match(draw, /input\.value = value;/, 'the typed value comes back');
+  assert.match(draw, /refusal\.className = 'error row-error';\s*refusal\.setAttribute\('role', 'alert'\);\s*refusal\.textContent = text;/, 'the refusal, in red, as an alert');
+  assert.match(settings, /unsaved\.delete\(`\$\{slug\}\|\$\{key\}`\);\s*tr\.querySelector\('\.row-error'\)\?\.remove\(\);/, 'trying that same Save again takes the old refusal away');
+});
+
+test('SP-758: every Save and row action on the six pages keeps the reader\'s place', () => {
+  for (const file of ['page-projects.mjs', 'page-users.mjs', 'page-docs.mjs', 'page-topics.mjs', 'page-usage.mjs']) {
+    const source = WEB(file);
+    const calls = [...source.matchAll(/showMessage\([^;\n]*\);/g)].map((m) => m[0]);
+    assert.ok(calls.length, `${file} reports in the strip`);
+    for (const call of calls) assert.match(call, /inPlace: true/, `${file}: ${call} keeps the reader where they are`);
+  }
+  const settings = WEB('page-settings.mjs');
+  const rows = settings.slice(settings.indexOf('async function drawClaudeAccount'), settings.indexOf('/** How often a draining pause'));
+  for (const call of [...rows.matchAll(/showMessage\([^;\n]*\);/g)].map((m) => m[0])) assert.match(call, /inPlace: true/, `Settings: ${call}`);
+});
+
+// Runs the shared redraw helper from app.mjs's own source against stand-ins, so what it does is tested, not just how it is written.
+function redrawHarness() {
+  const app = pageScript();
+  const src = app.slice(app.indexOf('const resultSaid'), app.indexOf('/** An error stays until its ×'));
+  const body = src.replace(/export /g, '').replace(/\/\*\*[\s\S]*?\*\//g, '');
+  const log = { shown: [], scrolls: [], errors: [], signIns: 0, drawn: 0 };
+  class SignedOut extends Error {}
+  const make = (drawAgain) => new Function('drawAgain', 'drawSignIn', 'showError', 'showMessage', 'SignedOut', 'window', `${body}; return { redrawAfter, resultSaid };`)(
+    drawAgain, () => { log.signIns += 1; }, (err) => log.errors.push(err.message), (said, opts) => log.shown.push({ said, opts }), SignedOut,
+    { scrollY: 237, scrollTo: (o) => log.scrolls.push(o.top) },
+  );
+  return { log, make, SignedOut };
+}
+
+test('SP-758: a save that worked whose redraw then fails says so, with its own words, in place of "Saving…"', async () => {
+  const { log, make } = redrawHarness();
+  const { redrawAfter, resultSaid } = make(async () => { throw new Error('the read failed'); });
+  await redrawAfter(() => {}, resultSaid('Created Walk one in Alpha.'), { inPlace: true });
+  assert.deepEqual(log.errors, ['the read failed'], 'the page itself shows the error');
+  assert.equal(log.shown.length, 1);
+  assert.equal(log.shown[0].said.kind, 'error');
+  assert.equal(log.shown[0].said.text, 'Created Walk one in Alpha. The page could not be read again: the read failed', 'what was done is not lost');
+  assert.deepEqual(log.shown[0].opts, { inPlace: true });
+});
+
+test('SP-758: a redraw that fails after no change (a project pick, Cancel) claims no change and keeps the error\'s own words', async () => {
+  const { log, make } = redrawHarness();
+  const { redrawAfter, resultSaid } = make(async () => { throw new Error('no answer'); });
+  await redrawAfter(() => {}, null);
+  assert.equal(log.shown[0].said.text, 'The page could not be read again: no answer');
+  assert.doesNotMatch(log.shown[0].said.text, /change/);
+  await redrawAfter(() => {}, resultSaid('The tracker said it was saved, but it does not read back as sent.', true));
+  assert.equal(log.shown[1].said.text, 'The tracker said it was saved, but it does not read back as sent. The page could not be read again: no answer');
+  assert.equal(resultSaid(''), null, 'no words, no message');
+});
+
+test('SP-758: a redraw that works says nothing itself, keeps the place when asked, and a sign-out goes to sign-in', async () => {
+  const { log, make, SignedOut } = redrawHarness();
+  const ok = make(async (draw) => { await draw(); });
+  await ok.redrawAfter(() => { log.drawn += 1; }, ok.resultSaid('Saved.'), { inPlace: true });
+  assert.equal(log.drawn, 1);
+  assert.deepEqual(log.shown, [], 'the page draws its own result');
+  assert.deepEqual(log.scrolls, [237], 'the reader is back where they were');
+  await ok.redrawAfter(() => {}, null);
+  assert.equal(log.scrolls.length, 1, 'a redraw that was not in place does not move the page');
+  const out = make(async () => { throw new SignedOut('gone'); });
+  await out.redrawAfter(() => {}, out.resultSaid('Saved.'), { inPlace: true });
+  assert.equal(log.signIns, 1);
+  assert.deepEqual(log.shown, [], 'nothing else is said over the sign-in view');
+});
+
+test('SP-758: Topics, Users, Projects, Docs and API Usage redraw through the one shared helper, and no page keeps its own copy', () => {
+  for (const [file, count] of [['page-topics.mjs', 1], ['page-users.mjs', 1], ['page-projects.mjs', 2], ['page-docs.mjs', 2], ['page-usage.mjs', 1]]) {
+    const source = WEB(file);
+    assert.equal([...source.matchAll(/redrawAfter\(\(\) => draw/g)].length, count, `${file} redraws through redrawAfter`);
+    assert.doesNotMatch(source, /\.catch\(\(err\) => \(err instanceof SignedOut \? drawSignIn\(\) : showError\(err\)\)\)/, `${file} keeps no copy of the failed-redraw handling`);
+  }
+  assert.doesNotMatch(WEB('page-usage.mjs'), /could not be read again|The change may not have been made/, 'API Usage no longer words its own failed redraw');
 });
 
 test('SP-757: the Tasks pages, Task Details and the Add Task box report through the strip, and each says it once', () => {
