@@ -1383,6 +1383,11 @@ messages.addEventListener('click', (e) => {
   for (const fn of closedWatchers) fn(closed);
 });
 
+// A filter picker is a fixed width so its bar stays on one row (SP-769): hovering one shows the whole choice, since a long name is cut short.
+document.addEventListener('mouseover', (e) => {
+  const pick = e.target instanceof Element ? e.target.closest('select') : null;
+  if (pick && pick.closest('.tasks-bar, form.report-scope, form.usage-filter, .waiting-filters')) pick.title = pick.selectedOptions[0]?.textContent ?? '';
+});
 // Links inside the page change the address without reloading it.
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a');

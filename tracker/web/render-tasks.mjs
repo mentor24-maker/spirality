@@ -76,10 +76,17 @@ export function renderClassFilters(classes = [], chosen = {}) {
     const on = chosen[f.key] ?? '';
     const choices = [option('', 'Any', on === ''), option(NO_CLASS, 'None', on === NO_CLASS),
       ...(f.options ?? []).map((o) => option(o.value, o.label, on === o.value))].join('');
-    return `<label>${escapeHtml(f.label)}: <select name="${escapeHtml(f.key)}">${choices}</select></label>`;
+    const short = SHORT_CLASS_LABELS[f.key];
+    // A shortened label keeps its full words on hover and for a screen reader (SP-769, Alphire UX 8.10).
+    return short
+      ? `<label title="${escapeHtml(f.label)}">${escapeHtml(short)}: <select name="${escapeHtml(f.key)}" aria-label="${escapeHtml(f.label)}">${choices}</select></label>`
+      : `<label>${escapeHtml(f.label)}: <select name="${escapeHtml(f.key)}">${choices}</select></label>`;
   };
   return `<div class="class-filters" role="group" aria-label="Filter by Type, Started By and How It Ended">${classes.map(picker).join('')}</div>`;
 }
+
+/** The shorter words the filter bar shows for a class filter, so the bar stays one row (SP-769). */
+const SHORT_CLASS_LABELS = Object.freeze({ startedBy: 'Started', outcome: 'Ended' });
 
 /** The class filters' value for "a ticket with none yet". */
 export const NO_CLASS = 'none';

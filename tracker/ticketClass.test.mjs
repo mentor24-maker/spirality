@@ -44,7 +44,7 @@ test('the Tasks page draws one filter per field: Any, None, then the choices, th
   const html = renderClassFilters(classes, { type: 'operational' });
   assert.match(html, /<div class="class-filters"/);
   assert.match(html, /<label>Type: <select name="type"><option value="">Any<\/option><option value="none">None<\/option><option value="feature">Feature<\/option><option value="operational" selected>Operational<\/option><\/select><\/label>/);
-  assert.match(html, /<select name="startedBy"><option value="" selected>Any<\/option>/);
+  assert.match(html, /<select name="startedBy" aria-label="Started By"><option value="" selected>Any<\/option>/);
   assert.equal(renderClassFilters([], {}), '');
   assert.equal(renderClassFilters(undefined), '');
 });
