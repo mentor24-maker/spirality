@@ -25,6 +25,7 @@ export const BY_TICKET_LANES = Object.freeze(['loop-build']);
 
 /** The models a lane may be set to, the one place they are listed. */
 export const MODELS = Object.freeze([
+  Object.freeze({ id: 'claude-opus-5-6', label: 'Opus 5.6' }),
   Object.freeze({ id: 'claude-opus-5-5', label: 'Opus 5.5' }),
   Object.freeze({ id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }),
   Object.freeze({ id: 'claude-haiku-5-5', label: 'Haiku 5.5' }),

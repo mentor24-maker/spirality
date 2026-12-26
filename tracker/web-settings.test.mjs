@@ -216,6 +216,7 @@ test('each model on the Settings page says what its lane\'s last pass ran on, re
     assert.match(html, /data-control="model\.loop-intake"[\s\S]*?<span class="in-effect">Last pass ran on: not known on this machine yet\.<\/span>/);
     const models = view.models;
     assert.equal(modelLastPassText({ value: 'claude-opus-5-5', lastModel: 'claude-opus-5-5' }, models), 'In effect: the last pass ran on Opus 5.5.');
+    assert.equal(modelLastPassText({ value: 'claude-opus-5-6', lastModel: 'claude-opus-5-6' }, models), 'In effect: the last pass ran on Opus 5.6.');
     assert.equal(modelLastPassText({ value: 'default', lastModel: 'claude-x-9' }, models), 'Last pass ran on: claude-x-9. The lane\'s next pass picks this up.');
   } finally { await f.cleanup(); }
 });
