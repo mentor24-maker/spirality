@@ -140,7 +140,7 @@ test('SP-758: a failed Save on Settings and on Projects says so and keeps what w
   const save = settings.slice(settings.indexOf('const save = async'), settings.indexOf('  draw();\n  // While a pause is draining'));
   // The page is redrawn only after a success; a failure frees the button and leaves every box as typed.
   assert.match(save, /views = views\.map\(\(v\) => \(v\.project\.slug === slug \? answer : v\)\);\s*memory\.succeed\(id\);\s*draw\(\);/);
-  assert.match(save, /catch \(err\) \{[^]*?live\.disabled = false;\s*memory\.refuse\(id, raw, `Not saved: \$\{err\.message\}`\);\s*markRefused\([^\n]*\);\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}`, id \}, \{ inPlace: true \}\);\s*\}/);
+  assert.match(save, /catch \(err\) \{[^]*?live\.disabled = false;[^]*?memory\.refuse\(id, typed, `Not saved: \$\{err\.message\}`\);\s*markRefused\([^\n]*\);\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}`, id \}, \{ inPlace: true \}\);\s*\}/);
   assert.doesNotMatch(save.slice(save.indexOf('catch (err)')), /draw\(\)/, 'a failed Save never redraws over what was typed');
   const move = settings.slice(settings.indexOf('const moveRelease'), settings.indexOf('const save = async'));
   assert.doesNotMatch(move.slice(move.indexOf('catch (err)')), /draw\(\)/, 'a failed release move never redraws');
@@ -155,7 +155,7 @@ test('SP-758: a failed Save on Settings and on Projects says so and keeps what w
 
 test('SP-758: on Settings the refusal is written beside its row at once, and again after any redraw, from what the page remembers', () => {
   const settings = WEB('page-settings.mjs');
-  assert.match(settings, /memory\.refuse\(id, raw[^\n]*\);\s*markRefused\(/, 'a refused Save is written beside its row as soon as it is refused');
+  assert.match(settings, /memory\.refuse\(id, typed[^\n]*\);\s*markRefused\(/, 'a refused Save is written beside its row as soon as it is refused');
   assert.match(settings, /memory\.remember\(\(id\) => /, 'the boxes are read before a redraw');
   assert.match(settings, /for \(const refusal of memory\.refusals\(\)\) markRefused\(refusal\);/, 'every refused row is put back after it');
   assert.match(settings, /refusal\.className = 'error row-error';\s*refusal\.setAttribute\('role', 'alert'\);\s*refusal\.textContent = text;/, 'the refusal, in red, as an alert');
@@ -428,4 +428,19 @@ test('SP-757: a progress line never outlives its step, and a row save keeps the 
   const tasks = WEB('page-tasks.mjs');
   assert.match(tasks, /if \(messageIs\(progress\)\) showResult\(after\);/, 'a row save whose list read failed still shows its result');
   assert.doesNotMatch(tasks, /showMessage\(\{ kind: 'info', text: progress \}\);/, 'the row save\'s Saving… never scrolls the page');
+});
+
+test('an empty project list says which empty it is: no project exists, or the person is on none (Alphire UX 7.4, SP-760)', async () => {
+  const { noProjectsLine } = await import('./web/render.mjs');
+  assert.match(noProjectsLine(false), /^No project is set up yet, so there is nothing to show here yet\. Set one up on the Projects page\.$/);
+  assert.match(noProjectsLine(true), /^You are not on any project yet, so there is nothing to show here yet\. Ask an admin to add you to one on the Projects page\.$/);
+  assert.match(noProjectsLine(true, 'this table has no rows', true), /Ask an admin to add you to one\.$/, 'on the Projects page itself, no "on the Projects page"');
+  for (const file of ['page-topics.mjs', 'page-usage.mjs', 'page-docs.mjs', 'page-tasks.mjs', 'page-projects.mjs']) {
+    assert.match(WEB(file), /yourProjectsOnly/, `${file} reads GET /projects' yourProjectsOnly`);
+    assert.doesNotMatch(WEB(file), /There are no projects/, `${file} no longer says a project does not exist when the person is only on none`);
+  }
+});
+
+test('a refused Save keeps what was typed last, even when typed while the Save was being answered (SP-760)', () => {
+  assert.match(WEB('page-settings.mjs'), /const typed = rowOf\(id\)\?\.querySelector\('input, select'\)\?\.value \?\? raw;\s*memory\.refuse\(id, typed,/);
 });

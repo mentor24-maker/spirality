@@ -299,8 +299,8 @@ export function renderDocumentation(files, address) {
       <select id="doc-kind"><option value="">All</option>${kinds.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join('')}</select>
       <label for="doc-search">Find a Document</label>
       <input type="search" id="doc-search" aria-describedby="doc-search-hint" placeholder="UI_DOCTRINE" autocomplete="off">
-      <span class="hint" id="doc-search-hint">By its title or its path.</span>
     </div>
+    <p class="hint" id="doc-search-hint">Find a document by its title or its path.</p>
     <p class="quiet doc-count" role="status">${docCountLine(rows.length, rows.length)}</p>
     <div class="table-wrap"><table class="projects spirality-docs sortable"><thead>${renderDocHeadings(null)}</thead>
       <tbody>${renderDocBody(rows, address)}</tbody></table></div>

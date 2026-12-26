@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, validDocChoices, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive, REPORT_SECTIONS, reportSectionFor, renderReportMenu } from './render.mjs';
+import { noProjectsLine, escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, validDocChoices, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive, REPORT_SECTIONS, reportSectionFor, renderReportMenu } from './render.mjs';
 import { keptFilters, keepFilters, api, setTitle, main, putTrail, projectToDraw, sizeOf, when, redrawAfter, resultSaid, SignedOut, drawSignIn, MAX_FILE, uploadFile, Refused, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
 import { askFirst } from './page-dialog.mjs';
@@ -33,7 +33,7 @@ import { askFirst } from './page-dialog.mjs';
  */
 export async function drawDocs(done = '', problem = '', section = 'files') {
   // The documentation call is caught on its own: a tracker not yet restarted onto it answers 404, and Task Files still draws.
-  const [{ projects }, files, commands] = await Promise.all([
+  const [{ projects, yourProjectsOnly }, files, commands] = await Promise.all([
     api('GET', '/projects'),
     api('GET', '/documentation').then((r) => r.files, () => null),
     // The same for the Commands list (SP-179).
@@ -44,11 +44,11 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
   const firstDraw = !done && !problem;
   const documentation = renderDocumentation(files, docAddress);
   if (!projects.length) {
-    main.innerHTML = `<h1>Docs</h1>${docsColumns(`<h2>Task Files</h2><p class="quiet">There are no projects, so there is nothing to show here yet. Set one up on the Projects page.</p>${documentation}`)}`;
+    main.innerHTML = `<h1>Docs</h1>${docsColumns(`<h2>Task Files</h2><p class="quiet">${escapeHtml(noProjectsLine(yourProjectsOnly))}</p>${documentation}`)}`;
     showCommands(commands);
     wireDocumentation(files);
     wireDiagramArrows();
-    showReports(null);
+    showReports(null, yourProjectsOnly);
     putTrail([{ label: 'Docs' }]);
     if (firstDraw) scrollToNamed();
     return;
@@ -195,11 +195,11 @@ function reportsSection() {
  * in the same pod and moves the keyboard to the first of them. A list that
  * could not be read, or a report the tracker could not write, says so.
  */
-async function showReports(project) {
+async function showReports(project, yourProjectsOnly = false) {
   const box = document.getElementById('report-list');
   if (!box) return;
   if (!project) {
-    box.innerHTML = '<p class="quiet">There are no projects, so there is nothing to show here yet. Set one up on the Projects page.</p>';
+    box.innerHTML = `<p class="quiet">${escapeHtml(noProjectsLine(yourProjectsOnly))}</p>`;
     return;
   }
   const read = await api('GET', `/projects/${encodeURIComponent(project.slug)}/progress-reports`).catch(() => null);

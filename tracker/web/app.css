@@ -120,10 +120,8 @@
   --btn-orange: #e8730c;
   --btn-orange-hover: #c25e08;
   --btn-orange-disabled: #e8c4a0;
-  /* Forms (UI_DOCTRINE 6, StarCaster's UI_RULES W7 and W1): a box is as wide as what goes in it, plus 2rem for its padding. */
   /* The phone page (/mlist): the smallest a finger can hit (Apple's 44 points). */
   --tap-target: 44px;
-  /* The tracker's own: parts of the page StarCaster has no token for (UI_DOCTRINE 2, The Tracker's Own Tokens). */
   --tile-prefix-size: 3.4rem;
   --header-bg: #000000;
   --header-ink: #ffffff;
@@ -206,6 +204,8 @@ header .health[hidden] { display: none; }
 header .health + .me { margin-left: 0; }
 header .health[hidden] + .me { margin-left: auto; }
 header .me { margin-left: auto; display: flex; gap: var(--space-5); align-items: center; }
+/* Alphire UX 10.4: below 1150px the same header takes smaller gaps, so its Sign Out button stays in view at 1024px. */
+@media (max-width: 1150px) { header { gap: var(--space-5); padding: 0 var(--space-5); } header nav.site { gap: var(--space-5); } header .me { gap: var(--space-4); } }
 header #project { color: var(--header-ink); font-weight: 600; }
 header #who { color: var(--header-ink-quiet); font-size: var(--text-base); }
 header #bus { align-self: center; padding: 2px 8px; border-radius: var(--radius-btn); background: var(--header-bus-bg); color: var(--ink-primary); font-weight: 600; font-size: var(--text-sm); text-decoration: none; white-space: nowrap; }
@@ -213,7 +213,7 @@ header #bus[hidden] { display: none; }
 header #bell { display: flex; align-self: stretch; align-items: center; text-decoration: none; border-bottom: 2px solid transparent; }
 header #bell[hidden] { display: none; }
 header #bell.current { border-bottom-color: var(--brand-blue); }
-header #bell[data-colour="grey"] { color: var(--ink-muted); }
+header #bell[data-colour="grey"] { color: var(--header-ink-quiet); }
 header #bell[data-colour="red"] { color: var(--header-alert); }
 header #bell .bell-count { margin-left: var(--space-1); font-size: var(--text-sm); font-weight: 600; line-height: 1; }
 header #bell .bell-count[hidden] { display: none; }
@@ -273,7 +273,6 @@ select { width: auto; }
 input[type="checkbox"], input[type="radio"] { margin: 0; }
 /* A box's width class, as specific as the rules above so it wins: long for a title, a name or an address. */
 :is(input, select, textarea).field-long { width: var(--field-w-long); }
-:is(input, select, textarea).field-short { width: var(--field-w-short); }
 /* A field label: left-aligned, never wider than 16rem, wraps to two lines at most. */
 label, .label { font-size: var(--text-sm); font-weight: 600; }
 /* A form of fields (.fields), two columns. A text box's label sits above it, both across the form; a short setting is
@@ -724,8 +723,6 @@ span.action.answer-in-icon { color: var(--status-ok-ink); }
 .quick .status-info:hover + .status-tip, .quick .status-info:focus-visible + .status-tip, .quick .status-info[aria-expanded="true"] + .status-tip { display: block; }
 /* SP-486: Original Request, How the Loop Understood It and Test Instructions in bold section-heading type. */
 .quick .request-heading { font-size: var(--text-lg); color: var(--ink-primary); font-weight: 700; margin: 1.25rem 0 0.35rem; }
-/* SP-486: the reply box, last in his pod, under the Test Instructions. */
-.quick .quick-reply { margin: 1.25rem 0 0; }
 .quick .quick-upload { margin: 1.25rem 0 0; }
 .quick .upload-files .row { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
 .quick .original-request { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 0.6rem 0.8rem; border-left: 3px solid var(--brand-blue); background: var(--bg-hover); }
@@ -823,7 +820,6 @@ details.edit button.remove-tag { border: 0; background: transparent; padding: 0 
 details.edit button.remove-tag:hover { color: var(--ink-error); }
 details.edit p.locked { margin: 0.3rem 0 0; }
 details.edit p.locked + p { margin: 0.2rem 0 0; font-size: var(--text-base); }
-details.edit .edit-note:empty { display: none; }
 /* The green Add Task button, on the trail's row (SP-732), its words one size up (SP-730); the box it opens sits under the title row. */
 .btn.add-task-open { font-size: var(--text-md); }
 section.add-task { position: relative; border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.75rem 1.25rem 1rem; margin-bottom: 1rem; background: var(--brand-blue); color: var(--ink-primary); }
@@ -1071,7 +1067,9 @@ section.context-docs { margin-bottom: 1.5rem; }
 details.spirality-docs { margin-top: 1.5rem; }
 details.spirality-docs > summary { cursor: pointer; }
 details.spirality-docs > summary h2 { display: inline; }
-.doc-filters { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; margin: 0 0 0.5rem; }
+/* Alphire UX 8.10: one row, never wrapping; Search takes the room the Kind picker leaves, never less than 16 characters. */
+.doc-filters { display: flex; gap: var(--space-3); align-items: center; flex-wrap: nowrap; margin: 0 0 0.5rem; }
+.doc-filters #doc-search { flex: 1 1 auto; min-width: calc(16ch + 1rem); max-width: var(--field-w-long); }
 table.spirality-docs td.date { white-space: nowrap; }
 
 /* The Console view (SP-233): every ticket in flight as a tile, one column per stage. */

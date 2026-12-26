@@ -1262,7 +1262,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const projects = projectsList(store, { only: scopeOf(me) });
       const fallback = projects.some((p) => p.slug === defaultProject) ? defaultProject : null;
       // Whether the caller may change members (the Projects and Users pages): an admin, signed in as a person.
-      return [200, { projects, default: fallback, canEditMembers: me.kind === 'human' && store.roleOf(me.id) === 'admin' }];
+      // yourProjectsOnly: the list is only the projects this caller is on, so an empty one means "you are on none", not "none exists".
+      return [200, { projects, default: fallback, canEditMembers: me.kind === 'human' && store.roleOf(me.id) === 'admin', yourProjectsOnly: scopeOf(me) != null }];
     }
 
     // Dane's page: the Create Project form. Only an admin may add a project:

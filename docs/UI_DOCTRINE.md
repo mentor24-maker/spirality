@@ -20,9 +20,15 @@ StarCaster id, so a reader can find the incident behind it there. Rules about
 StarCaster's Builder and its tenants' published pages are not adopted (section
 11).
 
+**A shared rule changes in Alphire UX first, then here (SP-760).** The shared
+rulebook is the private Alphire UX repository; this file cites its rule numbers
+and keeps only Spirality's own look and what Dane asked for by ticket. Where
+the two disagree today, follow Alphire UX unless Dane asked for the difference;
+section 12 lists those differences as exceptions.
+
 **The tracker does not follow all of this yet.** Section 12 says where it
-stands, and which ticket brings each part into line. Until a part lands, new
-work follows this file, and does not copy the page's older patterns.
+stands, rule by rule, and which ticket brings each gap into line. Until a gap
+closes, new work follows this file, and does not copy the page's older patterns.
 
 **A change to a shared rule is made in both projects.** If a rule here changes,
 StarCaster's copy changes in a pull request of its own, on its own ticket, and
@@ -497,30 +503,86 @@ dialog.
 
 ## 12. Where the tracker stands
 
-Measured 2026-11-15 on `tracker/web/app.css`, `app.mjs` and `render.mjs`.
+Walked on 2026-12-26 (SP-760), rule by rule against Alphire UX sections 1 to
+10, with the made-up data of `node tracker/demo.mjs`, never the live tracker.
+Pages opened in a real browser at 1440 and 1024 pixels wide: Tasks (List, Lanes,
+Console), Search, Task Details, Projects, Users, Topics, Docs, Reporting, API
+Usage, Settings, Waiting on You, the sign-in page, the Add Task box, a delete dialog and the page for a ticket that
+does not exist. At each width the walk checked that the page does not scroll
+sideways and that each filter bar is one row. A rule is **met**, an
+**exception** (Dane asked for the difference; the ticket is named) or a **gap**
+(a ticket is named). Rules are cited by their Alphire UX number, in Spirality's
+own words.
 
-| Section | Today | Brought into line by |
+| Rule | Where it stands | What checks it |
 |---|---|---|
-| 1 Capital letters | Followed and checked (SP-325, 2026-11-16): buttons, headings, toggles, columns, tabs, field labels, tab titles and trail. A Settings control has a Title Case `title` for its label and keeps its lower-case `label` for sentences; a setup answer has a Title Case `label` over the wizard's question. | SP-325 |
-| 2 Tokens | Followed and checked (SP-320, 2026-11-15): every colour, font size, corner and gap is a token in `:root`, StarCaster's where it has one. Padding and margins are still literal lengths, near the steps. | SP-320 |
-| 3 Buttons | Followed and checked (SP-321, 2026-11-15): every button is `btn` plus a kind, or a listed exception; 32px and 24px; disabled is a colour; focus ring on every kind. The ticket page's green, Settings' dark blue and the black link are gone. The answer buttons are the Save green (SP-415, 2026-11-26). | SP-321, SP-415 |
-| 4 Title row | Followed and checked (SP-322, 2026-11-15; the Tasks row's title 28px and its pod's heading 24px, SP-727): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except on the Tasks pages, whose header is the standard one, drawn by `tasksHeader` (SP-732, SP-733, 2026-12-23); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with List and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650, SP-732 |
-| 5 Tabs | Followed and checked (SP-322, 2026-11-15): List / Lanes / Console and the Settings tabs are one tab bar (`nav.tabs`), links with `aria-current`. List / Lanes / Console sit at the right of the Tasks title row (SP-326, 2026-11-16), with nothing but the title beside them (SP-362); the Settings tabs on a row of their own. | SP-322, SP-326, SP-362 |
-| 6 Forms | Followed and checked (SP-325, 2026-11-16): one box style from the tokens; boxes sized by `--field-w-number`, `--field-w-short` and `--field-w-long`, none full width, and a box in a table keeps its own width in the table's smaller type; a locked box (read-only or disabled) muted; forms laid out as `.fields`, a short setting's label beside it (`.beside`), a text box's above; every box labelled, and the text inside an empty box an example. The search boxes have a visible label now. | SP-325 |
-| 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. The Tasks pages (List, Lanes, Console, Search), Waiting on You, Task Details and the Add Task box report in it (SP-757, 2026-12-25): a read that fails on the timed refresh keeps the page as drawn and says, in a line at the top of the page and never on the strip, which reads failed (all of them when several do), until a later refresh works; and an error stays through the timed refresh. Projects, Users, Docs, Topics, Settings and API Usage report in it too (SP-758, 2026-12-25), their empty lists name what they would hold and why they are empty, and the check fails on any note beside a button apart from the named exceptions. | SP-323, SP-757, SP-758 |
-| 8 Tables | Followed and checked (SP-324, 2026-11-16): black heading rows with white text, every table with headings in a `.table-wrap` with its heading row fixed, sort buttons kept in the heading cell. No table has a filter row yet; the rule for one is in place. | SP-324 |
-| 9 Dialogs | Followed and checked (SP-324): every dialog is `max-content` wide between its own floor and 75% of the screen; text in it at most 56ch. | SP-324 |
-| 10 Small rules | Followed; icon strokes are 1 and checked (SP-320). | SP-320 |
+| 1.1 to 1.3 Title Case | Met: buttons, links drawn as buttons, headings, toggles, column headings, tabs, field labels, tab titles and the trail. | `style.test.mjs` |
+| 1.4 A check that finds too few labels fails | Met: the label finder fails on purpose when it finds far fewer than the page holds. | `style.test.mjs` |
+| 2.1 No literal colour or size | Met: every colour, font size, corner and gap outside `:root` is a token. | `cssTokens.test.mjs` |
+| 2.2 Shared names and values | Met: the shared group comes first in `:root`, with a recorded fingerprint. | `cssTokens.test.mjs` |
+| 2.3 A new colour gets a name first | Met: no literal colour outside `:root`. | `cssTokens.test.mjs` |
+| 2.4 Text readable on its ground | Met: the four darkened pairs are checked at 4.5:1. The grey bell on the black header uses the header's quiet ink (`--header-ink-quiet`, about 8:1), not the page's muted grey. White on the Save green stays as Dane chose it (2026-08-30). | `cssTokens.test.mjs` |
+| 2.5 The font | Met: the system font, with antialiasing; `body` sets its background. | The walk |
+| 2.6 An app's own tokens come after the shared ones | Met: the own group follows the shared group and repeats none of its names. | `cssTokens.test.mjs` |
+| 3.1 and 3.2 Every button is `btn` plus a kind | Met, apart from the listed exceptions: the sort button, the dialog's corner ×, the message strip's ×, the black link and the icon buttons. | `buttonKinds.test.mjs` |
+| 3.2 The orange answer button | Exception: a card with steps to run draws an orange answer button and border (RS-101). Every other card is Save green (SP-415). | `buttonKinds.test.mjs` |
+| 3.3 and 3.4 Two heights, one shape | Met: 32px and 24px, never wrapping. | `buttonKinds.test.mjs` |
+| 3.5 Disabled is a colour | Met: no `opacity` on a disabled rule. | `buttonKinds.test.mjs` |
+| 3.6 Focus is visible | Met on every kind. | `buttonKinds.test.mjs` |
+| 3.7 One main action in the title row | Exception: the Add Task button is green and sits on the trail's row, its words one size up (SP-730, SP-732). | `titleRow.test.mjs` |
+| 3.8 to 3.10 Icon buttons, dialog choices, row icons | Met: icon buttons are squares with an `aria-label`; the walk found no labelled row action. | The walk |
+| 3.11 Controls that are not a kind are listed | Met: the list is in `buttonKinds.test.mjs`. | `buttonKinds.test.mjs` |
+| 4.1 One title row, one title | Met, with the Tasks exceptions: the Tasks pages' title is 28px (SP-727) and their header is the standard one, drawn by `tasksHeader` (SP-732, SP-733). | `titleRow.test.mjs` |
+| 4.2 and 4.3 A plain title, one line under it | Met: the trail shows where a page nests; the title is the bare name. | The walk |
+| 4.4 Three heading levels, none bigger than the title | Exception: the pods' headings (the Pipeline Stages pod's 24px, SP-727) are bigger than the sections under them, and at 28px the Tasks title is above them. Everything else is met. | `titleRow.test.mjs` |
+| 4.5 No spaced capitals, no pill as a heading | Met. | The walk |
+| 4.6 A toolbar under the title is one row | Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console (its Features buttons) and Search (its Search box) are two rows at both 1440 and 1024 (SP-771). | The walk |
+| 5.1 and 5.2 The tab bar and the tab | Exception: List / Lanes / Console sit at the right of the Tasks title row, their line as wide as the tabs (SP-326, SP-362); the Settings tabs have a row of their own. | `titleRow.test.mjs` |
+| 5.3 Tabs reachable from the keyboard | Met: the tabs are links with `aria-current`. | `titleRow.test.mjs` |
+| 6.1 A permanent label on every box | Met: a visible label, or an `aria-label`. | `forms.test.mjs` |
+| 6.2 and 6.3 Label beside or above; left-aligned | Met. | `forms.test.mjs` |
+| 6.4 A box is sized to what goes in it | Met: the width tokens; none full width. | `forms.test.mjs` |
+| 6.5 Box style | Met: the box tokens; a locked box is muted. | `forms.test.mjs`, `cssTokens.test.mjs` |
+| 6.6 Nothing overlaps or is pushed out of view | Met at 1440 and 1024: the page does not scroll sideways. The header ran 18px past the window at 1024 and now fits (SP-760). | The walk |
+| 6.7 to 6.9 Radios, labels, the right control | Met as far as the walk saw; no test holds it. | The walk |
+| 6.10 Label wrapping is a setting of each form and table | Met at the default, two lines at most. The per-form setting and its list are built in each app later, as the rule says. | The walk |
+| 7.1 One strip, one message at a time | Met on every page. | `messages.test.mjs` |
+| 7.1 A Topics error stays after Cancel | Intended: an error stays until its × is pressed, so it stays after Cancel too. | `messages.test.mjs` |
+| 7.2 After a Save, a card | Met. | `messages.test.mjs` |
+| 7.3 An error says what happened and what to do | Met. A refused Settings value keeps what was typed last, including a value typed while that Save was being answered (SP-760). | `messages.test.mjs` |
+| 7.4 An empty list says what it would hold and why it is empty | Met: the project lists say whether no project exists or the person is on none (SP-760). | `messages.test.mjs` |
+| 7.5 to 7.8 Ask when it can mean two things, short words, say each thing once, no stale screens | Met as far as the walk saw; no test holds it. | The walk |
+| 8.1 One table look | Met: black heading rows, left-aligned, padded from the tokens. | `tablesDialogs.test.mjs` |
+| 8.2 A filter row above the heading row | Met: no table has one yet; the rule is in place. | `tablesDialogs.test.mjs` |
+| 8.3 A table sits in a wrap | Met. | `tablesDialogs.test.mjs` |
+| 8.4 The page never scrolls sideways | Met at 1440 and 1024, on every page walked, after the header fix. | The walk |
+| 8.5 A name is never cut short | Met as far as the walk saw; no test holds it. | The walk |
+| 8.6 A list that can grow has search, filters and sort | Gap: the Projects, Users, Topics and Tags tables have none (SP-770). Tasks, Docs and API Usage have. | The walk |
+| 8.7 Sorting is a button with `aria-sort` | Met. | `tablesDialogs.test.mjs` |
+| 8.8 A new list takes the shape of the one beside it | Met as far as the walk saw; no test holds it. | The walk |
+| 8.9 No `style=""` | Met in the source; the Lanes and Console pages set sizes from the script, which the page's rules allow. | `cssTokens.test.mjs` |
+| 8.10 A filter bar is one row | Met for the Docs reference filter, made one row in SP-760 (the hint moved under the bar). Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console (its Features buttons) and Search (its Search box) are two rows at both 1440 and 1024 (SP-771). | The walk |
+| 9.1 to 9.3 Dialogs | Met: as wide as what is in them, at most 56ch of text, closing with Escape. | `tablesDialogs.test.mjs` |
+| 10.1 Icons, stroke 1 | Met. | `cssTokens.test.mjs` |
+| 10.2 `!important` | Met: `app.css` holds none. | The walk |
+| 10.3 A 40-character word | Met: names, cells, cards and the strip break anywhere. | The walk |
+| 10.4 No layout only in a breakpoint | Met: each `@media` rule adjusts a layout the base rules already set. | The walk |
+| 10.5 to 10.9 Details, real buttons, user text, focus, tiles | Met as far as the walk saw; no test holds it. | The walk |
+| 10.10 Phones | Not decided in Alphire UX; Spirality keeps what it has and adds nothing new. | None |
+
+**Styles no page uses** were removed (SP-760): `.field-short`, `.quick-reply`
+and `.edit-note`. `.table-filter-row` stays, though no table has a filter row
+yet: the rule for one is in place and `tablesDialogs.test.mjs` holds it.
 
 **The checks.** `tracker/style.test.mjs` checks section 1;
 `tracker/cssTokens.test.mjs` checks section 2 and the icon strokes of section 10;
 `tracker/buttonKinds.test.mjs` checks section 3;
 `tracker/titleRow.test.mjs` checks sections 4 and 5;
-`tracker/tablesDialogs.test.mjs` checks sections 8 and 9;
 `tracker/forms.test.mjs` checks section 6;
-`tracker/messages.test.mjs` checks section 7.
-Each ticket above
-adds the check for its part to `npm run verify`, as StarCaster's
+`tracker/messages.test.mjs` checks section 7;
+`tracker/tablesDialogs.test.mjs` checks sections 8 and 9;
+`tracker/filterBars.test.mjs` checks the filter bars' look.
+Each part adds its check to `npm run verify`, as StarCaster's
 `scripts/check_ui_doctrine.cjs` does for its screens: every `<button>` has a
 kind; no literal colour or font size outside `:root`; no `style=""`; no
 `opacity` on a disabled rule; dialog widths; every box has a label.

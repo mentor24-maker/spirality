@@ -278,7 +278,9 @@ function drawPipelineControls(box, views) {
       // refusal beside it and keep what was typed.
       const live = rowOf(id)?.querySelector('button');
       if (live) live.disabled = false;
-      memory.refuse(id, raw, `Not saved: ${err.message}`);
+      // What is in the box now wins over what was sent: a value typed while this Save was being answered is kept (SP-760).
+      const typed = rowOf(id)?.querySelector('input, select')?.value ?? raw;
+      memory.refuse(id, typed, `Not saved: ${err.message}`);
       markRefused(memory.refusals().find((r) => r.id === id));
       showMessage({ kind: 'error', text: `Not saved: ${err.message}`, id }, { inPlace: true });
     }

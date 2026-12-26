@@ -10,6 +10,17 @@
 
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
+/**
+ * The sentence for an empty project list (Alphire UX 7.4): it says which empty
+ * it is. `yourProjectsOnly` is GET /projects' word that the caller sees only
+ * the projects they are on, so an empty list means they are on none.
+ */
+export function noProjectsLine(yourProjectsOnly, whatItHolds = 'there is nothing to show here yet', onProjectsPage = false) {
+  const where = onProjectsPage ? '' : ' on the Projects page';
+  if (yourProjectsOnly) return `You are not on any project yet, so ${whatItHolds}. Ask an admin to add you to one${where}.`;
+  return onProjectsPage ? `No project is set up yet, so ${whatItHolds}. Set Up a Project adds the first.` : `No project is set up yet, so ${whatItHolds}. Set one up on the Projects page.`;
+}
+
 /** Text made safe to place anywhere in HTML, inside or outside an attribute. */
 export function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c]);
