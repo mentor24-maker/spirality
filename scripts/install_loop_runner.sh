@@ -333,8 +333,65 @@ drift_line() {
   return 0
 }
 
+# runner_working_child RUNNER_PID: exit 0 when the runner has a child that is
+# not its sleep, setting RUNNER_KID and RUNNER_KID_COMM to it; exit 1 when it
+# has none (asleep between passes). The one rule for "in a pass or asleep", used
+# by --status and by the lane-move check (pass_running_why). A runner holds its
+# lock for as long as it lives, asleep or not, so the lock alone cannot say.
+runner_working_child() {
+  local runner="$1" kid comm
+  RUNNER_KID=""; RUNNER_KID_COMM=""
+  for kid in $(pgrep -P "$runner" 2>/dev/null || true); do
+    comm="$(ps -p "$kid" -o comm= 2>/dev/null || true)"; comm="${comm##*/}"
+    case "$comm" in ""|sleep) continue ;; esac
+    RUNNER_KID="$kid"; RUNNER_KID_COMM="$comm"
+    return 0
+  done
+  return 1
+}
+
+# next_pass_line LOG: when a sleeping lane's next pass is due, from the newest
+# line in the log's tail that says how long the lane sleeps: a `sleeping <n>s`
+# line (a clock time, no date: the date is the log's last-modified day, and a
+# time later than that moment belongs to the day before) or the usage-limit
+# SKIP line (`===== <date> <time> SKIP ... usage limit, <n>s left ...`, which
+# has its own date and is rewritten every few minutes). Other lines, such as a
+# project's heartbeat output, are skipped; a START or "woken early" line after
+# it means the sleep is over, so the time is not known. A start already past
+# is never given. Prints a short phrase; "not known" when it cannot be worked out.
+next_pass_line() {
+  local log="$1" line kind="" stamp="" secs="" sdate="" mtime day start due now
+  [ -f "$log" ] || { echo "the next start time is not known (no log)"; return 0; }
+  while IFS= read -r line; do
+    case "$line" in
+      "===== START /"*|"===== "*" START /"*|*"woken early after"*) kind="" ;;
+      "[loop-runner] "*" sleeping "*"s "*)
+        stamp="$(printf '%s\n' "$line" | sed -n 's/^\[loop-runner\] \([0-9][0-9]:[0-9][0-9]:[0-9][0-9]\) .*sleeping \([0-9][0-9]*\)s.*$/\1/p')"
+        secs="$(printf '%s\n' "$line" | sed -n 's/^\[loop-runner\] \([0-9][0-9]:[0-9][0-9]:[0-9][0-9]\) .*sleeping \([0-9][0-9]*\)s.*$/\2/p')"
+        sdate=""; if [ -n "$stamp" ] && [ -n "$secs" ]; then kind=sleeping; else kind=""; fi ;;
+      "===== "*" SKIP /"*"usage limit, "*"s left until it resets"*)
+        sdate="$(printf '%s\n' "$line" | sed -n 's/^===== \([0-9-]* [0-9:]*\) SKIP .*usage limit, \([0-9][0-9]*\)s left.*$/\1/p')"
+        secs="$(printf '%s\n' "$line" | sed -n 's/^===== \([0-9-]* [0-9:]*\) SKIP .*usage limit, \([0-9][0-9]*\)s left.*$/\2/p')"
+        stamp="${sdate#* }"; if [ -n "$sdate" ] && [ -n "$secs" ]; then kind=skip; else kind=""; fi ;;
+    esac
+  done < <(tail -n 60 "$log" 2>/dev/null || true)
+  if [ -z "$kind" ]; then echo "the next start time is not known (the log's newest sleep line is missing or has been followed by a new pass)"; return 0; fi
+  mtime="$(date -r "$log" '+%s' 2>/dev/null || true)"
+  if [ "$kind" = skip ]; then
+    start="$(date -j -f '%Y-%m-%d %H:%M:%S' "$sdate" '+%s' 2>/dev/null || date -d "$sdate" '+%s' 2>/dev/null || true)"
+  else
+    day="$(date -r "$log" '+%Y-%m-%d' 2>/dev/null || true)"
+    start="$(date -j -f '%Y-%m-%d %H:%M:%S' "$day $stamp" '+%s' 2>/dev/null || date -d "$day $stamp" '+%s' 2>/dev/null || true)"
+    if [ -n "$mtime" ] && [ -n "$start" ] && [ "$start" -gt $((mtime + 60)) ]; then start=$((start - 86400)); fi
+  fi
+  if [ -z "$mtime" ] || [ -z "$start" ]; then echo "the next start time is not known"; return 0; fi
+  due=$((start + secs)); now="$(date '+%s')"
+  if [ "$due" -le "$now" ]; then echo "the next start time is not known (the last sleep line, ${secs}s from $stamp, is already past)"; return 0; fi
+  echo "next pass due about $(date -r "$due" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$due" '+%Y-%m-%d %H:%M') (in $(( (due - now + 59) / 60 )) min, from the log's last sleep line)"
+}
+
 status_one() {
-  local job="$1" label plist lock log line
+  local job="$1" label plist lock log line runner_state=none
   label="$(label_of "$job")"; plist="$(plist_of "$job")"
   lock="$(lock_of "$job")"; log="$(log_of "$job")"
   echo "── $job"
@@ -356,7 +413,11 @@ status_one() {
   fi
   if [ -d "$lock" ]; then
     local pid; pid="$(cat "$lock/pid" 2>/dev/null || true)"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "lock:     held by live pid $pid — a pass is working"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      runner_state=working
+      if [ "$job" = "$RELAY" ]; then echo "lock:     held by live pid $pid — a pass is working"
+      elif runner_working_child "$pid"; then echo "lock:     held by live pid $pid — a pass is working (in $RUNNER_KID_COMM, pid $RUNNER_KID)"
+      else runner_state=asleep; echo "lock:     held by live pid $pid — asleep between passes; $(next_pass_line "$log")"; fi
     else echo "lock:     STALE (pid ${pid:-unrecorded} is gone) — the next start clears it"; fi
   else
     echo "lock:     none"
@@ -364,7 +425,12 @@ status_one() {
   # A lane's wake file (SP-219): the runner ends its sleep on it within seconds,
   # so one still here means the runner is mid-pass, or not running at all.
   if [ "$job" != "$RELAY" ] && [ -e "$(wake_of "$job")" ]; then
-    echo "wake:     waiting at $(wake_of "$job") (sent $(date -r "$(wake_of "$job")" '+%Y-%m-%d %H:%M')) — the next pass starts as soon as this one ends"
+    local sent; sent="waiting at $(wake_of "$job") (sent $(date -r "$(wake_of "$job")" '+%Y-%m-%d %H:%M'))"
+    case "$runner_state" in
+      working) echo "wake:     $sent — the next pass starts as soon as this one ends" ;;
+      asleep) echo "wake:     $sent — the lane is asleep and wakes within seconds" ;;
+      *) echo "wake:     $sent — no runner is alive, so nothing acts on it until the lane starts" ;;
+    esac
   fi
   if [ -f "$log" ]; then
     echo "log:      $log (last modified $(date -r "$log" '+%Y-%m-%d %H:%M'))"
@@ -1047,7 +1113,7 @@ old_lock_of() { echo "$LOG_DIR/$OLD_LANE-$1.lock"; }
 # not, so the lock alone cannot say; a runner between passes has no child but
 # its sleep. The relay's lock exists only while a relay pass runs.
 pass_running_why() {
-  local job="$1" lock pattern kid comm
+  local job="$1" lock pattern
   # A pass already running under the NEW lane name (a runner reads the manifest
   # fresh) holds the new-named lock: look at both names.
   for lock in "$(old_lock_of "$job")" "$(lock_of "$job")"; do
@@ -1055,12 +1121,10 @@ pass_running_why() {
     if [ "$job" = "$RELAY" ]; then pattern="*run_relay.sh*"; else pattern="*loop_runner.sh $job *"; fi
     lock_holder_live "$lock" "$pattern" || continue
     if [ "$job" = "$RELAY" ]; then echo "a relay pass is running (pid $LOCK_HOLDER_PID)"; return 0; fi
-    for kid in $(pgrep -P "$LOCK_HOLDER_PID" 2>/dev/null || true); do
-      comm="$(ps -p "$kid" -o comm= 2>/dev/null || true)"; comm="${comm##*/}"
-      case "$comm" in ""|sleep) continue ;; esac
-      echo "a pass is running (runner pid $LOCK_HOLDER_PID, working in $comm, pid $kid)"
+    if runner_working_child "$LOCK_HOLDER_PID"; then
+      echo "a pass is running (runner pid $LOCK_HOLDER_PID, working in $RUNNER_KID_COMM, pid $RUNNER_KID)"
       return 0
-    done
+    fi
   done
   return 1
 }
