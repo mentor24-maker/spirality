@@ -809,6 +809,13 @@ window at 2:05am on 2026-09-02 took three passes in a row). With it `true`,
   `<logDir>/<projectSlug>-loops.policy`, it starts no pass and logs why,
   asking again within 15 minutes.
 
+A limit that names one model ("You've hit your Fable limit", SP-762) is not
+the account's: with `usageLimitSleep` on the runner marks that model on that
+account in `<logDir>/<projectSlug>-claude-accounts`, writes no stand-down, and
+holds back only the lanes whose model is out, which try another stored account
+first and otherwise wait, checking every 15 minutes (`docs/LOOP_ENGINEERING.md`,
+"A limit on one model holds back only the lanes on that model").
+
 Both files are the project's own, like every file its lanes keep, so one
 project's limit never sleeps another project's lanes. Delete the stand-down
 file to lift it early. A guard that cannot run or answers nothing never stops
