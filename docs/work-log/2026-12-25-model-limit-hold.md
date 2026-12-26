@@ -26,3 +26,7 @@ holds two limit messages, a whole-account one wins and a model's own reset time
 is read from its own line. With the usage-limit setting off, model marks hold
 nothing. And when the account names cannot be read, the lane waits in 15-minute
 steps and says so on the bus, rather than sleeping until a reset days away.
+
+### Round 3 fixes
+
+With two Claude accounts, the "waiting" message could name the wrong return date, so it now gives the earliest real reset across all accounts, separately from the next retry. One wait is no longer announced twice after the 8-hour retry, because a pass closed by a model limit no longer clears the "already said" note. A lane that has an account name but a damaged account record now holds in 15-minute steps and says why, rather than sleeping to the reset. The line for a lane with no account name now says plainly that its sleep does not read the Settings page.

@@ -400,6 +400,25 @@ test('when the account names cannot be listed, a lane closed by a model limit ho
   }
 });
 
+test('a damaged account record holds a lane that has an account name in 15-minute steps and says why (SP-762)', async () => {
+  const s = twoAccounts({ models: { 'loop-review': 'claude-fable-5-2' }, record: '{ not json' });
+  try {
+    const log = await runUntil(s, 'loop-review', { test: (t) => /SKIP \/loop-review \(a fable limit closed this pass and the Claude account record could not be used/.test(t) && /sleeping 900s before asking again/.test(t) });
+    assert.doesNotMatch(log, /usage limit — sleeping \d+s/, 'not asleep until a reset days away');
+    assert.equal(existsSync(s.standdown), false);
+    assert.doesNotMatch(s.busPosts().join('\n'), /no account name to mark/);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('a pass closed by a model limit never clears the said-once stamp, and the no-name line does not promise the Settings page frees the lane (SP-762)', () => {
+  const src = readFileSync(join(SCRIPTS, 'loop_runner.sh'), 'utf8');
+  assert.match(src, /\[ -z "\$MODEL_LIMIT_FAMILY" \]; then clear_model_wait/);
+  assert.match(src, /This sleep does not read the Settings page/);
+  assert.doesNotMatch(src, /at the next pass after you pick another model/);
+});
+
 test('a lane signed in with no account name that meets a model limit sleeps alone until the reset and writes no stand-down', async () => {
   const s = scratch({ say: fableLimit(), env: {} });
   executable(join(s.repo, 'scripts', 'lib', 'modelSetting.mjs'), "console.log('claude-fable-5-2');\n");

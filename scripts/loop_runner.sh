@@ -339,6 +339,11 @@ mark_model_out() {
         MODEL_OUT_SENTENCE="$out_rest"
         echo "[loop-runner] $(date "+%H:%M:%S") $out_rest" >> "$LOG" ;;
       esac ;;
+    # The lane has an account name but the record (or the list) gave no
+    # answer: hold in 15-minute steps, never the long sleep for a lane
+    # without a name.
+    *) MODEL_OUT_KIND=record-failed
+       echo "[loop-runner] $(date "+%H:%M:%S") the Claude account record gave no answer for account $CLAUDE_TOKEN_ACCOUNT; this lane holds for the $family limit and asks again in 15 minutes" >> "$LOG" ;;
   esac
 }
 # The lane holds its pass because no account has its model (SP-762): $1 the
@@ -1311,6 +1316,7 @@ while true; do
         case "$MODEL_OUT_KIND" in
           rolled) PASS_KIND=ran; GUARD_SECONDS=0 ;;
           names-failed) GUARD_SECONDS=900; GUARD_WHY="a $MODEL_LIMIT_FAMILY limit closed this pass and the Claude account names could not be read to mark it; asking again in 15 minutes" ;;
+          record-failed) GUARD_SECONDS=900; GUARD_WHY="a $MODEL_LIMIT_FAMILY limit closed this pass and the Claude account record could not be used to mark account $CLAUDE_TOKEN_ACCOUNT; asking again in 15 minutes" ;;
           no-model) GUARD_SECONDS="$MODEL_OUT_SECONDS"; GUARD_WHY="$MODEL_OUT_SENTENCE" ;;
           # No account name to mark (the plain key or this machine's own
           # sign-in): this lane alone sleeps until the reset, no stand-down.
@@ -1378,7 +1384,7 @@ while true; do
   # A pass that is not held by a model limit ends the wait the bus was told of
   # (SP-762), so the next wait is said again; a retry that meets the same limit
   # is the same wait.
-  if [ "$PASS_KIND" != "model-limit" ] && [ -z "$MODEL_LIMIT_ALONE" ]; then clear_model_wait "$MODEL_WAIT_STAMP"; fi
+  if [ "$PASS_KIND" != "model-limit" ] && [ -z "$MODEL_LIMIT_ALONE" ] && [ -z "$MODEL_LIMIT_FAMILY" ]; then clear_model_wait "$MODEL_WAIT_STAMP"; fi
   BEAT_KIND="$PASS_KIND"
   if [ "$CODE" -ne 0 ] && [ "$BEAT_KIND" = "ran" ] && [ -z "$USAGE_LIMIT_SLEEP" ]; then
     if [ "$CODE" -eq 124 ]; then BEAT_KIND=timed-out; else BEAT_KIND=blocked; fi
@@ -1404,7 +1410,7 @@ while true; do
   if [ "$PASS_KIND" = "stood-down" ] && [ "$GUARD_SECONDS" -gt 0 ]; then
     rm -f "$WAKE"
     if [ -n "$MODEL_LIMIT_ALONE" ] && declare -F report_model_wait >/dev/null; then
-      report_model_wait "$RUN_DIR" "$MODEL_WAIT_STAMP" "$SKILL" "$MODEL_LIMIT_FAMILY" "a $MODEL_LIMIT_FAMILY limit closed this lane's sign-in, which has no account name to mark, so this lane alone sleeps about $(( (GUARD_SECONDS + 59) / 60 )) minutes until it resets" "It starts again when the limit resets, or at the next pass after you pick another model for it under Model per Lane on the Settings page." >> "$LOG" 2>&1 || true
+      report_model_wait "$RUN_DIR" "$MODEL_WAIT_STAMP" "$SKILL" "$MODEL_LIMIT_FAMILY" "a $MODEL_LIMIT_FAMILY limit closed this lane's sign-in, which has no account name to mark, so this lane alone sleeps about $(( (GUARD_SECONDS + 59) / 60 )) minutes until it resets" "This sleep does not read the Settings page: picking another model there changes nothing until the limit resets, or until a wake is sent to this lane." >> "$LOG" 2>&1 || true
     fi
     echo "[loop-runner] $(date "+%H:%M:%S") usage limit — sleeping ${GUARD_SECONDS}s before the next /$SKILL, until the limit resets (in place of the ${INTERVAL}s wake time; a wake ends it early)" >> "$LOG"
     sleep_usage_limit "$GUARD_SECONDS"

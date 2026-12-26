@@ -312,8 +312,11 @@ same model choice and default setting and forgotten when either changes. The
 8 hours; the sentence then gives the real reset and the next try, and that retry
 is the same wait. A hand switch of the account clears its model marks as well as
 its out mark. The model check applies only with `usageLimitSleep` on. When the
-account names cannot be listed, the lane holds in 15-minute steps; a lane signed
-in with no account name sleeps alone until the reset. The first check of each
+account names cannot be listed, or the account record cannot be used, the lane
+holds in 15-minute steps; with two accounts the sentence gives the earliest real
+reset over all of them, apart from the earliest next try. A lane signed in with
+no account name sleeps alone until the reset, and that sleep never reads the
+Settings page. The first check of each
 wait puts one plain line on the project's bus naming the lane, the model and the
 time, once until a pass runs without a model limit (`scripts/lib/model_wait.sh`;
 never an ALARM). Two limit lines in one pass: a whole-account limit wins, and a
