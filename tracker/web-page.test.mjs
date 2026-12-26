@@ -473,7 +473,7 @@ test('every page carries the health line in its header, in blinking alarm red on
   const show = app.slice(app.indexOf('function showPipeline'), app.indexOf('function showPipeline') + 300);
   assert.match(show, /^function showPipeline\(read = false\) \{\n\s+showHealth\(\);/);
   assert.match(app, /function showHealth\(\) \{\n\s+const lines = me \? healthLines\(pipelineState, sinceTime\) : \[\];\n\s+health\.hidden = !lines\.length;/);
-  const route = app.slice(app.indexOf('async function route('), app.indexOf('async function route(') + 1500);
+  const route = app.slice(app.indexOf('async function route('), app.indexOf('async function route(') + 2200);
   assert.match(route, /if \(pipelineState\) showHealth\(\);\n\s+else refreshPipeline\(\);/);
   // Signed out, it goes with the bell.
   assert.equal((app.match(/bell\.hidden = true;\n\s+busCount\.hidden = true;\n\s+health\.hidden = true;/g) || []).length, 2);

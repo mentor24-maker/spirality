@@ -47,6 +47,15 @@ export const markTimed = (reads) => { timedReads.add(reads); };
 /** Called as each read of a redraw is answered, before anything is drawn from it: a timed redraw that finds a question open stops, so the page is never replaced behind it. */
 export function giveUpIfAsking(reads) { if (open && reads && timedReads.has(reads)) throw new HeldByQuestion(); }
 
+/** For a read a page may do without: the one answer it must not swallow is a question opening during a timed redraw, which stops the whole redraw. */
+export function keepHeld(err) { if (err instanceof HeldByQuestion) throw err; }
+
+// While an ordinary route() (a link, Back, a save's redraw) is drawing, the old page is on its way out: a question
+// asked of it now would sit over another page, or its button would be replaced behind it, so it answers no at once.
+let leaving = 0;
+/** An ordinary route() begins (true) or ends (false). */
+export function leavingPage(on) { leaving = Math.max(0, leaving + (on ? 1 : -1)); }
+
 /** Answer no to the open question, if any (the page's address changed). */
 export function closeAsk() { if (closeNow) closeNow(); }
 
@@ -83,7 +92,7 @@ function outside(e, dialog) {
  * go-ahead button, or `null` on Cancel, ×, Escape or a click outside.
  */
 export function askFirst({ question, button, tone = 'danger', value, doc = document, opener = pressed?.isConnected ? pressed : doc.activeElement }) {
-  if (open) return Promise.resolve(value === undefined ? false : null);
+  if (open || leaving > 0) return Promise.resolve(value === undefined ? false : null);
   open = true;
   const text = value !== undefined;
   const dialog = doc.createElement('dialog');

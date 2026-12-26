@@ -41,7 +41,7 @@ import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage }
 import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
-import { isAsking, closeAsk, markTimed, giveUpIfAsking, HeldByQuestion } from './page-dialog.mjs';
+import { isAsking, closeAsk, markTimed, giveUpIfAsking, leavingPage, HeldByQuestion } from './page-dialog.mjs';
 import { drawReporting } from './page-reporting.mjs';
 import { drawUsage } from './page-usage.mjs';
 import { drawSettings } from './page-settings.mjs';
@@ -989,8 +989,12 @@ export async function route({ place = null } = {}) {
   if (!refreshing) clearMessage();
   // A question open over the old address is answered no, unless this is the timed refresh's own call (only it passes `place`), never the shared flag.
   const timed = place !== null;
-  if (!timed) closeAsk();
-  else markTimed(reads);
+  if (!timed) {
+    closeAsk();
+    // The old page is on its way out: a question asked of it now answers no, and the timed redraw's reads are never taken for this draw's.
+    leavingPage(true);
+    recording = null;
+  } else markTimed(reads);
   // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
   forgetBoxPick();
   // A draw that fails late speaks only if it is still the newest draw on the address it began on.
@@ -1126,6 +1130,7 @@ export async function route({ place = null } = {}) {
     return false;
   } finally {
     if (recording === reads) recording = null;
+    if (!timed) leavingPage(false);
     drawing -= 1;
   }
 }

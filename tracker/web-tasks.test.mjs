@@ -376,7 +376,7 @@ test('a stage with no colour, or a bad saved value, draws as it always did', () 
 test('the Tasks page reads the stage colours with the board, puts them on as properties, and still draws when they cannot be read', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
-  assert.match(draw, /api\('GET', '\/stage-colours'\)\.then\(stageLooks, \(\) => \(\{\}\)\)/, 'an unreadable answer is no colours, not a broken page');
+  assert.match(draw, /api\('GET', '\/stage-colours'\)\.then\(stageLooks, \(err\) => \{ keepHeld\(err\); return \{\}; \}\)/, 'an unreadable answer is no colours, not a broken page; a question opening is not swallowed');
   assert.match(draw, /data-stage="\$\{escapeHtml\(c\.status\)\}"/);
   assert.match(draw, /el\.style\.setProperty\('--stage-border', look\.border\);/);
   assert.doesNotMatch(draw, /'Queued'|'Requested'|'Building'/, 'the stages come from the board, never typed out');

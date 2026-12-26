@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { askFirst, renderAsk, isAsking, closeAsk, markTimed, giveUpIfAsking, HeldByQuestion, ASK_TONES } from './web/page-dialog.mjs';
+import { askFirst, renderAsk, isAsking, closeAsk, markTimed, giveUpIfAsking, HeldByQuestion, keepHeld, leavingPage, ASK_TONES } from './web/page-dialog.mjs';
 import { PAGE_SCRIPTS } from './pageScripts.mjs';
 import { redrawHold } from './web/render.mjs';
 
@@ -26,7 +26,7 @@ test('the dialog file is served with the page, and every page that asks imports 
   assert.ok(PAGE_SCRIPTS.includes('page-dialog.mjs'));
   const users = PAGE_SCRIPTS.filter((n) => /askFirst\(/.test(read(n)) && n !== 'page-dialog.mjs');
   assert.ok(users.length >= 8, `found only ${users.length} pages asking`);
-  for (const n of users) assert.match(read(n), /import \{ askFirst \} from '\.\/page-dialog\.mjs';/, n);
+  for (const n of users) assert.match(read(n), /import \{ askFirst(, keepHeld)? \} from '\.\/page-dialog\.mjs';/, n);
 });
 
 test('every question waits for the answer before it writes: the ask comes before the api call in each handler', () => {
@@ -238,7 +238,7 @@ test('a change of the page\'s address answers no and closes the question; a refr
   assert.equal(shown(), undefined);
   assert.equal(isAsking(), false);
   closeAsk(); // nothing open: nothing happens
-  assert.match(read('app.mjs'), /if \(!timed\) closeAsk\(\);/, 'route() closes it for every call but the timed refresh\'s own, never by the shared refreshing flag');
+  assert.match(read('app.mjs'), /if \(!timed\) \{\n    closeAsk\(\);/, 'route() closes it for every call but the timed refresh\'s own, never by the shared refreshing flag');
   assert.match(read('app.mjs'), /const timed = place !== null;/, 'only the timed refresh passes a place');
   assert.doesNotMatch(read('app.mjs'), /if \(!refreshing\) closeAsk\(\)/);
 });
@@ -258,9 +258,50 @@ test('a timed redraw already reading when the question opens gives up on its nex
   const src = read('app.mjs');
   assert.match(src, /if \(!write\) giveUpIfAsking\(reads\);\n  if \(!write\) reads\?\.set\(path/, 'api() checks each read before it is kept');
   assert.match(src, /if \(err instanceof HeldByQuestion\) return false;/, 'route() ends quietly: no stale line, the page as it was');
-  assert.match(src, /if \(!timed\) closeAsk\(\);\n  else markTimed\(reads\);/);
+  assert.match(src, /if \(!timed\) \{\n    closeAsk\(\);[\s\S]*?leavingPage\(true\);\n    recording = null;\n  \} else markTimed\(reads\);/);
 });
 
 test('a question open when the session ends is closed before the sign-in form draws', () => {
   assert.match(read('app.mjs'), /function drawSignIn\(problem\) \{[\s\S]*?signedOutHeader\([^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*closeAsk\(\);\n\s*main\.innerHTML = renderSignIn/);
+});
+
+test('while an ordinary route() is drawing, a question asked of the old page answers no at once; a timed redraw does not block it', async () => {
+  const { doc, shown } = page();
+  leavingPage(true); // a link was pressed and the new page is still reading
+  assert.equal(await askFirst({ question: 'Merge PR #12?', button: 'Merge', tone: 'go', doc }), false, 'no dialog, nothing to confirm over another page');
+  assert.equal(await askFirst({ question: 'Name?', button: 'Rename', tone: 'choice', value: 'x', doc }), null);
+  assert.equal(shown(), undefined, 'no dialog was drawn');
+  assert.equal(isAsking(), false);
+  leavingPage(false); // the draw ended
+  const asked = askFirst({ question: 'Merge PR #12?', button: 'Merge', tone: 'go', doc });
+  assert.equal(isAsking(), true, 'once the page is settled a question opens as usual');
+  buttonNamed(shown(), 'Cancel').click();
+  assert.equal(await asked, false);
+  leavingPage(false); // an extra end never leaves the count below zero
+  const again = askFirst({ question: 'Merge PR #12?', button: 'Merge', tone: 'go', doc });
+  assert.equal(isAsking(), true);
+  buttonNamed(shown(), 'Cancel').click();
+  await again;
+});
+
+test('a read a page may do without still stops a timed redraw behind an open question', async () => {
+  const { doc, shown } = page();
+  const timed = new Map(); markTimed(timed);
+  const asked = askFirst({ question: 'Delete SP-1?', button: 'Delete', tone: 'danger', doc });
+  // The shape of the swallowing reads in drawProject and drawConsole: the stage colours are optional, the question is not.
+  const optionalRead = async () => { giveUpIfAsking(timed); return {}; };
+  const swallowed = await optionalRead().then((v) => v, (err) => { keepHeld(err); return {}; }).then(() => 'drew', (err) => (err instanceof HeldByQuestion ? 'gave up' : 'other'));
+  assert.equal(swallowed, 'gave up', 'the redraw stops instead of replacing the page behind the Delete question');
+  keepHeld(new Error('the tracker answered 500.')); // an ordinary failure is still swallowed by the caller
+  buttonNamed(shown(), 'Cancel').click();
+  await asked;
+  for (const [file, pattern] of [['page-tasks.mjs', /api\('GET', '\/stage-colours'\)\.then\(stageLooks, \(err\) => \{ keepHeld\(err\);/], ['page-console.mjs', /api\('GET', '\/stage-colours'\)\.catch\(\(err\) => \{ keepHeld\(err\);/]]) {
+    assert.match(read(file), pattern, `${file}: the optional read lets the held-by-question stop through`);
+  }
+});
+
+test('an ordinary route() forgets the timed redraw\'s reads and ends its leaving count even when the draw fails', () => {
+  const src = read('app.mjs');
+  assert.match(src, /leavingPage\(true\);\n    recording = null;/, 'its own /me read is never taken for the timed redraw\'s');
+  assert.match(src, /if \(!timed\) leavingPage\(false\);\n    drawing -= 1;/, 'the count ends in finally');
 });
