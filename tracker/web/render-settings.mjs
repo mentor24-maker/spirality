@@ -121,24 +121,22 @@ export function capInFlightText(c, capInFlight) {
  * lane last used (wakeInEffectText), and each model what its lane's last
  * pass ran on (modelLastPassText). Quiet Days Before Moving comes after the
  * release group, the setting that moves it (SP-277). Under them, the change log, newest first, in
- * Mountain time. `notes` is `{ key: { ok, text } }`, a Save's outcome to show
- * beside its control. The section is a box that opens and closes (SP-289),
+ * Mountain time. A Save's outcome goes on the message strip. The section is a box that opens and closes (SP-289),
  * the project's name its header; it starts closed unless `open` is true (the
  * page passes the box's state from before a redraw, so a Save keeps it open).
  */
-export function renderPipelineControls(view, notes = {}, open = false) {
+export function renderPipelineControls(view, open = false) {
   const slug = view.project.slug;
   const locked = view.canChange !== true;
   const models = view.models ?? [];
   const row = (c) => {
     const id = `control-${escapeHtml(slug)}-${escapeHtml(c.key.replace(/[^A-Za-z0-9-]/g, '-'))}`;
-    const note = notes[c.key];
     const mark = c.isDefault ? ' <span class="default">default</span>' : '';
     return `<tr data-control="${escapeHtml(c.key)}" data-kind="${escapeHtml(c.kind)}">
       <td class="label"><label for="${id}">${escapeHtml(c.title ?? c.label)}</label>${mark}</td>
       <td class="input">${controlInput(c, models, id, locked)}</td>
       <td class="value">${escapeHtml(controlValueText(c, models))}${c.group === 'wake' ? `<span class="in-effect${c.inEffect === false ? ' waiting' : ''}">${escapeHtml(wakeInEffectText(c))}</span>` : ''}${c.group === 'model' ? `<span class="in-effect${c.lastModel != null && c.value !== BY_TICKET && c.lastModel !== c.value ? ' waiting' : ''}">${escapeHtml(modelLastPassText(c, models))}</span>` : ''}${c.key === 'wip-cap' ? capInFlightText(c, view.capInFlight) : ''}</td>
-      <td class="save">${locked ? '' : '<button type="button" class="btn btn-save btn-sm">Save</button>'}<span class="note${note ? (note.ok ? ' quiet' : ' error') : ''}">${note ? escapeHtml(note.text) : ''}</span></td>
+      <td class="save">${locked ? '' : '<button type="button" class="btn btn-save btn-sm">Save</button>'}</td>
     </tr>`;
   };
   const group = (g) => {
@@ -156,13 +154,13 @@ export function renderPipelineControls(view, notes = {}, open = false) {
   const changes = view.changes ?? [];
   const log = changes.length
     ? `<div class="table-wrap"><table class="control-changes"><thead><tr><th>When</th><th>Who</th><th>Setting</th><th>Old Value</th><th>New Value</th></tr></thead><tbody>${changes.map((x) => `<tr><td>${escapeHtml(mountainTime(x.at))}</td><td>${escapeHtml(x.actorName)}</td><td>${escapeHtml(x.label)}</td><td>${escapeHtml(x.from)}</td><td>${escapeHtml(x.to)}</td></tr>`).join('')}</tbody></table></div>`
-    : '<p class="quiet">No changes yet.</p>';
+    : '<p class="quiet">No changes yet: each Save on these controls is logged here.</p>';
   return `<details class="pipeline-controls" data-project="${escapeHtml(slug)}"${open ? ' open' : ''}>
     <summary>${escapeHtml(view.project.name)}</summary>
     <div class="project-body">
     ${lockedLine}
     ${(view.groups ?? []).filter((g) => g.key !== 'release-move').map(group).join('')}
-    ${view.release ? renderReleaseGroup(view.release, notes.release) : ''}
+    ${view.release ? renderReleaseGroup(view.release) : ''}
     ${(view.groups ?? []).filter((g) => g.key === 'release-move').map(group).join('')}
     <h4>Change Log</h4>
     ${log}
@@ -179,9 +177,8 @@ export function renderPipelineControls(view, notes = {}, open = false) {
  * `ownLine` and no buttons. A project with no release named shows
  * "No release named yet" and only Move to Newest. Under it, the line saying
  * the lanes do not run from it yet, naming the ticket that wires it in.
- * `note` is `{ ok, text }`, a button's outcome.
  */
-export function renderReleaseGroup(r, note = null) {
+export function renderReleaseGroup(r) {
   const notYet = `<p class="quiet not-yet">Named, but the lanes do not run from it yet (${escapeHtml(r.wiredBy)}).</p>`;
   const head = `<h4>${escapeHtml(r.title)}</h4>`;
   if (r.own) return `<div class="release-group">${head}<p class="release-own">${escapeHtml(r.ownLine)}</p></div>`;
@@ -207,7 +204,7 @@ export function renderReleaseGroup(r, note = null) {
         : '<span class="quiet">No earlier release to roll back to.</span>')
       : '';
     const why = upToDate ? '<span class="quiet">It runs the newest release.</span>' : '';
-    buttons = `<div class="row release-actions">${move}${back}${why}<span class="note${note ? (note.ok ? ' quiet' : ' error') : ''}">${note ? escapeHtml(note.text) : ''}</span></div>`;
+    buttons = `<div class="row release-actions">${move}${back}${why}</div>`;
   }
   return `<div class="release-group">${head}${lines.join('')}${buttons}${notYet}</div>`;
 }

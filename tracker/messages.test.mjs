@@ -2,12 +2,11 @@
 // reports appears once, in one strip between the header and the page. The
 // Settings page's Stage Colours Save was its first user; the Tasks pages
 // (List, Lanes, Console, Search), Waiting on You, Task Details and the Add
-// Task box are on it now. The remaining pages still write a note beside their
-// button until their own ticket moves them, and the last test here stops a
-// new one being added meanwhile.
+// Task box are on it, and so are Projects, Users, Docs, Topics, Settings and API Usage (SP-758).
+// The last tests here stop a note being added beside a button, apart from named exceptions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './web/render.mjs';
 import { withTokensResolved } from './cssTokens.mjs';
@@ -89,55 +88,74 @@ test('nothing empty is a bare "None."', () => {
 /**
  * Every place the page's code gives an element the `note` or `list-note`
  * class: a note beside a button, which UI_DOCTRINE 7 retires in favour of the
- * strip. Counted on lines that set a class, as a whole class name (so
- * `filed-note` and `.note` selectors do not count).
+ * strip. Counted as a whole class name inside a class-only string on a line
+ * that sets a class (so `filed-note` and `.note` selectors, and prose that
+ * says "note", do not count).
  */
 function noteSites(source) {
   let n = 0;
   for (const line of source.split('\n')) {
-    if (!/\bclass(?:Name)?\b/.test(line)) continue;
-    n += (line.match(/(?<=["'`\s])(?:list-)?note(?=["'`\s])/g) ?? []).length;
+    if (!/class/.test(line)) continue;
+    n += [...line.matchAll(/["'`]([A-Za-z0-9 -]+)["'`]/g)].filter((m) => /(^|\s)(?:list-)?note(\s|$)/.test(m[1])).length;
   }
   return n;
 }
 
 /**
- * How many there are today, per file. Only ever lowered: a ticket that moves
- * a page onto the strip lowers its number in the same pull request; a new
- * note beside a button fails here and should call showMessage instead.
+ * The only notes left beside their controls, each with the reason it stays
+ * (SP-758). Every other file in tracker/web must have none: a button reports
+ * through showMessage (the message strip), never a note beside itself. The
+ * number is exact, so removing one lowers it and a new one fails.
  */
-const NOTE_SITES = {
-  'app.mjs': 7,
-  'page-projects.mjs': 19,
-  'page-tasks.mjs': 0,
-  'page-console.mjs': 0,
-  'page-ticket.mjs': 0,
-  'page-add-task.mjs': 1,
-  'page-reporting.mjs': 2,
-  'page-settings.mjs': 2,
-  'page-users.mjs': 4,
-  'page-docs.mjs': 5,
-  'page-topics.mjs': 1,
-  'render.mjs': 0,
-  'render-common.mjs': 0,
-  'render-shell.mjs': 2,
-  'render-ticket.mjs': 1,
-  'render-tasks.mjs': 0,
-  'render-console.mjs': 0,
-  'render-add-task.mjs': 0,
-  'render-settings.mjs': 0,
-  'render-projects.mjs': 1,
-  'render-docs.mjs': 1,
-  'render-topics.mjs': 2,
+const NOTE_EXCEPTIONS = {
+  'app.mjs': { count: 7, why: 'the sign-in, Forgot Password and Set Your Password pages (invite link) keep their message beside the form: there is no signed-in page to carry a strip' },
+  'render-shell.mjs': { count: 2, why: 'the empty note elements of the Set Your Password and Forgot Password forms that app.mjs fills' },
+  'render-projects.mjs': { count: 1, why: 'a setup field\'s own note stays beside its box (UI_DOCTRINE 7: a field\'s own note may stay)' },
+  'page-projects.mjs': { count: 2, why: 'the same setup field notes, cleared and filled when the answers are refused' },
+  'page-add-task.mjs': { count: 1, why: 'the Suggest Next Tasks line is a live status of a background run, polled and redrawn, not the result of a click' },
 };
 
-test('no new note is added beside a button: a button reports in the message strip', () => {
-  assert.equal(noteSites('<span class="note"></span> note.className = \'note error\'; <p class="filed-note"> querySelector(\'.note\')'), 2, 'the counter counts the class, not the word');
-  for (const [file, allowed] of Object.entries(NOTE_SITES)) {
+test('no note sits beside a button: every page reports in the message strip, apart from the named exceptions', () => {
+  assert.equal(noteSites('<span class="note"></span> note.className = \'note error\'; <p class="filed-note"> querySelector(\'.note\') class="quiet">a note names it'), 2, 'the counter counts the class, not the word');
+  const dir = fileURLToPath(new URL('./web/', import.meta.url));
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.mjs'))) {
     const found = noteSites(WEB(file));
-    assert.ok(found <= allowed, `tracker/web/${file} gives ${found} elements the note class, more than the ${allowed} it had: report through showMessage (the message strip, UI_DOCTRINE 7), not a note beside the button`);
-    assert.equal(found, allowed, `tracker/web/${file} now has ${found} note sites, fewer than ${allowed}: lower NOTE_SITES in tracker/messages.test.mjs to ${found} so none comes back`);
+    const allowed = NOTE_EXCEPTIONS[file]?.count ?? 0;
+    assert.equal(found, allowed, `tracker/web/${file} gives ${found} elements the note class, not the ${allowed} named in NOTE_EXCEPTIONS: report through showMessage (the message strip, UI_DOCTRINE 7), or name the exception with its reason`);
   }
+  for (const [file, { why }] of Object.entries(NOTE_EXCEPTIONS)) assert.ok(why.length > 20, `${file}: an exception says why`);
+});
+
+test('SP-758: the remaining pages report through the strip', () => {
+  for (const file of ['page-projects.mjs', 'page-users.mjs', 'page-docs.mjs', 'page-topics.mjs', 'page-settings.mjs', 'page-usage.mjs']) {
+    const source = WEB(file);
+    assert.match(source, /showMessage\(|report\(/, `${file}: reports through the strip`);
+    assert.doesNotMatch(source, /note\.textContent|note\.className|\.querySelector\('p\.note'\)/, `${file}: no note beside a button`);
+  }
+  assert.doesNotMatch(WEB('render-settings.mjs'), /<span class="note/, 'no Save has a note beside it');
+});
+
+test('SP-758: a failed Save on Settings and on Projects says so and keeps what was typed', () => {
+  const settings = WEB('page-settings.mjs');
+  const save = settings.slice(settings.indexOf('const save = async'), settings.indexOf('  draw();\n  // While a pause is draining'));
+  // The page is redrawn only after a success; a failure frees the button and leaves every box as typed.
+  assert.match(save, /views = views\.map\(\(v\) => \(v\.project\.slug === slug \? answer : v\)\);\s*draw\(\);/);
+  assert.match(save, /catch \(err\) \{[^}]*?button\.disabled = false;\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}\);\s*\}/);
+  assert.doesNotMatch(save.slice(save.indexOf('catch (err)')), /draw\(\)/, 'a failed Save never redraws over what was typed');
+  const move = settings.slice(settings.indexOf('const moveRelease'), settings.indexOf('const save = async'));
+  assert.doesNotMatch(move.slice(move.indexOf('catch (err)')), /draw\(\)/, 'a failed release move never redraws');
+  assert.match(move, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}\);/);
+  const projects = WEB('page-projects.mjs');
+  const edit = projects.slice(projects.indexOf("const saved = await api('PATCH'"));
+  assert.match(edit, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}\);\s*button\.disabled = false;/);
+  assert.doesNotMatch(edit.slice(edit.indexOf('catch (err)'), edit.indexOf('form.querySelector(\'#name\').focus()')), /route\(\)|main\.innerHTML/, 'a failed Project Save redraws nothing');
+  const answers = projects.slice(projects.indexOf("await api('PUT', `/setup/"));
+  assert.match(answers, /showMessage\(\{ kind: 'error', text: beside \? 'Not saved: see the note beside the field\.' : `Not saved: \$\{err\.message\}` \}\);\s*button\.disabled = false;\s*return;/);
+});
+
+test('SP-758: a row saved on API Usage whose page cannot then be read again says so, never "Saving…"', () => {
+  const usage = WEB('page-usage.mjs');
+  assert.match(usage, /showError\(err\);\s*showMessage\(\{ kind: 'error', text: `\$\{message\?\.kind === 'error'[^`]*page could not be read again: \$\{err\.message\}` \}\);/);
 });
 
 test('SP-757: the Tasks pages, Task Details and the Add Task box report through the strip, and each says it once', () => {

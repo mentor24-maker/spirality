@@ -93,15 +93,14 @@ export function renderTopics({ projects, project, topics = [], tags = [] }, { ti
       <td class="actions"><button type="button" class="btn btn-sm edit-tag" data-edit-tag="${escapeHtml(name)}" aria-label="Edit ${escapeHtml(name)}">Edit</button>
         <button type="button" class="btn btn-danger btn-sm delete-tag" data-delete-tag="${escapeHtml(name)}" aria-label="Delete ${escapeHtml(name)}">Delete</button></td></tr>`;
   const tagList = tags === null
-    ? '<p class="note error no-tags">The tags could not be read. Reload the page to try again.</p>'
+    ? '<p class="error no-tags">The tags could not be read. Reload the page to try again.</p>'
     : tags.length
       ? `<div class="table-wrap"><table class="projects tag-list"><thead><tr><th>Tag</th><th>Description</th><th>Tasks</th><th></th></tr></thead>
         <tbody>${tags.map(tagRow).join('')}</tbody></table></div>`
-      : '<p class="quiet no-tags">No tags yet.</p>';
+      : '<p class="quiet no-tags">No tags yet: the labels on a project’s tasks are listed here once one is created or used.</p>';
   return `<div class="title-row"><h1>Topics</h1>
     <div class="toolbar">${renderProjectPicker(projects, project.slug)}</div></div>
     <p class="page-desc">The key aspects of ${escapeHtml(project.name)}: its features, mostly. Each topic belongs to one project. Tags are the labels on its tasks.</p>
-    <p class="note topic-note${problem ? ' error' : ' quiet'}" role="status">${escapeHtml(problem || done)}</p>
     <div class="topics-columns">
       <section class="topics-half" aria-labelledby="topics-title">
         <details class="colex add-topic"${problem && problemIn !== 'tag' ? ' open' : ''}>
@@ -118,7 +117,7 @@ export function renderTopics({ projects, project, topics = [], tags = [] }, { ti
         ${topics.length
     ? `<div class="table-wrap"><table class="projects topic-list"><thead><tr><th>Name</th><th>Description</th><th>Created By</th><th>Created</th><th></th></tr></thead>
         <tbody>${topics.map(row).join('')}</tbody></table></div>`
-    : '<p class="quiet no-topics">No topics yet.</p>'}
+    : '<p class="quiet no-topics">No topics yet: the key features of this project are listed here once one is created.</p>'}
       </section>
       <section class="tags-half" aria-labelledby="tags-title">
         <details class="colex add-tag"${problem && problemIn === 'tag' ? ' open' : ''}>

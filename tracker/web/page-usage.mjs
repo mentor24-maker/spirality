@@ -25,7 +25,7 @@ export async function drawUsage(said = null) {
   const { projects } = await api('GET', '/projects');
   setTitle('API Usage · Tracker');
   if (!projects.length) {
-    main.innerHTML = '<h1>API Usage</h1><p class="quiet">There are no projects yet.</p>';
+    main.innerHTML = '<h1>API Usage</h1><p class="quiet">There are no projects, so there is nothing to show here yet. Set one up on the Projects page.</p>';
     putTrail([{ label: 'Reporting', href: '/reporting' }, { label: 'API Usage' }]);
     return;
   }
@@ -37,7 +37,12 @@ export async function drawUsage(said = null) {
   main.innerHTML = renderUsage({ projects, project, usage, account }, { timeOf: when });
   putTrail([{ label: 'Reporting', href: '/reporting' }, { label: 'API Usage' }]);
   if (said) showMessage(said, { afterSave: Boolean(said.afterSave) });
-  const again = (message) => drawAgain(() => drawUsage(message)).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  // The change was made; if the page then cannot be read again, say so in place of the progress line, never leave "Saving…" showing.
+  const again = (message) => drawAgain(() => drawUsage(message)).catch((err) => {
+    if (err instanceof SignedOut) return drawSignIn();
+    showError(err);
+    showMessage({ kind: 'error', text: `${message?.kind === 'error' ? 'The change may not have been made, and the' : 'The change was made, but the'} page could not be read again: ${err.message}` });
+  });
   const fail = (text) => showMessage({ kind: 'error', text });
   const readBack = () => api('GET', path, undefined, { unrecorded: true }).catch((err) => { if (err instanceof SignedOut) throw err; return null; });
 

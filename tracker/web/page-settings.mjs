@@ -42,7 +42,7 @@ export async function drawSettings() {
     <div class="settings-tab" data-tab="pipeline-controls">
       <p class="quiet">How each project's loop runs, for experimenting with the pipeline. Everyone can see them; only a project's operator can change them. Every change is logged below its project.</p>
       <div class="claude-account"></div>
-      <div class="pipeline-controls">${controls.length ? '' : '<p class="quiet">No projects to show.</p>'}</div>
+      <div class="pipeline-controls">${controls.length ? '' : '<p class="quiet">No projects to show: none exists yet, so there are no pipeline controls.</p>'}</div>
     </div>
     <div class="settings-tab" data-tab="styles">
       <h2>Stage Colours</h2>
@@ -150,14 +150,14 @@ function showSettingsTab(id) {
  * one control and says "Saved" only when the value the tracker answers, read
  * back from its store, is the one sent; anything else, a refusal included,
  * says plainly that it did not save and why. The section is then drawn again
- * from that answer, so the change log shows the new row.
+ * from that answer, so the change log shows the new row. The result goes on
+ * the message strip, never beside the button (SP-758).
  */
 function drawPipelineControls(box, views) {
-  const notes = new Map();
   const draw = () => {
     // A box open before the redraw stays open after it (SP-289).
     const open = new Set([...box.querySelectorAll('details.pipeline-controls[open]')].map((d) => d.dataset.project));
-    box.innerHTML = views.map((v) => renderPipelineControls(v, notes.get(v.project.slug) ?? {}, open.has(v.project.slug))).join('');
+    box.innerHTML = views.map((v) => renderPipelineControls(v, open.has(v.project.slug))).join('');
     for (const section of box.querySelectorAll('details.pipeline-controls')) {
       const slug = section.dataset.project;
       for (const tr of section.querySelectorAll('tr[data-control]')) {
@@ -175,11 +175,10 @@ function drawPipelineControls(box, views) {
    * the one the tracker says it named. A refusal shows its reason.
    */
   const moveRelease = async (slug, action, section) => {
-    const mine = notes.get(slug) ?? {};
-    notes.set(slug, mine);
-    for (const b of section.querySelectorAll('button[data-release-action]')) b.disabled = true;
-    const note = section.querySelector('.release-actions .note');
-    if (note) { note.className = 'note quiet'; note.textContent = 'Saving…'; }
+    const buttons = [...section.querySelectorAll('button[data-release-action]')];
+    const wasOff = buttons.map((b) => b.disabled);
+    for (const b of buttons) b.disabled = true;
+    showMessage({ kind: 'info', text: 'Saving…' });
     try {
       const answer = await api('POST', `/releases/${encodeURIComponent(slug)}/${action}`, {});
       const to = answer.saved?.to;
@@ -187,37 +186,38 @@ function drawPipelineControls(box, views) {
       const back = await api('GET', `/pipeline-controls/${encodeURIComponent(slug)}`);
       const now = back.release?.current?.release ?? null;
       if (!to || now !== to) throw new Error(`the tracker read it back as ${now ?? 'no release'}, not ${to ?? 'the one asked for'}.`);
-      mine.release = { ok: true, text: answer.saved.changed ? `Saved: it now runs ${to}.` : `Saved (it already ran ${to}).` };
       views = views.map((v) => (v.project.slug === slug ? back : v));
+      draw();
+      showMessage({ kind: 'success', text: answer.saved.changed ? `Saved: it now runs ${to}.` : `Saved (it already ran ${to}).` }, { afterSave: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the release was not changed.');
-      mine.release = { ok: false, text: `Not saved: ${err.message}` };
+      // Nothing is redrawn: the page stays as it was and the buttons come back.
+      buttons.forEach((b, i) => { b.disabled = wasOff[i]; });
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}` });
     }
-    draw();
   };
   const save = async (slug, tr, button) => {
     const key = tr.dataset.control;
     const raw = tr.querySelector('input, select').value.trim();
     const numeric = ['seconds', 'count', 'days', 'gigabytes', 'percent', 'hours'].includes(tr.dataset.kind);
     const sent = numeric && /^-?[0-9]+$/.test(raw) ? String(Number(raw)) : raw;
-    const mine = notes.get(slug) ?? {};
-    notes.set(slug, mine);
     button.disabled = true;
-    const note = tr.querySelector('.note');
-    note.className = 'note quiet';
-    note.textContent = 'Saving…';
+    showMessage({ kind: 'info', text: 'Saving…' });
     try {
       const answer = await api('PUT', `/pipeline-controls/${encodeURIComponent(slug)}`, { setting: key, value: sent });
       // Read back before saying it worked: the stored value must be the one sent.
       const stored = answer.controls?.find((c) => c.key === key)?.value;
       if (stored !== sent || answer.saved?.to !== sent) throw new Error(`the tracker read it back as ${stored ?? 'nothing'}, not ${sent}.`);
-      mine[key] = { ok: true, text: answer.saved.changed ? 'Saved' : 'Saved (it already had that value)' };
       views = views.map((v) => (v.project.slug === slug ? answer : v));
+      draw();
+      const label = tr.querySelector('label')?.textContent ?? key;
+      showMessage({ kind: 'success', text: answer.saved.changed ? `Saved ${label}.` : `Saved ${label} (it already had that value).` }, { afterSave: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the setting was not saved.');
-      mine[key] = { ok: false, text: `Not saved: ${err.message}` };
+      // Nothing is redrawn: what was typed stays in its box and the Save comes back.
+      button.disabled = false;
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}` });
     }
-    draw();
   };
   draw();
   // While a pause is draining (SP-237), its line is read again every

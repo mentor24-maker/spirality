@@ -81,7 +81,7 @@ test('the Users page shows each role, gives an admin a picker that reads back, s
   assert.match(draw, /const now = back\?\.people\?\.find\(\(p\) => String\(p\.id\) === id\)\?\.role;/);
   assert.match(draw, /again\(now === role \? `\$\{name\} is now \$\{role\}\.` :/);
   // A refusal puts the picker back and shows the server's own reason.
-  assert.match(draw, /select\.value = was;[\s\S]*?note\.textContent = `Not changed: \$\{err\.message\}`;/);
+  assert.match(draw, /select\.value = was;[\s\S]*?showMessage\(\{ kind: 'error', text: `Not changed: \$\{err\.message\}` \}\);/);
   assert.match(draw, /<h2>Roles and Permissions<\/h2>/);
   assert.match(draw, /recorded, not yet enforced/);
 });

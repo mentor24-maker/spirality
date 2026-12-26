@@ -12,6 +12,12 @@ import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KE
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
 
+/** What a redraw was asked to say (`done` or `problem`) goes on the message strip, once, after the page is drawn. */
+export function report(done, problem) {
+  if (problem) showMessage({ kind: 'error', text: problem });
+  else if (done) showMessage({ kind: 'success', text: done });
+}
+
 /**
  * One change to a project's members from the Users or Projects page: add
  * (`verb` 'add') or remove `person` (`name`) on project `slug`
@@ -23,13 +29,12 @@ import { spanOf } from './page-reporting.mjs';
  * server's own reason (the owner or operator, who cannot be taken off) and
  * leaves the page as it was.
  */
-export async function changeMember({ control, note, slug, person, name, projectName, verb, listedNow, again }) {
+export async function changeMember({ control, slug, person, name, projectName, verb, listedNow, again }) {
   const adding = verb === 'add';
   const done = adding ? 'added' : 'removed';
   const where = `${adding ? 'to' : 'from'} ${projectName}`;
   control.disabled = true;
-  note.className = 'note quiet';
-  note.textContent = `${adding ? 'Adding' : 'Removing'} ${name} ${where}…`;
+  showMessage({ kind: 'info', text: `${adding ? 'Adding' : 'Removing'} ${name} ${where}…` });
   try {
     if (adding) await api('POST', `/projects/${encodeURIComponent(slug)}/members`, { person: Number(person) });
     else await api('DELETE', `/projects/${encodeURIComponent(slug)}/members/${encodeURIComponent(person)}`);
@@ -37,8 +42,7 @@ export async function changeMember({ control, note, slug, person, name, projectN
     if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${name} was not ${done} ${where}.`);
     if (control.tagName === 'SELECT') control.value = '';
     control.disabled = false;
-    note.className = 'note error';
-    note.textContent = `Not ${done}: ${err.message}`;
+    showMessage({ kind: 'error', text: `Not ${done}: ${err.message}` });
     return;
   }
   // Read back before saying it worked.
@@ -116,14 +120,13 @@ export async function drawProjects(done = '', problem = '') {
   main.innerHTML = `
     <div class="title-row"><h1>Projects</h1>
     ${me?.kind === 'human' ? '<div class="toolbar"><a class="btn btn-primary" href="/setup/new">Set Up a Project</a></div>' : ''}</div>
-    <p class="note${problem ? ' error' : (done ? ' quiet' : '')}" role="status">${escapeHtml(problem || done)}</p>
     ${renderSetupList(setups)}
     ${projects.length
     ? `<p class="quiet">Choose a project's name to see its tasks.</p>
       <div class="table-wrap"><table class="projects"><thead><tr><th class="logo"><span class="hidden">Logo</span></th><th class="name">Name</th><th class="slug">Slug</th><th class="prefix">Ticket Prefix</th><th class="url">Web Address</th><th class="repo">GitHub Repository</th><th class="owner">Owner</th><th class="members">Members</th><th class="open">Open Tickets</th><th class="actions">Actions</th></tr></thead><tbody>${projects.map(row).join('')}</tbody></table></div>`
-    : '<p class="quiet">There are no projects yet.</p>'}`;
+    : '<p class="quiet">No projects are set up yet, so this table has no rows. Set Up a Project adds the first.</p>'}`;
   putTrail([{ label: 'Projects' }]);
-  const note = main.querySelector('p.note');
+  report(done, problem);
   if (editing) {
     const again = (text, failed) => drawProjects(failed ? '' : text, failed ? text : '')
       .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
@@ -137,14 +140,14 @@ export async function drawProjects(done = '', problem = '') {
         if (!select.value) return;
         const { slug, project } = select.dataset;
         const name = select.selectedOptions[0]?.textContent ?? 'them';
-        changeMember({ control: select, note, slug, person: select.value, name, projectName: project, verb: 'add', listedNow: listedNow(slug, select.value), again });
+        changeMember({ control: select, slug, person: select.value, name, projectName: project, verb: 'add', listedNow: listedNow(slug, select.value), again });
       });
     }
     for (const button of main.querySelectorAll('button.remove-member')) {
       button.addEventListener('click', () => {
         const { remove: id, name, slug, project } = button.dataset;
         if (!confirm(`Remove ${name} from ${project}?`)) return;
-        changeMember({ control: button, note, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
+        changeMember({ control: button, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
       });
     }
   }
@@ -153,14 +156,12 @@ export async function drawProjects(done = '', problem = '') {
       const { delete: slug, name } = button.dataset;
       if (!confirm(`Delete ${name}?`)) return;
       button.disabled = true;
-      note.className = 'note quiet';
-      note.textContent = `Deleting ${name}…`;
+      showMessage({ kind: 'info', text: `Deleting ${name}…` });
       try {
         await api('DELETE', `/projects/${encodeURIComponent(slug)}`);
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${name} was not deleted.`);
-        note.className = 'note error';
-        note.textContent = `Not deleted: ${err.message}`;
+        showMessage({ kind: 'error', text: `Not deleted: ${err.message}` });
         button.disabled = false;
         return;
       }
@@ -238,7 +239,6 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
     <h2>Tickets by Status</h2>
     <div class="table-wrap"><table class="counts"><thead><tr><th>Status</th><th class="count">Tickets</th></tr></thead><tbody>${counts}</tbody></table></div>
     <h2>Members</h2>
-    <p class="note${problem ? ' error' : ' quiet'}" role="status">${escapeHtml(problem || done)}</p>
     ${members.length
     ? `<div class="table-wrap"><table class="projects people members"><thead><tr><th class="name">Name</th><th class="by">Added By</th><th class="added">Added</th>${editing ? '<th class="actions"><span class="hidden">Actions</span></th>' : ''}</tr></thead><tbody>${members.map(memberRow).join('')}</tbody></table></div>`
     : '<p class="quiet">Nobody is a member of this project yet.</p>'}
@@ -249,9 +249,9 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
     : '<p class="quiet">Everyone with an account is a member.</p>') : ''}
     <p class="quiet">Only its members (and admins) see this project and its tickets.</p>`;
   putTrail([{ label: p.name, href: '/projects' }, { label: 'Details' }]);
+  report(done, problem);
   if (!editing) return;
-  const note = main.querySelector('p.note');
-  const busy = (text) => { note.className = 'note quiet'; note.textContent = text; };
+  const busy = (text) => showMessage({ kind: 'info', text });
   const again = (text, failed) => drawProjectDetails(slug, failed ? '' : text, failed ? text : '')
     .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
   // Send one change, then read the project back before saying it worked.
@@ -263,8 +263,7 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${name} was not ${verb === 'add' ? 'added' : 'removed'}.`);
       control.disabled = false;
-      note.className = 'note error';
-      note.textContent = `Not ${verb === 'add' ? 'added' : 'removed'}: ${err.message}`;
+      showMessage({ kind: 'error', text: `Not ${verb === 'add' ? 'added' : 'removed'}: ${err.message}` });
       return;
     }
     const back = await api('GET', `/projects/${encodeURIComponent(slug)}`).catch(() => null);
@@ -308,7 +307,7 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
  * drawProject, its dropdowns saving and reading back as they do there; a
  * save or a delete draws this whole page again, where he was on it. A
  * project the reader is not on, or none at all, gets the same answers as
- * the Details page. `said` is the note a save leaves beside its dropdown.
+ * the Details page. `said` is what a save says on the message strip.
  */
 export async function drawProjectOverview(slug, { said = null, keepScroll = false } = {}) {
   // The list is drawn after the figures: kept here, a save's redraw does not jump to the top.
@@ -443,17 +442,15 @@ export async function drawCreateProject() {
       ${field('alertPhone', 'Alert Phone', ALERT_PHONE_HINT, ' inputmode="tel" autocomplete="tel" spellcheck="false"')}
       <div class="beside"><label for="owner">Owner</label>
       <select id="owner"><option value="">Nobody</option>${people.map((p) => `<option value="${escapeHtml(p.id)}"${p.id === me.id ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div>
-      <div class="row"><button type="submit" class="btn btn-primary">Add Project</button><a href="/projects">Cancel</a><span class="note"></span></div>
+      <div class="row"><button type="submit" class="btn btn-primary">Add Project</button><a href="/projects">Cancel</a></div>
     </form>`;
   const form = main.querySelector('form.project');
   const value = (id) => form.querySelector(`#${id}`).value;
-  const note = form.querySelector('.note');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const button = form.querySelector('button');
     button.disabled = true;
-    note.className = 'note quiet';
-    note.textContent = 'Adding…';
+    showMessage({ kind: 'info', text: 'Adding…' });
     try {
       const made = await api('POST', '/projects', {
         name: value('name'), slug: value('slug'), prefix: value('prefix'),
@@ -462,10 +459,11 @@ export async function drawCreateProject() {
       });
       history.pushState(null, '', `/projects/${encodeURIComponent(made.slug)}`);
       await route();
+      // route() empties the strip for a page opened anew, so the result goes up after the redraw.
+      showMessage({ kind: 'success', text: `Added ${made.name ?? made.slug}.` });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the project was not added.');
-      note.className = 'note error';
-      note.textContent = `Not added: ${err.message}`;
+      showMessage({ kind: 'error', text: `Not added: ${err.message}` });
       button.disabled = false;
     }
   });
@@ -519,18 +517,16 @@ export async function drawEditProject(slug) {
       <textarea id="overview" maxlength="20000">${escapeHtml(p.overview ?? '')}</textarea>
       <div class="beside"><label for="owner">Owner</label>
       <select id="owner"><option value="">Nobody</option>${people.map((o) => `<option value="${escapeHtml(o.id)}"${o.id === p.owner?.id ? ' selected' : ''}>${escapeHtml(o.name)}</option>`).join('')}</select></div>
-      <div class="row"><button type="submit" class="btn btn-save">Save</button><a href="/projects">Cancel</a><span class="note"></span></div>
+      <div class="row"><button type="submit" class="btn btn-save">Save</button><a href="/projects">Cancel</a></div>
     </form>`;
   putTrail([{ label: p.name, href: '/projects' }, { label: 'Edit' }]);
   const form = main.querySelector('form.project');
   const value = (id) => form.querySelector(`#${id}`).value;
-  const note = form.querySelector('.note');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const button = form.querySelector('button');
     button.disabled = true;
-    note.className = 'note quiet';
-    note.textContent = 'Saving…';
+    showMessage({ kind: 'info', text: 'Saving…' });
     try {
       const overview = value('overview');
       const saved = await api('PATCH', `/projects/${encodeURIComponent(p.slug)}`, {
@@ -542,10 +538,10 @@ export async function drawEditProject(slug) {
       if ((saved.overview ?? '') !== (overview.trim() ? overview : '')) throw new Error('the overview did not read back as typed. Try again.');
       history.pushState(null, '', `/projects/${encodeURIComponent(saved.slug)}`);
       await route();
+      showMessage({ kind: 'success', text: `Saved ${saved.name ?? saved.slug}.` }, { afterSave: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the project was not changed.');
-      note.className = 'note error';
-      note.textContent = `Not saved: ${err.message}`;
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}` });
       button.disabled = false;
     }
   });
@@ -585,10 +581,9 @@ export async function drawSetupNew(project) {
     <form class="request setup fields">
       ${renderSetupForm(fields, saved?.answers ?? null)}
       <p class="quiet">Its slug, in every address and file name: <span class="slug">${escapeHtml(project ?? '')}</span></p>
-      <div class="row"><button type="submit" class="btn btn-save">Save</button><a href="${project ? `/setup/${encodeURIComponent(project)}` : '/projects'}">Cancel</a><span class="note form-note"></span></div>
+      <div class="row"><button type="submit" class="btn btn-save">Save</button><a href="${project ? `/setup/${encodeURIComponent(project)}` : '/projects'}">Cancel</a></div>
     </form>`;
   const form = main.querySelector('form.setup');
-  const note = form.querySelector('.form-note');
   const nameBox = form.querySelector('[name="projectName"]');
   const slugOf = () => project ?? setupSlug(nameBox?.value);
   const showSlug = () => { form.querySelector('.slug').textContent = slugOf() || '(none yet)'; };
@@ -616,15 +611,13 @@ export async function drawSetupNew(project) {
     const slug = slugOf();
     const problem = setupSlugProblem(slug);
     if (problem) {
-      note.className = 'note form-note error';
-      note.textContent = `Not saved: ${problem}`;
+      showMessage({ kind: 'error', text: `Not saved: ${problem}` });
       return;
     }
     const values = Object.fromEntries(fields.map((f) => [f.key, form.querySelector(`[name="${f.key}"]`)?.value ?? '']));
     const button = form.querySelector('button');
     button.disabled = true;
-    note.className = 'note form-note quiet';
-    note.textContent = 'Saving…';
+    showMessage({ kind: 'info', text: 'Saving…' });
     try {
       await api('PUT', `/setup/${encodeURIComponent(slug)}`, setupBody(fields, values));
     } catch (err) {
@@ -634,13 +627,13 @@ export async function drawSetupNew(project) {
         beside.className = 'note field-note error';
         beside.textContent = err.message;
       }
-      note.className = 'note form-note error';
-      note.textContent = beside ? 'Not saved: see the note beside the field.' : `Not saved: ${err.message}`;
+      showMessage({ kind: 'error', text: beside ? 'Not saved: see the note beside the field.' : `Not saved: ${err.message}` });
       button.disabled = false;
       return;
     }
     history.pushState(null, '', `/setup/${encodeURIComponent(slug)}`);
     await route();
+    showMessage({ kind: 'success', text: 'Saved: the answers are stored on the tracker.' }, { afterSave: true });
   });
   nameBox?.focus();
 }
@@ -694,7 +687,7 @@ export async function drawSetup(slug) {
     <section class="setup">
       <div class="title-row"><h1>Set Up ${escapeHtml(name)}</h1>
       <div class="toolbar"><a href="/projects">All projects</a>${setup.locked ? '' : `<a href="/setup/${encodeURIComponent(setup.project)}/answers">Change the answers</a>`}</div></div>
-      ${setup.answersError ? `<p class="note error">The answers do not check: ${escapeHtml(setup.answersError)}</p>` : ''}
+      ${setup.answersError ? `<p class="error">The answers do not check: ${escapeHtml(setup.answersError)}</p>` : ''}
       ${renderYourSteps(setup)}
       <h2>Steps</h2>
       ${renderSetupSteps(setup.state)}

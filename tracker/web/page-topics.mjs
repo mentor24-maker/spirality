@@ -8,7 +8,8 @@
  * same file as a ticket that changes another.
  */
 import { renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable } from './render.mjs';
-import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, drawAgain, drawSignIn, showError, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
+import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, drawAgain, drawSignIn, showError, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
+import { report } from './page-projects.mjs';
 
 /**
  * The Topics page (SP-243): the topics of the project picked here (or on
@@ -26,7 +27,7 @@ export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
   setTitle('Topics · Tracker');
   putTrail([{ label: 'Topics' }]);
   if (!projects.length) {
-    main.innerHTML = '<h1>Topics</h1><p class="quiet">There are no projects yet.</p>';
+    main.innerHTML = '<h1>Topics</h1><p class="quiet">There are no projects, so there is nothing to show here yet. Set one up on the Projects page.</p>';
     return;
   }
   const project = projectToDraw(projects);
@@ -37,8 +38,8 @@ export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
     api('GET', tagsPath).then((r) => (Array.isArray(r?.tags) ? r.tags : null), (err) => { if (err instanceof SignedOut) throw err; return null; }),
   ]);
   main.innerHTML = renderTopics({ projects, project, topics, tags }, { timeOf: when, done, problem, problemIn });
-  const note = main.querySelector('.topic-note');
-  const say = (text, failed = false) => { note.className = `note topic-note ${failed ? 'error' : 'quiet'}`; note.textContent = text; };
+  report(done, problem);
+  const say = (text, failed = false) => showMessage({ kind: failed ? 'error' : 'info', text });
   const again = (text, failed, from = 'topic') => drawAgain(() => drawTopics(failed ? '' : text, failed ? text : '', from))
     .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
   main.querySelector('.project-picker select').addEventListener('change', (e) => {

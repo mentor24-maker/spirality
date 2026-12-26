@@ -103,7 +103,6 @@ export function renderContextDocs({ project, docs = [] }, { size, timeOf }) {
     <h2>Context Documents</h2>
     <p class="quiet">Briefs, notes and reference files that belong to ${escapeHtml(project.name)} as a whole, not to one task. One file at a time, up to 10 MB.</p>
     <div class="row"><button type="button" class="btn btn-primary upload-doc">Upload Document</button><input type="file" class="doc-file" aria-label="Document to Upload" hidden></div>
-    <p class="note quiet doc-note" role="status"></p>
     ${docs.length
     ? `<div class="table-wrap"><table class="projects doc-list"><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Added By</th><th>Added On</th><th></th></tr></thead>
       <tbody>${docs.map(row).join('')}</tbody></table></div>`

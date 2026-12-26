@@ -64,8 +64,7 @@ test('the Docs table adds, renames and removes task files, each read back, a rem
   // Task Files and Context Documents each have their own line; a change's outcome shows only in the section it came from.
   assert.match(draw, /async function drawDocs\(done = '', problem = '', section = 'files'\)/);
   assert.match(draw, /const fileLine = section === 'files' \? \{ done, problem \} : \{ done: '', problem: '' \};/);
-  assert.match(draw, /<p class="note file-note\$\{fileLine\.problem \? ' error' : ' quiet'\}" role="status">\$\{escapeHtml\(fileLine\.problem \|\| fileLine\.done\)\}<\/p>/);
-  assert.match(draw, /const note = main\.querySelector\('\.file-note'\);/, 'never the Context Documents line above it');
+  assert.match(draw, /report\(fileLine\.done, fileLine\.problem\);/, 'what a change said goes on the message strip, only for the section it came from');
   assert.match(draw, /drawAgain\(\(\) => drawDocs\(failed \? '' : text, failed \? text : '', 'files'\)\)/);
   assert.match(draw, /wireContextDocs\(project, docsPath, section === 'docs' \? done : '', section === 'docs' \? problem : ''\);/);
   assert.match(draw, /const again = \(text, failed\) => drawDocs\(failed \? '' : text, failed \? text : '', 'docs'\)/);
@@ -113,7 +112,7 @@ test('the Docs page uploads one context document as the file itself, asks before
   assert.match(wire, /Not removed: \$\{err\.message\}/);
   assert.match(wire, /const back = await api\('GET', docsPath\)\.catch\(\(\) => null\);/, 'the removal is read back');
   assert.match(wire, /but \$\{back \? 'it is still listed when read back' : 'the list could not be read back'\}/);
-  assert.match(wire, /note\.textContent = text;/, 'the note is text, never HTML');
+  assert.match(wire, /const say = \(text, failed = false\) => showMessage\(\{ kind: failed \? 'error' : 'info', text \}\);/, 'what it says goes on the message strip, which escapes it');
   const up = /async function uploadFile[\s\S]*?\n\}/.exec(app)[0];
   assert.match(up, /to = `\/tickets\/\$\{encodeURIComponent\(ticketId\)\}\/attachments`/, 'a ticket\'s upload still goes to its own address');
   assert.match(up, /res = await fetch\(to, \{/);
@@ -404,7 +403,7 @@ test('Reference Docs and Work Log is folded, counted, sortable by Title, Kind an
 test('the Docs page puts Reference Docs and Work Log last in the right column, with or without projects, and wires its controls (SP-195, SP-212)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawDocs'), app.indexOf('/** The command a `/docs/commands/<name>` address opens'));
-  assert.match(draw, /\$\{docsColumns\(`<h2>Task Files<\/h2><p class="quiet">There are no projects yet\.<\/p>\$\{documentation\}`\)\}`;\s*showCommands\(commands\);\s*wireDocumentation\(files\);/, 'no projects: last too');
+  assert.match(draw, /\$\{docsColumns\(`<h2>Task Files<\/h2><p class="quiet">There are no projects, so there is nothing to show here yet\. Set one up on the Projects page\.<\/p>\$\{documentation\}`\)\}`;\s*showCommands\(commands\);\s*wireDocumentation\(files\);/, 'no projects: last too');
   assert.match(draw, /has a file yet\.<\/p>`\}\n    \$\{documentation\}`\)\}`;/, 'below Task Files, last on the right');
   assert.equal((draw.match(/\$\{documentation\}/g) ?? []).length, 2, 'drawn once in each case, never above');
   assert.equal((draw.match(/wireDocumentation\(files\);/g) ?? []).length, 2);

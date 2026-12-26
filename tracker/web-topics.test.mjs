@@ -41,10 +41,10 @@ test('the Topics page lists the picked project\'s topics newest first, every nam
   assert.doesNotMatch(html, /<b>|<One>|<D>/, 'nothing unescaped');
   assert.doesNotMatch(html, /No topics yet/);
   const empty = renderTopics({ projects, project, topics: [] }, { timeOf: String });
-  assert.match(empty, /No topics yet\./);
+  assert.match(empty, /No topics yet: /);
   assert.doesNotMatch(empty, /<table/);
   assert.match(empty, /Create Topic<\/button>/, 'an empty project can still create one');
-  assert.match(renderTopics({ projects, project, topics: [] }, { timeOf: String, problem: 'Not created: a topic needs a name.' }), /<p class="note topic-note error" role="status">Not created: a topic needs a name\.<\/p>/);
+  assert.doesNotMatch(renderTopics({ projects, project, topics: [] }, { timeOf: String, problem: 'Not created: a topic needs a name.' }), /Not created: a topic needs a name/, 'what a create said goes on the message strip, not in the page');
 });
 
 test('each Topics row has Edit and Delete; Edit draws the row as Name and Description boxes with Save and Cancel; Delete asks first, naming how many tasks carry it (SP-308)', () => {
@@ -120,8 +120,8 @@ test('the Tags half lists the tags it is given in their order, each with its des
   assert.match(half, /<tr data-tag="design">[\s\S]*?<td class="count">0 tasks<\/td>\s*<td class="actions">/, 'a saved tag no task carries yet');
   assert.doesNotMatch(half, /<b>/, 'nothing unescaped');
   assert.ok(half.indexOf('data-tag="alpha"') < half.indexOf('data-tag="Beta"') && half.indexOf('data-tag="Beta"') < half.indexOf('data-tag="zeta"'), 'alphabetical');
-  assert.match(renderTopics({ projects, project: projects[0], topics: [], tags: [] }, { timeOf: String }), /<p class="quiet no-tags">No tags yet\.<\/p>/);
-  assert.match(renderTopics({ projects, project: projects[0], topics: [], tags: null }, { timeOf: String }), /<p class="note error no-tags">The tags could not be read\./, 'an unread board says so, never "No tags yet"');
+  assert.match(renderTopics({ projects, project: projects[0], topics: [], tags: [] }, { timeOf: String }), /<p class="quiet no-tags">No tags yet: /);
+  assert.match(renderTopics({ projects, project: projects[0], topics: [], tags: null }, { timeOf: String }), /<p class="error no-tags">The tags could not be read\./, 'an unread board says so, never "No tags yet"');
 });
 
 test('the Topics page reads the project\'s tags from its tags route, and unread tags leave the topics working (SP-307, SP-309)', () => {
