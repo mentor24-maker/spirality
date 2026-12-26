@@ -760,7 +760,6 @@ details.details > summary { cursor: pointer; font-weight: 600; margin-bottom: 0.
 /* SP-291: while a loop has the ticket its details sit in the right column, open, under any actions. */
 .quick .act > div.details { margin-top: 1rem; }
 .quick .act > div.details:first-child { margin-top: 0; }
-.quick .act > div.details > .meta:first-child { margin-top: 0; }
 .quick .act > div.details > h2 { font-size: var(--text-lg); }
 form.add-comment { margin-bottom: 1.5rem; }
 form.add-comment label, form.reply label { display: block; margin-bottom: var(--space-3); }
@@ -816,8 +815,11 @@ button.action:hover { color: var(--ink-error); background: var(--danger-tint); }
 .quick form.delete-action { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-light); }
 .quick form.delete-action .note { margin-left: 1rem; }
 .quick form.delete-action p { margin: 0.4rem 0 0; font-size: var(--text-base); }
+/* The ticket page's first box on the right: the id, project, status and assignee as its bold heading, then the Change panel (or, for a viewer without one, the description). */
+.ticket-box { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; margin-bottom: 1.5rem; }
+.ticket-box > .meta { margin: 0 0 1rem; color: var(--ink-primary); font-weight: 700; overflow-wrap: anywhere; }
+.ticket-box > .description { border: 0; border-radius: 0; padding: 0; margin: 0; }
 /* The ticket page's Change panel (render.mjs renderEditPanel). */
-details.edit { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.5rem 1.25rem 1rem; margin-bottom: 1.5rem; }
 details.edit > summary { cursor: pointer; font-weight: 600; }
 details.edit .row { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
 details.edit form + form { margin-top: var(--space-4); }

@@ -51,15 +51,20 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
   // SP-593: the file picker is on the left, a person's only: under his move's controls, or at the foot of the column.
   const upload = me?.kind === 'human' ? renderUploadForm() : '';
   // The page opens with the standard Tasks header (SP-733), no tab marked current; one ticket has nothing to filter, so it has no filter bar.
+  // The id, project, status and assignee head the first box, inside it, so that box starts level with the pod on the left.
+  const description = `<section class="description">${renderMarkdown(t.description) || '<p class="quiet">No description.</p>'}</section>`;
   const ticketBody = `
+      <div class="ticket-box">
       <p class="meta">
         <span>${escapeHtml(t.id)}</span><span>${escapeHtml(t.projectName)}</span>
         <span>${escapeHtml(statusLabel(t))}</span>
         <span>${t.assignee ? `assigned to ${escapeHtml(t.assignee.name)}` : 'not assigned'}</span>
       </p>
       ${renderSharedFiles(t)}
-      ${me?.kind === 'human' ? renderEditPanel(t) : ''}
-      <section class="description">${renderMarkdown(t.description) || '<p class="quiet">No description.</p>'}</section>
+      ${me?.kind === 'human' ? `${renderEditPanel(t)}
+      </div>
+      ${description}` : `${description}
+      </div>`}
       ${renderAttachments(t)}
       <h2 id="comments">Comments</h2>
       ${comments || '<p class="quiet">No comments yet.</p>'}
