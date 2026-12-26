@@ -120,10 +120,8 @@
   --btn-orange: #e8730c;
   --btn-orange-hover: #c25e08;
   --btn-orange-disabled: #e8c4a0;
-  /* Forms (UI_DOCTRINE 6, StarCaster's UI_RULES W7 and W1): a box is as wide as what goes in it, plus 2rem for its padding. */
   /* The phone page (/mlist): the smallest a finger can hit (Apple's 44 points). */
   --tap-target: 44px;
-  /* The tracker's own: parts of the page StarCaster has no token for (UI_DOCTRINE 2, The Tracker's Own Tokens). */
   --tile-prefix-size: 3.4rem;
   --header-bg: #000000;
   --header-ink: #ffffff;
@@ -215,7 +213,7 @@ header #bus[hidden] { display: none; }
 header #bell { display: flex; align-self: stretch; align-items: center; text-decoration: none; border-bottom: 2px solid transparent; }
 header #bell[hidden] { display: none; }
 header #bell.current { border-bottom-color: var(--brand-blue); }
-header #bell[data-colour="grey"] { color: var(--ink-muted); }
+header #bell[data-colour="grey"] { color: var(--header-ink-quiet); }
 header #bell[data-colour="red"] { color: var(--header-alert); }
 header #bell .bell-count { margin-left: var(--space-1); font-size: var(--text-sm); font-weight: 600; line-height: 1; }
 header #bell .bell-count[hidden] { display: none; }

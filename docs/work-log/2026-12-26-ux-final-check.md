@@ -26,3 +26,11 @@ sorting yet (SP-770).
 The doctrine's last section is now a table by rule number: met, an exception
 Dane asked for (with its ticket), or a gap (with its ticket), and what checks
 each one.
+
+Review round 1: the grey bell on the black header now uses the header's quiet
+grey, so it reads as clearly as the menu beside it. Two leftover comments in the
+colour list were removed, and one comment moved back above the function it
+describes. The record of filter bars now names every bar that draws two rows
+(List, Lanes, Waiting on You, Reporting, Console and Search) with its ticket,
+and the sign-in page and Waiting on You were walked at both widths (neither
+scrolls sideways).

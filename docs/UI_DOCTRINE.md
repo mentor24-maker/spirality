@@ -507,7 +507,7 @@ Walked on 2026-12-26 (SP-760), rule by rule against Alphire UX sections 1 to
 10, with the made-up data of `node tracker/demo.mjs`, never the live tracker.
 Pages opened in a real browser at 1440 and 1024 pixels wide: Tasks (List, Lanes,
 Console), Search, Task Details, Projects, Users, Topics, Docs, Reporting, API
-Usage, Settings, the Add Task box, a delete dialog and the page for a ticket that
+Usage, Settings, Waiting on You, the sign-in page, the Add Task box, a delete dialog and the page for a ticket that
 does not exist. At each width the walk checked that the page does not scroll
 sideways and that each filter bar is one row. A rule is **met**, an
 **exception** (Dane asked for the difference; the ticket is named) or a **gap**
@@ -521,7 +521,7 @@ own words.
 | 2.1 No literal colour or size | Met: every colour, font size, corner and gap outside `:root` is a token. | `cssTokens.test.mjs` |
 | 2.2 Shared names and values | Met: the shared group comes first in `:root`, with a recorded fingerprint. | `cssTokens.test.mjs` |
 | 2.3 A new colour gets a name first | Met: no literal colour outside `:root`. | `cssTokens.test.mjs` |
-| 2.4 Text readable on its ground | Met: the four darkened pairs are checked at 4.5:1. White on the Save green stays as Dane chose it (2026-08-30). | `cssTokens.test.mjs` |
+| 2.4 Text readable on its ground | Met: the four darkened pairs are checked at 4.5:1. The grey bell on the black header uses the header's quiet ink (`--header-ink-quiet`, about 8:1), not the page's muted grey. White on the Save green stays as Dane chose it (2026-08-30). | `cssTokens.test.mjs` |
 | 2.5 The font | Met: the system font, with antialiasing; `body` sets its background. | The walk |
 | 2.6 An app's own tokens come after the shared ones | Met: the own group follows the shared group and repeats none of its names. | `cssTokens.test.mjs` |
 | 3.1 and 3.2 Every button is `btn` plus a kind | Met, apart from the listed exceptions: the sort button, the dialog's corner ×, the message strip's ×, the black link and the icon buttons. | `buttonKinds.test.mjs` |
@@ -536,7 +536,7 @@ own words.
 | 4.2 and 4.3 A plain title, one line under it | Met: the trail shows where a page nests; the title is the bare name. | The walk |
 | 4.4 Three heading levels, none bigger than the title | Exception: the pods' headings (the Pipeline Stages pod's 24px, SP-727) are bigger than the sections under them, and at 28px the Tasks title is above them. Everything else is met. | `titleRow.test.mjs` |
 | 4.5 No spaced capitals, no pill as a heading | Met. | The walk |
-| 4.6 A toolbar under the title is one row | Gap: the Tasks bar draws on two rows at 1024 pixels wide (SP-769). | The walk |
+| 4.6 A toolbar under the title is one row | Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console (its Features buttons) and Search (its Search box) are two rows at both 1440 and 1024 (SP-771). | The walk |
 | 5.1 and 5.2 The tab bar and the tab | Exception: List / Lanes / Console sit at the right of the Tasks title row, their line as wide as the tabs (SP-326, SP-362); the Settings tabs have a row of their own. | `titleRow.test.mjs` |
 | 5.3 Tabs reachable from the keyboard | Met: the tabs are links with `aria-current`. | `titleRow.test.mjs` |
 | 6.1 A permanent label on every box | Met: a visible label, or an `aria-label`. | `forms.test.mjs` |
@@ -561,7 +561,7 @@ own words.
 | 8.7 Sorting is a button with `aria-sort` | Met. | `tablesDialogs.test.mjs` |
 | 8.8 A new list takes the shape of the one beside it | Met as far as the walk saw; no test holds it. | The walk |
 | 8.9 No `style=""` | Met in the source; the Lanes and Console pages set sizes from the script, which the page's rules allow. | `cssTokens.test.mjs` |
-| 8.10 A filter bar is one row | Met for the Docs reference filter, made one row in SP-760 (the hint moved under the bar). Gap: the Tasks bar at 1024 pixels wide (SP-769). | The walk |
+| 8.10 A filter bar is one row | Met for the Docs reference filter, made one row in SP-760 (the hint moved under the bar). Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console (its Features buttons) and Search (its Search box) are two rows at both 1440 and 1024 (SP-771). | The walk |
 | 9.1 to 9.3 Dialogs | Met: as wide as what is in them, at most 56ch of text, closing with Escape. | `tablesDialogs.test.mjs` |
 | 10.1 Icons, stroke 1 | Met. | `cssTokens.test.mjs` |
 | 10.2 `!important` | Met: `app.css` holds none. | The walk |

@@ -10,7 +10,6 @@
 
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
-/** Text made safe to place anywhere in HTML, inside or outside an attribute. */
 /**
  * The sentence for an empty project list (Alphire UX 7.4): it says which empty
  * it is. `yourProjectsOnly` is GET /projects' word that the caller sees only
@@ -22,6 +21,7 @@ export function noProjectsLine(yourProjectsOnly, whatItHolds = 'there is nothing
   return onProjectsPage ? `No project is set up yet, so ${whatItHolds}. Set Up a Project adds the first.` : `No project is set up yet, so ${whatItHolds}. Set one up on the Projects page.`;
 }
 
+/** Text made safe to place anywhere in HTML, inside or outside an attribute. */
 export function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c]);
 }
