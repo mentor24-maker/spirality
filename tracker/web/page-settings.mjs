@@ -154,12 +154,12 @@ function showSettingsTab(id) {
  * the message strip, never beside the button (SP-758).
  */
 // What the strip's × does to the refusals kept beside Settings rows; drawPipelineControls sets it.
-let closeRefusals = () => {};
+let closeRefusals = (_id) => {};
 let watchingClose = false;
 
 function drawPipelineControls(box, views) {
   // Registered on first use, never at load: app.mjs imports this file (the page import cycle).
-  if (!watchingClose) { watchingClose = true; onMessageClosed(() => closeRefusals()); }
+  if (!watchingClose) { watchingClose = true; onMessageClosed((id) => closeRefusals(id)); }
   // A row whose Save was refused (SP-758): what was typed and the refusal, written in red beside its own row at once and
   // kept there until that row is saved again or the strip's error is closed with its ×. A later Save on another row redraws
   // the section, so each box's value as it stands then is read first and put back after, and the red line written again.
@@ -185,10 +185,12 @@ function drawPipelineControls(box, views) {
     refusal.textContent = text;
     (isRelease(id) ? target : target.querySelector('td.save'))?.append(refusal);
   };
-  // The strip's × closes the refusal for good: it is not written again beside its row.
-  closeRefusals = () => {
-    for (const { id } of memory.refusals()) rowOf(id)?.querySelector('.row-error')?.remove();
-    memory.close();
+  // The × on a refusal's own message closes that refusal for good: it is not written again beside its row. The strip
+  // shows one message at a time, each tagged with its row's id; a × on any other message drops no refusal.
+  closeRefusals = (closed) => {
+    if (closed == null || !memory.refusals().some((r) => r.id === closed)) return;
+    rowOf(closed)?.querySelector('.row-error')?.remove();
+    memory.close(closed);
   };
   const draw = () => {
     // A box open before the redraw stays open after it (SP-289).
@@ -247,7 +249,7 @@ function drawPipelineControls(box, views) {
       buttonsNow().forEach((b, i) => { b.disabled = wasOff[i] ?? false; });
       memory.refuse(id, '', `Not saved: ${err.message}`);
       markRefused(memory.refusals().find((r) => r.id === id));
-      showMessage({ kind: 'error', text: `Not saved: ${err.message}` }, { inPlace: true });
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}`, id }, { inPlace: true });
     }
   };
   const save = async (slug, tr, button) => {
@@ -278,7 +280,7 @@ function drawPipelineControls(box, views) {
       if (live) live.disabled = false;
       memory.refuse(id, raw, `Not saved: ${err.message}`);
       markRefused(memory.refusals().find((r) => r.id === id));
-      showMessage({ kind: 'error', text: `Not saved: ${err.message}` }, { inPlace: true });
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}`, id }, { inPlace: true });
     }
   };
   draw();

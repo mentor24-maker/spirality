@@ -57,7 +57,7 @@ test('showMessage shows one message at a time: an error until its ×, others for
   assert.match(show, /if \(!inPlace\) window\.scrollTo\(\{ top: 0 \}\);\s*messageTimer = setTimeout\(clearMessage, SAVED_CARD_MS\);/, 'after a Save: the top, the card, three seconds');
   assert.match(app, /function messageStays\(said\) \{\s*return said\.kind === 'error' \|\| \(said\.kind === 'info' && said\.text\.endsWith\('…'\)\);/, 'a progress line is not put on the four-second timer');
   assert.match(show, /if \(!inPlace\) messages\.scrollIntoView\(\{ block: 'nearest' \}\);\s*if \(!messageStays\(said\)\) messageTimer = setTimeout\(clearMessage, MESSAGE_CLOSES_MS\);/, 'an error waits for its ×');
-  assert.match(app, /if \(!e\.target\.closest\('\.message-close'\)\) return;\s*clearMessage\(\);\s*for \(const fn of closedWatchers\) fn\(\);/);
+  assert.match(app, /if \(!e\.target\.closest\('\.message-close'\)\) return;\s*const closed = messageId;\s*clearMessage\(\);\s*for \(const fn of closedWatchers\) fn\(closed\);/);
   // SP-757: a row save keeps the reader's place; the strip sticks to the window top instead of scrolling the page.
   assert.match(show, /messages\.classList\.toggle\('in-place', inPlace\);/);
   const css = WEB('app.css');
@@ -140,11 +140,11 @@ test('SP-758: a failed Save on Settings and on Projects says so and keeps what w
   const save = settings.slice(settings.indexOf('const save = async'), settings.indexOf('  draw();\n  // While a pause is draining'));
   // The page is redrawn only after a success; a failure frees the button and leaves every box as typed.
   assert.match(save, /views = views\.map\(\(v\) => \(v\.project\.slug === slug \? answer : v\)\);\s*memory\.succeed\(id\);\s*draw\(\);/);
-  assert.match(save, /catch \(err\) \{[^]*?live\.disabled = false;\s*memory\.refuse\(id, raw, `Not saved: \$\{err\.message\}`\);\s*markRefused\([^\n]*\);\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*\}/);
+  assert.match(save, /catch \(err\) \{[^]*?live\.disabled = false;\s*memory\.refuse\(id, raw, `Not saved: \$\{err\.message\}`\);\s*markRefused\([^\n]*\);\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}`, id \}, \{ inPlace: true \}\);\s*\}/);
   assert.doesNotMatch(save.slice(save.indexOf('catch (err)')), /draw\(\)/, 'a failed Save never redraws over what was typed');
   const move = settings.slice(settings.indexOf('const moveRelease'), settings.indexOf('const save = async'));
   assert.doesNotMatch(move.slice(move.indexOf('catch (err)')), /draw\(\)/, 'a failed release move never redraws');
-  assert.match(move, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
+  assert.match(move, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}`, id \}, \{ inPlace: true \}\);/);
   const projects = WEB('page-projects.mjs');
   const edit = projects.slice(projects.indexOf("const saved = await api('PATCH'"));
   assert.match(edit, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*button\.disabled = false;/);
@@ -159,7 +159,8 @@ test('SP-758: on Settings the refusal is written beside its row at once, and aga
   assert.match(settings, /memory\.remember\(\(id\) => /, 'the boxes are read before a redraw');
   assert.match(settings, /for \(const refusal of memory\.refusals\(\)\) markRefused\(refusal\);/, 'every refused row is put back after it');
   assert.match(settings, /refusal\.className = 'error row-error';\s*refusal\.setAttribute\('role', 'alert'\);\s*refusal\.textContent = text;/, 'the refusal, in red, as an alert');
-  assert.match(settings, /onMessageClosed\(\(\) => closeRefusals\(\)\)/, 'the strip\'s × drops the refusals');
+  assert.match(settings, /onMessageClosed\(\(id\) => closeRefusals\(id\)\)/, 'the × on a message drops only the refusal of the row it was shown for');
+  assert.equal((settings.match(/text: `Not saved: \$\{err\.message\}`, id \}/g) ?? []).length, 2, 'a refused row Save and a refused release move tag their message with the row');
 });
 
 test('SP-758: Settings remembers refusals: two in a row both stay, a correction survives another row\'s Save, a slow refusal overtaken by another Save still finds its row', () => {
@@ -193,8 +194,33 @@ test('SP-758: Settings remembers refusals: two in a row both stay, a correction 
   // Trying the same row again takes its old refusal away; the strip's × drops them all.
   o.begin('a', '3');
   assert.deepEqual(o.refusals(), []);
-  m.close();
-  assert.deepEqual(m.refusals(), [], '× means they do not come back');
+  // The × on one row's message drops that row's refusal only; a × on a message with no row drops none.
+  m.close('a');
+  assert.deepEqual(m.refusals().map((r) => r.id), ['b'], 'a is closed, b was never closed and stays');
+  m.close(null);
+  m.close('zzz');
+  assert.deepEqual(m.refusals().map((r) => r.id), ['b'], 'a × on another message drops none');
+});
+
+test('SP-758: the strip tells each × watcher which message was closed, and a failed route() after a save still says what was saved', () => {
+  const app = pageScript();
+  assert.match(app, /messageId = said\.id \?\? null;/, 'a message keeps the id its page gave it');
+  assert.match(app, /const closed = messageId;\s*clearMessage\(\);\s*for \(const fn of closedWatchers\) fn\(closed\);/, 'watchers are told which message was closed');
+  const body = app.slice(app.indexOf('function showResultAfterRoute'), app.indexOf('/** What a redraw was asked to say')).replace(/export /g, '');
+  const run = (drew, me) => {
+    const shown = [];
+    new Function('showMessage', 'me', `${body}; showResultAfterRoute(${drew}, { kind: 'success', text: 'Saved Alpha.' }, { inPlace: true });`)((said, opts) => shown.push({ said, opts }), me);
+    return shown;
+  };
+  assert.deepEqual(run(true, {}), [{ said: { kind: 'success', text: 'Saved Alpha.' }, opts: { inPlace: true } }], 'a page drawn: the result as it is');
+  const failed = run(false, {});
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].said.kind, 'error');
+  assert.equal(failed[0].said.text, 'Saved Alpha. The page could not be read again.', 'the save is not lost');
+  assert.deepEqual(run(false, null), [], 'signed out: the sign-in form speaks');
+  const projects = WEB('page-projects.mjs');
+  assert.equal((projects.match(/showResultAfterRoute\(await route\(\)/g) ?? []).length, 4, 'Add Project, Edit Project, the setup answers and Start Setup');
+  assert.doesNotMatch(projects, /if \(await route\(\)\)/);
 });
 
 test('SP-758: a redraw that returns early still shows the step\'s result, and route() says whether it drew the page', async () => {

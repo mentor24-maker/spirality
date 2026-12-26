@@ -306,7 +306,7 @@ test('the Edit project form is a person\'s only, filled in, with the slug and pr
   assert.match(form, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
   assert.ok(!/main\.innerHTML/.test(form.slice(form.indexOf("addEventListener('submit'"))), 'a refused save never redraws the form, so nothing typed is lost');
   // Saving opens the details page, which reads the project back from the server.
-  assert.match(form, /history\.pushState\(null, '', `\/projects\/\$\{encodeURIComponent\(saved\.slug\)\}`\);\n\s+if \(await route\(\)\)/);
+  assert.match(form, /history\.pushState\(null, '', `\/projects\/\$\{encodeURIComponent\(saved\.slug\)\}`\);\n\s+showResultAfterRoute\(await route\(\)/);
   assert.match(app, /const editProject = \/\^\\\/projects\\\/\(\[\^\/\]\+\)\\\/edit\$\/\.exec\(location\.pathname\);/);
 });
 

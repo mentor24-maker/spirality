@@ -1264,6 +1264,8 @@ const messages = document.getElementById('messages');
 let messageTimer = null;
 // Counts every message shown, so a redraw can tell whether its draw said anything (redrawAfter).
 let messagesShown = 0;
+// The id a page gave the message now on the strip (the row an error belongs to), or null.
+let messageId = null;
 
 /** Empty the strip. */
 function clearMessage() {
@@ -1272,6 +1274,7 @@ function clearMessage() {
   messages.hidden = true;
   messages.classList.remove('in-place');
   messages.innerHTML = '';
+  messageId = null;
 }
 
 /** True while the strip holds exactly this text. */
@@ -1282,6 +1285,17 @@ export function messageIs(text) {
 /** Take back a progress line ("Filing…") once the step it names is over: only when the strip still holds exactly it, so an error shown meanwhile stays until its ×. */
 export function clearMessageIf(text) {
   if (messageIs(text)) clearMessage();
+}
+
+/**
+ * After a step that changed something and then drew the page again with route(): `drew` is route()'s answer. When the
+ * page was drawn, the result goes up as it is; when it was not and the reader is still signed in, the result goes up
+ * with "The page could not be read again", so a change that was made is never lost (SP-758). Signed out says nothing.
+ */
+export function showResultAfterRoute(drew, said, opts = {}) {
+  if (drew) return showMessage(said, opts);
+  if (!me) return;
+  showMessage({ kind: 'error', text: `${said.text} The page could not be read again.` }, { inPlace: opts.inPlace });
 }
 
 /** What a redraw was asked to say, as the strip takes it: `text` as a success, or as an error when `failed`; nothing when there are no words. */
@@ -1324,6 +1338,7 @@ function messageStays(said) {
  */
 export function showMessage(said, { afterSave = false, inPlace = false } = {}) {
   messagesShown += 1;
+  messageId = said.id ?? null;
   clearTimeout(messageTimer);
   messageTimer = null;
   messages.hidden = false;
@@ -1339,12 +1354,14 @@ export function showMessage(said, { afterSave = false, inPlace = false } = {}) {
   if (!messageStays(said)) messageTimer = setTimeout(clearMessage, MESSAGE_CLOSES_MS);
 }
 // What to do when the reader closes a message with its × (a page keeping a refusal beside its row drops it then).
+// Each watcher is told the id the message was shown with (null for a message with none), so it drops only its own.
 const closedWatchers = [];
 export function onMessageClosed(fn) { closedWatchers.push(fn); }
 messages.addEventListener('click', (e) => {
   if (!e.target.closest('.message-close')) return;
+  const closed = messageId;
   clearMessage();
-  for (const fn of closedWatchers) fn();
+  for (const fn of closedWatchers) fn(closed);
 });
 
 // Links inside the page change the address without reloading it.

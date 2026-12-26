@@ -213,7 +213,7 @@ export function renderReleaseGroup(r) {
  * What the Settings page remembers about its rows' Saves across a redraw (SP-758): the ones refused, with what was typed
  * and the refusal, and the ones still in flight, with what was sent. A row is known by `project|setting`. Another row's
  * Save redraws the whole section, so before it the boxes are read (`remember`) and after it the page puts back each
- * refusal beside its row and each value in flight; a refusal goes only when that row is tried again or the strip's × closes it.
+ * refusal beside its row and each value in flight; a refusal goes only when that row is tried again or the × on its own message closes it.
  */
 export function refusalMemory() {
   const refused = new Map();
@@ -236,7 +236,7 @@ export function refusalMemory() {
     refusals() { return [...refused].map(([id, e]) => ({ id, value: e.value, text: e.text })); },
     /** The Saves still in flight, whose boxes keep what was sent and stay off. */
     inFlight() { return [...sending].map(([id, e]) => ({ id, value: e.value })); },
-    /** The strip's × was pressed: no refusal is written again. */
-    close() { refused.clear(); },
+    /** The strip's × was pressed on the message of row `id`: only that row's refusal is not written again. A × on a message with no row (null) drops none. */
+    close(id) { if (id != null) refused.delete(id); },
   };
 }

@@ -41,3 +41,7 @@ Edit Project, Add Project and the setup answers no longer show a green "Saved"
 over a page that failed to load: the page's draw now says whether it worked.
 A redraw that stops early (a project that is gone, no projects to show) still
 shows what was done. New tests run the behaviour, not only the source text.
+
+### Third review round
+
+Two faults were left. On the Settings page, pressing × on one error also wiped the red lines of other rows whose errors nobody had closed, so a typed value could be lost without a word. Now each error on the strip carries the row it belongs to, and × drops only that row's red line; an error from anywhere else drops none. And when a project was saved but the page then failed to load, the result was lost: it is now shown with "The page could not be read again." New tests run both behaviours.

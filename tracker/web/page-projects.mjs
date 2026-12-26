@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
-import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, redrawAfter, resultSaid } from './app.mjs';
+import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
 
@@ -452,7 +452,7 @@ export async function drawCreateProject() {
       });
       history.pushState(null, '', `/projects/${encodeURIComponent(made.slug)}`);
       // route() empties the strip for a page opened anew, so the result goes up after the redraw, and only if the page was drawn.
-      if (await route()) showMessage({ kind: 'success', text: `Added ${made.name ?? made.slug}.` }, { inPlace: true });
+      showResultAfterRoute(await route(), { kind: 'success', text: `Added ${made.name ?? made.slug}.` }, { inPlace: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the project was not added.');
       showMessage({ kind: 'error', text: `Not added: ${err.message}` }, { inPlace: true });
@@ -529,7 +529,7 @@ export async function drawEditProject(slug) {
       // The answer is the project as read back: an overview that did not stick is said, never passed over.
       if ((saved.overview ?? '') !== (overview.trim() ? overview : '')) throw new Error('the overview did not read back as typed. Try again.');
       history.pushState(null, '', `/projects/${encodeURIComponent(saved.slug)}`);
-      if (await route()) showMessage({ kind: 'success', text: `Saved ${saved.name ?? saved.slug}.` }, { afterSave: true, inPlace: true });
+      showResultAfterRoute(await route(), { kind: 'success', text: `Saved ${saved.name ?? saved.slug}.` }, { afterSave: true, inPlace: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the project was not changed.');
       showMessage({ kind: 'error', text: `Not saved: ${err.message}` }, { inPlace: true });
@@ -623,7 +623,7 @@ export async function drawSetupNew(project) {
       return;
     }
     history.pushState(null, '', `/setup/${encodeURIComponent(slug)}`);
-    if (await route()) showMessage({ kind: 'success', text: 'Saved: the answers are stored on the tracker.' }, { afterSave: true, inPlace: true });
+    showResultAfterRoute(await route(), { kind: 'success', text: 'Saved: the answers are stored on the tracker.' }, { afterSave: true, inPlace: true });
   });
   nameBox?.focus();
 }
@@ -643,7 +643,7 @@ function wireStartButton(slug) {
       return;
     }
     // route() clears the message line, so the message goes up after the redraw, and only if the page was drawn.
-    if (await route()) showMessage({ kind: 'info', text: 'The setup has started; this page follows it.' }, { inPlace: true });
+    showResultAfterRoute(await route(), { kind: 'info', text: 'The setup has started; this page follows it.' }, { inPlace: true });
   });
 }
 
