@@ -354,17 +354,22 @@ C9, tabs): the List / Lanes / Console switch and the Settings tabs.
 
 - **A message appears once, in one strip** between the header and the page,
   in normal flow, never floating over the work (UI_RULES S9, 2026-11-05).
-  One message at a time; an error stays until its × is pressed, success and
-  information close after four seconds, and the page scrolls the strip into
-  view. Padding 8px 16px, `--text-sm`, weight 500, white text on success
+  One message at a time; an error stays until its × is pressed, a result
+  (success, or information that is not a progress line) closes after four
+  seconds, and the page scrolls the strip into view. A progress line (an
+  information message ending in "…", such as "Saving…") stays until the
+  step it names ends and its result replaces it, or until the sign-in view
+  is drawn, which empties the strip. Padding 8px 16px, `--text-sm`, weight 500, white text on success
   `#2f855a`, error `#c53030`, information `#1a73e8`.
   On the tracker the strip is `div#messages`, right after the header, and a
   button reports there by calling `showMessage` in `tracker/web/app.mjs`
   with its kind (`success`, `error` or `info`) and words; it is never fed by
   copying a note. Opening another page empties it; the page reading itself
-  again every half minute does not. The Settings page's Stage Colours Save is
-  the first to use it (SP-323). The other pages still write a note beside
-  their buttons and move onto the strip a ticket at a time;
+  again every half minute does not. The Settings page's Stage Colours Save was
+  the first to use it (SP-323); List, Lanes, the Console, Waiting on You,
+  Search, Task Details and the Add Task box are on it now (SP-757). The other
+  pages still write a note beside their buttons and move onto the strip a
+  ticket at a time;
   `tracker/messages.test.mjs` counts those notes and fails on a new one. A
   setup field's own note stays beside its box, and a page that cannot be
   drawn at all says so in place of the page.
@@ -372,7 +377,11 @@ C9, tabs): the List / Lanes / Console switch and the Settings tabs.
   saved, then fades by itself after three seconds, with nothing to close
   (MODULE_UI_DOCTRINE §2, Feedback, 2026-11-04). On the tracker it takes the strip's
   place, so there is still one message at a time; a Save asks for it with
-  `showMessage(…, { afterSave: true })`.
+  `showMessage(…, { afterSave: true })`. **A Save on a List row is the
+  exception** (SP-757): the reader is in the middle of a list, so the page
+  does not scroll. Its "Saving…" and its result pass `inPlace: true`, which
+  sticks the strip to the window just under the header, so the message is in view where
+  the reader is.
 - **An error says what happened and what to do, in terms of the thing the
   reader touches, and names the specific thing**; a message that cannot tell
   the cause says what happened and stops ([DOCTRINE.md](DOCTRINE.md) §2.1 to
@@ -472,7 +481,7 @@ Measured 2026-11-15 on `tracker/web/app.css`, `app.mjs` and `render.mjs`.
 | 4 Title row | Followed and checked (SP-322, 2026-11-15; the Tasks row's title 28px and its pod's heading 24px, SP-727): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except on the Tasks pages, whose header is the standard one, drawn by `tasksHeader` (SP-732, SP-733, 2026-12-23); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with List and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650, SP-732 |
 | 5 Tabs | Followed and checked (SP-322, 2026-11-15): List / Lanes / Console and the Settings tabs are one tab bar (`nav.tabs`), links with `aria-current`. List / Lanes / Console sit at the right of the Tasks title row (SP-326, 2026-11-16), with nothing but the title beside them (SP-362); the Settings tabs on a row of their own. | SP-322, SP-326, SP-362 |
 | 6 Forms | Followed and checked (SP-325, 2026-11-16): one box style from the tokens; boxes sized by `--field-w-number`, `--field-w-short` and `--field-w-long`, none full width, and a box in a table keeps its own width in the table's smaller type; a locked box (read-only or disabled) muted; forms laid out as `.fields`, a short setting's label beside it (`.beside`), a text box's above; every box labelled, and the text inside an empty box an example. The search boxes have a visible label now. | SP-325 |
-| 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. Only the Settings page's Stage Colours Save uses it so far; every other button still writes a note beside itself, and the check stops new ones. | SP-323 |
+| 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. The Tasks pages (List, Lanes, Console, Search), Waiting on You, Task Details and the Add Task box report in it (SP-757, 2026-12-25): a read that fails on the timed refresh keeps the page as drawn and says, in a line at the top of the page and never on the strip, which reads failed (all of them when several do), until a later refresh works; and an error stays through the timed refresh. The other pages still write a note beside their button, and the check stops new ones. | SP-323, SP-757 |
 | 8 Tables | Followed and checked (SP-324, 2026-11-16): black heading rows with white text, every table with headings in a `.table-wrap` with its heading row fixed, sort buttons kept in the heading cell. No table has a filter row yet; the rule for one is in place. | SP-324 |
 | 9 Dialogs | Followed and checked (SP-324): every dialog is `max-content` wide between its own floor and 75% of the screen; text in it at most 56ch. | SP-324 |
 | 10 Small rules | Followed; icon strokes are 1 and checked (SP-320). | SP-320 |

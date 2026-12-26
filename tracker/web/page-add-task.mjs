@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { boardTasks, closestToLaunching, renderClosest, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions, setBoxPick, clearBoxPick, boxPickFor } from './render.mjs';
-import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
+import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, clearMessageIf, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
 
@@ -57,7 +57,7 @@ export function renderAddTask({ projects, project, projectName }) {
           <legend>Pick a Title</legend>
           <div class="choices"></div>
         </fieldset>
-        <div class="row"><button type="submit" class="btn btn-save submit-task">Suggest Titles</button><button type="button" class="btn btn-save suggest-again" hidden>Suggest Again</button><span class="note"></span></div>
+        <div class="row"><button type="submit" class="btn btn-save submit-task">Suggest Titles</button><button type="button" class="btn btn-save suggest-again" hidden>Suggest Again</button></div>
       </form>
       <div class="suggest-side"${suggesting ? '' : ' hidden'}>
         <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
@@ -97,7 +97,7 @@ function renderSuggestPart(project) {
         <ol class="suggestions"></ol>
         <div class="suggest-map" hidden></div>
         <div class="row map-row" hidden><button type="button" class="btn btn-primary file-map">File as One Ticket</button><span class="map-filed"></span></div>
-        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button><span class="file-note note" role="status"></span></div>
+        <div class="row file-row" hidden><button type="button" class="btn btn-primary file-order">File in This Order</button><button type="button" class="btn file-mine" hidden>File My Steps as One Checklist</button></div>
       </div>`;
 }
 
@@ -301,11 +301,13 @@ export function wireAddTask(shown, view, adding, tasks = null) {
       show();
     }
   });
-  const note = form.querySelector('.note');
-  const say = (text, kind = 'quiet') => {
-    note.className = kind ? `note ${kind}` : 'note';
-    note.textContent = text;
+  // Every result goes to the message strip (UI_DOCTRINE 7); a progress line is taken back once the step it names is over.
+  let progress = '';
+  const say = (text, kind = 'info') => {
+    progress = kind === 'error' ? '' : text;
+    showMessage({ kind, text });
   };
+  const unsay = () => clearMessageIf(progress);
   for (const m of modes) {
     m.addEventListener('change', () => {
       if (!m.checked) return;
@@ -313,7 +315,6 @@ export function wireAddTask(shown, view, adding, tasks = null) {
       try { localStorage.setItem(TITLE_MODE_KEY, mode); } catch { /* the box still works; it opens on Suggest a Title next time */ }
       stage = 'ask';
       show();
-      say('', '');
     });
   }
   const busy = (on) => {
@@ -350,7 +351,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     choiceList.innerHTML = renderTitleChoices({ own: mode === 'own' ? title.value : null, titles });
     stage = 'pick';
     show();
-    say('', '');
+    unsay();
     busy(false);
     choiceList.querySelector('input:checked')?.focus();
   };
@@ -388,7 +389,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
       if (choice === 'move') into = suggest.slug;
       else if (choice !== 'keep') {
         // Closed: nothing filed, the text and the choice stay in the form.
-        say('', '');
+        unsay();
         busy(false);
         button.focus();
         return;
@@ -419,7 +420,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
         notUploaded.push({ name: file.name, why: 'over 10 MB' });
         continue;
       }
-      note.textContent = `Filed ${ticket.id}. Uploading ${file.name}…`;
+      say(`Filed ${ticket.id}. Uploading ${file.name}…`);
       try {
         await uploadFile(ticket.id, file);
         uploaded.push(file.name);
@@ -436,7 +437,10 @@ export function wireAddTask(shown, view, adding, tasks = null) {
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${ticket.id} was filed.`);
       say(`Filed ${ticket.id}, but the page could not be drawn again: ${err.message}`, 'error');
+      return;
     }
+    // The filing step is over and its result is the "Filed" pod, so take the progress line back.
+    unsay();
   });
 }
 
@@ -691,7 +695,13 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
   const fileRow = box.querySelector('.file-row');
   const fileButton = box.querySelector('button.file-order');
   const mineButton = box.querySelector('button.file-mine');
-  const fileNote = box.querySelector('.file-note');
+  // What filing says goes to the message strip (UI_DOCTRINE 7); `lastFiled` is the last one, shown again after the redraw that follows a filing.
+  let lastFiled = { kind: 'info', text: '' };
+  const report = (text, kind = 'info') => {
+    lastFiled = { kind, text };
+    showMessage(lastFiled);
+  };
+  const finish = (text, kind) => report(text, kind === 'error' ? 'error' : 'success');
   const question = main.querySelector('dialog.project-check');
   const path = `/projects/${encodeURIComponent(slug)}/suggest-next`;
   let suggestions = [];
@@ -1058,9 +1068,9 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
         held = undefined;
         show(latest);
       } else drawRows();
-      say(fileNote, text, kind);
+      finish(text, kind);
     };
-    say(fileNote, 'Filing your steps as one checklist…');
+    report('Filing your steps as one checklist…');
     let ticket;
     try {
       ticket = await api('POST', `/projects/${encodeURIComponent(slug)}/tickets`, { ...ticketOf, status: 'Requested', ...fromRun(rows) });
@@ -1079,10 +1089,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
       const again = main.querySelector('section.add-task .suggest-next');
       if (again) {
         openAddTask();
-        const line = again.querySelector('.file-note');
-        line.classList.remove('error');
-        line.classList.add('quiet');
-        line.textContent = said;
+        showMessage({ kind: 'success', text: said });
       }
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out after filing: ${said}`);
@@ -1094,7 +1101,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     if (!state || filing || running) return;
     const plan = filingPlan(state);
     if (!plan.kept.length) {
-      say(fileNote, 'Tick at least one suggestion to file.', 'error');
+      report('Tick at least one suggestion to file.', 'error');
       return;
     }
     setFiling(true);
@@ -1111,7 +1118,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
         held = undefined;
         show(latest);
       } else drawRows();
-      say(fileNote, text, kind);
+      finish(text, kind);
     };
     const filedNow = [];
     const unchecked = [];
@@ -1121,7 +1128,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
       : '');
     for (const i of plan.file) {
       const s = suggestions[i];
-      say(fileNote, `${named()}Checking the project for "${s.title}"…`);
+      report(`${named()}Checking the project for "${s.title}"…`);
       // The same check as Add Task; one that cannot run files here, and the note says so.
       let suggest = null;
       try {
@@ -1136,7 +1143,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
         if (choice === 'move') into = suggest.slug;
         else if (choice !== 'keep') return done(`${named()}${uncheckedLine()}Stopped before "${s.title}": nothing more was filed, and no order was set. Press File in This Order again to go on.`, 'error');
       }
-      say(fileNote, `${named()}Filing "${s.title}"…`);
+      report(`${named()}Filing "${s.title}"…`);
       let ticket;
       try {
         ticket = await api('POST', `/projects/${encodeURIComponent(into)}/tickets`, { name: s.title, description: s.description ?? '', status: 'Requested', ...fromRun([i]) });
@@ -1175,7 +1182,7 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
       order.leftAlone.length ? `${andList(order.leftAlone.map((t) => t.id))} ${order.leftAlone.length === 1 ? 'is' : 'are'} already past Requested, so ${order.leftAlone.length === 1 ? 'its' : 'their'} place was left alone.` : '',
       gone.length ? `${andList(gone)} ${gone.length === 1 ? 'is' : 'are'} no longer in this project (deleted or moved), so ${gone.length === 1 ? 'it was' : 'they were'} left out of the order and unticked.` : '',
     ].filter(Boolean).join(' ');
-    say(fileNote, `${named()}Setting their order…`);
+    report(`${named()}Setting their order…`);
     for (const [project, ids] of order.byProject) {
       try {
         await api('POST', `/projects/${encodeURIComponent(project)}/tickets/order`, { ids });
@@ -1188,17 +1195,12 @@ function wireSuggestNext(slug, view, { shown = slug, keepName = null } = {}) {
     const inOrder = ordered.length ? `In order: ${ordered.join(', ')}.` : 'No order was set: none of them is still in Requested.';
     done(`${named() || 'Nothing new to file. '}${uncheckedLine()}${inOrder}${aside ? ` ${aside}` : ''}`, unchecked.length || order.gone.length ? 'error' : 'quiet');
     // The new tickets show in their stage once the page reads again; the box keeps its rows and says what was filed.
-    const note = fileNote.textContent;
-    const noteKind = fileNote.classList.contains('error') ? 'error' : 'quiet';
+    const note = lastFiled.text;
     try {
       await redrawFiled();
-      const again = main.querySelector('section.add-task .suggest-next');
-      if (again) {
+      if (main.querySelector('section.add-task .suggest-next')) {
         openAddTask();
-        const n = again.querySelector('.file-note');
-        n.classList.remove('quiet', 'error');
-        n.classList.add(noteKind);
-        n.textContent = note;
+        showMessage(lastFiled);
       }
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out after filing: ${note}`);

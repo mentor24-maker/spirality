@@ -952,7 +952,7 @@ export function renderCommentForm(t) {
   return `<form class="add-comment">
         <label for="add-comment">Add a Note for the Loop</label>
         <textarea id="add-comment" required></textarea>
-        <div class="row"><button type="submit" class="btn">Add Comment</button><span class="note"></span></div>
+        <div class="row"><button type="submit" class="btn">Add Comment</button></div>
       </form>`;
 }
 
@@ -972,7 +972,7 @@ export function renderMergeAction({ status, mergePhrase, pullRequest, pullReques
   if (String(status ?? '').toLowerCase() !== READY_TO_LAUNCH || !mergePhrase || !pullRequest) return line;
   if (!offersMerge({ status, mergePhrase, pullRequest, pullRequestState, comments, answerIn, mergeStands })) return '';
   return `${line}<form class="merge-action">
-        <button type="submit" class="btn btn-save">Merge</button><span class="note"></span>
+        <button type="submit" class="btn btn-save">Merge</button>
         <p class="quiet">Posts &ldquo;${escapeHtml(mergePhrase)}&rdquo; as your reply; the relay merges it within a few minutes.</p>
       </form>`;
 }
@@ -1039,7 +1039,7 @@ export function renderCloseAction({ status, closePhrase, comments = [], answerIn
     ? 'the relay closes it within a few minutes once its work is merged'
     : 'the relay closes it on its next pass, a few minutes from now';
   return `<form class="close-action">
-        <button type="submit" class="btn btn-save">Close</button><span class="note"></span>
+        <button type="submit" class="btn btn-save">Close</button>
         <p class="quiet">Posts &ldquo;${escapeHtml(closePhrase)}&rdquo; as your reply; ${when}.</p>
       </form>`;
 }
@@ -1073,7 +1073,7 @@ export function renderGoAction(t = {}) {
   if (answerControl(t)?.kind !== 'go-button') return '';
   const { goPhrase } = t;
   return `<form class="go-action">
-        <button type="submit" class="btn btn-save">Go</button><span class="note"></span>
+        <button type="submit" class="btn btn-save">Go</button>
         <p class="quiet">Posts &ldquo;${escapeHtml(goPhrase)}&rdquo; as your reply; the relay queues it on its next pass.</p>
       </form>`;
 }
@@ -1375,11 +1375,11 @@ export const HELD_REPORT_STATUS_LINE = 'It waits on you to Approve or Reject it 
 export function renderBugReportActions(t) {
   if (!heldBugReport(t)) return '';
   return `<form class="approve-action">
-        <button type="submit" class="btn btn-save">Approve</button><span class="note"></span>
+        <button type="submit" class="btn btn-save">Approve</button>
         <p class="quiet">Moves it to Requested; the intake lane writes it up as a spec for you to say go to.</p>
       </form>
       <form class="reject-action">
-        <button type="submit" class="btn btn-danger">Reject</button><span class="note"></span>
+        <button type="submit" class="btn btn-danger">Reject</button>
         <p class="quiet">Moves it to Live with the ${escapeHtml(WONT_DO_TAG)} tag and a note that nothing shipped.</p>
       </form>
       <p class="held-report quiet">${escapeHtml(HELD_REPORT_LINE)}</p>`;
@@ -1440,7 +1440,7 @@ export function deleteRefusal(id, err) {
 export function renderDeleteAction({ status }) {
   if (!canDelete(status)) return '';
   return `<form class="delete-action">
-        <button type="submit" class="btn btn-danger">Delete</button><span class="note"></span>
+        <button type="submit" class="btn btn-danger">Delete</button>
         <p class="quiet">Nobody has started this ticket yet, so it can still be deleted, with its comments.</p>
       </form>`;
 }
@@ -1509,12 +1509,11 @@ export function renderEditPanel({ name, description, status, priority, tags = []
     : `<div class="row"><input id="edit-name" class="field-long" type="text" value="${escapeHtml(name)}" required><button type="submit" class="btn btn-save">Save</button></div>`;
   return `<details class="edit" open>
       <summary>Change This Ticket</summary>
-      <p class="note edit-note" role="status"></p>
       <form class="edit-fields fields">
         <div class="beside"><label for="edit-priority">Priority</label>
-        <div class="row"><select id="edit-priority" data-field="priority">${priorityOptions}</select><span class="note" data-note="priority"></span></div></div>
+        <div class="row"><select id="edit-priority" data-field="priority">${priorityOptions}</select></div></div>
         <div class="beside"><span class="label">Tags</span>
-        <div class="row"><span class="tags">${chips || '<span class="quiet">none</span>'}</span><span class="note" data-note="tags"></span></div></div>
+        <div class="row"><span class="tags">${chips || '<span class="quiet">none</span>'}</span></div></div>
         <div class="beside"><label for="edit-tag">Add a Tag</label>
         <input id="edit-tag" type="text" placeholder="docs" aria-describedby="edit-tag-hint">
         <span class="hint" id="edit-tag-hint">Type a tag and press Enter.</span></div>
@@ -1524,9 +1523,9 @@ export function renderEditPanel({ name, description, status, priority, tags = []
         <select id="edit-topic" aria-describedby="edit-topic-hint">${topicOptions}</select>
         <span class="hint" id="edit-topic-hint">${known.length ? 'Pick one of the project\'s topics.' : 'This project has no topics yet: make one on the <a href="/topics">Topics</a> page.'}</span></div>
         <div class="beside"><label for="edit-assignee">Assigned To</label>
-        <div class="row"><select id="edit-assignee" data-field="assignee">${who}</select><span class="note" data-note="assignee"></span></div></div>
+        <div class="row"><select id="edit-assignee" data-field="assignee">${who}</select></div></div>
         <div class="beside"><label for="edit-status">Status</label>
-        <div class="row"><select id="edit-status" data-field="status">${statusOptions}</select><span class="note" data-note="status"></span></div></div>
+        <div class="row"><select id="edit-status" data-field="status">${statusOptions}</select></div></div>
         <div class="beside"><label for="edit-type">Type</label>
         <div class="row"><select id="edit-type" data-field="type">${classOptions('type', type)}</select></div></div>
         <div class="beside"><label for="edit-started-by">Started By</label>
@@ -1537,10 +1536,10 @@ export function renderEditPanel({ name, description, status, priority, tags = []
       <form class="edit-name">
         <label for="edit-name">Name</label>
         ${nameField}
-        <span class="note" data-note="name"></span>
+        
       </form>
       <form class="edit-description">
-        <div class="row"><label for="edit-description">Description</label><button type="button" class="btn edit-open">Edit</button><span class="note" data-note="description"></span></div>
+        <div class="row"><label for="edit-description">Description</label><button type="button" class="btn edit-open">Edit</button></div>
         <div class="editor" hidden>
           <textarea id="edit-description">${escapeHtml(description ?? '')}</textarea>
           <div class="row"><button type="submit" class="btn btn-save">Save</button><button type="button" class="btn edit-cancel">Cancel</button></div>

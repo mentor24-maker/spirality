@@ -214,6 +214,7 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   assert.match(refresh, /if \(!changed \|\| lastDrawn !== drawn \|\| drawn\.address !== here\(\) \|\| hold\(\)\) return;/, 'and again before drawing');
   assert.match(refresh, /await route\(\{ place: keepPlace\(\) \}\);/);
   assert.match(refresh, /catch \(err\) \{\s*if \(err instanceof SignedOut\) drawSignIn\(\);\s*\}/, 'a failed read leaves the page as it is');
+  assert.match(refresh, /if \(failed\.length\) return showStale\(failed\);/, 'and says, beside the page, which reads failed (SP-757)');
   // Only Waiting on you, the board and list, and a ticket keep themselves current.
   const route = /async function route\(\{ place = null \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(route, /lastDrawn = ticket \|\| project \|\| tasks \|\| isNew \|\| waiting \|\| mlist \? \{ address: here\(\), reads \} : null;/);
@@ -223,7 +224,7 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   assert.match(/async function drawAgain\(draw, \{ moved = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0], /await draw\(\);\s*if \(recording === reads && lastDrawn && \(moved \|\| lastDrawn\.address === here\(\)\)\) lastDrawn = \{ address: here\(\), reads, \.\.\.\(lastDrawn\.ticking \? \{ ticking: true \} : \{\}\) \};/);
   assert.equal(app.match(/await drawTicket\(t\.id/g), null, 'every in-page ticket redraw goes through drawAgain');
   assert.equal((app.match(/await drawAgain\(\(\) => (draw(Ticket|Project|View)|again)\(/g) ?? []).length, 11, 'SP-208 added the List view priority save; SP-251 the Suggest Next Tasks filing; SP-287 the bug report buttons; SP-291 the Add Comment box; SP-373 the Change panel Upload; SP-423 the Your Answer dropdown; SP-561 File as One Ticket; SP-563 File My Steps as One Checklist; SP-613 took the reply box away; SP-626 the answer buttons; SP-722 made the three Suggest filings one call, redrawFiled');
-  assert.match(route, /if \(place && !\(err instanceof SignedOut\)\) return;/, "a beat's failed draw does not replace the page with an error");
+  assert.match(route, /if \(place && !\(err instanceof SignedOut\)\) return began\.seq === drawSeq && began\.address === here\(\) \? showStale\(/, "a beat's failed draw does not replace the page with an error, and says so beside it");
   assert.match(/function keepPlace\(\) \{[\s\S]*?\n\}/.exec(app)[0], /main\.querySelectorAll\('details'\)[\s\S]*window\.scrollTo\(0, y\);/);
   // Every GET of a draw is kept; a write counts as a save under way until it answers.
   const api = /async function api\(method, path, body, \{ unrecorded = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0];
