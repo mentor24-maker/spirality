@@ -13,6 +13,7 @@ import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
 import { askFirst, keepHeld } from './page-dialog.mjs';
+import { wireFilterFit } from './page-filter-fit.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -695,6 +696,9 @@ function wireTicketLookup(answer) {
       route();
     } else if (!quiet) {
       main.querySelector('.search-answer').innerHTML = `<p class="quiet search-note">${escapeHtml(found.note)}</p>`;
+      // The note sits under the bar: close an open Filters panel so it does not cover it.
+      const open = main.querySelector('.filters-button[aria-expanded="true"]');
+      if (open) { open.click(); open.focus(); }
     }
   };
   form.addEventListener('submit', (e) => {
@@ -758,8 +762,18 @@ export async function drawSearch(params, { filed = null, unchecked = false, uplo
   wirePipeline();
   refreshPipeline();
   wireSearch();
+  // SP-771: when the bar cannot fit one row, every filter folds into the Filters panel, leaving Search, Filters and Clear (Alphire UX 8.10).
+  wireFilterFit({
+    key: 'search',
+    fold: ['.search-filters'],
+    clear: () => {
+      for (const select of main.querySelectorAll('.search-filters select')) select.value = '';
+      history.pushState(null, '', searchAddress(''));
+      route();
+    },
+  });
   wireTicketLookup({ ...answer, tickets: answer.tickets ?? [] });
-  if (!answer.query) main.querySelector('form.search input').focus();
+  if (!answer.query && main.querySelector('.filters-panel')?.hidden !== false) main.querySelector('form.search input').focus();
 }
 
 /**

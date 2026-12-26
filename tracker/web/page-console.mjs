@@ -9,6 +9,7 @@
  */
 import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick } from './render.mjs';
 import { keepHeld } from './page-dialog.mjs';
+import { wireFilterFit } from './page-filter-fit.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch, applyKeptFilters, heldTopic, wireKeptTopic, keepPickedFilters } from './page-tasks.mjs';
 import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
@@ -345,6 +346,27 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   }
   wireKeptTopic();
   wireSearch();
+  // SP-771: when the bar cannot fit one row, the pickers and the Features key fold into the Filters panel (Alphire UX 8.10).
+  wireFilterFit({
+    key: 'console',
+    fold: ['.project-picker', '.topic-picker', '.class-filters', '.feature-key'],
+    clear: () => {
+      // Every picker back to Any, the Search box empty, and All Projects; the Features key is a dimmer, not a filter, so it stays.
+      for (const name of Object.keys(pickedClass)) delete pickedClass[name];
+      const topic = main.querySelector('.topic-picker select');
+      if (topic) topic.value = '';
+      keepPickedFilters();
+      const search = main.querySelector('form.search input');
+      if (search) search.value = '';
+      const project = main.querySelector('.project-picker select');
+      if (project && project.value !== '') {
+        project.value = '';
+        project.dispatchEvent(new Event('change'));
+      } else {
+        drawConsole().catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+      }
+    },
+  });
   placeOnMap();
   showLanesRunning();
   for (const el of main.querySelectorAll('[data-stage]')) {
