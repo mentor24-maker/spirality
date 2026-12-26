@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { askFirst, renderAsk, ASK_TONES } from './web/page-dialog.mjs';
+import { askFirst, renderAsk, isAsking, closeAsk, ASK_TONES } from './web/page-dialog.mjs';
 import { PAGE_SCRIPTS } from './pageScripts.mjs';
+import { redrawHold } from './web/render.mjs';
 
 const WEB = fileURLToPath(new URL('./web/', import.meta.url));
 const read = (name) => readFileSync(`${WEB}${name}`, 'utf8');
@@ -103,7 +104,8 @@ test('the dialog shows the question, the named button in its tone and a white Ca
   assert.equal(d.find('ask-question').textContent, 'Delete SP-12?');
   assert.equal(buttonNamed(d, 'Delete').className, 'btn btn-danger ask-go');
   assert.equal(buttonNamed(d, 'Cancel').className, 'btn ask-cancel');
-  assert.equal(d.find('close').attrs['aria-label'], 'Close');
+  assert.equal(d.find('close').attrs['aria-label'], 'Dismiss', 'the × is not named like the go-ahead Close');
+  assert.equal(d.attrs['aria-labelledby'], d.find('ask-question').attrs.id ?? 'ask-question', 'the question names the dialog');
   buttonNamed(d, 'Delete').click();
   assert.equal(await asked, true);
   assert.equal(shown(), undefined, 'the dialog is gone');
@@ -118,7 +120,7 @@ test('Cancel, the corner ×, Escape and a click outside each answer no and write
     if (how === 'cancel') buttonNamed(d, 'Cancel').click();
     if (how === 'close') d.find('close').click();
     if (how === 'escape') assert.equal(d.fire('cancel').prevented, true, 'Escape is handled by the dialog, not left to close it unread');
-    if (how === 'outside') d.fire('click', { target: d });
+    if (how === 'outside') d.fire('click', { target: d, clientX: -5, clientY: 5 });
     assert.equal(await asked, false, how);
     assert.equal(doc.activeElement, opener, how);
   }
@@ -177,4 +179,46 @@ test('a rename asks with a text box holding the old name: the button answers the
   const entered = askFirst({ question: 'q', button: 'Rename', tone: 'choice', value: 'a.txt', doc });
   shown().all('input')[0].fire('keydown', { key: 'Enter' });
   assert.equal(await entered, 'a.txt');
+});
+
+test('a click on the dialog\'s own padding is not a click outside: the typed name stays', async () => {
+  const { doc, shown } = page();
+  const asked = askFirst({ question: 'q', button: 'Rename', tone: 'choice', value: 'a.txt', doc });
+  const d = shown();
+  d.getBoundingClientRect = () => ({ left: 10, right: 110, top: 10, bottom: 60 });
+  d.fire('click', { target: d, clientX: 50, clientY: 30 });
+  assert.equal(d.open, true, 'a click inside its edges leaves it open');
+  d.fire('click', { target: d, clientX: 200, clientY: 30 });
+  assert.equal(await asked, null, 'a click on the backdrop answers no');
+});
+
+test('Enter while an input method is still composing does not submit the rename', async () => {
+  const { doc, shown } = page();
+  const asked = askFirst({ question: 'q', button: 'Rename', tone: 'choice', value: 'a.txt', doc });
+  shown().all('input')[0].fire('keydown', { key: 'Enter', isComposing: true });
+  assert.ok(shown(), 'still open');
+  shown().all('input')[0].fire('keydown', { key: 'Enter' });
+  assert.equal(await asked, 'a.txt');
+});
+
+test('an open question holds the timed refresh: the real hold reads isAsking()', async () => {
+  const { doc, shown } = page();
+  assert.equal(redrawHold({ dialog: isAsking() }), null);
+  const asked = askFirst({ question: 'Merge it?', button: 'Merge', tone: 'go', doc });
+  assert.equal(redrawHold({ dialog: isAsking() }), 'dialog', 'the beat leaves the page alone while the question is open');
+  buttonNamed(shown(), 'Merge').click();
+  await asked;
+  assert.equal(redrawHold({ dialog: isAsking() }), null, 'and carries on once it is answered');
+  assert.match(read('app.mjs'), /dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)\) \|\| isAsking\(\)/, 'app.mjs hold() counts the open question');
+});
+
+test('a change of the page\'s address answers no and closes the question; a refresh does not', async () => {
+  const { doc, shown } = page();
+  const asked = askFirst({ question: 'Merge PR #12?', button: 'Merge', tone: 'go', doc });
+  closeAsk();
+  assert.equal(await asked, false);
+  assert.equal(shown(), undefined);
+  assert.equal(isAsking(), false);
+  closeAsk(); // nothing open: nothing happens
+  assert.match(read('app.mjs'), /if \(!refreshing\) closeAsk\(\);/, 'route() closes it only for a new address, never for the timed refresh');
 });

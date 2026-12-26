@@ -444,8 +444,11 @@ stays inside it, and the button that opened it gets the keyboard back. Cancel
 (white), the × and Escape write nothing; only the named button goes ahead,
 once. The button names the act: Delete and Remove are red, a go-ahead (Merge,
 Go, Approve, Close) is green, a choice (Rename, Upload Again) is blue. The
-dialog sits on `<body>`, so the timed refresh neither closes it nor changes
-what it is asking about.
+dialog sits on `<body>` and the timed refresh holds while it is open, so a
+button a handler holds is still on the page when the answer comes; a change of
+the page's address (Back, a link) answers no and closes it. The × is named
+Dismiss, so it is never read as the go-ahead Close, and the question names the
+dialog.
 
 ---
 

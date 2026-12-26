@@ -41,6 +41,7 @@ import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage }
 import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
+import { isAsking, closeAsk } from './page-dialog.mjs';
 import { drawReporting } from './page-reporting.mjs';
 import { drawUsage } from './page-usage.mjs';
 import { drawSettings } from './page-settings.mjs';
@@ -982,6 +983,8 @@ export async function route({ place = null } = {}) {
   drawing += 1;
   // A page opened anew starts with nothing said; a page that only read itself again keeps its message.
   if (!refreshing) clearMessage();
+  // A question left open over the old address is answered no: it never stays over another page.
+  if (!refreshing) closeAsk();
   // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
   forgetBoxPick();
   // A draw that fails late speaks only if it is still the newest draw on the address it began on.
@@ -1150,7 +1153,7 @@ export async function drawAgain(draw, { moved = false } = {}) {
 }
 
 /** Why this beat must leave the page alone, or null. */
-const hold = () => redrawHold({ hidden: document.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean(main.querySelector('dialog[open]')), busy: Boolean(main.querySelector('[data-holds-beat]')), fields: fieldsOf(main) });
+const hold = () => redrawHold({ hidden: document.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean(main.querySelector('dialog[open]')) || isAsking(), busy: Boolean(main.querySelector('[data-holds-beat]')), fields: fieldsOf(main) });
 
 /** The page's areas that scroll sideways, whose place keepPlace keeps. */
 const SIDEWAYS = '.console';
