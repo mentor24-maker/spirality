@@ -170,7 +170,7 @@ three colours (`--message-success`, `--message-error`, `--message-info`,
 section 7; its white text is `--btn-text`), the table
 heading and filter rows (`--table-head-*`, `--table-filter-*`, StarCaster's
 T11 values, which its `_tables.css` writes as literals), shadows and the
-dialog backdrop, the Console's feature colours (`--feature-0` to `--feature-9`),
+dialog backdrop, the Console's feature colours (`--feature-0` to `--feature-9`) and the three true greys of a tile sent back to Rework (`--tile-sent-1` to `--tile-sent-3`, SP-766: written as six digits, equal red, green and blue, and winning over the feature colour),
 the six Reporting tiles' pale backgrounds (`--report-tile-type`,
 `--report-tile-efficiency`, `--report-tile-started`, `--report-tile-hours`,
 `--report-tile-time`, `--report-tile-open`; SP-743: one colour each, dark ink

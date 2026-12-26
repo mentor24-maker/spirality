@@ -76,12 +76,14 @@ export const FEATURE_PALETTE = Object.freeze([
 ]);
 
 /**
- * How far a tile's background is darkened toward black, in percent, by how
- * many times its ticket went into Rework: none, one, two, three or more
- * (SP-740). app.css has one `.tile.sent-<n>` rule per step; a test holds the
- * two together and checks the text reads on every shade.
+ * The true grey of a tile's background by how many times its ticket went into
+ * Rework: none (no grey), one, two, three or more (SP-740, SP-766). Each grey
+ * has equal red, green and blue parts and is darker than the one before, and
+ * wins over the feature colour. app.css has one `.tile.sent-<n>` rule per
+ * step, taking its grey from `--tile-sent-<n>`; a test holds the two together
+ * and checks the text reads on every grey.
  */
-export const SENT_BACK_SHADES = Object.freeze([0, 10, 22, 34]);
+export const SENT_BACK_SHADES = Object.freeze([null, '#e6e6e6', '#c7c7c7', '#a8a8a8']);
 
 /** The number of times a tile's ticket was sent back, as a whole number (0 when unknown). */
 export function consoleSentBack(t) {

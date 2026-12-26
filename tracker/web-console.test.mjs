@@ -1188,11 +1188,6 @@ test('the popup opens above its tile, left edges in line; below when there is no
   assert.match(show, /top: document\.querySelector\('body > header'\)\.getBoundingClientRect\(\)\.bottom/, 'the header stays put and in front');
 });
 
-const blend = (hex, black) => {
-  const rgb = [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - black / 100)));
-  return `#${rgb.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
-};
-
 test('a tile darkens one step for each time its ticket went into Rework, 3 or more the same, and says so in words (SP-740)', () => {
   const classOf = (n) => /^<a class="([^"]*)"/.exec(renderConsoleTile(consoleTicket({ sentBack: n }), ALPHA, CONSOLE_NOW))[1];
   assert.equal(classOf(0), 'tile');
@@ -1211,18 +1206,24 @@ test('a tile darkens one step for each time its ticket went into Rework, 3 or mo
   assert.ok(!/ style=/.test(two));
 });
 
-test('each Rework step has its rule in app.css, a darker shade than the last, and the text reads on every shade and feature colour (SP-740)', () => {
+test('each Rework step is a true grey that wins over the feature colour, darker than the last, and the text reads on it (SP-740, SP-766)', () => {
   const css = drawnCss();
   const ink = /--ink-primary: (#[0-9a-f]{6})/.exec(css)[1];
+  const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   for (let n = 1; n < SENT_BACK_SHADES.length; n++) {
-    const mix = `color-mix(in srgb, var(--feature, #ffffff), #000000 ${SENT_BACK_SHADES[n]}%)`;
-    assert.ok(css.includes(`.tile.sent-${n} { --tile-glow: ${mix}; background: ${mix}; }`), `rule for step ${n}`);
-    assert.ok(SENT_BACK_SHADES[n] > SENT_BACK_SHADES[n - 1]);
+    const grey = SENT_BACK_SHADES[n];
+    assert.match(grey, /^#[0-9a-f]{6}$/);
+    const [r, g, b] = lum(grey);
+    assert.ok(r === g && g === b, `${grey} has equal red, green and blue`);
+        assert.ok(css.includes(`.tile.sent-${n} { --tile-glow: ${grey}; background: ${grey}; }`), `rule for step ${n}`);
+    if (n > 1) assert.ok(r < lum(SENT_BACK_SHADES[n - 1])[0], `step ${n} is darker than step ${n - 1}`);
+    assert.ok(contrast(ink, grey) >= 4.5, `${ink} on ${grey}`);
   }
-  for (const shade of SENT_BACK_SHADES) {
-    for (const base of ['#ffffff', ...FEATURE_PALETTE]) assert.ok(contrast(ink, blend(base, shade)) >= 4.5, `${ink} on ${base} at ${shade}%`);
-  }
-  assert.ok(contrast('#ffffff', blend('#ffffff', 34)) > 1.5, 'the darkest shade is clearly not white');
+  const rules = css.split('\n').filter((l) => /^\.tile\.sent-\d /.test(l));
+  assert.equal(rules.length, SENT_BACK_SHADES.length - 1);
+  for (const rule of rules) assert.ok(!rule.includes('--feature'), 'a sent-back rule never uses the feature colour');
+  assert.ok(css.indexOf('.tile.feature {') < css.indexOf('.tile.sent-1 {'), 'the grey rules come after the feature rule');
+  assert.ok(!css.includes('--tile-shade-ink'));
   assert.match(css, /\.tile\.sent \.tile-facts \{ background: #ffffff; \}/);
   assert.match(css, /text-shadow: 0 0 6px var\(--tile-glow, #ffffff\)/);
 });
