@@ -104,6 +104,7 @@
   --table-cell-pad-x: 0.85rem;
 
   /* Spirality's own: parts of the page the shared group has no value for (UI_DOCTRINE 2, The Tracker's Own Tokens). */
+  --field-w-pick: 5.5rem;
   --text-pod-heading: 1.375rem;
   --text-map-heading: calc(var(--text-base) + 2pt);
   --tasks-title-size: 1.75rem;
@@ -1271,6 +1272,16 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .overview-tasks { margin-top: var(--space-7); }
 .overview-tasks-head { display: flex; align-items: baseline; gap: var(--space-5); }
 .overview-tasks-links { display: flex; gap: var(--space-4); }
+
+/* One row (SP-769, UI_DOCTRINE 4, Alphire UX 8.10): the bars that can fit by sizing alone (List, Lanes, Waiting on You, Reporting, API Usage) take the smallest text, the smallest gaps and a set width for each picker, so a long project or topic name is cut with an ellipsis (its full words in the picker's title) and never widens the bar onto a second row. Search keeps room for 16 characters. */
+.tasks-bar, form.report-scope, .report-head form.report-scope, form.usage-filter, .waiting-filters { font-size: var(--text-xs); gap: var(--space-2) var(--space-3); }
+.tasks-bar :is(select, input), form.report-scope :is(select, input), form.usage-filter :is(select, input), .waiting-filters :is(select, input) { font-size: var(--text-xs); }
+.tasks-bar :is(select, input), .waiting-filters :is(select, input) { padding: var(--space-1) var(--space-2); }
+.tasks-bar .class-filters, .tasks-bar .waiting-filters { gap: var(--space-2) var(--space-3); }
+:is(.tasks-bar, form.report-scope, form.usage-filter, .waiting-filters) :is(label, form.search) { gap: var(--space-2); white-space: nowrap; }
+:is(.tasks-bar, form.report-scope, form.usage-filter, .waiting-filters) select { width: var(--field-w-pick); text-overflow: ellipsis; }
+.waiting-filters input[name="ticket"] { width: var(--field-w-pick); }
+form.usage-filter select { width: auto; max-width: calc(var(--field-w-pick) * 2); }
 
 /* Waiting on You's filter bar (SP-658) */
 .waiting-filters { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-3) var(--space-5); }

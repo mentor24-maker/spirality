@@ -1,0 +1,3 @@
+## 2026-12-26 — Keep the Tasks filter bar on one row at 1024 pixels wide
+
+The filter bars above List, Lanes, Waiting on You and Reporting used to break onto a second row on a window 1024 pixels wide. They now stay on one row from 1024 pixels up. The bars got smaller text and gaps, and each dropdown has one set width. A long project or topic name is cut with "..." inside its box, and hovering shows the whole name. "Started By" and "How It Ended" read "Started" and "Ended" in the bar, with the full words on hover and for screen readers. The Search box keeps room for 16 characters. The rule is written into the UI doctrine, and a test holds it. The Console and Search pages are the next ticket's work.

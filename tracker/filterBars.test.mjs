@@ -134,3 +134,21 @@ test('every filter bar sits on the filter colour with navy text, from the tokens
   }
   assert.doesNotMatch(css, /\.report-head \{[^}]*--table-filter-bg/, 'Reporting\'s title row is not coloured, only its bar');
 });
+
+test('the List, Lanes, Waiting on You, Reporting and API Usage bars fit on one row at 1024 pixels by sizing alone (SP-769, Alphire UX 8.10)', () => {
+  const css = source('app.css');
+  // Steps 3 to 5: the smallest text, smaller gaps, and a set width for every picker, cut with an ellipsis so a long name never widens the bar.
+  assert.match(css, /\.tasks-bar, form\.report-scope, \.report-head form\.report-scope, form\.usage-filter, \.waiting-filters \{ font-size: var\(--text-xs\); gap: var\(--space-2\) var\(--space-3\); \}/);
+  assert.match(css, /select \{ width: var\(--field-w-pick\); text-overflow: ellipsis; \}/);
+  assert.match(css, /--field-w-pick: 5\.5rem;/);
+  // Step 1: Search keeps room for 16 characters.
+  assert.match(css, /\.tasks-bar form\.search input \{ width: calc\(16ch \+ 1rem\); \}/);
+  // Step 2: the shortened labels keep their full words on hover and for a screen reader.
+  const classes = [{ key: 'startedBy', label: 'Started By', options: [] }, { key: 'outcome', label: 'How It Ended', options: [] }];
+  const html = renderClassFilters(classes, {});
+  assert.match(html, /<label title="Started By">Started: <select name="startedBy" aria-label="Started By">/);
+  assert.match(html, /<label title="How It Ended">Ended: <select name="outcome" aria-label="How It Ended">/);
+  // A cut-short choice shows in full on hover.
+  assert.match(source('app.mjs'), /pick\.title = pick\.selectedOptions\[0\]\?\.textContent/);
+  assert.doesNotMatch(source('app.css'), /\bstyle="/);
+});
