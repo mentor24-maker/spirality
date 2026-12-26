@@ -202,6 +202,16 @@ test('List / Lanes / Console and the Settings tabs are one tab bar (UI_DOCTRINE 
   // and as a flex item its line is only as wide as the tabs. Settings' tabs
   // stay a row of their own, outside any title row.
   assert.equal(rule('.title-row > nav.tabs').margin, '0');
+  // SP-752: the Tasks tabs alone are one size up, bold and logo blue, the
+  // darker tab blue on hover and focus; the shared rule is left as it is.
+  const tasksTab = rule('.title-row > nav.tabs a');
+  assert.equal(tasksTab['font-size'], 'var(--text-md)');
+  assert.equal(tasksTab['font-weight'], '700');
+  assert.equal(tasksTab.color, 'var(--brand-blue)');
+  assert.equal(rule('.title-row > nav.tabs a:hover').color, 'var(--tab-selected)');
+  assert.equal(rule('.title-row > nav.tabs a:focus-visible').color, 'var(--tab-selected)');
+  assert.ok(CSS.indexOf('.title-row > nav.tabs a {') > CSS.indexOf('nav.tabs a[aria-current] {'), 'the Tasks tab rule comes after the chosen-tab rule so its colour wins');
+  assert.equal(tab['font-size'], 'var(--text-base)', 'the shared tab rule is unchanged');
   const page = pageScript();
   const settings = page.indexOf('<nav class="tabs settings-tabs"');
   const rowOpen = page.lastIndexOf('class="title-row"', settings);
