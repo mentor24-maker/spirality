@@ -26,7 +26,7 @@ test('the Settings page is in the header after Reporting and Users, lists the st
   assert.match(draw, /type="color"/);
   assert.match(draw, /chosen\[tr\.dataset\.status\] = null;/, 'Clear sets no colour');
   assert.match(draw, /await api\('PUT', '\/stage-colours', \{ colours: chosen \}\);\s*\/\/ Read back before saying it worked\.\s*const back = await api\('GET', '\/stage-colours'\);/);
-  assert.match(draw, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}\);/, 'a refused Save is said in the message strip (SP-323)');
+  assert.match(draw, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}`, id \}, \{ inPlace: true \}\);/, 'a refused Save is said in the message strip (SP-323)');
   assert.match(draw, /escapeHtml\(s\.status\)/);
   assert.match(app, /markNav\(reporting \? 'reporting' : settings \? 'settings' :/);
   const f = await fixture();
@@ -89,7 +89,7 @@ test('the Settings page\'s Spirality Release group: the release, when and by who
     assert.match(blind, /The newest release could not be read: git ls-remote failed: offline/);
     assert.match(blind, /data-release-action="newest" disabled/);
     // A button's outcome shows beside the buttons.
-    assert.match(renderReleaseGroup(beta.release, { ok: false, text: 'Not saved: no' }), /<span class="note error">Not saved: no<\/span>/);
+    assert.doesNotMatch(renderReleaseGroup(beta.release), /class="note/, 'a release move reports on the message strip');
 
     // Roll Back on the demo: release-2 back to release-1.
     const back = await fetch(`${url}/releases/beta/back`, { method: 'POST', headers: { authorization: `Bearer ${seed.token}`, 'content-type': 'application/json' }, body: '{}' });
@@ -113,7 +113,7 @@ test('Pipeline Controls on the Settings page: each control with its value, "defa
     const html = renderPipelineControls(alpha);
     // A box that opens and closes (SP-289), its name the header, closed unless asked open.
     assert.match(html, /^<details class="pipeline-controls" data-project="alpha">\s*<summary>Alpha<\/summary>/);
-    assert.match(renderPipelineControls(alpha, {}, true), /^<details class="pipeline-controls" data-project="alpha" open>/);
+    assert.match(renderPipelineControls(alpha, true), /^<details class="pipeline-controls" data-project="alpha" open>/);
     for (const title of ['Wake Times', 'Pause and Resume', 'Work-in-Progress Cap', 'Model per Lane', 'Change Log']) assert.match(html, new RegExp(`<h4>${title}</h4>`));
     // Every group is wired now (SP-238 the cap, SP-239 the models): no not-yet line at all.
     assert.doesNotMatch(html, /Saved, but the lanes do not use this yet/);
@@ -139,8 +139,8 @@ test('Pipeline Controls on the Settings page: each control with its value, "defa
     assert.match(locked, /type="number"[^>]*disabled/);
     assert.match(locked, /Only Dane, the project's operator, may change these\./);
     // A Save's outcome shows beside its control.
-    assert.match(renderPipelineControls(alpha, { 'wip-cap': { ok: false, text: 'Not saved: too small' } }), /<span class="note error">Not saved: too small<\/span>/);
-    assert.match(renderPipelineControls({ ...alpha, changes: [] }), /No changes yet\./);
+    assert.doesNotMatch(renderPipelineControls(alpha), /class="note/, 'a Save reports on the message strip, not beside its button');
+    assert.match(renderPipelineControls({ ...alpha, changes: [] }), /No changes yet: each Save/);
 
     // The demo's loop may read them, never change them.
     const loopToken = f.store.issueToken(f.loop.id);
@@ -398,7 +398,7 @@ test('Settings is two tabs, each project a box that stays open across a Save, it
   assert.ok(settings.indexOf('<div class="pipeline-controls">') < styles);
   // A box open before a redraw (a Save, Move to Newest, Roll Back) is drawn open again; a whole-page refresh keeps it by project.
   assert.match(app, /const open = new Set\(\[\.\.\.box\.querySelectorAll\('details\.pipeline-controls\[open\]'\)\]\.map\(\(d\) => d\.dataset\.project\)\);/);
-  assert.match(app, /renderPipelineControls\(v, notes\.get\(v\.project\.slug\) \?\? \{\}, open\.has\(v\.project\.slug\)\)/);
+  assert.match(app, /renderPipelineControls\(v, open\.has\(v\.project\.slug\)\)/);
   assert.match(app, /d\.dataset\.project \? `project\|\$\{d\.dataset\.project\}`/);
   // The look: reverse-colour header, 1px border, container corners (SP-320 put the corners on tokens). Its buttons take the four kinds (SP-321): no look of their own.
   assert.match(css, /details\.pipeline-controls \{[^}]*border: 1px solid var\(--navy\); border-radius: var\(--radius-container\); overflow: hidden;/);

@@ -367,12 +367,19 @@ C9, tabs): the List / Lanes / Console switch and the Settings tabs.
   copying a note. Opening another page empties it; the page reading itself
   again every half minute does not. The Settings page's Stage Colours Save was
   the first to use it (SP-323); List, Lanes, the Console, Waiting on You,
-  Search, Task Details and the Add Task box are on it now (SP-757). The other
-  pages still write a note beside their buttons and move onto the strip a
-  ticket at a time;
-  `tracker/messages.test.mjs` counts those notes and fails on a new one. A
-  setup field's own note stays beside its box, and a page that cannot be
-  drawn at all says so in place of the page.
+  Search, Task Details and the Add Task box are on it (SP-757), and so are
+  Projects, Users, Docs, Topics, Settings and API Usage (SP-758).
+  `tracker/messages.test.mjs` fails on any note beside a button, apart from
+  its named exceptions with their reasons: the sign-in, Forgot Password and
+  Set Your Password pages, a setup field's own note, and the Add Task box's
+  live Suggest Next Tasks line. A failed read stays beside its list, and a
+  page that cannot be drawn at all says so in place of the page. A failed
+  Save redraws nothing, so what was typed stays. A save that worked whose
+  page then cannot be read again is said once, with its own words and "The
+  page could not be read again", through `redrawAfter` in `app.mjs`, the one
+  redraw every page uses (SP-758); a read that made no change claims none. On
+  Settings a refused Save that another row's Save displaces from the strip is
+  written again in red beside its own row, with what was typed.
 - **After a Save**, the page scrolls to the top and a small card says it
   saved, then fades by itself after three seconds, with nothing to close
   (MODULE_UI_DOCTRINE §2, Feedback, 2026-11-04). On the tracker it takes the strip's
@@ -481,7 +488,7 @@ Measured 2026-11-15 on `tracker/web/app.css`, `app.mjs` and `render.mjs`.
 | 4 Title row | Followed and checked (SP-322, 2026-11-15; the Tasks row's title 28px and its pod's heading 24px, SP-727): a 24px, weight 800 `<h1>` on every page, and every toolbar in the title row at its right, the trail above it, except on the Tasks pages, whose header is the standard one, drawn by `tasksHeader` (SP-732, SP-733, 2026-12-23); headings under it at `--text-lg` (h2) and `--text-base` (h3 to h6), with List and Console stages at `--text-base`. The ticket page keeps its two-column top, whose actions sit in the right column. | SP-322, SP-362, SP-650, SP-732 |
 | 5 Tabs | Followed and checked (SP-322, 2026-11-15): List / Lanes / Console and the Settings tabs are one tab bar (`nav.tabs`), links with `aria-current`. List / Lanes / Console sit at the right of the Tasks title row (SP-326, 2026-11-16), with nothing but the title beside them (SP-362); the Settings tabs on a row of their own. | SP-322, SP-326, SP-362 |
 | 6 Forms | Followed and checked (SP-325, 2026-11-16): one box style from the tokens; boxes sized by `--field-w-number`, `--field-w-short` and `--field-w-long`, none full width, and a box in a table keeps its own width in the table's smaller type; a locked box (read-only or disabled) muted; forms laid out as `.fields`, a short setting's label beside it (`.beside`), a text box's above; every box labelled, and the text inside an empty box an example. The search boxes have a visible label now. | SP-325 |
-| 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. The Tasks pages (List, Lanes, Console, Search), Waiting on You, Task Details and the Add Task box report in it (SP-757, 2026-12-25): a read that fails on the timed refresh keeps the page as drawn and says, in a line at the top of the page and never on the strip, which reads failed (all of them when several do), until a later refresh works; and an error stays through the timed refresh. The other pages still write a note beside their button, and the check stops new ones. | SP-323, SP-757 |
+| 7 Messages | The strip and the card after a Save are built and checked (SP-323, 2026-11-16): one strip under the header, errors until closed, others for four seconds. The Tasks pages (List, Lanes, Console, Search), Waiting on You, Task Details and the Add Task box report in it (SP-757, 2026-12-25): a read that fails on the timed refresh keeps the page as drawn and says, in a line at the top of the page and never on the strip, which reads failed (all of them when several do), until a later refresh works; and an error stays through the timed refresh. Projects, Users, Docs, Topics, Settings and API Usage report in it too (SP-758, 2026-12-25), their empty lists name what they would hold and why they are empty, and the check fails on any note beside a button apart from the named exceptions. | SP-323, SP-757, SP-758 |
 | 8 Tables | Followed and checked (SP-324, 2026-11-16): black heading rows with white text, every table with headings in a `.table-wrap` with its heading row fixed, sort buttons kept in the heading cell. No table has a filter row yet; the rule for one is in place. | SP-324 |
 | 9 Dialogs | Followed and checked (SP-324): every dialog is `max-content` wide between its own floor and 75% of the screen; text in it at most 56ch. | SP-324 |
 | 10 Small rules | Followed; icon strokes are 1 and checked (SP-320). | SP-320 |

@@ -7,8 +7,8 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderPipelineControls, drainLine, renderAccountInUse } from './render.mjs';
-import { api, setTitle, main, showMessage, SignedOut, drawSignIn, action } from './app.mjs';
+import { escapeHtml, renderPipelineControls, drainLine, renderAccountInUse, refusalMemory } from './render.mjs';
+import { api, setTitle, main, showMessage, onMessageClosed, SignedOut, drawSignIn, action } from './app.mjs';
 import { wireSwitchAccount } from './page-account.mjs';
 
 /**
@@ -42,7 +42,7 @@ export async function drawSettings() {
     <div class="settings-tab" data-tab="pipeline-controls">
       <p class="quiet">How each project's loop runs, for experimenting with the pipeline. Everyone can see them; only a project's operator can change them. Every change is logged below its project.</p>
       <div class="claude-account"></div>
-      <div class="pipeline-controls">${controls.length ? '' : '<p class="quiet">No projects to show.</p>'}</div>
+      <div class="pipeline-controls">${controls.length ? '' : '<p class="quiet">No projects to show: none exists yet, so there are no pipeline controls.</p>'}</div>
     </div>
     <div class="settings-tab" data-tab="styles">
       <h2>Stage Colours</h2>
@@ -117,7 +117,7 @@ async function drawClaudeAccount(box, slug) {
     let account;
     try { account = await read(); } catch { return drawSignIn(); }
     box.innerHTML = renderAccountInUse(account, { heading: 'Claude Account', setupHref });
-    if (said) showMessage(said, { afterSave: Boolean(said.afterSave) });
+    if (said) showMessage(said, { afterSave: Boolean(said.afterSave), inPlace: true });
     wireSwitchAccount(box, slug, draw);
   };
   await draw();
@@ -150,14 +150,64 @@ function showSettingsTab(id) {
  * one control and says "Saved" only when the value the tracker answers, read
  * back from its store, is the one sent; anything else, a refusal included,
  * says plainly that it did not save and why. The section is then drawn again
- * from that answer, so the change log shows the new row.
+ * from that answer, so the change log shows the new row. The result goes on
+ * the message strip, never beside the button (SP-758).
  */
+// What the strip's × does to the refusals kept beside Settings rows; drawPipelineControls sets it.
+let closeRefusals = (_id) => {};
+let watchingClose = false;
+
 function drawPipelineControls(box, views) {
-  const notes = new Map();
+  // Registered on first use, never at load: app.mjs imports this file (the page import cycle).
+  if (!watchingClose) { watchingClose = true; onMessageClosed((id) => closeRefusals(id)); }
+  // A row whose Save was refused (SP-758): what was typed and the refusal, written in red beside its own row at once and
+  // kept there until that row is saved again or the strip's error is closed with its ×. A later Save on another row redraws
+  // the section, so each box's value as it stands then is read first and put back after, and the red line written again.
+  // `memory` also holds the Saves still in flight, so a redraw by another row's Save keeps what they sent and a refusal that
+  // arrives after the redraw still finds its row.
+  const memory = refusalMemory();
+  const rowOf = (id) => {
+    const [slug, key] = id.split('|');
+    const section = [...box.querySelectorAll('details.pipeline-controls')].find((d) => d.dataset.project === slug);
+    return key === 'release' ? section?.querySelector('.release-actions') : section?.querySelector(`tr[data-control="${CSS.escape(key)}"]`);
+  };
+  const isRelease = (id) => id.endsWith('|release');
+  /** Write a row's refusal in red beside it, once, and put its typed value back. */
+  const markRefused = ({ id, value, text }) => {
+    const target = rowOf(id);
+    if (!target) return;
+    const input = isRelease(id) ? null : target.querySelector('input, select');
+    if (input) input.value = value;
+    target.querySelector('.row-error')?.remove();
+    const refusal = document.createElement('span');
+    refusal.className = 'error row-error';
+    refusal.setAttribute('role', 'alert');
+    refusal.textContent = text;
+    (isRelease(id) ? target : target.querySelector('td.save'))?.append(refusal);
+  };
+  // The × on a refusal's own message closes that refusal for good: it is not written again beside its row. The strip
+  // shows one message at a time, each tagged with its row's id; a × on any other message drops no refusal.
+  closeRefusals = (closed) => {
+    if (closed == null || !memory.refusals().some((r) => r.id === closed)) return;
+    rowOf(closed)?.querySelector('.row-error')?.remove();
+    memory.close(closed);
+  };
   const draw = () => {
     // A box open before the redraw stays open after it (SP-289).
     const open = new Set([...box.querySelectorAll('details.pipeline-controls[open]')].map((d) => d.dataset.project));
-    box.innerHTML = views.map((v) => renderPipelineControls(v, notes.get(v.project.slug) ?? {}, open.has(v.project.slug))).join('');
+    memory.remember((id) => (isRelease(id) ? undefined : rowOf(id)?.querySelector('input, select')?.value));
+    box.innerHTML = views.map((v) => renderPipelineControls(v, open.has(v.project.slug))).join('');
+    for (const refusal of memory.refusals()) markRefused(refusal);
+    // A Save still in flight keeps what was sent and stays off until it is answered.
+    for (const { id, value } of memory.inFlight()) {
+      const target = rowOf(id);
+      if (!target) continue;
+      if (isRelease(id)) { for (const b of target.closest('details')?.querySelectorAll('button[data-release-action]') ?? []) b.disabled = true; continue; }
+      const input = target.querySelector('input, select');
+      if (input) input.value = value;
+      const button = target.querySelector('button');
+      if (button) button.disabled = true;
+    }
     for (const section of box.querySelectorAll('details.pipeline-controls')) {
       const slug = section.dataset.project;
       for (const tr of section.querySelectorAll('tr[data-control]')) {
@@ -175,11 +225,13 @@ function drawPipelineControls(box, views) {
    * the one the tracker says it named. A refusal shows its reason.
    */
   const moveRelease = async (slug, action, section) => {
-    const mine = notes.get(slug) ?? {};
-    notes.set(slug, mine);
-    for (const b of section.querySelectorAll('button[data-release-action]')) b.disabled = true;
-    const note = section.querySelector('.release-actions .note');
-    if (note) { note.className = 'note quiet'; note.textContent = 'Saving…'; }
+    const id = `${slug}|release`;
+    const buttonsNow = () => [...(rowOf(id)?.closest('details') ?? section).querySelectorAll('button[data-release-action]')];
+    const wasOff = buttonsNow().map((b) => b.disabled);
+    memory.begin(id, '');
+    for (const b of buttonsNow()) b.disabled = true;
+    section.querySelector('.release-actions .row-error')?.remove();
+    showMessage({ kind: 'info', text: 'Saving…' }, { inPlace: true });
     try {
       const answer = await api('POST', `/releases/${encodeURIComponent(slug)}/${action}`, {});
       const to = answer.saved?.to;
@@ -187,37 +239,49 @@ function drawPipelineControls(box, views) {
       const back = await api('GET', `/pipeline-controls/${encodeURIComponent(slug)}`);
       const now = back.release?.current?.release ?? null;
       if (!to || now !== to) throw new Error(`the tracker read it back as ${now ?? 'no release'}, not ${to ?? 'the one asked for'}.`);
-      mine.release = { ok: true, text: answer.saved.changed ? `Saved: it now runs ${to}.` : `Saved (it already ran ${to}).` };
       views = views.map((v) => (v.project.slug === slug ? back : v));
+      memory.succeed(id);
+      draw();
+      showMessage({ kind: 'success', text: answer.saved.changed ? `Saved: it now runs ${to}.` : `Saved (it already ran ${to}).` }, { afterSave: true, inPlace: true });
     } catch (err) {
-      if (err instanceof SignedOut) return drawSignIn('You were signed out; the release was not changed.');
-      mine.release = { ok: false, text: `Not saved: ${err.message}` };
+      if (err instanceof SignedOut) { memory.succeed(id); return drawSignIn('You were signed out; the release was not changed.'); }
+      // Nothing is redrawn: the page stays as it was, the buttons come back and the refusal is written beside them now.
+      buttonsNow().forEach((b, i) => { b.disabled = wasOff[i] ?? false; });
+      memory.refuse(id, '', `Not saved: ${err.message}`);
+      markRefused(memory.refusals().find((r) => r.id === id));
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}`, id }, { inPlace: true });
     }
-    draw();
   };
   const save = async (slug, tr, button) => {
     const key = tr.dataset.control;
+    const id = `${slug}|${key}`;
     const raw = tr.querySelector('input, select').value.trim();
     const numeric = ['seconds', 'count', 'days', 'gigabytes', 'percent', 'hours'].includes(tr.dataset.kind);
     const sent = numeric && /^-?[0-9]+$/.test(raw) ? String(Number(raw)) : raw;
-    const mine = notes.get(slug) ?? {};
-    notes.set(slug, mine);
+    const label = tr.querySelector('label')?.textContent ?? key;
     button.disabled = true;
-    const note = tr.querySelector('.note');
-    note.className = 'note quiet';
-    note.textContent = 'Saving…';
+    memory.begin(id, raw);
+    tr.querySelector('.row-error')?.remove();
+    showMessage({ kind: 'info', text: 'Saving…' }, { inPlace: true });
     try {
       const answer = await api('PUT', `/pipeline-controls/${encodeURIComponent(slug)}`, { setting: key, value: sent });
       // Read back before saying it worked: the stored value must be the one sent.
       const stored = answer.controls?.find((c) => c.key === key)?.value;
       if (stored !== sent || answer.saved?.to !== sent) throw new Error(`the tracker read it back as ${stored ?? 'nothing'}, not ${sent}.`);
-      mine[key] = { ok: true, text: answer.saved.changed ? 'Saved' : 'Saved (it already had that value)' };
       views = views.map((v) => (v.project.slug === slug ? answer : v));
+      memory.succeed(id);
+      draw();
+      showMessage({ kind: 'success', text: answer.saved.changed ? `Saved ${label}.` : `Saved ${label} (it already had that value).` }, { afterSave: true, inPlace: true });
     } catch (err) {
-      if (err instanceof SignedOut) return drawSignIn('You were signed out; the setting was not saved.');
-      mine[key] = { ok: false, text: `Not saved: ${err.message}` };
+      if (err instanceof SignedOut) { memory.succeed(id); return drawSignIn('You were signed out; the setting was not saved.'); }
+      // The row may have been drawn again since (another row's Save): find it as it is now, give back its Save, write the
+      // refusal beside it and keep what was typed.
+      const live = rowOf(id)?.querySelector('button');
+      if (live) live.disabled = false;
+      memory.refuse(id, raw, `Not saved: ${err.message}`);
+      markRefused(memory.refusals().find((r) => r.id === id));
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}`, id }, { inPlace: true });
     }
-    draw();
   };
   draw();
   // While a pause is draining (SP-237), its line is read again every

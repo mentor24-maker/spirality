@@ -8,8 +8,8 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml } from './render.mjs';
-import { api, setTitle, me, when, main, putTrail, SignedOut, drawSignIn, showError } from './app.mjs';
-import { changeMember } from './page-projects.mjs';
+import { api, setTitle, me, when, main, putTrail, SignedOut, drawSignIn, showMessage, redrawAfter, resultSaid } from './app.mjs';
+import { changeMember, report } from './page-projects.mjs';
 
 /**
  * The Users page: everyone who has an account (name and email), the open
@@ -73,7 +73,6 @@ export async function drawUsers(done = '', problem = '') {
       <td class="actions">${person ? `<button type="button" class="btn btn-sm" data-cancel="${escapeHtml(i.id)}" data-email="${escapeHtml(i.email)}">Cancel</button>` : ''}</td></tr>`;
   main.innerHTML = `
     <h1>Users</h1>
-    <p class="note${problem ? ' error' : ' quiet'}" role="status">${escapeHtml(problem || done)}</p>
     ${person ? `<form class="invite fields">
       <label for="invite-email">Invite Someone</label>
       <span class="hint" id="invite-hint">Their email. They get an email with a link to choose their name and password. It works once, for 7 days.</span>
@@ -87,15 +86,14 @@ export async function drawUsers(done = '', problem = '') {
     <h2>Open Invites</h2>
     ${invites.length
     ? `<div class="table-wrap"><table class="projects invites"><thead><tr><th class="email">Email</th><th class="by">Invited By</th><th class="expires">Expires</th><th class="actions"><span class="hidden">Actions</span></th></tr></thead><tbody>${invites.map(inviteRow).join('')}</tbody></table></div>`
-    : '<p class="quiet">No open invites.</p>'}
+    : '<p class="quiet">No invites are open: every invite sent has been accepted, cancelled or has expired, or none has been sent.</p>'}
     <h2>Roles and Permissions</h2>
     <p class="quiet">Each role's permissions are recorded, not yet enforced: for now everyone may do what they could before.</p>
     <div class="table-wrap"><table class="projects roles"><thead><tr><th class="name">Role</th>${permissions.map((x) => `<th class="has" title="${escapeHtml(x.name)}">${escapeHtml(x.description)}</th>`).join('')}</tr></thead><tbody>${roles.map(roleRow).join('')}</tbody></table></div>`;
   putTrail([{ label: 'Users' }]);
-  const note = main.querySelector('p.note');
-  const busy = (text) => { note.className = 'note quiet'; note.textContent = text; };
-  const again = (text, failed) => drawUsers(failed ? '' : text, failed ? text : '')
-    .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  report(done, problem);
+  const busy = (text) => showMessage({ kind: 'info', text }, { inPlace: true });
+  const again = (text, failed) => redrawAfter(() => drawUsers(failed ? '' : text, failed ? text : ''), resultSaid(text, failed), { inPlace: true });
   const form = main.querySelector('form.invite');
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -110,8 +108,7 @@ export async function drawUsers(done = '', problem = '') {
       sent = await api('POST', '/invites', site ? { email, site: Number(site) } : { email });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${email} was not invited.`);
-      note.className = 'note error';
-      note.textContent = err.message;
+      showMessage({ kind: 'error', text: err.message }, { inPlace: true });
       button.disabled = false;
       return;
     }
@@ -133,8 +130,7 @@ export async function drawUsers(done = '', problem = '') {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${name}'s role was not changed.`);
         select.value = was;
         select.disabled = false;
-        note.className = 'note error';
-        note.textContent = `Not changed: ${err.message}`;
+        showMessage({ kind: 'error', text: `Not changed: ${err.message}` }, { inPlace: true });
         return;
       }
       // Read back before saying it worked.
@@ -155,14 +151,14 @@ export async function drawUsers(done = '', problem = '') {
         const { person: id, name } = select.dataset;
         const slug = select.value;
         const projectName = select.selectedOptions[0]?.textContent ?? slug;
-        changeMember({ control: select, note, slug, person: id, name, projectName, verb: 'add', listedNow: listedNow(slug, id), again });
+        changeMember({ control: select, slug, person: id, name, projectName, verb: 'add', listedNow: listedNow(slug, id), again });
       });
     }
     for (const button of main.querySelectorAll('button.remove-member')) {
       button.addEventListener('click', () => {
         const { removeFrom: slug, project, person: id, name } = button.dataset;
         if (!confirm(`Remove ${name} from ${project}?`)) return;
-        changeMember({ control: button, note, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
+        changeMember({ control: button, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
       });
     }
   }
@@ -176,8 +172,7 @@ export async function drawUsers(done = '', problem = '') {
         await api('DELETE', `/invites/${encodeURIComponent(id)}`);
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; the invite to ${email} was not cancelled.`);
-        note.className = 'note error';
-        note.textContent = `Not cancelled: ${err.message}`;
+        showMessage({ kind: 'error', text: `Not cancelled: ${err.message}` }, { inPlace: true });
         button.disabled = false;
         return;
       }

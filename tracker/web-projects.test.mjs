@@ -173,7 +173,7 @@ test('the New project button and form are a person\'s only; a refused save keeps
   assert.match(form, /<select id="owner"><option value="">Nobody<\/option>\$\{people\.map/);
   assert.match(form, /api\('GET', '\/people'\)/);
   assert.match(form, /api\('POST', '\/projects', \{/);
-  assert.match(form, /note\.textContent = `Not added: \$\{err\.message\}`;/);
+  assert.match(form, /showMessage\(\{ kind: 'error', text: `Not added: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
   assert.ok(!/main\.innerHTML/.test(form.slice(form.indexOf("addEventListener('submit'"))), 'a refused save never redraws the form, so nothing typed is lost');
   assert.match(form, /history\.pushState\(null, '', `\/projects\/\$\{encodeURIComponent\(made\.slug\)\}`\)/);
   // /projects/new is the form, never a project called "new".
@@ -283,10 +283,10 @@ test('the Projects table gives a person Edit and Delete on every row and a loop\
   assert.ok(click.indexOf('if (!confirm(`Delete ${name}?`)) return;') < click.indexOf("api('DELETE'"), 'it asks before it deletes');
   assert.match(click, /api\('DELETE', `\/projects\/\$\{encodeURIComponent\(slug\)\}`\)/);
   // A refusal shows the server's own words and returns before any success line.
-  assert.match(click, /note\.className = 'note error';\n\s+note\.textContent = `Not deleted: \$\{err\.message\}`;\n\s+button\.disabled = false;\n\s+return;/);
+  assert.match(click, /showMessage\(\{ kind: 'error', text: `Not deleted: \$\{err\.message\}` \}, \{ inPlace: true \}\);\n\s+button\.disabled = false;\n\s+return;/);
   assert.ok(click.indexOf('Not deleted:') < click.indexOf('Deleted ${name}.'), 'the success line is only reached after the call succeeded');
   // A deleted project is gone because the server's table says so: the table is read again.
-  assert.match(click, /await drawProjects\(`Deleted \$\{name\}\.`\)/);
+  assert.match(click, /await redrawAfter\(\(\) => drawProjects\(`Deleted \$\{name\}\.`\), resultSaid\(`Deleted \$\{name\}\.`\), \{ inPlace: true \}\);/);
   assert.match(click, /localStorage\.removeItem\(PROJECT_KEY\)/);
   // Every name reaches the button's attributes escaped.
   assert.match(app, /Object\.entries\(data\)\.map\(\(\[k, v\]\) => ` data-\$\{k\}="\$\{escapeHtml\(v\)\}"`\)/);
@@ -303,10 +303,10 @@ test('the Edit project form is a person\'s only, filled in, with the slug and pr
   assert.match(form, /o\.id === p\.owner\?\.id \? ' selected' : ''/);
   // The change names only what may change; never the slug or prefix.
   assert.match(form, /api\('PATCH', `\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, \{\n\s+name: value\('name'\), url: value\('url'\), logo: value\('logo'\), repo: value\('repo'\), owner: value\('owner'\) \? Number\(value\('owner'\)\) : null,\n\s+alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\n\s+handOverEmail: form\.querySelector\('#handOverEmail'\)\.checked,\n\s+\}\)/);
-  assert.match(form, /note\.textContent = `Not saved: \$\{err\.message\}`;/);
+  assert.match(form, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
   assert.ok(!/main\.innerHTML/.test(form.slice(form.indexOf("addEventListener('submit'"))), 'a refused save never redraws the form, so nothing typed is lost');
   // Saving opens the details page, which reads the project back from the server.
-  assert.match(form, /history\.pushState\(null, '', `\/projects\/\$\{encodeURIComponent\(saved\.slug\)\}`\);\n\s+await route\(\);/);
+  assert.match(form, /history\.pushState\(null, '', `\/projects\/\$\{encodeURIComponent\(saved\.slug\)\}`\);\n\s+showResultAfterRoute\(await route\(\)/);
   assert.match(app, /const editProject = \/\^\\\/projects\\\/\(\[\^\/\]\+\)\\\/edit\$\/\.exec\(location\.pathname\);/);
 });
 
@@ -327,7 +327,7 @@ test('a project\'s details page lists its members, gives an admin Add Member and
   // Each change is read back before the page says it worked; a refusal shows the server's reason.
   assert.match(draw, /const back = await api\('GET', `\/projects\/\$\{encodeURIComponent\(slug\)\}`\)\.catch\(\(\) => null\);/);
   assert.match(draw, /const ok = back != null && listed === wanted\.listed;/);
-  assert.match(draw, /note\.textContent = `Not \$\{verb === 'add' \? 'added' : 'removed'\}: \$\{err\.message\}`;/);
+  assert.match(draw, /showMessage\(\{ kind: 'error', text: `Not \$\{verb === 'add' \? 'added' : 'removed'\}: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
   assert.match(draw, /Only its members \(and admins\) see this project/);
 });
 
@@ -385,7 +385,7 @@ test('the Projects page has a Members column; an admin gets Remove on each membe
   assert.equal(draw.match(/changeMember\(\{ control: /g).length, 2);
   assert.match(draw, /const back = \(await api\('GET', '\/projects'\)\)\.projects\?\.find\(\(x\) => x\.slug === slug\);/);
   // A refusal shows above the table, as an error.
-  assert.match(draw, /<p class="note\$\{problem \? ' error' : \(done \? ' quiet' : ''\)\}" role="status">\$\{escapeHtml\(problem \|\| done\)\}<\/p>/);
+  assert.match(draw, /putTrail\(\[\{ label: 'Projects' \}\]\);\s*report\(done, problem\);/, 'what a change said goes on the message strip');
 });
 
 test('changeMember sends the project page\'s own calls, shows a refusal\'s reason, and says it worked only when the list read back agrees', () => {
@@ -393,7 +393,7 @@ test('changeMember sends the project page\'s own calls, shows a refusal\'s reaso
   const fn = /async function changeMember\(\{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(fn, /api\('POST', `\/projects\/\$\{encodeURIComponent\(slug\)\}\/members`, \{ person: Number\(person\) \}\)/);
   assert.match(fn, /api\('DELETE', `\/projects\/\$\{encodeURIComponent\(slug\)\}\/members\/\$\{encodeURIComponent\(person\)\}`\)/);
-  assert.match(fn, /note\.textContent = `Not \$\{done\}: \$\{err\.message\}`;/);
+  assert.match(fn, /showMessage\(\{ kind: 'error', text: `Not \$\{done\}: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
   assert.match(fn, /const listed = await listedNow\(\)\.catch\(\(\) => null\);/);
   assert.match(fn, /const ok = listed === adding;/);
   assert.match(fn, /again\(ok\s*\? `\$\{adding \? 'Added' : 'Removed'\} \$\{name\} \$\{where\}\.`/);
@@ -967,7 +967,7 @@ test('while a run is going the setup page draws the running box with no Start Se
     assert.doesNotMatch(html, /start-setup/);
     const app = readFileSync(new URL('./web/page-projects.mjs', import.meta.url), 'utf8');
     const press = app.slice(app.indexOf('/start`'));
-    assert.ok(press.indexOf('await route();') < press.indexOf('The setup has started'), 'route() clears the message, so it is shown after it');
+    assert.ok(press.indexOf('await route()') < press.indexOf('The setup has started'), 'route() clears the message, so it is shown after it');
   } finally { h.cleanup(); }
 });
 

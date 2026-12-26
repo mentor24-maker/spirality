@@ -974,6 +974,8 @@ let drawSeq = 0;
  * kept in `lastDrawn`. `place` is a beat's saved scroll and open sections
  * (keepPlace), put back the moment the page is drawn, before it is shown. A
  * beat's draw that fails leaves the page as it was, to try again next beat.
+ * Answers true when the page was drawn, false when it said why it could not
+ * (a step that shows its result after route() must not, then: SP-758).
  */
 export async function route({ place = null } = {}) {
   const reads = new Map();
@@ -989,7 +991,7 @@ export async function route({ place = null } = {}) {
   try {
     if (location.pathname === '/set-password') {
       await drawSetPassword();
-      return;
+      return false;
     }
     me = await api('GET', '/me');
     // Only the page's own reads are kept: who is signed in and the count are not what it shows.
@@ -1100,13 +1102,18 @@ export async function route({ place = null } = {}) {
     if (waiting) await refreshBus();
     // A setup page under way follows it every few seconds (the fast beat below).
     if (kept && following) lastDrawn = { address: here(), reads, fast: true };
+    return true;
   } catch (err) {
-    if (place && !(err instanceof SignedOut)) return began.seq === drawSeq && began.address === here() ? showStale([`the page itself (${err.message})`]) : undefined;
+    if (place && !(err instanceof SignedOut)) {
+      if (began.seq === drawSeq && began.address === here()) showStale([`the page itself (${err.message})`]);
+      return false;
+    }
     lastDrawn = null;
     if (err instanceof SignedOut) drawSignIn();
     else if (notOnProject(err) && ticketAt()) drawNotOnProject({ ticket: ticketAt() });
     else if (notOnProject(err) && boardAt()) drawNotOnProject({ project: boardAt() });
     else showError(err);
+    return false;
   } finally {
     if (recording === reads) recording = null;
     drawing -= 1;
@@ -1250,12 +1257,15 @@ async function beat() {
 // One strip between the header and the page, one message at a time: an error
 // until its × is pressed, anything else for four seconds, and a Save's success
 // as the small card that fades by itself. A button reports here by calling
-// showMessage, never by writing a note beside itself. List, Lanes, the
-// Console, Waiting on You, Search, Task Details and the Add Task box are on
-// it; the other pages move onto it ticket by ticket, and messages.test.mjs
-// stops new notes being added meanwhile.
+// showMessage, never by writing a note beside itself. Every signed-in page is
+// on it (SP-757, SP-758), and messages.test.mjs fails on any note beside a
+// button apart from its named exceptions.
 const messages = document.getElementById('messages');
 let messageTimer = null;
+// Counts every message shown, so a redraw can tell whether its draw said anything (redrawAfter).
+let messagesShown = 0;
+// The id a page gave the message now on the strip (the row an error belongs to), or null.
+let messageId = null;
 
 /** Empty the strip. */
 function clearMessage() {
@@ -1264,6 +1274,7 @@ function clearMessage() {
   messages.hidden = true;
   messages.classList.remove('in-place');
   messages.innerHTML = '';
+  messageId = null;
 }
 
 /** True while the strip holds exactly this text. */
@@ -1274,6 +1285,45 @@ export function messageIs(text) {
 /** Take back a progress line ("Filing…") once the step it names is over: only when the strip still holds exactly it, so an error shown meanwhile stays until its ×. */
 export function clearMessageIf(text) {
   if (messageIs(text)) clearMessage();
+}
+
+/**
+ * After a step that changed something and then drew the page again with route(): `drew` is route()'s answer. When the
+ * page was drawn, the result goes up as it is; when it was not and the reader is still signed in, the result goes up
+ * with "The page could not be read again", so a change that was made is never lost (SP-758). Signed out says nothing.
+ */
+export function showResultAfterRoute(drew, said, opts = {}) {
+  if (drew) return showMessage(said, opts);
+  if (!me) return;
+  showMessage({ kind: 'error', text: `${said.text} The page could not be read again.` }, { inPlace: opts.inPlace });
+}
+
+/** What a redraw was asked to say, as the strip takes it: `text` as a success, or as an error when `failed`; nothing when there are no words. */
+export const resultSaid = (text, failed = false) => (text ? { kind: failed ? 'error' : 'success', text } : null);
+
+/**
+ * Draw a page again after a step that changed something, and say how it went, once, for every page
+ * (SP-758). `draw` shows the step's result itself when it draws; if the redraw FAILS, the step's own
+ * result (`said`, `{ kind, text }`, or null when no change was made) is put on the strip together with
+ * "the page could not be read again", in place of the progress line, so "Saving…" never outlives its
+ * step and a change that was made is never lost. A step that made no change says nothing about one.
+ * `inPlace` keeps the reader where they are: the page is put back to the same height afterwards.
+ */
+export async function redrawAfter(draw, said = null, { inPlace = false, moved = false } = {}) {
+  const y = window.scrollY;
+  const before = messagesShown;
+  try {
+    await drawAgain(draw, { moved });
+    // A draw that returned early (the project is gone, no projects) shows nothing itself: the result still goes up, in place of the progress line.
+    if (said && messagesShown === before) showMessage(said, { inPlace });
+  } catch (err) {
+    if (err instanceof SignedOut) return drawSignIn();
+    showError(err);
+    const trouble = `The page could not be read again: ${err.message}`;
+    showMessage({ kind: 'error', text: said ? `${said.text} ${trouble}` : trouble }, { inPlace });
+    return;
+  }
+  if (inPlace) window.scrollTo({ top: y });
 }
 
 /** An error stays until its ×; a progress line (an info ending in "…") stays until the step it names ends and its result replaces it; only a finished result closes itself. */
@@ -1287,6 +1337,8 @@ function messageStays(said) {
  * sticks to the top of the window instead, so the message is still in view (UI_DOCTRINE section 7).
  */
 export function showMessage(said, { afterSave = false, inPlace = false } = {}) {
+  messagesShown += 1;
+  messageId = said.id ?? null;
   clearTimeout(messageTimer);
   messageTimer = null;
   messages.hidden = false;
@@ -1301,8 +1353,15 @@ export function showMessage(said, { afterSave = false, inPlace = false } = {}) {
   if (!inPlace) messages.scrollIntoView({ block: 'nearest' });
   if (!messageStays(said)) messageTimer = setTimeout(clearMessage, MESSAGE_CLOSES_MS);
 }
+// What to do when the reader closes a message with its × (a page keeping a refusal beside its row drops it then).
+// Each watcher is told the id the message was shown with (null for a message with none), so it drops only its own.
+const closedWatchers = [];
+export function onMessageClosed(fn) { closedWatchers.push(fn); }
 messages.addEventListener('click', (e) => {
-  if (e.target.closest('.message-close')) clearMessage();
+  if (!e.target.closest('.message-close')) return;
+  const closed = messageId;
+  clearMessage();
+  for (const fn of closedWatchers) fn(closed);
 });
 
 // Links inside the page change the address without reloading it.

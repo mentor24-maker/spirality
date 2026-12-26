@@ -8,7 +8,8 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, validDocChoices, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive, REPORT_SECTIONS, reportSectionFor, renderReportMenu } from './render.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, putTrail, projectToDraw, sizeOf, when, drawAgain, SignedOut, drawSignIn, showError, MAX_FILE, uploadFile, Refused } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, putTrail, projectToDraw, sizeOf, when, redrawAfter, resultSaid, SignedOut, drawSignIn, MAX_FILE, uploadFile, Refused, showMessage } from './app.mjs';
+import { report } from './page-projects.mjs';
 
 /**
  * The Docs page (SP-171): the selected project's Context
@@ -42,7 +43,7 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
   const firstDraw = !done && !problem;
   const documentation = renderDocumentation(files, docAddress);
   if (!projects.length) {
-    main.innerHTML = `<h1>Docs</h1>${docsColumns(`<h2>Task Files</h2><p class="quiet">There are no projects yet.</p>${documentation}`)}`;
+    main.innerHTML = `<h1>Docs</h1>${docsColumns(`<h2>Task Files</h2><p class="quiet">There are no projects, so there is nothing to show here yet. Set one up on the Projects page.</p>${documentation}`)}`;
     showCommands(commands);
     wireDocumentation(files);
     wireDiagramArrows();
@@ -79,7 +80,6 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
     ${renderContextDocs({ project, docs }, { size: sizeOf, timeOf: when })}
     <h2>Task Files</h2>
     <p class="quiet">Files kept on the tasks of ${escapeHtml(project.name)}. Pick another project on the <a href="/projects">Projects</a> page.</p>
-    <p class="note file-note${fileLine.problem ? ' error' : ' quiet'}" role="status">${escapeHtml(fileLine.problem || fileLine.done)}</p>
     ${tickets.length ? `<form class="add-file fields">
       <div class="beside"><label for="add-file-task">Task</label>
       <select id="add-file-task" required><option value="">Pick a task…</option>${tickets.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.id)} ${escapeHtml(t.name)}</option>`).join('')}</select></div>
@@ -93,11 +93,10 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
       <tbody>${attachments.map(row).join('')}</tbody></table></div>`
     : `<p class="quiet">No task in ${escapeHtml(project.name)} has a file yet.</p>`}
     ${documentation}`)}`;
-  const note = main.querySelector('.file-note');
-  const busy = (text) => { note.className = 'note file-note quiet'; note.textContent = text; };
-  const refused = (control, text) => { note.className = 'note file-note error'; note.textContent = text; if (control) control.disabled = false; };
-  const again = (text, failed) => drawAgain(() => drawDocs(failed ? '' : text, failed ? text : '', 'files'))
-    .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  report(fileLine.done, fileLine.problem);
+  const busy = (text) => showMessage({ kind: 'info', text }, { inPlace: true });
+  const refused = (control, text) => { showMessage({ kind: 'error', text }, { inPlace: true }); if (control) control.disabled = false; };
+  const again = (text, failed) => redrawAfter(() => drawDocs(failed ? '' : text, failed ? text : '', 'files'), resultSaid(text, failed), { inPlace: true });
   // The table's own list, read again: what each change is checked against.
   const listedNow = async () => (await api('GET', listPath, undefined, { unrecorded: true })).attachments;
   const form = main.querySelector('form.add-file');
@@ -199,7 +198,7 @@ async function showReports(project) {
   const box = document.getElementById('report-list');
   if (!box) return;
   if (!project) {
-    box.innerHTML = '<p class="quiet">There are no projects yet.</p>';
+    box.innerHTML = '<p class="quiet">There are no projects, so there is nothing to show here yet. Set one up on the Projects page.</p>';
     return;
   }
   const read = await api('GET', `/projects/${encodeURIComponent(project.slug)}/progress-reports`).catch(() => null);
@@ -396,21 +395,13 @@ export async function drawCommand(name) {
  * the file picker and sends the one file picked (one over 10 MB is refused
  * here before it is sent); the server reads it back before it answers, and
  * the list is read again. Remove asks first, naming the file, then reads
- * the list back to check it is gone. A failure says so in the note and
+ * the list back to check it is gone. A failure says so on the message strip and
  * changes nothing on the page.
  */
 function wireContextDocs(project, docsPath, done, problem) {
-  const note = main.querySelector('.doc-note');
-  if (problem || done) {
-    note.className = `note doc-note ${problem ? 'error' : 'quiet'}`;
-    note.textContent = problem || done;
-  }
-  const say = (text, failed = false) => {
-    note.className = `note doc-note ${failed ? 'error' : 'quiet'}`;
-    note.textContent = text;
-  };
-  const again = (text, failed) => drawDocs(failed ? '' : text, failed ? text : '', 'docs')
-    .catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+  report(done, problem);
+  const say = (text, failed = false) => showMessage({ kind: failed ? 'error' : 'info', text }, { inPlace: true });
+  const again = (text, failed) => redrawAfter(() => drawDocs(failed ? '' : text, failed ? text : '', 'docs'), resultSaid(text, failed), { inPlace: true });
   const picker = main.querySelector('input.doc-file');
   const upload = main.querySelector('button.upload-doc');
   upload.addEventListener('click', () => picker.click());

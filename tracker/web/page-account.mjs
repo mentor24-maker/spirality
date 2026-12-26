@@ -21,14 +21,14 @@ export function wireSwitchAccount(root, slug, again) {
     const wanted = switcher.elements.account.value;
     const button = switcher.querySelector('button[type="submit"]');
     button.disabled = true;
-    showMessage({ kind: 'info', text: 'Switching…' });
+    showMessage({ kind: 'info', text: 'Switching…' }, { inPlace: true });
     let done;
     try {
       done = await api('POST', `/projects/${encodeURIComponent(slug)}/claude-account`, { account: wanted });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the account was not switched.');
       button.disabled = false;
-      return showMessage({ kind: 'error', text: `Not switched: ${err.message}` });
+      return showMessage({ kind: 'error', text: `Not switched: ${err.message}` }, { inPlace: true });
     }
     const named = done.switchAccount ?? null;
     if (!named || named.toLowerCase() !== wanted.toLowerCase()) {
