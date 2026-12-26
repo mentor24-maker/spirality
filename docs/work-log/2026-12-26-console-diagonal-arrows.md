@@ -1,0 +1,3 @@
+## 2026-12-26 — On Console, make red arrows diagonal
+
+The Console's red arrows were drawn with seven segments: two short slants, a long horizontal line, and a down-then-across turn into each arrowhead. They are now three straight lines: the horizontal line between the two rows and one 45 degree diagonal at each end, the left one pointing into Needs your input and the right one into Rework. The map reads cleaner, and the two routes into Needs your input still share one arrowhead. The Rework area's count now sits further left so the new arrowhead does not cover it, and the test that pinned the old shape now pins the three segments.
