@@ -144,7 +144,7 @@ test('the ticket page lists its attachments by name and size, each a download, a
   assert.match(list, /<h2>Attachments<\/h2>/);
   assert.match(app, /const PREVIEW_TYPES = Object\.freeze\(\['image\/png', 'image\/jpeg', 'image\/gif', 'image\/webp'\]\);/);
   const ticket = app.slice(app.indexOf('async function drawTicket'), app.indexOf('wireCopyButtons();', app.indexOf('async function drawTicket')));
-  assert.match(ticket, /<section class="description">[^\n]*<\/section>\s*\$\{renderAttachments\(t\)\}/, 'right under the description');
+  assert.match(ticket, /\$\{description\}` : `\$\{description\}\s*<\/div>`\}\s*\$\{renderAttachments\(t\)\}/, 'right under the description');
 });
 
 test('the Add Task box checks the project before filing: asks "Did you mean ...?" when another fits, files where he says, never blocks on a failed check', () => {

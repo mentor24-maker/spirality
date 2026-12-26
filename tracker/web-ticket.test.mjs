@@ -352,11 +352,16 @@ test('the ticket page opens on the Quick Action section: in his two statuses one
   assert.match(quick, /<div class="act">\s*\$\{renderCommands\(t\)\}\s*\$\{inline \? actions : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>\s*$/);
   // The status line, the description and the comments are all in the open block.
   const details = /const ticketBody = `([\s\S]*?)`;\n  const actions/.exec(app)?.[1] ?? '';
-  for (const part of [/statusLabel\(t\)/, /renderMarkdown\(t\.description\)/, /\$\{comments \|\|/]) assert.match(details, part);
+  for (const part of [/statusLabel\(t\)/, /\$\{description\}/, /\$\{comments \|\|/]) assert.match(details, part);
   assert.doesNotMatch(app, /<details class="details"|<summary>Details<\/summary>/, 'no Details fold to open');
+  // The ticket's id, project, status and assignee are the bold heading inside the right box, nothing above it, so the box starts level with the pod.
+  assert.match(details, /^\s*<div class="ticket-box">\s*<p class="meta">/);
   // The pod: his numbers, a class (the page's policy drops inline styles), and the columns stack, pod first, under 800px.
   const css = readFileSync(WEB('app.css'), 'utf8');
   const pod = /^\.quick \.action-pod \{([^}]*)\}/m.exec(css)?.[1] ?? '';
+  assert.match(css, /^\.ticket-box \{ border: 1px solid var\(--border-black\);/m);
+  assert.match(css, /^\.ticket-box > \.meta \{[^}]*font-weight: 700;/m);
+  assert.doesNotMatch(css, /^details\.edit \{[^}]*border/m, 'one border, the box\'s own');
   assert.match(pod, /padding: 40px;/);
   assert.match(pod, /border: 1px solid var\(--navy\);/);
   assert.match(pod, /border-radius: var\(--radius-container\);/);
@@ -654,7 +659,7 @@ test('the ticket page puts the details in the right column, open, while a loop h
   assert.match(draw, /const inline = loopHasIt\(t\);/);
   const body = /const ticketBody = `([\s\S]*?)`;\n  const actions/.exec(draw)?.[1] ?? '';
   // Everything Details held, the Add Comment box under the comments, Copy at the end.
-  const order = ['<p class="meta">', 'renderEditPanel(t)', '<section class="description">', 'renderAttachments(t)', '<h2 id="comments">Comments</h2>', '${comments ||', '${renderCommentForm(t)}', '<h2>Copy to Another Project</h2>'];
+  const order = ['<p class="meta">', '${renderSharedFiles(t)}', 'renderEditPanel(t)', '${description}', 'renderAttachments(t)', '<h2 id="comments">Comments</h2>', '${comments ||', '${renderCommentForm(t)}', '<h2>Copy to Another Project</h2>'];
   const at = order.map((part) => body.indexOf(part));
   assert.ok(at.every((i) => i >= 0), `all in the one block: ${order.filter((_, i) => at[i] < 0)}`);
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'in that order');
@@ -1731,7 +1736,7 @@ test('the page sends each change with ifVersion, redraws from the server after a
   assert.match(wire, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{STRIP_FIELDS\[field\] \?\? field\}: \$\{err\.message\}` \}\);\s*for \(const c of held\) c\.disabled = false;\s*saving = false;\s*return;/, 'a refusal shows the reason, redraws nothing and frees the panel');
   assert.match(wire, /await redraw\(\{ field, text: 'Saved' \}, typed\(field\), /);
   assert.match(wire, /await drawAgain\(\(\) => drawTicket\(t\.id, said, kept\)\);/, 'the one redraw, carrying what was typed');
-  assert.match(app, /\$\{me\?\.kind === 'human' \? renderEditPanel\(t\) : ''\}\s*<section class="description">/, 'a person only, above the description');
+  assert.match(app, /\$\{me\?\.kind === 'human' \? `\$\{renderEditPanel\(t\)\}\s*<\/div>\s*\$\{description\}` : `\$\{description\}\s*<\/div>`\}/, 'a person only, above the description; anyone else gets the description in the box');
   assert.match(MOVED_MESSAGE, /nothing was overwritten/);
   // Nothing project-specific: no operator name, priority or status list written into the page.
   for (const literal of ["'Dane'", "'urgent'", "'needs your input'", "'ready to launch'"]) assert.ok(!wire.includes(literal), literal);
