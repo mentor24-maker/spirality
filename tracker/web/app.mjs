@@ -41,7 +41,7 @@ import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage }
 import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
-import { isAsking, closeAsk } from './page-dialog.mjs';
+import { isAsking, closeAsk, markTimed, giveUpIfAsking, HeldByQuestion } from './page-dialog.mjs';
 import { drawReporting } from './page-reporting.mjs';
 import { drawUsage } from './page-usage.mjs';
 import { drawSettings } from './page-settings.mjs';
@@ -459,6 +459,8 @@ export async function api(method, path, body, { unrecorded = false } = {}) {
   try { json = await res.json(); } catch { /* reported below */ }
   if (!res.ok) throw new Refused(json?.message ?? `the tracker answered ${res.status}.`, res.status, json?.field ?? null, json?.yourProjectsOnly === true);
   if (!json) throw new Error('the tracker answered with something that is not JSON.');
+  // A timed redraw never replaces the page behind an open question: its reads end here, before anything is drawn from them.
+  if (!write) giveUpIfAsking(reads);
   if (!write) reads?.set(path, JSON.stringify(json));
   return json;
 }
@@ -616,6 +618,8 @@ export function drawSignIn(problem) {
   // The step that was running ended signed out; its progress line would never be replaced. The form's own line says what happened.
   clearMessage();
   signedOutHeader('Sign in · Tracker');
+  // A question left open when the session ended is answered no: the sign-in form never draws under it.
+  closeAsk();
   main.innerHTML = renderSignIn(problem);
   const form = main.querySelector('form.sign-in');
   const note = form.querySelector('.note');
@@ -983,8 +987,10 @@ export async function route({ place = null } = {}) {
   drawing += 1;
   // A page opened anew starts with nothing said; a page that only read itself again keeps its message.
   if (!refreshing) clearMessage();
-  // A question left open over the old address is answered no: it never stays over another page.
-  if (!refreshing) closeAsk();
+  // A question open over the old address is answered no, unless this is the timed refresh's own call (only it passes `place`), never the shared flag.
+  const timed = place !== null;
+  if (!timed) closeAsk();
+  else markTimed(reads);
   // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
   forgetBoxPick();
   // A draw that fails late speaks only if it is still the newest draw on the address it began on.
@@ -1107,6 +1113,7 @@ export async function route({ place = null } = {}) {
     if (kept && following) lastDrawn = { address: here(), reads, fast: true };
     return true;
   } catch (err) {
+    if (err instanceof HeldByQuestion) return false;
     if (place && !(err instanceof SignedOut)) {
       if (began.seq === drawSeq && began.address === here()) showStale([`the page itself (${err.message})`]);
       return false;

@@ -9,3 +9,7 @@ The browser's box answered at once; the dialog answers a moment later. So nothin
 Opened in a real browser on made-up data (`node tracker/demo.mjs`): a ticket's Merge question (Escape, ×, Cancel wrote nothing; Merge posted once) and the Topics page's Delete question.
 
 The review's smaller finds are fixed too: a click on the dialog's own padding no longer throws away a typed name, Enter while typing in Japanese, Chinese or Korean no longer submits early, the × is named Dismiss so a screen reader does not confuse it with the green Close, the question names the dialog, and the keyboard returns to the pressed button in Safari.
+
+### Second send-back (same day)
+
+Review found two holes left in the question dialog. A page refresh that was already reading when a question opened could still replace the page behind it, so Merge could be posted twice; and pressing Back at that moment left the question open over a different page. Now a timed refresh gives up the moment a question is open and tries again on the next beat, and Back or a link closes the question by what kind of call it is, not by a shared flag. Also fixed: dragging out of the Rename box no longer throws away the typed name, Safari's composing Enter no longer submits it, an ended session closes the question before the sign-in form draws, and two Topics tests that could no longer fail now check the real question.

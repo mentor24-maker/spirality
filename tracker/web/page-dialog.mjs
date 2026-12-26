@@ -11,8 +11,9 @@
  * neither closes it nor changes what it is asking: the words are fixed when it
  * opens, and the caller's own closure holds the ticket. The timed refresh does
  * not redraw behind it at all: app.mjs asks isAsking() and holds the beat while
- * a question is open, so the button a handler holds is still on the page when
- * the answer comes. A change of the page's address (Back, a link) answers no
+ * a question is open, and a redraw already reading when the question opens gives
+ * up before it replaces the page, so the button a handler holds is still on the
+ * page when the answer comes. A change of the page's address (Back, a link) answers no
  * through closeAsk(), so a question never stays over a different page.
  * Its answer arrives later than the browser's did, so a caller does nothing
  * (posts, deletes, merges) until the promise settles, and a second question
@@ -37,6 +38,14 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 
 /** True while a question is open: the timed refresh holds its redraw. */
 export const isAsking = () => open;
+
+/** A timed refresh's read that came back after a question opened: the redraw gives up, the next beat tries again. */
+export class HeldByQuestion extends Error {}
+const timedReads = new WeakSet();
+/** Note the read record of a timed refresh's redraw: only its reads give way to an open question. */
+export const markTimed = (reads) => { timedReads.add(reads); };
+/** Called as each read of a redraw is answered, before anything is drawn from it: a timed redraw that finds a question open stops, so the page is never replaced behind it. */
+export function giveUpIfAsking(reads) { if (open && reads && timedReads.has(reads)) throw new HeldByQuestion(); }
 
 /** Answer no to the open question, if any (the page's address changed). */
 export function closeAsk() { if (closeNow) closeNow(); }
@@ -101,10 +110,13 @@ export function askFirst({ question, button, tone = 'danger', value, doc = docum
     dialog.querySelector('.close').addEventListener('click', () => finish(false));
     // Escape fires "cancel" on a modal dialog; a click on the backdrop lands on the dialog itself.
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
-    dialog.addEventListener('click', (e) => { if (e.target === dialog && outside(e, dialog)) finish(false); });
+    // Only a click that also began on the backdrop closes it: a drag out of the text box, released outside, keeps the typed name.
+    let beganOutside = false;
+    dialog.addEventListener('mousedown', (e) => { beganOutside = e.target === dialog && outside(e, dialog); });
+    dialog.addEventListener('click', (e) => { if (beganOutside && e.target === dialog && outside(e, dialog)) finish(false); beganOutside = false; });
     closeNow = () => finish(false);
-    // A key that only picks a character in an input method (Japanese, Chinese, Korean) is not an Enter.
-    if (box) box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish(true); } });
+    // A key that only picks a character in an input method (Japanese, Chinese, Korean) is not an Enter; Safari sends it with isComposing already false and keyCode 229.
+    if (box) box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); finish(true); } });
     doc.body.append(dialog);
     dialog.showModal();
     (box ?? dialog.querySelector('.ask-cancel')).focus();

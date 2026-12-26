@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { askFirst, renderAsk, isAsking, closeAsk, ASK_TONES } from './web/page-dialog.mjs';
+import { askFirst, renderAsk, isAsking, closeAsk, markTimed, giveUpIfAsking, HeldByQuestion, ASK_TONES } from './web/page-dialog.mjs';
 import { PAGE_SCRIPTS } from './pageScripts.mjs';
 import { redrawHold } from './web/render.mjs';
 
@@ -120,7 +120,7 @@ test('Cancel, the corner ×, Escape and a click outside each answer no and write
     if (how === 'cancel') buttonNamed(d, 'Cancel').click();
     if (how === 'close') d.find('close').click();
     if (how === 'escape') assert.equal(d.fire('cancel').prevented, true, 'Escape is handled by the dialog, not left to close it unread');
-    if (how === 'outside') d.fire('click', { target: d, clientX: -5, clientY: 5 });
+    if (how === 'outside') { d.fire('mousedown', { target: d, clientX: -5, clientY: 5 }); d.fire('click', { target: d, clientX: -5, clientY: 5 }); }
     assert.equal(await asked, false, how);
     assert.equal(doc.activeElement, opener, how);
   }
@@ -186,10 +186,26 @@ test('a click on the dialog\'s own padding is not a click outside: the typed nam
   const asked = askFirst({ question: 'q', button: 'Rename', tone: 'choice', value: 'a.txt', doc });
   const d = shown();
   d.getBoundingClientRect = () => ({ left: 10, right: 110, top: 10, bottom: 60 });
+  d.fire('mousedown', { target: d, clientX: 50, clientY: 30 });
   d.fire('click', { target: d, clientX: 50, clientY: 30 });
   assert.equal(d.open, true, 'a click inside its edges leaves it open');
+  d.fire('mousedown', { target: d, clientX: 200, clientY: 30 });
   d.fire('click', { target: d, clientX: 200, clientY: 30 });
   assert.equal(await asked, null, 'a click on the backdrop answers no');
+});
+
+test('a drag that began inside the box and was released outside keeps the typed name', async () => {
+  const { doc, shown } = page();
+  const asked = askFirst({ question: 'q', button: 'Rename', tone: 'choice', value: 'a.txt', doc });
+  const d = shown();
+  d.getBoundingClientRect = () => ({ left: 10, right: 110, top: 10, bottom: 60 });
+  // The press began on the text box (the event target is the box), the release landed on the backdrop.
+  d.fire('mousedown', { target: d.all('input')[0], clientX: 50, clientY: 30 });
+  d.fire('click', { target: d, clientX: 200, clientY: 30 });
+  assert.equal(d.open, true, 'a press that began inside does not close it');
+  d.fire('mousedown', { target: d, clientX: 200, clientY: 30 });
+  d.fire('click', { target: d, clientX: 200, clientY: 30 });
+  assert.equal(await asked, null);
 });
 
 test('Enter while an input method is still composing does not submit the rename', async () => {
@@ -197,6 +213,8 @@ test('Enter while an input method is still composing does not submit the rename'
   const asked = askFirst({ question: 'q', button: 'Rename', tone: 'choice', value: 'a.txt', doc });
   shown().all('input')[0].fire('keydown', { key: 'Enter', isComposing: true });
   assert.ok(shown(), 'still open');
+  shown().all('input')[0].fire('keydown', { key: 'Enter', isComposing: false, keyCode: 229 });
+  assert.ok(shown(), 'Safari\'s composing Enter (keyCode 229) is ignored too');
   shown().all('input')[0].fire('keydown', { key: 'Enter' });
   assert.equal(await asked, 'a.txt');
 });
@@ -220,5 +238,29 @@ test('a change of the page\'s address answers no and closes the question; a refr
   assert.equal(shown(), undefined);
   assert.equal(isAsking(), false);
   closeAsk(); // nothing open: nothing happens
-  assert.match(read('app.mjs'), /if \(!refreshing\) closeAsk\(\);/, 'route() closes it only for a new address, never for the timed refresh');
+  assert.match(read('app.mjs'), /if \(!timed\) closeAsk\(\);/, 'route() closes it for every call but the timed refresh\'s own, never by the shared refreshing flag');
+  assert.match(read('app.mjs'), /const timed = place !== null;/, 'only the timed refresh passes a place');
+  assert.doesNotMatch(read('app.mjs'), /if \(!refreshing\) closeAsk\(\)/);
+});
+
+test('a timed redraw already reading when the question opens gives up on its next answered read; an ordinary draw, or no question, does not', async () => {
+  const { doc, shown } = page();
+  const timed = new Map(); markTimed(timed);
+  const ordinary = new Map();
+  giveUpIfAsking(timed); // no question yet: the redraw carries on
+  const asked = askFirst({ question: 'Merge PR #12?', button: 'Merge', tone: 'go', doc });
+  assert.throws(() => giveUpIfAsking(timed), HeldByQuestion, 'the timed redraw stops before it replaces the page');
+  giveUpIfAsking(ordinary); // a draw he asked for (a link, Back) is not held
+  giveUpIfAsking(null);
+  buttonNamed(shown(), 'Cancel').click();
+  assert.equal(await asked, false);
+  giveUpIfAsking(timed); // answered: the next beat's redraw reads freely
+  const src = read('app.mjs');
+  assert.match(src, /if \(!write\) giveUpIfAsking\(reads\);\n  if \(!write\) reads\?\.set\(path/, 'api() checks each read before it is kept');
+  assert.match(src, /if \(err instanceof HeldByQuestion\) return false;/, 'route() ends quietly: no stale line, the page as it was');
+  assert.match(src, /if \(!timed\) closeAsk\(\);\n  else markTimed\(reads\);/);
+});
+
+test('a question open when the session ends is closed before the sign-in form draws', () => {
+  assert.match(read('app.mjs'), /function drawSignIn\(problem\) \{[\s\S]*?signedOutHeader\([^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*closeAsk\(\);\n\s*main\.innerHTML = renderSignIn/);
 });
