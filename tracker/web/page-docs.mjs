@@ -10,6 +10,7 @@
 import { escapeHtml, renderMarkdown, unwrapDoc, renderCommandList, renderCommandView, renderCommandDetails, renderArrowDetails, LOOP_QUEUE_ARROWS, renderStageDetails, LOOP_QUEUE_STAGES, renderContextDocs, renderLoopQueueDiagram, renderLoopQueueAnatomy, LOOP_QUEUE_DIAGRAM, nextSort, renderDocumentation, docRows, sortDocs, filterDocs, validDocChoices, renderDocHeadings, renderDocBody, docCountLine, renderProgressReports, renderTopFive, REPORT_SECTIONS, reportSectionFor, renderReportMenu } from './render.mjs';
 import { keptFilters, keepFilters, api, setTitle, main, putTrail, projectToDraw, sizeOf, when, redrawAfter, resultSaid, SignedOut, drawSignIn, MAX_FILE, uploadFile, Refused, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /**
  * The Docs page (SP-171): the selected project's Context
@@ -123,7 +124,7 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
   for (const button of main.querySelectorAll('button.rename-file')) {
     button.addEventListener('click', async () => {
       const { ticket, file, name } = button.dataset;
-      const typed = prompt(`New name for ${name} (on ${ticket}):`, name);
+      const typed = await askFirst({ question: `New name for ${name} (on ${ticket}):`, button: 'Rename', tone: 'choice', value: name });
       if (typed == null) return;
       if (!typed.trim()) return refused(null, `Not renamed: a file needs a name. ${name} is unchanged.`);
       button.disabled = true;
@@ -144,7 +145,7 @@ export async function drawDocs(done = '', problem = '', section = 'files') {
   for (const button of main.querySelectorAll('button.remove-file')) {
     button.addEventListener('click', async () => {
       const { ticket, file, name, taskName } = button.dataset;
-      if (!confirm(`Remove ${name} from ${ticket} ${taskName}? This cannot be undone from the page.`)) return;
+      if (!await askFirst({ question: `Remove ${name} from ${ticket} ${taskName}? This cannot be undone from the page.`, button: 'Remove', tone: 'danger' })) return;
       button.disabled = true;
       busy(`Removing ${name} from ${ticket}…`);
       try {
@@ -424,7 +425,7 @@ function wireContextDocs(project, docsPath, done, problem) {
   for (const button of main.querySelectorAll('button[data-remove-doc]')) {
     button.addEventListener('click', async () => {
       const { removeDoc: id, name } = button.dataset;
-      if (!confirm(`Remove ${name} from ${project.name}? It cannot be brought back.`)) return;
+      if (!await askFirst({ question: `Remove ${name} from ${project.name}? It cannot be brought back.`, button: 'Remove', tone: 'danger' })) return;
       button.disabled = true;
       say(`Removing ${name}…`);
       try {

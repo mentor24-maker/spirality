@@ -8,6 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick } from './render.mjs';
+import { keepHeld } from './page-dialog.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch, applyKeptFilters, heldTopic, wireKeptTopic, keepPickedFilters } from './page-tasks.mjs';
 import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
@@ -257,7 +258,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   const warned = filed || lastWarning.unchecked || lastWarning.notUploaded.length > 0;
   const [answer, colours] = await Promise.all([
     api('GET', '/in-flight'),
-    api('GET', '/stage-colours').catch((err) => { if (err instanceof SignedOut) throw err; return null; }),
+    api('GET', '/stage-colours').catch((err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; }),
   ]);
   try { localStorage.setItem(VIEW_KEY, 'console'); } catch { /* the page still works; it is only not remembered */ }
   const looks = stageLooks(colours);

@@ -12,6 +12,7 @@ import { api, setTitle, when, me, renderAttachments, main, sinceTime, refreshing
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
 import { field } from './page-projects.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /**
  * One ticket. A person signed in also gets the Change panel above the
@@ -148,8 +149,9 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     const form = main.querySelector(selector);
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!confirm(question)) return;
       const button = form.querySelector('button');
+      // The go-ahead button is named for the act the page's own button names (its word comes from the server, never spelled here).
+      if (!await askFirst({ question, button: button.textContent.trim(), tone: 'go' })) return;
       button.disabled = true;
       showMessage({ kind: 'info', text: 'Posting…' });
       try {
@@ -231,11 +233,11 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
   // status and the wont-do tag together (one change, so never one without the
   // other), then the note. A write that fails says which, and the page is not
   // redrawn over it; nothing is ever reported as done that did not stick.
-  const bugButton = (selector, question, steps) => {
+  const bugButton = (selector, question, steps, label, tone) => {
     const form = main.querySelector(selector);
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!confirm(question)) return;
+      if (!await askFirst({ question, button: label, tone })) return;
       const buttons = [...main.querySelectorAll('form.approve-action button, form.reject-action button')];
       for (const b of buttons) b.disabled = true;
       showMessage({ kind: 'info', text: 'Saving…' });
@@ -273,7 +275,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
   const patch = (fields) => api('PATCH', `/tickets/${encodeURIComponent(t.id)}`, { ...fields, ifStatus: t.status, ifVersion: t.version });
   bugButton('form.approve-action', approveQuestion(t), [
     { what: 'the move to Requested', write: async () => changeProblem(await patch({ status: 'requested' }), { status: 'requested' }) },
-  ]);
+  ], 'Approve', 'go');
   bugButton('form.reject-action', rejectQuestion(t), [
     {
       what: `the move to Live with the ${WONT_DO_TAG} tag`,
@@ -286,12 +288,12 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
         return posted?.body === REJECT_COMMENT ? '' : 'the tracker did not answer with the note as posted.';
       },
     },
-  ]);
+  ], 'Reject', 'danger');
   // Delete: ask first, naming the ticket; on success go to its project's list.
   const deleteForm = main.querySelector('form.delete-action');
   deleteForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!confirm(deleteQuestion(t))) return;
+    if (!await askFirst({ question: deleteQuestion(t), button: 'Delete', tone: 'danger' })) return;
     const button = deleteForm.querySelector('button');
     button.disabled = true;
     showMessage({ kind: 'info', text: 'Deleting…' });
@@ -491,7 +493,7 @@ function wireEditPanel(t) {
     const files = [...(fileBox.files ?? [])];
     if (!files.length) return showMessage({ kind: 'error', text: 'Pick a file first: nothing was uploaded.' });
     const twice = duplicateUploads(files, t.attachments);
-    if (twice.length && !confirm(`${twice.join(', ')} ${twice.length === 1 ? 'is' : 'are'} already on this ticket. Upload ${twice.length === 1 ? 'it' : 'them'} again?`)) return;
+    if (twice.length && !await askFirst({ button: 'Upload Again', tone: 'choice', question: `${twice.join(', ')} ${twice.length === 1 ? 'is' : 'are'} already on this ticket. Upload ${twice.length === 1 ? 'it' : 'them'} again?` })) return;
     saving = true;
     const held = [...panel.querySelectorAll('input, select, textarea, button'), ...uploadBox.querySelectorAll('input, button')].filter((c) => !c.disabled);
     for (const c of held) c.disabled = true;

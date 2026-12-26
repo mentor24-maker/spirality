@@ -23,6 +23,7 @@ export const PAGE_SCRIPTS = Object.freeze([
   'page-usage.mjs',
   'page-mlist.mjs',
   'page-account.mjs',
+  'page-dialog.mjs',
 ]);
 
 /**

@@ -12,6 +12,7 @@ import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, 
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
+import { askFirst, keepHeld } from './page-dialog.mjs';
 
 /**
  * "Tasks" in the header: the selected project, or All Projects when that
@@ -191,7 +192,7 @@ export function wireKeptTopic() {
 export async function drawProject(slug, view, { adding = false, filed = null, unchecked = false, uploaded = [], notUploaded = [], said = null, into = null, redraw = null } = {}) {
   const [board, looks, { projects }] = await Promise.all([
     api('GET', slug == null ? '/all-projects/board' : `/projects/${encodeURIComponent(slug)}/board`),
-    api('GET', '/stage-colours').then(stageLooks, () => ({})),
+    api('GET', '/stage-colours').then(stageLooks, (err) => { keepHeld(err); return {}; }),
     api('GET', '/projects'),
   ]);
   // Drawn into another page: after a save or a delete, that page is drawn again.
@@ -373,7 +374,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   function wireDelete(button) {
     button.addEventListener('click', async () => {
       const id = button.dataset.delete;
-      if (!confirm(deleteQuestion({ id, name: names.get(id) }))) return;
+      if (!await askFirst({ question: deleteQuestion({ id, name: names.get(id) }), button: 'Delete', tone: 'danger' })) return;
       button.disabled = true;
       showMessage({ kind: 'info', text: `Deleting ${id}…` }, { inPlace: true });
       try {

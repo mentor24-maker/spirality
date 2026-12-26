@@ -41,6 +41,7 @@ import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage }
 import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
+import { isAsking, closeAsk, markTimed, giveUpIfAsking, leavingPage, HeldByQuestion } from './page-dialog.mjs';
 import { drawReporting } from './page-reporting.mjs';
 import { drawUsage } from './page-usage.mjs';
 import { drawSettings } from './page-settings.mjs';
@@ -458,6 +459,8 @@ export async function api(method, path, body, { unrecorded = false } = {}) {
   try { json = await res.json(); } catch { /* reported below */ }
   if (!res.ok) throw new Refused(json?.message ?? `the tracker answered ${res.status}.`, res.status, json?.field ?? null, json?.yourProjectsOnly === true);
   if (!json) throw new Error('the tracker answered with something that is not JSON.');
+  // A timed redraw never replaces the page behind an open question: its reads end here, before anything is drawn from them.
+  if (!write) giveUpIfAsking(reads);
   if (!write) reads?.set(path, JSON.stringify(json));
   return json;
 }
@@ -615,6 +618,8 @@ export function drawSignIn(problem) {
   // The step that was running ended signed out; its progress line would never be replaced. The form's own line says what happened.
   clearMessage();
   signedOutHeader('Sign in · Tracker');
+  // A question left open when the session ended is answered no: the sign-in form never draws under it.
+  closeAsk();
   main.innerHTML = renderSignIn(problem);
   const form = main.querySelector('form.sign-in');
   const note = form.querySelector('.note');
@@ -982,6 +987,16 @@ export async function route({ place = null } = {}) {
   drawing += 1;
   // A page opened anew starts with nothing said; a page that only read itself again keeps its message.
   if (!refreshing) clearMessage();
+  // A question open over the old address is answered no, unless this is the timed refresh's own call (only it passes `place`), never the shared flag.
+  const timed = place !== null;
+  let leaving = false;
+  if (!timed) {
+    closeAsk();
+    // The old page is on its way out: a question asked of it now answers no, and the timed redraw's reads are never taken for this draw's.
+    leavingPage(true);
+    leaving = true;
+    recording = null;
+  } else markTimed(reads);
   // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
   forgetBoxPick();
   // A draw that fails late speaks only if it is still the newest draw on the address it began on.
@@ -1091,6 +1106,8 @@ export async function route({ place = null } = {}) {
       await drawWaiting();
     }
     place?.restore();
+    // The new page is on screen: a question asked of it now is asked of this page, not of one on its way out.
+    if (leaving) { leaving = false; leavingPage(false); }
     const kept = recording === reads;
     if (kept) recording = null;
     // Waiting on you read the count as it drew; every other page reads it now.
@@ -1104,6 +1121,7 @@ export async function route({ place = null } = {}) {
     if (kept && following) lastDrawn = { address: here(), reads, fast: true };
     return true;
   } catch (err) {
+    if (err instanceof HeldByQuestion) return false;
     if (place && !(err instanceof SignedOut)) {
       if (began.seq === drawSeq && began.address === here()) showStale([`the page itself (${err.message})`]);
       return false;
@@ -1116,6 +1134,7 @@ export async function route({ place = null } = {}) {
     return false;
   } finally {
     if (recording === reads) recording = null;
+    if (leaving) leavingPage(false);
     drawing -= 1;
   }
 }
@@ -1150,7 +1169,7 @@ export async function drawAgain(draw, { moved = false } = {}) {
 }
 
 /** Why this beat must leave the page alone, or null. */
-const hold = () => redrawHold({ hidden: document.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean(main.querySelector('dialog[open]')), busy: Boolean(main.querySelector('[data-holds-beat]')), fields: fieldsOf(main) });
+const hold = () => redrawHold({ hidden: document.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean(main.querySelector('dialog[open]')) || isAsking(), busy: Boolean(main.querySelector('[data-holds-beat]')), fields: fieldsOf(main) });
 
 /** The page's areas that scroll sideways, whose place keepPlace keeps. */
 const SIDEWAYS = '.console';

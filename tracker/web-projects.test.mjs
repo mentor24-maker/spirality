@@ -280,7 +280,7 @@ test('the Projects table gives a person Edit and Delete on every row and a loop\
   assert.equal((table.match(/ICONS\.delete/g) ?? []).length, 1, 'Delete is drawn in one place, behind the person check');
   // Delete asks, by name, before anything is sent.
   const click = table.slice(table.indexOf("addEventListener('click'"));
-  assert.ok(click.indexOf('if (!confirm(`Delete ${name}?`)) return;') < click.indexOf("api('DELETE'"), 'it asks before it deletes');
+  assert.ok(click.indexOf("if (!await askFirst({ question: `Delete ${name}?`, button: 'Delete', tone: 'danger' })) return;") < click.indexOf("api('DELETE'"), 'it asks before it deletes');
   assert.match(click, /api\('DELETE', `\/projects\/\$\{encodeURIComponent\(slug\)\}`\)/);
   // A refusal shows the server's own words and returns before any success line.
   assert.match(click, /showMessage\(\{ kind: 'error', text: `Not deleted: \$\{err\.message\}` \}, \{ inPlace: true \}\);\n\s+button\.disabled = false;\n\s+return;/);

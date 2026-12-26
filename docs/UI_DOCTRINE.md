@@ -436,6 +436,25 @@ A dialog is as wide as what is in it (UI_RULES D7): `width: max-content;
 min-width: min(<floor>px, 100%); max-width: min(75vw, 100%)`, never a fixed
 width on its own. Text inside it is no wider than 56ch.
 
+**Every question is Spirality's own dialog, never the browser's** (Alphire UX 9
+and 3.9, SP-759). The tracker page has no `confirm(` or `prompt(`; `npm run
+verify` fails if one comes back. It asks through `askFirst()` in
+`tracker/web/page-dialog.mjs`: a corner ×, Escape closes it, the keyboard
+stays inside it, and the button that opened it gets the keyboard back. Cancel
+(white), the × and Escape write nothing; only the named button goes ahead,
+once. The button names the act: Delete and Remove are red, a go-ahead (Merge,
+Go, Approve, Close) is green, a choice (Rename, Upload Again) is blue. The
+dialog sits on `<body>` and the timed refresh holds while it is open, and a
+redraw already reading when it opens gives up before it replaces the page, so
+a button a handler holds is still on the page when the answer comes (a read
+that a page may do without, such as the stage colours, lets that stop through
+and never swallows it); a change of the page's address (Back, a link) or the
+session ending answers no and closes it, and while such a draw is under way a
+question asked of the old page answers no at once. Only a press that began on the backdrop closes it, and an input
+method's Enter never submits a rename. The × is named
+Dismiss, so it is never read as the go-ahead Close, and the question names the
+dialog.
+
 ---
 
 ## 10. Small rules that hold the rest together

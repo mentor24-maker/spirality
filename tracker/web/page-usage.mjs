@@ -13,6 +13,7 @@ import {
   filterUsage, validUsageChoices, sortUsage, readUsageForm, nextSort,
 } from './render.mjs';
 import { keptFilters, keepFilters, api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, drawSignIn, showMessage, PROJECT_KEY, PROJECT_NAME_KEY, showProject } from './app.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /**
  * Draw the report for the project picked here (or on another page, else the
@@ -166,7 +167,7 @@ function wireRows(rows, path, { again, fail, readBack }) {
     }
     if (remove) {
       const r = byId.get(remove.dataset.deleteUsage);
-      if (!r || !confirm(usageDeleteQuestion(r))) return;
+      if (!r || !await askFirst({ question: usageDeleteQuestion(r), button: 'Delete', tone: 'danger' })) return;
       remove.disabled = true;
       showMessage({ kind: 'info', text: 'Deleting…' }, { inPlace: true });
       try {

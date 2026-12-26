@@ -11,6 +11,7 @@ import { escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourS
 import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /** What a redraw was asked to say (`done` or `problem`) goes on the message strip, once, after the page is drawn. */
 export function report(done, problem) {
@@ -143,9 +144,9 @@ export async function drawProjects(done = '', problem = '') {
       });
     }
     for (const button of main.querySelectorAll('button.remove-member')) {
-      button.addEventListener('click', () => {
+      button.addEventListener('click', async () => {
         const { remove: id, name, slug, project } = button.dataset;
-        if (!confirm(`Remove ${name} from ${project}?`)) return;
+        if (!await askFirst({ question: `Remove ${name} from ${project}?`, button: 'Remove', tone: 'danger' })) return;
         changeMember({ control: button, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
       });
     }
@@ -153,7 +154,7 @@ export async function drawProjects(done = '', problem = '') {
   for (const button of main.querySelectorAll('button[data-delete]')) {
     button.addEventListener('click', async () => {
       const { delete: slug, name } = button.dataset;
-      if (!confirm(`Delete ${name}?`)) return;
+      if (!await askFirst({ question: `Delete ${name}?`, button: 'Delete', tone: 'danger' })) return;
       button.disabled = true;
       showMessage({ kind: 'info', text: `Deleting ${name}…` }, { inPlace: true });
       try {
@@ -274,9 +275,9 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
       { id, listed: true }, `Added ${name} to ${p.name}.`, 'add');
   });
   for (const button of main.querySelectorAll('button[data-remove]')) {
-    button.addEventListener('click', () => {
+    button.addEventListener('click', async () => {
       const { remove: id, name } = button.dataset;
-      if (!confirm(`Remove ${name} from ${p.name}?`)) return;
+      if (!await askFirst({ question: `Remove ${name} from ${p.name}?`, button: 'Remove', tone: 'danger' })) return;
       change(button, name, () => api('DELETE', `/projects/${encodeURIComponent(slug)}/members/${encodeURIComponent(id)}`),
         { id, listed: false }, `Removed ${name} from ${p.name}.`, 'remove');
     });

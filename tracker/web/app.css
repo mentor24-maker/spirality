@@ -1303,3 +1303,10 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 .lanes .tile-logo { max-width: 80%; max-height: 80%; }
 .lane-more { align-self: center; white-space: nowrap; line-height: 1; font-size: var(--text-xs); font-weight: 700; color: var(--ink-secondary); }
 .lane-more[hidden] { display: none; }
+/* SP-759: the one "Are you sure?" dialog (Alphire UX 9, 3.9) in place of the browser's confirm() and prompt(). */
+dialog.ask-dialog { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(360px, 100%); background: var(--bg-surface); color: var(--ink-primary); }
+dialog.ask-dialog::backdrop { background: var(--backdrop); }
+dialog.ask-dialog button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
+dialog.ask-dialog .ask-question { margin: 0 2rem 1rem 0; overflow-wrap: anywhere; }
+dialog.ask-dialog .ask-input { box-sizing: border-box; width: 100%; margin: 0 0 1rem; }
+dialog.ask-dialog .row { display: flex; justify-content: flex-end; gap: var(--space-3); }

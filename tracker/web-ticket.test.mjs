@@ -715,11 +715,11 @@ test('the page wires Approve and Reject to guarded changes it reads back, and ne
   const app = pageScript();
   assert.match(app, /\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderWordsAction\(t\)\}\s*\$\{renderChatAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}`;/, 'in the Quick Action column');
   assert.match(app, /api\('PATCH', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}`, \{ \.\.\.fields, ifStatus: t\.status, ifVersion: t\.version \}\)/, 'guarded on what the page was drawn with');
-  assert.match(app, /bugButton\('form\.approve-action', approveQuestion\(t\), \[\s*\{ what: 'the move to Requested', write: async \(\) => changeProblem\(await patch\(\{ status: 'requested' \}\), \{ status: 'requested' \}\) \}/);
+  assert.match(app, /bugButton\('form\.approve-action', approveQuestion\(t\), \[\s*\{ what: 'the move to Requested', write: async \(\) => changeProblem\(await patch\(\{ status: 'requested' \}\), \{ status: 'requested' \}\) \}[\s\S]*?'Approve', 'go'\);/);
   assert.match(app, /bugButton\('form\.reject-action', rejectQuestion\(t\), \[[\s\S]*patch\(\{ status: 'live', tags: \[\.\.\.new Set\(\[\.\.\.t\.tags, WONT_DO_TAG\]\)\] \}\)[\s\S]*body: REJECT_COMMENT[\s\S]*posted\?\.body === REJECT_COMMENT/);
   const wire = /const bugButton = [\s\S]*?\n {2}\};\n/.exec(app)?.[0] ?? '';
   assert.ok(wire, 'bugButton found');
-  assert.match(wire, /if \(!confirm\(question\)\) return;/, 'asks first');
+  assert.match(wire, /if \(!await askFirst\(\{ question, button: label, tone \}\)\) return;/, 'asks first');
   assert.match(wire, /if \(problem\) \{[\s\S]*return fail\(`Not saved: \$\{step\.what\}/, 'a write that did not stick stops there and says which');
   assert.ok(wire.indexOf('return fail(`Not saved') < wire.indexOf('drawAgain'), 'the page redraws only once every write stuck');
 });
@@ -1423,7 +1423,7 @@ test('clicking Merge and confirming posts exactly the merge phrase as Dane\'s ow
   const handler = /const wordButton = \(selector, question, word, signedOut\) => \{([\s\S]*?)\n  \};/.exec(app)?.[1];
   assert.ok(handler, 'Merge and Close share one submit handler');
   // It asks first; cancelling returns before anything is posted.
-  assert.match(handler, /e\.preventDefault\(\);\s*if \(!confirm\(question\)\) return;/);
+  assert.match(handler, /e\.preventDefault\(\);\s*const button = form\.querySelector\('button'\);\s*\/\/[^\n]*\n\s*if \(!await askFirst\(\{ question, button: button\.textContent\.trim\(\), tone: 'go' \}\)\) return;/);
   // The same call the reply box makes, with the word the server sent, the button held while it posts.
   assert.match(handler, /button\.disabled = true;[\s\S]*api\('POST', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}\/comments`, \{ body: word \}\)/);
   // A failed post says so, in red, and frees the button; no success line.
@@ -1499,17 +1499,17 @@ test('both Deletes confirm before any request, show a refusal on the page, and k
   const app = pageScript();
   const listHandler = /button\.addEventListener\('click', async \(\) => \{\s*const id = button\.dataset\.delete;([\s\S]*?)\n    \}\);/.exec(app)?.[1];
   assert.ok(listHandler, 'the bin has a click handler');
-  assert.match(listHandler, /^\s*if \(!confirm\(deleteQuestion\(\{ id, name: names\.get\(id\) \}\)\)\) return;/);
+  assert.match(listHandler, /^\s*if \(!await askFirst\(\{ question: deleteQuestion\(\{ id, name: names\.get\(id\) \}\), button: 'Delete', tone: 'danger' \}\)\) return;/);
   assert.match(listHandler, /catch \(err\) \{[\s\S]*showMessage\(\{ kind: 'error', text: deleteRefusal\(id, err\) \}, \{ inPlace: true \}\);\s*button\.disabled = false;\s*return;/);
   assert.match(listHandler, /\}\s*try \{\s*await drawAgain\(\(\) => again\(\)\);\s*\} catch \(err\) \{[\s\S]*?return;\s*\}\s*showMessage\(\{ kind: 'success', text: `Deleted \$\{id\}\.` \}, \{ inPlace: true \}\);$/, 'only a delete that succeeded redraws the list (the Tasks page, or the Overview it is drawn into, SP-440)');
   const pageHandler = /deleteForm\?\.addEventListener\('submit', async \(e\) => \{([\s\S]*?)\n  \}\);/.exec(app)?.[1];
   assert.ok(pageHandler, 'the Delete button has a submit handler');
-  assert.match(pageHandler, /^\s*e\.preventDefault\(\);\s*if \(!confirm\(deleteQuestion\(t\)\)\) return;/);
+  assert.match(pageHandler, /^\s*e\.preventDefault\(\);\s*if \(!await askFirst\(\{ question: deleteQuestion\(t\), button: 'Delete', tone: 'danger' \}\)\) return;/);
   assert.match(pageHandler, /catch \(err\) \{[\s\S]*showMessage\(\{ kind: 'error', text: deleteRefusal\(t\.id, err\) \}\);\s*button\.disabled = false;\s*return;/);
   assert.match(pageHandler, /history\.pushState\(null, '', `\/list\/\$\{encodeURIComponent\(t\.project\)\}`\);\s*await route\(\);\s*clearMessageIf\('Deleting…'\);$/);
   for (const handler of [listHandler, pageHandler]) {
     assert.equal(handler.match(/api\('DELETE', `\/tickets\/\$\{encodeURIComponent\((?:id|t\.id)\)\}`\)/g)?.length, 1);
-    assert.ok(handler.indexOf('confirm(') < handler.indexOf("api('DELETE'"), 'asks before it sends');
+    assert.ok(handler.indexOf('askFirst(') < handler.indexOf("api('DELETE'"), 'asks before it sends');
   }
   assert.match(app, /\$\{renderDeleteAction\(t\)\}\s*<\/div>/, 'Delete sits at the foot of Quick Action\'s right side');
 });
@@ -1609,7 +1609,7 @@ test('SP-592: duplicateUploads names picked files the ticket already has; Upload
   const app = pageScript();
   const wire = app.slice(app.indexOf('function wireEditPanel'), app.indexOf('return {', app.indexOf('function wireEditPanel')));
   const up = wire.slice(wire.indexOf("main.querySelector('.edit-upload')"));
-  assert.match(up, /duplicateUploads\(files, t\.attachments\)[\s\S]*!confirm\([\s\S]*\) return;[\s\S]*saving = true;/, 'asks before anything is held or sent');
+  assert.match(up, /duplicateUploads\(files, t\.attachments\)[\s\S]*!await askFirst\([\s\S]*\}\)\) return;[\s\S]*saving = true;/, 'asks before anything is held or sent');
   assert.match(up, /It is now listed under Attachments\.[\s\S]*fileBox\.value = '';/);
 });
 
@@ -2072,7 +2072,7 @@ test('Answer in VS Code opens a chat naming the ticket, and leaves Merge, Close 
 test('pressing an answer posts it through the comments route with no second question, and a failure says so (SP-626)', () => {
   const wiring = /const wordButtons = ([\s\S]*?)\n  \/\/ A held bug report/.exec(pageScript())?.[1];
   assert.ok(wiring);
-  assert.doesNotMatch(wiring, /confirm\(/);
+  assert.doesNotMatch(wiring, /confirm\(|askFirst\(/);
   assert.match(wiring, /const answer = button\.value;[\s\S]*\{ body: answer \}/);
   assert.match(wiring.split('await drawAgain')[0], /Not posted: /);
   assert.doesNotMatch(wiring.split('await drawAgain')[0], /kind: 'success'/);

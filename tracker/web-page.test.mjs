@@ -208,7 +208,7 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   assert.match(app, /const REFRESH_EVERY_MS = 60_000;/);
   assert.match(app, /document\.addEventListener\('visibilitychange', \(\) => \{\s*if \(!document\.hidden\) beat\(\);\s*\}\);/);
   // The guard reads the tab's visibility, the draws and saves under way, and every text box on the page.
-  assert.match(app, /redrawHold\(\{ hidden: document\.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)\), busy: Boolean\(main\.querySelector\('\[data-holds-beat\]'\)\), fields: fieldsOf\(main\) \}\)/);
+  assert.match(app, /redrawHold\(\{ hidden: document\.hidden, drawing: drawing > 0, writing: writing > 0, dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)\) \|\| isAsking\(\), busy: Boolean\(main\.querySelector\('\[data-holds-beat\]'\)\), fields: fieldsOf\(main\) \}\)/);
   const refresh = /async function refreshPage\(\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(refresh, /if \(checking \|\| !me \|\| !drawn \|\| drawn\.address !== here\(\) \|\| hold\(\)\) return;/, 'checked before any read');
   assert.match(refresh, /if \(!changed \|\| lastDrawn !== drawn \|\| drawn\.address !== here\(\) \|\| hold\(\)\) return;/, 'and again before drawing');
@@ -218,7 +218,7 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   // Only Waiting on you, the board and list, and a ticket keep themselves current.
   const route = /async function route\(\{ place = null \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(route, /lastDrawn = ticket \|\| project \|\| tasks \|\| isNew \|\| waiting \|\| mlist \? \{ address: here\(\), reads \} : null;/);
-  assert.match(route, /place\?\.restore\(\);\s*const kept = recording === reads;\s*if \(kept\) recording = null;\s*\/\/[^\n]*\n\s*if \(!waiting\) await refreshCount\(\);\s*if \(kept\) lastDrawn = /, 'his place is back before the page is shown, and the count is not part of what it was drawn from');
+  assert.match(route, /place\?\.restore\(\);\s*(?:\/\/[^\n]*\n\s*)?if \(leaving\) \{[^\n]*\}\s*const kept = recording === reads;\s*if \(kept\) recording = null;\s*\/\/[^\n]*\n\s*if \(!waiting\) await refreshCount\(\);\s*if \(kept\) lastDrawn = /, 'his place is back before the page is shown, and the count is not part of what it was drawn from');
   assert.match(route, /me = await api\('GET', '\/me'\);\s*\/\/[^\n]*\n\s*recording = reads;/, 'who is signed in is not part of it either');
   // A save's own redraw keeps what the beat compares against, so the next beat does not undo its "Saved" note.
   assert.match(/async function drawAgain\(draw, \{ moved = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0], /await draw\(\);\s*if \(recording === reads && lastDrawn && \(moved \|\| lastDrawn\.address === here\(\)\)\) lastDrawn = \{ address: here\(\), reads, \.\.\.\(lastDrawn\.ticking \? \{ ticking: true \} : \{\}\) \};/);
@@ -473,7 +473,7 @@ test('every page carries the health line in its header, in blinking alarm red on
   const show = app.slice(app.indexOf('function showPipeline'), app.indexOf('function showPipeline') + 300);
   assert.match(show, /^function showPipeline\(read = false\) \{\n\s+showHealth\(\);/);
   assert.match(app, /function showHealth\(\) \{\n\s+const lines = me \? healthLines\(pipelineState, sinceTime\) : \[\];\n\s+health\.hidden = !lines\.length;/);
-  const route = app.slice(app.indexOf('async function route('), app.indexOf('async function route(') + 1500);
+  const route = app.slice(app.indexOf('async function route('), app.indexOf('async function route(') + 2200);
   assert.match(route, /if \(pipelineState\) showHealth\(\);\n\s+else refreshPipeline\(\);/);
   // Signed out, it goes with the bell.
   assert.equal((app.match(/bell\.hidden = true;\n\s+busCount\.hidden = true;\n\s+health\.hidden = true;/g) || []).length, 2);
