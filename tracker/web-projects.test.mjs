@@ -286,7 +286,7 @@ test('the Projects table gives a person Edit and Delete on every row and a loop\
   assert.match(click, /showMessage\(\{ kind: 'error', text: `Not deleted: \$\{err\.message\}` \}, \{ inPlace: true \}\);\n\s+button\.disabled = false;\n\s+return;/);
   assert.ok(click.indexOf('Not deleted:') < click.indexOf('Deleted ${name}.'), 'the success line is only reached after the call succeeded');
   // A deleted project is gone because the server's table says so: the table is read again.
-  assert.match(click, /await drawProjects\(`Deleted \$\{name\}\.`\)/);
+  assert.match(click, /await redrawAfter\(\(\) => drawProjects\(`Deleted \$\{name\}\.`\), resultSaid\(`Deleted \$\{name\}\.`\), \{ inPlace: true \}\);/);
   assert.match(click, /localStorage\.removeItem\(PROJECT_KEY\)/);
   // Every name reaches the button's attributes escaped.
   assert.match(app, /Object\.entries\(data\)\.map\(\(\[k, v\]\) => ` data-\$\{k\}="\$\{escapeHtml\(v\)\}"`\)/);
@@ -306,7 +306,7 @@ test('the Edit project form is a person\'s only, filled in, with the slug and pr
   assert.match(form, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
   assert.ok(!/main\.innerHTML/.test(form.slice(form.indexOf("addEventListener('submit'"))), 'a refused save never redraws the form, so nothing typed is lost');
   // Saving opens the details page, which reads the project back from the server.
-  assert.match(form, /history\.pushState\(null, '', `\/projects\/\$\{encodeURIComponent\(saved\.slug\)\}`\);\n\s+await route\(\);/);
+  assert.match(form, /history\.pushState\(null, '', `\/projects\/\$\{encodeURIComponent\(saved\.slug\)\}`\);\n\s+if \(await route\(\)\)/);
   assert.match(app, /const editProject = \/\^\\\/projects\\\/\(\[\^\/\]\+\)\\\/edit\$\/\.exec\(location\.pathname\);/);
 });
 
@@ -967,7 +967,7 @@ test('while a run is going the setup page draws the running box with no Start Se
     assert.doesNotMatch(html, /start-setup/);
     const app = readFileSync(new URL('./web/page-projects.mjs', import.meta.url), 'utf8');
     const press = app.slice(app.indexOf('/start`'));
-    assert.ok(press.indexOf('await route();') < press.indexOf('The setup has started'), 'route() clears the message, so it is shown after it');
+    assert.ok(press.indexOf('await route()') < press.indexOf('The setup has started'), 'route() clears the message, so it is shown after it');
   } finally { h.cleanup(); }
 });
 

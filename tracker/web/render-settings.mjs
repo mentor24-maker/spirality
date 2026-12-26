@@ -208,3 +208,35 @@ export function renderReleaseGroup(r) {
   }
   return `<div class="release-group">${head}${lines.join('')}${buttons}${notYet}</div>`;
 }
+
+/**
+ * What the Settings page remembers about its rows' Saves across a redraw (SP-758): the ones refused, with what was typed
+ * and the refusal, and the ones still in flight, with what was sent. A row is known by `project|setting`. Another row's
+ * Save redraws the whole section, so before it the boxes are read (`remember`) and after it the page puts back each
+ * refusal beside its row and each value in flight; a refusal goes only when that row is tried again or the strip's × closes it.
+ */
+export function refusalMemory() {
+  const refused = new Map();
+  const sending = new Map();
+  return {
+    /** A Save starts: any old refusal of that row goes, and what was sent is kept until it is answered. */
+    begin(id, value) { refused.delete(id); sending.set(id, { value }); },
+    /** A Save worked. */
+    succeed(id) { sending.delete(id); refused.delete(id); },
+    /** A Save was refused (or failed): the refusal and what was typed are kept beside its row. */
+    refuse(id, value, text) { sending.delete(id); refused.set(id, { value, text }); },
+    /** Before a redraw: `read(id)` is what that row's box holds now, or undefined when it has none. */
+    remember(read) {
+      for (const [id, entry] of [...refused, ...sending]) {
+        const now = read(id);
+        if (now !== undefined) entry.value = now;
+      }
+    },
+    /** The refusals to write again after a redraw. */
+    refusals() { return [...refused].map(([id, e]) => ({ id, value: e.value, text: e.text })); },
+    /** The Saves still in flight, whose boxes keep what was sent and stay off. */
+    inFlight() { return [...sending].map(([id, e]) => ({ id, value: e.value })); },
+    /** The strip's × was pressed: no refusal is written again. */
+    close() { refused.clear(); },
+  };
+}

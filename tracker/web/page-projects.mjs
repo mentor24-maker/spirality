@@ -172,12 +172,7 @@ export async function drawProjects(done = '', problem = '') {
         } catch { /* nothing remembered */ }
         showProject();
       }
-      try {
-        await drawProjects(`Deleted ${name}.`);
-      } catch (err) {
-        if (err instanceof SignedOut) return drawSignIn();
-        showError(err);
-      }
+      await redrawAfter(() => drawProjects(`Deleted ${name}.`), resultSaid(`Deleted ${name}.`), { inPlace: true });
     });
   }
 }
@@ -456,9 +451,8 @@ export async function drawCreateProject() {
         alertEmail: value('alertEmail'), alertPhone: value('alertPhone'),
       });
       history.pushState(null, '', `/projects/${encodeURIComponent(made.slug)}`);
-      await route();
-      // route() empties the strip for a page opened anew, so the result goes up after the redraw.
-      showMessage({ kind: 'success', text: `Added ${made.name ?? made.slug}.` }, { inPlace: true });
+      // route() empties the strip for a page opened anew, so the result goes up after the redraw, and only if the page was drawn.
+      if (await route()) showMessage({ kind: 'success', text: `Added ${made.name ?? made.slug}.` }, { inPlace: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the project was not added.');
       showMessage({ kind: 'error', text: `Not added: ${err.message}` }, { inPlace: true });
@@ -535,8 +529,7 @@ export async function drawEditProject(slug) {
       // The answer is the project as read back: an overview that did not stick is said, never passed over.
       if ((saved.overview ?? '') !== (overview.trim() ? overview : '')) throw new Error('the overview did not read back as typed. Try again.');
       history.pushState(null, '', `/projects/${encodeURIComponent(saved.slug)}`);
-      await route();
-      showMessage({ kind: 'success', text: `Saved ${saved.name ?? saved.slug}.` }, { afterSave: true, inPlace: true });
+      if (await route()) showMessage({ kind: 'success', text: `Saved ${saved.name ?? saved.slug}.` }, { afterSave: true, inPlace: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the project was not changed.');
       showMessage({ kind: 'error', text: `Not saved: ${err.message}` }, { inPlace: true });
@@ -630,8 +623,7 @@ export async function drawSetupNew(project) {
       return;
     }
     history.pushState(null, '', `/setup/${encodeURIComponent(slug)}`);
-    await route();
-    showMessage({ kind: 'success', text: 'Saved: the answers are stored on the tracker.' }, { afterSave: true, inPlace: true });
+    if (await route()) showMessage({ kind: 'success', text: 'Saved: the answers are stored on the tracker.' }, { afterSave: true, inPlace: true });
   });
   nameBox?.focus();
 }
@@ -650,9 +642,8 @@ function wireStartButton(slug) {
       button.disabled = false;
       return;
     }
-    await route();
-    // route() clears the message line, so the message goes up after the redraw.
-    showMessage({ kind: 'info', text: 'The setup has started; this page follows it.' }, { inPlace: true });
+    // route() clears the message line, so the message goes up after the redraw, and only if the page was drawn.
+    if (await route()) showMessage({ kind: 'info', text: 'The setup has started; this page follows it.' }, { inPlace: true });
   });
 }
 

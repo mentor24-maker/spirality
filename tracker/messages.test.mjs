@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './web/render.mjs';
+import { renderMessage, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS, refusalMemory } from './web/render.mjs';
 import { withTokensResolved } from './cssTokens.mjs';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS, pageScript } from './pageScripts.mjs';
 
@@ -57,7 +57,7 @@ test('showMessage shows one message at a time: an error until its ×, others for
   assert.match(show, /if \(!inPlace\) window\.scrollTo\(\{ top: 0 \}\);\s*messageTimer = setTimeout\(clearMessage, SAVED_CARD_MS\);/, 'after a Save: the top, the card, three seconds');
   assert.match(app, /function messageStays\(said\) \{\s*return said\.kind === 'error' \|\| \(said\.kind === 'info' && said\.text\.endsWith\('…'\)\);/, 'a progress line is not put on the four-second timer');
   assert.match(show, /if \(!inPlace\) messages\.scrollIntoView\(\{ block: 'nearest' \}\);\s*if \(!messageStays\(said\)\) messageTimer = setTimeout\(clearMessage, MESSAGE_CLOSES_MS\);/, 'an error waits for its ×');
-  assert.match(app, /if \(e\.target\.closest\('\.message-close'\)\) clearMessage\(\);/);
+  assert.match(app, /if \(!e\.target\.closest\('\.message-close'\)\) return;\s*clearMessage\(\);\s*for \(const fn of closedWatchers\) fn\(\);/);
   // SP-757: a row save keeps the reader's place; the strip sticks to the window top instead of scrolling the page.
   assert.match(show, /messages\.classList\.toggle\('in-place', inPlace\);/);
   const css = WEB('app.css');
@@ -139,8 +139,8 @@ test('SP-758: a failed Save on Settings and on Projects says so and keeps what w
   const settings = WEB('page-settings.mjs');
   const save = settings.slice(settings.indexOf('const save = async'), settings.indexOf('  draw();\n  // While a pause is draining'));
   // The page is redrawn only after a success; a failure frees the button and leaves every box as typed.
-  assert.match(save, /views = views\.map\(\(v\) => \(v\.project\.slug === slug \? answer : v\)\);\s*unsaved\.delete\(`\$\{slug\}\|\$\{key\}`\);\s*draw\(\);/);
-  assert.match(save, /catch \(err\) \{[^}]*?button\.disabled = false;\s*unsaved\.set\(`\$\{slug\}\|\$\{key\}`, \{ value: raw, text: `Not saved: \$\{err\.message\}` \}\);\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*\}/);
+  assert.match(save, /views = views\.map\(\(v\) => \(v\.project\.slug === slug \? answer : v\)\);\s*memory\.succeed\(id\);\s*draw\(\);/);
+  assert.match(save, /catch \(err\) \{[^]*?live\.disabled = false;\s*memory\.refuse\(id, raw, `Not saved: \$\{err\.message\}`\);\s*markRefused\([^\n]*\);\s*showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*\}/);
   assert.doesNotMatch(save.slice(save.indexOf('catch (err)')), /draw\(\)/, 'a failed Save never redraws over what was typed');
   const move = settings.slice(settings.indexOf('const moveRelease'), settings.indexOf('const save = async'));
   assert.doesNotMatch(move.slice(move.indexOf('catch (err)')), /draw\(\)/, 'a failed release move never redraws');
@@ -153,13 +153,75 @@ test('SP-758: a failed Save on Settings and on Projects says so and keeps what w
   assert.match(answers, /showMessage\(\{ kind: 'error', text: beside \? 'Not saved: see the note beside the field\.' : `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);\s*button\.disabled = false;\s*return;/);
 });
 
-test('SP-758: on Settings a refused Save is written again beside its row, with what was typed, when another row\'s Save takes the strip', () => {
+test('SP-758: on Settings the refusal is written beside its row at once, and again after any redraw, from what the page remembers', () => {
   const settings = WEB('page-settings.mjs');
-  const draw = settings.slice(settings.indexOf('const unsaved = new Map();'), settings.indexOf('/**\n   * Move to Newest or Roll Back'));
-  assert.match(draw, /for \(const \[id, \{ value, text \}\] of unsaved\) \{/, 'every refused row is put back');
-  assert.match(draw, /input\.value = value;/, 'the typed value comes back');
-  assert.match(draw, /refusal\.className = 'error row-error';\s*refusal\.setAttribute\('role', 'alert'\);\s*refusal\.textContent = text;/, 'the refusal, in red, as an alert');
-  assert.match(settings, /unsaved\.delete\(`\$\{slug\}\|\$\{key\}`\);\s*tr\.querySelector\('\.row-error'\)\?\.remove\(\);/, 'trying that same Save again takes the old refusal away');
+  assert.match(settings, /memory\.refuse\(id, raw[^\n]*\);\s*markRefused\(/, 'a refused Save is written beside its row as soon as it is refused');
+  assert.match(settings, /memory\.remember\(\(id\) => /, 'the boxes are read before a redraw');
+  assert.match(settings, /for \(const refusal of memory\.refusals\(\)\) markRefused\(refusal\);/, 'every refused row is put back after it');
+  assert.match(settings, /refusal\.className = 'error row-error';\s*refusal\.setAttribute\('role', 'alert'\);\s*refusal\.textContent = text;/, 'the refusal, in red, as an alert');
+  assert.match(settings, /onMessageClosed\(\(\) => closeRefusals\(\)\)/, 'the strip\'s × drops the refusals');
+});
+
+test('SP-758: Settings remembers refusals: two in a row both stay, a correction survives another row\'s Save, a slow refusal overtaken by another Save still finds its row', () => {
+  const box = { a: '1800', b: '900' }; // what each row's box holds right now
+  const read = (id) => box[id];
+  // Refused, then refused: both are still there to write again.
+  const m = refusalMemory();
+  m.begin('a', '1'); m.refuse('a', '1', 'Not saved: too small.');
+  m.begin('b', '-5'); m.refuse('b', '-5', 'Not saved: negative.');
+  assert.deepEqual(m.refusals().map((r) => r.id), ['a', 'b']);
+  // Refused, corrected without saving, then another row saves: the box's value is what comes back, not the refused one.
+  const n = refusalMemory();
+  n.begin('a', '1'); n.refuse('a', '1', 'Not saved: too small.');
+  n.begin('c', '5');
+  box.a = '900';
+  n.remember(read);
+  n.succeed('c');
+  assert.equal(n.refusals().find((r) => r.id === 'a').value, '900', 'the correction is kept');
+  assert.equal(n.refusals().find((r) => r.id === 'a').text, 'Not saved: too small.');
+  // A slow Save (A) overtaken by another row's Save (B): a redraw while A is in flight keeps what A sent, and A's refusal after it is kept.
+  const o = refusalMemory();
+  box.a = '2';
+  o.begin('a', '2');
+  o.begin('b', '10');
+  o.remember(read);
+  o.succeed('b');
+  assert.deepEqual(o.inFlight(), [{ id: 'a', value: '2' }], 'the redraw puts A\'s typed value back and keeps it off');
+  o.refuse('a', '2', 'Not saved: too small.');
+  assert.deepEqual(o.inFlight(), []);
+  assert.deepEqual(o.refusals(), [{ id: 'a', value: '2', text: 'Not saved: too small.' }], 'A\'s typed 2 and its refusal are kept');
+  // Trying the same row again takes its old refusal away; the strip's × drops them all.
+  o.begin('a', '3');
+  assert.deepEqual(o.refusals(), []);
+  m.close();
+  assert.deepEqual(m.refusals(), [], '× means they do not come back');
+});
+
+test('SP-758: a redraw that returns early still shows the step\'s result, and route() says whether it drew the page', async () => {
+  const { log, make } = redrawHarness();
+  const { redrawAfter, resultSaid } = make(async (draw) => { await draw(); });
+  await redrawAfter(() => {}, resultSaid('Removed Walk one.'), { inPlace: true });
+  assert.equal(log.shown.length, 1, 'the draw said nothing, so the result goes up');
+  assert.deepEqual(log.shown[0], { said: { kind: 'success', text: 'Removed Walk one.' }, opts: { inPlace: true } });
+  const app = pageScript();
+  const route = app.slice(app.indexOf('async function route('), app.indexOf('/** The page\'s text boxes and choosers'));
+  assert.match(route, /await drawSetPassword\(\);\s*return false;/);
+  assert.match(route, /\breturn true;\s*\} catch \(err\) \{/, 'a page drawn says so');
+  assert.match(route, /else showError\(err\);\s*return false;/, 'a page that failed says so');
+  for (const file of ['page-projects.mjs']) {
+    for (const call of WEB(file).split('\n').filter((l) => /^\s*await route\(\);/.test(l))) assert.fail(`${file}: ${call.trim()} ignores whether the page was drawn`);
+  }
+  assert.doesNotMatch(app, /errorInStrip/, 'the unused helper is gone');
+});
+
+test('SP-758: no handler on the six pages redraws a page without redrawAfter, and the delete on Projects is one of them', () => {
+  for (const file of ['page-topics.mjs', 'page-users.mjs', 'page-projects.mjs', 'page-docs.mjs', 'page-usage.mjs']) {
+    const source = WEB(file);
+    // A page function called from a click handler (await drawX(...)) outside redrawAfter and the route's own call.
+    const bare = source.split('\n').filter((l) => /^\s+await draw(Topics|Users|Projects|ProjectDetails|Docs|Usage)\(/.test(l));
+    assert.deepEqual(bare, [], `${file} redraws only through redrawAfter`);
+  }
+  assert.match(WEB('page-projects.mjs'), /await redrawAfter\(\(\) => drawProjects\(`Deleted \$\{name\}\.`\)/);
 });
 
 test('SP-758: every Save and row action on the six pages keeps the reader\'s place', () => {
@@ -181,7 +243,8 @@ function redrawHarness() {
   const body = src.replace(/export /g, '').replace(/\/\*\*[\s\S]*?\*\//g, '');
   const log = { shown: [], scrolls: [], errors: [], signIns: 0, drawn: 0 };
   class SignedOut extends Error {}
-  const make = (drawAgain) => new Function('drawAgain', 'drawSignIn', 'showError', 'showMessage', 'SignedOut', 'window', `${body}; return { redrawAfter, resultSaid };`)(
+  // showMessage counts what is shown, as app.mjs's does: redrawAfter reads the count to tell whether the draw said anything.
+  const make = (drawAgain) => new Function('drawAgain', 'drawSignIn', 'showError', 'record', 'SignedOut', 'window', `let messagesShown = 0; const showMessage = (said, opts) => { messagesShown += 1; record(said, opts); }; ${body}; return { redrawAfter, resultSaid, drawSays: () => { messagesShown += 1; } };`)(
     drawAgain, () => { log.signIns += 1; }, (err) => log.errors.push(err.message), (said, opts) => log.shown.push({ said, opts }), SignedOut,
     { scrollY: 237, scrollTo: (o) => log.scrolls.push(o.top) },
   );
@@ -213,11 +276,12 @@ test('SP-758: a redraw that fails after no change (a project pick, Cancel) claim
 test('SP-758: a redraw that works says nothing itself, keeps the place when asked, and a sign-out goes to sign-in', async () => {
   const { log, make, SignedOut } = redrawHarness();
   const ok = make(async (draw) => { await draw(); });
-  await ok.redrawAfter(() => { log.drawn += 1; }, ok.resultSaid('Saved.'), { inPlace: true });
+  await ok.redrawAfter(() => { log.drawn += 1; ok.drawSays(); }, ok.resultSaid('Saved.'), { inPlace: true });
   assert.equal(log.drawn, 1);
   assert.deepEqual(log.shown, [], 'the page draws its own result');
   assert.deepEqual(log.scrolls, [237], 'the reader is back where they were');
   await ok.redrawAfter(() => {}, null);
+  assert.deepEqual(log.shown, [], 'no result, nothing said');
   assert.equal(log.scrolls.length, 1, 'a redraw that was not in place does not move the page');
   const out = make(async () => { throw new SignedOut('gone'); });
   await out.redrawAfter(() => {}, out.resultSaid('Saved.'), { inPlace: true });
@@ -226,7 +290,7 @@ test('SP-758: a redraw that works says nothing itself, keeps the place when aske
 });
 
 test('SP-758: Topics, Users, Projects, Docs and API Usage redraw through the one shared helper, and no page keeps its own copy', () => {
-  for (const [file, count] of [['page-topics.mjs', 1], ['page-users.mjs', 1], ['page-projects.mjs', 2], ['page-docs.mjs', 2], ['page-usage.mjs', 1]]) {
+  for (const [file, count] of [['page-topics.mjs', 1], ['page-users.mjs', 1], ['page-projects.mjs', 3], ['page-docs.mjs', 2], ['page-usage.mjs', 1]]) {
     const source = WEB(file);
     assert.equal([...source.matchAll(/redrawAfter\(\(\) => draw/g)].length, count, `${file} redraws through redrawAfter`);
     assert.doesNotMatch(source, /\.catch\(\(err\) => \(err instanceof SignedOut \? drawSignIn\(\) : showError\(err\)\)\)/, `${file} keeps no copy of the failed-redraw handling`);
@@ -306,7 +370,7 @@ test('SP-757: a read that fails on the timed refresh says so beside the page, na
   assert.doesNotMatch(refresh, /showMessage/, 'never on the strip');
   assert.doesNotMatch(refresh, /Promise\.all\(/);
   // A redraw that fails (route called with a place) is not silent either.
-  assert.match(app, /if \(place && !\(err instanceof SignedOut\)\) return began\.seq === drawSeq && began\.address === here\(\) \? showStale\(\[`the page itself \(\$\{err\.message\}\)`\]\) : undefined;/);
+  assert.match(app, /if \(place && !\(err instanceof SignedOut\)\) \{\s*if \(began\.seq === drawSeq && began\.address === here\(\)\) showStale\(\[`the page itself \(\$\{err\.message\}\)`\]\);\s*return false;\s*\}/);
   const stale = app.slice(app.indexOf('function showStale'), app.indexOf('/** One beat'));
   assert.match(stale, /line\.textContent = `Could not refresh \$\{failed\.join\(' or '\)\}\./, 'all failures are named in one line');
   assert.match(stale, /main\.querySelector\('p\.stale'\)\?\.remove\(\)/);
@@ -328,7 +392,7 @@ test('SP-757: readName gives the board and the projects different names, and the
 test('SP-757: a redraw that fails late says so only on the page it began on, and only if no newer draw began', () => {
   const app = pageScript();
   assert.match(app, /const began = \{ seq: \+\+drawSeq, address: here\(\) \};/, 'every draw notes its number and address');
-  assert.match(app, /return began\.seq === drawSeq && began\.address === here\(\) \? showStale\(/, 'the stale line is written only for the newest draw on the same address');
+  assert.match(app, /if \(began\.seq === drawSeq && began\.address === here\(\)\) showStale\(/, 'the stale line is written only for the newest draw on the same address');
 });
 
 test('SP-757: a progress line never outlives its step, and a row save keeps the reader\'s place', () => {

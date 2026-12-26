@@ -29,3 +29,15 @@ saves: its words come back in red beside its own row and what you typed stays in
 its box. Saving a row on any of these pages now leaves the page where you were
 instead of jumping to the top. New tests run the shared helper rather than only
 reading its source.
+
+Review sent it back a second time with six more faults, all fixed. On Settings a
+refused Save is now written in red beside its own row the moment it is refused,
+so two refusals in a row both stay; a box you corrected (but did not save) keeps
+the correction when another row saves; and a slow Save that is refused after
+another row saved still finds its row and keeps what you typed. Closing the red
+error with its × now drops the line beside the row too. Deleting a project no
+longer leaves "Deleting…" showing when the page cannot reload afterwards, and
+Edit Project, Add Project and the setup answers no longer show a green "Saved"
+over a page that failed to load: the page's draw now says whether it worked.
+A redraw that stops early (a project that is gone, no projects to show) still
+shows what was done. New tests run the behaviour, not only the source text.
