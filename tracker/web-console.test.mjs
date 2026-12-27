@@ -1382,6 +1382,10 @@ test('placeLinkIcon: a gap icon sits on the middle of the gap and slides clear o
   const spot2 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], avoid: [word] });
   assert.ok(spot2.x + 8 <= 0 || spot2.y + 8 <= 0 || spot2.x - 8 >= 30 || spot2.y - 8 >= 20, 'moved off the words');
   assert.equal(placeLinkIcon({ kind: 'gap', size: 16, tiles: [] }), null);
+  // A dense area: words fill the gap's whole length, so the icon takes a junction where the tiles' edges are empty.
+  const full = { left: 90, top: 10, right: 114, bottom: 90 };
+  const junction = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], avoid: [full] });
+  assert.deepEqual(junction, { x: 102, y: 0 });
 });
 
 test('the Console page wires the link icons: a dialog, keyboard use through a button, focus back, outlined tiles, and the redraw hold covers the open dialog (SP-780)', () => {

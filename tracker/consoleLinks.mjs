@@ -21,25 +21,31 @@ export const WHY_FILES_SHOWN = 3;
 const WAITS_LINE_RE = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)?[*_]{0,2}waits on:/i;
 // A line that starts the next declaration or heading: the explanation stops before it.
 const NEXT_LINE_RE = /^[ \t]*(?:#{1,6}[ \t]|(?:[-*+][ \t]+)?[*_]{0,2}(?:likely files|sliced from|waits on):)/i;
+// A code fence line (``` or ~~~, with or without a language): never part of a reason.
+const FENCE_RE = /^[ \t]*(?:`{3,}|~{3,})/;
 const SLICED_FROM_RE = /^[ \t]*Sliced from\s+([A-Za-z]+-\d+)\b/im;
 
 const descriptionOf = (ticket) => String(waitsOnLine.waitsOnText(ticket) ?? '');
 
 /**
- * The paragraph directly under a description's first `Waits on:` line (blank
- * lines between are skipped, a heading or another declaration ends it), as
- * one line of text, or '' when there is none. A "hand-run session only" line
- * is left out of it.
+ * The paragraph directly under the `Waits on:` line that names `targetId`
+ * (the first such line when no id is given or none names it), as one line of
+ * text, or '' when there is none. Blank lines between are skipped; a heading,
+ * another declaration or a code fence line ends it or is left out. A
+ * "hand-run session only" line is left out of it.
  */
-export function explanationUnder(description) {
+export function explanationUnder(description, targetId = '') {
   const lines = String(description ?? '').split(/\r?\n/);
-  const at = lines.findIndex((l) => WAITS_LINE_RE.test(l));
-  if (at < 0) return '';
+  const starts = lines.flatMap((l, n) => (WAITS_LINE_RE.test(l) ? [n] : []));
+  if (!starts.length) return '';
+  const want = String(targetId ?? '').toLowerCase();
+  const at = (want && starts.find((n) => waitsOnLine.waitsOn(lines[n]).includes(want))) ?? starts[0];
   let i = at + 1;
   while (i < lines.length && !lines[i].trim()) i++;
   const kept = [];
   for (; i < lines.length && lines[i].trim(); i++) {
     if (NEXT_LINE_RE.test(lines[i])) break;
+    if (FENCE_RE.test(lines[i])) continue;
     if (waitsOnLine.handRunOnly(lines[i])) continue;
     kept.push(lines[i].trim());
   }
@@ -78,7 +84,7 @@ function namesOf(files) {
 /** Why `waiter` waits on `other`, a list of sentences (see the top of this file). */
 export function whyOf(waiter, other) {
   const why = [];
-  const explanation = explanationUnder(descriptionOf(waiter));
+  const explanation = explanationUnder(descriptionOf(waiter), other?.id);
   if (explanation) why.push(explanation);
   const request = sharedRequest(waiter, other);
   if (request) why.push(`Both are parts of one request, ${request}.`);

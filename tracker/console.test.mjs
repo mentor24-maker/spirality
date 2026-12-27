@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openStore } from './store.mjs';
 import { boardOf, consoleOf, waitingFor, CONSOLE_LIVE_MS, summaryOf, CONSOLE_SUMMARY_MAX } from './pageData.mjs';
 import { consoleWaiting } from './web/render-console.mjs';
+import { explanationUnder } from './consoleLinks.mjs';
 import { STAGES } from './pipeline.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 
@@ -312,6 +313,16 @@ test('consoleOf: waitsFor names the same request, guesses no reason, and leaves 
   assert.deepEqual(links.get(b.id)[0].why, ['Both are parts of one request, AL-50.']);
   assert.deepEqual(links.get(c.id)[0].why, ['(Both change `tracker/a.mjs`.)'], 'the explanation already names the file');
   assert.deepEqual(links.get(d.id)[0].why, [], 'no reason is guessed');
+});
+
+test('explanationUnder: skips code fence lines, and reads under the Waits on: line that names the ticket (SP-780)', () => {
+  assert.equal(explanationUnder('```\nWaits on: AL-1\n```\n'), '', 'a closing fence is no reason');
+  assert.equal(explanationUnder('Waits on: AL-1\n\n```text\nBecause of this.\n```\n'), 'Because of this.');
+  const two = 'Waits on: AL-1\n\nFirst reason.\n\nWaits on: AL-2\n\nSecond reason.\n';
+  assert.equal(explanationUnder(two, 'AL-1'), 'First reason.');
+  assert.equal(explanationUnder(two, 'AL-2'), 'Second reason.');
+  assert.equal(explanationUnder(two, 'AL-9'), 'First reason.', 'no line names it: the first');
+  assert.equal(explanationUnder(two), 'First reason.');
 });
 
 test('consoleOf: a ticket in a project the reader may not see is given by id alone, and two that wait on each other both answer (SP-780)', () => {

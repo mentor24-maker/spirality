@@ -227,8 +227,9 @@ function wireLinkIcons() {
       const ids = icon.dataset.tiles.split(' ');
       const tiles = (icon.dataset.link === 'gap' ? ids : ids.slice(0, 1)).map((id) => tileOf(box, id)).filter(Boolean);
       if (!tiles.length) continue;
+      // Every tile of the area, not only the joined ones: a tile beside the gap has words too.
       const avoid = [];
-      for (const tile of tiles) {
+      for (const tile of box.querySelectorAll('a.tile')) {
         for (const el of tile.querySelectorAll('.tile-number, .tile-held, .tile-facts .fact')) {
           const r = words(el);
           if (r.width > 0 && r.height > 0) avoid.push(rel(r));
@@ -254,7 +255,8 @@ function wireLinkIcons() {
   if (!dialog) return;
   const text = dialog.querySelector('.link-why-body');
   let opener = null;
-  const joined = (icon) => icon.dataset.tiles.split(' ').map((id) => tileOf(icon.closest('.tiles'), id)).filter(Boolean);
+  // Across the whole map: a link may join a tile in another stage.
+  const joined = (icon) => icon.dataset.tiles.split(' ').map((id) => tileOf(icon.closest('.console-map') ?? main, id)).filter(Boolean);
   const outline = (icon, on) => { for (const tile of joined(icon)) tile.classList.toggle('link-joined', on); };
   for (const icon of icons) {
     icon.addEventListener('click', () => {

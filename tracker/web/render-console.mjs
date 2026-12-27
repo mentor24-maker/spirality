@@ -400,6 +400,8 @@ export function placeLinkIcon({ kind, size, tiles, avoid = [] }) {
         if (middle + d <= bottom - half) candidates.push({ x, y: middle + d });
         if (d && middle - d >= top + half) candidates.push({ x, y: middle - d });
       }
+      // The corners where the gap meets the tiles' edges: a dense area leaves no room on the gap itself.
+      candidates.push({ x, y: top }, { x, y: bottom });
     } else {
       const y = (Math.min(a.bottom, b.bottom) + Math.max(a.top, b.top)) / 2;
       const left = Math.min(a.left, b.left);
@@ -409,6 +411,7 @@ export function placeLinkIcon({ kind, size, tiles, avoid = [] }) {
         if (middle + d <= right - half) candidates.push({ x: middle + d, y });
         if (d && middle - d >= left + half) candidates.push({ x: middle - d, y });
       }
+      candidates.push({ x: left, y }, { x: right, y });
     }
   } else if (tiles.length) {
     const t = tiles[0];
