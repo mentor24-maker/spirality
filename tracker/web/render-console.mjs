@@ -7,6 +7,7 @@
  * ticket text is escaped before it is drawn.
  */
 import { escapeHtml, mountainTime, share } from './render-common.mjs';
+import { LOOP_QUEUE_STAGES } from './render-docs.mjs';
 
 /** What a Console tile shows when a fact is not known. */
 export const CONSOLE_UNKNOWN = '—';
@@ -762,18 +763,18 @@ export function moreFeatures(hidden) {
  * clear of the arrowheads.
  */
 export const MAP_DETOURS = Object.freeze([
-  { from: 'Requested', to: 'Needs your input', kind: 'forward', why: 'A new request: its spec waits for your go', help: 'A new request you filed. The intake loop writes it up as a spec, keeps your own words, and asks for your go. Every new ticket takes this route once; there is no way from Requested straight to Queued. Your go then sends it on: [[Needs your input → Queued]].', path: [[28.8, 77], [37.8, 77]] },
-  { from: 'Queued', to: 'Building', kind: 'forward', why: 'The build loop takes the next queued ticket', help: 'The build loop claims the next queued ticket. It skips a ticket that waits on another ticket, or that shares files with work already open. Sent-back work is taken first: [[Rework → Building]]. When the pull request is open, the ticket moves on: [[Building → In review]].', path: [[80.8, 5.3], [89.8, 5.3]] },
-  { from: 'Building', to: 'In review', kind: 'forward', why: 'Built: its pull request is open for review', help: 'The build loop finished its work and opened a pull request, so the ticket goes to the review loop. The review loop either passes it ([[In review → Ready to launch]]) or sends it back ([[In review → Rework]]).', path: [[118.8, 5.3], [127.8, 5.3]] },
-  { from: 'In review', to: 'Ready to launch', kind: 'forward', why: 'Review passes it: it waits for your merge', help: 'The review loop ran the checks, read the code and tried the change, and it passed. The ticket now waits for your merge word, which is the last step: [[Ready to launch → Live]].', path: [[153.8, 46.8], [153.8, 55.8]] },
-  { from: 'Ready to launch', to: 'Live', kind: 'forward', why: 'Your merge word: Live', help: 'You gave the merge word. The pull request merges into main and the ticket is Live. Only you take this route; no loop merges on its own.', path: [[153.8, 76.8], [153.8, 85.8]] },
-  { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', help: 'You answered, or said go, on a ticket that has no pull request yet. The ticket goes back to Queued and the build loop takes it in turn: [[Queued → Building]].', path: [[35, 53.2], [35, 44.2]] },
-  { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', help: 'You answered on a ticket that already has an open pull request. It goes back to Rework, and the build loop takes it before any fresh work: [[Rework → Building]].', path: [[80.8, 77], [89.8, 77]] },
-  { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', help: 'You said to close the ticket, or its pull request had already merged. Nothing more is built, and the ticket is Live.', path: [[72.2, 76.8], [72.2, 85.8]] },
-  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', help: 'The build loop takes a Rework ticket before any queued one. It fixes what the notes named and pushes to the same pull request. Then the ticket returns to review: [[Building → In review]].', path: [[90.6, 53.2], [90.6, 44.2]] },
-  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', help: 'The build loop hit something only you can decide and asked you a question mid-build. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Queued]] or, with a pull request open, [[Needs your input → Rework]].', path: [[87, 47], [78.5, 55.5]] },
-  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', help: 'The review loop hit something only you can decide and asked you a question mid-review. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Rework]], or [[Needs your input → Live]] if you close it.', path: [[125, 47], [122, 50], [84, 50], [78.5, 55.5]] },
-  { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', help: 'The review loop found something to fix and sent the ticket back with notes. The build loop picks it up next: [[Rework → Building]].', path: [[125, 47], [116.5, 55.5]] },
+  { from: 'Requested', to: 'Needs your input', kind: 'forward', why: 'A new request: its spec waits for your go', help: 'A new request you filed. The [[loop:intake|intake loop]] writes it up as a spec, keeps your own words, and asks for your go. Every new ticket takes this route once; there is no way from [[Requested]] straight to [[Queued]]. Your go then sends it on: [[Needs your input → Queued]].', path: [[28.8, 77], [37.8, 77]] },
+  { from: 'Queued', to: 'Building', kind: 'forward', why: 'The build loop takes the next queued ticket', help: 'The [[loop:build|build loop]] claims the next queued ticket. It skips a ticket that waits on another ticket, or that shares files with work already open. Sent-back work is taken first: [[Rework → Building]]. When the pull request is open, the ticket moves on: [[Building → In review]].', path: [[80.8, 5.3], [89.8, 5.3]] },
+  { from: 'Building', to: 'In review', kind: 'forward', why: 'Built: its pull request is open for review', help: 'The [[loop:build|build loop]] finished its work and opened a pull request, so the ticket goes to the [[loop:review|review loop]]. The [[loop:review|review loop]] either passes it ([[In review → Ready to launch]]) or sends it back ([[In review → Rework]]).', path: [[118.8, 5.3], [127.8, 5.3]] },
+  { from: 'In review', to: 'Ready to launch', kind: 'forward', why: 'Review passes it: it waits for your merge', help: 'The [[loop:review|review loop]] ran the checks, read the code and tried the change, and it passed. The ticket now waits for your merge word, which is the last step: [[Ready to launch → Live]].', path: [[153.8, 46.8], [153.8, 55.8]] },
+  { from: 'Ready to launch', to: 'Live', kind: 'forward', why: 'Your merge word: Live', help: 'You gave the merge word. The pull request merges into main and the ticket is [[Live]]. Only you take this route; no loop merges on its own.', path: [[153.8, 76.8], [153.8, 85.8]] },
+  { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', help: 'You answered, or said go, on a ticket that has no pull request yet. The ticket goes back to [[Queued]] and the [[loop:build|build loop]] takes it in turn: [[Queued → Building]].', path: [[35, 53.2], [35, 44.2]] },
+  { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', help: 'You answered on a ticket that already has an open pull request. It goes back to [[Rework]], and the [[loop:build|build loop]] takes it before any fresh work: [[Rework → Building]].', path: [[80.8, 77], [89.8, 77]] },
+  { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', help: 'You said to close the ticket, or its pull request had already merged. Nothing more is built, and the ticket is [[Live]].', path: [[72.2, 76.8], [72.2, 85.8]] },
+  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', help: 'The [[loop:build|build loop]] takes a [[Rework]] ticket before any queued one. It fixes what the notes named and pushes to the same pull request. Then the ticket returns to review: [[Building → In review]].', path: [[90.6, 53.2], [90.6, 44.2]] },
+  { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', help: 'The [[loop:build|build loop]] hit something only you can decide and asked you a question mid-build. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Queued]] or, with a pull request open, [[Needs your input → Rework]].', path: [[87, 47], [78.5, 55.5]] },
+  { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', help: 'The [[loop:review|review loop]] hit something only you can decide and asked you a question mid-review. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Rework]], or [[Needs your input → Live]] if you close it.', path: [[125, 47], [122, 50], [84, 50], [78.5, 55.5]] },
+  { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', help: 'The [[loop:review|review loop]] found something to fix and sent the ticket back with notes. The [[loop:build|build loop]] picks it up next: [[Rework → Building]].', path: [[125, 47], [116.5, 55.5]] },
 ].map((d) => Object.freeze({ ...d, path: Object.freeze(d.path.map((p) => Object.freeze(p))) })));
 
 /** An arrowhead's length and half its width, in map units. */
@@ -800,15 +801,58 @@ export function detourPathData(path) {
 export const routeName = (d) => `${d.from} → ${d.to}`;
 
 /**
+ * What each stage is, for the help its background opens (SP-800): at most 120
+ * words, agreeing with docs/LOOP_CONTRACT.md and the arrow help in MAP_DETOURS.
+ * Markers as in MAP_DETOURS: `[[Stage]]`, `[[Route → Name]]` and
+ * `[[loop:build|build loop]]` each become a button that swaps the dialog to
+ * that help. A test holds each text to every arrow into and out of its stage.
+ */
+export const STAGE_HELP = Object.freeze({
+  Requested: 'Requested holds the words you typed on the tracker page, before anyone has written them up. It exists so nothing you ask for is lost. No ticket is built from here. The [[loop:intake|intake loop]] takes the oldest one, writes the spec and keeps your own words, then asks for your go: [[Requested → Needs your input]]. There is no way from here straight to [[Queued]]; every new ticket stops in [[Needs your input]] first.',
+  'Needs your input': 'Needs your input is where a ticket waits for you. It arrives with a question: a new spec waiting for your go ([[Requested → Needs your input]]), or a decision the [[loop:build|build loop]] or the [[loop:review|review loop]] could not make ([[Building → Needs your input]], [[In review → Needs your input]]). Your reply moves it on, carried out by the [[loop:relay|relay]]: to [[Queued]] ([[Needs your input → Queued]]), to [[Rework]] if it has an open pull request ([[Needs your input → Rework]]), or to [[Live]] if you close it ([[Needs your input → Live]]). No loop moves a ticket out of here by itself.',
+  Queued: 'Queued is the line of specified tickets waiting to be built. A ticket arrives when you say go ([[Needs your input → Queued]]). The [[loop:build|build loop]] takes the most urgent one next, skipping a ticket that waits on another ticket or shares files with work already open ([[Queued → Building]]). It takes no Queued ticket while a [[Rework]] ticket waits, because finishing sent-back work comes first.',
+  Building: 'Building holds the tickets the [[loop:build|build loop]] is working on. It claims one from [[Queued]] ([[Queued → Building]]), or takes sent-back work from [[Rework]] first ([[Rework → Building]]), builds it in its own worktree until the checks pass and opens a pull request. The ticket then moves to [[In review]] ([[Building → In review]]). If it needs a decision only you can make, it asks, and the ticket waits in [[Needs your input]] ([[Building → Needs your input]]). Nothing is merged here.',
+  'In review': 'In review holds finished work waiting for a second look. The [[loop:review|review loop]] takes the next ticket that arrives from [[Building]] ([[Building → In review]]), runs the checks, reads the change and tries it. A pass moves the ticket to [[Ready to launch]] ([[In review → Ready to launch]]). Something to fix sends it to [[Rework]] with notes ([[In review → Rework]]). A question only you can answer sends it to [[Needs your input]] ([[In review → Needs your input]]).',
+  Rework: 'Rework holds work that must be fixed: a pull request the [[loop:review|review loop]] sent back with notes ([[In review → Rework]]), or one whose question you answered ([[Needs your input → Rework]]). The [[loop:build|build loop]] takes Rework before any new work, fixes what the notes named and pushes to the same pull request. The ticket then goes back to [[Building]] ([[Rework → Building]]).',
+  'Ready to launch': 'Ready to launch holds work that passed review and waits for your word to merge. A ticket arrives from [[In review]] ([[In review → Ready to launch]]). Only you decide what happens next: when you give the merge word, the pull request merges into main and the ticket becomes [[Live]] ([[Ready to launch → Live]]). No loop merges on its own; the [[loop:relay|relay]] carries out your word once every check passes again.',
+  Live: 'Live holds work that has shipped. A ticket arrives from [[Ready to launch]] when you give the merge word ([[Ready to launch → Live]]), or from [[Needs your input]] when you close it or its pull request had already merged ([[Needs your input → Live]]). Nothing leaves Live: it is the end of the line. The map shows only the last day\'s launches, fading with age.',
+});
+
+/** The title a loop's help shows: "Build Loop" (the relay is just "Relay"). */
+const loopTitle = (stage) => (stage.id === 'relay' ? stage.name : `${stage.name} Loop`);
+
+/**
+ * One help, by the name a marker or a click gives it (SP-800): a route's name
+ * ("Queued → Building"), a stage's ("Building") or `loop:<id>` for one of the
+ * Docs page's loop texts (LOOP_QUEUE_STAGES, reused, never copied). Returns
+ * `{ title, html }`, or null for a name that is none of these.
+ */
+export function helpOf(name) {
+  const route = MAP_DETOURS.find((d) => routeName(d) === name);
+  if (route) return { title: name, html: helpTextHtml(route.help) };
+  if (Object.hasOwn(STAGE_HELP, name)) return { title: name, html: helpTextHtml(STAGE_HELP[name]) };
+  const loop = name.startsWith('loop:') ? LOOP_QUEUE_STAGES.find((s) => s.id === name.slice(5)) : null;
+  return loop ? { title: loopTitle(loop), html: escapeHtml(loop.copy) } : null;
+}
+
+/** Help text as HTML: escaped, each `[[name]]` or `[[name|shown words]]` marker a button swapping the dialog to that help. A marker naming no help is left as its words. */
+function helpTextHtml(text) {
+  return escapeHtml(text).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, name, words) => {
+    const shown = words ?? name;
+    if (MAP_DETOURS.some((d) => routeName(d) === name)) return `<button type="button" class="link route-link" data-route="${name}">${shown}</button>`;
+    const known = Object.hasOwn(STAGE_HELP, name) || (name.startsWith('loop:') && LOOP_QUEUE_STAGES.some((s) => s.id === name.slice(5)));
+    return known ? `<button type="button" class="link route-link" data-help="${name}">${shown}</button>` : shown;
+  });
+}
+
+/**
  * A route's help as HTML (SP-685): its text, escaped, with each `[[Route Name]]`
- * marker turned into a button that opens that route's help (`data-route`).
- * A marker naming no route is left as plain text, though a test fails on one.
+ * marker turned into a button that opens that route's help (`data-route`);
+ * stage and loop markers (SP-800) carry `data-help`. A marker naming no help
+ * is left as plain text, though a test fails on one.
  */
 export function routeHelpHtml(route) {
-  const names = new Set(MAP_DETOURS.map(routeName));
-  return escapeHtml(route.help).replace(/\[\[([^\]]+)\]\]/g, (_, name) => (names.has(name)
-    ? `<button type="button" class="link route-link" data-route="${name}">${name}</button>`
-    : name));
+  return helpTextHtml(route.help);
 }
 
 /**
@@ -833,7 +877,7 @@ export function renderDetours() {
 }
 
 /** The line under the map saying what the arrows are. */
-export const DETOURS_KEY = 'Green arrows move a ticket forward; red arrows send it back, to wait on your answer or to be built again. Click an arrow to read when a ticket takes it.';
+export const DETOURS_KEY = 'Green arrows move a ticket forward; red arrows send it back, to wait on your answer or to be built again. Click an arrow to read when a ticket takes it, or the empty part of a stage to read what the stage is for.';
 
 /**
  * The /in-flight answer as the Console shows it for one project (its
@@ -892,7 +936,7 @@ export function renderConsole(answer, now = Date.now(), { running = [] } = {}) {
     const runs = running.includes(area.status) ? ' running' : '';
     return `<section class="map-area${runs}" data-stage="${escapeHtml(area.status)}" data-area="${escapeHtml(area.status)}"`
       + ` data-x="${share(area.x / MAP_UNITS.width)}" data-y="${share(area.y / MAP_UNITS.height)}" data-w="${share(area.w / MAP_UNITS.width)}" data-h="${share(area.h / MAP_UNITS.height)}">`
-      + `<h2><span class="stage-name">${escapeHtml(area.status)}</span><span class="count quiet">${here.length}</span></h2>`
+      + `<h2><button type="button" class="stage-name" aria-haspopup="dialog">${escapeHtml(area.status)}</button><span class="count quiet">${here.length}</span></h2>`
       + `<div class="tiles">${tiles.join('')}</div></section>`;
   };
   const others = shown.filter((t) => !onMap.has(t.status));

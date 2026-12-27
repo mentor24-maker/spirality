@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick, placeLinkIcon, linkIconSize } from './render.mjs';
+import { stageLooks, renderConsole, consoleForProject, helpOf, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick, placeLinkIcon, linkIconSize } from './render.mjs';
 import { keepHeld } from './page-dialog.mjs';
 import { wireFilterFit } from './page-filter-fit.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
@@ -166,10 +166,13 @@ function slideTiles(before) {
 }
 
 /**
- * Make each arrow on the map open the route-help dialog (SP-685): a click, or
- * Enter or Space on a focused arrow, shows that route's title and help; a
- * route link inside the help swaps the dialog to that route. Closing it puts
- * the focus back on the arrow that opened it.
+ * Make each arrow on the map, and the background of each stage, open the
+ * route-help dialog (SP-685, SP-800): a click, or Enter or Space on a focused
+ * arrow or stage name, shows that help's title and text; a link inside it
+ * (another route, a stage or a loop) swaps the dialog to that help. A click on
+ * a stage that is on a tile, a "+N More" box, a link icon or another control
+ * is theirs and opens nothing here. Closing it puts the focus back on what
+ * opened it.
  */
 function wireRouteHelp() {
   const dialog = main.querySelector('dialog.route-help');
@@ -177,24 +180,33 @@ function wireRouteHelp() {
   const title = dialog.querySelector('h2');
   const text = dialog.querySelector('.route-help-text');
   const show = (name) => {
-    const route = MAP_DETOURS.find((d) => routeName(d) === name);
-    if (!route) return;
-    title.textContent = name;
-    text.innerHTML = routeHelpHtml(route);
-    for (const b of text.querySelectorAll('.route-link')) b.addEventListener('click', () => { show(b.dataset.route); title.focus(); });
+    const help = helpOf(name);
+    if (!help) return;
+    title.textContent = help.title;
+    text.innerHTML = help.html;
+    for (const b of text.querySelectorAll('.route-link')) b.addEventListener('click', () => { show(b.dataset.route ?? b.dataset.help); title.focus(); });
   };
   let opener = null;
-  const open = (arrow) => {
-    opener = arrow;
-    show(`${arrow.dataset.from} → ${arrow.dataset.to}`);
+  const open = (name, from) => {
+    opener = from;
+    show(name);
     if (!dialog.open) dialog.showModal();
   };
   for (const arrow of main.querySelectorAll('.map-detours .detour')) {
-    arrow.addEventListener('click', () => open(arrow));
+    arrow.addEventListener('click', () => open(`${arrow.dataset.from} → ${arrow.dataset.to}`, arrow));
     arrow.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      open(arrow);
+      open(`${arrow.dataset.from} → ${arrow.dataset.to}`, arrow);
+    });
+  }
+  for (const area of main.querySelectorAll('.map-area')) {
+    const name = area.querySelector('.stage-name');
+    area.addEventListener('click', (e) => {
+      // A tile, "+N More", a link icon or any other control answers for itself; the stage's own name button is the one control that opens the stage.
+      const own = e.target.closest('a, summary, details, button, input, select, textarea, .tile, .link-icon');
+      if (own && own !== name) return;
+      open(area.dataset.area, name);
     });
   }
   dialog.addEventListener('close', () => opener?.focus());
