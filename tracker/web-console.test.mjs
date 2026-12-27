@@ -416,15 +416,24 @@ test('a Needs your input tile says "Needs Input", then "Feedback Received" in gr
   assert.match(answered, /aria-label="[^"]*Needs your input \(your answer is in\);/);
   assert.doesNotMatch(answered, /style=/);
   const css = readFileSync(WEB('app.css'), 'utf8');
-  assert.match(css, /\.tile-facts \.stage\.feedback-in \{ color: var\(--status-ok-ink\); \}/);
-  // The words get a full-width line of their own on a Needs your input tile and on a Round N tile, so they are not cut off (SP-779).
-  assert.match(waiting, /<span class="tile-facts asking" data-fill="0\.\d+">/);
-  assert.match(answered, /<span class="tile-facts asking" data-fill="0\.\d+">/);
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts">/);
-  assert.match(css, /\.tile-facts\.asking \.stage \{ grid-column: 1 \/ -1; overflow: visible; white-space: normal;/);
-  // The two-line ribbon never covers the ticket number: the number sits in the flow above it, and the next change shortens before the age (SP-779).
-  assert.match(css, /\.tile:not\(\.tile-compact\):not\(\.tile-tiny\):has\(\.tile-facts\.asking\) \.tile-number \{ position: static; flex: none;/);
-  assert.match(css, /\.tile-facts\.asking \.next \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/);
+  assert.match(css, /\.tile-facts \.stage\.feedback-in \{ color: var\(--status-ok-ink\);/);
+  assert.match(waiting, /<span class="tile-facts" data-fill="0\.\d+">/);
+  assert.match(answered, /<span class="tile-facts" data-fill="0\.\d+">/);
+});
+
+test('a ribbon is one line in every stage: a fixed height hides what does not fit, the next change first, then the age', () => {
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  const ribbon = /^\.tile-facts \{[^}]*\}/m.exec(css)[0];
+  assert.match(ribbon, /height: var\(--tile-ribbon-height\); overflow: hidden; padding: 0 [\d.]+rem;/, 'no padding above or below: a hidden second line would show in it');
+  assert.match(ribbon, /line-height: var\(--tile-ribbon-height\)/);
+  assert.match(css, /\.tile-facts \.fact \{[^}]*white-space: nowrap;/);
+  assert.match(css, /\.tile-facts \.stage \{ float: left;/);
+  assert.match(css, /\.tile-facts \.age \{ float: right;/);
+  assert.doesNotMatch(css, /\.tile-facts\.asking/, 'no two-line ribbon');
+  for (const status of ['Requested', 'Needs your input', 'Queued', 'Building', 'In review', 'Rework', 'Ready to launch']) {
+    const html = renderConsoleTile(consoleTicket({ status, sentBack: 11 }), ALPHA, CONSOLE_NOW);
+    assert.match(html, /<span class="tile-facts" data-fill="[\d.]+"><span class="fact stage[^>]*>[^<]+<\/span><span class="fact age">[^<]+<\/span><span class="fact next">/, `${status}: stage, age, then next change`);
+  }
 });
 
 test('a Live tile shows no next change, and says none aloud: it is finished (SP-333)', () => {
@@ -1258,7 +1267,7 @@ test('a ribbon fills 4% a minute with its stage colour, up to 60%, and black wor
   assert.equal(ribbonFill({ stageSince: 'not a date' }, CONSOLE_NOW), 0);
   assert.equal(ribbonFill(at(-5), CONSOLE_NOW), 0, 'a time in the future');
   // The tile carries the value; a Live tile carries none.
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Building', ...at(8) }), ALPHA, CONSOLE_NOW), /<span class="tile-facts asking" data-fill="0\.32">/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Building', ...at(8) }), ALPHA, CONSOLE_NOW), /<span class="tile-facts" data-fill="0\.32">/);
   assert.doesNotMatch(renderConsoleTile(consoleTicket({ status: 'Live', ...at(8) }), ALPHA, CONSOLE_NOW), /data-fill/);
   // The fill is a layer behind the words: no colour is typed into the CSS, the words are black.
   const css = drawnCss();
@@ -1293,11 +1302,7 @@ test('the ribbon says Round N: send-backs plus one, the count itself in Rework, 
   assert.match(b, /aria-label="[^"]*Building, round 2;/);
   assert.match(renderConsoleTile(consoleTicket({ status: 'Rework', sentBack: 2 }), ALPHA, CONSOLE_NOW), />Round 2<\/span>/);
   assert.match(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), />Live<\/span>/);
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input' }), ALPHA, CONSOLE_NOW), />Needs Input<\/span>/);  // The number is never cut off: a Round tile uses the full-width stage line, a Live tile keeps the shared line.
-  for (const st of ['Requested', 'Queued', 'Building', 'In review', 'Rework']) {
-    assert.match(renderConsoleTile(consoleTicket({ status: st, sentBack: 11 }), ALPHA, CONSOLE_NOW), /<span class="tile-facts asking" data-fill=/);
-  }
-  assert.doesNotMatch(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), /tile-facts asking/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input' }), ALPHA, CONSOLE_NOW), />Needs Input<\/span>/);
 });
 
 // ── Link icons between Queued tiles (SP-780) ─────────────────────────────────

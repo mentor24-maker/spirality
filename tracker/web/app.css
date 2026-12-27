@@ -123,6 +123,8 @@
   --btn-orange-disabled: #e8c4a0;
   /* The phone page (/mlist): the smallest a finger can hit (Apple's 44 points). */
   --tap-target: 44px;
+  --tile-ribbon-height: 1.5rem;
+  --tile-fact-size: clamp(0.66rem, 11cqw, var(--text-xs)); /* cqw: a share of the ribbon's own width */
   --tile-prefix-size: 3.4rem;
   --header-bg: #000000;
   --header-ink: #ffffff;
@@ -1212,18 +1214,15 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-logo { max-width: 70%; max-height: 4.5rem; object-fit: contain; opacity: 0.45; }
 .tile-prefix { font-size: var(--tile-prefix-size); font-weight: 800; letter-spacing: 0.05em; color: var(--border-light); }
 .tile-number { position: absolute; top: 2.1rem; left: 0; right: 0; text-align: center; font-size: var(--text-lg); font-weight: 700; text-shadow: 0 0 6px var(--tile-glow, var(--bg-surface)), 0 0 3px var(--tile-glow, var(--bg-surface)), 0 0 1px var(--tile-glow, var(--bg-surface)); }
-.tile-facts { display: grid; grid-template-columns: 1fr auto auto; gap: var(--space-1); align-items: center; padding: 0.25rem 0.35rem; border-top: 1px solid var(--border-black); font-size: var(--text-xs); white-space: nowrap; }
-.tile-facts .stage { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+/* A ribbon is always exactly one line. The stage floats left and the age right, with the next change between them; whatever does not fit drops to a second line, which the fixed height hides: the next change first, then the age, never the stage. That is why the HTML order is stage, age, next, and why the padding is on the sides only (a hidden line would show in padding below). The tile's popup still says all three. */
+.tile-facts { flex: none; container-type: inline-size; height: var(--tile-ribbon-height); overflow: hidden; padding: 0 0.35rem; border-top: 1px solid var(--border-black); line-height: var(--tile-ribbon-height); text-align: right; }
+.tile-facts .fact { font-size: var(--tile-fact-size); white-space: nowrap; }
+.tile-facts .stage { float: left; max-width: 100%; font-weight: 600; }
 .tile-facts .stage.coloured { color: var(--stage-text); }
-.tile-facts .stage.feedback-in { color: var(--status-ok-ink); }
-/* A Needs your input tile gives its stage words a full-width line of their own (they may wrap), with the next change and age under them, so "Needs Input" and "Feedback Received" are never cut off. */
-.tile-facts.asking { grid-template-columns: 1fr auto; }
-.tile-facts.asking .stage { grid-column: 1 / -1; overflow: visible; white-space: normal; text-overflow: clip; }
-.tile-facts .age { color: var(--ink-secondary); }
-/* SP-779: a two-line ribbon (Needs Input, Round N) is about 43px tall, so on these tiles the number sits in the flow just above it, never over it; the next change shortens with "..." before the age does. */
-.tile:not(.tile-compact):not(.tile-tiny):has(.tile-facts.asking) .tile-number { position: static; flex: none; padding: 0 var(--space-1); }
-.tile:not(.tile-compact):not(.tile-tiny):has(.tile-facts.asking) .tile-picture { overflow: hidden; }
-.tile-facts.asking .next { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* "Feedback Received" may break, so a tile too narrow for both words says "Feedback". */
+.tile-facts .stage.feedback-in { color: var(--status-ok-ink); white-space: normal; text-align: left; }
+.tile-facts .age { float: right; margin-left: var(--space-1); color: var(--ink-secondary); }
+.tile-facts .next { display: inline-block; vertical-align: top; margin-left: var(--space-1); }
 /* SP-776: the ribbon fills with its stage's colour (page-console.mjs sets --ribbon-colour and --ribbon-fill from data-fill); only the layer behind the words is see-through, and the words go black so they read on it. */
 .tile-facts.filled { position: relative; isolation: isolate; }
 .tile-facts.filled::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ribbon-colour); opacity: var(--ribbon-fill); }
