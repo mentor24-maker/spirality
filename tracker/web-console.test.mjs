@@ -1388,6 +1388,14 @@ test('placeLinkIcon: a gap icon sits on the middle of the gap and slides clear o
   assert.deepEqual(junction, { x: 102, y: 0 });
 });
 
+test('the link icons are placed again when a slide ends, and the resize observer ignores an unchanged size and a slide in progress (SP-780)', () => {
+  const page = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(page, /placeLinks = icons\.length \? place : null;/);
+  assert.match(page, /setTimeout\(\(\) => placeLinks\?\.\(\), SLIDE_MS \+ 150\)/);
+  assert.match(page, /if \(w === lastW && h === lastH\) return;/);
+  assert.match(page, /if \(!map\.querySelector\('\.tile-moving'\)\) place\(\);/);
+});
+
 test('the Console page wires the link icons: a dialog, keyboard use through a button, focus back, outlined tiles, and the redraw hold covers the open dialog (SP-780)', () => {
   const page = readFileSync(WEB('page-console.mjs'), 'utf8');
   assert.match(page, /<dialog class="link-why" aria-labelledby="link-why-title">\s*<form method="dialog">\s*<button type="submit" class="close" aria-label="Close">×<\/button>/);

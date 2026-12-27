@@ -161,6 +161,8 @@ function slideTiles(before) {
     el.style.removeProperty('transform');
     setTimeout(() => el.classList.remove('tile-moving'), SLIDE_MS + 100);
   }
+  // The icons were placed before the slide began; place them again once the tiles are home.
+  setTimeout(() => placeLinks?.(), SLIDE_MS + 150);
 }
 
 /**
@@ -209,6 +211,8 @@ function wireRouteHelp() {
  * cursor or the focus is on an icon, the tiles it joins are outlined.
  */
 let linkResize = null;
+/** Places the link icons again; set by wireLinkIcons, called when a slide ends. */
+let placeLinks = null;
 function wireLinkIcons() {
   linkResize?.disconnect();
   linkResize = null;
@@ -245,9 +249,22 @@ function wireLinkIcons() {
     }
   };
   place();
+  placeLinks = icons.length ? place : null;
   const map = main.querySelector('.console-map');
   if (map && icons.length && typeof ResizeObserver === 'function') {
-    linkResize = new ResizeObserver(place);
+    // The observer also fires once by itself on observe(), while a slide may have
+    // started: tiles then measure at their OLD places. Only a real size change
+    // places again, and never mid-slide; slideTiles places once more when it ends.
+    let lastW = map.clientWidth;
+    let lastH = map.clientHeight;
+    linkResize = new ResizeObserver(() => {
+      const w = map.clientWidth;
+      const h = map.clientHeight;
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+      if (!map.querySelector('.tile-moving')) place();
+    });
     linkResize.observe(map);
   }
 
