@@ -417,10 +417,10 @@ test('a Needs your input tile says "Needs Input", then "Feedback Received" in gr
   assert.doesNotMatch(answered, /style=/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.tile-facts \.stage\.feedback-in \{ color: var\(--status-ok-ink\); \}/);
-  // The words get a full-width line of their own on a Needs your input tile only, so they are not cut off.
+  // The words get a full-width line of their own on a Needs your input tile and on a Round N tile, so they are not cut off (SP-779).
   assert.match(waiting, /<span class="tile-facts asking" data-fill="0\.\d+">/);
   assert.match(answered, /<span class="tile-facts asking" data-fill="0\.\d+">/);
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Queued' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts" data-fill="0\.\d+">/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts">/);
   assert.match(css, /\.tile-facts\.asking \.stage \{ grid-column: 1 \/ -1; overflow: visible; white-space: normal;/);
 });
 
@@ -1255,7 +1255,7 @@ test('a ribbon fills 4% a minute with its stage colour, up to 60%, and black wor
   assert.equal(ribbonFill({ stageSince: 'not a date' }, CONSOLE_NOW), 0);
   assert.equal(ribbonFill(at(-5), CONSOLE_NOW), 0, 'a time in the future');
   // The tile carries the value; a Live tile carries none.
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Building', ...at(8) }), ALPHA, CONSOLE_NOW), /<span class="tile-facts" data-fill="0\.32">/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Building', ...at(8) }), ALPHA, CONSOLE_NOW), /<span class="tile-facts asking" data-fill="0\.32">/);
   assert.doesNotMatch(renderConsoleTile(consoleTicket({ status: 'Live', ...at(8) }), ALPHA, CONSOLE_NOW), /data-fill/);
   // The fill is a layer behind the words: no colour is typed into the CSS, the words are black.
   const css = drawnCss();
@@ -1290,5 +1290,9 @@ test('the ribbon says Round N: send-backs plus one, the count itself in Rework, 
   assert.match(b, /aria-label="[^"]*Building, round 2;/);
   assert.match(renderConsoleTile(consoleTicket({ status: 'Rework', sentBack: 2 }), ALPHA, CONSOLE_NOW), />Round 2<\/span>/);
   assert.match(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), />Live<\/span>/);
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input' }), ALPHA, CONSOLE_NOW), />Needs Input<\/span>/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input' }), ALPHA, CONSOLE_NOW), />Needs Input<\/span>/);  // The number is never cut off: a Round tile uses the full-width stage line, a Live tile keeps the shared line.
+  for (const st of ['Requested', 'Queued', 'Building', 'In review', 'Rework']) {
+    assert.match(renderConsoleTile(consoleTicket({ status: st, sentBack: 11 }), ALPHA, CONSOLE_NOW), /<span class="tile-facts asking" data-fill=/);
+  }
+  assert.doesNotMatch(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), /tile-facts asking/);
 });
