@@ -116,30 +116,10 @@ test('Account in Use (SP-642, SP-665): API Usage draws it read-only with a line 
   assert.match(op, /<h2>Account in Use<\/h2>/);
   assert.match(op, /Account alpha/);
   assert.match(op, /Stored accounts: alpha, beta\./);
-  assert.doesNotMatch(op, /Switch Account<\/button>|<select id="switch-account-to|<form class="switch-account/, 'no picker on API Usage, even for the operator');
-  assert.match(op, /Switch it on <a href="\/settings#pipeline-controls">Settings &gt; Pipeline Controls<\/a>\./);
+  assert.doesNotMatch(op, /switch-account|<input type="radio"/, 'no picker on API Usage, even for the operator');
+  assert.match(op, /Change it under AI Account on <a href="\/settings#pipeline-controls">Settings &gt; Pipeline Controls<\/a>\./);
   assert.ok(!/Account in Use/.test(view({ available: false })), 'another project draws no account');
   assert.ok(!/Account in Use/.test(view(null)));
-});
-
-test('Claude Account on Settings (SP-665): the Switch Account picker for the operator only, the switch\'s own account left out, off with a setup link when the server cannot write', () => {
-  const base = { available: true, switchAccount: 'alpha', inUse: { account: 'alpha', text: 'Account alpha' }, accounts: ['alpha', 'beta'], isOperator: true, canSwitch: true };
-  const op = renderAccountInUse(base, { heading: 'Claude Account' });
-  assert.match(op, /<h2>Claude Account<\/h2>/);
-  assert.match(op, /<button type="submit" class="btn btn-primary">Switch Account<\/button>/);
-  assert.match(op, /<option value="beta">beta<\/option>/);
-  assert.ok(!/<option value="alpha">/.test(op), 'the account the switch names is not offered');
-  const moved = renderAccountInUse({ ...base, inUse: { account: 'beta', text: 'Account beta' } });
-  assert.ok(/<option value="beta">/.test(moved) && !/<option value="alpha">/.test(moved), 'while a limit has moved the lanes, the picker still leaves out the switch\'s own account');
-  assert.match(op, /claude setup-token/);
-  const viewer = renderAccountInUse({ ...base, isOperator: false, canSwitch: false });
-  assert.ok(!/Switch Account/.test(viewer) && !/<select/.test(viewer), 'not shown to anyone but the operator');
-  assert.match(viewer, /Account alpha/);
-  const off = renderAccountInUse({ ...base, canSwitch: false, why: 'there is no file at ~/x' }, { setupHref: 'https://github.com/o/r/blob/main/docs/LOOP_ENGINEERING.md' });
-  assert.match(off, /Switch Account is off: there is no file at ~\/x\./);
-  assert.match(off, /<a href="https:\/\/github\.com\/o\/r\/blob\/main\/docs\/LOOP_ENGINEERING\.md"[^>]*>How to set it up<\/a>/);
-  assert.match(renderAccountInUse({ ...base, canSwitch: false }), /LOOP_ENGINEERING\.md, under dopplerWriteTokenFile/);
-  assert.ok(!/token/i.test(op.replace(/setup-token|claude_token_to_doppler/g, '')), 'no token value or name on the page');
 });
 
 test('API Usage draws its table already narrowed by the Model and search text kept in the browser, a model no longer offered being Any (SP-738)', () => {

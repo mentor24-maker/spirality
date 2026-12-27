@@ -21,11 +21,11 @@ wherever it was set from.
 
 Either way works, from any machine:
 
-- **On the tracker:** Settings > Pipeline Controls. **Claude Account** shows the
-  account the lanes sign in with; pick another under **Switch Account**.
-  (Reporting > API Usage still shows **Account in Use**, read-only, and links
-  here.)
-  The page shows the new account only after it has read it back.
+- **On the tracker:** Settings > Pipeline Controls > **AI Account**. The
+  account the loops run on is named at the top. Select another in the table
+  and press **Switch to:**. The page shows the new account only after it has
+  read it back. (Reporting > API Usage still shows **Account in Use**,
+  read-only, and links here.)
   The control stays off (the page says why) until the tracker has a Doppler
   token that may write: the one-time setup is in LOOP_ENGINEERING.md,
   `dopplerWriteTokenFile`. Spirality's manifest names
@@ -38,7 +38,7 @@ Either way works, from any machine:
 
   The tracker looks for the file each time the control is read or used, so
   no restart is needed: once the file holds a token, reload Settings and
-  Switch Account is on. Until then, use Terminal.
+  switching is on. Until then, use Terminal.
 - **In Terminal**, in the Spirality folder (MacBook or Mini):
 
   ```bash
@@ -79,8 +79,9 @@ that still has quota:
   accounts: their passes run until the account's limit stops them.
 
 A pass with the check logs `usage check: usage five-hour 35%, weekly 92%,
-under the 95% cutoff` under its START line. To read an account's usage by
-hand: `node scripts/lib/usageProbe.mjs`.
+under the 95% cutoff` under its START line. The **AI Account** table shows
+every account's five-hour and weekly usage; **Refresh Usage** reads them again
+(each reading is one tiny Haiku run on that account). From Terminal: `node scripts/lib/usageProbe.mjs`.
 
 ## 3. Switch a machine's own sign-in
 
@@ -93,17 +94,36 @@ For the sessions you run by hand. Do it on each machine you want changed:
 
 This does not move the loops (section 1 does).
 
-## 4. Add an account
+## 4. Add, renew, edit or delete an account
 
-An account needs a stored token before either switch can use it. At the
-Mini, once per account, about once a year:
+All on Settings > Pipeline Controls > **AI Account**, from any computer
+(SP-798). It needs the write token from section 1.
 
-1. In the Mini's browser, sign in to claude.ai as that account. The token
-   takes its account from the browser, not from Claude Code's sign-in.
-2. Run `claude setup-token`. It opens the browser and prints a token.
-3. Run `bash scripts/claude_token_to_doppler.sh`. It asks which account the
-   token is for, then the token (not shown), and stores it as
-   `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>`.
+**Add:** press **Add Account**, give it a short name (letters, digits and _)
+and press **Get Sign-In Link**. Then:
 
-The new account then appears under **Switch Account** and joins the
-automatic order in section 2.
+1. Make sure your browser is signed in to claude.ai **as that account**. The
+   sign-in takes whichever account the browser has, and cannot say whose it is.
+2. Press **Open Claude Sign-In** and approve.
+3. Copy the code Claude shows, paste it under **Sign-In Code** and press
+   **Save Account**.
+
+The tracker runs `claude setup-token` itself, stores the sign-in in Doppler as
+`CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>` and reads it back. It never reaches your
+browser. The new account then joins the automatic order in section 2. If its
+usage matches another account's exactly, the page says so: the browser was
+probably signed in to the other one.
+
+**Renew** (a sign-in lasts about a year): press the pencil, then **Sign In
+Again**. **Sign-In Expires** reads "Not recorded" for a sign-in made before
+this page existed, or stored from Terminal.
+
+**Edit** changes the name shown and the note, not the stored name. **Clone**
+opens Add Account with the model and note filled in; the new account still
+needs its own sign-in. **Delete** takes the sign-in out of Doppler; the
+account the loops use is refused. Claude itself still honours a deleted
+sign-in until it expires or is revoked in that account's claude.ai settings.
+
+**From Terminal**, when the page is not available, at the Mini: sign the
+browser in as that account, run `claude setup-token`, then
+`bash scripts/claude_token_to_doppler.sh`.

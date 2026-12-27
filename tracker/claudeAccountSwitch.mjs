@@ -6,8 +6,10 @@
  * accounts are the `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>` keys there. Reading
  * goes through `read` (the lanes' read-only token); writing goes through
  * `write` (its own token, `dopplerWriteTokenFile`), or is off when there is
- * none. No token value is ever read here: only key names, and the switch's
- * own value (an account name).
+ * none. The switch itself reads no token value: only key names, and its own
+ * value (an account name). A token passes through only to store one, to check
+ * it arrived, and to read that account's usage (SP-798); it is never logged,
+ * never in a message and never on a command line.
  *
  * A switch: refuse a bad name or one with no stored token, write, read the
  * value back, and answer success only when it matches (engineering rules 5
@@ -18,7 +20,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_TOKEN_KEY_PREFIX, CLAUDE_PLAIN_TOKEN_KEY, claudeAccountValid, claudeSignIn, claudeAccountChoice, claudeInstantText } from '../scripts/lib/claudeAccount.mjs';
+import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_TOKEN_KEY_PREFIX, CLAUDE_PLAIN_TOKEN_KEY, claudeAccountValid, claudeAccountKey, claudeSignIn, claudeAccountChoice, claudeAccountsOutUntil, claudeInstantText } from '../scripts/lib/claudeAccount.mjs';
 
 const require = createRequire(import.meta.url);
 const policy = require('../lib/loopPolicy.js');
@@ -110,7 +112,7 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
       : sign.via === 'plain'
         ? { account: null, text: `The plain ${CLAUDE_PLAIN_TOKEN_KEY} (no account named)${sign.account ? `: the switch names ${sign.account}, which has no stored token` : ''}` }
         : { account: null, text: sign.account ? `No stored token for ${sign.account}; the lanes use this machine's own sign-in` : "No account switch is set; the lanes use this machine's own sign-in" };
-    return { available: true, switchAccount: current.trim() || null, inUse, accounts, canSwitch: Boolean(w.run), why: w.run ? null : (w.why ?? 'this server has no write access to Doppler') };
+    return { available: true, switchAccount: current.trim() || null, inUse, accounts, out: (recordFile ? claudeAccountsOutUntil(readRecord(recordFile), now()) : []).map((o) => ({ account: o.account, until: new Date(o.untilMs).toISOString() })), canSwitch: Boolean(w.run), why: w.run ? null : (w.why ?? 'this server has no write access to Doppler') };
   }
 
   /**
@@ -156,5 +158,57 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     return { account, state: after, woke };
   }
 
-  return { state, switchTo };
+  /** The stored accounts' names, lower case. */
+  const storedNames = async () => accountsOf(await names(), null);
+
+  /** The write access, or a refusal saying why there is none. */
+  function requireWrite() {
+    const w = writeNow();
+    if (!w.run) throw new SwitchError(409, 'no-write-access', `This server cannot write to Doppler (${w.why ?? 'no write token'}), so nothing changed.`);
+    return w;
+  }
+
+  /** One account's token, for a run signed in as it. */
+  async function tokenOf(account) {
+    try {
+      const { stdout } = await read('doppler', args('secrets', 'get', claudeAccountKey(account), '--plain'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
+      return String(stdout ?? '').replace(/\r?\n$/, '');
+    } catch (err) {
+      throw new SwitchError(502, 'doppler-unreadable', `${claudeAccountKey(account)} could not be read from ${where} (${err?.code ?? 'failed'}).`);
+    }
+  }
+
+  /** Store an account's token and read it back. The value goes to doppler on standard input. */
+  async function storeToken(account, token) {
+    const w = requireWrite();
+    const key = claudeAccountKey(account);
+    try {
+      const sent = w.run('doppler', args('secrets', 'set', key, '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 256 * 1024 });
+      sent.child.stdin.on('error', () => {});
+      sent.child.stdin.end(token);
+      await sent;
+    } catch (err) {
+      log(`account ${account}: Doppler refused its token (${err?.code ?? 'failed'})`);
+      throw new SwitchError(502, 'write-refused', `${where} refused the write (${err?.code ?? 'failed'}), so the sign-in was not stored. Press Save Account to try again.`);
+    }
+    if (await tokenOf(account) !== token) throw new SwitchError(502, 'read-back-mismatch', `${key} in ${where} did not read back the same, so do not trust it. Press Save Account to try again.`);
+  }
+
+  /** Take an account's token out of Doppler, and check it is gone. */
+  async function removeAccount(account) {
+    const w = requireWrite();
+    const s = await state();
+    const isIt = (a) => String(a ?? '').toLowerCase() === account.toLowerCase();
+    if (isIt(s.switchAccount) || isIt(s.inUse?.account)) throw new SwitchError(409, 'account-in-use', `${account} is the account the loops use, so it was not deleted. Switch to another account first.`);
+    const key = claudeAccountKey(account);
+    try {
+      await w.run('doppler', args('secrets', 'delete', key, '--yes', '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 256 * 1024 });
+    } catch (err) {
+      throw new SwitchError(502, 'write-refused', `${where} refused to delete ${key} (${err?.code ?? 'failed'}). Nothing changed.`);
+    }
+    if ((await storedNames()).includes(account.toLowerCase())) throw new SwitchError(502, 'read-back-mismatch', `${key} is still in ${where} after the delete. Try again.`);
+    log(`account ${account}: its token was deleted from ${where} (read back gone)`);
+  }
+
+  return { state, switchTo, names: storedNames, requireWrite, tokenOf, storeToken, removeAccount };
 }

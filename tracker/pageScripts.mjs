@@ -59,6 +59,7 @@ export const RENDER_SCRIPTS = Object.freeze([
   'render-docs.mjs',
   'render-topics.mjs',
   'render-usage.mjs',
+  'render-account.mjs',
   'render-mlist.mjs',
 ]);
 

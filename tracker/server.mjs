@@ -122,6 +122,7 @@ import { dopplerAccess, dopplerWriteAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
 import { createClaudeSignIn, SIGN_IN_CACHE_MS } from './claudeSignIn.mjs';
 import { createAccountSwitch, SwitchError } from './claudeAccountSwitch.mjs';
+import { createAiAccounts } from './aiAccounts.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, startSetup, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
@@ -841,7 +842,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, projectCheck = false, projectCheckTimeoutMs = CHECK_TIME_LIMIT_MS, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, running = { commit: null, startedAt: null } } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, projectCheck = false, projectCheckTimeoutMs = CHECK_TIME_LIMIT_MS, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, aiAccounts = null, running = { commit: null, startedAt: null } } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -1891,6 +1892,64 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
     }
 
+    // The AI Account table on Settings, on the tracker's home project
+    // only. Anyone who may see the project reads the table; everything else is
+    // the operator's, signed in as a person, because it changes what the loops
+    // sign in with or spends an account's quota. No token is ever in an answer.
+    //   GET    /projects/:slug/ai-accounts               the table
+    //   PATCH  /projects/:slug/ai-accounts/:name         { label, note }
+    //   DELETE /projects/:slug/ai-accounts/:name
+    //   POST   /projects/:slug/ai-accounts/:name/usage   read its usage now
+    //   POST   /projects/:slug/ai-sign-in                { provider, account, note, renew } -> { id, link }
+    //   POST   /projects/:slug/ai-sign-in/:id            { code }
+    //   DELETE /projects/:slug/ai-sign-in/:id
+    if (parts[0] === 'projects' && (parts[2] === 'ai-accounts' || parts[2] === 'ai-sign-in')) {
+      const project = requireProject(parts[1], me);
+      const isOperator = me.kind === 'human' && project.operator === me.id;
+      const here = aiAccounts && project.slug === ownProject;
+      const what = `${method} ${[parts[2], parts.length > 3 ? ':id' : '', parts[4] ?? ''].filter(Boolean).join('/')}`;
+      try {
+        if (what === 'GET ai-accounts') {
+          if (!here) return [200, { available: false }];
+          try {
+            const { why, ...open } = await aiAccounts.view({ weekStart: new Date(usageWeekStart(now())).toISOString() });
+            const stopAt = Number(store.pipelineSettings(project.slug).find((c) => c.key === 'usage.stop-at')?.value) || null;
+            // `why` can hold a file path under the home folder, and a note is the operator's own: only the operator sees them.
+            const rows = isOperator ? open.rows : open.rows.map(({ note, ...r }) => r);
+            return [200, { ...open, rows, stopAt, ...(isOperator ? { why } : {}), isOperator, canSwitch: isOperator && open.canSwitch }];
+          } catch (err) {
+            if (err instanceof SwitchError) return [200, { available: true, unreadable: err.message, isOperator, canSwitch: false, rows: [] }];
+            throw err;
+          }
+        }
+        const known = ['PATCH ai-accounts/:id', 'DELETE ai-accounts/:id', 'POST ai-accounts/:id/usage', 'POST ai-sign-in', 'POST ai-sign-in/:id', 'DELETE ai-sign-in/:id'];
+        if (known.includes(what) && parts.length <= 5) {
+          if (!here) throw new HttpError(409, 'no-account-switch', `${project.name} has no AI accounts set up on this tracker, so nothing changed.`);
+          if (!isOperator) throw new HttpError(403, 'not-operator', `only ${project.name}'s operator, signed in as a person, may change the AI accounts. Nothing changed.`);
+          requireCanChange(me, project.slug);
+          const read = async (fields) => { const b = await readJson(req); checkBody(b, me, fields); return b; };
+          if (what === 'PATCH ai-accounts/:id') return [200, await aiAccounts.edit(parts[3], await read(['label', 'note']))];
+          if (what === 'DELETE ai-accounts/:id') {
+            const gone = await aiAccounts.remove(parts[3]);
+            log(`ai account ${gone.account} deleted on ${project.slug} actor=${me.id}`);
+            return [200, gone];
+          }
+          if (what === 'POST ai-accounts/:id/usage') return [200, await aiAccounts.readUsage(parts[3])];
+          if (what === 'POST ai-sign-in') return [201, await aiAccounts.startSignIn(await read(['provider', 'account', 'note', 'renew']))];
+          if (what === 'POST ai-sign-in/:id') {
+            const done = await aiAccounts.finishSignIn(parts[3], (await read(['code'])).code);
+            log(`ai account ${done.account} signed in on ${project.slug} actor=${me.id}`);
+            return [200, done];
+          }
+          aiAccounts.cancelSignIn(parts[3]);
+          return [200, { cancelled: true }];
+        }
+      } catch (err) {
+        if (err instanceof SwitchError) throw new HttpError(err.status, err.code, err.message);
+        throw err;
+      }
+    }
+
     // A project's API usage rows (the API Usage report): what each action that used the
     // Claude plan's quota spent, per model. The list, newest first, with the
     // totals per model worked out here so the page only draws them; one
@@ -2755,10 +2814,10 @@ export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = e
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, running, runningFrom = REPO_ROOT }) {
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts, running, runningFrom = REPO_ROOT }) {
   // The server's own start passes `running`, read before Doppler is asked; this read is the fallback for tests and tools.
   const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
-  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch });
+  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts });
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -2995,7 +3054,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const cfg = loadProjectConfig();
       accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
-    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
+    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),

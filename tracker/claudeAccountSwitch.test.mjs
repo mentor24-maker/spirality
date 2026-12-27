@@ -117,13 +117,6 @@ test('a wake that fails is reported in the answer, not hidden', async () => {
   assert.deepEqual(done.woke.filter((w) => !w.ok).map((w) => w.lane), ['loop-review']);
 });
 
-test('the picker offers every stored account except the one the switch names, even while the lanes use another', async () => {
-  const { renderAccountInUse } = await import('./web/render-usage.mjs');
-  const html = renderAccountInUse({ available: true, isOperator: true, canSwitch: true, switchAccount: 'alpha', inUse: { account: 'beta', text: 'Account beta' }, accounts: ['alpha', 'beta'] });
-  const options = [...html.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(options, ['beta']);
-});
-
 test('the text names the switch only when the switch\'s own account is out; other accounts that are out are listed apart', async () => {
   const keys = ['CLAUDE_CODE_OAUTH_TOKEN_ALPHA', 'CLAUDE_CODE_OAUTH_TOKEN_BETA', 'CLAUDE_CODE_OAUTH_TOKEN_GAMMA'];
   const at = async (value, out) => (await createAccountSwitch({ project: 'p', config: 'dev', read: fakeDoppler({ keys, value }).read, ...withRecord(record(out, value)) }).state()).inUse;

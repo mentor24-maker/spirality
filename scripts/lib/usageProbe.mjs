@@ -39,8 +39,7 @@ function probeOutput() {
   const bin = process.env.CLAUDE_BIN || 'claude';
   const dir = mkdtempSync(join(tmpdir(), 'usage-probe-'));
   try {
-    const r = spawnSync(bin, ['-p', 'Reply with the single word ok.', '--model', 'haiku', '--output-format', 'stream-json', '--verbose',
-      '--tools', '', '--strict-mcp-config', '--no-session-persistence'], { cwd: dir, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
+    const r = spawnSync(bin, [...cutoff.PROBE_ARGS], { cwd: dir, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
     if (r.error) return { problem: `the usage check could not run Claude (${r.error.code || r.error.message})` };
     return { text: r.stdout ?? '', problem: r.status === 0 ? '' : `the usage check's Claude run exited ${r.status}${lastSaid(r.stderr) ? ` (${lastSaid(r.stderr)})` : ''}` };
   } finally {
