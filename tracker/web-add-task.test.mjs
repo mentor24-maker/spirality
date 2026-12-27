@@ -1230,6 +1230,9 @@ test('renderRelated: id links, reason on each row, project named only when asked
   assert.match(html, /<span class="reason">Same series<\/span>/);
   assert.doesNotMatch(renderRelated(rows), /Spirality/);
   assert.equal(renderRelated([]), '<p>No related tasks.</p>');
+  // The status reads as the board writes it, and a row outside the picked project names its project.
+  const out = renderRelated([{ ...rows[0], status: 'in review', project: 'other', projectName: 'Other Project' }], { project: 'sp' });
+  assert.match(out, /Other Project · In review/);
   assert.match(renderClosest([], { quiet: NEAREST_LINE }), /<p class="quiet">Nearest to launch, until you describe the task\.<\/p>/);
 });
 
@@ -1242,8 +1245,9 @@ test('the Add Task box draws a "Related Tasks" heading and no page says Closest 
 test('the column asks once after typing stops, drops a late answer to older words, and says a failed search (SP-778)', () => {
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
   const wire = /function wireClosest\([\s\S]*?\n\}\n/.exec(add)[0];
-  assert.match(wire, /const later = \(\) => \{ clearTimeout\(timer\); timer = setTimeout\(search, RELATED_PAUSE_MS\); \};/);
+  assert.match(wire, /const later = \(\) => \{ asked\+\+; clearTimeout\(timer\); timer = setTimeout\(search, RELATED_PAUSE_MS\); \};/);
   assert.match(wire, /title\.addEventListener\('input', later\);\s*description\.addEventListener\('input', later\);/);
+  // The counter rises when the words change, not only when a search is sent, so a search already out is stale.
   assert.match(wire, /const mine = \+\+asked;/);
   assert.equal((wire.match(/if \(mine !== asked\) return;/g) ?? []).length, 2, 'both the answer and the failure are dropped when stale');
   assert.match(wire, /The related tasks could not be read:/);

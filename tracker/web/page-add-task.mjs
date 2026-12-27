@@ -487,7 +487,7 @@ function wireClosest(box, shown, tasks, ticketId, title, description) {
   const named = () => shown == null || !pick.value;
   const draw = () => {
     if (searchFailed) { area.innerHTML = searchFailed; return; }
-    if (related && related.basis !== 'none') { area.innerHTML = renderRelated(related.rows, { named: named() }); return; }
+    if (related && related.basis !== 'none') { area.innerHTML = renderRelated(related.rows, { named: named(), project: pick.value || null }); return; }
     if (readFailed && pick.value && pick.value !== shown) { area.innerHTML = readFailed; return; }
     if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick.value || null }), { named: named(), quiet: NEAREST_LINE });
   };
@@ -512,10 +512,10 @@ function wireClosest(box, shown, tasks, ticketId, title, description) {
     draw();
   };
   let timer = null;
-  const later = () => { clearTimeout(timer); timer = setTimeout(search, RELATED_PAUSE_MS); };
+  const later = () => { asked++; clearTimeout(timer); timer = setTimeout(search, RELATED_PAUSE_MS); };
   title.addEventListener('input', later);
   description.addEventListener('input', later);
-  pick.addEventListener('change', () => { draw(); clearTimeout(timer); search(); });
+  pick.addEventListener('change', () => { asked++; draw(); clearTimeout(timer); search(); });
   draw();
   box.addEventListener('pane-open', async () => {
     search();
@@ -528,7 +528,7 @@ function wireClosest(box, shown, tasks, ticketId, title, description) {
     } catch (err) {
       if (err instanceof SignedOut) { drawSignIn(); return; }
       readFailed = `<p>The tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
-      if (!known || (pick.value && pick.value !== shown)) area.innerHTML = readFailed;
+      if (!(related && related.basis !== 'none') && (!known || (pick.value && pick.value !== shown))) area.innerHTML = readFailed;
       return;
     }
     draw();

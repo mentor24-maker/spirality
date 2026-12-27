@@ -6,7 +6,7 @@
  * still names render.mjs. Its rule holds here too: every character of
  * ticket text is escaped before it is drawn.
  */
-import { escapeHtml, INFO_ICON, option } from './render-common.mjs';
+import { escapeHtml, INFO_ICON, option, capital } from './render-common.mjs';
 
 /**
  * The Add Task box's two ways to name a task (SP-248): `suggest`, where the
@@ -400,10 +400,10 @@ export function renderClosest(tasks, { named = false, quiet = null } = {}) {
 }
 
 /** The related tasks the server ranked: each row's id, name, project (when `named`), status and its one reason. Every word is escaped. */
-export function renderRelated(rows, { named = false } = {}) {
+export function renderRelated(rows, { named = false, project = null } = {}) {
   if (!rows.length) return '<p>No related tasks.</p>';
   return `<ol>${rows.map((r) => `<li><a href="/t/${encodeURIComponent(r.id)}">${escapeHtml(r.id)}</a> <span class="name">${escapeHtml(r.name)}</span> `
-    + `<span class="where">${named ? `${escapeHtml(r.projectName ?? r.project ?? '')} · ` : ''}${escapeHtml(r.status)}</span> `
+    + `<span class="where">${named || (project && r.project !== project) ? `${escapeHtml(r.projectName ?? r.project ?? '')} · ` : ''}${escapeHtml(capital(r.status))}</span> `
     + `<span class="reason">${escapeHtml(r.reason)}</span></li>`).join('')}</ol>`;
 }
 

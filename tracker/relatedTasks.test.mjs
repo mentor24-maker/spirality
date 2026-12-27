@@ -149,3 +149,21 @@ test('every word from a ticket is returned as plain text for the page to escape'
   const r = ask([t('SP-1', 'Zebra export <b>x</b>'), t('SP-2', 'Zebra export thing')], { ticket: 'SP-2' });
   assert.equal(r.rows[0].name, 'Zebra export <b>x</b>');
 });
+
+test('typed words lead over the open ticket\'s own series: unrelated words do not show the series (review of SP-778)', () => {
+  const all = [
+    t('SP-1', 'Open ticket'),
+    t('SP-2', 'Series member', { description: 'Waits on: SP-1' }),
+    t('SP-3', 'Weekly report email investors'),
+  ];
+  const r = ask(all, { ticket: 'SP-1', name: 'Send weekly report email to investors' });
+  assert.equal(r.basis, 'words');
+  assert.deepEqual(ids(r), ['SP-3']);
+});
+
+test('a typed ticket id alone is enough to relate to', () => {
+  const all = [t('SP-721', 'Something'), t('SP-722', 'Next', { description: 'Waits on: SP-721' })];
+  const r = ask(all, { description: 'like SP-721' });
+  assert.equal(r.basis, 'words');
+  assert.deepEqual(r.rows.map((x) => [x.id, x.reason]), [['SP-721', 'Mentioned'], ['SP-722', 'Same series']]);
+});

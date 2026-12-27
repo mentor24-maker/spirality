@@ -138,7 +138,13 @@ export function relatedTasks({ tickets, topics = new Map(), prFiles = [], projec
   const viewed = ticket ? byId.get(String(ticket).toUpperCase()) ?? null : null;
   const typed = `${name ?? ''}\n${description ?? ''}`;
   const typedWords = wordsOf(typed);
-  const basis = typedWords.size >= MIN_TYPED_WORDS ? 'words' : viewed ? 'ticket' : 'none';
+  // A ticket id in the typed words is something to relate to, even with few other words.
+  const mentioned = [];
+  for (const m of typed.matchAll(ID_RE)) {
+    const id = m[1].toUpperCase();
+    if (byId.has(id) && !mentioned.includes(id)) mentioned.push(id);
+  }
+  const basis = typedWords.size >= MIN_TYPED_WORDS || mentioned.length ? 'words' : viewed ? 'ticket' : 'none';
   if (basis === 'none') return { basis, rows: [] };
 
   const prFilesByTicket = new Map();
@@ -173,13 +179,11 @@ export function relatedTasks({ tickets, topics = new Map(), prFiles = [], projec
   const links = seriesLinks(tickets);
   const seeds = [];
   if (basis === 'words') {
-    for (const m of typed.matchAll(ID_RE)) {
-      const id = m[1].toUpperCase();
-      if (byId.has(id) && !seeds.includes(id)) seeds.push(id);
-    }
-    for (const id of seeds) add(id, 'Mentioned');
+    for (const id of mentioned) { seeds.push(id); add(id, 'Mentioned'); }
+  } else if (viewed) {
+    // The ticket's own series only leads when the ticket is what the list relates to, never when words are typed.
+    seeds.push(self);
   }
-  if (viewed) seeds.push(self);
   for (const id of seriesFrom(seeds, links)) add(id, 'Same series');
 
   // 2. The rest of the picked project, by score.
