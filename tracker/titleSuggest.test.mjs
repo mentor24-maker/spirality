@@ -202,3 +202,24 @@ test('SP-651: every title-writing skill sends the reader to the task-title skill
     assert.match(text, /task-title/,`${name} names the task-title skill`);
   }
 });
+
+test('SP-775: no skill still demands "a verb first", which would undo the place-first shape', () => {
+  for (const name of ['loop-spec', 'loop-intake', 'loop-build', 'suggest-next', 'suggest-titles', 'task-title']) {
+    const text = readFileSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /a verb first|starts? with a verb/i, `${name} restates the old title rule`);
+  }
+});
+
+test('SP-775: readTitles with count 3 keeps three, 5 to 10 words first then 11, and drops the current title', () => {
+  const eleven = 'Make the search box easier to find on the filter bar';
+  assert.equal(wordCount(eleven), 11);
+  const twelve = 'Make the search box much easier to find on the filter bar';
+  assert.equal(wordCount(twelve), 12);
+  const out = readTitles([twelve, eleven, ...FIVE.slice(0, 2), 'Move search'].join('\n'), { count: 3 });
+  assert.deepEqual(out, [eleven, ...FIVE.slice(0, 2)], 'the 11-word title only after the 5 to 10 word ones are used up; the 12-word one is last choice');
+  const current = FIVE[0];
+  const all = readTitles([current.toUpperCase(), ...FIVE.slice(1), 'Show the title choices on Add Task'].join('\n'), { count: 3, current });
+  assert.equal(all.length, 3);
+  assert.ok(!all.some((t) => t.toLowerCase() === current.toLowerCase()), 'none equals the current title');
+  assert.throws(() => readTitles(FIVE.slice(0, 2).join('\n'), { count: 3 }), (err) => err.code === 'bad-answer' && /not 3 to/.test(err.message));
+});

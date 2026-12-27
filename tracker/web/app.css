@@ -1353,3 +1353,14 @@ dialog.ask-dialog .row { display: flex; justify-content: flex-end; gap: var(--sp
 .filters-panel .feature-key { margin: 0; }
 /* The Project picker on Search keeps the width of its choices: the Project rule above no longer names an id inside its :is() (an id made it stronger than this one, so a long project name was cut), and this rule is the more specific. */
 .tasks-bar .search-filters select[name] { width: auto; }
+
+/* The star after a ticket's title (SP-775) and the three alternatives under it. */
+.title-star { display: inline-block; vertical-align: middle; margin: 0 0 0 var(--space-2); padding: 0; border: 0; background: none; cursor: pointer; line-height: 0; border-radius: var(--radius-sm); }
+.title-star img { width: 24px; height: 24px; display: block; }
+.title-star:disabled { cursor: progress; }
+.title-ideas { margin: 0 0 var(--space-4); }
+.title-ideas[hidden] { display: none; }
+.title-choices { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.title-choices li { max-width: 100%; }
+.title-choices .title-idea { max-width: 100%; height: auto; min-height: var(--btn-height); padding-top: var(--space-1); padding-bottom: var(--space-1); white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.title-ideas-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }

@@ -499,7 +499,7 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
   Then build only the slice he names, narrowing the description with
   `describe` first.
 - **A ticket title follows the task-title skill next to this one, `../task-title/SKILL.md`** (relative to this skill’s own base directory, the way `docs/LOOP_ENGINEERING.md` is, never a path from the current folder: a project’s checkout has no copy) (5 to 10
-  words, a verb first, never the problem first). Fix a name that breaks it on
+  words, action first, never the problem first; that skill holds the rule and both accepted shapes). Fix a name that breaks it on
   the ticket first, then copy it to the PR.
 - Leave the worktree in place until the PR merges; `loop-review` may reuse it.
 

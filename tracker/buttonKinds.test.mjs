@@ -37,6 +37,7 @@ export const EXCEPTIONS = Object.freeze({
   'section-info': 'the "i" icon beside a Reporting section\'s heading (SP-557) or the Add Task form\'s Files label (SP-719), which opens its explanation',
   'kpi-open': 'a Reporting KPI figure\'s label, a headline that opens a details dialog',
   key: 'an entry in the Tasks by Day chart\'s key, a switch that shows or hides its bars (SP-633)',
+  'title-star': 'the icon after a ticket\'s title that offers three better titles (SP-775)',
   'pipeline-pod': 'the Pipeline Status pod in the Tasks toolbar, a card that opens a dialog',
 });
 

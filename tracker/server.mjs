@@ -102,7 +102,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAX_ATTACHMENT, openStore, StoreError } from './store.mjs';
 import { claudeAccountRecordFile } from '../scripts/lib/claudeAccount.mjs';
-import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromDoppler, suggestTitles, TIME_LIMIT_MS as SUGGEST_TIME_LIMIT_MS, TitleSuggestError } from './titleSuggest.mjs';
+import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromDoppler, suggestTitles, ALTERNATIVE_COUNT, TIME_LIMIT_MS as SUGGEST_TIME_LIMIT_MS, TitleSuggestError } from './titleSuggest.mjs';
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
@@ -373,6 +373,7 @@ const WEB_FILES = Object.freeze({
   'wordmark.png': 'image/png',
   'icon.png': 'image/png',
   'loop-queue-diagram.png': 'image/png',
+  'title-star.png': 'image/png',
 });
 
 /**
@@ -1040,6 +1041,33 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     const ticket = store.getTicket(id) ?? movedTicket(id) ?? importedTicket(id);
     if (!ticket || (scope && !scope.has(ticket.project))) throw notFound('unknown-ticket', `ticket ${id}`, scope);
     return ticket;
+  }
+
+  /**
+   * One title run for `me`, under the shared limits (one per person,
+   * titleRunCap in all; past either, 429 `busy`, never queued): the titles,
+   * or the HttpError the run's failure code answers with.
+   */
+  async function runTitles(me, { description, title, count, current }) {
+    if (titleRuns.has(me.id)) {
+      log(`suggest-titles: busy (person) actor=${me.id}`);
+      throw new HttpError(SUGGEST_REFUSALS.busy, 'busy', SUGGEST_BUSY_FOR_YOU);
+    }
+    if (titleRuns.size >= titleRunCap) {
+      log(`suggest-titles: busy (tracker) actor=${me.id}`);
+      throw new HttpError(SUGGEST_REFUSALS.busy, 'busy', SUGGEST_MESSAGES.busy);
+    }
+    titleRuns.add(me.id);
+    try {
+      return await suggestTitles({ description, title }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: tokenNow(), local: localModel, log, ...(count ? { count, current } : {}) });
+    } catch (err) {
+      if (!(err instanceof TitleSuggestError)) throw err;
+      log(`suggest-titles: no suggestions (${err.code}): ${err.message}`);
+      throw new HttpError(SUGGEST_REFUSALS[err.code] ?? 502, err.code, SUGGEST_MESSAGES[err.code] ?? 'No titles could be suggested this time. Try again, or write your own.');
+    } finally {
+      // However the run ended, its place is free again.
+      titleRuns.delete(me.id);
+    }
   }
 
   /**
@@ -2132,26 +2160,19 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
         if (body[key] != null && typeof body[key] !== 'string') throw new HttpError(400, 'bad-field', `${key} must be text.`);
       }
       if (!body.description?.trim()) throw new HttpError(400, 'no-description', 'Write a description first: the titles are suggested from it.');
-      if (titleRuns.has(me.id)) {
-        log(`suggest-titles: busy (person) actor=${me.id}`);
-        throw new HttpError(SUGGEST_REFUSALS.busy, 'busy', SUGGEST_BUSY_FOR_YOU);
-      }
-      if (titleRuns.size >= titleRunCap) {
-        log(`suggest-titles: busy (tracker) actor=${me.id}`);
-        throw new HttpError(SUGGEST_REFUSALS.busy, 'busy', SUGGEST_MESSAGES.busy);
-      }
-      titleRuns.add(me.id);
-      try {
-        const titles = await suggestTitles({ description: body.description, title: body.title ?? null }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: tokenNow(), local: localModel, log });
-        return [200, { titles }];
-      } catch (err) {
-        if (!(err instanceof TitleSuggestError)) throw err;
-        log(`suggest-titles: no suggestions (${err.code}): ${err.message}`);
-        throw new HttpError(SUGGEST_REFUSALS[err.code] ?? 502, err.code, SUGGEST_MESSAGES[err.code] ?? 'No titles could be suggested this time. Try again, or write your own.');
-      } finally {
-        // However the run ended, its place is free again.
-        titleRuns.delete(me.id);
-      }
+      return [200, { titles: await runTitles(me, { description: body.description, title: body.title ?? null }) }];
+    }
+
+    // The star beside a ticket's title: three alternative titles
+    // from its title and description, none equal to the title it has. It
+    // writes nothing (the rename is the existing PATCH), needs ticket.edit
+    // on the ticket's project (403 `cannot-edit` before any run starts), and
+    // shares the Add Task box's limits: one run per person, titleRunCap in all.
+    if (parts.length === 3 && parts[0] === 'tickets' && parts[2] === 'suggest-titles' && method === 'POST') {
+      const ticket = requireTicket(parts[1], me);
+      requireCanChange(me, ticket.project, ticket.id);
+      const description = String(ticket.description ?? '').trim() ? ticket.description : ticket.name;
+      return [200, { titles: await runTitles(me, { description, title: ticket.name, count: ALTERNATIVE_COUNT, current: ticket.name }) }];
     }
 
     if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'tickets') {
@@ -2382,7 +2403,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const ticket = requireTicket(parts[1], me);
       const pr = prToCheck(store, ticket);
       const thread = threadOf(store, ticket.id, { pipeline: lanesNow('thread'), prStates: await prStatesOf(pr ? [pr] : []) });
-      return [200, { ...thread, attachments: store.listAttachments(thread.id), mergePhrase, closePhrase, goPhrase, choices: { priorities: PRIORITIES, statuses: PERSON_STATUSES, ...CLASS_CHOICES } }];
+      return [200, { ...thread, canEdit: store.canChangeTickets(me.id, ticket.project), attachments: store.listAttachments(thread.id), mergePhrase, closePhrase, goPhrase, choices: { priorities: PRIORITIES, statuses: PERSON_STATUSES, ...CLASS_CHOICES } }];
     }
 
     if (parts.length === 3 && parts[0] === 'tickets' && parts[2] === 'events' && method === 'GET') {

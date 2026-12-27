@@ -222,8 +222,8 @@ step to take.
 
    **One pull request's worth:** `describe` the request's own ticket with the
    spec. Keep its name unless it fails the task-title skill next to this one, `../task-title/SKILL.md` (relative to this skill’s own base directory, the way `docs/LOOP_ENGINEERING.md` is, never a path from the current folder: a project’s checkout has no copy)
-   (read it before any name is kept or changed: 5 to 10 words, a verb first,
-   never the problem first); a name you cannot improve
+   (read it before any name is kept or changed: 5 to 10 words, action first,
+   never the problem first; it holds both accepted shapes); a name you cannot improve
    without changing his meaning stays as he wrote it.
 
    **More than one:** this ticket becomes the **first** slice (smallest and

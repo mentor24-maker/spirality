@@ -1,0 +1,3 @@
+## 2026-12-26 — Create Task Title feedback mechanism (review fixes)
+
+Review found the star worked on the desktop page but had rough edges. The star now appears only on the Task Details page, not the phone list page where it did nothing. The three suggested titles wrap inside their box instead of pushing the page sideways on narrow screens. Choosing a title no longer wipes text typed in Add Comment, and focus only jumps to the first title if you have not moved elsewhere. If the ticket changed in the meantime, the page now redraws so the next pick works. If the save worked but the check afterwards failed, the message no longer says "Not renamed". The Change panel's note on locked names now agrees that the star can still rename.
