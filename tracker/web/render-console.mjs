@@ -81,7 +81,8 @@ export const FEATURE_PALETTE = Object.freeze([
  * has equal red, green and blue parts and is darker than the one before, and
  * wins over the feature colour. app.css has one `.tile.sent-<n>` rule per
  * step, taking its grey from `--tile-sent-<n>`; a test holds the two together
- * and checks the text reads on every grey.
+ * and checks the text reads on every grey. A Live tile never gets a grey: the
+ * history no longer matters once the work shipped (SP-772).
  */
 export const SENT_BACK_SHADES = Object.freeze([null, '#e6e6e6', '#c7c7c7', '#a8a8a8']);
 
@@ -258,7 +259,7 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   const stageWord = ready ? (merging ? 'Merging' : 'Ready') : asking ? (answered ? 'Feedback Received' : 'Needs Input') : status;
   const stageTitle = ready ? `${status}${merging ? ', merging' : ''}` : asking ? `${status}${answered ? ', answer is in' : ''}` : '';
   const spoken = `${label}. ${status}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
-  const sent = consoleSentBack(t);
+  const sent = done ? 0 : consoleSentBack(t);
   const classes = `tile${size ? ` ${size}` : ''}${sent ? ` sent sent-${Math.min(sent, SENT_BACK_SHADES.length - 1)}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
   return `<a class="${classes}"${marked}${attrs} href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`

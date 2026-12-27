@@ -1206,6 +1206,18 @@ test('a tile darkens one step for each time its ticket went into Rework, 3 or mo
   assert.ok(!/ style=/.test(two));
 });
 
+test('a Live tile never takes the Rework grey, so its feature colour shows, yet still says it was sent back (SP-772)', () => {
+  const draw = (over) => renderConsoleTile(consoleTicket({ status: 'Live', ...over }), ALPHA, CONSOLE_NOW);
+  const classOf = (html) => /^<a class="([^"]*)"/.exec(html)[1];
+  for (const n of [1, 2, 3, 7]) assert.ok(!/\bsent\b|sent-\d/.test(classOf(draw({ sentBack: n }))), `Live sent back ${n} times has no grey`);
+  assert.match(classOf(draw({ sentBack: 2, tags: ['feature:Login'] })), /\bfeature feature-\d+\b/);
+  assert.ok(!/sent-/.test(classOf(draw({ sentBack: 2, tags: ['feature:Login'] }))));
+  const live = draw({ sentBack: 2 });
+  assert.match(live, /aria-label="[^"]*; sent back 2 times\./);
+  assert.match(live, /<span class="pop-line">Sent back 2 times<\/span>/);
+  assert.match(classOf(renderConsoleTile(consoleTicket({ status: 'Ready to launch', sentBack: 2 }), ALPHA, CONSOLE_NOW)), /\bsent sent-2\b/);
+});
+
 test('each Rework step is a true grey that wins over the feature colour, darker than the last, and the text reads on it (SP-740, SP-766)', () => {
   const css = drawnCss();
   const ink = /--ink-primary: (#[0-9a-f]{6})/.exec(css)[1];
