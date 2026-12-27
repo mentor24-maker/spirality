@@ -424,7 +424,7 @@ more:
 3. **The Tasks page** (Console / List / Lanes): a project's queue, or every
    project's, by stage. It had a Board of cards too, until SP-729 retired it;
    `/board` and `/board/<project>` still answer and open the List.
-   On the Console, a Needs your input tile writes its stage as "Needs Input" and, once `answerIn` is true, "Feedback Received" in green (a Ready to launch tile writes "Ready" or "Merging"); a tile in Requested, Queued, Building, In review or Rework writes "Round N" instead of the stage, N being the send-backs plus one (the count itself in Rework), on a full-width line of its own so the number is never cut off; on that tile the hover title and spoken label give both the stage and the round, and on a Ready to launch tile they keep the full status.
+   On the Console, a Needs your input tile writes its stage as "Needs Input" and, once `answerIn` is true, "Feedback Received" in green (a Ready to launch tile writes "Ready" or "Merging"); a tile in Requested, Queued, Building, In review or Rework writes "Round N" instead of the stage, N being the send-backs plus one (the count itself in Rework). Every ribbon is one line: what does not fit is left out, the next change first, then the age, and "Feedback Received" says "Feedback" on a tile too narrow for both words; the tile's popup keeps them all. On a Round tile the hover title and spoken label give both the stage and the round, and on a Ready to launch tile they keep the full status.
 
 The page is served by `tracker/server.mjs` at `/` (a ticket at `/t/<id>`)
 from `tracker/web/`. `/projects` is a table of every project: choosing a
