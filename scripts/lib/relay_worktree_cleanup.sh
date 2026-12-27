@@ -371,7 +371,9 @@ relay_uncleared_one() {
       "$REPO_U/scripts/run_with_time_limit.sh" 60 -- npm run --silent clickup -- pause-check --lane relay 2>/dev/null </dev/null)"
     if [ $? -eq 3 ]; then
       case "$pline" in
-        "paused by "*) return 0 ;;
+        # A certain pause restarts the 2-hour wait: forget the behind time, so the
+        # first wake after the unpause only notes it again (an unreadable setting does not).
+        "paused by "*) [ -z "$DRY_U" ] && rm -f "$behind_file" 2>/dev/null; return 0 ;;
         *) echo "[relay] worktrees ($name): its pause setting could not be read ($(printf '%s' "$pline" | head -n 1 | cut -c1-160)), so it is NOT treated as paused." ;;
       esac
     fi

@@ -573,6 +573,21 @@ test('a fresh stamp and a project paused on purpose post nothing (SP-807)', (t) 
   assert.equal(bodies(s), '');
 });
 
+test('a project unpaused after a long pause waits its 2 hours again before an ALARM (SP-807)', (t) => {
+  const s = sweepScratch(t, { beta: true });
+  writeFileSync(logf(s, 'beta-relay.worktree-cleanup'), ago(3 * DAY));
+  writeFileSync(logf(s, 'beta-relay.worktree-behind'), ago(3 * HOUR));
+  uncleared(s, [], { NPM_PAUSED_FOR: 'beta' });
+  assert.equal(posts(s).length, 0);
+  assert.ok(!existsSync(logf(s, 'beta-relay.worktree-behind')), 'a certain pause forgets the behind time');
+  uncleared(s);
+  assert.equal(posts(s).length, 0, 'the first wake after the unpause only notes the time');
+  assert.ok(existsSync(logf(s, 'beta-relay.worktree-behind')));
+  writeFileSync(logf(s, 'beta-relay.worktree-behind'), ago(3 * HOUR));
+  uncleared(s);
+  assert.equal(posts(s).length, 1, 'still behind 2 hours later: one ALARM');
+});
+
 test('a pause setting that cannot be read does not silence the alarm, and is said every time (SP-807)', (t) => {
   const s = sweepScratch(t, { beta: true });
   writeFileSync(logf(s, 'beta-relay.worktree-cleanup'), ago(2 * DAY));
