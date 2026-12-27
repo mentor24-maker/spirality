@@ -398,3 +398,101 @@ export const byText = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'ba
 export const lastIfMissing = (cmp) => (a, b) => (a == null ? (b == null ? 0 : 1) : b == null ? -1 : cmp(a, b));
 /** A share of the map or an area, to 0.0001: fine enough that areas side by side meet exactly. */
 export const share = (n) => Math.round(n * 10_000) / 10_000;
+
+/** The sort a click on `column`'s heading gives: ascending first, the other way on a second click. */
+export function nextSort(sort, column) {
+  return sort?.column === column && sort.direction === 'ascending'
+    ? { column, direction: 'descending' }
+    : { column, direction: 'ascending' };
+}
+
+/**
+ * SP-770: one search box, sortable headings and a count line for a list that
+ * grows (Alphire UX 8.6, 8.7). The Projects, Users, Topics and Tags tables
+ * all read through the code below; each page says only which words to search,
+ * which headings sort and how, and how a row is drawn. A column is
+ * `{ key, label, type, value, cls }`: `type` is 'text', 'number' or 'time'
+ * and `value(row)` the value that sorts; a column with no `type` is a plain
+ * heading (`html` is what it holds, else `label`).
+ */
+
+/** Whether any of `fields` holds `text`, in part of a word, either case; every row matches an empty `text`. */
+export function matchesSearch(fields, text) {
+  const needle = String(text ?? '').trim().toLowerCase();
+  return !needle || fields.some((v) => String(v ?? '').toLowerCase().includes(needle));
+}
+
+const emptyValue = (v) => v == null || v === '' || (typeof v === 'number' && Number.isNaN(v));
+
+/** `rows` sorted by `sort` (`{ column, direction }`) over `columns`, ties kept in the order given, an empty value last going up; as given when there is no sort. */
+export function sortList(rows, sort, columns) {
+  const column = sort && columns.find((c) => c.key === sort.column && c.type);
+  if (!column) return rows.slice();
+  const flip = sort.direction === 'descending' ? -1 : 1;
+  const value = (r) => { const v = column.value(r); return column.type === 'time' && typeof v === 'string' ? Date.parse(v) : v; };
+  const compare = (a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (emptyValue(x) || emptyValue(y)) return emptyValue(x) && emptyValue(y) ? 0 : emptyValue(x) ? 1 : -1;
+    return column.type === 'text' ? String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' }) : Number(x) - Number(y);
+  };
+  return rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => flip * compare(a, b) || i - j).map(([r]) => r);
+}
+
+/** A list's heading row: each sortable heading a button, the sorted one with `aria-sort` and an arrow; the rest plain. */
+export function renderListHeadings(columns, sort) {
+  const heading = (c) => {
+    const cls = c.cls ?? c.key;
+    if (!c.type) return `<th${cls ? ` class="${escapeHtml(cls)}"` : ''}>${c.html ?? escapeHtml(c.label)}</th>`;
+    const on = sort?.column === c.key && (sort.direction === 'ascending' || sort.direction === 'descending');
+    const arrow = on ? ` <span class="arrow" aria-hidden="true">${sort.direction === 'ascending' ? '▲' : '▼'}</span>` : '';
+    return `<th class="${escapeHtml(cls)}"${on ? ` aria-sort="${sort.direction}"` : ''}><button type="button" class="sort" data-sort="${escapeHtml(c.key)}">${escapeHtml(c.label)}${arrow}</button></th>`;
+  };
+  return `<tr>${columns.map(heading).join('')}</tr>`;
+}
+
+/** The one-row bar above a list: a "Search:" box in the filter colour; `id` ties the label to the box. */
+export function renderListSearch(id) {
+  return `<form class="list-filter" role="search"><label for="${escapeHtml(id)}">Search:</label><input type="search" id="${escapeHtml(id)}" autocomplete="off"></form>`;
+}
+
+/** The line under a list: "12 projects" when every row shows, "3 of 12 projects" while a search hides some, and plainly when none match. */
+export function listCountLine(shown, total, [one, many]) {
+  const word = (n) => (n === 1 ? one : many);
+  if (shown === total) return `${total} ${word(total)}`;
+  return shown === 0 ? `Nothing matches that search: 0 of ${total} ${word(total)}` : `${shown} of ${total} ${word(total)}`;
+}
+
+/**
+ * Make a list's table live: the search box narrows its rows, a click on a
+ * heading sorts them, the count line follows. `state` (`{ text, sort }`) is
+ * held by the page across a redraw, so a search and a sort survive the page
+ * drawing itself again; `onChange(state)` is told after each change, to keep
+ * the words in the browser. `drawBody(rows)` is the table body for the rows
+ * to show, `searchOf(row)` the words a search looks in, and `keep(row)` is
+ * true for a row that stays shown whatever is typed (one being edited). The
+ * body is replaced, so a page listens on the body itself, never on its rows.
+ * Returns `show`, which draws the rows again from `state`.
+ */
+export function wireList({ table, search, count, columns, rows, searchOf, nouns, state, drawBody, keep = () => false, onChange = () => {} }) {
+  search.value = state.text ?? '';
+  const show = () => {
+    const shown = sortList(rows.filter((r) => keep(r) || matchesSearch(searchOf(r), state.text)), state.sort, columns);
+    table.tBodies[0].innerHTML = drawBody(shown);
+    count.textContent = listCountLine(shown.length, rows.length, nouns);
+  };
+  table.tHead.innerHTML = renderListHeadings(columns, state.sort);
+  show();
+  search.addEventListener('input', () => { state.text = search.value; onChange(state); show(); });
+  search.form?.addEventListener('submit', (e) => e.preventDefault());
+  table.tHead.addEventListener('click', (e) => {
+    const button = e.target.closest('button[data-sort]');
+    if (!button) return;
+    state.sort = nextSort(state.sort, button.dataset.sort);
+    table.tHead.innerHTML = renderListHeadings(columns, state.sort);
+    onChange(state);
+    show();
+    table.tHead.querySelector(`button[data-sort="${state.sort.column}"]`)?.focus();
+  });
+  return show;
+}

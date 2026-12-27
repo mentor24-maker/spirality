@@ -86,8 +86,9 @@ test('a project with no operator shows none, not a guess', async () => {
 
 test('the Projects screen is a table whose View icon opens the details page; a name still selects the project and opens its tasks', () => {
   const app = pageScript();
-  assert.match(app, /<table class="projects">/);
-  assert.match(app, /<th class="actions">Actions<\/th><\/tr><\/thead><tbody>\$\{projects\.map\(row\)/);
+  assert.match(app, /<table class="projects project-list">/);
+  assert.match(app, /\{ key: 'actions', cls: 'actions', label: 'Actions' \}/);
+  assert.match(app, /<thead>\$\{renderListHeadings\(PROJECT_COLUMNS, null\)\}<\/thead><tbody>\$\{projects\.map\(row\)/);
   assert.match(app, /action\(`\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, 'View Project', ICONS\.view\)/);
   // SP-42's behaviour: the name goes to the project's tasks in the last view, and opening it selects it.
   assert.match(app, /<td class="name"><a href="\/\$\{savedView\(\)\}\/\$\{encodeURIComponent\(p\.slug\)\}"/);
@@ -187,7 +188,7 @@ test('the New project button and form are a person\'s only; a refused save keeps
   assert.match(app, /const isRepo = \(v\) => typeof v === 'string' && \/\^\[A-Za-z0-9-\]\+\\\/\[A-Za-z0-9\._-\]\+\$\/\.test\(v\);/);
   assert.match(app, /<a href="https:\/\/github\.com\/\$\{escapeHtml\(p\.repo\)\}" target="_blank" rel="noopener noreferrer">\$\{escapeHtml\(p\.repo\)\}<\/a>/);
   assert.match(app, /<td class="repo">\$\{repoOf\(p\)\}<\/td>/);
-  assert.match(app, /<th class="repo">GitHub Repository<\/th>/);
+  assert.match(app, /\{ key: 'repo', label: 'GitHub Repository', type: 'text'/);
   assert.match(app, /<dt>GitHub repository<\/dt><dd>\$\{repoOf\(p\)\}<\/dd>/);
 });
 
@@ -334,7 +335,7 @@ test('a project\'s details page lists its members, gives an admin Add Member and
 test('the Users page lists each user\'s projects, each a link to its details page', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawUsers'), app.length);
-  assert.match(draw, /<th class="projects">Projects<\/th>/);
+  assert.match(app, /\{ key: 'projects', cls: 'projects', label: 'Projects' \}/);
   // Anyone but an admin sees the cell as before: links, or "none" (left out under an admin's "All projects (admin)").
   assert.match(draw, /if \(!editing\) return mine\.length \? mine\.map\(\(x\) => `<a href="\/projects\/\$\{encodeURIComponent\(x\.slug\)\}">\$\{escapeHtml\(x\.name\)\}<\/a>`\)\.join\(', '\) : none;/);
 });
@@ -373,7 +374,7 @@ test('the Users page gives an admin Remove on each of a user\'s projects (never 
 test('the Projects page has a Members column; an admin gets Remove on each member (never the owner or operator) and an Add Member picker, each change read back', () => {
   const app = pageScript();
   const draw = /async function drawProjects\(done = '', problem = ''\) \{[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(draw, /<th class="members">Members<\/th>/);
+  assert.match(app, /\{ key: 'members', cls: 'members', label: 'Members' \}/);
   assert.match(draw, /<td class="members">\$\{membersCell\(p\)\}<\/td>/);
   assert.match(draw, /const editing = people && canEditMembers === true;/);
   assert.match(draw, /const everyone = editing \? \(await api\('GET', '\/people'\)\)\.people \?\? \[\] : \[\];/);

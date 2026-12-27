@@ -411,13 +411,6 @@ export function sortTickets(tickets, sort) {
     .map(([t]) => t);
 }
 
-/** The sort a click on `column`'s heading gives: ascending first, the other way on a second click. */
-export function nextSort(sort, column) {
-  return sort?.column === column && sort.direction === 'ascending'
-    ? { column, direction: 'descending' }
-    : { column, direction: 'ascending' };
-}
-
 /**
  * A stage's table heading row: each sortable heading a button (Tab reaches
  * it, Enter or Space sorts), the sorted one marked with `aria-sort` and an

@@ -29,7 +29,7 @@ test('the Topics page lists the picked project\'s topics newest first, every nam
     { id: 1, name: 'Billing', description: '', createdByName: null, createdAt: '2026-11-12T12:00:00Z' },
   ] }, { timeOf: (iso) => `at ${iso}` });
   assert.match(html, /<h1>Topics<\/h1>/);
-  for (const heading of ['Name', 'Description', 'Created By', 'Created']) assert.match(html, new RegExp(`<th>${heading}</th>`), heading);
+  for (const heading of ['Name', 'Description', 'Created By', 'Created']) assert.match(html, new RegExp(`<th class="[a-z]+"[^>]*>(?:<button[^>]*>)?${heading}\\b`), heading);
   assert.match(html, /<td class="name">Login &lt;b&gt;<\/td>/);
   assert.match(html, /<td class="about">Signing &quot;in&quot;<\/td>/);
   assert.match(html, /<td class="by">Dane &lt;D&gt;<\/td>/);
@@ -51,7 +51,7 @@ test('each Topics row has Edit and Delete; Edit draws the row as Name and Descri
   const projects = [{ slug: 'alpha', name: 'Alpha' }];
   const topic = { id: 7, name: 'Login <b>', description: 'Signing "in"', createdByName: 'Dane', createdAt: 'x', tickets: 2 };
   const html = renderTopics({ projects, project: projects[0], topics: [topic] }, { timeOf: String });
-  assert.match(html, /<th>Created<\/th><th><\/th><\/tr>/, 'a heading for the buttons column');
+  assert.match(html, /Created<\/button><\/th><th class="actions"><\/th><\/tr>/, 'a heading for the buttons column');
   assert.match(html, /<td class="actions"><button type="button" class="btn btn-sm edit-topic" data-edit-topic="7" aria-label="Edit Login &lt;b&gt;">Edit<\/button>\s*<button type="button" class="btn btn-danger btn-sm delete-topic" data-delete-topic="7" aria-label="Delete Login &lt;b&gt;">Delete<\/button><\/td><\/tr>/);
   const edit = renderTopicEditRow(topic);
   assert.match(edit, /^<td colspan="5" class="edit-topic-cell"><form class="edit-topic fields" data-topic="7">/, 'fills the whole row');
@@ -76,7 +76,7 @@ test('the Topics page refuses a blank name before sending, asks before a delete,
   assert.match(wire, /listed\.name === name && listed\.description === description/, 'an edit is checked against the list read back');
   assert.match(wire, /const stillThere = !back \|\| back\.topics\?\.some\(\(x\) => x\.id === topic\.id\);/, 'a delete is checked against the list read back');
   assert.match(wire, /again\(stillThere[\s\S]*, stillThere\);/);
-  assert.match(wire, /addEventListener\('click', \(\) => again\('', false\)\)/, 'Cancel draws the page again');
+  assert.match(wire, /editing\.delete\(id\);\s*show\(\);/, 'Cancel puts the row back, keeping the page, the search and the other edits');
 });
 
 test('the Topics page is two equal halves, Topics left and Tags right, stacked Topics first on a narrow screen (SP-307)', () => {
@@ -116,7 +116,7 @@ test('the Tags half lists the tags it is given in their order, each with its des
   const projects = [{ slug: 'alpha', name: 'Alpha' }];
   const html = renderTopics({ projects, project: projects[0], topics: [], tags }, { timeOf: String });
   const half = html.slice(html.indexOf('<section class="tags-half"'));
-  for (const heading of ['Tag', 'Description', 'Tasks']) assert.match(half, new RegExp(`<th>${heading}</th>`), heading);
+  for (const heading of ['Tag', 'Description', 'Tasks']) assert.match(half, new RegExp(`<th class="[a-z]+"[^>]*>(?:<button[^>]*>)?${heading}\\b`), heading);
   assert.match(half, /<tr data-tag="alpha">\s*<td class="name"><span class="tag">alpha<\/span><\/td>\s*<td class="about">First &quot;one&quot;<\/td>\s*<td class="count">2 tasks<\/td>\s*<td class="actions">/);
   assert.match(half, /<td class="name"><span class="tag">&lt;b&gt;<\/span><\/td>\s*<td class="about"><span class="quiet">none<\/span><\/td>\s*<td class="count">1 task<\/td>/);
   assert.match(half, /<tr data-tag="design">[\s\S]*?<td class="count">0 tasks<\/td>\s*<td class="actions">/, 'a saved tag no task carries yet');
@@ -166,7 +166,7 @@ test('each Tags row has Edit and Delete; Edit draws the row as Name and Descript
   const tag = { name: 'ui <b>', description: 'Looks "good"', count: 2 };
   const html = renderTopics({ projects, project: projects[0], topics: [], tags: [tag] }, { timeOf: String });
   const half = html.slice(html.indexOf('<section class="tags-half"'));
-  assert.match(half, /<th>Tasks<\/th><th><\/th><\/tr>/, 'a heading for the buttons column');
+  assert.match(half, /Tasks<\/button><\/th><th class="actions"><\/th><\/tr>/, 'a heading for the buttons column');
   assert.match(half, /<td class="actions"><button type="button" class="btn btn-sm edit-tag" data-edit-tag="ui &lt;b&gt;" aria-label="Edit ui &lt;b&gt;">Edit<\/button>\s*<button type="button" class="btn btn-danger btn-sm delete-tag" data-delete-tag="ui &lt;b&gt;" aria-label="Delete ui &lt;b&gt;">Delete<\/button><\/td><\/tr>/);
   const edit = renderTagEditRow(tag, 3);
   assert.match(edit, /^<td colspan="4" class="edit-tag-cell"><form class="edit-tag fields" data-tag="ui &lt;b&gt;">/, 'fills the whole row');
@@ -196,7 +196,7 @@ test('the Tags rows refuse a blank name before sending, ask before a delete, and
   assert.match(wire, /listed && oldGone && listed\.description === description && listed\.count === tag\.count/, 'an edit is checked against the list read back');
   assert.match(wire, /const stillThere = !back \|\| back\.tags\?\.some\(\(x\) => x\.name === tag\.name\);/, 'a delete is checked against the list read back');
   assert.match(wire, /again\(stillThere[\s\S]*, stillThere, 'tag'\);/);
-  assert.match(wire, /addEventListener\('click', \(\) => again\('', false, 'tag'\)\)/, 'Cancel draws the page again');
+  assert.match(wire, /editing\.delete\(name\);\s*show\(\);/, 'Cancel puts the row back, keeping the page, the search and the other edits');
 });
 
 test('the Topics page refuses a blank name before sending, and says a create worked only when the topic reads back in the list (SP-243)', () => {
