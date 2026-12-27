@@ -581,7 +581,7 @@ own words.
 | 8.3 A table sits in a wrap | Met. | `tablesDialogs.test.mjs` |
 | 8.4 The page never scrolls sideways | Met at 1440 and 1024, on every page walked, after the header fix. | The walk |
 | 8.5 A name is never cut short | Met as far as the walk saw; no test holds it. | The walk |
-| 8.6 A list that can grow has search, filters and sort | Gap: the Projects, Users, Topics and Tags tables have none (SP-770). Tasks, Docs and API Usage have. | The walk |
+| 8.6 A list that can grow has search, filters and sort | Met. The Projects, Users, Topics and Tags tables each have a Search box, sortable headings and a count line, all drawn by the one shared `wireList` (SP-770); Tasks, Docs and API Usage have their own. | `filterBars.test.mjs`, the walk |
 | 8.7 Sorting is a button with `aria-sort` | Met. | `tablesDialogs.test.mjs` |
 | 8.8 A new list takes the shape of the one beside it | Met as far as the walk saw; no test holds it. | The walk |
 | 8.9 No `style=""` | Met in the source; the Lanes and Console pages set sizes from the script, which the page's rules allow. | `cssTokens.test.mjs` |

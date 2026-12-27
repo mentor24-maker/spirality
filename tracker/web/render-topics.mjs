@@ -5,7 +5,7 @@
  * still names render.mjs. Its rule holds here too: every character of
  * ticket text is escaped before it is drawn.
  */
-import { escapeHtml } from './render-common.mjs';
+import { escapeHtml, renderListHeadings, renderListSearch, listCountLine } from './render-common.mjs';
 import { renderProjectPicker } from './render-tasks.mjs';
 
 /**
@@ -64,6 +64,68 @@ export function tagAddressable(name) {
   return typeof name === 'string' && name !== '' && name !== '.' && name !== '..';
 }
 
+/** The Topics table's headings (SP-770): Name, Created By and Created sort; Description and the buttons are plain. */
+export const TOPIC_COLUMNS = Object.freeze([
+  { key: 'name', label: 'Name', type: 'text', value: (t) => t.name },
+  { key: 'about', label: 'Description' },
+  { key: 'by', label: 'Created By', type: 'text', value: (t) => t.createdByName },
+  { key: 'when', label: 'Created', type: 'time', value: (t) => t.createdAt },
+  { key: 'actions', label: '', html: '' },
+]);
+
+/** The Tags table's headings (SP-770): Tag and Tasks sort. */
+export const TAG_COLUMNS = Object.freeze([
+  { key: 'name', label: 'Tag', type: 'text', value: (t) => t.name },
+  { key: 'about', label: 'Description' },
+  { key: 'count', label: 'Tasks', type: 'number', value: (t) => t.count },
+  { key: 'actions', label: '', html: '' },
+]);
+
+/** The words a Topics search looks in: name, description and who made it. */
+export const topicWords = (t) => [t.name, t.description, t.createdByName];
+
+/** The words a Tags search looks in: name and description. */
+export const tagWords = (t) => [t.name, t.description];
+
+const topicRow = (t, timeOf) => `<tr data-topic="${escapeHtml(t.id)}">
+      <td class="name">${escapeHtml(t.name)}</td>
+      <td class="about">${t.description ? escapeHtml(t.description) : '<span class="quiet">none</span>'}</td>
+      <td class="by">${t.createdByName ? escapeHtml(t.createdByName) : '<span class="quiet">unknown</span>'}</td>
+      <td class="when">${escapeHtml(timeOf(t.createdAt))}</td>
+      <td class="actions"><button type="button" class="btn btn-sm edit-topic" data-edit-topic="${escapeHtml(t.id)}" aria-label="Edit ${escapeHtml(t.name)}">Edit</button>
+        <button type="button" class="btn btn-danger btn-sm delete-topic" data-delete-topic="${escapeHtml(t.id)}" aria-label="Delete ${escapeHtml(t.name)}">Delete</button></td></tr>`;
+
+const tagRow = ({ name, description, count }) => `<tr data-tag="${escapeHtml(name)}">
+      <td class="name"><span class="tag">${escapeHtml(name)}</span></td>
+      <td class="about">${description ? escapeHtml(description) : '<span class="quiet">none</span>'}</td>
+      <td class="count">${count} ${count === 1 ? 'task' : 'tasks'}</td>
+      <td class="actions"><button type="button" class="btn btn-sm edit-tag" data-edit-tag="${escapeHtml(name)}" aria-label="Edit ${escapeHtml(name)}">Edit</button>
+        <button type="button" class="btn btn-danger btn-sm delete-tag" data-delete-tag="${escapeHtml(name)}" aria-label="Delete ${escapeHtml(name)}">Delete</button></td></tr>`;
+
+/**
+ * The Topics table's rows (SP-770). A topic whose id is in `editing` (a Map
+ * of id to the Name and Description typed so far) is drawn as its edit row
+ * as its edit row. The boxes are drawn with the SAVED words (the page puts
+ * the typed ones in after each draw, `restoreEdits`), so `data-topic` and the
+ * boxes' default values stay what is saved, and the page's own refresh still
+ * sees unsaved words as unsaved.
+ */
+export function renderTopicRows(topics, { timeOf, editing = new Map() }) {
+  return topics.map((t) => (editing.has(String(t.id))
+    ? `<tr data-topic="${escapeHtml(t.id)}">${renderTopicEditRow(t)}</tr>`
+    : topicRow(t, timeOf))).join('');
+}
+
+/**
+ * The Tags table's rows (SP-770), the same way. `all` is every tag in the
+ * order read, so a row's edit boxes keep the number they had before a sort.
+ */
+export function renderTagRows(tags, { editing = new Map(), all = tags } = {}) {
+  return tags.map((t) => (editing.has(t.name)
+    ? `<tr data-tag="${escapeHtml(t.name)}">${renderTagEditRow(t, all.indexOf(t))}</tr>`
+    : tagRow(t))).join('');
+}
+
 /**
  * The Topics page (SP-243), in two equal halves (SP-307): Topics on the
  * left, Tags on the right; a narrow screen stacks them, Topics first
@@ -79,24 +141,13 @@ export function tagAddressable(name) {
  * time in words. Every name, description and tag is escaped.
  */
 export function renderTopics({ projects, project, topics = [], tags = [] }, { timeOf, done = '', problem = '', problemIn = 'topic' } = {}) {
-  const row = (t) => `<tr data-topic="${escapeHtml(t.id)}">
-      <td class="name">${escapeHtml(t.name)}</td>
-      <td class="about">${t.description ? escapeHtml(t.description) : '<span class="quiet">none</span>'}</td>
-      <td class="by">${t.createdByName ? escapeHtml(t.createdByName) : '<span class="quiet">unknown</span>'}</td>
-      <td class="when">${escapeHtml(timeOf(t.createdAt))}</td>
-      <td class="actions"><button type="button" class="btn btn-sm edit-topic" data-edit-topic="${escapeHtml(t.id)}" aria-label="Edit ${escapeHtml(t.name)}">Edit</button>
-        <button type="button" class="btn btn-danger btn-sm delete-topic" data-delete-topic="${escapeHtml(t.id)}" aria-label="Delete ${escapeHtml(t.name)}">Delete</button></td></tr>`;
-  const tagRow = ({ name, description, count }) => `<tr data-tag="${escapeHtml(name)}">
-      <td class="name"><span class="tag">${escapeHtml(name)}</span></td>
-      <td class="about">${description ? escapeHtml(description) : '<span class="quiet">none</span>'}</td>
-      <td class="count">${count} ${count === 1 ? 'task' : 'tasks'}</td>
-      <td class="actions"><button type="button" class="btn btn-sm edit-tag" data-edit-tag="${escapeHtml(name)}" aria-label="Edit ${escapeHtml(name)}">Edit</button>
-        <button type="button" class="btn btn-danger btn-sm delete-tag" data-delete-tag="${escapeHtml(name)}" aria-label="Delete ${escapeHtml(name)}">Delete</button></td></tr>`;
   const tagList = tags === null
     ? '<p class="error no-tags">The tags could not be read. Reload the page to try again.</p>'
     : tags.length
-      ? `<div class="table-wrap"><table class="projects tag-list"><thead><tr><th>Tag</th><th>Description</th><th>Tasks</th><th></th></tr></thead>
-        <tbody>${tags.map(tagRow).join('')}</tbody></table></div>`
+      ? `${renderListSearch('tags-search')}
+        <div class="table-wrap"><table class="projects tag-list"><thead>${renderListHeadings(TAG_COLUMNS, null)}</thead>
+        <tbody>${renderTagRows(tags)}</tbody></table></div>
+        <p class="quiet list-count tags-count">${listCountLine(tags.length, tags.length, ['tag', 'tags'])}</p>`
       : '<p class="quiet no-tags">No tags yet: the labels on a project’s tasks are listed here once one is created or used.</p>';
   return `<div class="title-row"><h1>Topics</h1>
     <div class="toolbar">${renderProjectPicker(projects, project.slug)}</div></div>
@@ -115,8 +166,10 @@ export function renderTopics({ projects, project, topics = [], tags = [] }, { ti
         </details>
         <h2 id="topics-title">Topics</h2>
         ${topics.length
-    ? `<div class="table-wrap"><table class="projects topic-list"><thead><tr><th>Name</th><th>Description</th><th>Created By</th><th>Created</th><th></th></tr></thead>
-        <tbody>${topics.map(row).join('')}</tbody></table></div>`
+    ? `${renderListSearch('topics-search')}
+        <div class="table-wrap"><table class="projects topic-list"><thead>${renderListHeadings(TOPIC_COLUMNS, null)}</thead>
+        <tbody>${renderTopicRows(topics, { timeOf })}</tbody></table></div>
+        <p class="quiet list-count topics-count">${listCountLine(topics.length, topics.length, ['topic', 'topics'])}</p>`
     : '<p class="quiet no-topics">No topics yet: the key features of this project are listed here once one is created.</p>'}
       </section>
       <section class="tags-half" aria-labelledby="tags-title">
@@ -134,4 +187,19 @@ export function renderTopics({ projects, project, topics = [], tags = [] }, { ti
         ${tagList}
       </section>
     </div>`;
+}
+
+/**
+ * Put the words typed so far into the edit rows of a redrawn body (SP-770).
+ * `editing` maps a row's key (a topic's id or a tag's saved name) to the
+ * `{ name, description }` typed; `attr` is the data attribute holding the key.
+ * Set through `.value`, so each box keeps the saved words as its default.
+ */
+export function restoreEdits(body, editing, form, attr) {
+  for (const f of body.querySelectorAll(form)) {
+    const typed = editing.get(f.dataset[attr]);
+    if (!typed) continue;
+    f.querySelector('input[name="name"]').value = typed.name;
+    f.querySelector('textarea[name="description"]').value = typed.description;
+  }
 }

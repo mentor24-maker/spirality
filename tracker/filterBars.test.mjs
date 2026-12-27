@@ -210,3 +210,141 @@ test('the Console and Search fold their pickers into the one shared Filters pane
   assert.match(tasks, /filters-button\[aria-expanded="true"\]/, 'a ticket-lookup note closes the open panel');
   assert.match(tasks, /\.filters-panel'\)\?\.hidden !== false\) main\.querySelector\('form\.search input'\)\.focus\(\)/, 'the Search box is not focused over an open panel');
 });
+
+test('the shared list code searches any part of a word in either case, sorts text, numbers and times with empty values last going up, and counts the rows (SP-770)', async () => {
+  const { matchesSearch, sortList, renderListHeadings, renderListSearch, listCountLine, nextSort } = await import('./web/render.mjs');
+  assert.equal(matchesSearch(['Wave Center', null], 'AVEC'), false, 'a space is part of what is searched, so "avec" is not in "Wave Center"');
+  assert.equal(matchesSearch(['Wave Center', null], 'ave c'), true, 'any part, either case');
+  assert.equal(matchesSearch(['a'], '  '), true, 'an empty search matches everything');
+  assert.equal(matchesSearch([undefined, 5], '5'), true, 'a number is searched as its digits');
+  const columns = [
+    { key: 'name', label: 'Name', type: 'text', value: (r) => r.name },
+    { key: 'open', label: 'Open', type: 'number', value: (r) => r.open },
+    { key: 'at', label: 'Created', type: 'time', value: (r) => r.at },
+    { key: 'plain', label: 'Plain' },
+  ];
+  const rows = [{ name: 'b', open: 2, at: '2026-12-02T00:00:00Z' }, { name: '', open: 10, at: null }, { name: 'a', open: 1, at: '2026-12-01T00:00:00Z' }];
+  const names = (sort) => sortList(rows, sort, columns).map((r) => r.name);
+  assert.deepEqual(names(null), ['b', '', 'a'], 'no sort keeps the order given');
+  assert.deepEqual(names({ column: 'name', direction: 'ascending' }), ['a', 'b', ''], 'an empty value goes last going up');
+  assert.deepEqual(names({ column: 'name', direction: 'descending' }), ['', 'b', 'a']);
+  assert.deepEqual(sortList(rows, { column: 'open', direction: 'descending' }, columns).map((r) => r.open), [10, 2, 1], 'numbers sort as numbers, not words');
+  assert.deepEqual(names({ column: 'at', direction: 'ascending' }), ['a', 'b', ''], 'times sort as times, no time last');
+  assert.deepEqual(names({ column: 'plain', direction: 'ascending' }), ['b', '', 'a'], 'a plain heading never sorts');
+  assert.deepEqual(nextSort(nextSort(null, 'name'), 'name'), { column: 'name', direction: 'descending' });
+  const heads = renderListHeadings(columns, { column: 'open', direction: 'ascending' });
+  assert.match(heads, /<th class="name"><button type="button" class="sort" data-sort="name">Name<\/button><\/th>/);
+  assert.match(heads, /<th class="open" aria-sort="ascending"><button type="button" class="sort" data-sort="open">Open <span class="arrow" aria-hidden="true">▲<\/span><\/button><\/th>/);
+  assert.match(heads, /<th class="plain">Plain<\/th>/);
+  assert.match(renderListSearch('x-search'), /<form class="list-filter" role="search"><label for="x-search">Search:<\/label><input type="search" id="x-search" autocomplete="off"><\/form>/);
+  assert.equal(listCountLine(12, 12, ['project', 'projects']), '12 projects');
+  assert.equal(listCountLine(1, 1, ['project', 'projects']), '1 project');
+  assert.equal(listCountLine(3, 12, ['project', 'projects']), '3 of 12 projects');
+  assert.match(listCountLine(0, 12, ['project', 'projects']), /^Nothing matches that search: 0 of 12 projects$/);
+});
+
+test('wireList narrows and sorts the rows as it is told, keeps the search and the sort in the state it is given, keeps a row it is told to keep, and puts focus back on the heading (SP-770)', async () => {
+  const { wireList } = await import('./web/render.mjs');
+  const listeners = {};
+  const on = (where) => (type, fn) => { listeners[`${where}:${type}`] = fn; };
+  const focused = [];
+  const search = { value: '', form: { addEventListener: on('form') }, addEventListener: on('search') };
+  // The body draws one row per id it is given, so a row kept in flight can be told from a fresh one.
+  let html = '';
+  const body = {
+    rows: [],
+    get innerHTML() { return html; },
+    set innerHTML(v) {
+      html = v;
+      body.rows = v ? v.split(',').map((id, i) => ({ id, fresh: true, disabled: false, querySelector: (q) => (q === ':disabled' && body.rows[i].disabled ? {} : null), replaceWith: (n) => { body.rows[i] = n; } })) : [];
+    },
+  };
+  const button = { dataset: { sort: 'name' }, focus: () => focused.push('name') };
+  const table = { tBodies: [body], tHead: { innerHTML: '', addEventListener: on('head'), querySelector: (q) => (q === 'button[data-sort="name"]' ? button : null) } };
+  const count = { textContent: '' };
+  const rows = [{ id: 1, name: 'Beta' }, { id: 2, name: 'alpha' }, { id: 3, name: 'Gamma' }];
+  const state = { text: 'A', sort: null };
+  const kept = [];
+  const keepId = new Set();
+  wireList({
+    table, search, count, rows, state, nouns: ['row', 'rows'],
+    columns: [{ key: 'name', label: 'Name', type: 'text', value: (r) => r.name }],
+    searchOf: (r) => [r.name], drawBody: (shown) => shown.map((r) => r.id).join(','),
+    keep: (r) => keepId.has(r.id), onChange: (s) => kept.push({ ...s }),
+  });
+  assert.equal(search.value, 'A', 'the held search is put back in the box');
+  assert.equal(search.defaultValue, 'A', 'and it is the box\'s drawn words, so the page\'s own refresh does not read it as typing');
+  assert.equal(body.innerHTML, '1,2,3', 'Beta, alpha and Gamma all hold an a');
+  assert.equal(count.textContent, '3 rows');
+  search.value = 'amm';
+  listeners['search:input']();
+  assert.equal(search.defaultValue, 'amm', 'every typed word is also the drawn word');
+  assert.equal(body.innerHTML, '3');
+  assert.equal(count.textContent, '1 of 3 rows');
+  assert.equal(state.text, 'amm', 'the page\'s own state holds it, so a redraw keeps it');
+  keepId.add(1);
+  listeners['search:input']();
+  assert.equal(body.innerHTML, '1,3', 'a row told to stay shown stays, in its place');
+  search.value = '';
+  listeners['search:input']();
+  listeners['head:click']({ target: { closest: () => button } });
+  assert.deepEqual(state.sort, { column: 'name', direction: 'ascending' });
+  assert.equal(body.innerHTML, '2,1,3', 'alpha, Beta, Gamma');
+  assert.match(table.tHead.innerHTML, /aria-sort="ascending"/);
+  assert.deepEqual(focused, ['name'], 'the heading keeps focus after a click');
+  listeners['head:click']({ target: { closest: () => button } });
+  assert.equal(body.innerHTML, '3,1,2', 'a second click reverses it');
+  let prevented = false;
+  listeners['form:submit']({ preventDefault: () => { prevented = true; } });
+  assert.ok(prevented, 'pressing Enter in the box does not reload the page');
+  assert.ok(kept.length >= 3 && kept.at(-1).sort.direction === 'descending', 'every change is reported so the words can be kept');
+  listeners['head:click']({ target: { closest: () => null } });
+  assert.equal(body.innerHTML, '3,1,2', 'a click off a heading changes nothing');
+  // A row with a request in flight (a control disabled) is the same row after a sort or a search, still disabled (SP-770 review).
+  const sending = body.rows.find((r) => r.id === '1');
+  sending.disabled = true;
+  listeners['head:click']({ target: { closest: () => button } });
+  assert.equal(body.innerHTML, '2,1,3', 'the sort still drew the rows in the new order');
+  assert.equal(body.rows[1], sending, 'the row being sent is the very same row, in its new place');
+  assert.equal(body.rows[0].fresh, true, 'the other rows are drawn fresh');
+});
+
+test('wireList tells the page when a draw is done, so typed edit words can be put back (SP-770)', async () => {
+  const { wireList } = await import('./web/render.mjs');
+  const listeners = {};
+  const on = (where) => (type, fn) => { listeners[`${where}:${type}`] = fn; };
+  const search = { value: '', form: null, addEventListener: on('search') };
+  const body = { rows: [], innerHTML: '' };
+  const table = { tBodies: [body], tHead: { innerHTML: '', addEventListener: on('head'), querySelector: () => null } };
+  const seen = [];
+  wireList({
+    table, search, count: { textContent: '' }, rows: [{ id: 1, name: 'a' }], state: { text: '', sort: null }, nouns: ['row', 'rows'],
+    columns: [{ key: 'name', label: 'Name', type: 'text', value: (r) => r.name }],
+    searchOf: (r) => [r.name], drawBody: (shown) => shown.map((r) => r.id).join(','),
+    afterDraw: (b) => seen.push(b === body && b.innerHTML),
+  });
+  listeners['search:input']();
+  assert.deepEqual(seen, ['1', '1'], 'told after the first draw and after each search, with the body already drawn');
+});
+
+test('the Projects, Users, Topics and Tags tables each draw one search box, sortable headings and a count line through the shared code, and add no inline style (SP-770)', () => {
+  const projects = source('page-projects.mjs');
+  const users = source('page-users.mjs');
+  const topics = source('page-topics.mjs');
+  for (const [name, text] of [['Projects', projects], ['Users', users], ['Topics', topics]]) {
+    assert.match(text, /wireList\(\{/, `${name} wires its table through the one shared piece of code`);
+    assert.match(text, /keepFilters\(/, `${name} keeps the search words in the browser`);
+  }
+  assert.equal(topics.match(/wireList\(\{/g).length, 2, 'Topics and Tags each wire their own table and bar');
+  assert.match(source('render-topics.mjs'), /renderListSearch\('topics-search'\)[\s\S]*renderListSearch\('tags-search'\)|renderListSearch\('tags-search'\)[\s\S]*renderListSearch\('topics-search'\)/);
+  assert.match(projects, /renderListSearch\('projects-search'\)/);
+  assert.match(users, /renderListSearch\('users-search'\)/);
+  // Each page listens on the table body, never on rows the search redraws.
+  assert.match(projects, /table\.tBodies\[0\]\.addEventListener\('change'/);
+  assert.match(users, /body\.addEventListener\('change'/);
+  assert.match(topics, /body\.addEventListener\('submit'/);
+  for (const file of ['render-common.mjs', 'render-topics.mjs', 'page-projects.mjs', 'page-users.mjs', 'page-topics.mjs']) assert.doesNotMatch(source(file), /\bstyle="/, `${file} adds no style attribute`);
+  const css = source('app.css');
+  assert.match(css, /form\.list-filter \{ font-size: var\(--text-xs\); gap: var\(--space-2\); flex-wrap: nowrap; \}/, 'the bar stays on one row');
+  assert.match(css, /\.tasks-bar, form\.report-scope, form\.usage-filter, form\.list-filter,/, 'it wears the filter colour');
+});

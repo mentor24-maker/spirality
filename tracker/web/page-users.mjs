@@ -7,10 +7,27 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml } from './render.mjs';
-import { api, setTitle, me, when, main, putTrail, SignedOut, drawSignIn, showMessage, redrawAfter, resultSaid } from './app.mjs';
+import { escapeHtml, renderListHeadings, renderListSearch, listCountLine, wireList } from './render.mjs';
+import { keptFilters, keepFilters, api, setTitle, me, when, main, putTrail, SignedOut, drawSignIn, showMessage, redrawAfter, resultSaid } from './app.mjs';
 import { changeMember, report } from './page-projects.mjs';
 import { askFirst } from './page-dialog.mjs';
+
+/** The Users table's headings (SP-770); Projects is plain. A delegate has no email or role, so those sort last going up. */
+const USER_COLUMNS = Object.freeze([
+  { key: 'name', label: 'Name', type: 'text', value: (r) => r.who.name },
+  { key: 'email', label: 'Email', type: 'text', value: (r) => r.who.email },
+  { key: 'role', label: 'Role', type: 'text', value: (r) => (r.delegate ? '' : r.who.role) },
+  { key: 'projects', cls: 'projects', label: 'Projects' },
+]);
+
+/** Where the Users search is kept in the browser, and the search and sort held now (a redraw keeps both). */
+const USERS_SEARCH_KEY = 'tracker-users-search';
+const usersList = { text: null, sort: null };
+
+/** The words the Users search looks in: name, email, role, project names, and who a delegate acts for. */
+const userWords = (r) => (r.delegate
+  ? [r.who.name, r.who.actsFor?.name]
+  : [r.who.name, r.who.email, r.who.role, ...(r.who.projects ?? []).map((x) => x.name)]);
 
 /**
  * The Users page: everyone who has an account (name and email), the open
@@ -67,6 +84,9 @@ export async function drawUsers(done = '', problem = '') {
       <td class="projects">${projectsCell(p)}</td></tr>`;
   const delegateRow = (d) => `
     <tr><td class="name">${escapeHtml(d.name)} <span class="quiet">acts for ${escapeHtml(d.actsFor.name)}</span></td><td class="email"><span class="quiet">no email</span></td><td class="role"><span class="quiet">none</span></td><td class="projects"><span class="quiet">none</span></td></tr>`;
+  // People first, then delegates, as before any sort; a search and a sort treat them as one list.
+  const accounts = [...people.map((who) => ({ who })), ...delegates.map((who) => ({ who, delegate: true }))];
+  const accountRow = (r) => (r.delegate ? delegateRow(r.who) : personRow(r.who));
   const roleRow = (r) => `
     <tr><td class="name"><b>${escapeHtml(r.name)}</b><span class="hint quiet">${escapeHtml(r.description)}</span></td>${permissions.map((x) => `<td class="has">${r.permissions.includes(x.name) ? '✓' : '<span class="hidden">no</span>'}</td>`).join('')}</tr>`;
   const inviteRow = (i) => `
@@ -83,7 +103,9 @@ export async function drawUsers(done = '', problem = '') {
       <div class="row"><button type="submit" class="btn btn-primary">Send Invite</button></div>
     </form>` : ''}
     <h2>Users with an Account</h2>
-    <div class="table-wrap"><table class="projects people"><thead><tr><th class="name">Name</th><th class="email">Email</th><th class="role">Role</th><th class="projects">Projects</th></tr></thead><tbody>${people.map(personRow).join('')}${delegates.map(delegateRow).join('')}</tbody></table></div>
+    ${renderListSearch('users-search')}
+    <div class="table-wrap"><table class="projects people"><thead>${renderListHeadings(USER_COLUMNS, null)}</thead><tbody>${accounts.map(accountRow).join('')}</tbody></table></div>
+    <p class="quiet list-count users-count">${listCountLine(accounts.length, accounts.length, ['user', 'users'])}</p>
     <h2>Open Invites</h2>
     ${invites.length
     ? `<div class="table-wrap"><table class="projects invites"><thead><tr><th class="email">Email</th><th class="by">Invited By</th><th class="expires">Expires</th><th class="actions"><span class="hidden">Actions</span></th></tr></thead><tbody>${invites.map(inviteRow).join('')}</tbody></table></div>`
@@ -118,10 +140,26 @@ export async function drawUsers(done = '', problem = '') {
     const listed = back?.invites?.some((i) => i.email === email.toLowerCase());
     again(listed ? sent.sent : `The tracker said the invite was sent, but it is not in the open invites when read back: ${sent.sent}`, !listed);
   });
-  for (const select of main.querySelectorAll('select[data-role-of]')) {
-    const was = select.value;
-    select.addEventListener('change', async () => {
+  // Read the person's projects back from GET /people: on it (true), off it (false), unknown person (null).
+  const listedNow = (slug, id) => async () => {
+    const back = (await api('GET', '/people')).people?.find((x) => String(x.id) === String(id));
+    return back ? (back.projects ?? []).some((x) => x.slug === slug) : null;
+  };
+  if (usersList.text === null) usersList.text = typeof keptFilters(USERS_SEARCH_KEY).text === 'string' ? keptFilters(USERS_SEARCH_KEY).text : '';
+  const peopleTable = main.querySelector('table.people');
+  wireList({
+    table: peopleTable, search: main.querySelector('#users-search'), count: main.querySelector('.users-count'),
+    columns: USER_COLUMNS, rows: accounts, searchOf: userWords, nouns: ['user', 'users'], state: usersList,
+    drawBody: (shown) => shown.map(accountRow).join(''),
+    onChange: (state) => keepFilters(USERS_SEARCH_KEY, { text: state.text }),
+  });
+  // The body is redrawn by the search and the sort, so each picker and button is found on its change or click.
+  const body = peopleTable.tBodies[0];
+  body.addEventListener('change', async (e) => {
+    const select = e.target.closest('select[data-role-of]');
+    if (select) {
       const { roleOf: id, name } = select.dataset;
+      const was = people.find((x) => String(x.id) === id)?.role;
       const role = select.value;
       select.disabled = true;
       busy(`Changing ${name}'s role to ${role}…`);
@@ -138,30 +176,24 @@ export async function drawUsers(done = '', problem = '') {
       const back = await api('GET', '/people').catch(() => null);
       const now = back?.people?.find((p) => String(p.id) === id)?.role;
       again(now === role ? `${name} is now ${role}.` : `The tracker said ${name}'s role was changed to ${role}, but it reads back as ${now ?? 'unknown'}.`, now !== role);
-    });
-  }
+      return;
+    }
+    const adder = e.target.closest('select.add-member');
+    if (editing && adder && adder.value) {
+      const { person: id, name } = adder.dataset;
+      const slug = adder.value;
+      const projectName = adder.selectedOptions[0]?.textContent ?? slug;
+      changeMember({ control: adder, slug, person: id, name, projectName, verb: 'add', listedNow: listedNow(slug, id), again });
+    }
+  });
   if (editing) {
-    // Read the person's projects back from GET /people: on it (true), off it (false), unknown person (null).
-    const listedNow = (slug, id) => async () => {
-      const back = (await api('GET', '/people')).people?.find((x) => String(x.id) === String(id));
-      return back ? (back.projects ?? []).some((x) => x.slug === slug) : null;
-    };
-    for (const select of main.querySelectorAll('select.add-member')) {
-      select.addEventListener('change', () => {
-        if (!select.value) return;
-        const { person: id, name } = select.dataset;
-        const slug = select.value;
-        const projectName = select.selectedOptions[0]?.textContent ?? slug;
-        changeMember({ control: select, slug, person: id, name, projectName, verb: 'add', listedNow: listedNow(slug, id), again });
-      });
-    }
-    for (const button of main.querySelectorAll('button.remove-member')) {
-      button.addEventListener('click', async () => {
-        const { removeFrom: slug, project, person: id, name } = button.dataset;
-        if (!await askFirst({ question: `Remove ${name} from ${project}?`, button: 'Remove', tone: 'danger' })) return;
-        changeMember({ control: button, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
-      });
-    }
+    body.addEventListener('click', async (e) => {
+      const button = e.target.closest('button.remove-member');
+      if (!button) return;
+      const { removeFrom: slug, project, person: id, name } = button.dataset;
+      if (!await askFirst({ question: `Remove ${name} from ${project}?`, button: 'Remove', tone: 'danger' })) return;
+      changeMember({ control: button, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
+    });
   }
   for (const button of main.querySelectorAll('button[data-cancel]')) {
     button.addEventListener('click', async () => {

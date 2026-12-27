@@ -417,7 +417,7 @@ button { font: inherit; padding: 0.4rem 1rem; }
 .tasks-bar .class-filters { margin: 0; }
 .tasks-bar .feature-key { margin: 0; }
 /* Every filter bar wears the filter colour: light blue with navy text (UI_DOCTRINE, Alphire UX RULEBOOK 8.2). Controls keep their own light fill so they read as boxes on the blue. Reporting's bar is the form only, never the whole title row. */
-.tasks-bar, form.report-scope, form.usage-filter, .waiting-filters, .search-filters, .doc-filters { background: var(--table-filter-bg); color: var(--table-filter-ink); padding: var(--space-2) var(--space-3); border-radius: var(--radius-input); }
+.tasks-bar, form.report-scope, form.usage-filter, form.list-filter, .waiting-filters, .search-filters, .doc-filters { background: var(--table-filter-bg); color: var(--table-filter-ink); padding: var(--space-2) var(--space-3); border-radius: var(--radius-input); }
 /* Every filter bar's labels look the same: bold, "Project:" then its dropdown (SP-403). */
 .project-picker, .topic-picker, .type-picker, .class-filters label, form.search label { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 /* The Pipeline Status pod (SP-168): when each loop stage runs next, in the title row beside the view tabs. */
@@ -622,7 +622,7 @@ table.conflict-list td.settings { min-width: 9rem; }
 table.conflict-list td.files code { display: block; white-space: nowrap; }
 form.report-scope { display: flex; align-items: center; margin: 0.5rem 0 1rem; }
 /* The API Usage report (SP-398): its filters in one row, counts never wrapped, the All Models row bold, and token boxes wide enough for millions. */
-form.usage-filter { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); align-items: center; margin: var(--space-3) 0; }
+form.usage-filter, form.list-filter { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); align-items: center; margin: var(--space-3) 0; }
 table.usage-list td.count, table.usage-list td.at, table.usage-list td.ticket, table.usage-by-model td.count { white-space: nowrap; }
 table.usage-list td.action, table.usage-list td.model { overflow-wrap: anywhere; }
 table.usage-by-model tr.all td { font-weight: 700; }
@@ -1287,6 +1287,11 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 /* Project and Timeframe show their standard choices whole ("All Projects (20)", "Last 30 Days"); only a long name is cut. */
 :is(.tasks-bar, form.report-scope, .waiting-filters) :is(select[name="project"], select[aria-label="Project"]), form.report-scope #report-timeframe { width: calc(var(--field-w-pick) + 3.5rem); }
 .waiting-filters input[name="ticket"] { width: var(--field-w-pick); }
+/* The search bar above the Projects, Users, Topics and Tags tables (SP-770): one label and one box in the filter colour, the smallest text, on one row at every width. */
+form.list-filter { font-size: var(--text-xs); gap: var(--space-2); flex-wrap: nowrap; }
+form.list-filter label { font-size: var(--text-xs); white-space: nowrap; }
+form.list-filter input { font-size: var(--text-xs); padding: var(--space-1); width: calc(16ch + 1rem); min-width: 0; }
+.topics-half p.list-count, .tags-half p.list-count { margin-top: var(--space-2); }
 form.usage-filter select { width: auto; max-width: calc(var(--field-w-pick) * 2); }
 /* Pickers whose fixed choices are longer than the standard width show them whole: Status on Waiting on You at every width, Type and Started where the window has room. At 1024 on List and Lanes a cut choice keeps its full words in the title. */
 .waiting-filters select[name="status"] { width: calc(var(--field-w-pick) + 5rem); }
