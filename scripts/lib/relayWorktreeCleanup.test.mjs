@@ -225,7 +225,9 @@ function sweepScratch(t, projects) {
   ].join('\n'));
   writeFileSync(join(s.repo, 'bin', 'npm'), [
     '#!/bin/sh',
-    `case "$*" in *bus-post*) echo "bus-post project=$SPIRALITY_PROJECT" >> "${join(s.repo, 'bus-calls')}"; exit 0 ;; esac`,
+    `case "$*" in *bus-post*) echo "bus-post project=$SPIRALITY_PROJECT" >> "${join(s.repo, 'bus-calls')}"; for a in "$@"; do f="$a"; done; cat "$f" >> "${join(s.repo, 'bus-bodies')}"; exit "\${NPM_BUS_EXIT:-0}" ;; esac`,
+    // pause-check (SP-807): exit 3 for the project whose folder name is in NPM_PAUSED_FOR.
+    'case "$*" in *pause-check*) case "$SPIRALITY_PROJECT" in */${NPM_PAUSED_FOR:-no-such}) exit 3 ;; esac; exit 0 ;; esac',
     `echo "$(pwd) project=$SPIRALITY_PROJECT $*" >> "${join(s.repo, 'calls')}"`,
     'echo "removed wt-one (branch wt-one deleted)"',
     '[ "$SPIRALITY_PROJECT" = "${NPM_FAIL_FOR:-none}" ] && exit 1',
@@ -485,10 +487,99 @@ test('a project skipped by the sweep is still said once a day, not once an hour'
   assert.match(sweep(s).stdout, /skipped/);
 });
 
-test('the sweep leaves out a project whose manifest says it runs its own lanes (SP-662)', (t) => {
-  const s = sweepScratch(t, { alpha: true, apart: { ownLanes: 'X-1' } });
+test('the sweep clears a project whose manifest says it runs its own lanes, with its own stamp and log (SP-807)', (t) => {
+  const s = sweepScratch(t, { alpha: true, apart: { ownLanes: 'X-1', laneName: 'apartlane' } });
   const r = sweep(s);
-  assert.equal(s.calls().length, 1);
-  assert.match(s.calls()[0], /projects\/alpha /);
-  assert.match(r.stdout, /skipped .*com\.apart\.relay\.plist: .*runs its own lanes \(ownLanes: X-1\)/);
+  assert.equal(s.calls().length, 2, s.calls().join('\n'));
+  assert.match(s.calls()[1], /projects\/apart /);
+  assert.match(r.stdout, /^\[relay\] worktrees \(apart\): 1 removed, 1 kept, 0 failed/m);
+  assert.doesNotMatch(r.stdout, /own lanes/);
+  assert.ok(existsSync(join(s.repo, 'logs', 'apartlane-relay.worktree-cleanup')));
+  assert.match(readFileSync(join(s.repo, 'logs', 'apartlane-worktree-cleanup.log'), 'utf8'), /removed wt-one/);
+});
+
+// SP-807: the alarm for a project whose clean-up has not finished in a day.
+function uncleared(s, args = [], env = {}) {
+  return spawnSync('bash', ['-c', 'set -u; source "$1"; shift; run_relay_uncleared_check "$@"; echo "returned $?"', 'x', LIB, s.repo, join(s.repo, 'logs'), s.agents, ...args], {
+    encoding: 'utf8',
+    env: { ...cleanEnv(), PATH: `${join(s.repo, 'bin')}:${process.env.PATH}`, RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', ...env },
+  });
+}
+const logf = (s, name) => join(s.repo, 'logs', name);
+const bodies = (s) => (existsSync(join(s.repo, 'bus-bodies')) ? readFileSync(join(s.repo, 'bus-bodies'), 'utf8') : '');
+const posts = (s) => (existsSync(join(s.repo, 'bus-calls')) ? readFileSync(join(s.repo, 'bus-calls'), 'utf8').split('\n').filter(Boolean) : []);
+
+test('a stamp over 24 hours old posts one ALARM naming the project, and a second wake the same day posts none (SP-807)', (t) => {
+  const s = sweepScratch(t, { alpha: true });
+  writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), `${now() - DAY - 600}\n`);
+  const r = uncleared(s);
+  assert.equal(posts(s).length, 1, r.stdout + r.stderr);
+  assert.match(bodies(s), /^ALARM: alpha's finished worktrees/);
+  assert.match(bodies(s), /Last cleared: \d{4}-\d\d-\d\d \d\d:\d\d M[SD]T/);
+  assert.match(r.stdout, /worktrees \(alpha\): uncleared .*posted an ALARM/);
+  assert.match(r.stdout, /returned 0/);
+  assert.doesNotMatch(r.stderr, /unbound variable/);
+  uncleared(s);
+  assert.equal(posts(s).length, 1, 'once a day');
+});
+
+test('a missing stamp counts only after the first day, then posts one ALARM (SP-807)', (t) => {
+  const s = sweepScratch(t, { alpha: true });
+  uncleared(s);
+  assert.equal(posts(s).length, 0, 'first sight: a day of grace');
+  assert.ok(existsSync(logf(s, 'alpha-relay.worktree-firstseen')));
+  uncleared(s);
+  assert.equal(posts(s).length, 0);
+  writeFileSync(logf(s, 'alpha-relay.worktree-firstseen'), `${now() - DAY - 60}\n`);
+  uncleared(s);
+  assert.equal(posts(s).length, 1);
+  assert.match(bodies(s), /never recorded/);
+});
+
+test('a project the sweep had to skip posts one ALARM naming it with the reason, after its first day (SP-807)', (t) => {
+  const s = sweepScratch(t, { bare: false });
+  uncleared(s);
+  assert.equal(posts(s).length, 0);
+  writeFileSync(logf(s, 'com.bare-relay.worktree-firstseen'), `${now() - DAY - 60}\n`);
+  uncleared(s);
+  assert.equal(posts(s).length, 1);
+  assert.match(bodies(s), /^ALARM: com\.bare's/);
+  assert.match(bodies(s), /holds no spirality\.project\.json/);
+  uncleared(s);
+  assert.equal(posts(s).length, 1);
+});
+
+test('a fresh stamp and a project paused on purpose post nothing (SP-807)', (t) => {
+  const s = sweepScratch(t, { alpha: true, beta: true });
+  writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), `${now() - HOUR}\n`);
+  writeFileSync(logf(s, 'beta-relay.worktree-cleanup'), `${now() - 3 * DAY}\n`);
+  uncleared(s, [], { NPM_PAUSED_FOR: 'beta' });
+  assert.equal(posts(s).length, 0);
+  assert.equal(bodies(s), '');
+});
+
+test('a failed ALARM post is said and tried again on the next wake (SP-807)', (t) => {
+  const s = sweepScratch(t, { alpha: true });
+  writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), `${now() - 2 * DAY}\n`);
+  const r = uncleared(s, [], { NPM_BUS_EXIT: '1' });
+  assert.match(r.stdout, /ALARM did NOT land \(bus-post exit 1\)/);
+  assert.match(r.stdout, /returned 0/);
+  assert.ok(!existsSync(logf(s, 'alpha-relay.worktree-alarm')));
+  uncleared(s);
+  assert.equal(posts(s).length, 2);
+  assert.ok(existsSync(logf(s, 'alpha-relay.worktree-alarm')));
+});
+
+test('a dry run, and --no-bus, post nothing and write no stamp (SP-807)', (t) => {
+  const s = sweepScratch(t, { alpha: true });
+  writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), `${now() - 2 * DAY}\n`);
+  const d = uncleared(s, ['--dry-run']);
+  assert.match(d.stdout, /a dry run posts nothing/);
+  const n = uncleared(s, ['--no-bus']);
+  assert.match(n.stdout, /no bus, so nothing was posted/);
+  assert.equal(posts(s).length, 0);
+  assert.ok(!existsSync(logf(s, 'alpha-relay.worktree-alarm')));
+  const f = sweepScratch(t, { gamma: true });
+  uncleared(f, ['--dry-run']);
+  assert.ok(!existsSync(logf(f, 'gamma-relay.worktree-firstseen')), 'a dry run writes no first-seen time');
 });

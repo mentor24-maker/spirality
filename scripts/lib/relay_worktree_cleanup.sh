@@ -261,3 +261,133 @@ run_relay_worktree_sweep() {
   if [ -z "$dry" ] && [ -n "$said" ]; then relay_worktree_cleanup_stamp "$note_stamp"; fi
   return 0
 }
+
+# ---------------------------------------------------------------------------
+# run_relay_uncleared_check (SP-807): the alarm for a project whose finished
+# worktrees have gone a day without a finished clean-up. Spirality's own relay
+# runs it after the sweep, for EVERY project with a `*.relay.plist` on the
+# machine (Spirality included, whichever script that relay runs), reading
+# when its last clean-up finished from <log-dir>/<lane>-relay.worktree-cleanup.
+# More than 24 hours ago, missing or unreadable counts as uncleared, and so
+# does a project the sweep had to skip (no manifest, no usable slug, its
+# folder gone).
+#
+#   run_relay_uncleared_check <repo> <log-dir> <agents-dir> [--dry-run] [--no-bus]
+#
+# An uncleared project puts ONE message starting `ALARM:` on Spirality's bus
+# (the door texts those to Dane), naming the project, when it was last cleared
+# and the reason when known; at most one a day per project (the time of the
+# last message that landed is in <log-dir>/<lane>-relay.worktree-alarm). A post
+# that did not land is said in the relay log and tried again on the next wake.
+# A project whose relay is paused on purpose (the Settings page's switch, exit
+# 3 of `pause-check`) raises none, and a project seen for the first time (its
+# time is kept in <log-dir>/<lane>-relay.worktree-firstseen) gets 24 hours
+# before a missing stamp counts. A dry run posts nothing and writes nothing.
+# It NEVER fails the relay: it always returns 0.
+RELAY_UNCLEARED_AFTER=86400
+
+# Said when, in Mountain time, for a seconds-since-1970 value ($1).
+relay_uncleared_when() {
+  TZ=America/Denver date -r "$1" '+%Y-%m-%d %H:%M %Z' 2>/dev/null \
+    || TZ=America/Denver date -d "@$1" '+%Y-%m-%d %H:%M %Z' 2>/dev/null \
+    || echo "$1 (seconds since 1970)"
+}
+
+# One project (or skipped relay). $1 = name, $2 = file stem in <log-dir>,
+# $3 = checkout or "" (a skipped one has none), $4 = skip reason or "".
+relay_uncleared_one() {
+  local name="$1" stem="$2" checkout="$3" skipreason="$4"
+  local stamp_file="$LOG_DIR_U/$stem-relay.worktree-cleanup" first_file="$LOG_DIR_U/$stem-relay.worktree-firstseen" alarm_file="$LOG_DIR_U/$stem-relay.worktree-alarm"
+  local now last first posted reason="" when body status n="" rest
+  now="$(date +%s)"
+  last=""
+  if [ -z "$skipreason" ]; then
+    last="$(cat "$stamp_file" 2>/dev/null || true)"
+    case "$last" in ""|*[!0-9]*) last="" ;; esac
+    [ -n "$last" ] && [ "$last" -gt "$now" ] && last=""
+    # A fresh stamp: cleared, nothing to say.
+    [ -n "$last" ] && [ $((now - last)) -le "$RELAY_UNCLEARED_AFTER" ] && return 0
+  fi
+  # No usable stamp (or a skipped project): a project seen for the first time gets a day.
+  if [ -z "$last" ]; then
+    first="$(cat "$first_file" 2>/dev/null || true)"
+    case "$first" in ""|*[!0-9]*) first="" ;; esac
+    [ -n "$first" ] && [ "$first" -gt "$now" ] && first=""
+    if [ -z "$first" ]; then
+      [ -z "$DRY_U" ] && { printf '%s\n' "$now" > "$first_file"; } 2>/dev/null
+      return 0
+    fi
+    [ $((now - first)) -le "$RELAY_UNCLEARED_AFTER" ] && return 0
+  fi
+  # Paused on purpose: exit 3 of the door's pause-check for that project's relay.
+  if [ -n "$checkout" ]; then
+    (cd "$REPO_U" && SPIRALITY_PROJECT="$checkout" SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 \
+      RUN_WITH_TIME_LIMIT_POLL=1 RUN_WITH_TIME_LIMIT_GRACE=5 \
+      "$REPO_U/scripts/run_with_time_limit.sh" 60 -- npm run --silent clickup -- pause-check --lane relay) >/dev/null 2>&1 </dev/null
+    [ $? -eq 3 ] && return 0
+  fi
+  # At most one a day per project.
+  posted="$(cat "$alarm_file" 2>/dev/null || true)"
+  case "$posted" in ""|*[!0-9]*) posted="" ;; esac
+  if [ -n "$posted" ] && [ "$now" -ge "$posted" ] && [ $((now - posted)) -lt "$RELAY_UNCLEARED_AFTER" ]; then return 0; fi
+  if [ -n "$skipreason" ]; then
+    reason="the sweep skips it: $skipreason"
+  else
+    { read -r n rest < "$stamp_file.failures"; } 2>/dev/null || true
+    case "$n" in ""|*[!0-9]*|0) n="" ;; esac
+    if [ -n "$n" ]; then reason="its last $n clean-up run(s) failed, see $LOG_DIR_U/$stem-worktree-cleanup.log"
+    elif [ -z "$last" ]; then reason="no finished clean-up has been recorded"
+    else reason="no clean-up has finished since"; fi
+  fi
+  if [ -n "$last" ]; then when="$(relay_uncleared_when "$last")"; else when="never recorded"; fi
+  if [ -n "$DRY_U" ]; then
+    echo "[relay] worktrees ($name): uncleared (last cleared: $when; $reason); a dry run posts nothing to the bus."
+    return 0
+  fi
+  if [ -n "$NOBUS_U" ]; then
+    echo "[relay] worktrees ($name): uncleared (last cleared: $when; $reason); Spirality has no bus, so nothing was posted."
+    return 0
+  fi
+  body="$(mktemp "${TMPDIR:-/tmp}/relay-worktree-cleanup-post.XXXXXX")" || {
+    echo "[relay] worktrees ($name): uncleared, but the bus message could not be prepared (no temporary file). The next wake tries again."
+    return 0
+  }
+  printf '%s\n' "ALARM: $name's finished worktrees have gone more than a day without a finished clean-up. Last cleared: $when. Why: $reason." > "$body"
+  (cd "$REPO_U" && env -u SPIRALITY_PROJECT SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 \
+    RUN_WITH_TIME_LIMIT_POLL=1 RUN_WITH_TIME_LIMIT_GRACE=5 \
+    "$REPO_U/scripts/run_with_time_limit.sh" "${RELAY_WORKTREE_CLEANUP_POST_LIMIT_SECONDS:-90}" -- \
+    npm run --silent clickup -- bus-post --body-file "$body") >/dev/null 2>&1 </dev/null
+  status=$?
+  rm -f "$body"
+  if [ "$status" -ne 0 ]; then
+    echo "[relay] worktrees ($name): uncleared (last cleared: $when), and the ALARM did NOT land (bus-post exit $status). The next wake tries again."
+    return 0
+  fi
+  { printf '%s\n' "$now" > "$alarm_file"; } 2>/dev/null
+  echo "[relay] worktrees ($name): uncleared (last cleared: $when): posted an ALARM on the bus (not again for a day)."
+  return 0
+}
+
+run_relay_uncleared_check() {
+  local flag lines kind a b c stem
+  REPO_U="$1" LOG_DIR_U="$2"
+  local agents_dir="$3"
+  DRY_U="" NOBUS_U=""
+  shift 3
+  for flag in "$@"; do
+    case "$flag" in --dry-run) DRY_U=yes ;; --no-bus) NOBUS_U=yes ;; esac
+  done
+  if ! lines="$(node "$REPO_U/scripts/lib/wizardRelays.mjs" --agents "$agents_dir" --repo "$REPO_U" --all 2>&1)"; then
+    echo "[relay] worktrees (uncleared check): could not list the project relays in $agents_dir: $(printf '%s' "$lines" | tail -1)"
+    return 0
+  fi
+  while IFS=$'\t' read -r kind a b c; do
+    case "$kind" in
+      project) relay_uncleared_one "$a" "${c:-$a}" "$b" "" </dev/null ;;
+      skipped)
+        stem="$(basename "$a" .relay.plist)"
+        relay_uncleared_one "$stem" "$stem" "" "$b" </dev/null ;;
+    esac
+  done <<< "$lines"
+  return 0
+}
