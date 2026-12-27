@@ -105,11 +105,14 @@ const tagRow = ({ name, description, count }) => `<tr data-tag="${escapeHtml(nam
 /**
  * The Topics table's rows (SP-770). A topic whose id is in `editing` (a Map
  * of id to the Name and Description typed so far) is drawn as its edit row
- * holding those words, so a search or a sort never loses them.
+ * as its edit row. The boxes are drawn with the SAVED words (the page puts
+ * the typed ones in after each draw, `restoreEdits`), so `data-topic` and the
+ * boxes' default values stay what is saved, and the page's own refresh still
+ * sees unsaved words as unsaved.
  */
 export function renderTopicRows(topics, { timeOf, editing = new Map() }) {
   return topics.map((t) => (editing.has(String(t.id))
-    ? `<tr data-topic="${escapeHtml(t.id)}">${renderTopicEditRow({ ...t, ...editing.get(String(t.id)) })}</tr>`
+    ? `<tr data-topic="${escapeHtml(t.id)}">${renderTopicEditRow(t)}</tr>`
     : topicRow(t, timeOf))).join('');
 }
 
@@ -119,7 +122,7 @@ export function renderTopicRows(topics, { timeOf, editing = new Map() }) {
  */
 export function renderTagRows(tags, { editing = new Map(), all = tags } = {}) {
   return tags.map((t) => (editing.has(t.name)
-    ? `<tr data-tag="${escapeHtml(t.name)}">${renderTagEditRow({ ...t, ...editing.get(t.name) }, all.indexOf(t))}</tr>`
+    ? `<tr data-tag="${escapeHtml(t.name)}">${renderTagEditRow(t, all.indexOf(t))}</tr>`
     : tagRow(t))).join('');
 }
 
@@ -184,4 +187,19 @@ export function renderTopics({ projects, project, topics = [], tags = [] }, { ti
         ${tagList}
       </section>
     </div>`;
+}
+
+/**
+ * Put the words typed so far into the edit rows of a redrawn body (SP-770).
+ * `editing` maps a row's key (a topic's id or a tag's saved name) to the
+ * `{ name, description }` typed; `attr` is the data attribute holding the key.
+ * Set through `.value`, so each box keeps the saved words as its default.
+ */
+export function restoreEdits(body, editing, form, attr) {
+  for (const f of body.querySelectorAll(form)) {
+    const typed = editing.get(f.dataset[attr]);
+    if (!typed) continue;
+    f.querySelector('input[name="name"]').value = typed.name;
+    f.querySelector('textarea[name="description"]').value = typed.description;
+  }
 }

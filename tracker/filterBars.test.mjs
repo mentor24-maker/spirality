@@ -249,7 +249,16 @@ test('wireList narrows and sorts the rows as it is told, keeps the search and th
   const on = (where) => (type, fn) => { listeners[`${where}:${type}`] = fn; };
   const focused = [];
   const search = { value: '', form: { addEventListener: on('form') }, addEventListener: on('search') };
-  const body = { innerHTML: '' };
+  // The body draws one row per id it is given, so a row kept in flight can be told from a fresh one.
+  let html = '';
+  const body = {
+    rows: [],
+    get innerHTML() { return html; },
+    set innerHTML(v) {
+      html = v;
+      body.rows = v ? v.split(',').map((id, i) => ({ id, fresh: true, disabled: false, querySelector: (q) => (q === ':disabled' && body.rows[i].disabled ? {} : null), replaceWith: (n) => { body.rows[i] = n; } })) : [];
+    },
+  };
   const button = { dataset: { sort: 'name' }, focus: () => focused.push('name') };
   const table = { tBodies: [body], tHead: { innerHTML: '', addEventListener: on('head'), querySelector: (q) => (q === 'button[data-sort="name"]' ? button : null) } };
   const count = { textContent: '' };
@@ -264,10 +273,12 @@ test('wireList narrows and sorts the rows as it is told, keeps the search and th
     keep: (r) => keepId.has(r.id), onChange: (s) => kept.push({ ...s }),
   });
   assert.equal(search.value, 'A', 'the held search is put back in the box');
+  assert.equal(search.defaultValue, 'A', 'and it is the box\'s drawn words, so the page\'s own refresh does not read it as typing');
   assert.equal(body.innerHTML, '1,2,3', 'Beta, alpha and Gamma all hold an a');
   assert.equal(count.textContent, '3 rows');
   search.value = 'amm';
   listeners['search:input']();
+  assert.equal(search.defaultValue, 'amm', 'every typed word is also the drawn word');
   assert.equal(body.innerHTML, '3');
   assert.equal(count.textContent, '1 of 3 rows');
   assert.equal(state.text, 'amm', 'the page\'s own state holds it, so a redraw keeps it');
@@ -289,6 +300,31 @@ test('wireList narrows and sorts the rows as it is told, keeps the search and th
   assert.ok(kept.length >= 3 && kept.at(-1).sort.direction === 'descending', 'every change is reported so the words can be kept');
   listeners['head:click']({ target: { closest: () => null } });
   assert.equal(body.innerHTML, '3,1,2', 'a click off a heading changes nothing');
+  // A row with a request in flight (a control disabled) is the same row after a sort or a search, still disabled (SP-770 review).
+  const sending = body.rows.find((r) => r.id === '1');
+  sending.disabled = true;
+  listeners['head:click']({ target: { closest: () => button } });
+  assert.equal(body.innerHTML, '2,1,3', 'the sort still drew the rows in the new order');
+  assert.equal(body.rows[1], sending, 'the row being sent is the very same row, in its new place');
+  assert.equal(body.rows[0].fresh, true, 'the other rows are drawn fresh');
+});
+
+test('wireList tells the page when a draw is done, so typed edit words can be put back (SP-770)', async () => {
+  const { wireList } = await import('./web/render.mjs');
+  const listeners = {};
+  const on = (where) => (type, fn) => { listeners[`${where}:${type}`] = fn; };
+  const search = { value: '', form: null, addEventListener: on('search') };
+  const body = { rows: [], innerHTML: '' };
+  const table = { tBodies: [body], tHead: { innerHTML: '', addEventListener: on('head'), querySelector: () => null } };
+  const seen = [];
+  wireList({
+    table, search, count: { textContent: '' }, rows: [{ id: 1, name: 'a' }], state: { text: '', sort: null }, nouns: ['row', 'rows'],
+    columns: [{ key: 'name', label: 'Name', type: 'text', value: (r) => r.name }],
+    searchOf: (r) => [r.name], drawBody: (shown) => shown.map((r) => r.id).join(','),
+    afterDraw: (b) => seen.push(b === body && b.innerHTML),
+  });
+  listeners['search:input']();
+  assert.deepEqual(seen, ['1', '1'], 'told after the first draw and after each search, with the body already drawn');
 });
 
 test('the Projects, Users, Topics and Tags tables each draw one search box, sortable headings and a count line through the shared code, and add no inline style (SP-770)', () => {

@@ -469,21 +469,30 @@ export function listCountLine(shown, total, [one, many]) {
  * held by the page across a redraw, so a search and a sort survive the page
  * drawing itself again; `onChange(state)` is told after each change, to keep
  * the words in the browser. `drawBody(rows)` is the table body for the rows
- * to show, `searchOf(row)` the words a search looks in, and `keep(row)` is
+ * to show, `afterDraw(body)` (optional) runs after each draw, `searchOf(row)` the words a search looks in, and `keep(row)` is
  * true for a row that stays shown whatever is typed (one being edited). The
  * body is replaced, so a page listens on the body itself, never on its rows.
  * Returns `show`, which draws the rows again from `state`.
  */
-export function wireList({ table, search, count, columns, rows, searchOf, nouns, state, drawBody, keep = () => false, onChange = () => {} }) {
+export function wireList({ table, search, count, columns, rows, searchOf, nouns, state, drawBody, afterDraw = () => {}, keep = () => false, onChange = () => {} }) {
+  // The words are the box's drawn words too (defaultValue), so the page's own refresh reads a remembered or finished search as not typing.
   search.value = state.text ?? '';
+  search.defaultValue = search.value;
+  let drawn = [];
   const show = () => {
     const shown = sortList(rows.filter((r) => keep(r) || matchesSearch(searchOf(r), state.text)), state.sort, columns);
-    table.tBodies[0].innerHTML = drawBody(shown);
+    const body = table.tBodies[0];
+    // A row with a request in flight (a control disabled) is kept as the very same row, so its buttons stay off and the handler waiting on them still holds live ones.
+    const inFlight = new Map(drawn.map((r, i) => [r, body.rows[i]]).filter(([, tr]) => tr?.querySelector(':disabled')));
+    body.innerHTML = drawBody(shown);
+    shown.forEach((r, i) => { if (inFlight.has(r) && body.rows[i]) body.rows[i].replaceWith(inFlight.get(r)); });
+    drawn = shown;
+    afterDraw(body);
     count.textContent = listCountLine(shown.length, rows.length, nouns);
   };
   table.tHead.innerHTML = renderListHeadings(columns, state.sort);
   show();
-  search.addEventListener('input', () => { state.text = search.value; onChange(state); show(); });
+  search.addEventListener('input', () => { state.text = search.value; search.defaultValue = search.value; onChange(state); show(); });
   search.form?.addEventListener('submit', (e) => e.preventDefault());
   table.tHead.addEventListener('click', (e) => {
     const button = e.target.closest('button[data-sort]');

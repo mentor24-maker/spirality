@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, noProjectsLine, matchesSearch, wireList, TOPIC_COLUMNS, TAG_COLUMNS, topicWords, tagWords, renderTopicRows, renderTagRows, renderTopics, topicDeleteQuestion, tagDeleteQuestion, tagAddressable } from './render.mjs';
+import { escapeHtml, noProjectsLine, matchesSearch, wireList, TOPIC_COLUMNS, TAG_COLUMNS, topicWords, tagWords, renderTopicRows, renderTagRows, restoreEdits, renderTopics, topicDeleteQuestion, tagDeleteQuestion, tagAddressable } from './render.mjs';
 import { keptFilters, keepFilters, api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, resultSaid, drawSignIn, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
 import { askFirst } from './page-dialog.mjs';
@@ -26,6 +26,7 @@ const heldText = (state, key) => {
 
 /** A new row the search would hide clears the search, so it is seen. */
 const clearSearchHiding = (state, key, words) => {
+  heldText(state, key);
   if (!words || !state.text || matchesSearch(words, state.text)) return;
   state.text = '';
   keepFilters(key, { text: '' });
@@ -147,6 +148,7 @@ function wireTagRows(project, tags, tagsPath, say, again) {
     table, search: main.querySelector('#tags-search'), count: main.querySelector('.tags-count'),
     columns: TAG_COLUMNS, rows: tags, searchOf: tagWords, nouns: ['tag', 'tags'], state: heldText(tagsList, TAGS_SEARCH_KEY),
     drawBody: (shown) => renderTagRows(shown, { editing, all: tags }),
+    afterDraw: (body) => restoreEdits(body, editing, 'form.edit-tag', 'tag'),
     keep: (t) => editing.has(t.name),
     onChange: (state) => keepFilters(TAGS_SEARCH_KEY, { text: state.text }),
   });
@@ -247,6 +249,7 @@ function wireTopicRows(project, topics, topicsPath, say, again) {
     table, search: main.querySelector('#topics-search'), count: main.querySelector('.topics-count'),
     columns: TOPIC_COLUMNS, rows: topics, searchOf: topicWords, nouns: ['topic', 'topics'], state: heldText(topicsList, TOPICS_SEARCH_KEY),
     drawBody: (shown) => renderTopicRows(shown, { timeOf: when, editing }),
+    afterDraw: (body) => restoreEdits(body, editing, 'form.edit-topic', 'topic'),
     keep: (t) => editing.has(String(t.id)),
     onChange: (state) => keepFilters(TOPICS_SEARCH_KEY, { text: state.text }),
   });

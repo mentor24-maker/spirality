@@ -236,3 +236,30 @@ test('Topics, Docs and API Usage draw one project; with All Projects remembered 
   assert.equal(beta.header, 'Beta');
   assert.equal(run({}).header, 'Alpha', 'nothing remembered: the first, named');
 });
+
+test('a renamed Tags or Topics edit, drawn again by a sort or search, still names the saved row and keeps the typed words only in the boxes (SP-770 review)', async () => {
+  const { renderTagRows, renderTopicRows, restoreEdits } = await import('./web/render.mjs');
+  const tags = [{ name: 'chore', description: 'old', count: 1 }, { name: 'fix', description: 'other', count: 2 }];
+  const editing = new Map([['chore', { name: 'fix', description: 'typed' }]]);
+  const html = renderTagRows(tags, { editing, all: tags });
+  assert.match(html, /<form class="edit-tag fields" data-tag="chore">/, 'the form names the saved tag, never the typed name');
+  assert.doesNotMatch(html, /data-tag="fix">\s*<label/, 'the typed name is not what Save and Cancel look the tag up by');
+  assert.match(html, /name="name"[^>]*value="chore"/, 'the box is drawn with the saved name');
+  assert.match(html, /name="description"[^>]*>old<\/textarea>/, 'and the saved words, so the page refresh sees unsaved words as unsaved');
+  const boxes = { 'input[name="name"]': { value: 'chore' }, 'textarea[name="description"]': { value: 'old' } };
+  const formEl = { dataset: { tag: 'chore' }, querySelector: (q) => boxes[q] };
+  restoreEdits({ querySelectorAll: () => [formEl] }, editing, 'form.edit-tag', 'tag');
+  assert.equal(boxes['input[name="name"]'].value, 'fix', 'the typed name goes in through .value');
+  assert.equal(boxes['textarea[name="description"]'].value, 'typed');
+  restoreEdits({ querySelectorAll: () => [{ dataset: { tag: 'fix' }, querySelector: () => { throw new Error('not being edited'); } }] }, editing, 'form.edit-tag', 'tag');
+  const topics = renderTopicRows([{ id: 4, name: 'Saved', description: 'd', createdByName: 'a', createdAt: 1 }], { timeOf: () => 't', editing: new Map([['4', { name: 'Typed', description: 'x' }]]) });
+  assert.match(topics, /name="name"[^>]*value="Saved"/, 'a topic edit is drawn with the saved words too');
+  assert.doesNotMatch(topics, /Typed/);
+});
+
+test('the Topics page loads the kept search before a new row can be hidden by it, and puts typed edit words back after each draw (SP-770 review)', () => {
+  const page = readFileSync(new URL('./web/page-topics.mjs', import.meta.url), 'utf8');
+  assert.match(page, /const clearSearchHiding = \(state, key, words\) => \{\s*heldText\(state, key\);/);
+  assert.match(page, /afterDraw: \(body\) => restoreEdits\(body, editing, 'form\.edit-tag', 'tag'\)/);
+  assert.match(page, /afterDraw: \(body\) => restoreEdits\(body, editing, 'form\.edit-topic', 'topic'\)/);
+});
