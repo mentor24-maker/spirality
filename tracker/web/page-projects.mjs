@@ -7,8 +7,8 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { noProjectsLine, escapeHtml, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
-import { api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
+import { noProjectsLine, escapeHtml, renderListHeadings, renderListSearch, listCountLine, wireList, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
+import { keptFilters, keepFilters, api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
 import { askFirst } from './page-dialog.mjs';
@@ -53,6 +53,27 @@ export async function changeMember({ control, slug, person, name, projectName, v
     ? `${adding ? 'Added' : 'Removed'} ${name} ${where}.`
     : `The tracker said ${name} was ${done} ${where}, but the list read back ${listed == null ? 'could not be read' : (listed ? 'still lists them' : 'does not list them')}.`, !ok);
 }
+
+/** The Projects table's headings (SP-770): which sort, and how. Logo, Members and Actions are plain. */
+const PROJECT_COLUMNS = Object.freeze([
+  { key: 'logo', cls: 'logo', html: '<span class="hidden">Logo</span>' },
+  { key: 'name', label: 'Name', type: 'text', value: (p) => p.name },
+  { key: 'slug', label: 'Slug', type: 'text', value: (p) => p.slug },
+  { key: 'prefix', label: 'Ticket Prefix', type: 'text', value: (p) => p.prefix },
+  { key: 'url', label: 'Web Address', type: 'text', value: (p) => p.url },
+  { key: 'repo', label: 'GitHub Repository', type: 'text', value: (p) => p.repo },
+  { key: 'owner', label: 'Owner', type: 'text', value: (p) => p.owner?.name },
+  { key: 'members', cls: 'members', label: 'Members' },
+  { key: 'open', label: 'Open Tickets', type: 'number', value: (p) => p.open },
+  { key: 'actions', cls: 'actions', label: 'Actions' },
+]);
+
+/** Where the Projects search is kept in the browser, and the search and sort held now (a redraw, such as after adding a member, keeps both). */
+const PROJECTS_SEARCH_KEY = 'tracker-projects-search';
+const projectsList = { text: null, sort: null };
+
+/** The words the Projects search looks in. */
+const projectWords = (p) => [p.name, p.slug, p.prefix, p.url, p.repo, p.owner?.name, ...(p.members ?? []).map((m) => m.name)];
 
 /**
  * Every project, one row each: its logo, name, slug, ticket ids, web
@@ -124,35 +145,45 @@ export async function drawProjects(done = '', problem = '') {
     ${renderSetupList(setups)}
     ${projects.length
     ? `<p class="quiet">Choose a project's name to see its tasks.</p>
-      <div class="table-wrap"><table class="projects"><thead><tr><th class="logo"><span class="hidden">Logo</span></th><th class="name">Name</th><th class="slug">Slug</th><th class="prefix">Ticket Prefix</th><th class="url">Web Address</th><th class="repo">GitHub Repository</th><th class="owner">Owner</th><th class="members">Members</th><th class="open">Open Tickets</th><th class="actions">Actions</th></tr></thead><tbody>${projects.map(row).join('')}</tbody></table></div>`
+      ${renderListSearch('projects-search')}
+      <div class="table-wrap"><table class="projects project-list"><thead>${renderListHeadings(PROJECT_COLUMNS, null)}</thead><tbody>${projects.map(row).join('')}</tbody></table></div>
+      <p class="quiet list-count projects-count">${listCountLine(projects.length, projects.length, ['project', 'projects'])}</p>`
     : `<p class="quiet">${escapeHtml(noProjectsLine(yourProjectsOnly, 'this table has no rows', true))}</p>`}`;
   putTrail([{ label: 'Projects' }]);
   report(done, problem);
-  if (editing) {
+  if (projects.length) {
+    if (projectsList.text === null) projectsList.text = typeof keptFilters(PROJECTS_SEARCH_KEY).text === 'string' ? keptFilters(PROJECTS_SEARCH_KEY).text : '';
+    const table = main.querySelector('table.project-list');
+    wireList({
+      table, search: main.querySelector('#projects-search'), count: main.querySelector('.projects-count'),
+      columns: PROJECT_COLUMNS, rows: projects, searchOf: projectWords, nouns: ['project', 'projects'], state: projectsList,
+      drawBody: (shown) => shown.map(row).join(''),
+      onChange: (state) => keepFilters(PROJECTS_SEARCH_KEY, { text: state.text }),
+    });
+    // The body is redrawn by the search and the sort, so each button and picker is found on its click or change.
     const again = (text, failed) => redrawAfter(() => drawProjects(failed ? '' : text, failed ? text : ''), resultSaid(text, failed), { inPlace: true });
     // Read the project's members back from GET /projects: on it (true), off it (false), gone (null).
     const listedNow = (slug, person) => async () => {
       const back = (await api('GET', '/projects')).projects?.find((x) => x.slug === slug);
       return back ? (back.members ?? []).some((m) => String(m.id) === String(person)) : null;
     };
-    for (const select of main.querySelectorAll('select.add-member')) {
-      select.addEventListener('change', () => {
-        if (!select.value) return;
-        const { slug, project } = select.dataset;
-        const name = select.selectedOptions[0]?.textContent ?? 'them';
-        changeMember({ control: select, slug, person: select.value, name, projectName: project, verb: 'add', listedNow: listedNow(slug, select.value), again });
-      });
-    }
-    for (const button of main.querySelectorAll('button.remove-member')) {
-      button.addEventListener('click', async () => {
-        const { remove: id, name, slug, project } = button.dataset;
+    table.tBodies[0].addEventListener('change', (e) => {
+      const select = e.target.closest('select.add-member');
+      if (!editing || !select || !select.value) return;
+      const { slug, project } = select.dataset;
+      const name = select.selectedOptions[0]?.textContent ?? 'them';
+      changeMember({ control: select, slug, person: select.value, name, projectName: project, verb: 'add', listedNow: listedNow(slug, select.value), again });
+    });
+    table.tBodies[0].addEventListener('click', async (e) => {
+      const remover = e.target.closest('button.remove-member');
+      if (editing && remover) {
+        const { remove: id, name, slug, project } = remover.dataset;
         if (!await askFirst({ question: `Remove ${name} from ${project}?`, button: 'Remove', tone: 'danger' })) return;
-        changeMember({ control: button, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
-      });
-    }
-  }
-  for (const button of main.querySelectorAll('button[data-delete]')) {
-    button.addEventListener('click', async () => {
+        changeMember({ control: remover, slug, person: id, name, projectName: project, verb: 'remove', listedNow: listedNow(slug, id), again });
+        return;
+      }
+      const button = e.target.closest('button[data-delete]');
+      if (!button) return;
       const { delete: slug, name } = button.dataset;
       if (!await askFirst({ question: `Delete ${name}?`, button: 'Delete', tone: 'danger' })) return;
       button.disabled = true;

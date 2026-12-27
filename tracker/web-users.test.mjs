@@ -71,7 +71,7 @@ test('the Users page escapes every name and email, offers the form and Cancel to
 test('the Users page shows each role, gives an admin a picker that reads back, shows a refusal\'s reason, and lists which role has which permission', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawUsers'), app.length);
-  assert.match(draw, /<th class="role">Role<\/th>/);
+  assert.match(app, /key: 'role', label: 'Role'/);
   // The picker is an admin's only; everyone else sees the role as text.
   assert.match(draw, /const picker = person && canEditRoles;/);
   assert.match(draw, /: escapeHtml\(p\.role \?\? ''\)\)/);
@@ -89,5 +89,6 @@ test('the Users page shows each role, gives an admin a picker that reads back, s
 test('the Users page lists each delegate with "acts for <person>" beside its name (SP-522)', () => {
   const src = readFileSync(WEB('page-users.mjs'), 'utf8');
   assert.match(src, /\$\{escapeHtml\(d\.name\)\} <span class="quiet">acts for \$\{escapeHtml\(d\.actsFor\.name\)\}<\/span>/);
-  assert.match(src, /delegates\.map\(delegateRow\)/);
+  assert.match(src, /delegates\.map\(\(who\) => \(\{ who, delegate: true \}\)\)/);
+  assert.match(src, /r\.delegate \? delegateRow\(r\.who\) : personRow\(r\.who\)/);
 });

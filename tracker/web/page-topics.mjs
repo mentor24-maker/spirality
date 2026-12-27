@@ -7,10 +7,30 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, noProjectsLine, renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable } from './render.mjs';
-import { api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, resultSaid, drawSignIn, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
+import { escapeHtml, noProjectsLine, matchesSearch, wireList, TOPIC_COLUMNS, TAG_COLUMNS, topicWords, tagWords, renderTopicRows, renderTagRows, restoreEdits, renderTopics, topicDeleteQuestion, tagDeleteQuestion, tagAddressable } from './render.mjs';
+import { keptFilters, keepFilters, api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, resultSaid, drawSignIn, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
 import { askFirst } from './page-dialog.mjs';
+
+/** Where each search is kept in the browser, and the search and sort held now (a redraw keeps both). SP-770. */
+const TOPICS_SEARCH_KEY = 'tracker-topics-search';
+const TAGS_SEARCH_KEY = 'tracker-tags-search';
+const topicsList = { text: null, sort: null };
+const tagsList = { text: null, sort: null };
+
+/** The kept search words, once per page load, then whatever the page holds. */
+const heldText = (state, key) => {
+  if (state.text === null) state.text = typeof keptFilters(key).text === 'string' ? keptFilters(key).text : '';
+  return state;
+};
+
+/** A new row the search would hide clears the search, so it is seen. */
+const clearSearchHiding = (state, key, words) => {
+  heldText(state, key);
+  if (!words || !state.text || matchesSearch(words, state.text)) return;
+  state.text = '';
+  keepFilters(key, { text: '' });
+};
 
 /**
  * The Topics page (SP-243): the topics of the project picked here (or on
@@ -71,6 +91,8 @@ export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
     }
     const back = await api('GET', topicsPath, undefined, { unrecorded: true }).catch(() => null);
     const listed = back?.topics?.some((t) => t.id === made.id);
+    const madeTopic = back?.topics?.find((t) => t.id === made.id);
+    clearSearchHiding(topicsList, TOPICS_SEARCH_KEY, madeTopic ? topicWords(madeTopic) : null);
     again(listed ? `Created ${made.name} in ${project.name}.` : `The tracker said ${made.name} was created, but ${back ? 'it is not listed when read back' : 'the list could not be read back'}.`, !listed);
   });
   // SP-309: Add Tag, the same way: refused blank before sending, said to
@@ -94,6 +116,8 @@ export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
     }
     const back = await api('GET', tagsPath, undefined, { unrecorded: true }).catch(() => null);
     const listed = back?.tags?.some((t) => t.name === made.name && t.count === 0);
+    const madeTag = back?.tags?.find((t) => t.name === made.name);
+    clearSearchHiding(tagsList, TAGS_SEARCH_KEY, madeTag ? tagWords(madeTag) : null);
     again(listed ? `Created the tag ${made.name} in ${project.name}.` : `The tracker said the tag ${made.name} was created, but ${back ? 'it is not listed when read back' : 'the list could not be read back'}.`, !listed, 'tag');
   });
   wireTopicRows(project, topics, topicsPath, say, again);
@@ -103,70 +127,66 @@ export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
 /**
  * SP-310: each Tags row's Edit and Delete, as wireTopicRows does for
  * topics. Edit draws the row as Name and Description boxes (a blank name is
- * refused before anything is sent); Cancel draws the page again. Delete asks
+ * refused before anything is sent); Cancel puts the row back. Delete asks
  * first, naming how many tasks carry the tag. After either, the list is read
  * again and the page says it worked only when the read-back shows it: the
  * new name and words with the same task count for an edit, the tag gone for
  * a delete. A tag named "." or ".." is refused on the page (tagAddressable).
+ * SP-770: the Tags search and sort redraw the body, so each click and submit
+ * is heard on the body; a row being edited keeps its unsaved words and stays
+ * shown whatever is typed.
  */
 function wireTagRows(project, tags, tagsPath, say, again) {
+  const table = main.querySelector('table.tag-list');
+  if (!table) return;
   const byName = new Map(tags.map((t) => [t.name, t]));
+  const editing = new Map();
   const pathOf = (name) => `${tagsPath}/${encodeURIComponent(name)}`;
   const readBack = () => api('GET', tagsPath, undefined, { unrecorded: true }).catch((err) => { if (err instanceof SignedOut) throw err; return null; });
   const unsendable = (tag) => (tagAddressable(tag.name) ? '' : `the tag ${tag.name} cannot be changed here; take it off its tasks on the List view.`);
-  const editButtons = [...main.querySelectorAll('button[data-edit-tag]')];
-  editButtons.forEach((button, index) => {
-    button.addEventListener('click', () => {
-      const tag = byName.get(button.dataset.editTag);
-      const row = button.closest('tr');
-      if (!tag || !row) return;
-      if (unsendable(tag)) return say(`Not changed: ${unsendable(tag)}`, true);
-      row.innerHTML = renderTagEditRow(tag, index);
-      const form = row.querySelector('form.edit-tag');
-      form.querySelector('input').focus();
-      form.querySelector('.cancel-edit').addEventListener('click', () => again('', false, 'tag'));
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const name = form.querySelector('input[name="name"]').value.trim();
-        const description = form.querySelector('textarea[name="description"]').value.trim();
-        if (!name) return say('Not saved: a tag needs a name.', true);
-        for (const control of form.querySelectorAll('button')) control.disabled = true;
-        say(`Saving ${name}…`);
-        let changed;
-        try {
-          changed = await api('PATCH', pathOf(tag.name), { name, description });
-        } catch (err) {
-          if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${tag.name} was not saved.`);
-          for (const control of form.querySelectorAll('button')) control.disabled = false;
-          return say(`Not saved: ${err.message}`, true);
-        }
-        let back;
-        try { back = await readBack(); } catch { return drawSignIn(); }
-        const listed = back?.tags?.find((x) => x.name === name);
-        const oldGone = name === tag.name || !back?.tags?.some((x) => x.name === tag.name);
-        const ok = Boolean(listed && oldGone && listed.description === description && listed.count === tag.count);
-        const n = changed?.tickets?.length ?? 0;
-        const moved = name === tag.name ? '' : ` (was ${tag.name}${n ? `, on ${n === 1 ? '1 task' : `${n} tasks`}` : ''})`;
-        again(ok
-          ? `Saved the tag ${name}${moved}.`
-          : `The tracker said the tag ${name} was saved, but ${back ? 'the list does not show it that way when read back' : 'the list could not be read back'}.`, !ok, 'tag');
-      });
-    });
+  const show = wireList({
+    table, search: main.querySelector('#tags-search'), count: main.querySelector('.tags-count'),
+    columns: TAG_COLUMNS, rows: tags, searchOf: tagWords, nouns: ['tag', 'tags'], state: heldText(tagsList, TAGS_SEARCH_KEY),
+    drawBody: (shown) => renderTagRows(shown, { editing, all: tags }),
+    afterDraw: (body) => restoreEdits(body, editing, 'form.edit-tag', 'tag'),
+    keep: (t) => editing.has(t.name),
+    onChange: (state) => keepFilters(TAGS_SEARCH_KEY, { text: state.text }),
   });
-  for (const button of main.querySelectorAll('button[data-delete-tag]')) {
-    button.addEventListener('click', async () => {
-      const tag = byName.get(button.dataset.deleteTag);
+  const body = table.tBodies[0];
+  const rowOf = (name) => [...body.rows].find((r) => r.dataset.tag === name);
+  body.addEventListener('input', (e) => {
+    const form = e.target.closest('form.edit-tag');
+    if (form) editing.set(form.dataset.tag, { name: form.querySelector('input[name="name"]').value, description: form.querySelector('textarea[name="description"]').value });
+  });
+  body.addEventListener('click', async (e) => {
+    const edit = e.target.closest('button[data-edit-tag]');
+    const cancel = e.target.closest('.cancel-edit');
+    const remove = e.target.closest('button[data-delete-tag]');
+    if (edit) {
+      const tag = byName.get(edit.dataset.editTag);
+      if (!tag) return;
+      if (unsendable(tag)) return say(`Not changed: ${unsendable(tag)}`, true);
+      editing.set(tag.name, { name: tag.name, description: tag.description ?? '' });
+      show();
+      rowOf(tag.name)?.querySelector('input')?.focus();
+    } else if (cancel) {
+      const name = cancel.closest('form.edit-tag')?.dataset.tag;
+      editing.delete(name);
+      show();
+      rowOf(name)?.querySelector('button[data-edit-tag]')?.focus();
+    } else if (remove) {
+      const tag = byName.get(remove.dataset.deleteTag);
       if (!tag) return;
       if (unsendable(tag)) return say(`Not deleted: ${unsendable(tag)}`, true);
       if (!await askFirst({ question: tagDeleteQuestion(tag), button: 'Delete', tone: 'danger' })) return;
-      button.disabled = true;
+      remove.disabled = true;
       say(`Deleting ${tag.name}…`);
       let gone;
       try {
         gone = await api('DELETE', pathOf(tag.name));
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${tag.name} was not deleted.`);
-        button.disabled = false;
+        remove.disabled = false;
         return say(`Not deleted: ${err.message}`, true);
       }
       let back;
@@ -176,64 +196,95 @@ function wireTagRows(project, tags, tagsPath, say, again) {
       again(stillThere
         ? `The tracker said the tag ${tag.name} was deleted, but ${back ? 'it is still listed when read back' : 'the list could not be read back'}.`
         : `Deleted the tag ${tag.name} from ${project.name}${n ? ` and from the ${n === 1 ? '1 task' : `${n} tasks`} that carried it` : ''}.`, stillThere, 'tag');
-    });
-  }
+    }
+  });
+  body.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target.closest('form.edit-tag');
+    const tag = byName.get(form?.dataset.tag);
+    if (!tag) return;
+    const name = form.querySelector('input[name="name"]').value.trim();
+    const description = form.querySelector('textarea[name="description"]').value.trim();
+    if (!name) return say('Not saved: a tag needs a name.', true);
+    for (const control of form.querySelectorAll('button')) control.disabled = true;
+    say(`Saving ${name}…`);
+    let changed;
+    try {
+      changed = await api('PATCH', pathOf(tag.name), { name, description });
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${tag.name} was not saved.`);
+      for (const control of form.querySelectorAll('button')) control.disabled = false;
+      return say(`Not saved: ${err.message}`, true);
+    }
+    let back;
+    try { back = await readBack(); } catch { return drawSignIn(); }
+    const listed = back?.tags?.find((x) => x.name === name);
+    const oldGone = name === tag.name || !back?.tags?.some((x) => x.name === tag.name);
+    const ok = Boolean(listed && oldGone && listed.description === description && listed.count === tag.count);
+    const n = changed?.tickets?.length ?? 0;
+    const moved = name === tag.name ? '' : ` (was ${tag.name}${n ? `, on ${n === 1 ? '1 task' : `${n} tasks`}` : ''})`;
+    again(ok
+      ? `Saved the tag ${name}${moved}.`
+      : `The tracker said the tag ${name} was saved, but ${back ? 'the list does not show it that way when read back' : 'the list could not be read back'}.`, !ok, 'tag');
+  });
 }
 
 /**
  * SP-308: each Topics row's Edit and Delete. Edit draws the row as Name and
  * Description boxes (a blank name is refused before anything is sent);
- * Cancel draws the page again. Delete asks first, naming how many tasks
+ * Cancel puts the row back. Delete asks first, naming how many tasks
  * carry the topic. After either, the list is read again and the page says
  * it worked only when the read-back shows it: the new words for an edit,
- * the topic gone for a delete.
+ * the topic gone for a delete. SP-770: the Topics search and sort redraw the
+ * body, so each click and submit is heard on the body; a row being edited
+ * keeps its unsaved words and stays shown whatever is typed.
  */
 function wireTopicRows(project, topics, topicsPath, say, again) {
+  const table = main.querySelector('table.topic-list');
+  if (!table) return;
   const byId = new Map(topics.map((t) => [String(t.id), t]));
+  const editing = new Map();
   const readBack = () => api('GET', topicsPath, undefined, { unrecorded: true }).catch((err) => { if (err instanceof SignedOut) throw err; return null; });
-  for (const button of main.querySelectorAll('button[data-edit-topic]')) {
-    button.addEventListener('click', () => {
-      const topic = byId.get(button.dataset.editTopic);
-      const row = button.closest('tr');
-      if (!topic || !row) return;
-      row.innerHTML = renderTopicEditRow(topic);
-      const form = row.querySelector('form.edit-topic');
-      form.querySelector('input').focus();
-      form.querySelector('.cancel-edit').addEventListener('click', () => again('', false));
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const name = form.querySelector('input[name="name"]').value.trim();
-        const description = form.querySelector('textarea[name="description"]').value.trim();
-        if (!name) return say('Not saved: a topic needs a name.', true);
-        for (const control of form.querySelectorAll('button')) control.disabled = true;
-        say(`Saving ${name}…`);
-        try {
-          await api('PATCH', `${topicsPath}/${encodeURIComponent(topic.id)}`, { name, description });
-        } catch (err) {
-          if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${topic.name} was not saved.`);
-          for (const control of form.querySelectorAll('button')) control.disabled = false;
-          return say(`Not saved: ${err.message}`, true);
-        }
-        let back;
-        try { back = await readBack(); } catch { return drawSignIn(); }
-        const listed = back?.topics?.find((x) => x.id === topic.id);
-        const ok = listed && listed.name === name && listed.description === description;
-        again(ok ? `Saved ${name}.` : `The tracker said ${name} was saved, but ${back ? 'the list does not show the new words when read back' : 'the list could not be read back'}.`, !ok);
-      });
-    });
-  }
-  for (const button of main.querySelectorAll('button[data-delete-topic]')) {
-    button.addEventListener('click', async () => {
-      const topic = byId.get(button.dataset.deleteTopic);
+  const show = wireList({
+    table, search: main.querySelector('#topics-search'), count: main.querySelector('.topics-count'),
+    columns: TOPIC_COLUMNS, rows: topics, searchOf: topicWords, nouns: ['topic', 'topics'], state: heldText(topicsList, TOPICS_SEARCH_KEY),
+    drawBody: (shown) => renderTopicRows(shown, { timeOf: when, editing }),
+    afterDraw: (body) => restoreEdits(body, editing, 'form.edit-topic', 'topic'),
+    keep: (t) => editing.has(String(t.id)),
+    onChange: (state) => keepFilters(TOPICS_SEARCH_KEY, { text: state.text }),
+  });
+  const body = table.tBodies[0];
+  const rowOf = (id) => [...body.rows].find((r) => r.dataset.topic === String(id));
+  body.addEventListener('input', (e) => {
+    const form = e.target.closest('form.edit-topic');
+    if (form) editing.set(form.dataset.topic, { name: form.querySelector('input[name="name"]').value, description: form.querySelector('textarea[name="description"]').value });
+  });
+  body.addEventListener('click', async (e) => {
+    const edit = e.target.closest('button[data-edit-topic]');
+    const cancel = e.target.closest('.cancel-edit');
+    const remove = e.target.closest('button[data-delete-topic]');
+    if (edit) {
+      const topic = byId.get(edit.dataset.editTopic);
+      if (!topic) return;
+      editing.set(String(topic.id), { name: topic.name, description: topic.description ?? '' });
+      show();
+      rowOf(topic.id)?.querySelector('input')?.focus();
+    } else if (cancel) {
+      const id = cancel.closest('form.edit-topic')?.dataset.topic;
+      editing.delete(id);
+      show();
+      rowOf(id)?.querySelector('button[data-edit-topic]')?.focus();
+    } else if (remove) {
+      const topic = byId.get(remove.dataset.deleteTopic);
       if (!topic || !await askFirst({ question: topicDeleteQuestion(topic), button: 'Delete', tone: 'danger' })) return;
-      button.disabled = true;
+      remove.disabled = true;
       say(`Deleting ${topic.name}…`);
       let gone;
       try {
         gone = await api('DELETE', `${topicsPath}/${encodeURIComponent(topic.id)}`);
       } catch (err) {
         if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${topic.name} was not deleted.`);
-        button.disabled = false;
+        remove.disabled = false;
         return say(`Not deleted: ${err.message}`, true);
       }
       let back;
@@ -243,6 +294,29 @@ function wireTopicRows(project, topics, topicsPath, say, again) {
       again(stillThere
         ? `The tracker said ${topic.name} was deleted, but ${back ? 'it is still listed when read back' : 'the list could not be read back'}.`
         : `Deleted ${topic.name} from ${project.name}${n ? ` and from the ${n === 1 ? '1 task' : `${n} tasks`} that carried it` : ''}.`, stillThere);
-    });
-  }
+    }
+  });
+  body.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target.closest('form.edit-topic');
+    const topic = byId.get(form?.dataset.topic);
+    if (!topic) return;
+    const name = form.querySelector('input[name="name"]').value.trim();
+    const description = form.querySelector('textarea[name="description"]').value.trim();
+    if (!name) return say('Not saved: a topic needs a name.', true);
+    for (const control of form.querySelectorAll('button')) control.disabled = true;
+    say(`Saving ${name}…`);
+    try {
+      await api('PATCH', `${topicsPath}/${encodeURIComponent(topic.id)}`, { name, description });
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${topic.name} was not saved.`);
+      for (const control of form.querySelectorAll('button')) control.disabled = false;
+      return say(`Not saved: ${err.message}`, true);
+    }
+    let back;
+    try { back = await readBack(); } catch { return drawSignIn(); }
+    const listed = back?.topics?.find((x) => x.id === topic.id);
+    const ok = listed && listed.name === name && listed.description === description;
+    again(ok ? `Saved ${name}.` : `The tracker said ${name} was saved, but ${back ? 'the list does not show the new words when read back' : 'the list could not be read back'}.`, !ok);
+  });
 }
