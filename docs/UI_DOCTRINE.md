@@ -295,7 +295,17 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
   set width for each picker (`--field-w-pick`), a long name cut with an
   ellipsis and shown whole on hover, so it never widens the bar. When sizing is
   not enough, a bar gets a Filters button with a count, a Clear and a small
-  panel (SP-771).
+  panel (SP-771). On the Console and Search the bar is drawn whole first; when
+  its controls would wrap, the pickers (and on the Console the Features key)
+  move into the panel and the bar shows only Search, **Filters** and **Clear**.
+  The button reads "Filters (2)" with two filters in use and "Filters" with
+  none; Ticket Number and the Features key are not filters, so the count
+  leaves them out. Clear puts every picker back to Any (All Projects for
+  Project) and empties Search. The panel opens by mouse and keyboard
+  (`aria-expanded`, Escape closes it and returns focus to the button, a click
+  outside closes it) and stays open through a redraw. One shared piece of code,
+  `wireFilterFit` in `tracker/web/page-filter-fit.mjs`, does it for both pages,
+  so another bar can use it.
 
   `tasksHeader` in `tracker/web/app.mjs` draws the first four, and a page never
   writes one of them itself. List, Lanes, the Console, Task Details,
@@ -550,7 +560,7 @@ own words.
 | 4.2 and 4.3 A plain title, one line under it | Met: the trail shows where a page nests; the title is the bare name. | The walk |
 | 4.4 Three heading levels, none bigger than the title | Exception: the pods' headings (the Pipeline Stages pod's 24px, SP-727) are bigger than the sections under them, and at 28px the Tasks title is above them. Everything else is met. | `titleRow.test.mjs` |
 | 4.5 No spaced capitals, no pill as a heading | Met. | The walk |
-| 4.6 A toolbar under the title is one row | Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console (its Features buttons) and Search (its Search box) are two rows at both 1440 and 1024 (SP-771). | The walk |
+| 4.6 A toolbar under the title is one row | Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console and Search are one row at 1024, 1100, 1280 and 1440 through the Filters button (SP-771). | The walk |
 | 5.1 and 5.2 The tab bar and the tab | Exception: List / Lanes / Console sit at the right of the Tasks title row, their line as wide as the tabs (SP-326, SP-362), drawn bold, one size up and logo blue, darker on hover (SP-752); the Settings tabs have a row of their own and the shared look. | `titleRow.test.mjs` |
 | 5.3 Tabs reachable from the keyboard | Met: the tabs are links with `aria-current`. | `titleRow.test.mjs` |
 | 6.1 A permanent label on every box | Met: a visible label, or an `aria-label`. | `forms.test.mjs` |
@@ -575,7 +585,7 @@ own words.
 | 8.7 Sorting is a button with `aria-sort` | Met. | `tablesDialogs.test.mjs` |
 | 8.8 A new list takes the shape of the one beside it | Met as far as the walk saw; no test holds it. | The walk |
 | 8.9 No `style=""` | Met in the source; the Lanes and Console pages set sizes from the script, which the page's rules allow. | `cssTokens.test.mjs` |
-| 8.10 A filter bar is one row | Met at 1024 pixels and wider for List, Lanes, Waiting on You, Reporting and API Usage (SP-769), and for the Docs reference filter (SP-760), by sizing alone. Gap: the Console (its Features key) and Search (its Search box) are still two rows (SP-771). | `filterBars.test.mjs`, the walk |
+| 8.10 A filter bar is one row | Met at 1024 pixels and wider for List, Lanes, Waiting on You, Reporting and API Usage (SP-769), and for the Docs reference filter (SP-760), by sizing alone, and for the Console and Search by the Filters button and panel (SP-771). | `filterBars.test.mjs`, the walk |
 | 9.1 to 9.3 Dialogs | Met: as wide as what is in them, at most 56ch of text, closing with Escape. | `tablesDialogs.test.mjs` |
 | 10.1 Icons, stroke 1 | Met. | `cssTokens.test.mjs` |
 | 10.2 `!important` | Met: `app.css` holds none. | The walk |
