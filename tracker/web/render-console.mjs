@@ -381,11 +381,11 @@ const overlap = (a, b) => (hits(a, b) ? (Math.min(a.right, b.right) - Math.max(a
  * icon) and `avoid` the boxes it must not cover (each tile's number, its
  * "Waiting" marker and the words of its ribbon). A gap icon sits on the
  * middle of the gap between the two tiles and slides along it to the nearest
- * spot that covers none of `avoid`; a corner icon sits just inside the tile's
+ * spot that covers none of `avoid` or of `placed` (the boxes of icons already put down, which count far worse); a corner icon sits just inside the tile's
  * top left corner, else on the corner itself, else outside it. When nothing
  * is clear it takes the spot that covers least. `{ x, y }`.
  */
-export function placeLinkIcon({ kind, size, tiles, avoid = [] }) {
+export function placeLinkIcon({ kind, size, tiles, avoid = [], placed = [] }) {
   const half = size / 2;
   const candidates = [];
   if (kind === 'gap' && tiles.length === 2) {
@@ -416,9 +416,17 @@ export function placeLinkIcon({ kind, size, tiles, avoid = [] }) {
   } else if (tiles.length) {
     const t = tiles[0];
     candidates.push({ x: t.left + 2 + half, y: t.top + 2 + half }, { x: t.left, y: t.top }, { x: t.left - half, y: t.top - half });
+    // More spots along the tile's top and left edges, for when icons crowd the corner.
+    for (let d = half; d <= Math.max(half, Math.min(t.right - t.left, t.bottom - t.top) - half); d += half) {
+      candidates.push({ x: t.left + 2 + half + d, y: t.top + 2 + half }, { x: t.left + 2 + half, y: t.top + 2 + half + d });
+    }
   }
   if (!candidates.length) return null;
-  const covered = (c) => avoid.reduce((sum, r) => sum + overlap({ left: c.x - half, right: c.x + half, top: c.y - half, bottom: c.y + half }, r), 0);
+  // Covering an icon already placed is far worse than covering part of a word: its click would be lost.
+  const covered = (c) => {
+    const box = { left: c.x - half, right: c.x + half, top: c.y - half, bottom: c.y + half };
+    return avoid.reduce((sum, r) => sum + overlap(box, r), 0) + placed.reduce((sum, r) => sum + 1000 * overlap(box, r), 0);
+  };
   let best = candidates[0];
   let least = covered(best);
   for (const c of candidates) {

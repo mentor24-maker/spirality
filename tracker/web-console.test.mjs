@@ -1388,11 +1388,33 @@ test('placeLinkIcon: a gap icon sits on the middle of the gap and slides clear o
   assert.deepEqual(junction, { x: 102, y: 0 });
 });
 
+test('placeLinkIcon: two icons that want the same spot do not cover each other (SP-780)', () => {
+  const a = { left: 0, top: 0, right: 100, bottom: 100 };
+  const b = { left: 104, top: 0, right: 204, bottom: 100 };
+  const first = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b] });
+  const box = (c) => ({ left: c.x - 8, right: c.x + 8, top: c.y - 8, bottom: c.y + 8 });
+  const second = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], placed: [box(first)] });
+  const f = box(first);
+  const g = box(second);
+  assert.ok(f.right <= g.left || g.right <= f.left || f.bottom <= g.top || g.bottom <= f.top, 'second icon clear of the first');
+  // Two corner icons on one tile: the second moves along the edge.
+  const c1 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a] });
+  const c2 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], placed: [box(c1)] });
+  const h = box(c2);
+  assert.ok((box(c1).right <= h.left || h.right <= box(c1).left || box(c1).bottom <= h.top || h.bottom <= box(c1).top), 'corner icons clear of each other');
+  // Covering an icon costs more than covering words.
+  const word = { left: 90, top: 40, right: 114, bottom: 60 };
+  const third = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], avoid: [word], placed: [box({ x: 102, y: 30 }), box({ x: 102, y: 70 })] });
+  const t = box(third);
+  for (const y of [30, 70]) assert.ok(t.bottom <= y - 8 || t.top >= y + 8, 'clear of a placed icon');
+});
+
 test('the link icons are placed again when a slide ends, and the resize observer ignores an unchanged size and a slide in progress (SP-780)', () => {
   const page = readFileSync(WEB('page-console.mjs'), 'utf8');
   assert.match(page, /placeLinks = icons\.length \? place : null;/);
   assert.match(page, /setTimeout\(\(\) => placeLinks\?\.\(\), SLIDE_MS \+ 150\)/);
   assert.match(page, /if \(w === lastW && h === lastH\) return;/);
+  assert.match(page, /placeLinkIcon\(\{[^}]*avoid, placed \}\)/);
   assert.match(page, /if \(!map\.querySelector\('\.tile-moving'\)\) place\(\);/);
 });
 

@@ -224,6 +224,7 @@ function wireLinkIcons() {
     return range.getBoundingClientRect();
   };
   const place = () => {
+    const placedIn = new Map();
     for (const icon of icons) {
       const box = icon.closest('.tiles');
       const origin = box.getBoundingClientRect();
@@ -240,8 +241,11 @@ function wireLinkIcons() {
         }
       }
       const size = linkIconSize(Math.min(...tiles.map((t) => t.getBoundingClientRect().width)));
-      const spot = placeLinkIcon({ kind: icon.dataset.link, size, tiles: tiles.map((t) => rel(t.getBoundingClientRect())), avoid });
+      const placed = placedIn.get(box) ?? [];
+      placedIn.set(box, placed);
+      const spot = placeLinkIcon({ kind: icon.dataset.link, size, tiles: tiles.map((t) => rel(t.getBoundingClientRect())), avoid, placed });
       if (!spot) continue;
+      placed.push({ left: spot.x - size / 2, right: spot.x + size / 2, top: spot.y - size / 2, bottom: spot.y + size / 2 });
       icon.style.setProperty('--link-size', `${size}px`);
       icon.style.setProperty('--link-x', `${spot.x}px`);
       icon.style.setProperty('--link-y', `${spot.y}px`);
