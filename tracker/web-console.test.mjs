@@ -289,7 +289,7 @@ test('the detours SVG: in map units over the map, one titled group per route, th
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.map-detours \{ position: absolute; inset: 0;[^}]*z-index: 1;[^}]*pointer-events: none; \}/);
   assert.match(css, /\.console-map \.tile \{[^}]*z-index: 2; \}/, 'tiles sit over the arrows');
-  assert.match(css, /\.console-map \.tile\.more\[open\] \{ z-index: 3; \}/, 'an open More list rises over the other tiles');
+  assert.match(css, /\.console-map \.tile\.more\[open\] \{ z-index: 4; \}/, 'an open More list rises over the other tiles and the link icons (z-index 3)');
   assert.match(css, /\.map-detours \.detour \{ --detour: var\(--map-arrow-forward\);/, 'forward is green');
   assert.match(css, /\.map-detours \.detour-back \{ --detour: var\(--map-arrow-back\); \}/, 'back is red');
   assert.match(css, /--map-arrow-forward: #16a34a;/);
@@ -1412,6 +1412,20 @@ test('placeLinkIcon: two icons that want the same spot do not cover each other (
   const third = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], avoid: [word], placed: [box({ x: 102, y: 30 }), box({ x: 102, y: 70 })] });
   const t = box(third);
   for (const y of [30, 70]) assert.ok(t.bottom <= y - 8 || t.top >= y + 8, 'clear of a placed icon');
+});
+
+test('placeLinkIcon: when no preferred spot is clear it searches nearby for one covering no word and no icon (SP-780)', () => {
+  const a = { left: 0, top: 0, right: 100, bottom: 100 };
+  const box = (c) => ({ left: c.x - 8, right: c.x + 8, top: c.y - 8, bottom: c.y + 8 });
+  // Words fill the tile's top left, where every fixed corner spot lies; a small hole is left lower down.
+  const words = [{ left: 0, top: 0, right: 100, bottom: 40 }, { left: 0, top: 40, right: 45, bottom: 100 }, { left: 65, top: 40, right: 100, bottom: 100 }];
+  const spot = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], avoid: words });
+  const s = box(spot);
+  for (const w of words) assert.ok(s.right <= w.left || w.right <= s.left || s.bottom <= w.top || w.bottom <= s.top, 'covers no word');
+  // And not an icon already there either.
+  const spot2 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], avoid: words, placed: [s] });
+  const t = box(spot2);
+  assert.ok(s.right <= t.left || t.right <= s.left || s.bottom <= t.top || t.bottom <= s.top, 'covers no icon');
 });
 
 test('the link icons are placed again when a slide ends, and the resize observer ignores an unchanged size and a slide in progress (SP-780)', () => {

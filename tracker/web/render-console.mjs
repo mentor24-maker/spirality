@@ -435,6 +435,24 @@ export function placeLinkIcon({ kind, size, tiles, avoid = [], placed = [] }) {
     const n = covered(c);
     if (n < least) { best = c; least = n; }
   }
+  if (least === 0) return best;
+  // No preferred spot is clear: search the ground around the tiles it joins, a
+  // pixel pair at a time, nearest the preferred spot first, for one that covers
+  // neither a word nor an icon. A fixed list of spots put icons on ticket numbers
+  // (SP-780, round 4); a search finds the gap in the words wherever it is.
+  const near = tiles.reduce((u, t) => ({ left: Math.min(u.left, t.left), right: Math.max(u.right, t.right), top: Math.min(u.top, t.top), bottom: Math.max(u.bottom, t.bottom) }),
+    { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
+  const from = candidates[0];
+  const grid = [];
+  for (let x = near.left - half; x <= near.right + half; x += 2) {
+    for (let y = near.top - half; y <= near.bottom + half; y += 2) grid.push({ x, y, d: (x - from.x) ** 2 + (y - from.y) ** 2 });
+  }
+  grid.sort((a, b) => a.d - b.d);
+  for (const c of grid) {
+    const n = covered(c);
+    if (n < least) { best = c; least = n; }
+    if (least === 0) break;
+  }
   return best;
 }
 

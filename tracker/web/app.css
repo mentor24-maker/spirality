@@ -1152,7 +1152,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 }
 /* SP-334: the routes' arrows (render.mjs MAP_DETOURS) lie over the areas in the map's own units and under the tiles;
    an open +N More list rises over every other tile. SP-374: green for a step forward, red for a step back. */
-.console-map .tile.more[open] { z-index: 3; }
+.console-map .tile.more[open] { z-index: 4; }
 .map-detours { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; overflow: visible; pointer-events: none; }
 .map-detours .detour { --detour: var(--map-arrow-forward); pointer-events: visiblePainted; cursor: pointer; }
 /* Focus is drawn on the arrow's own paths: an outline on the group would be measured in map units (the SVG is stretched about 8x) and cover the area names. */
