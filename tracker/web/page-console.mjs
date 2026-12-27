@@ -209,7 +209,7 @@ function wireRouteHelp() {
       open(area.dataset.area, name);
     });
   }
-  dialog.addEventListener('close', () => opener?.focus());
+  dialog.addEventListener('close', () => opener?.focus({ preventScroll: true }));
 }
 
 /**
