@@ -1129,7 +1129,9 @@ table.spirality-docs td.date { white-space: nowrap; }
 .map-area[data-area="Live"] { --area: var(--map-live); }
 .map-area.coloured { --area: var(--stage-border); }
 .map-area h2 { font-size: var(--text-map-heading); margin: 0; padding: 0.4rem 0.6rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: var(--space-3); }
-.map-area h2 .stage-name { grid-column: 2; text-align: center; }
+.map-area { cursor: pointer; }
+.map-area h2 .stage-name { grid-column: 2; text-align: center; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; }
+.map-area h2 .stage-name:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 .map-area h2 .count { grid-column: 3; justify-self: end; }
 /* SP-731, SP-765: a red arrow's diagonal comes into this area's top right corner, so the count stands left of the arrowhead. */
 .map-area[data-area="Needs your input"] h2 { padding-right: 17%; padding-left: 17%; }

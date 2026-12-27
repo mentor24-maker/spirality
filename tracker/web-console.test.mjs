@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
+import { contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
@@ -132,7 +132,7 @@ test('the Console map: an area per stage in the loop\'s order, each with its nam
   assert.deepEqual(order, ['Requested', 'Needs your input', 'Queued', 'Building', 'In review', 'Rework', 'Ready to launch', 'Live']);
   assert.ok(!order.includes('Go'), '"Go" is the operator\'s answer, not a stage');
   assert.match(html, /<div class="console"><div class="console-map" role="group" aria-label="The loop">/);
-  assert.match(html, /data-area="Requested" data-x="0" data-y="0" data-w="0\.2" data-h="0\.8"><h2><span class="stage-name">Requested<\/span><span class="count quiet">0<\/span><\/h2><div class="tiles"><\/div>/);
+  assert.match(html, /data-area="Requested" data-x="0" data-y="0" data-w="0\.2" data-h="0\.8"><h2><button type="button" class="stage-name" aria-haspopup="dialog">Requested<\/button><span class="count quiet">0<\/span><\/h2><div class="tiles"><\/div>/);
   const area = (s) => html.slice(html.indexOf(`<section class="map-area" data-stage="${s}"`), html.indexOf('</section>', html.indexOf(`<section class="map-area" data-stage="${s}"`)));
   assert.match(area('Queued'), /<a class="tile" data-x="[\d.]+" data-y="[\d.]+" data-size="[\d.]+" href="\/t\/AL-1"/);
   assert.match(area('Needs your input'), /<a class="tile waiting" data-x=[^>]*href="\/t\/BE-1"/);
@@ -650,8 +650,8 @@ test('the Project picker starts on All Projects; choosing a project leaves only 
   assert.doesNotMatch(map, /AL-1|AL-2/);
   assert.match(map, /href="\/t\/BE-1"/);
   assert.match(map, /<section class="console-other"><h2>Other Statuses<\/h2>[\s\S]*BE-2/);
-  assert.match(map, /data-area="Queued"[^>]*><h2><span class="stage-name">Queued<\/span><span class="count quiet">1<\/span>/);
-  assert.match(map, /data-area="Building"[^>]*><h2><span class="stage-name">Building<\/span><span class="count quiet">0<\/span>/);
+  assert.match(map, /data-area="Queued"[^>]*><h2><button type="button" class="stage-name" aria-haspopup="dialog">Queued<\/button><span class="count quiet">1<\/span>/);
+  assert.match(map, /data-area="Building"[^>]*><h2><button type="button" class="stage-name" aria-haspopup="dialog">Building<\/button><span class="count quiet">0<\/span>/);
   const key = renderFeatureKey(beta.tickets);
   assert.match(key, /data-feature="mail"/);
   assert.match(key, /<span class="count">2<\/span>/);
@@ -1105,19 +1105,92 @@ test('SP-669: the Console draws the one shared Add Task box above the filter bar
   assert.equal((add.match(/drawProject\(/g) || []).length, 1, 'every redraw goes through drawView');
 });
 
-test('every route has a help text of at most 80 words, and every [[mention]] in it names a real route (SP-685)', () => {
+const shownWords = (text) => text.replace(/\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g, (_, name, words) => words ?? name);
+const markersOf = (text) => [...text.matchAll(/\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g)].map((m) => m[1]);
+const STAGE_NAMES = MAP_AREAS.map((a) => a.status);
+const isHelpName = (n) => helpOf(n) !== null;
+
+test('every route has a help text of at most 80 words, and every [[mention]] in it names a real help (SP-685, SP-800)', () => {
   const names = new Set(MAP_DETOURS.map(routeName));
   assert.equal(names.size, MAP_DETOURS.length, 'route names are unique');
   for (const d of MAP_DETOURS) {
     assert.equal(typeof d.help, 'string');
     assert.ok(d.help.trim().length > 0, `${routeName(d)} has help`);
-    assert.ok(d.help.replace(/\[\[|\]\]/g, '').split(/\s+/).length <= 80, `${routeName(d)} help is at most 80 words`);
-    for (const [, name] of d.help.matchAll(/\[\[([^\]]*)\]\]/g)) {
-      assert.ok(names.has(name), `${routeName(d)} mentions "${name}", which is no route`);
+    assert.ok(shownWords(d.help).split(/\s+/).length <= 80, `${routeName(d)} help is at most 80 words`);
+    for (const name of markersOf(d.help)) {
+      assert.ok(isHelpName(name), `${routeName(d)} mentions "${name}", which has no help`);
       assert.notEqual(name, routeName(d), `${routeName(d)} does not link to itself`);
     }
     assert.doesNotMatch(d.help.replace(/\[\[[^\]]*\]\]/g, ''), /\[\[|\]\]/, `${routeName(d)} has a stray marker`);
+    // Every mention of another stage, and of a loop, is a link (SP-800).
+    const bare = d.help.replace(/\[\[[^\]]*\]\]/g, '');
+    for (const stage of STAGE_NAMES) assert.doesNotMatch(bare, new RegExp(`\\b${stage}\\b`), `${routeName(d)} names ${stage} without a link`);
+    assert.doesNotMatch(bare, /\b(build|review|intake) loop\b|\brelay\b/, `${routeName(d)} names a loop without a link`);
   }
+});
+
+test('all eight stages have a help text of at most 120 words whose links are real, never to itself (SP-800)', () => {
+  assert.deepEqual(Object.keys(STAGE_HELP).sort(), [...STAGE_NAMES].sort());
+  for (const stage of STAGE_NAMES) {
+    const text = STAGE_HELP[stage];
+    assert.ok(shownWords(text).split(/\s+/).length <= 120, `${stage} help is at most 120 words`);
+    for (const name of markersOf(text)) {
+      assert.ok(isHelpName(name), `${stage} links "${name}", which has no help`);
+      assert.notEqual(name, stage, `${stage} does not link to itself`);
+    }
+    assert.doesNotMatch(text.replace(/\[\[[^\]]*\]\]/g, ''), /\[\[|\]\]/, `${stage} has a stray marker`);
+  }
+});
+
+test('each stage text links every arrow into and out of it, and names no other stage or loop unlinked (SP-800)', () => {
+  for (const stage of STAGE_NAMES) {
+    const linked = new Set(markersOf(STAGE_HELP[stage]));
+    for (const d of MAP_DETOURS.filter((x) => x.from === stage || x.to === stage)) assert.ok(linked.has(routeName(d)), `${stage} links ${routeName(d)}`);
+    const bare = STAGE_HELP[stage].replace(/\[\[[^\]]*\]\]/g, '');
+    for (const other of STAGE_NAMES.filter((n) => n !== stage)) assert.doesNotMatch(bare, new RegExp(`\\b${other}\\b`), `${stage} names ${other} without a link`);
+    assert.doesNotMatch(bare, /\b(build|review|intake) loop\b|\brelay\b/, `${stage} names a loop without a link`);
+  }
+});
+
+test('the Building help links In review, the Building → In review arrow and the build loop (SP-800)', () => {
+  const linked = markersOf(STAGE_HELP.Building);
+  for (const want of ['In review', 'Building → In review', 'loop:build']) assert.ok(linked.includes(want), `Building links ${want}`);
+});
+
+test('a loop help is the Docs page text itself, not a copy (SP-800)', () => {
+  for (const loop of LOOP_QUEUE_STAGES) {
+    const help = helpOf(`loop:${loop.id}`);
+    assert.ok(help.html.includes(escapeHtml(loop.copy)), `${loop.id} shows the Docs text`);
+  }
+  assert.equal(helpOf('loop:nobody'), null);
+  assert.equal(helpOf('Nowhere'), null);
+  assert.equal(helpOf('Building').title, 'Building');
+  assert.equal(helpOf('loop:build').title, 'Build Loop');
+  const src = readFileSync(WEB('render-console.mjs'), 'utf8');
+  assert.doesNotMatch(src, /The build lane runs the loop-build skill/, 'the loop text is not copied into the Console');
+});
+
+test('a stage and a loop marker become buttons naming that help, and the text stays escaped (SP-800)', () => {
+  const html = helpOf('Queued').html;
+  assert.match(html, /<button type="button" class="link route-link" data-help="Rework">Rework<\/button>/);
+  assert.match(html, /<button type="button" class="link route-link" data-help="loop:build">build loop<\/button>/);
+  assert.match(html, /data-route="Queued → Building">Queued → Building<\/button>/);
+  assert.doesNotMatch(html, /\[\[|\]\]/);
+  assert.equal(routeHelpHtml({ help: '<b> [[loop:nobody|a loop]] [[Live]]' }), '&lt;b&gt; a loop <button type="button" class="link route-link" data-help="Live">Live</button>');
+});
+
+test('a stage name is a button, and the page opens the stage help from the background, not from a tile (SP-800)', () => {
+  const html = renderConsole({ projects: [ALPHA], tickets: [consoleTicket({ status: 'Building' })] }, CONSOLE_NOW);
+  assert.equal([...html.matchAll(/<button type="button" class="stage-name" aria-haspopup="dialog">/g)].length, MAP_AREAS.length);
+  assert.match(DETOURS_KEY, /empty part of a stage/);
+  const page = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(page, /area\.addEventListener\('click'/);
+  assert.match(page, /e\.target\.closest\('a, summary, details, button, input, select, textarea, \.tile, \.link-icon'\)/);
+  assert.match(page, /if \(own && own !== name\) return;/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.map-area \{ cursor: pointer; \}/);
+  assert.match(css, /\.map-area h2 \.stage-name:focus-visible \{ outline: 2px solid var\(--focus-ring-color\)/);
+  assert.doesNotMatch(page, /style="/);
 });
 
 test('route help turns each mention into a button naming that route, and escapes the rest (SP-685)', () => {
@@ -1141,7 +1214,7 @@ test('each arrow can be reached by keyboard, and the Console page wires the help
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.map-detours \.detour:focus-visible \.detour-line \{[^}]*stroke: var\(--focus-ring-color\)/);
   assert.doesNotMatch(css, /\.map-detours \.detour:focus-visible \{[^}]*outline: 2px/);
-  assert.match(page, /show\(b\.dataset\.route\); title\.focus\(\)/);
+  assert.match(page, /show\(b\.dataset\.route \?\? b\.dataset\.help\); title\.focus\(\)/);
   assert.match(page, /<h2 id="route-help-title" tabindex="-1">/);
   assert.match(css, /dialog\.route-help \{[^}]*min-width: min\(\d+px, 100%\);/);
 });
