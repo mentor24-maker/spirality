@@ -37,6 +37,10 @@ export const ASKED_COUNT = 8;
 /** The word limits of the task-title rule: a kept title has this many words, at least and at most. */
 export const MIN_TITLE_WORDS = 5;
 export const MAX_TITLE_WORDS = 10;
+/** Eleven words is allowed only when cutting one loses meaning (SP-775): kept after every 5 to 10 word title. */
+export const OUTER_TITLE_WORDS = 11;
+/** How many alternatives the star beside a ticket's title offers (SP-775). */
+export const ALTERNATIVE_COUNT = 3;
 /** A suggested title this long or longer makes the answer a bad one. */
 export const MAX_TITLE_LENGTH = 120;
 /** How long one run may take before it is stopped. */
@@ -244,29 +248,34 @@ export function wordCount(title) {
 }
 
 /**
- * Five of the titles, in the order given: the first five that run 5 to 10
- * words (the task-title rule). When fewer than five do, the rest are filled
- * from the others, those closest to the limits first, so the answer is
- * never short; the box keeps the rule as far as the model let it.
+ * `count` of the titles, in the order given: the first that run 5 to 10
+ * words (the task-title rule), then those of 11 words, then, when still
+ * short, the rest closest to the limits first, so the answer is never short;
+ * the box keeps the rule as far as the model let it.
  */
-function keepFive(titles) {
+function keepSome(titles, count) {
   const fits = (t) => { const n = wordCount(t); return n >= MIN_TITLE_WORDS && n <= MAX_TITLE_WORDS; };
-  const kept = titles.filter(fits).slice(0, SUGGESTION_COUNT);
-  if (kept.length < SUGGESTION_COUNT) {
+  const outer = (t) => wordCount(t) === OUTER_TITLE_WORDS;
+  const kept = titles.filter(fits).slice(0, count);
+  for (const t of titles.filter(outer)) if (kept.length < count) kept.push(t);
+  if (kept.length < count) {
     const miss = (t) => { const n = wordCount(t); return n < MIN_TITLE_WORDS ? MIN_TITLE_WORDS - n : n - MAX_TITLE_WORDS; };
     const rest = titles.filter((t) => !kept.includes(t)).sort((a, b) => miss(a) - miss(b));
-    kept.push(...rest.slice(0, SUGGESTION_COUNT - kept.length));
+    kept.push(...rest.slice(0, count - kept.length));
   }
   return titles.filter((t) => kept.includes(t));
 }
 
 /**
- * The five titles in a run's answer, or a `bad-answer` error saying what was
- * wrong. Blank lines are skipped; a repeat (ignoring case) is dropped before
- * counting, so five lines with one repeat is four titles, a bad answer.
+ * The titles in a run's answer, or a `bad-answer` error saying what was
+ * wrong: `count` of them (five unless the caller says three, SP-775). Blank
+ * lines are skipped; a repeat (ignoring case), and a title equal to `current`
+ * when one is given, is dropped before counting, so five lines with one
+ * repeat is four titles, a bad answer.
  */
-export function readTitles(text) {
+export function readTitles(text, { count = SUGGESTION_COUNT, current = null } = {}) {
   const seen = new Set();
+  if (current != null) seen.add(String(current).trim().toLowerCase());
   let titles = [];
   for (const line of String(text ?? '').split(/\r?\n/)) {
     const title = cleanLine(line);
@@ -276,10 +285,10 @@ export function readTitles(text) {
     seen.add(key);
     titles.push(title);
   }
-  if (titles.length < SUGGESTION_COUNT || titles.length > ASKED_COUNT) {
-    throw new TitleSuggestError('bad-answer', `the suggester gave ${titles.length} different title${titles.length === 1 ? '' : 's'}, not ${SUGGESTION_COUNT} to ${ASKED_COUNT}.`);
+  if (titles.length < count || titles.length > ASKED_COUNT) {
+    throw new TitleSuggestError('bad-answer', `the suggester gave ${titles.length} different title${titles.length === 1 ? '' : 's'}, not ${count} to ${ASKED_COUNT}.`);
   }
-  titles = keepFive(titles);
+  titles = keepSome(titles, count);
   const long = titles.find((t) => t.length >= MAX_TITLE_LENGTH);
   if (long) {
     throw new TitleSuggestError('bad-answer', `a suggested title is ${long.length} characters long; each must be under ${MAX_TITLE_LENGTH}.`);
@@ -305,13 +314,14 @@ export function titlesPrompt(file = SKILL_FILE, read = (p) => readFileSync(p, 'u
 }
 
 /**
- * Run `claude -p` with the skill and answer the five titles. `command` is
+ * Run `claude -p` with the skill and answer the titles (five; `count` and
+ * `current` make it the star's three, none equal to the ticket's title). `command` is
  * the `claude` to run (claudeCommandOf), `timeoutMs` the limit, `run` the
  * spawn to use (a test may watch it), `token` the long-lived sign-in
  * (CLAUDE_TOKEN_VAR) for the run's environment, or null to run on the
  * machine's own sign-in as before. Rejects with a TitleSuggestError.
  */
-export async function suggestTitles({ description, title = null }, { local = null, fetchImpl, log = () => {}, ...claudeOptions } = {}) {
+export async function suggestTitles({ description, title = null }, { local = null, fetchImpl, log = () => {}, count = SUGGESTION_COUNT, current = null, ...claudeOptions } = {}) {
   if (typeof description !== 'string' || !description.trim()) {
     throw new TitleSuggestError('no-description', 'a description is needed to suggest titles from.');
   }
@@ -323,16 +333,16 @@ export async function suggestTitles({ description, title = null }, { local = nul
     } catch (err) {
       throw new TitleSuggestError('failed', `the suggest-titles skill could not be read (${err.message}).`);
     }
-    const attempt = await localFirst({ system: prompt, input: suggestInput({ description, title }), read: readTitles }, { config: local, fetchImpl });
+    const attempt = await localFirst({ system: prompt, input: suggestInput({ description, title }), read: (text) => readTitles(text, { count, current }) }, { config: local, fetchImpl });
     log(answeredLine('suggest-titles', attempt));
     if (attempt.value) return attempt.value;
   } else {
     log(answeredLine('suggest-titles', { reason: 'not-configured' }));
   }
-  return suggestTitlesWithClaude({ description, title }, claudeOptions);
+  return suggestTitlesWithClaude({ description, title }, { ...claudeOptions, count, current });
 }
 
-function suggestTitlesWithClaude({ description, title = null }, { command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
+function suggestTitlesWithClaude({ description, title = null }, { count = SUGGESTION_COUNT, current = null, command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
   let prompt;
   try {
     prompt = titlesPrompt(skillFile);
@@ -373,7 +383,7 @@ function suggestTitlesWithClaude({ description, title = null }, { command = 'cla
         return;
       }
       try {
-        finish(resolve, readTitles(hideToken(out, token)));
+        finish(resolve, readTitles(hideToken(out, token), { count, current }));
       } catch (e) {
         finish(reject, e);
       }

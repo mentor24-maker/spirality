@@ -5930,3 +5930,48 @@ test('the Claude account switch route (SP-642): anyone reads it on the home proj
     await f.cleanup();
   }
 });
+
+test('POST /tickets/:id/suggest-titles answers three titles, none the current name, and writes nothing (SP-775)', async () => {
+  const f = await fixture();
+  try {
+    const t = f.store.fileTicket({ project: 'alpha', name: 'Add a title suggester', description: 'Offer better titles: quokka-77', status: 'queued', actor: f.machine.id });
+    const six = ['Add a title suggester', 'Suggest better titles beside the ticket title', 'Offer three titles on Task Details', 'Show a star after the ticket title', 'Rename a task from three choices', 'Let the tracker rewrite titles'];
+    const good = stubClaude(f.dir, 'star', `process.stdout.write(${JSON.stringify(six.join('\n'))});`);
+    const at = await f.serve(f.store, { claudeCommand: good.command, suggestTimeoutMs: 5000 });
+    const path = `/tickets/${t.id}/suggest-titles`;
+    const before = JSON.stringify([f.store.listTickets('alpha'), f.store.listEvents(t.id)]);
+    const ok = await f.call('POST', path, { at, token: f.humanToken, body: {} });
+    assert.equal(ok.status, 200, ok.text);
+    assert.equal(ok.body.titles.length, 3);
+    assert.equal(new Set(ok.body.titles).size, 3, 'three different titles');
+    assert.ok(!ok.body.titles.includes('Add a title suggester'), 'never the current title');
+    assert.match(good.seen().input, /quokka-77/, 'the description is what it works from');
+    assert.equal(JSON.stringify([f.store.listTickets('alpha'), f.store.listEvents(t.id)]), before, 'nothing written');
+    const thread = await f.call('GET', `/tickets/${t.id}/thread`, { at, token: f.humanToken });
+    assert.equal(thread.body.canEdit, true);
+
+    // Garbled: a plain refusal, nothing changed. Unknown ticket: 404. No token: 401.
+    const bad = stubClaude(f.dir, 'badstar', `process.stdout.write('a\\nb');`);
+    const badAt = await f.serve(f.store, { claudeCommand: bad.command, suggestTimeoutMs: 5000 });
+    assert.equal((await f.call('POST', path, { at: badAt, body: {} })).status, 502);
+    assert.equal((await f.call('POST', '/tickets/AL-999/suggest-titles', { at, body: {} })).status, 404);
+    assert.equal((await f.call('POST', path, { at, token: null, body: {} })).status, 401);
+  } finally { await f.cleanup(); }
+});
+
+test('POST /tickets/:id/suggest-titles is 403 cannot-edit for a viewer, and claude never starts (SP-775)', async () => {
+  const f = await fixture();
+  try {
+    const t = f.store.fileTicket({ project: 'alpha', name: 'Add a title suggester', description: 'run:no', status: 'queued', actor: f.machine.id });
+    const gate = gatedClaude(f.dir, 'starviewer');
+    const at = await f.serve(f.store, { claudeCommand: gate.command, suggestTimeoutMs: 10000 });
+    const v = memberOf(f, 'Vera', 'viewer');
+    const r = await f.call('POST', `/tickets/${t.id}/suggest-titles`, { at, token: v.token, body: {} });
+    assert.equal(r.status, 403, r.text);
+    assert.equal(r.body.error, 'cannot-edit');
+    const thread = await f.call('GET', `/tickets/${t.id}/thread`, { at, token: v.token });
+    assert.equal(thread.body.canEdit, false);
+    await new Promise((res) => setTimeout(res, 200));
+    assert.deepEqual(gate.started(), [], 'no run started');
+  } finally { await f.cleanup(); }
+});

@@ -175,12 +175,11 @@ setting the status back to `Queued`.
 
 ### Titles
 
-A ticket's name is **a short, plain statement of what the ticket does**. Start
-with a verb (Move, Add, Show, Remove, Fix), name the thing, and keep it short:
-no colon, no sentence about who is stuck. The why goes in the description.
-
-- Good: "Move WaveCenter from ClickUp to Spirality tracker"
-- Not: "WaveCenter still runs on ClickUp: move it to the tracker"
+The one rule for a ticket's name is the task-title skill
+(`.claude/skills/task-title/SKILL.md`, next to the other skills): fewer than
+12 words, an instruction, every key word in. It is kept in that one file, so
+this page does not repeat it. The star beside a title on the Task Details page
+offers three titles written to it (SP-775).
 
 A pull request's title is still the ticket's name, byte for byte.
 

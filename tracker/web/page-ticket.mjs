@@ -111,6 +111,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
       </div>
     </section>
     ${inline ? renderFilesMade(t) : ''}`;
+  wireTitleStar(t);
   wireCopyButtons();
   wirePipeline();
   refreshPipeline();
@@ -381,6 +382,71 @@ const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outc
  * is typed elsewhere on the page (the reply box, an open description edit,
  * an unsaved name or tag), so a save never wipes it.
  */
+/**
+ * The star after the title (SP-775). A click asks the tracker for three
+ * alternative titles and lists them under the title, with Suggest Again and
+ * Keep Current Title. Nothing is renamed until one is clicked: then the
+ * existing PATCH sends the name with the version the page was drawn with, the
+ * ticket is read back, and the page is drawn again with a line saying so. The
+ * list marks itself data-holds-beat so the timed redraw leaves it open.
+ */
+function wireTitleStar(t) {
+  const star = main.querySelector('button.title-star');
+  const box = main.querySelector('.title-ideas');
+  if (!star || !box) return;
+  const close = () => { box.hidden = true; box.replaceChildren(); box.removeAttribute('data-holds-beat'); star.disabled = false; };
+  const line = (text, kind = 'quiet') => {
+    const p = document.createElement('p');
+    p.className = kind;
+    p.setAttribute('role', 'status');
+    p.textContent = text;
+    return p;
+  };
+  const rename = async (title) => {
+    for (const b of box.querySelectorAll('button')) b.disabled = true;
+    showMessage({ kind: 'info', text: 'Renaming…' });
+    try {
+      await api('PATCH', `/tickets/${encodeURIComponent(t.id)}`, { name: title, ifVersion: t.version });
+      const stored = await api('GET', `/tickets/${encodeURIComponent(t.id)}`);
+      if (stored?.name !== title) throw new Error('the tracker did not answer with the new title.');
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was not changed.');
+      for (const b of box.querySelectorAll('button')) b.disabled = false;
+      if (err instanceof Refused && err.status === 409) return showMessage({ kind: 'error', text: `Not renamed: ${MOVED_MESSAGE}` });
+      return showMessage({ kind: 'error', text: `Not renamed: ${err.message}` });
+    }
+    try {
+      await drawAgain(() => drawTicket(t.id, { text: `Title changed to \u201c${title}\u201d.` }));
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was changed, but the page could not show it.');
+      showMessage({ kind: 'error', text: `Renamed, but the page could not refresh (${err.message}). Reload to see the ticket as stored.` });
+    }
+  };
+  const ask = async () => {
+    star.disabled = true;
+    box.hidden = false;
+    box.setAttribute('data-holds-beat', '');
+    box.replaceChildren(line('Suggesting titles…'));
+    let titles;
+    try {
+      ({ titles } = await api('POST', `/tickets/${encodeURIComponent(t.id)}/suggest-titles`, {}));
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was not changed.');
+      close();
+      return showMessage({ kind: 'error', text: err instanceof Refused ? err.message : 'No titles could be suggested this time. Try again.' });
+    }
+    star.disabled = false;
+    box.innerHTML = `<ul class="title-choices">${titles.map((title) => `<li><button type="button" class="btn title-idea">${escapeHtml(title)}</button></li>`).join('')}</ul>
+      <div class="title-ideas-actions"><button type="button" class="btn title-again">Suggest Again</button><button type="button" class="btn title-keep">Keep Current Title</button></div>`;
+    const list = box.querySelector('ul');
+    list.querySelectorAll('button.title-idea').forEach((button, at) => button.addEventListener('click', () => rename(titles[at])));
+    box.querySelector('button.title-again').addEventListener('click', ask);
+    box.querySelector('button.title-keep').addEventListener('click', close);
+    list.querySelector('button')?.focus();
+  };
+  star.addEventListener('click', ask);
+}
+
 function wireEditPanel(t) {
   const panel = main.querySelector('details.edit');
   if (!panel) return;

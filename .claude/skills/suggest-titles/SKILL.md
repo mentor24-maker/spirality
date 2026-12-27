@@ -19,15 +19,16 @@ Description: <what the person wrote about the task>
 Title: <the title they typed, or this line is missing>
 ```
 
-Write **eight** titles for that task. The tracker keeps the first five that
-run 5 to 10 words, so count the words in each title and rewrite any over ten
-before you print it.
+Write **eight** titles for that task. The tracker keeps the first that run
+5 to 10 words (11 only when cutting a word loses meaning), so count the words
+in each title and rewrite any over ten before you print it.
 
 ## Each title
 
 - Follows the task-title rule (`.claude/skills/task-title/SKILL.md`), which
-  the tracker adds below these steps when it runs this skill: 5 to 10 words,
-  a verb first, never the problem first.
+  the tracker adds below these steps when it runs this skill: fewer than 12
+  words (5 to 10 preferred), an instruction, every key word in and the most
+  important first, never the problem first.
 - Is one line, with no numbering and no full stop at the end.
 
 When a title was typed, treat it as the person's starting point: make the

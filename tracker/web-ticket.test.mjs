@@ -2130,3 +2130,15 @@ test('the recommendation strength badge is drawn as a coloured circle beside the
   for (let n = 1; n <= 5; n++) assert.match(css, new RegExp(`\\.strength-${n} \\{ color: var\\(--strength-${n}\\); background: var\\(--strength-${n}-bg\\); \\}`));
   assert.match(css, /\.strength \{[^}]*border: 2px solid currentColor;/);
 });
+
+test('SP-775: the heading carries the Suggest Better Titles star only when the person may edit', async () => {
+  const { renderQuickAction } = await import('./web/render.mjs');
+  const t = { name: 'Add a title suggester', description: 'Words.', tags: [], comments: [], status: 'queued' };
+  const editable = renderQuickAction({ ...t, canEdit: true });
+  assert.match(editable, /<h1>Add a title suggester<button type="button" class="title-star" aria-label="Suggest Better Titles" title="Suggest Better Titles"><img src="\/web\/title-star\.png" alt="" width="24" height="24"><\/button><\/h1>/);
+  assert.match(editable, /<div class="title-ideas" hidden><\/div>/);
+  for (const cannot of [{ ...t, canEdit: false }, t]) {
+    const html = renderQuickAction(cannot);
+    assert.doesNotMatch(html, /title-star|title-ideas/);
+  }
+});
