@@ -227,7 +227,7 @@ function sweepScratch(t, projects) {
   ].join('\n'));
   writeFileSync(join(s.repo, 'bin', 'npm'), [
     '#!/bin/sh',
-    `case "$*" in *bus-post*) echo "bus-post project=$SPIRALITY_PROJECT" >> "${join(s.repo, 'bus-calls')}"; for a in "$@"; do f="$a"; done; cat "$f" >> "${join(s.repo, 'bus-bodies')}"; exit "\${NPM_BUS_EXIT:-0}" ;; esac`,
+    `case "$*" in *bus-post*) echo "bus-post project=$SPIRALITY_PROJECT" >> "${join(s.repo, 'bus-calls')}"; for a in "$@"; do f="$a"; done; cat "$f" >> "${join(s.repo, 'bus-bodies')}"; [ -n "\${NPM_BUS_SAY:-}" ] && echo "$NPM_BUS_SAY"; exit "\${NPM_BUS_EXIT:-0}" ;; esac`,
     // pause-check (SP-807): exit 3 for the project whose folder name is in NPM_PAUSED_FOR.
     'case "$*" in *pause-check*) case "$SPIRALITY_PROJECT" in */${NPM_PAUSED_FOR:-no-such}) echo "paused by Dane at now — not starting the relay pass"; exit 3 ;; */${NPM_UNREADABLE_FOR:-no-such}) echo "could not read the pipeline settings, so the relay pass is treated as PAUSED"; exit 3 ;; esac; exit 0 ;; esac',
     `echo "$(pwd) project=$SPIRALITY_PROJECT $*" >> "${join(s.repo, 'calls')}"`,
@@ -623,6 +623,31 @@ test('a project that is healthy again forgets its first-seen and behind times, t
   for (const n of ['alpha-relay.worktree-firstseen', 'alpha-relay.worktree-behind', 'old-relay.worktree-skip-firstseen', 'old-relay.worktree-skip-behind']) assert.ok(!existsSync(logf(s, n)), n);
   assert.ok(existsSync(logf(s, 'com.bare-relay.worktree-skip-firstseen')), 'a project still skipped keeps its time');
   assert.equal(posts(s).length, 0);
+});
+
+test('a pause is asked about on every wake, so a behind time under 2 hours old is forgotten too (SP-807)', (t) => {
+  const s = sweepScratch(t, { beta: true });
+  writeFileSync(logf(s, 'beta-relay.worktree-cleanup'), ago(3 * DAY));
+  writeFileSync(logf(s, 'beta-relay.worktree-behind'), ago(HOUR + 50 * 60));
+  uncleared(s, [], { NPM_PAUSED_FOR: 'beta' });
+  assert.ok(!existsSync(logf(s, 'beta-relay.worktree-behind')), 'the paused wake clears it, though it was under 2 hours old');
+  uncleared(s);
+  assert.equal(posts(s).length, 0, 'the first wake after the unpause posts none');
+});
+
+test('an ALARM that may have been saved (exit 124, or a read-back that failed) is not sent again every wake (SP-807)', (t) => {
+  for (const [env, said] of [[{ NPM_BUS_EXIT: '124' }, /may have landed but could not be confirmed \(bus-post exit 124\)/], [{ NPM_BUS_EXIT: '1', NPM_BUS_SAY: 'Comment did NOT land intact: id 5 not found on the task.' }, /could not be confirmed \(bus-post exit 1\)/]]) {
+    const s = sweepScratch(t, { alpha: true });
+    writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), ago(2 * DAY));
+    writeFileSync(logf(s, 'alpha-relay.worktree-behind'), ago(3 * HOUR));
+    const r = uncleared(s, [], env);
+    assert.match(r.stdout, said);
+    assert.match(r.stdout, /returned 0/);
+    assert.ok(existsSync(logf(s, 'alpha-relay.worktree-alarm')), 'the alarm time is kept');
+    uncleared(s, [], env);
+    uncleared(s, [], env);
+    assert.equal(posts(s).length, 1, 'three wakes, one post');
+  }
 });
 
 test('a failed ALARM post is said and tried again on the next wake (SP-807)', (t) => {

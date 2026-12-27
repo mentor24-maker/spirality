@@ -330,7 +330,7 @@ relay_uncleared_one() {
   local kept="$stem-relay.worktree-"
   [ -n "$skipreason" ] && kept="$stem-relay.worktree-skip-"
   local stamp_file="$LOG_DIR_U/$stem-relay.worktree-cleanup" first_file="$LOG_DIR_U/${kept}firstseen" behind_file="$LOG_DIR_U/${kept}behind" alarm_file="$LOG_DIR_U/$stem-relay.worktree-alarm"
-  local now last first behind posted reason="" when body status n="" rest pline
+  local now last first behind posted reason="" when body status n="" rest pline out
   now="$(date +%s)"
   last=""
   if [ -z "$skipreason" ]; then
@@ -352,17 +352,7 @@ relay_uncleared_one() {
     fi
     [ $((now - first)) -le "$RELAY_UNCLEARED_AFTER" ] && return 0
   fi
-  # Still behind on a LATER wake: the first wake that finds it behind only notes the time.
-  if [ -z "$DRY_U" ]; then
-    behind="$(relay_uncleared_read "$behind_file" "$now")"
-    if [ -z "$behind" ]; then
-      relay_uncleared_save "$behind_file" "$now" \
-        || echo "[relay] worktrees ($name): behind on its clean-up, but the time could not be saved to $behind_file, so it cannot be alarmed about until that file can be written."
-      return 0
-    fi
-    [ $((now - behind)) -lt "$RELAY_UNCLEARED_RECHECK" ] && return 0
-  fi
-  # Paused on purpose: exit 3 of the door's pause-check for that project's relay,
+  # Paused on purpose (asked on EVERY wake, before the behind time is looked at or written, so a pause never leaves one behind): exit 3 of the door's pause-check for that project's relay,
   # and its line starts "paused by". Exit 3 with any other line is a setting that
   # could not be read: said every time, and the alarm goes on.
   if [ -n "$checkout" ]; then
@@ -377,6 +367,16 @@ relay_uncleared_one() {
         *) echo "[relay] worktrees ($name): its pause setting could not be read ($(printf '%s' "$pline" | head -n 1 | cut -c1-160)), so it is NOT treated as paused." ;;
       esac
     fi
+  fi
+  # Still behind on a LATER wake: the first wake that finds it behind only notes the time.
+  if [ -z "$DRY_U" ]; then
+    behind="$(relay_uncleared_read "$behind_file" "$now")"
+    if [ -z "$behind" ]; then
+      relay_uncleared_save "$behind_file" "$now" \
+        || echo "[relay] worktrees ($name): behind on its clean-up, but the time could not be saved to $behind_file, so it cannot be alarmed about until that file can be written."
+      return 0
+    fi
+    [ $((now - behind)) -lt "$RELAY_UNCLEARED_RECHECK" ] && return 0
   fi
   # At most one a day per project.
   posted="$(relay_uncleared_read "$alarm_file" "$now")"
@@ -411,17 +411,26 @@ relay_uncleared_one() {
     return 0
   fi
   printf '%s\n' "ALARM: $slug: $name's finished worktrees have gone more than a day without a finished clean-up. Last cleared: $when. Why: $reason." > "$body"
+  out="$(mktemp "${TMPDIR:-/tmp}/relay-worktree-cleanup-out.XXXXXX" 2>/dev/null)" || out=/dev/null
   (cd "$REPO_U" && env -u SPIRALITY_PROJECT SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 \
     RUN_WITH_TIME_LIMIT_POLL=1 RUN_WITH_TIME_LIMIT_GRACE=5 \
     "$REPO_U/scripts/run_with_time_limit.sh" "${RELAY_WORKTREE_CLEANUP_POST_LIMIT_SECONDS:-90}" -- \
-    npm run --silent clickup -- bus-post --body-file "$body") >/dev/null 2>&1 </dev/null
+    npm run --silent clickup -- bus-post --body-file "$body") >"$out" 2>&1 </dev/null
   status=$?
   rm -f "$body"
   if [ "$status" -ne 0 ]; then
-    rm -f "$alarm_file" 2>/dev/null
-    echo "[relay] worktrees ($name): uncleared (last cleared: $when), and the ALARM did NOT land (bus-post exit $status). The next wake tries again."
+    # The message may have been SAVED before the failure (the 90-second limit, or a
+    # read-back that did not match): keep the alarm time then, or every wake texts again.
+    if [ "$status" -eq 124 ] || { [ "$out" != /dev/null ] && grep -q "did NOT land intact" "$out" 2>/dev/null; }; then
+      echo "[relay] worktrees ($name): uncleared (last cleared: $when), and the ALARM may have landed but could not be confirmed (bus-post exit $status). It is NOT sent again for a day."
+    else
+      rm -f "$alarm_file" 2>/dev/null
+      echo "[relay] worktrees ($name): uncleared (last cleared: $when), and the ALARM did NOT land (bus-post exit $status). The next wake tries again."
+    fi
+    [ "$out" != /dev/null ] && rm -f "$out"
     return 0
   fi
+  [ "$out" != /dev/null ] && rm -f "$out"
   echo "[relay] worktrees ($name): uncleared (last cleared: $when): posted an ALARM on the bus (not again for a day)."
   return 0
 }
