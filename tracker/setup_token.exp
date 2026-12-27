@@ -1,0 +1,29 @@
+#!/usr/bin/expect -f
+# Runs `claude setup-token` in a terminal of its own, for the tracker's
+# Settings page (SP-798). setup-token draws only in a terminal, and the
+# tracker is a background service with none, so expect (part of macOS) gives
+# it one. This only passes text both ways: what claude draws goes to standard
+# output, and each line on standard input is typed to it. All the reading is
+# tracker/claudeSetupToken.mjs's. Nothing is logged here and no value is ever
+# an argument. The terminal is very wide so the link and the token are never
+# broken over two lines. It ends when claude does, or when standard input closes.
+#
+#   expect -f tracker/setup_token.exp <claude>
+log_user 0
+set timeout -1
+set stty_init "rows 50 columns 2000 -echo"
+fconfigure stdout -translation binary -buffering none
+fconfigure stdin -blocking 0 -buffering line
+spawn -noecho [lindex $argv 0] setup-token
+fileevent stdin readable {
+  if {[gets stdin line] >= 0} {
+    send -- "$line\r"
+  } elseif {[eof stdin]} {
+    catch {exec kill [exp_pid]}
+    exit 0
+  }
+}
+expect {
+  -re {.+} { puts -nonewline $expect_out(0,string); flush stdout; exp_continue }
+  eof {}
+}

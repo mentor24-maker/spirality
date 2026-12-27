@@ -66,8 +66,8 @@ export function dopplerAccess({
 }
 
 /**
- * How the server writes to Doppler: only the Reporting page's Switch Account
- * control does (SP-642), and only through its own token, the file the project
+ * How the server writes to Doppler: only the Settings page's AI Account
+ * section does (SP-642, SP-798), and only through its own token, the file the project
  * config's `dopplerWriteTokenFile` names. That token can write the project's
  * `dopplerConfig`; the lanes' token (above) stays read-only. There is no
  * fallback to the machine's own login (locked at boot, and wider than this

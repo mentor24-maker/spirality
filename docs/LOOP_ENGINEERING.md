@@ -366,20 +366,26 @@ that already have a token, with no new token and no browser:
 bash scripts/claude_account_switch.sh <account>   # refuses an account with no stored token; reads the switch back
 ```
 
-The same switch is a control on the tracker's Settings > Pipeline Controls tab
-(SP-642, moved there by SP-665): **Claude Account** names the account the lanes
-will sign in with, and the project's operator picks another stored account under
-**Switch Account**. Reporting > API Usage keeps **Account in Use**, read-only,
-with a link to Settings.
+The same switch, and adding an account, are on the tracker's Settings >
+Pipeline Controls tab (SP-642, SP-665, SP-798): **AI Account** names the
+account the lanes sign in with and lists every stored one with its usage, and
+the project's operator selects one and presses **Switch to:**. Adding one there
+runs `claude setup-token` on the Mini in a terminal of its own
+(`tracker/claudeSetupToken.mjs`, through macOS's `expect`): the operator opens
+its link, pastes the one-time code back, and the token goes from that run to
+Doppler on standard input. It is never sent to the page, logged or put on a
+command line. The steps are in
+[SWITCHING_CLAUDE_ACCOUNTS.md](SWITCHING_CLAUDE_ACCOUNTS.md), section 4.
+Reporting > API Usage keeps **Account in Use**, read-only, with a link to
+Settings.
 The tracker writes `CLAUDE_ACCOUNT` through its own Doppler token (the file the
 manifest's `dopplerWriteTokenFile` names; the lanes' token stays read-only),
 reads it back, wakes the three lanes so a usage-limit pause on the old account
 lifts at once (SP-640), and shows the new account only after the read-back. A
 refused account, write or read-back says why on the page and leaves the old
 account showing. When a usage limit has moved the lanes to the next stored
-account (SP-641), **Claude Account** shows that account and says the switch's
-account is out until when; the picker lists every stored account but the one the
-switch names. Without that file the page shows the account and says the
+account (SP-641), **AI Account** shows that account and says the switch's
+account is out until when. Without that file the page shows the account and says the
 control is off.
 
 Each lane's next pass reads the switch and token; nothing needs restarting for

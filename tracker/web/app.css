@@ -628,6 +628,25 @@ form.usage-filter, form.list-filter { display: flex; flex-wrap: wrap; gap: var(-
 table.usage-list td.count, table.usage-list td.at, table.usage-list td.ticket, table.usage-by-model td.count { white-space: nowrap; }
 table.usage-list td.action, table.usage-list td.model { overflow-wrap: anywhere; }
 table.usage-by-model tr.all td { font-weight: 700; }
+/* AI Account on Settings (SP-798). */
+section.ai-account { margin-bottom: var(--space-7); }
+section.ai-account h2 { font-size: var(--text-xl); }
+section.ai-account h3 { margin: var(--space-6) 0 var(--space-3); font-size: var(--text-lg); }
+section.ai-account .section-head { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin: var(--space-6) 0 var(--space-3); }
+section.ai-account .section-head > h3 { margin: 0 auto 0 0; }
+table.ai-accounts td { vertical-align: top; }
+table.ai-accounts td.pick { width: 1%; }
+table.ai-accounts td .reading, table.ai-accounts td.status { white-space: nowrap; }
+table.ai-accounts td.status :is(.hint, .error) { display: block; max-width: 14rem; white-space: normal; }
+table.ai-accounts td.note-cell { min-width: 6rem; overflow-wrap: anywhere; }
+table.ai-accounts meter { display: block; width: 7rem; }
+section.ai-account .ai-code ol { margin: 0; padding-left: var(--space-6); }
+section.ai-account .ai-code li { margin-bottom: var(--space-3); }
+section.ai-account .switch-row { margin: var(--space-4) 0; }
+section.ai-account .ai-panel { margin: var(--space-6) 0; padding: var(--space-6); border: 1px solid var(--border-strong); border-radius: var(--radius-input); }
+section.ai-account .ai-panel h4 { margin: 0 0 var(--space-4); }
+section.ai-account .command { display: flex; gap: var(--space-3); align-items: flex-start; max-width: 32rem; }
+section.ai-account .command pre { flex: 1; min-width: 0; margin: 0; }
 section.add-usage { margin-bottom: var(--space-6); }
 form.create-usage input[type="number"], form.edit-usage input[type="number"] { width: var(--field-w-short); }
 /* A stage's colour from the Settings page (app.mjs drawReporting sets the properties). */
