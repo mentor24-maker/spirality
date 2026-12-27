@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN } from './web/render.mjs';
+import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
@@ -418,9 +418,9 @@ test('a Needs your input tile says "Needs Input", then "Feedback Received" in gr
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.tile-facts \.stage\.feedback-in \{ color: var\(--status-ok-ink\); \}/);
   // The words get a full-width line of their own on a Needs your input tile only, so they are not cut off.
-  assert.match(waiting, /<span class="tile-facts asking">/);
-  assert.match(answered, /<span class="tile-facts asking">/);
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Queued' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts">/);
+  assert.match(waiting, /<span class="tile-facts asking" data-fill="0\.\d+">/);
+  assert.match(answered, /<span class="tile-facts asking" data-fill="0\.\d+">/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Queued' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts" data-fill="0\.\d+">/);
   assert.match(css, /\.tile-facts\.asking \.stage \{ grid-column: 1 \/ -1; overflow: visible; white-space: normal;/);
 });
 
@@ -1238,4 +1238,35 @@ test('each Rework step is a true grey that wins over the feature colour, darker 
   assert.ok(!css.includes('--tile-shade-ink'));
   assert.match(css, /\.tile\.sent \.tile-facts \{ background: #ffffff; \}/);
   assert.match(css, /text-shadow: 0 0 6px var\(--tile-glow, #ffffff\)/);
+});
+
+test('a ribbon fills 4% a minute with its stage colour, up to 60%, and black words read on every stage colour at that ceiling (SP-776)', () => {
+  const at = (minutes) => ({ stageSince: new Date(CONSOLE_NOW - minutes * 60_000).toISOString() });
+  assert.equal(RIBBON_FILL_PER_MINUTE, 0.04);
+  assert.equal(RIBBON_FILL_CEILING, 0.6);
+  assert.equal(ribbonFill(at(0), CONSOLE_NOW), 0);
+  assert.equal(ribbonFill(at(1), CONSOLE_NOW), 0.04);
+  assert.equal(ribbonFill(at(8), CONSOLE_NOW), 0.32);
+  assert.equal(ribbonFill(at(15), CONSOLE_NOW), 0.6);
+  assert.equal(ribbonFill(at(600), CONSOLE_NOW), 0.6);
+  assert.equal(ribbonFill(at(1.9), CONSOLE_NOW), 0.04, 'whole minutes only');
+  assert.equal(ribbonFill({}, CONSOLE_NOW), 0);
+  assert.equal(ribbonFill({ stageSince: 'not a date' }, CONSOLE_NOW), 0);
+  assert.equal(ribbonFill(at(-5), CONSOLE_NOW), 0, 'a time in the future');
+  // The tile carries the value; a Live tile carries none.
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Building', ...at(8) }), ALPHA, CONSOLE_NOW), /<span class="tile-facts" data-fill="0\.32">/);
+  assert.doesNotMatch(renderConsoleTile(consoleTicket({ status: 'Live', ...at(8) }), ALPHA, CONSOLE_NOW), /data-fill/);
+  // The fill is a layer behind the words: no colour is typed into the CSS, the words are black.
+  const css = drawnCss();
+  assert.match(css, /\.tile-facts\.filled::before \{[^}]*background: var\(--ribbon-colour\); opacity: var\(--ribbon-fill\);/);
+  assert.match(css, /\.tile-facts\.filled \.stage\.feedback-in, \.tile-facts\.filled \.age \{ color: (?:var\(--ink-primary\)|#000000); \}/);
+  const page = readFileSync(new URL('./web/page-console.mjs', import.meta.url), 'utf8');
+  assert.match(page, /--ribbon-colour', look\.border/);
+  // Black over the stage colour at the ceiling, on white: contrast of 4.5 or better.
+  const ink = /--ink-primary: (#[0-9a-f]{6})/.exec(css)[1];
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  for (const colour of ['#cc0000', '#808080', '#ffd500', '#00cc00', '#03dffc', '#db6300', '#0033cc']) {
+    const mixed = '#' + hex(colour).map((c) => Math.round(c * RIBBON_FILL_CEILING + 255 * (1 - RIBBON_FILL_CEILING)).toString(16).padStart(2, '0')).join('');
+    assert.ok(contrast(ink, mixed) >= 4.5, `${ink} reads on ${colour} at the ceiling (${mixed})`);
+  }
 });
