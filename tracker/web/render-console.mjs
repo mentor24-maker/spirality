@@ -267,7 +267,7 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
     + `<span class="tile-picture">${picture}</span>`
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
-    + `<span class="tile-facts${asking ? ' asking' : ''}">`
+    + `<span class="tile-facts${asking ? ' asking' : ''}"${done ? '' : ` data-fill="${ribbonFill(t, now)}"`}>`
     + `<span class="fact stage${answered ? ' feedback-in' : ''}" data-stage="${escapeHtml(status)}"${stageTitle ? ` title="${escapeHtml(stageTitle)}"` : ''}>${escapeHtml(stageWord)}</span>`
     + (done ? '' : `<span class="fact next">${escapeHtml(next.text)}</span>`)
     + `<span class="fact age">${escapeHtml(age)}</span>`
@@ -317,6 +317,21 @@ export const TILE_TINY = 9;
  * stuck.
  */
 export const DRIFT_FULL_MS = Object.freeze({ Building: 3 * 3_600_000, 'In review': 6 * 3_600_000 });
+/**
+ * SP-776: a tile's ribbon (its facts strip) fills with the stage's colour as
+ * the ticket sits: RIBBON_FILL_PER_MINUTE more opaque for every whole minute
+ * in the stage, up to RIBBON_FILL_CEILING (reached at 15 minutes). The
+ * ceiling keeps black words readable on the darkest stage colour.
+ */
+export const RIBBON_FILL_PER_MINUTE = 0.04;
+export const RIBBON_FILL_CEILING = 0.6;
+/** How filled a tile's ribbon is, 0 to RIBBON_FILL_CEILING: 0 when `stageSince` is missing, unreadable or in the future. */
+export function ribbonFill(t, now = Date.now()) {
+  const at = Date.parse(t?.stageSince);
+  if (Number.isNaN(at) || at > now) return 0;
+  const minutes = Math.floor((now - at) / 60_000);
+  return Math.min(RIBBON_FILL_CEILING, Math.round(minutes * RIBBON_FILL_PER_MINUTE * 100) / 100);
+}
 /** Live shows the last day's launches, fading with age down to LIVE_FADE_FLOOR. */
 export const LIVE_SHOWN_MS = 24 * 3_600_000;
 export const LIVE_FADE_FLOOR = 0.3;

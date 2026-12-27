@@ -1203,6 +1203,10 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-facts.asking { grid-template-columns: 1fr auto; }
 .tile-facts.asking .stage { grid-column: 1 / -1; overflow: visible; white-space: normal; text-overflow: clip; }
 .tile-facts .age { color: var(--ink-secondary); }
+/* SP-776: the ribbon fills with its stage's colour (page-console.mjs sets --ribbon-colour and --ribbon-fill from data-fill); only the layer behind the words is see-through, and the words go black so they read on it. */
+.tile-facts.filled { position: relative; isolation: isolate; }
+.tile-facts.filled::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ribbon-colour); opacity: var(--ribbon-fill); }
+.tile-facts.filled .stage, .tile-facts.filled .stage.coloured, .tile-facts.filled .stage.feedback-in, .tile-facts.filled .age { color: var(--ink-primary); }
 /* SP-234: a tile's background is its feature's colour (render.mjs FEATURE_PALETTE, same order); the facts strip stays white so the stage colours read. */
 .feature-0 { --feature: var(--feature-0); }
 .feature-1 { --feature: var(--feature-1); }

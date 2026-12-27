@@ -376,6 +376,13 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     el.style.setProperty('--stage-border', look.border);
     el.style.setProperty('--stage-tint', look.tint);
     el.style.setProperty('--stage-text', look.text);
+    // SP-776: the ribbon of a tile that is not Live fills with the stage's colour, stronger the longer it sits.
+    const facts = el.closest('.tile-facts');
+    if (facts?.dataset.fill !== undefined) {
+      facts.classList.add('filled');
+      facts.style.setProperty('--ribbon-colour', look.border);
+      facts.style.setProperty('--ribbon-fill', facts.dataset.fill);
+    }
   }
   // A click on a feature in the key dims every other tile; a second click on it shows them all again.
   for (const b of main.querySelectorAll('.feature-pick')) {
