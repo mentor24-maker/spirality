@@ -40,6 +40,7 @@ export const EXCEPTIONS = Object.freeze({
   'title-star': 'the icon after a ticket\'s title that offers three better titles (SP-775)',
   'pipeline-pod': 'the Pipeline Status pod in the Tasks toolbar, a card that opens a dialog',
   'link-icon': 'the round link icon on the Console\'s Queued area, between two tasks that wait on each other or in a waiting tile\'s corner, which opens why one waits on the other (SP-780)',
+  'stage-name': 'a Console stage\'s name, which opens that stage\'s help (SP-800)',
 });
 
 const KINDS = ['btn-primary', 'btn-save', 'btn-danger', 'btn-steps'];
