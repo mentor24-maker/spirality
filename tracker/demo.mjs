@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { CLOSE_PHRASE, GO_PHRASE, startServer } from './server.mjs';
-import { DEMO_OWN_PROJECT, DEMO_TOPICS, demoCodeSize, demoNewestRelease, demoPrState, demoSuggest, seedDemo, tickingClock, writeDemoLogs } from './demoData.mjs';
+import { DEMO_OWN_PROJECT, DEMO_TOPICS, demoAiAccounts, demoCodeSize, demoNewestRelease, demoPrState, demoSuggest, seedDemo, tickingClock, writeDemoLogs } from './demoData.mjs';
 import { setPasswordUrl } from './account.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import { buildReport, dueWeek } from './progressReport.mjs';
@@ -82,6 +82,8 @@ const server = await startServer({ store, port, log: (line) => console.log(line)
   readCodeSize: demoCodeSize,
   // The Settings page's Spirality Release group: Alpha stands in for Spirality's own project, and the newest release is a stand-in too (SP-275).
   ownProject: DEMO_OWN_PROJECT, newestRelease: demoNewestRelease,
+  // The Settings page's AI Account table: made-up accounts in memory, never Doppler or Claude (SP-798).
+  ...demoAiAccounts(store),
   // The Tasks page's Suggest Next Tasks box: a quick stand-in that answers five made-up tasks, never Claude (SP-251).
   suggest: { run: demoSuggest() } });
 accountMail.pageUrl = `http://127.0.0.1:${server.address().port}`;

@@ -12,6 +12,8 @@ import operatorCard from '../lib/operatorCard.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import substrateConfig from '../lib/substrateConfig.js';
 import humanHours from '../lib/humanHours.js';
+import { createAccountSwitch } from './claudeAccountSwitch.mjs';
+import { createAiAccounts } from './aiAccounts.mjs';
 
 const { buildCard } = operatorCard;
 
@@ -439,4 +441,50 @@ export function demoSuggest({ ms = 2000 } = {}) {
     const kept = leaveOutOperator ? list.filter((s) => s.whose !== 'operator') : list;
     setTimeout(() => resolve(kept.map((s) => ({ ...s }))), ms);
   });
+}
+
+/**
+ * A Doppler held in memory, answering the few commands the account code runs
+ * (names, get, set by value or on standard input, delete). The demo and the
+ * tests use it; `state` is `{ keys, refuse, calls }`, `calls` being every command line.
+ */
+export function fakeDoppler(keys) {
+  const state = { keys: { ...keys }, refuse: false, calls: [] };
+  const run = (cmd, args) => {
+    state.calls.push(args.join(' '));
+    let typed = '';
+    const failed = (stderr = '') => Promise.reject(Object.assign(new Error('doppler failed'), { code: 1, stderr }));
+    const answer = async () => {
+      const [, verb, key] = args;
+      if (args.includes('--only-names')) return { stdout: JSON.stringify(Object.fromEntries(Object.keys(state.keys).map((k) => [k, {}]))) };
+      if (verb === 'get') return key in state.keys ? { stdout: `${state.keys[key]}\n` } : failed('Could not find requested secret');
+      if (state.refuse) return failed();
+      if (verb === 'delete') delete state.keys[key];
+      else if (key.includes('=')) state.keys[key.slice(0, key.indexOf('='))] = key.slice(key.indexOf('=') + 1);
+      else state.keys[key] = typed;
+      return { stdout: '' };
+    };
+    const out = new Promise((resolve, reject) => { setImmediate(() => answer().then(resolve, reject)); });
+    out.child = { stdin: { on() {}, end(text) { typed = text; } } };
+    return out;
+  };
+  return { state, run };
+}
+
+/** The demo's AI accounts: two made-up ones, a sign-in that takes any code of eight characters or more, and made-up usage. */
+export function demoAiAccounts(store) {
+  const doppler = fakeDoppler({ CLAUDE_ACCOUNT: 'studio', CLAUDE_CODE_OAUTH_TOKEN_STUDIO: 'demo-studio', CLAUDE_CODE_OAUTH_TOKEN_PERSONAL: 'demo-personal' });
+  const accountSwitch = createAccountSwitch({ project: 'demo', config: 'dev', read: doppler.run, write: { run: doppler.run } });
+  let n = 0;
+  const aiAccounts = createAiAccounts({
+    accountSwitch,
+    store,
+    startSetup: () => ({ link: Promise.resolve('https://claude.ai/'), submit: async () => `demo-token-${n += 1}`, cancel() {} }),
+    readUsage: async ({ token }) => {
+      const seed = [...token].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+      const at = (hours) => new Date(Date.now() + hours * 3600_000).toISOString();
+      return { windows: [{ window: 'five_hour', utilization: (seed % 97) / 100, resetsAt: at(1 + (seed % 4)) }, { window: 'seven_day', utilization: (seed % 61) / 100, resetsAt: at(24 + (seed % 90)) }] };
+    },
+  });
+  return { accountSwitch, aiAccounts };
 }

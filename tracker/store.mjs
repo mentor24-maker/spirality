@@ -412,6 +412,13 @@ CREATE TABLE IF NOT EXISTS api_usage (
 );
 CREATE INDEX IF NOT EXISTS api_usage_by_project ON api_usage (project, at);
 CREATE UNIQUE INDEX IF NOT EXISTS api_usage_by_session ON api_usage (project, session, model) WHERE session IS NOT NULL;
+CREATE TABLE IF NOT EXISTS ai_accounts (
+  name         TEXT PRIMARY KEY,
+  label        TEXT NOT NULL DEFAULT '',
+  note         TEXT NOT NULL DEFAULT '',
+  signed_in_at TEXT,
+  usage        TEXT
+);
 CREATE TABLE IF NOT EXISTS roles (
   name        TEXT PRIMARY KEY,
   description TEXT NOT NULL,
@@ -3652,6 +3659,48 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     listUsage(project) {
       return db.prepare(`SELECT u.*, ac.name AS created_by_name FROM api_usage u LEFT JOIN actors ac ON ac.id = u.created_by
         WHERE u.project = ? ORDER BY u.at DESC, u.id DESC`).all(String(project)).map(usageFromRow);
+    },
+
+    /**
+     * What the tracker keeps about the loops' AI accounts, by name:
+     * `{ name, label, note, signedInAt, usage }`. Doppler is the record of
+     * which accounts exist; no token is ever stored here. `usage` is the last
+     * reading, `{ windows, at }`, or null.
+     */
+    listAiAccounts() {
+      return db.prepare('SELECT * FROM ai_accounts ORDER BY name').all()
+        .map((r) => ({ name: r.name, label: r.label, note: r.note, signedInAt: r.signed_in_at ?? null, usage: r.usage ? JSON.parse(r.usage) : null }));
+    },
+
+    /** Keep any of an account's fields, the rest as they were; read back in the same transaction, else nothing is kept. */
+    saveAiAccount({ name, ...fields }) {
+      return transaction(() => {
+        const was = this.listAiAccounts().find((r) => r.name === name) ?? { name, label: '', note: '', signedInAt: null, usage: null };
+        const want = { ...was, ...fields };
+        want.label = String(want.label).trim().slice(0, 100);
+        want.note = String(want.note).trim().slice(0, 500);
+        const usage = want.usage ? JSON.stringify(want.usage) : null;
+        db.prepare(`INSERT INTO ai_accounts (name, label, note, signed_in_at, usage) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(name) DO UPDATE SET label = excluded.label, note = excluded.note, signed_in_at = excluded.signed_in_at, usage = excluded.usage`)
+          .run(name, want.label, want.note, want.signedInAt, usage);
+        const back = this.listAiAccounts().find((r) => r.name === name);
+        if (!back || JSON.stringify(back) !== JSON.stringify({ name, label: want.label, note: want.note, signedInAt: want.signedInAt, usage: want.usage })) {
+          throw new StoreError('write-failed', `account ${name} did not read back as saved.`);
+        }
+        return back;
+      });
+    },
+
+    /** Forget what is kept about an account. */
+    removeAiAccount(name) {
+      db.prepare('DELETE FROM ai_accounts WHERE name = ?').run(name);
+    },
+
+    /** Every project's recorded runs since `from`, added up per account (lower case; a row naming none is left out): `[{ account, actions, total }]`. */
+    usageTotalsByAccount(from) {
+      return db.prepare(`SELECT LOWER(account) AS account, COUNT(*) AS actions, SUM(input + output + cache_write + cache_read) AS total
+        FROM api_usage WHERE account IS NOT NULL AND account <> '' AND at >= ? GROUP BY LOWER(account)`).all(String(from))
+        .map((r) => ({ account: r.account, actions: num(r.actions), total: num(r.total) }));
     },
 
     /** A project's topics, newest first, each with its maker's name and how many tickets carry it. */
