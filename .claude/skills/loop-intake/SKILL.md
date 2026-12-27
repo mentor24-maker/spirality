@@ -224,7 +224,8 @@ step to take.
    spec. Keep its name unless it fails the task-title skill next to this one, `../task-title/SKILL.md` (relative to this skill’s own base directory, the way `docs/LOOP_ENGINEERING.md` is, never a path from the current folder: a project’s checkout has no copy)
    (read it before any name is kept or changed: 5 to 10 words, action first,
    never the problem first; it holds both accepted shapes); a name you cannot improve
-   without changing his meaning stays as he wrote it.
+   without changing his meaning stays as he wrote it. Change a name with
+   `npm run clickup -- rename --task <id> --name "..."`, which reads it back.
 
    **More than one:** this ticket becomes the **first** slice (smallest and
    safest first). File each further slice FIRST, before you rewrite this
@@ -386,6 +387,7 @@ CTX=/tmp/<project>-context-intake && rm -rf "$CTX" && mkdir -p "$CTX" && npm run
 npm run clickup -- comments --task <id>                         # anything he added since
 npm run clickup -- task --name "..." --status Requested --tags <tag> --type <k> --started-by <s> --body-file -   # a further slice
 npm run clickup -- describe --task <id> --body-file -           # REPLACE the description with the spec
+npm run clickup -- rename --task <id> --name "..."            # a name that fails the title rule, read back
 npm run clickup -- classify --task <id> --type <k> [--started-by <s>]   # the type you propose, read back
 npm run clickup -- ask --task <id> --status "Needs your input" --body-file -          # hand it to him
 npm run clickup -- comment --task <id> --body-file -            # a plain note (failures)

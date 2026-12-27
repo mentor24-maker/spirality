@@ -281,6 +281,8 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   task --name "..." --body-file <f|-> [--list <id>] [--status S] [--priority p] [--tags a,b] [--id-out <file>]
        [--type t] [--started-by s] [--outcome o]  the ticket's class (SP-345), tracker only; see classify
   describe --task <id> --body-file <f|->          REPLACE the description (the left column)
+  rename --task <id> --name "..."                 change the ticket's name, read back; exit 2 once a pull request is recorded,
+                                                  3 if the ticket moved; a name breaking the title rule is saved with a warning
   likely-files --task <id> --files a,b,...        add the Likely files: line to a ticket that has none, read back (SP-351)
   comment --task <id> --body-file <f|->           a plain note
   claim --task <id>                               safe claim: reads the status and guards the write on it; exit 3 if it
@@ -2315,6 +2317,35 @@ if (cmd === 'whoami') {
   const chars = (t.description || '').length;
   if (chars === 0) { console.error('The description came back EMPTY after the write.'); process.exit(1); }
   console.log(`Task ${task}: description replaced (${chars} characters, read back).`);
+  reportLimits();
+
+} else if (cmd === 'rename') {
+  // Change a ticket's name, read back (SP-795). Refused once a pull request is
+  // recorded: its title must match the ticket's name byte for byte. A name
+  // that breaks the title rule is saved as given, with a warning.
+  const task = arg('task');
+  if (!task) usage();
+  const known = ['task', 'name'];
+  const unknown = process.argv.slice(3).filter((a) => a.startsWith('--') && !known.includes(a.slice(2)));
+  if (unknown.length) { console.error(`rename: unknown option ${unknown.join(', ')}; give --task and --name. Nothing was written.`); process.exit(2); }
+  const wanted = String(arg('name') ?? '').trim();
+  if (!wanted) { console.error('rename: give the new name with --name "...". Nothing was written.'); process.exit(2); }
+  const before = await readTask(task);
+  const oldName = String(before.name ?? '');
+  const pr = findPullRequest(await readComments(task));
+  if (pr) { console.error(`rename: ${task} has a pull request recorded (${pr.url}), and its title must match the ticket's name. Nothing was written.`); process.exit(2); }
+  if (wanted === oldName) { console.log(`Task ${task}: the name is already "${oldName}"; nothing written.`); reportLimits(); process.exit(0); }
+  const was = before.status?.status ?? '';
+  const out = await tracker.updateTask(task, { name: wanted }, { ifStatus: was || undefined });
+  if (out.moved) { console.error(`rename: ${task} moved out of "${was}" while this ran. Nothing was written.`); process.exit(3); }
+  if (!out.res.ok) die('rename the ticket', out);
+  const back = String((await readTask(task)).name ?? '');
+  if (back !== wanted) { console.error(`rename: the name did NOT read back as asked on ${task}: asked "${wanted}", read "${back}".`); process.exit(1); }
+  console.log(`Task ${task}: name "${oldName}" -> "${back}" (read back).`);
+  const { wordCount, OUTER_TITLE_WORDS } = await import('../tracker/titleSuggest.mjs');
+  if (wordCount(back) > OUTER_TITLE_WORDS || back.includes(':')) {
+    console.error(`warning: this name breaks the title rule (${wordCount(back)} words${back.includes(':') ? ', has a colon' : ''}); saved as given. See .claude/skills/task-title/SKILL.md.`);
+  }
   reportLimits();
 
 } else if (cmd === 'likely-files') {
