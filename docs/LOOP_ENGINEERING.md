@@ -182,6 +182,9 @@ this page does not repeat it. The star beside a title on the Task Details page
 offers three titles written to it (SP-775).
 
 A pull request's title is still the ticket's name, byte for byte.
+`npm run clickup -- rename --task <id> --name "..."` changes a name, read back;
+it refuses once a pull request is recorded, and warns on a name that breaks
+the rule (SP-795).
 
 ## The two traces a ticket must carry
 
