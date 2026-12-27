@@ -28,6 +28,7 @@ import { STAGES } from './pipeline.mjs';
 import { CLASS_FIELDS } from '../lib/ticketClass.js';
 import { trailComments, visibleProjects } from './pageData-common.mjs';
 import { reportsOf } from './pageData-reporting.mjs';
+import { waitsForOf } from './consoleLinks.mjs';
 import { productionSqlWaiting } from '../lib/healthReport.mjs';
 
 // The Reporting page's figures and the search live in files of their own
@@ -761,14 +762,16 @@ export function summaryOf(description) {
  *
  * `{ projects: [{ slug, name, prefix, logo }], tickets: [{ id, project,
  * name, status, tags, priority, assignee, updatedAt, stageSince,
- * waitingOnOperator, answerIn, pullRequest, nextChange, hold }] }`. Tickets go
+ * waitingOnOperator, answerIn, pullRequest, nextChange, hold, waitsFor }] }`. Tickets go
  * in the contract's STAGE_ORDER, then `queue` order within a status (as
  * boardOf). `status` is the contract's own spelling; `assignee` is by name;
  * `waitingOnOperator` is the loop's own verdict (waitingVerdict) for the
  * ticket's project operator, the same rule his Waiting on You page lists by;
  * `answerIn` says his answer is in (whoseMove); `pullRequest` is the merge
  * step's own answer (findPullRequest), or null; `hold` is what keeps a
- * Queued ticket from the build loop (holdOf), or null.
+ * Queued ticket from the build loop (holdOf), or null; `waitsFor` is a Queued
+ * ticket's unfinished links `[{ id, name, status, why }]` (consoleLinks.mjs),
+ * empty for every other ticket.
  *
  * `pipeline` is `{ slug, stages }`: GET /pipeline's answer (pipelineOf) and
  * the project whose logs it read. Only that project's tickets get a lane's
@@ -810,6 +813,15 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
     if (!names.has(id)) names.set(id, store.getActor(id)?.name ?? `actor ${id}`);
     return names.get(id);
   };
+  // SP-780: each Queued ticket's unfinished links (consoleLinks.mjs), a ticket in a project this reader may not see by id alone.
+  const linkReaders = {
+    lookup: (id) => {
+      const ticket = store.getTicket(String(id).toUpperCase());
+      return ticket ? { ticket, visible: only == null || only.has(ticket.project) } : null;
+    },
+    stageOf: (status) => spelled.get(status) ?? status,
+    closed: (status) => TERMINAL_STATUSES.includes(status),
+  };
   const rows = [];
   for (const project of projects) {
     const projectLanes = pipeline && project.slug === pipeline.slug ? lanes : null;
@@ -843,6 +855,7 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
           pullRequest: findPullRequest(trailComments(store, t.id))?.url ?? null,
           nextChange: nextChangeOf(t.status, projectLanes, move.verdict),
           hold: holdOf(store, t),
+          waitsFor: t.status === QUEUED ? waitsForOf(t, linkReaders) : [],
           summary: summaryOf(t.description),
           // SP-668: the Type, Started By and How It Ended the Console's filters read, as on List and Lanes.
           type: t.type ?? null,

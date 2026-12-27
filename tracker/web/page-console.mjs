@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick } from './render.mjs';
+import { stageLooks, renderConsole, consoleForProject, MAP_DETOURS, routeName, routeHelpHtml, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick, placeLinkIcon, linkIconSize } from './render.mjs';
 import { keepHeld } from './page-dialog.mjs';
 import { wireFilterFit } from './page-filter-fit.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
@@ -199,6 +199,78 @@ function wireRouteHelp() {
 }
 
 /**
+ * The link icons on the Queued area (SP-780, renderLinkIcon): put each one
+ * where placeLinkIcon says, measured from the drawn tiles so it covers no
+ * ticket number, "Waiting" marker or ribbon word, and again whenever the map
+ * changes size (the tiles scale with the window). Sets --link-x, --link-y and
+ * --link-size on the button, because the page's rules forbid a style attribute
+ * in the HTML itself. A click, or Enter or Space, opens the box saying why
+ * (dialog.link-why) and Closing it puts the focus back on the icon. While the
+ * cursor or the focus is on an icon, the tiles it joins are outlined.
+ */
+let linkResize = null;
+function wireLinkIcons() {
+  linkResize?.disconnect();
+  linkResize = null;
+  const icons = [...main.querySelectorAll('.console-map .link-icon')];
+  const tileOf = (box, id) => box.querySelector(`a.tile[href="/t/${CSS.escape(id)}"]`);
+  const words = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect();
+  };
+  const place = () => {
+    for (const icon of icons) {
+      const box = icon.closest('.tiles');
+      const origin = box.getBoundingClientRect();
+      const rel = (r) => ({ left: r.left - origin.left, right: r.right - origin.left, top: r.top - origin.top, bottom: r.bottom - origin.top });
+      const ids = icon.dataset.tiles.split(' ');
+      const tiles = (icon.dataset.link === 'gap' ? ids : ids.slice(0, 1)).map((id) => tileOf(box, id)).filter(Boolean);
+      if (!tiles.length) continue;
+      const avoid = [];
+      for (const tile of tiles) {
+        for (const el of tile.querySelectorAll('.tile-number, .tile-held, .tile-facts .fact')) {
+          const r = words(el);
+          if (r.width > 0 && r.height > 0) avoid.push(rel(r));
+        }
+      }
+      const size = linkIconSize(Math.min(...tiles.map((t) => t.getBoundingClientRect().width)));
+      const spot = placeLinkIcon({ kind: icon.dataset.link, size, tiles: tiles.map((t) => rel(t.getBoundingClientRect())), avoid });
+      if (!spot) continue;
+      icon.style.setProperty('--link-size', `${size}px`);
+      icon.style.setProperty('--link-x', `${spot.x}px`);
+      icon.style.setProperty('--link-y', `${spot.y}px`);
+      icon.classList.add('placed');
+    }
+  };
+  place();
+  const map = main.querySelector('.console-map');
+  if (map && icons.length && typeof ResizeObserver === 'function') {
+    linkResize = new ResizeObserver(place);
+    linkResize.observe(map);
+  }
+
+  const dialog = main.querySelector('dialog.link-why');
+  if (!dialog) return;
+  const text = dialog.querySelector('.link-why-body');
+  let opener = null;
+  const joined = (icon) => icon.dataset.tiles.split(' ').map((id) => tileOf(icon.closest('.tiles'), id)).filter(Boolean);
+  const outline = (icon, on) => { for (const tile of joined(icon)) tile.classList.toggle('link-joined', on); };
+  for (const icon of icons) {
+    icon.addEventListener('click', () => {
+      opener = icon;
+      text.innerHTML = icon.querySelector('.link-why-text').innerHTML;
+      if (!dialog.open) dialog.showModal();
+    });
+    icon.addEventListener('mouseenter', () => outline(icon, true));
+    icon.addEventListener('mouseleave', () => outline(icon, false));
+    icon.addEventListener('focus', () => outline(icon, true));
+    icon.addEventListener('blur', () => outline(icon, false));
+  }
+  dialog.addEventListener('close', () => opener?.focus());
+}
+
+/**
  * The tile popup (SP-686): one shared box that shows what a tile's hidden
  * `.tile-popup-text` holds (renderTilePopup). It opens about POPUP_DELAY_MS
  * after the mouse rests on a tile, or at once when a tile takes keyboard
@@ -313,6 +385,14 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
         <div class="row"><button type="submit" class="btn">Close</button></div>
       </form>
     </dialog>
+    <dialog class="link-why" aria-labelledby="link-why-title">
+      <form method="dialog">
+        <button type="submit" class="close" aria-label="Close">×</button>
+        <h2 id="link-why-title" tabindex="-1">Why It Waits</h2>
+        <div class="link-why-body"></div>
+        <div class="row"><button type="submit" class="btn">Close</button></div>
+      </form>
+    </dialog>
     ${shown.tickets.some((t) => t.status !== 'Live') ? '' : '<p class="quiet">Nothing is in flight.</p>'}
     ${renderConsole(shown, Date.now(), { running: runningAreas(lastPipeline()) })}`;
   // SP-669: the Add Task box, where List and Lanes have it; its redraws draw the Console again.
@@ -369,6 +449,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
   });
   placeOnMap();
   showLanesRunning();
+  wireLinkIcons();
   for (const el of main.querySelectorAll('[data-stage]')) {
     const look = looks[el.dataset.stage];
     if (!look) continue;

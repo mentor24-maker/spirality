@@ -289,6 +289,143 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
     + '</span></a>';
 }
 
+// ── Link icons between Queued tiles (SP-780) ─────────────────────────────────
+
+/** The smallest a link icon is drawn, in pixels; it grows with its tiles to LINK_ICON_MAX. */
+export const LINK_ICON_MIN = 16;
+export const LINK_ICON_MAX = 28;
+/** The Lucide "link" icon at stroke width 1 (UI_DOCTRINE section 10). */
+export const LINK_ICON = '<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+/** What the box says for a link whose tickets give no reason. */
+export const LINK_NO_REASON = 'The ticket does not say why.';
+
+/**
+ * The link icons one Queued area draws, from its placed tiles
+ * (`[{ ticket, col, row }]`, placeArea): one `{ kind: 'gap', ids, links }`
+ * for every two neighbouring tiles (side by side or one above the other)
+ * with a link between them in either direction, and one `{ kind: 'corner',
+ * id, links }` for every waiting tile with links to anything else (further
+ * away, in another stage, under "+N More", filtered out, in a project not on
+ * screen). Each link is `{ waiter, target }`: the waiting ticket and one of
+ * its `waitsFor` entries. A ticket never waits on itself here, and two that
+ * wait on each other share one gap icon, so a loop of waits draws and ends.
+ */
+export function linkIconsOf(tiles) {
+  const at = new Map();
+  for (const t of Array.isArray(tiles) ? tiles : []) at.set(String(t.ticket?.id ?? ''), t);
+  const gaps = new Map();
+  const corners = new Map();
+  for (const { ticket } of at.values()) {
+    for (const target of Array.isArray(ticket.waitsFor) ? ticket.waitsFor : []) {
+      const id = String(target?.id ?? '');
+      if (!id || id === String(ticket.id)) continue;
+      const mine = at.get(String(ticket.id));
+      const other = at.get(id);
+      const link = { waiter: ticket, target };
+      if (other && Math.abs(other.col - mine.col) + Math.abs(other.row - mine.row) === 1) {
+        const ids = [String(ticket.id), id].sort();
+        const key = ids.join('|');
+        if (!gaps.has(key)) gaps.set(key, { kind: 'gap', ids, links: [] });
+        gaps.get(key).links.push(link);
+      } else {
+        if (!corners.has(ticket.id)) corners.set(ticket.id, { kind: 'corner', id: String(ticket.id), links: [] });
+        corners.get(ticket.id).links.push(link);
+      }
+    }
+  }
+  return [...gaps.values(), ...corners.values()];
+}
+
+/** One link as the box shows it: who waits on whom, each named, and why. Every word from a ticket is escaped. */
+export function linkWhyHtml(link) {
+  const waiter = link.waiter;
+  const target = link.target;
+  const tid = String(target.id ?? '');
+  const anchor = (id) => `<a href="/t/${encodeURIComponent(id)}">${escapeHtml(id)}</a>`;
+  const known = typeof target.name === 'string';
+  const names = `<p class="link-why-names">${escapeHtml(String(waiter.id))}: ${escapeHtml(waiter.name ?? '')}`
+    + `<br>${escapeHtml(tid)}: ${known ? `${escapeHtml(target.name)}${target.status ? ` (now in ${escapeHtml(target.status)})` : ''}` : (target.unreadable ? 'could not be read' : '')}</p>`;
+  const why = Array.isArray(target.why) ? target.why.map(String).filter(Boolean) : [];
+  const reasons = !known ? ''
+    : `<ul class="link-why-reasons">${(why.length ? why : [LINK_NO_REASON]).map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>`;
+  return `<section class="link-why-item"><p class="link-why-head">${anchor(String(waiter.id))} waits on ${anchor(tid)}</p>${names}${reasons}</section>`;
+}
+
+/** The button's spoken name: "Why SP-777 waits on SP-776" (several joined by "; "). */
+export function linkIconLabel(icon) {
+  return icon.links.map((l) => `Why ${l.waiter.id} waits on ${l.target.id}`).join('; ');
+}
+
+/** One link icon as HTML: a round button beside the tiles (a tile is itself a link), its box text riding hidden inside. */
+export function renderLinkIcon(icon) {
+  // The tiles it joins, outlined while it is in use: a gap icon's two, a corner icon's own and every tile it points to.
+  const joined = icon.kind === 'gap' ? icon.ids : [...new Set([icon.id, ...icon.links.map((l) => String(l.target.id))])];
+  const body = icon.links.map(linkWhyHtml).join('');
+  return `<button type="button" class="link-icon" data-link="${icon.kind}" data-tiles="${escapeHtml(joined.join(' '))}" aria-label="${escapeHtml(linkIconLabel(icon))}">`
+    + `${LINK_ICON}<span class="link-why-text" hidden>${body}</span></button>`;
+}
+
+/** How big a link icon is for tiles `width` pixels wide: a fifth of it, between LINK_ICON_MIN and LINK_ICON_MAX. */
+export function linkIconSize(width) {
+  const w = Number(width);
+  return Math.max(LINK_ICON_MIN, Math.min(LINK_ICON_MAX, Math.round(Number.isFinite(w) ? w * 0.2 : 0)));
+}
+
+const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const overlap = (a, b) => (hits(a, b) ? (Math.min(a.right, b.right) - Math.max(a.left, b.left)) * (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) : 0);
+
+/**
+ * Where a link icon's centre goes, in the units the boxes are given in
+ * (pixels from one corner of the area). `tiles` is the box of each tile it
+ * joins (`{ left, top, right, bottom }`: two for a gap icon, one for a corner
+ * icon) and `avoid` the boxes it must not cover (each tile's number, its
+ * "Waiting" marker and the words of its ribbon). A gap icon sits on the
+ * middle of the gap between the two tiles and slides along it to the nearest
+ * spot that covers none of `avoid`; a corner icon sits just inside the tile's
+ * top left corner, else on the corner itself, else outside it. When nothing
+ * is clear it takes the spot that covers least. `{ x, y }`.
+ */
+export function placeLinkIcon({ kind, size, tiles, avoid = [] }) {
+  const half = size / 2;
+  const candidates = [];
+  if (kind === 'gap' && tiles.length === 2) {
+    const [a, b] = tiles;
+    const side = Math.abs(a.top - b.top) < Math.abs(a.left - b.left);
+    if (side) {
+      const x = (Math.min(a.right, b.right) + Math.max(a.left, b.left)) / 2;
+      const top = Math.min(a.top, b.top);
+      const bottom = Math.max(a.bottom, b.bottom);
+      const middle = (top + bottom) / 2;
+      for (let d = 0; middle - d >= top + half || middle + d <= bottom - half; d += 2) {
+        if (middle + d <= bottom - half) candidates.push({ x, y: middle + d });
+        if (d && middle - d >= top + half) candidates.push({ x, y: middle - d });
+      }
+    } else {
+      const y = (Math.min(a.bottom, b.bottom) + Math.max(a.top, b.top)) / 2;
+      const left = Math.min(a.left, b.left);
+      const right = Math.max(a.right, b.right);
+      const middle = (left + right) / 2;
+      for (let d = 0; middle - d >= left + half || middle + d <= right - half; d += 2) {
+        if (middle + d <= right - half) candidates.push({ x: middle + d, y });
+        if (d && middle - d >= left + half) candidates.push({ x: middle - d, y });
+      }
+    }
+  } else if (tiles.length) {
+    const t = tiles[0];
+    candidates.push({ x: t.left + 2 + half, y: t.top + 2 + half }, { x: t.left, y: t.top }, { x: t.left - half, y: t.top - half });
+  }
+  if (!candidates.length) return null;
+  const covered = (c) => avoid.reduce((sum, r) => sum + overlap({ left: c.x - half, right: c.x + half, top: c.y - half, bottom: c.y + half }, r), 0);
+  let best = candidates[0];
+  let least = covered(best);
+  for (const c of candidates) {
+    if (least === 0) break;
+    const n = covered(c);
+    if (n < least) { best = c; least = n; }
+  }
+  return best;
+}
+
 /**
  * The Console's map (SP-333, laid out as the operator drew it in SP-374): the
  * loop drawn as areas of the screen, one per stage, each tile placed by its
@@ -781,6 +918,8 @@ export function renderConsole(answer, now = Date.now(), { running = [] } = {}) {
         + `<summary aria-label="${escapeHtml(`${n} more in ${area.status}`)}">+${n} More</summary>`
         + `<ul class="more-list">${placed.more.hidden.map((t) => `<li><a href="/t/${encodeURIComponent(String(t.id ?? ''))}">${escapeHtml(String(t.id ?? ''))}</a> ${escapeHtml(t.name ?? '')}<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span></li>`).join('')}</ul></details>`);
     }
+    // SP-780: Queued's link icons stand beside the tiles, never inside one (each tile is a link itself).
+    if (area.status === 'Queued') tiles.push(...linkIconsOf(placed.tiles).map(renderLinkIcon));
     const runs = running.includes(area.status) ? ' running' : '';
     return `<section class="map-area${runs}" data-stage="${escapeHtml(area.status)}" data-area="${escapeHtml(area.status)}"`
       + ` data-x="${share(area.x / MAP_UNITS.width)}" data-y="${share(area.y / MAP_UNITS.height)}" data-w="${share(area.w / MAP_UNITS.width)}" data-h="${share(area.h / MAP_UNITS.height)}">`

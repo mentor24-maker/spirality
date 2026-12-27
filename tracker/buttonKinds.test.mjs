@@ -39,6 +39,7 @@ export const EXCEPTIONS = Object.freeze({
   key: 'an entry in the Tasks by Day chart\'s key, a switch that shows or hides its bars (SP-633)',
   'title-star': 'the icon after a ticket\'s title that offers three better titles (SP-775)',
   'pipeline-pod': 'the Pipeline Status pod in the Tasks toolbar, a card that opens a dialog',
+  'link-icon': 'the round link icon on the Console\'s Queued area, between two tasks that wait on each other or in a waiting tile\'s corner, which opens why one waits on the other (SP-780)',
 });
 
 const KINDS = ['btn-primary', 'btn-save', 'btn-danger', 'btn-steps'];

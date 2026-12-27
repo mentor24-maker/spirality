@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING } from './web/render.mjs';
+import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
@@ -1298,4 +1298,106 @@ test('the ribbon says Round N: send-backs plus one, the count itself in Rework, 
     assert.match(renderConsoleTile(consoleTicket({ status: st, sentBack: 11 }), ALPHA, CONSOLE_NOW), /<span class="tile-facts asking" data-fill=/);
   }
   assert.doesNotMatch(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), /tile-facts asking/);
+});
+
+// ── Link icons between Queued tiles (SP-780) ─────────────────────────────────
+
+const waits = (id, on, over = {}) => consoleTicket({ id, name: `Name of ${id}`, waitsFor: on.map((t) => (typeof t === 'string' ? { id: t, name: `Name of ${t}`, status: 'Queued', why: ['(Both change `a.css`.)'] } : t)), ...over });
+
+test('linkIconsOf: one gap icon for two neighbours, one corner icon for a waiting tile whose other end is not beside it (SP-780)', () => {
+  const a = waits('AL-1', []);
+  const b = waits('AL-2', ['AL-1']);
+  const far = waits('AL-3', ['AL-1', 'AL-8', 'AL-9']);
+  const tiles = [{ ticket: a, col: 1, row: 0 }, { ticket: b, col: 0, row: 0 }, { ticket: far, col: 0, row: 3 }];
+  const icons = linkIconsOf(tiles);
+  const gap = icons.filter((i) => i.kind === 'gap');
+  const corner = icons.filter((i) => i.kind === 'corner');
+  assert.deepEqual(gap.map((i) => i.ids), [['AL-1', 'AL-2']]);
+  assert.deepEqual(corner.map((i) => [i.id, i.links.map((l) => l.target.id)]), [['AL-3', ['AL-1', 'AL-8', 'AL-9']]], 'all three of its links, none in a neighbour');
+  const below = linkIconsOf([{ ticket: a, col: 0, row: 0 }, { ticket: b, col: 0, row: 1 }]);
+  assert.equal(below.length, 1, 'one above the other is a neighbour too');
+  assert.equal(linkIconsOf([{ ticket: a, col: 0, row: 0 }, { ticket: b, col: 1, row: 1 }])[0].kind, 'corner', 'a diagonal is not a neighbour');
+  assert.deepEqual(linkIconsOf([{ ticket: waits('AL-5', []), col: 0, row: 0 }]), []);
+});
+
+test('linkIconsOf: two tickets that wait on each other share one gap icon and it ends (SP-780)', () => {
+  const x = waits('AL-1', ['AL-2']);
+  const y = waits('AL-2', ['AL-1']);
+  const icons = linkIconsOf([{ ticket: x, col: 0, row: 0 }, { ticket: y, col: 1, row: 0 }]);
+  assert.equal(icons.length, 1);
+  assert.equal(icons[0].links.length, 2);
+  assert.equal(linkIconLabel(icons[0]), 'Why AL-1 waits on AL-2; Why AL-2 waits on AL-1');
+  assert.deepEqual(linkIconsOf([{ ticket: waits('AL-4', ['AL-4']), col: 0, row: 0 }]), [], 'a ticket naming itself draws nothing');
+});
+
+test('renderConsole draws link icons in Queued only, beside the tiles, each a button with a spoken name (SP-780)', () => {
+  const answer = { projects: [ALPHA], tickets: [
+    waits('AL-1', []), waits('AL-2', ['AL-1']),
+    waits('AL-5', ['AL-1'], { status: 'Building' }),
+  ] };
+  const html = renderConsole(answer, CONSOLE_NOW);
+  const queued = html.split('<section class="map-area"').find((x) => x.includes('data-area="Queued"'));
+  assert.match(queued, /<button type="button" class="link-icon" data-link="gap" data-tiles="AL-1 AL-2" aria-label="Why AL-2 waits on AL-1">/);
+  assert.equal([...html.matchAll(/class="link-icon"/g)].length, 1, 'no other stage has one');
+  const button = /<button type="button" class="link-icon"[\s\S]*?<\/button>/.exec(html)[0];
+  assert.match(button, /<span class="link-why-text" hidden>/, 'the box text rides hidden inside it');
+  assert.match(button, /stroke-width="1"/);
+  assert.ok(!/<a [^>]*class="tile[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*link-icon/.test(html), 'never inside a tile, which is itself a link');
+});
+
+test('linkWhyHtml: who waits on whom with names and stage, each reason, or "The ticket does not say why."; every ticket word escaped (SP-780)', () => {
+  const html = linkWhyHtml({ waiter: { id: 'AL-2', name: '<b>Two</b>' }, target: { id: 'AL-1', name: 'One & "only"', status: 'Building', why: ['Both change `x`.', 'Both are parts of one request, AL-9.'] } });
+  assert.match(html, /<p class="link-why-head"><a href="\/t\/AL-2">AL-2<\/a> waits on <a href="\/t\/AL-1">AL-1<\/a><\/p>/);
+  assert.match(html, /AL-1: One &amp; &quot;only&quot; \(now in Building\)/);
+  assert.match(html, /&lt;b&gt;Two&lt;\/b&gt;/);
+  assert.ok(html.indexOf('Both change') < html.indexOf('one request'), 'in the Scope\'s order');
+  assert.match(linkWhyHtml({ waiter: { id: 'AL-2', name: 'T' }, target: { id: 'AL-1', name: 'O', status: 'Queued', why: [] } }), new RegExp(`<li>${LINK_NO_REASON}</li>`));
+  const lost = linkWhyHtml({ waiter: { id: 'AL-2', name: 'T' }, target: { id: 'AL-7', name: null, status: null, why: [], unreadable: true } });
+  assert.match(lost, /AL-7: could not be read/);
+  assert.doesNotMatch(lost, /does not say why/, 'no reason is guessed for a ticket nobody can read');
+  const hidden = linkWhyHtml({ waiter: { id: 'AL-2', name: 'T' }, target: { id: 'BE-1', name: null, status: null, why: [] } });
+  assert.doesNotMatch(hidden, /could not be read|does not say why|now in/);
+});
+
+test('a link icon is as big as a fifth of its tile, never under 16 pixels (SP-780)', () => {
+  assert.equal(linkIconSize(40), LINK_ICON_MIN);
+  assert.equal(linkIconSize(0), LINK_ICON_MIN);
+  assert.equal(linkIconSize(NaN), LINK_ICON_MIN);
+  assert.equal(linkIconSize(100), 20);
+  assert.equal(linkIconSize(900), 28);
+});
+
+test('placeLinkIcon: a gap icon sits on the middle of the gap and slides clear of the words; a corner icon sits inside the corner, else on it (SP-780)', () => {
+  const a = { left: 0, top: 0, right: 100, bottom: 100 };
+  const b = { left: 104, top: 0, right: 204, bottom: 100 };
+  assert.deepEqual(placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b] }), { x: 102, y: 50 });
+  const number = { left: 80, top: 40, right: 110, bottom: 60 };
+  const spot = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], avoid: [number] });
+  assert.equal(spot.x, 102);
+  assert.ok(spot.y + 8 <= 40 || spot.y - 8 >= 60, 'clear of the number');
+  const below = { left: 0, top: 104, right: 100, bottom: 204 };
+  assert.deepEqual(placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, below] }), { x: 50, y: 102 });
+  assert.deepEqual(placeLinkIcon({ kind: 'corner', size: 16, tiles: [a] }), { x: 10, y: 10 });
+  const word = { left: 0, top: 0, right: 30, bottom: 20 };
+  const spot2 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], avoid: [word] });
+  assert.ok(spot2.x + 8 <= 0 || spot2.y + 8 <= 0 || spot2.x - 8 >= 30 || spot2.y - 8 >= 20, 'moved off the words');
+  assert.equal(placeLinkIcon({ kind: 'gap', size: 16, tiles: [] }), null);
+});
+
+test('the Console page wires the link icons: a dialog, keyboard use through a button, focus back, outlined tiles, and the redraw hold covers the open dialog (SP-780)', () => {
+  const page = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(page, /<dialog class="link-why" aria-labelledby="link-why-title">\s*<form method="dialog">\s*<button type="submit" class="close" aria-label="Close">×<\/button>/);
+  assert.match(page, /<h2 id="link-why-title" tabindex="-1">Why It Waits<\/h2>/);
+  assert.match(page, /wireLinkIcons\(\);/);
+  assert.match(page, /dialog\.showModal\(\)/);
+  assert.match(page, /addEventListener\('close', \(\) => opener\?\.focus\(\)\)/);
+  assert.match(page, /classList\.toggle\('link-joined', on\)/);
+  assert.doesNotMatch(page, /link-icon[^\n]*style="/, 'no inline style in the HTML');
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.map-area > \.tiles \.link-icon \{[^}]*pointer-events: auto;[^}]*z-index: 3;/);
+  assert.match(css, /\.map-area > \.tiles \.link-icon \{[^}]*min-width: 16px; min-height: 16px;/);
+  assert.match(css, /\.console-map \.tile\.link-joined \{ outline: 2px solid var\(--focus-ring-color\)/);
+  assert.match(css, /dialog\.link-why \{[^}]*min-width: min\(\d+px, 100%\);/);
+  const app = readFileSync(WEB('app.mjs'), 'utf8');
+  assert.match(app, /dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)\)/, 'an open dialog holds the minute\'s redraw');
 });
