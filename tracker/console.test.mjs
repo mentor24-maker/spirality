@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openStore } from './store.mjs';
 import { boardOf, consoleOf, waitingFor, CONSOLE_LIVE_MS, summaryOf, CONSOLE_SUMMARY_MAX } from './pageData.mjs';
 import { consoleWaiting } from './web/render-console.mjs';
+import { explanationUnder } from './consoleLinks.mjs';
 import { STAGES } from './pipeline.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 
@@ -56,7 +57,7 @@ test('consoleOf lists every ticket but one Live for more than a day, in STAGE_OR
   assert.ok(!answer.tickets.some((t) => t.name === 'Done'), 'a ticket Live for two days is off the map');
   assert.deepEqual(answer.tickets.map((t) => t.status), ['Requested', 'Rework', 'Queued', 'Queued', 'Building', 'In review', 'Needs your input', 'Ready to launch']);
   for (const t of answer.tickets) {
-    assert.deepEqual(Object.keys(t).sort(), ['answerIn', 'mergeStands', 'assignee', 'id', 'name', 'nextChange', 'priority', 'project', 'pullRequest', 'stageSince', 'sentBack', 'status', 'tags', 'updatedAt', 'waitingOnOperator', 'hold', 'summary', 'type', 'startedBy', 'outcome'].sort());
+    assert.deepEqual(Object.keys(t).sort(), ['answerIn', 'mergeStands', 'assignee', 'id', 'name', 'nextChange', 'priority', 'project', 'pullRequest', 'stageSince', 'sentBack', 'status', 'tags', 'updatedAt', 'waitingOnOperator', 'hold', 'waitsFor', 'summary', 'type', 'startedBy', 'outcome'].sort());
   }
   const b = answer.tickets.find((t) => t.id === beta.id);
   assert.deepEqual([b.project, b.priority, b.assignee, b.pullRequest], ['beta', 'high', 'Operator', null]);
@@ -283,4 +284,60 @@ test('consoleOf: sentBack counts the times a ticket\'s status changed to Rework,
   const tiles = consoleOf(store, { pipeline: pipelineFor('alpha', ALL_KNOWN) }).tickets;
   assert.equal(tiles.find((t) => t.id === never.id).sentBack, 0);
   assert.equal(tiles.find((t) => t.id === twice.id).sentBack, 2, 'the count stays after it leaves Rework');
+});
+
+test('consoleOf: waitsFor lists each unfinished ticket a Queued ticket waits on, with its stage and why, and every other ticket an empty list (SP-780)', () => {
+  const { store, machine } = fixture();
+  const file = (name, description, status = 'Queued') => store.fileTicket({ project: 'alpha', actor: machine.id, name, status, description });
+  const first = file('First', 'Likely files: tracker/a.mjs, tracker/b.mjs, tracker/c.mjs, tracker/d.mjs, tracker/e.mjs');
+  const done = file('Done', 'x', 'Live');
+  const second = file('Second', `Sliced from AL-900 ("Whole")\nWaits on: ${first.id}, ${done.id}, AL-777\n\n(Because it builds on the first.)\n\nLikely files: tracker/a.mjs, tracker/b.mjs, tracker/c.mjs, tracker/d.mjs, tracker/x.mjs`);
+  const byId = new Map(consoleOf(store).tickets.map((t) => [t.id, t]));
+  assert.deepEqual(byId.get(second.id).waitsFor, [
+    { id: first.id, name: 'First', status: 'Queued', why: ['(Because it builds on the first.)', 'Both change the same files, so they are built one after the other: tracker/a.mjs, tracker/b.mjs, tracker/c.mjs and 1 more.'] },
+    { id: 'AL-777', name: null, status: null, why: [], unreadable: true },
+  ], 'the Live one is not shown; the missing one says it cannot be read');
+  assert.deepEqual(byId.get(first.id).waitsFor, []);
+  const building = file('Building', `Waits on: ${first.id}`, 'Building');
+  assert.deepEqual(consoleOf(store).tickets.find((t) => t.id === building.id).waitsFor, [], 'only Queued tickets carry links');
+});
+
+test('consoleOf: waitsFor names the same request, guesses no reason, and leaves out a hand-run line and files the explanation already names (SP-780)', () => {
+  const { store, machine } = fixture();
+  const file = (name, description) => store.fileTicket({ project: 'alpha', actor: machine.id, name, status: 'Queued', description });
+  const a = file('A', 'Sliced from AL-50 ("W"), slice 1 of 2.\nLikely files: tracker/a.mjs');
+  const b = file('B', `Sliced from AL-50 ("W"), slice 2 of 2.\nWaits on: ${a.id}\n\nHand-run session only: wait\n\nLikely files: tracker/zzz.mjs`);
+  const c = file('C', `Waits on: ${a.id}\n\n(Both change \`tracker/a.mjs\`.)\nLikely files: tracker/a.mjs`);
+  const d = file('D', `Waits on: ${a.id}`);
+  const links = new Map(consoleOf(store).tickets.map((t) => [t.id, t.waitsFor]));
+  assert.deepEqual(links.get(b.id)[0].why, ['Both are parts of one request, AL-50.']);
+  assert.deepEqual(links.get(c.id)[0].why, ['(Both change `tracker/a.mjs`.)'], 'the explanation already names the file');
+  assert.deepEqual(links.get(d.id)[0].why, [], 'no reason is guessed');
+});
+
+test('explanationUnder: skips code fence lines, and reads under the Waits on: line that names the ticket (SP-780)', () => {
+  assert.equal(explanationUnder('```\nWaits on: AL-1\n```\n'), '', 'a closing fence is no reason');
+  assert.equal(explanationUnder('Waits on: AL-1\n\n```text\nBecause of this.\n```\n'), 'Because of this.');
+  const two = 'Waits on: AL-1\n\nFirst reason.\n\nWaits on: AL-2\n\nSecond reason.\n';
+  assert.equal(explanationUnder(two, 'AL-1'), 'First reason.');
+  assert.equal(explanationUnder(two, 'AL-2'), 'Second reason.');
+  assert.equal(explanationUnder(two, 'AL-9'), 'First reason.', 'no line names it: the first');
+  assert.equal(explanationUnder(two), 'First reason.');
+});
+
+test('consoleOf: a ticket in a project the reader may not see is given by id alone, and two that wait on each other both answer (SP-780)', () => {
+  const { store, human, machine } = fixture();
+  store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: human.id });
+  const hidden = store.fileTicket({ project: 'beta', actor: machine.id, name: 'Secret name', status: 'Building', description: 'Likely files: tracker/a.mjs' });
+  const seen = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Seen', status: 'Queued', description: `Waits on: ${hidden.id}\nLikely files: tracker/a.mjs` });
+  const only = new Set(['alpha']);
+  assert.deepEqual(consoleOf(store, { only }).tickets.find((t) => t.id === seen.id).waitsFor, [{ id: hidden.id, name: null, status: null, why: [] }]);
+  assert.equal(JSON.stringify(consoleOf(store, { only })).includes('Secret name'), false);
+  assert.equal(consoleOf(store).tickets.find((t) => t.id === seen.id).waitsFor[0].name, 'Secret name', 'a reader who may see it gets its name');
+  const x = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'X', status: 'Queued', description: 'x' });
+  const y = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Y', status: 'Queued', description: `Waits on: ${x.id}` });
+  store.changeTicket(x.id, { actor: machine.id, description: `Waits on: ${y.id}` });
+  const byId = new Map(consoleOf(store).tickets.map((t) => [t.id, t]));
+  assert.equal(byId.get(x.id).waitsFor[0].id, y.id);
+  assert.equal(byId.get(y.id).waitsFor[0].id, x.id);
 });

@@ -468,6 +468,15 @@ dialog.route-help h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }
 dialog.route-help button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
 dialog.route-help button.link { background: none; border: none; padding: 0; color: var(--link-ink); text-decoration: underline; cursor: pointer; font: inherit; }
 dialog.route-help .row { display: flex; justify-content: flex-end; }
+dialog.link-why { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(420px, 100%); color: var(--ink-primary); overflow-wrap: anywhere; }
+dialog.link-why::backdrop { background: var(--backdrop); }
+dialog.link-why h2 { margin: 0 2rem 0.75rem 0; font-size: var(--text-lg); }
+dialog.link-why button.close { float: right; border: 0; background: transparent; cursor: pointer; padding: 0 0.25rem; font-size: var(--text-xl); line-height: 1; color: var(--ink-secondary); }
+dialog.link-why .row { display: flex; justify-content: flex-end; }
+dialog.link-why .link-why-item { margin: 0 0 1rem; }
+dialog.link-why .link-why-head { margin: 0 0 0.35rem; font-size: var(--text-md); font-weight: 600; }
+dialog.link-why .link-why-names { margin: 0 0 0.35rem; color: var(--ink-secondary); font-size: var(--text-sm); }
+dialog.link-why .link-why-reasons { margin: 0; padding-left: 1.25rem; }
 table.projects tbody tr:hover { background: var(--bg-hover); }
 table.projects tr.selected td.name { box-shadow: inset 3px 0 0 var(--brand-blue); }
 table.projects td.name a { color: var(--ink-primary); text-decoration: none; font-weight: 600; }
@@ -1129,6 +1138,11 @@ table.spirality-docs td.date { white-space: nowrap; }
 .map-area > .tiles { position: absolute; inset: 0; display: block; pointer-events: none; }
 .console-map .tile { position: absolute; left: calc(var(--at-x) * 100%); top: calc(var(--at-y) * 100%); width: calc(var(--at-size) * 100%); height: auto; aspect-ratio: 1; box-sizing: border-box; pointer-events: auto; z-index: 2; }
 .console-map .tile[data-fade] { opacity: var(--at-fade); }
+/* SP-780: a link icon between Queued tiles (page-console.mjs wireLinkIcons sets --link-x, --link-y and --link-size from the drawn tiles): a round button beside the tiles, over them, never inside one. */
+.map-area > .tiles .link-icon { position: absolute; left: calc(var(--link-x, 0px) - var(--link-size, 10px) / 2); top: calc(var(--link-y, 0px) - var(--link-size, 10px) / 2); width: var(--link-size, 10px); height: var(--link-size, 10px); min-width: 10px; min-height: 10px; box-sizing: border-box; display: none; align-items: center; justify-content: center; padding: 1px; margin: 0; border: 1px solid var(--ink-primary); border-radius: var(--radius-pill); background: var(--bg-surface); color: var(--ink-primary); cursor: pointer; pointer-events: auto; z-index: 3; }
+.map-area > .tiles .link-icon.placed { display: inline-flex; }
+.map-area > .tiles .link-icon:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
+.console-map .tile.link-joined { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
 /* While a lane runs a pass (page-console.mjs showLanesRunning): Building's tiles glide right toward In review while Build runs (SP-365) and In review's glide down toward Ready to launch while Review runs (SP-366), at the pace render.mjs glidesOf works out; Building alone also breathes between its 20% tint and a slightly darker 30%. */
 .map-area.running[data-area="Building"] { animation: area-pulse 4s ease-in-out var(--pulse-delay, 0s) infinite alternate; }
 .map-area.running .tile[data-glide-ms] { animation: tile-glide var(--glide-ms) linear forwards; }
@@ -1157,7 +1171,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 }
 /* SP-334: the routes' arrows (render.mjs MAP_DETOURS) lie over the areas in the map's own units and under the tiles;
    an open +N More list rises over every other tile. SP-374: green for a step forward, red for a step back. */
-.console-map .tile.more[open] { z-index: 3; }
+.console-map .tile.more[open] { z-index: 4; }
 .map-detours { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; overflow: visible; pointer-events: none; }
 .map-detours .detour { --detour: var(--map-arrow-forward); pointer-events: visiblePainted; cursor: pointer; }
 /* Focus is drawn on the arrow's own paths: an outline on the group would be measured in map units (the SVG is stretched about 8x) and cover the area names. */
@@ -1206,6 +1220,7 @@ table.spirality-docs td.date { white-space: nowrap; }
   .map-area.running .tile[data-glide-ms] { animation: none; }
   .map-area.running .tile[data-glide-ms].tile-arriving { animation: tile-arrive 450ms ease-out; }
   .map-detours, .map-detours-key { display: none; }
+  .map-area > .tiles .link-icon.placed { display: none; } /* SP-780: tiles are not at map places here, so no icon has a gap to sit on */
 }
 .tiles { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .tile { position: relative; display: flex; flex-direction: column; width: 8rem; height: 8rem; background: var(--bg-surface); border: 1px solid var(--border-black); border-radius: var(--radius-btn); overflow: hidden; color: var(--ink-primary); text-decoration: none; }
