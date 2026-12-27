@@ -1205,6 +1205,10 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-facts.asking { grid-template-columns: 1fr auto; }
 .tile-facts.asking .stage { grid-column: 1 / -1; overflow: visible; white-space: normal; text-overflow: clip; }
 .tile-facts .age { color: var(--ink-secondary); }
+/* SP-779: a two-line ribbon (Needs Input, Round N) is about 43px tall, so on these tiles the number sits in the flow just above it, never over it; the next change shortens with "..." before the age does. */
+.tile:not(.tile-compact):not(.tile-tiny):has(.tile-facts.asking) .tile-number { position: static; flex: none; padding: 0 var(--space-1); }
+.tile:not(.tile-compact):not(.tile-tiny):has(.tile-facts.asking) .tile-picture { overflow: hidden; }
+.tile-facts.asking .next { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* SP-776: the ribbon fills with its stage's colour (page-console.mjs sets --ribbon-colour and --ribbon-fill from data-fill); only the layer behind the words is see-through, and the words go black so they read on it. */
 .tile-facts.filled { position: relative; isolation: isolate; }
 .tile-facts.filled::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ribbon-colour); opacity: var(--ribbon-fill); }

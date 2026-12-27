@@ -92,6 +92,20 @@ export function consoleSentBack(t) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+const ROUND_STAGES = new Set(['Requested', 'Queued', 'Building', 'In review', 'Rework']);
+
+/**
+ * The round a tile's ticket is on (SP-779): the send-back count plus one, and
+ * in Rework the count itself (never less than 1). null for a stage whose
+ * ribbon keeps its own words (Needs your input, Ready to launch, Live).
+ */
+export function consoleRound(t) {
+  const status = String(t?.status ?? '');
+  if (!ROUND_STAGES.has(status)) return null;
+  const n = consoleSentBack(t);
+  return status === 'Rework' ? Math.max(n, 1) : n + 1;
+}
+
 /** "Sent back 2 times", or '' for a ticket never sent back. */
 export function sentBackText(t) {
   const n = consoleSentBack(t);
@@ -256,9 +270,10 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   // A Needs your input tile says "Needs Input" while his answer is not in, then "Feedback Received" (drawn green by the `feedback-in` class) until the ticket leaves the area.
   const asking = status === 'Needs your input';
   const answered = asking && t?.answerIn === true;
-  const stageWord = ready ? (merging ? 'Merging' : 'Ready') : asking ? (answered ? 'Feedback Received' : 'Needs Input') : status;
-  const stageTitle = ready ? `${status}${merging ? ', merging' : ''}` : asking ? `${status}${answered ? ', answer is in' : ''}` : '';
-  const spoken = `${label}. ${status}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
+  const round = consoleRound(t);
+  const stageWord = ready ? (merging ? 'Merging' : 'Ready') : asking ? (answered ? 'Feedback Received' : 'Needs Input') : round ? `Round ${round}` : status;
+  const stageTitle = ready ? `${status}${merging ? ', merging' : ''}` : asking ? `${status}${answered ? ', answer is in' : ''}` : round ? `${status}, round ${round}` : '';
+  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
   const sent = done ? 0 : consoleSentBack(t);
   const classes = `tile${size ? ` ${size}` : ''}${sent ? ` sent sent-${Math.min(sent, SENT_BACK_SHADES.length - 1)}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
@@ -267,7 +282,7 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
     + `<span class="tile-picture">${picture}</span>`
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
-    + `<span class="tile-facts${asking ? ' asking' : ''}"${done ? '' : ` data-fill="${ribbonFill(t, now)}"`}>`
+    + `<span class="tile-facts${asking || round ? ' asking' : ''}"${done ? '' : ` data-fill="${ribbonFill(t, now)}"`}>`
     + `<span class="fact stage${answered ? ' feedback-in' : ''}" data-stage="${escapeHtml(status)}"${stageTitle ? ` title="${escapeHtml(stageTitle)}"` : ''}>${escapeHtml(stageWord)}</span>`
     + (done ? '' : `<span class="fact next">${escapeHtml(next.text)}</span>`)
     + `<span class="fact age">${escapeHtml(age)}</span>`
