@@ -1805,10 +1805,8 @@ if (cmd === 'whoami') {
     facts.tipInPr = tipInPr({ ...r.w, head: r.w.base }, r.pr);
     // A project with no list keeps today's behaviour for ignored files, named below.
     const ignoredOf = (list) => (rebuildable === null ? [] : list && offList(list, rebuildable));
-    if (merged) {
-      facts.ignored = ignoredOf(r.w.ignoredFiles);
-      facts.program = programBlocking(programs, realOf(r.w.path));
-    }
+    if (merged) facts.ignored = ignoredOf(r.w.ignoredFiles);
+    if (merged || r.w.toolFiles.length) facts.program = programBlocking(programs, realOf(r.w.path));
     let plan = removalPlan({ ...r.w, ...facts }, r.pr, r.verdict);
     const folder = folderName(r.w.path);
     if (plan.remove && !dryRun) {
@@ -1816,7 +1814,8 @@ if (cmd === 'whoami') {
       const fresh = readFiles(r.w.path);
       const freshSplit = fresh ? splitToolFiles(r.w.path, fresh) : null;
       const again = { ...r.w, ...facts, unread: !fresh, dirty: !fresh || freshSplit.rest.length > 0, changed: freshSplit?.rest[0] || '', toolFiles: freshSplit?.tool || [] };
-      if (merged) { again.ignored = ignoredOf(fresh?.ignored ?? null); again.program = programBlocking(readPrograms(), realOf(r.w.path)); }
+      if (merged) again.ignored = ignoredOf(fresh?.ignored ?? null);
+      if (merged || again.toolFiles.length) again.program = programBlocking(readPrograms(), realOf(r.w.path));
       plan = removalPlan(again, r.pr, r.verdict);
       // Set the tool-written files aside, so the ordinary `git worktree remove` (never forced) can run.
       if (plan.remove && plan.toolFiles.length) {
