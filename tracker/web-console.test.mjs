@@ -468,7 +468,7 @@ test('the Console page: /in-flight and the stage colours drawn, a Console link b
   assert.match(draw, /tasksHeader\(\{\s*step: 'Console',\s*tabs: all \|\| slug \? viewSwitch\(slug, 'console'\) : '',/);
   // The view switch names all three in Title Case, the current one marked.
   const sw = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
-  assert.match(sw, /const views = \[\['list', 'List', [^\]]+\], \['lanes', 'Lanes', [^\]]+\], \['console', 'Console', '\/console'\]/);
+  assert.match(sw, /const views = \[\['console', 'Console', '\/console'\], \['list', 'List', [^\]]+\], \['lanes', 'Lanes', [^\]]+\]\]/);
   assert.match(sw, /<nav class="tabs" aria-label="View">/, 'a tab bar (UI_DOCTRINE 5, SP-322), not a segmented control');
   assert.match(sw, /v === current \? ' aria-current="page"' : ''/);
   assert.match(/async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2], /tabs: viewSwitch\(board\.project, view\),/);
