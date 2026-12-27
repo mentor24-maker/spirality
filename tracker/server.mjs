@@ -114,6 +114,7 @@ import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
+import { relatedTasks } from './relatedTasks.mjs';
 import { askProject, CHECK_TIME_LIMIT_MS } from './projectCheck.mjs';
 import { createSuggester, recentlyClosedOf, suggestKnown, ticketsInput, GUIDANCE_LIMIT } from './nextSuggest.mjs';
 import { findConfigFile, loadProjectConfig } from '../lib/projectConfig.mjs';
@@ -286,6 +287,8 @@ export function usageByAccount(rows, at) {
 
 /** What the Add Task box's project check reads: the words about to be filed. */
 const CHECK_FIELDS = Object.freeze(['name', 'description']);
+/** What the Add Task box's Related Tasks column sends. */
+const RELATED_FIELDS = Object.freeze(['project', 'name', 'description', 'ticket']);
 /** What the title suggester reads: the description, and the title when one was typed. */
 const SUGGEST_FIELDS = Object.freeze(['description', 'title']);
 /** What the page shows for each refused suggestion: plain words, never the run's own output. */
@@ -2070,6 +2073,24 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
       log(`ordered ${r.tickets.length} ticket(s) in ${project.slug} (${r.changed.length} moved) actor=${me.id}`);
       return [200, r];
+    }
+
+    // The Add Task box's Related Tasks column (tracker/relatedTasks.mjs): the
+    // tasks that relate to the words typed, or to the ticket being viewed.
+    // Plain word matching; it writes nothing, and it reads only the projects
+    // the caller may see, so a series never names a ticket they cannot.
+    if (parts.length === 1 && parts[0] === 'related-tasks' && method === 'POST') {
+      const body = await readJson(req);
+      checkBody(body, me, RELATED_FIELDS);
+      for (const key of RELATED_FIELDS) {
+        if (body[key] != null && typeof body[key] !== 'string') throw new HttpError(400, 'bad-field', `${key} must be text.`);
+      }
+      if (body.project) requireProject(body.project, me);
+      const visible = visibleProjects(store, scopeOf(me));
+      const tickets = visible.flatMap((p) => store.listTickets(p.slug).map((t) => ({ ...t, projectName: p.name })));
+      const topics = new Map(visible.flatMap((p) => [...store.ticketTopicsOf(p.slug)]));
+      const prFiles = visible.flatMap((p) => store.prFiles(p.slug));
+      return [200, relatedTasks({ tickets, topics, prFiles, project: body.project || null, name: body.name ?? '', description: body.description ?? '', ticket: body.ticket || null, now: now() })];
     }
 
     // Dane's page: the Add Task box asks, before it files, whether the words

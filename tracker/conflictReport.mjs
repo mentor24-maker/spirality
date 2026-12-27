@@ -136,6 +136,16 @@ export function prOpenedNumber(body) {
   return m ? Number(m[1]) : null;
 }
 
+/** The ids (upper case) that some ticket in `tickets` says it was sliced from. */
+export function slicedFromIds(tickets) {
+  const ids = new Set();
+  for (const t of tickets) {
+    const m = SLICED_FROM_RE.exec(String(t.description ?? ''));
+    if (m) ids.add(m[1].toUpperCase());
+  }
+  return ids;
+}
+
 /** The keys that tie a ticket to the request it was split from (see the header). */
 export function familyKeys(ticket, slicedFromIds = new Set()) {
   const keys = new Set();
@@ -217,11 +227,7 @@ export function settingsAt(changes, current, at) {
  * @returns {{ total, merged, rate, bySetting, conflicts, listed, topFiles, siblings }}
  */
 export function conflictReportOf({ tickets, settings = {} }) {
-  const slicedFrom = new Set();
-  for (const t of tickets) {
-    const m = SLICED_FROM_RE.exec(String(t.description ?? ''));
-    if (m) slicedFrom.add(m[1].toUpperCase());
-  }
+  const slicedFrom = slicedFromIds(tickets);
   const families = new Map(tickets.map((t) => [t.id, familyKeys(t, slicedFrom)]));
   const settingsFor = (project, at) => {
     const s = settings[project] ?? {};

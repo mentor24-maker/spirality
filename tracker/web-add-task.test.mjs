@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { LAUNCH_ORDER, boardTasks, closestToLaunching, renderClosest, escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket, renderEditPanel } from './web/render.mjs';
+import { LAUNCH_ORDER, boardTasks, closestToLaunching, renderClosest, renderRelated, NEAREST_LINE, escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket, renderEditPanel } from './web/render.mjs';
 import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
@@ -1046,7 +1046,7 @@ test('the green Add Task button opens and shuts the box and says which it is; th
   assert.doesNotMatch(app, /<summary>Add Task/, 'no blue bar');
 });
 
-// ── Closest to Launching (SP-721) ────────────────────────────────────────────
+// ── The nearest-to-launch order (SP-721) ──
 
 test('closestToLaunching: nearest to launch first, newest update first inside a status, at most seven, never Live, one project when picked (SP-721)', () => {
   const at = (n) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
@@ -1095,7 +1095,7 @@ test('a ticket and a search draw themselves again after a filing, so he stays wh
   assert.match(/function drawView\([\s\S]*?\n\}/.exec(app)[0], /^function drawView\(slug, view, opts\) \{\s*if \(typeof view === 'function'\) return view\(opts\);/);
   // The ticket: its own project, and whatever is typed on the ticket carried over the redraw.
   const ticket = /async function drawTicket\([\s\S]*?\n\}\n/.exec(app)[0];
-  assert.match(ticket, /const again = \(opts\) => drawTicket\(t\.id, null, panel\?\.typed\(\) \?\? null, opts\);\s*wireAddTask\(t\.project, again, false\);\s*wireSuggestSide\(t\.project, again\);/);
+  assert.match(ticket, /const again = \(opts\) => drawTicket\(t\.id, null, panel\?\.typed\(\) \?\? null, opts\);\s*wireAddTask\(t\.project, again, false, null, t\.id\);\s*wireSuggestSide\(t\.project, again\);/);
   assert.ok(ticket.indexOf('wireEditPanel(t)') < ticket.indexOf('const again ='));
   assert.match(app, /return \{\s*typed,/);
   assert.match(ticket, /location\.hash === '#comments' && !refreshing && !filed/, 'a filing is not scrolled past');
@@ -1106,7 +1106,7 @@ test('a ticket and a search draw themselves again after a filing, so he stays wh
   assert.match(app, /closestToLaunching\(known, \{ project: pick\.value \|\| null \}\)/);
   // A one-project board's tickets carry no project: stamp them with the page's, and read every project's board on opening so another pick has tasks (SP-748).
   assert.match(app, /let known = tasks \? tasks\.map\(\(t\) => \(\{ \.\.\.t, project: t\.project \?\? shown \}\)\) : lastTasks;/);
-  assert.match(app, /if \(tasks && shown == null\) return;\s*box\.addEventListener\('pane-open'/);
+  assert.match(app, /box\.addEventListener\('pane-open', async \(\) => \{\s*search\(\);\s*if \(tasks && shown == null\) return;/);
   const one = [{ id: 'A1', status: 'Queued', updatedAt: '2026-01-01' }, { id: 'A2', status: 'Building', updatedAt: '2026-01-01' }].map((t) => ({ ...t, project: t.project ?? 'alpha' }));
   assert.deepEqual(closestToLaunching(one, { project: 'alpha' }).map((t) => t.id), ['A2', 'A1']);
   assert.deepEqual(closestToLaunching(one, { project: 'beta' }), []);
@@ -1156,9 +1156,9 @@ test('a pick in the box lasts only across redraws of the address it was made on,
   assert.match(app, /if \(recording === reads && lastDrawn && \(moved \|\| lastDrawn\.address === here\(\)\)\) lastDrawn = \{ address: here\(\)/, 'the minute\'s refresh follows the page now showing');
 });
 
-test('Closest to Launching names the project when unfiltered and says a failed read when another project is picked (SP-748)', () => {
+test('Related Tasks names the project when unfiltered and says a failed read when another project is picked (SP-748)', () => {
   const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
-  assert.match(add, /\{ named: shown == null \|\| !pick\.value \}/);
+  assert.match(add, /const named = \(\) => shown == null \|\| !pick\.value;/);
   assert.match(add, /if \(readFailed && pick\.value && pick\.value !== shown\) \{ area\.innerHTML = readFailed; return; \}/);
 });
 
@@ -1190,7 +1190,7 @@ test('a pick in the box is dropped when the address changes, and kept across red
   } finally { globalThis.location = before; clearBoxPick(); }
 });
 
-test('Closest to Launching: its heading is the size of the Add Task(s) heading, and it sits in the top of the box beside the form, the × in the corner (SP-749)', () => {
+test('Related Tasks: its heading is the size of the Add Task(s) heading, and it sits in the top of the box beside the form, the × in the corner (SP-749)', () => {
   const css = readFileSync(WEB('app.css'), 'utf8');
   const rule = (selector) => {
     const at = css.indexOf(`${selector} {`);
@@ -1203,7 +1203,7 @@ test('Closest to Launching: its heading is the size of the Add Task(s) heading, 
   assert.match(closest, /font-size: var\(--text-xl\)/, 'the same size token as the Add Task(s) heading');
   assert.doesNotMatch(mine, /font-weight/);
   assert.doesNotMatch(closest, /font-weight/, 'neither sets a weight, so both read the same');
-  // Option A: Closest to Launching is the second column of .task-columns, after .task-main closes; the Add Task(s) heading is inside .task-main.
+  // Option A: Related Tasks is the second column of .task-columns, after .task-main closes; the Add Task(s) heading is inside .task-main.
   const draw = addTaskBox(pageScript());
   const columns = draw.indexOf('<div class="task-columns">');
   const main = draw.indexOf('<div class="task-main">');
@@ -1217,4 +1217,43 @@ test('Closest to Launching: its heading is the size of the Add Task(s) heading, 
   assert.match(css, /section\.add-task \{[^}]*position: relative/, 'the box is the corner the × is placed in');
   assert.match(rule('section.add-task .closest'), /padding-right: var\(--space-8\)/, 'room kept beside the ×');
   assert.match(css, /@media \(max-width: 800px\) \{[^\n]*\.closest \{ padding-right: 0;/, 'taken away when stacked');
+});
+
+// ── Related Tasks (SP-778) ───────────────────────────────────────────────────
+
+test('renderRelated: id links, reason on each row, project named only when asked, every word escaped, none says so (SP-778)', () => {
+  const rows = [{ id: 'SP-1', name: 'A & B <i>', status: 'Live', project: 'sp', projectName: 'Spirality <x>', reason: 'Same series' }];
+  const html = renderRelated(rows, { named: true });
+  assert.match(html, /<a href="\/t\/SP-1">SP-1<\/a>/);
+  assert.match(html, /A &amp; B &lt;i&gt;/);
+  assert.match(html, /Spirality &lt;x&gt; · Live/);
+  assert.match(html, /<span class="reason">Same series<\/span>/);
+  assert.doesNotMatch(renderRelated(rows), /Spirality/);
+  assert.equal(renderRelated([]), '<p>No related tasks.</p>');
+  // The status reads as the board writes it, and a row outside the picked project names its project.
+  const out = renderRelated([{ ...rows[0], status: 'in review', project: 'other', projectName: 'Other Project' }], { project: 'sp' });
+  assert.match(out, /Other Project · In review/);
+  assert.match(renderClosest([], { quiet: NEAREST_LINE }), /<p class="quiet">Nearest to launch, until you describe the task\.<\/p>/);
+});
+
+test('the Add Task box draws a "Related Tasks" heading and no page says Closest to Launching (SP-778)', () => {
+  const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(add, /<h2 id="closest-title">Related Tasks<\/h2>/);
+  for (const file of ['page-add-task.mjs', 'render-add-task.mjs', 'app.css', 'app.mjs']) assert.doesNotMatch(readFileSync(WEB(file), 'utf8'), /Closest to Launching/, file);
+});
+
+test('the column asks once after typing stops, drops a late answer to older words, and says a failed search (SP-778)', () => {
+  const add = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  const wire = /function wireClosest\([\s\S]*?\n\}\n/.exec(add)[0];
+  assert.match(wire, /const later = \(\) => \{ asked\+\+; clearTimeout\(timer\); timer = setTimeout\(search, RELATED_PAUSE_MS\); \};/);
+  assert.match(wire, /title\.addEventListener\('input', later\);\s*description\.addEventListener\('input', later\);/);
+  // The counter rises when the words change, not only when a search is sent, so a search already out is stale.
+  assert.match(wire, /const mine = \+\+asked;/);
+  assert.equal((wire.match(/if \(mine !== asked\) return;/g) ?? []).length, 2, 'both the answer and the failure are dropped when stale');
+  assert.match(wire, /The related tasks could not be read:/);
+  assert.match(wire, /api\('POST', '\/related-tasks'/);
+  assert.match(wire, /pane-open/);
+  assert.match(wire, /pick\.addEventListener\('change'/);
+  const pause = Number(/export const RELATED_PAUSE_MS = (\d+);/.exec(add)[1]);
+  assert.ok(pause >= 300 && pause <= 800, 'about half a second');
 });
