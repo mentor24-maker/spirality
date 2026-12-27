@@ -318,7 +318,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
   wireTitleStar(t, panel);
   // The Add Task box (SP-733) files into this ticket's project and stays on this ticket, with whatever is typed on it.
   const again = (opts) => drawTicket(t.id, null, panel?.typed() ?? null, opts);
-  wireAddTask(t.project, again, false);
+  wireAddTask(t.project, again, false, null, t.id);
   wireSuggestSide(t.project, again);
   wireFiledPod();
   if (kept) {

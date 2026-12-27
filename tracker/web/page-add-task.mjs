@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { boardTasks, closestToLaunching, renderClosest, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions, setBoxPick, clearBoxPick, boxPickFor } from './render.mjs';
+import { boardTasks, closestToLaunching, renderClosest, renderRelated, NEAREST_LINE, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions, setBoxPick, clearBoxPick, boxPickFor } from './render.mjs';
 import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, clearMessageIf, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
@@ -63,7 +63,7 @@ export function renderAddTask({ projects, project, projectName }) {
         <div class="suggest-part">${suggestFor == null ? '' : renderSuggestPart(suggestFor)}</div>
       </div>
       </div>
-      <section class="closest" aria-labelledby="closest-title"><h2 id="closest-title">Closest to Launching</h2><div class="closest-list" aria-live="polite"></div></section>
+      <section class="closest" aria-labelledby="closest-title"><h2 id="closest-title">Related Tasks</h2><div class="closest-list" aria-live="polite"></div></section>
       </div>
       <div class="pane-foot"><button type="button" class="btn btn-save pane-close">Close</button></div>
     </section>
@@ -219,9 +219,10 @@ const SUGGEST_UNANSWERED = 'No titles could be suggested: the tracker did not an
  * guesses. Filed, the page draws All Projects again with the new ticket.
  *
  * `tasks` is the open tasks the page already read, for the right column
- * (wireClosest); null when it read none.
+ * (wireClosest); null when it read none. `ticketId` is the ticket the page
+ * shows, if any: with nothing typed, the column relates to it.
  */
-export function wireAddTask(shown, view, adding, tasks = null) {
+export function wireAddTask(shown, view, adding, tasks = null, ticketId = null) {
   const box = main.querySelector('section.add-task');
   const form = box.querySelector('form.request');
   const title = form.querySelector('#title');
@@ -236,7 +237,7 @@ export function wireAddTask(shown, view, adding, tasks = null) {
   const pickProject = box.querySelector('#add-project');
   // The project the task goes into: the one the box's picker names (null while it reads Pick a Project).
   const target = () => pickProject.value || null;
-  wireClosest(box, shown, tasks);
+  wireClosest(box, shown, tasks, ticketId, title, description);
   // The "i" beside Files opens what the picker takes (SP-719): shut by ×, Close, Escape or a click outside, and focus goes back to the "i".
   const filesInfo = main.querySelector('dialog.files-info');
   form.querySelector('button.files-info-open').addEventListener('click', () => filesInfo.showModal());
@@ -459,31 +460,66 @@ function openProject(shown, into, view) {
   return true;
 }
 
+/** How long after typing stops the Related Tasks column asks again. */
+export const RELATED_PAUSE_MS = 500;
+
 /**
- * The right column, Closest to Launching (SP-721): the picked project's tasks,
- * redrawn as the picker changes. A one-project board's tickets carry no
- * project, so they are stamped with `shown` (SP-748) and the column can start
- * on the page's project at once; each time the box opens (and again after a
- * redraw with it open), every project's board is read so a pick of another
- * project has its tasks too. A
- * page that read no board (Waiting on You, a ticket, Search) reads it then
- * too; a read that fails is said in the column when it has nothing to show,
- * and the form still works.
+ * The right column, Related Tasks (SP-778): the tasks that relate to the words
+ * being typed (or to the ticket the page shows), most related first, each
+ * with its reason, asked of POST /related-tasks. It asks when the box opens,
+ * when the project picked changes, and RELATED_PAUSE_MS after typing stops;
+ * an answer to older words is thrown away, and the list on screen stays
+ * until the next one arrives. With nothing to relate to yet, the column keeps
+ * the nearest-to-launch order (SP-721): a one-project board's tickets carry
+ * no project, so they are stamped with `shown` (SP-748), and each time the
+ * box opens every project's board is read so a pick of another project has
+ * its tasks too. A failed search says so in the column; the form still works.
  */
-function wireClosest(box, shown, tasks) {
+function wireClosest(box, shown, tasks, ticketId, title, description) {
   const area = box.querySelector('.closest-list');
   const pick = box.querySelector('#add-project');
   let known = tasks ? tasks.map((t) => ({ ...t, project: t.project ?? shown })) : lastTasks;
   // Every project's tasks could not be read: said when the pick is a project the page's own tasks do not cover.
   let readFailed = null;
+  // The newest answer of the search, and what it said if it failed.
+  let related = null;
+  let searchFailed = null;
+  const named = () => shown == null || !pick.value;
   const draw = () => {
+    if (searchFailed) { area.innerHTML = searchFailed; return; }
+    if (related && related.basis !== 'none') { area.innerHTML = renderRelated(related.rows, { named: named() }); return; }
     if (readFailed && pick.value && pick.value !== shown) { area.innerHTML = readFailed; return; }
-    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick.value || null }), { named: shown == null || !pick.value });
+    if (known) area.innerHTML = renderClosest(closestToLaunching(known, { project: pick.value || null }), { named: named(), quiet: NEAREST_LINE });
   };
-  pick.addEventListener('change', draw);
+  let asked = 0;
+  const search = async () => {
+    const mine = ++asked;
+    let answer;
+    try {
+      answer = await api('POST', '/related-tasks', {
+        ...(pick.value ? { project: pick.value } : {}), name: title.value, description: description.value, ...(ticketId ? { ticket: ticketId } : {}),
+      }, { unrecorded: true });
+    } catch (err) {
+      if (mine !== asked) return;
+      if (err instanceof SignedOut) { drawSignIn(); return; }
+      searchFailed = `<p>The related tasks could not be read: ${escapeHtml(err instanceof Refused ? err.message : SUGGEST_NEXT_UNANSWERED)}</p>`;
+      draw();
+      return;
+    }
+    if (mine !== asked) return;
+    related = answer;
+    searchFailed = null;
+    draw();
+  };
+  let timer = null;
+  const later = () => { clearTimeout(timer); timer = setTimeout(search, RELATED_PAUSE_MS); };
+  title.addEventListener('input', later);
+  description.addEventListener('input', later);
+  pick.addEventListener('change', () => { draw(); clearTimeout(timer); search(); });
   draw();
-  if (tasks && shown == null) return;
   box.addEventListener('pane-open', async () => {
+    search();
+    if (tasks && shown == null) return;
     if (!known) area.innerHTML = '<p>Reading the tasks…</p>';
     try {
       known = boardTasks(await api('GET', '/all-projects/board', undefined, { unrecorded: true }));

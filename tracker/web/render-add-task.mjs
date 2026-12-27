@@ -363,7 +363,7 @@ export function renderSuggestionInfo(suggestion, { repo = null } = {}) {
     + (body || '<p class="quiet">This suggestion came with nothing more to say.</p>');
 }
 
-// ── Closest to Launching (SP-721) ───────────────────────────────────────────
+// ── Related Tasks (SP-778), with the nearest-to-launch order (SP-721) for when there is nothing to relate to ──
 
 /** The statuses of an open task, nearest to launch first. Live is not open. */
 export const LAUNCH_ORDER = Object.freeze(['Ready to launch', 'In review', 'Rework', 'Building', 'Queued', 'Needs your input', 'Requested']);
@@ -388,11 +388,23 @@ export function closestToLaunching(tasks, { project = null, most = CLOSEST_MOST 
     .slice(0, most);
 }
 
-/** The right column's list; `named` adds each task's project (All Projects). Every word is escaped. */
-export function renderClosest(tasks, { named = false } = {}) {
-  if (!tasks.length) return '<p>No open tasks.</p>';
-  return `<ol>${tasks.map((t) => `<li><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a> <span class="name">${escapeHtml(t.name)}</span> `
+/** The one quiet line above the list while there is nothing to relate to yet. */
+export const NEAREST_LINE = 'Nearest to launch, until you describe the task.';
+
+/** The right column's list; `named` adds each task's project (All Projects), `quiet` one quiet line above it. Every word is escaped. */
+export function renderClosest(tasks, { named = false, quiet = null } = {}) {
+  const line = quiet ? `<p class="quiet">${escapeHtml(quiet)}</p>` : '';
+  if (!tasks.length) return `${line}<p>No open tasks.</p>`;
+  return `${line}<ol>${tasks.map((t) => `<li><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a> <span class="name">${escapeHtml(t.name)}</span> `
     + `<span class="where">${named ? `${escapeHtml(t.projectName ?? t.project ?? '')} · ` : ''}${escapeHtml(t.status)}</span></li>`).join('')}</ol>`;
+}
+
+/** The related tasks the server ranked: each row's id, name, project (when `named`), status and its one reason. Every word is escaped. */
+export function renderRelated(rows, { named = false } = {}) {
+  if (!rows.length) return '<p>No related tasks.</p>';
+  return `<ol>${rows.map((r) => `<li><a href="/t/${encodeURIComponent(r.id)}">${escapeHtml(r.id)}</a> <span class="name">${escapeHtml(r.name)}</span> `
+    + `<span class="where">${named ? `${escapeHtml(r.projectName ?? r.project ?? '')} · ` : ''}${escapeHtml(r.status)}</span> `
+    + `<span class="reason">${escapeHtml(r.reason)}</span></li>`).join('')}</ol>`;
 }
 
 // ── The message strip (UI_DOCTRINE section 7, SP-323) ──────────────────────

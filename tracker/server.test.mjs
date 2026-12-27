@@ -5975,3 +5975,43 @@ test('POST /tickets/:id/suggest-titles is 403 cannot-edit for a viewer, and clau
     assert.deepEqual(gate.started(), [], 'no run started');
   } finally { await f.cleanup(); }
 });
+
+// ── Related Tasks route (SP-778) ─────────────────────────────────────────────
+
+test('related-tasks: ranks by words and by the ticket open, names no project the person is not on, and writes nothing', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    const mk = (project, name, description = '') => f.store.fileTicket({ project, name, description, status: 'queued', actor: f.human.id });
+    const a1 = mk('alpha', 'Colour the console tiles by feature');
+    const a2 = mk('alpha', 'Unrelated plumbing', `Waits on: ${a1.id}`);
+    const b1 = mk('beta', 'Console tiles colour feature in beta', `Waits on: ${a1.id}`);
+    const before = f.store.listTickets('alpha').length;
+    // An operator (sees every project): the series crosses into beta, with its project named.
+    const seen = await f.call('POST', '/related-tasks', { token: f.humanToken, body: { ticket: a1.id } });
+    assert.equal(seen.status, 200, seen.text);
+    assert.equal(seen.body.basis, 'ticket');
+    assert.deepEqual(seen.body.rows.slice(0, 2).map((r) => [r.id, r.reason, r.projectName]).sort(), [[a2.id, 'Same series', 'Alpha'], [b1.id, 'Same series', 'Beta']].sort());
+    // Typed words, and a typed id that is Mentioned first.
+    const typed = await f.call('POST', '/related-tasks', { token: f.humanToken, body: { project: 'alpha', description: `console tiles colour, like ${a2.id}` } });
+    assert.equal(typed.body.basis, 'words');
+    assert.deepEqual(typed.body.rows.map((r) => r.id).slice(0, 2), [a2.id, a1.id]);
+    assert.equal(typed.body.rows[0].reason, 'Mentioned');
+    // Nothing typed, no ticket: nothing to relate to.
+    assert.deepEqual((await f.call('POST', '/related-tasks', { token: f.humanToken, body: {} })).body, { basis: 'none', rows: [] });
+    // A person on alpha only never gets a beta ticket, through a series or a typed id.
+    const a = memberOf(f, 'Only Alpha');
+    const mine = await f.call('POST', '/related-tasks', { token: a.token, body: { ticket: a1.id, description: `colour tiles console ${b1.id}` } });
+    assert.equal(mine.status, 200, mine.text);
+    assert.ok(mine.body.rows.length > 0);
+    assert.ok(mine.body.rows.every((r) => r.project === 'alpha'), mine.text);
+    assert.ok(!mine.text.includes(b1.id));
+    const wrong = await f.call('POST', '/related-tasks', { token: a.token, body: { project: 'beta' } });
+    assert.equal(wrong.status, 404);
+    // Refusals: no sign-in, unknown field, a field that is not text.
+    assert.equal((await f.call('POST', '/related-tasks', { token: null, body: {} })).status, 401);
+    assert.equal((await f.call('POST', '/related-tasks', { token: f.humanToken, body: { nope: 1 } })).status, 400);
+    assert.equal((await f.call('POST', '/related-tasks', { token: f.humanToken, body: { name: 5 } })).status, 400);
+    assert.equal(f.store.listTickets('alpha').length, before, 'a search writes nothing');
+  } finally { await f.cleanup(); }
+});
