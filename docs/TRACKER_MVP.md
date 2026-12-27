@@ -411,8 +411,9 @@ more:
    markdown in a text box, with Save and Cancel). The status list offers
    only Requested, Rework, Queued and Live, plus the current status: `ask`
    alone sets Dane's two, and a loop claims and verifies Building and In
-   review. The name is locked, saying why, once a pull request is recorded,
-   since the pull request's title must match it. Each change is saved on its
+   review. The name is locked in this panel, saying why, once a pull request is recorded,
+   since the pull request's title must match it; the star after the title can
+   still rename such a ticket (the pull request keeps its own title). Each change is saved on its
    own with the ticket's `version` as `ifVersion`, says "Saving…" then
    "Saved", and the page is drawn again from the server, so what shows is
    what was stored. If a loop moved the ticket meanwhile, the save gets 409:

@@ -203,6 +203,13 @@ test('SP-651: every title-writing skill sends the reader to the task-title skill
   }
 });
 
+test('SP-775: no skill still demands "a verb first", which would undo the place-first shape', () => {
+  for (const name of ['loop-spec', 'loop-intake', 'loop-build', 'suggest-next', 'suggest-titles', 'task-title']) {
+    const text = readFileSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /a verb first|starts? with a verb/i, `${name} restates the old title rule`);
+  }
+});
+
 test('SP-775: readTitles with count 3 keeps three, 5 to 10 words first then 11, and drops the current title', () => {
   const eleven = 'Make the search box easier to find on the filter bar';
   assert.equal(wordCount(eleven), 11);

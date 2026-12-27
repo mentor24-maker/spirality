@@ -2157,6 +2157,10 @@ test('SP-775 rework: the star keeps typed text, focus, the 409 redraw and an hon
   assert.match(star, /could not be read back/);
   // Focus moves to the first title only if he has not moved it elsewhere.
   assert.match(star, /document\.activeElement/);
+  // A redraw while the run is out drops the list, and says so.
+  assert.match(star, /!box\.isConnected\) return showMessage/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.title-choices \.title-idea \{[^}]*white-space: normal;[^}]*max-width: 100%;|\.title-choices \.title-idea \{[^}]*max-width: 100%;[^}]*white-space: normal;/);
+  // A long title wraps to more lines: the button grows instead of fixing its height.
+  assert.match(css, /\.title-choices \.title-idea \{[^}]*height: auto;[^}]*min-height: var\(--btn-height\);/);
 });

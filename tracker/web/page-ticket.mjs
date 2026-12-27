@@ -371,18 +371,6 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
 const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outcome: 'How It Ended', topics: 'Topics', priority: 'Priority', tags: 'Tags', assignee: 'Assigned To', status: 'Status', name: 'Name', description: 'Description' });
 
 /**
- * The Change panel's controls (render.mjs renderEditPanel): selects save on
- * change, tags on add or remove, name and description on Save. Each sends
- * only its own field with `ifVersion: t.version`. One save at a time: the
- * whole panel is held while a save is in flight, so two quick changes never
- * both carry the same version and the second never reads as "has moved". A
- * 409 means a loop moved the ticket: the page says so, draws it again as
- * stored, and does not try again. Any other refusal shows the server's words
- * beside the field and keeps what was typed. Every redraw carries over what
- * is typed elsewhere on the page (the reply box, an open description edit,
- * an unsaved name or tag), so a save never wipes it.
- */
-/**
  * The star after the title (SP-775). A click asks the tracker for three
  * alternative titles and lists them under the title, with Suggest Again and
  * Keep Current Title. Nothing is renamed until one is clicked: then the
@@ -445,6 +433,8 @@ function wireTitleStar(t, panel) {
       close();
       return showMessage({ kind: 'error', text: err instanceof Refused ? err.message : 'No titles could be suggested this time. Try again.' });
     }
+    // The page was drawn again while the run was out (a comment posted, say): this list is gone, so say so.
+    if (!box.isConnected) return showMessage({ kind: 'info', text: 'The page was redrawn while titles were being suggested, so they were dropped. Click the star again.' });
     star.disabled = false;
     box.innerHTML = `<ul class="title-choices">${titles.map((title) => `<li><button type="button" class="btn title-idea">${escapeHtml(title)}</button></li>`).join('')}</ul>
       <div class="title-ideas-actions"><button type="button" class="btn title-again">Suggest Again</button><button type="button" class="btn title-keep">Keep Current Title</button></div>`;
@@ -459,6 +449,18 @@ function wireTitleStar(t, panel) {
   star.addEventListener('click', ask);
 }
 
+/**
+ * The Change panel's controls (render.mjs renderEditPanel): selects save on
+ * change, tags on add or remove, name and description on Save. Each sends
+ * only its own field with `ifVersion: t.version`. One save at a time: the
+ * whole panel is held while a save is in flight, so two quick changes never
+ * both carry the same version and the second never reads as "has moved". A
+ * 409 means a loop moved the ticket: the page says so, draws it again as
+ * stored, and does not try again. Any other refusal shows the server's words
+ * beside the field and keeps what was typed. Every redraw carries over what
+ * is typed elsewhere on the page (the reply box, an open description edit,
+ * an unsaved name or tag), so a save never wipes it.
+ */
 function wireEditPanel(t) {
   const panel = main.querySelector('details.edit');
   if (!panel) return;

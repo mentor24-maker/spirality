@@ -5,7 +5,7 @@ summary: Suggests five titles for a task
 about: >
   The tracker runs this when someone adds a task. It reads what they wrote
   about the task, and the title they typed if they typed one, and suggests
-  five short titles to choose from. Each starts with a verb and says plainly
+  five short titles to choose from. Each follows the task-title rule and says plainly
   what the task does. It only suggests; nothing is saved until they pick one.
 ---
 
