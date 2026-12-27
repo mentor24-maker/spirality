@@ -348,7 +348,7 @@ test('the ticket page opens on the Quick Action section: in his two statuses one
   // His move, in order: the answer-is-in line, Merge, Close, Go, Your Answer (SP-423), a held bug report's Approve and Reject.
   assert.match(actions, /^\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderWordsAction\(t\)\}\s*\$\{renderChatAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}\s*$/);
   // Left: the pod, his title and status, then the actions (SP-424), then his words and brief (renderQuickAction); right: commands, files made, the ticket open, Delete.
-  assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t, \{ upload \}\) : renderQuickAction\(t, \{ actions, upload \}\)\}<\/div>/);
+  assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t, \{ upload, titleStar: true \}\) : renderQuickAction\(t, \{ actions, upload, titleStar: true \}\)\}<\/div>/);
   assert.match(quick, /<div class="act">\s*\$\{renderCommands\(t\)\}\s*\$\{inline \? actions : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>\s*$/);
   // The status line, the description and the comments are all in the open block.
   const details = /const ticketBody = `([\s\S]*?)`;\n  const actions/.exec(app)?.[1] ?? '';
@@ -958,7 +958,7 @@ test('Quick Action asks for his move only while the ticket waits on him (SP-118)
     assert.match(html, /role="tooltip">[^<]*Nothing is needed from you\.<\/span>/, status);
   }
   // The page hands the function the ticket's status and answerIn (the whole thread).
-  assert.match(pageScript(), /renderQuickAction\(t, \{ upload \}\)/);
+  assert.match(pageScript(), /renderQuickAction\(t, \{ upload, titleStar: true \}\)/);
 });
 
 test('the status is first under the heading, with its line behind an information icon (SP-290)', () => {
@@ -2134,11 +2134,29 @@ test('the recommendation strength badge is drawn as a coloured circle beside the
 test('SP-775: the heading carries the Suggest Better Titles star only when the person may edit', async () => {
   const { renderQuickAction } = await import('./web/render.mjs');
   const t = { name: 'Add a title suggester', description: 'Words.', tags: [], comments: [], status: 'queued' };
-  const editable = renderQuickAction({ ...t, canEdit: true });
+  const editable = renderQuickAction({ ...t, canEdit: true }, { titleStar: true });
   assert.match(editable, /<h1>Add a title suggester<button type="button" class="title-star" aria-label="Suggest Better Titles" title="Suggest Better Titles"><img src="\/web\/title-star\.png" alt="" width="24" height="24"><\/button><\/h1>/);
   assert.match(editable, /<div class="title-ideas" hidden><\/div>/);
   for (const cannot of [{ ...t, canEdit: false }, t]) {
-    const html = renderQuickAction(cannot);
+    const html = renderQuickAction(cannot, { titleStar: true });
     assert.doesNotMatch(html, /title-star|title-ideas/);
   }
+  // The phone page never asks for it: nothing wires the star there.
+  assert.doesNotMatch(renderQuickAction({ ...t, canEdit: true }), /title-star|title-ideas/);
+});
+
+test('SP-775 rework: the star keeps typed text, focus, the 409 redraw and an honest read-back message', () => {
+  const src = readFileSync(WEB('page-ticket.mjs'), 'utf8');
+  const star = src.slice(src.indexOf('function wireTitleStar'), src.indexOf('function wireEditPanel'));
+  // Typed text rides every redraw, as the Change panel's saves do.
+    assert.match(star, /drawTicket\(t\.id, said, panel\?\.typed\(\) \?\? null\)/);
+  // A 409 draws the page again so the next pick works.
+  assert.match(star, /status === 409\) return show\(\{ text: `Not renamed: \$\{MOVED_MESSAGE\}`, error: true \}, false\)/);
+  // A failed read-back after a good save is not "Not renamed".
+  assert.match(star, /saved = true;/);
+  assert.match(star, /could not be read back/);
+  // Focus moves to the first title only if he has not moved it elsewhere.
+  assert.match(star, /document\.activeElement/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.title-choices \.title-idea \{[^}]*white-space: normal;[^}]*max-width: 100%;|\.title-choices \.title-idea \{[^}]*max-width: 100%;[^}]*white-space: normal;/);
 });

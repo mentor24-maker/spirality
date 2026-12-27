@@ -102,7 +102,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
   })}
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
       ${renderHeldUp(t, sinceTime)}
-      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload }) : renderQuickAction(t, { actions, upload })}</div>
+      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload, titleStar: true }) : renderQuickAction(t, { actions, upload, titleStar: true })}</div>
       <div class="act">
       ${renderCommands(t)}
       ${inline ? actions : renderFilesMade(t)}
@@ -111,7 +111,6 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
       </div>
     </section>
     ${inline ? renderFilesMade(t) : ''}`;
-  wireTitleStar(t);
   wireCopyButtons();
   wirePipeline();
   refreshPipeline();
@@ -316,6 +315,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     clearMessageIf('Deleting…');
   });
   const panel = wireEditPanel(t);
+  wireTitleStar(t, panel);
   // The Add Task box (SP-733) files into this ticket's project and stays on this ticket, with whatever is typed on it.
   const again = (opts) => drawTicket(t.id, null, panel?.typed() ?? null, opts);
   wireAddTask(t.project, again, false);
@@ -390,7 +390,7 @@ const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outc
  * ticket is read back, and the page is drawn again with a line saying so. The
  * list marks itself data-holds-beat so the timed redraw leaves it open.
  */
-function wireTitleStar(t) {
+function wireTitleStar(t, panel) {
   const star = main.querySelector('button.title-star');
   const box = main.querySelector('.title-ideas');
   if (!star || !box) return;
@@ -402,25 +402,35 @@ function wireTitleStar(t) {
     p.textContent = text;
     return p;
   };
+  // One redraw for every outcome, carrying over what is typed on the page as the Change panel's saves do.
+  const show = async (said, changed) => {
+    try {
+      await drawAgain(() => drawTicket(t.id, said, panel?.typed() ?? null));
+    } catch (err) {
+      const fate = changed ? 'the title was changed' : 'the title was not changed';
+      if (err instanceof SignedOut) return drawSignIn(`You were signed out; ${fate}, but the page could not show it.`);
+      showMessage({ kind: 'error', text: `${changed ? 'Renamed' : 'Not renamed'}, but the page could not refresh (${err.message}). Reload to see the ticket as stored.` });
+    }
+  };
   const rename = async (title) => {
     for (const b of box.querySelectorAll('button')) b.disabled = true;
     showMessage({ kind: 'info', text: 'Renaming…' });
+    let saved = false;
     try {
       await api('PATCH', `/tickets/${encodeURIComponent(t.id)}`, { name: title, ifVersion: t.version });
+      saved = true;
       const stored = await api('GET', `/tickets/${encodeURIComponent(t.id)}`);
       if (stored?.name !== title) throw new Error('the tracker did not answer with the new title.');
     } catch (err) {
-      if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was not changed.');
+      if (err instanceof SignedOut) return drawSignIn(saved ? 'You were signed out; the title was changed, but the page could not show it.' : 'You were signed out; the title was not changed.');
+      // The save went through and only the read-back failed: never say "Not renamed".
+      if (saved) return show({ text: `Title changed to \u201c${title}\u201d, but it could not be read back (${err.message}). Check the heading.`, error: true }, true);
+      // Another save came first: draw the page again so the next pick works.
+      if (err instanceof Refused && err.status === 409) return show({ text: `Not renamed: ${MOVED_MESSAGE}`, error: true }, false);
       for (const b of box.querySelectorAll('button')) b.disabled = false;
-      if (err instanceof Refused && err.status === 409) return showMessage({ kind: 'error', text: `Not renamed: ${MOVED_MESSAGE}` });
       return showMessage({ kind: 'error', text: `Not renamed: ${err.message}` });
     }
-    try {
-      await drawAgain(() => drawTicket(t.id, { text: `Title changed to \u201c${title}\u201d.` }));
-    } catch (err) {
-      if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was changed, but the page could not show it.');
-      showMessage({ kind: 'error', text: `Renamed, but the page could not refresh (${err.message}). Reload to see the ticket as stored.` });
-    }
+    await show({ text: `Title changed to \u201c${title}\u201d.` }, true);
   };
   const ask = async () => {
     star.disabled = true;
@@ -442,7 +452,9 @@ function wireTitleStar(t) {
     list.querySelectorAll('button.title-idea').forEach((button, at) => button.addEventListener('click', () => rename(titles[at])));
     box.querySelector('button.title-again').addEventListener('click', ask);
     box.querySelector('button.title-keep').addEventListener('click', close);
-    list.querySelector('button')?.focus();
+    // Move focus to the first title only if he has not moved it elsewhere while the run was out.
+    const active = document.activeElement;
+    if (!active || active === document.body || active === star || box.contains(active)) list.querySelector('button')?.focus();
   };
   star.addEventListener('click', ask);
 }

@@ -549,11 +549,11 @@ const TITLE_STAR = '<button type="button" class="title-star" aria-label="Suggest
  * the description's first paragraph (its "(none attached)" line) is never
  * the summary.
  */
-export function renderQuickAction(t, { actions = null, upload = '' } = {}) {
+export function renderQuickAction(t, { actions = null, upload = '', titleStar = false } = {}) {
   const { name, description, tags = [], comments = [] } = t;
-  // The star after the title (SP-775): a button that offers three better titles, only to someone who may edit the ticket.
-  const star = t.canEdit === true ? TITLE_STAR : '';
-  const ideas = t.canEdit === true ? '<div class="title-ideas" hidden></div>' : '';
+  // The star after the title (SP-775): a button that offers three better titles, only on the Task Details page (it asks for it) and only to someone who may edit the ticket.
+  const star = titleStar && t.canEdit === true ? TITLE_STAR : '';
+  const ideas = titleStar && t.canEdit === true ? '<div class="title-ideas" hidden></div>' : '';
   // The ticket page passes his move's controls (SP-424): they sit straight
   // under the status line, and the ask is laid out by renderAskLayout. The
   // phone page passes none and keeps the ask as one red block.
@@ -1512,7 +1512,7 @@ export function renderEditPanel({ name, description, status, priority, tags = []
   ].join('');
   const nameField = pullRequest
     ? `<p id="edit-name" class="locked">${escapeHtml(name)}</p>
-          <p class="quiet">The name cannot change now: a pull request is recorded, and its title must match the name exactly.</p>`
+          <p class="quiet">The name cannot change here: a pull request is recorded, and its title must match the name exactly. The star after the title can still rename the ticket; the pull request keeps its own title.</p>`
     : `<div class="row"><input id="edit-name" class="field-long" type="text" value="${escapeHtml(name)}" required><button type="submit" class="btn btn-save">Save</button></div>`;
   return `<details class="edit" open>
       <summary>Change This Ticket</summary>

@@ -1361,4 +1361,6 @@ dialog.ask-dialog .row { display: flex; justify-content: flex-end; gap: var(--sp
 .title-ideas { margin: 0 0 var(--space-4); }
 .title-ideas[hidden] { display: none; }
 .title-choices { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.title-choices li { max-width: 100%; }
+.title-choices .title-idea { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .title-ideas-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
