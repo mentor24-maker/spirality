@@ -132,7 +132,7 @@ import {
 } from '../lib/passHandback.js';
 import { runGh, ghFailure } from './lib/ghRun.mjs';
 import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLine, countLine, folderName, removalPlan, removalLine, failedLine, removalCountLine } from '../lib/staleWorktrees.js';
-import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programUsing, folderKb } from '../lib/worktreeFacts.mjs';
+import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programBlocking, splitToolFiles, setAside, folderKb } from '../lib/worktreeFacts.mjs';
 
 // ── The ids, written down once ───────────────────────────────────────────────
 // They live in spirality.project.json at the repository root (see
@@ -1758,8 +1758,10 @@ if (cmd === 'whoami') {
   for (const e of passWorktrees(parseWorktreeList(listed.stdout))) {
     const files = readFiles(e.path);
     // Files git could not list count as uncommitted edits: never removed on a reading not taken.
-    const dirty = !files || files.changed.length > 0;
-    const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: removing ? dirty : Boolean(files) && dirty, unread: !files, changed: files?.changed[0] || '', ignoredFiles: files?.ignored ?? null, onMain: onMain(e), self: Boolean(herePath) && realOf(e.path) === herePath, touchedMs: removing ? touchedAt(e.path) : NaN };
+    // Files a tool wrote by itself, proven by content, do not count (SP-808).
+    const split = files ? splitToolFiles(e.path, files) : null;
+    const dirty = !files || split.rest.length > 0;
+    const w = { ...e, pushed: Boolean(e.branch) && Boolean(remote?.has(e.branch)), dirty: removing ? dirty : Boolean(files) && dirty, unread: !files, changed: split?.rest[0] || '', toolFiles: split?.tool || [], ignoredFiles: files?.ignored ?? null, onMain: onMain(e), self: Boolean(herePath) && realOf(e.path) === herePath, touchedMs: removing ? touchedAt(e.path) : NaN };
     // A review checkout that is only clean merges of main onto a pull request's
     // head belongs to that pull request (SP-662).
     w.base = baseUnderCleanMerges(GIT_CWD, e.head, (c) => prs.some((p) => p && p.headRefOid === c));
@@ -1805,16 +1807,22 @@ if (cmd === 'whoami') {
     const ignoredOf = (list) => (rebuildable === null ? [] : list && offList(list, rebuildable));
     if (merged) {
       facts.ignored = ignoredOf(r.w.ignoredFiles);
-      facts.program = programUsing(programs, realOf(r.w.path));
+      facts.program = programBlocking(programs, realOf(r.w.path));
     }
     let plan = removalPlan({ ...r.w, ...facts }, r.pr, r.verdict);
     const folder = folderName(r.w.path);
     if (plan.remove && !dryRun) {
       // The readings above are old by now: read this folder's files and the programs again, just before it goes.
       const fresh = readFiles(r.w.path);
-      const again = { ...r.w, ...facts, unread: !fresh, dirty: !fresh || fresh.changed.length > 0, changed: fresh?.changed[0] || '' };
-      if (merged) { again.ignored = ignoredOf(fresh?.ignored ?? null); again.program = programUsing(readPrograms(), realOf(r.w.path)); }
+      const freshSplit = fresh ? splitToolFiles(r.w.path, fresh) : null;
+      const again = { ...r.w, ...facts, unread: !fresh, dirty: !fresh || freshSplit.rest.length > 0, changed: freshSplit?.rest[0] || '', toolFiles: freshSplit?.tool || [] };
+      if (merged) { again.ignored = ignoredOf(fresh?.ignored ?? null); again.program = programBlocking(readPrograms(), realOf(r.w.path)); }
       plan = removalPlan(again, r.pr, r.verdict);
+      // Set the tool-written files aside, so the ordinary `git worktree remove` (never forced) can run.
+      if (plan.remove && plan.toolFiles.length) {
+        const bad = setAside(r.w.path, again.toolFiles);
+        if (bad) { tally.failed += 1; console.log(failedLine(folder, bad, 'tool-written files')); continue; }
+      }
     }
     if (!plan.remove) { tally.kept += 1; console.log(removalLine(folder, plan, dryRun)); continue; }
     if (merged && rebuildable === null) for (const f of offList(r.w.ignoredFiles || [], [])) notChecked.add(f);
