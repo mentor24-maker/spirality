@@ -422,6 +422,9 @@ test('a Needs your input tile says "Needs Input", then "Feedback Received" in gr
   assert.match(answered, /<span class="tile-facts asking" data-fill="0\.\d+">/);
   assert.match(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts">/);
   assert.match(css, /\.tile-facts\.asking \.stage \{ grid-column: 1 \/ -1; overflow: visible; white-space: normal;/);
+  // The two-line ribbon never covers the ticket number: the number sits in the flow above it, and the next change shortens before the age (SP-779).
+  assert.match(css, /\.tile:not\(\.tile-compact\):not\(\.tile-tiny\):has\(\.tile-facts\.asking\) \.tile-number \{ position: static; flex: none;/);
+  assert.match(css, /\.tile-facts\.asking \.next \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/);
 });
 
 test('a Live tile shows no next change, and says none aloud: it is finished (SP-333)', () => {
