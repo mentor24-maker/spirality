@@ -282,8 +282,8 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
   for the heading section of the entire Tasks section"). Every Tasks page has
   these rows, in this order:
   1. the trail, "Tasks > List", with the green Add Task button at its right;
-  2. the title, the Pipeline Stages pod centred, and the view tabs (List /
-     Lanes / Console; the Board is retired, SP-729) at the right;
+  2. the title, the Pipeline Stages pod centred, and the view tabs (Console /
+     List / Lanes; the Board is retired, SP-729) at the right;
   3. the Add Task box, shut until its button is pressed;
   4. the filter bar: the pickers and the search, in the one order every bar
      uses (SP-403), then the Features key on the Console;
@@ -339,11 +339,11 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
 ## 5. Tabs
 
 Switching between views of the same thing is a tab, never a button (UI_RULES
-C9, tabs): the List / Lanes / Console switch and the Settings tabs.
+C9, tabs): the Console / List / Lanes switch and the Settings tabs.
 
 - A tab bar is its own row under the title, with a 2px `--border-strong`
-  bottom border and 16px below it. One exception: the Tasks page's List /
-  Lanes / Console tabs sit at the right-hand end of its title row, the only
+  bottom border and 16px below it. One exception: the Tasks page's Console /
+  List / Lanes tabs sit at the right-hand end of its title row, the only
   thing on it besides the title (section 4), with no gap below them and the line under them only as wide as
   the tabs (Dane, SP-326, 2026-11-16). The Settings tabs keep their own row.
 - A tab is transparent text, padding 8px 16px, `--text-base`, weight 500,
@@ -563,7 +563,7 @@ own words.
 | 4.4 Three heading levels, none bigger than the title | Exception: the pods' headings (the Pipeline Stages pod's 24px, SP-727) are bigger than the sections under them, and at 28px the Tasks title is above them. Everything else is met. | `titleRow.test.mjs` |
 | 4.5 No spaced capitals, no pill as a heading | Met. | The walk |
 | 4.6 A toolbar under the title is one row | Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console and Search are one row at 1024, 1100, 1280 and 1440 through the Filters button (SP-771). | The walk |
-| 5.1 and 5.2 The tab bar and the tab | Exception: List / Lanes / Console sit at the right of the Tasks title row, their line as wide as the tabs (SP-326, SP-362), drawn bold, one size up and logo blue, darker on hover (SP-752); the Settings tabs have a row of their own and the shared look. | `titleRow.test.mjs` |
+| 5.1 and 5.2 The tab bar and the tab | Exception: Console / List / Lanes sit at the right of the Tasks title row, their line as wide as the tabs (SP-326, SP-362), drawn bold, one size up and logo blue, darker on hover (SP-752); the Settings tabs have a row of their own and the shared look. | `titleRow.test.mjs` |
 | 5.3 Tabs reachable from the keyboard | Met: the tabs are links with `aria-current`. | `titleRow.test.mjs` |
 | 6.1 A permanent label on every box | Met: a visible label, or an `aria-label`. | `forms.test.mjs` |
 | 6.2 and 6.3 Label beside or above; left-aligned | Met. | `forms.test.mjs` |

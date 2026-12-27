@@ -253,7 +253,7 @@ test('the List and the Lanes draw one object: the toggle keeps the project and o
   assert.match(app, /tabs: viewSwitch\(board\.project, view\),/);
   const views = /function viewSwitch\(slug, current\) \{([\s\S]*?)\n\}/.exec(app)[1];
   assert.match(views, /const at = \(v\) => \(slug == null \? `\/\$\{v\}` : `\/\$\{v\}\/\$\{encodeURIComponent\(slug\)\}`\);/);
-  assert.match(views, /const views = \[\['list', 'List', at\('list'\)\], \['lanes', 'Lanes', at\('lanes'\)\], \['console', 'Console', '\/console'\]\];/, 'the tabs read List, Lanes, Console');
+  assert.match(views, /const views = \[\['console', 'Console', '\/console'\], \['list', 'List', at\('list'\)\], \['lanes', 'Lanes', at\('lanes'\)\]\];/, 'the tabs read Console, List, Lanes');
 });
 
 // ── The Lanes view ───────────────────────────────────────────────────────────

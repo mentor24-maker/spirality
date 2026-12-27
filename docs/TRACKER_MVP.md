@@ -420,7 +420,7 @@ more:
    the page says nothing was overwritten, shows the ticket as stored, and
    does not try again. Any other refusal shows the server's reason beside
    the field and keeps what was typed.
-3. **The Tasks page** (List / Lanes / Console): a project's queue, or every
+3. **The Tasks page** (Console / List / Lanes): a project's queue, or every
    project's, by stage. It had a Board of cards too, until SP-729 retired it;
    `/board` and `/board/<project>` still answer and open the List.
    On the Console, a Needs your input tile writes its stage as "Needs Input" and, once `answerIn` is true, "Feedback Received" in green (a Ready to launch tile writes "Ready" or "Merging"); its hover title and spoken label keep the full status.

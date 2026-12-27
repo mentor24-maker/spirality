@@ -873,8 +873,8 @@ function savedTasksView() {
 }
 
 /**
- * The Tasks page's view switch: List and Lanes for project `slug`, then the
- * Console (every project), `current` marked. A tab bar (UI_DOCTRINE 5,
+ * The Tasks page's view switch: the Console (every project), then List and
+ * Lanes for project `slug`, `current` marked. A tab bar (UI_DOCTRINE 5,
  * SP-322) drawn as the last item of the Tasks title row, at its right-hand
  * end (SP-326): each tab is its own address, so a link with `aria-current`.
  * With no `slug` (All Projects, SP-402), List and Lanes are `/list` and
@@ -882,7 +882,7 @@ function savedTasksView() {
  */
 export function viewSwitch(slug, current) {
   const at = (v) => (slug == null ? `/${v}` : `/${v}/${encodeURIComponent(slug)}`);
-  const views = [['list', 'List', at('list')], ['lanes', 'Lanes', at('lanes')], ['console', 'Console', '/console']];
+  const views = [['console', 'Console', '/console'], ['list', 'List', at('list')], ['lanes', 'Lanes', at('lanes')]];
   return `<nav class="tabs" aria-label="View">${views.map(([v, label, href]) => `<a href="${href}"${v === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
 }
 
