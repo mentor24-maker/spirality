@@ -94,7 +94,7 @@ export async function drawAiAccount(box, slug) {
         if (got.problem) problems.push(`${r.label}: ${got.problem}`);
       } catch (err) { problems.push(`${r.label}: ${err instanceof SignedOut ? 'you were signed out' : err.message}`); }
     }));
-    if (box.isConnected) await load();
+    if (box.isConnected && !(await load())) problems.push('the table could not be read again, so the figures shown may be old');
     return problems;
   };
 
@@ -138,7 +138,8 @@ export async function drawAiAccount(box, slug) {
     } else if (button.matches('.refresh-usage')) {
       say('info', 'Reading usage…');
       button.disabled = true;
-      const problems = await readUsage(view.rows);
+      let problems;
+      try { problems = await readUsage(view.rows); } finally { if (button.isConnected) button.disabled = false; }
       if (problems.length) say('error', `Usage not read. ${problems.join('. ')}`);
       else say('success', 'Usage is up to date.');
     } else if (button.matches('.add-account')) {
@@ -182,18 +183,21 @@ export async function drawAiAccount(box, slug) {
       await startSignIn({ provider: form.elements.provider.value, account: text('account'), note: text('note') }, text('account'), button);
     } else if (form.matches('.ai-edit')) {
       say('info', 'Saving…');
+      const epoch = panelEpoch;
       const back = await attempt('Not saved', () => api('PATCH', `${base}/ai-accounts/${encodeURIComponent(form.dataset.account)}`, { label: text('label'), note: text('note') }), button);
       if (!back) return;
-      closePanel();
+      // Close the form only if it is still this one; the operator may have opened another while the save ran.
+      if (epoch === panelEpoch) closePanel();
       await load();
       say('success', `Saved ${back.label}.`);
     } else if (form.matches('.ai-code')) {
       if (!text('code')) return say('error', 'Paste the code Claude shows first.');
       const { id, name, label, renew } = signIn;
+      const epoch = panelEpoch;
       say('info', 'Checking the code with Claude…');
       const done = await attempt('Not signed in', () => api('POST', `${base}/ai-sign-in/${id}`, { code: text('code') }), button);
       if (!done) return;
-      closePanel();
+      if (epoch === panelEpoch) closePanel();
       await load();
       say('info', 'Signed in. Reading usage…');
       const problems = await readUsage([rowOf(name) ?? { name, label }]);

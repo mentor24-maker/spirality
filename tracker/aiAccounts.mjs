@@ -37,6 +37,9 @@ export function sameReading(a, b, nowMs) {
 export function createAiAccounts({ accountSwitch, store, command = 'claude', startSetup = startSetupToken, readUsage = readAccountUsage, now = Date.now, log = () => {} }) {
   let pending = null;
   const reading = new Map();
+  // Counts each account's sign-in changes, so a usage reading begun on an older sign-in is never joined or kept as the new one's.
+  const signIns = new Map();
+  const bump = (name) => signIns.set(name, (signIns.get(name) ?? 0) + 1);
 
   const drop = (p) => {
     if (!p) return;
@@ -91,15 +94,19 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
     /** Read one account's usage now and keep it. A failed read keeps the last reading and says why. */
     async readUsage(account) {
       const name = await mustExist(account);
-      if (!reading.has(name)) {
-        reading.set(name, (async () => {
-          const got = await readUsage({ command, token: await accountSwitch.tokenOf(name) });
-          if (got.windows) store.saveAiAccount({ name, usage: { windows: got.windows, at: new Date(now()).toISOString() } });
-          else log(`usage of account ${name}: not read (${got.problem})`);
-          return { account: name, problem: got.problem ?? null };
-        })().finally(() => reading.delete(name)));
-      }
-      return reading.get(name);
+      const gen = signIns.get(name) ?? 0;
+      const current = reading.get(name);
+      if (current?.gen === gen) return current.promise;
+      const entry = { gen };
+      entry.promise = (async () => {
+        const got = await readUsage({ command, token: await accountSwitch.tokenOf(name) });
+        if ((signIns.get(name) ?? 0) !== gen) return { account: name, problem: 'its sign-in changed while the usage was being read, so that reading was dropped' };
+        if (got.windows) store.saveAiAccount({ name, usage: { windows: got.windows, at: new Date(now()).toISOString() } });
+        else log(`usage of account ${name}: not read (${got.problem})`);
+        return { account: name, problem: got.problem ?? null };
+      })().finally(() => { if (reading.get(name) === entry) reading.delete(name); });
+      reading.set(name, entry);
+      return entry.promise;
     },
 
     /** Start a sign-in for a new account, or (`renew`) a fresh one for a stored account. Answers the link to open. */
@@ -138,12 +145,18 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
       try {
         // Kept until it is stored, so a Doppler refusal can be tried again without a new sign-in.
         p.token ??= await p.run.submit(text);
+        // Cancelled while Claude checked the code: nothing is stored.
+        if (pending !== p) throw new SwitchError(410, 'sign-in-gone', 'That sign-in was cancelled, so nothing was stored.');
+        p.storing = true;
+        bump(p.name);
         await accountSwitch.storeToken(p.name, p.token);
       } catch (err) {
         p.busy = false;
+        p.storing = false;
         if (err instanceof SetupTokenError) { drop(p); throw new SwitchError(502, `sign-in-${err.code}`, err.message); }
         throw err;
       }
+      bump(p.name);
       drop(p);
       store.saveAiAccount({ name: p.name, signedInAt: new Date(now()).toISOString(), usage: null, ...(p.renew ? {} : { label: p.label, note: p.note }) });
       log(`account ${p.name}: sign-in ${p.renew ? 'renewed' : 'added'} (stored in Doppler and read back)`);
@@ -152,6 +165,7 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
 
     /** Forget a sign-in under way; nothing was stored. */
     cancelSignIn(id) {
+      if (pending?.id === id && pending.storing) throw new SwitchError(409, 'sign-in-saving', 'The sign-in is being saved to Doppler now and can no longer be cancelled. Wait for it to finish.');
       if (pending?.id === id) drop(pending);
     },
 

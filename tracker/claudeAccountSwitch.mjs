@@ -30,9 +30,12 @@ export const SWITCH_WAKES = Object.freeze(['loop-build', 'loop-review', 'loop-in
 
 const TIME_LIMIT_MS = 20_000;
 
-/** The account record's text, or null when it is missing or cannot be read (nothing is out then). */
+/** The account record's text, or null when the file is missing. Any other read error throws: the page's reads treat it as nothing out, Delete refuses on it. */
 function readRecordFile(file) {
-  try { return readFileSync(file, 'utf8'); } catch { return null; }
+  try { return readFileSync(file, 'utf8'); } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    throw err;
+  }
 }
 
 /** What the page shows when a read or write could not be made, never a value. */
@@ -50,10 +53,12 @@ export class SwitchError extends Error {
  * @param {Function} [o.log]
  * @param {string|null} [o.recordFile]  the lanes' account record (SP-641), where an account found out of quota is marked
  * @param {(() => {project: string, file: string}[])|null} [o.recordFiles]  every project's account record, for Delete: all projects' lanes sign in with these same tokens
- * @param {Function} [o.readRecord]  `(file) => text|null`
+ * @param {Function} [o.readRecord]  `(file) => text|null`; null when the file is missing, throws when it cannot be read
  * @param {Function} [o.now]
  */
-export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {}, recordFile = null, recordFiles = null, readRecord = readRecordFile, now = Date.now }) {
+export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {}, recordFile = null, recordFiles = null, readRecord: readRecordRaw = readRecordFile, now = Date.now }) {
+  /** For the page's own reads: a record that cannot be read marks nothing out. */
+  const readRecord = (file) => { try { return readRecordRaw(file); } catch { return null; } };
   const where = `Doppler ${project}/${config}`;
   const writeNow = () => (typeof write === 'function' ? write() : write);
   const args = (...a) => [...a, '--project', project, '--config', config, '--no-check-version'];
@@ -209,11 +214,12 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     let records;
     try { records = recordFiles ? recordFiles() : []; } catch { throw new SwitchError(409, 'record-unreadable', `The loops' account records could not be listed, so it is not known whether another project's loops use ${account}. Nothing changed.`); }
     for (const { project: who, file } of records) {
-      const text = readRecord(file);
+      let text;
+      try { text = readRecordRaw(file); } catch { throw new SwitchError(409, 'record-unreadable', `${who}'s account record could not be read, so it is not known whether its loops use ${account}. Nothing changed.`); }
       if (text == null) continue;
       const { record } = policy.readAccountRecord(text);
       if (!record) throw new SwitchError(409, 'record-unreadable', `${who}'s account record could not be read, so it is not known whether its loops use ${account}. Nothing changed.`);
-      if (isIt(record.inUse)) throw new SwitchError(409, 'account-in-use', `${account} is the account ${who}'s loops use, so it was not deleted. Switch ${who} to another account first.`);
+      if (isIt(record.inUse)) throw new SwitchError(409, 'account-in-use', `${account} is the account ${who}'s loops use, so it was not deleted. ${who}'s loops must run once on the new account first; a paused project's record changes only when its lanes run.`);
     }
     const key = claudeAccountKey(account);
     try {

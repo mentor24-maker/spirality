@@ -255,3 +255,53 @@ test('what is drawn: the headings, a radio per account with the one in use on, S
   assert.match(renderSignInStep({ label: 'gamma', link: LINK }), /href="https:\/\/claude\.ai\/oauth\/authorize\?code=true&amp;client_id=x"/);
   assert.match(renderEditAccount(view.rows[1]), /Sign In Again/);
 });
+
+test('Cancel while Claude is checking the code stores nothing; the old token stays', async () => {
+  let release;
+  const f = setup({ submit: () => new Promise((r) => { release = () => r(TOKEN); }) });
+  try {
+    const s = await f.ai.startSignIn({ account: 'beta', renew: true });
+    const finishing = f.ai.finishSignIn(s.id, CODE);
+    await new Promise((r) => setImmediate(r));
+    f.ai.cancelSignIn(s.id);
+    release();
+    await assert.rejects(finishing, refused(410, 'sign-in-gone'));
+    assert.equal(f.doppler.state.keys.CLAUDE_CODE_OAUTH_TOKEN_BETA, 'tok-beta', 'the good token was not replaced');
+  } finally { f.done(); }
+});
+
+test('Cancel once the write to Doppler has started is refused, and the sign-in finishes', async () => {
+  const f = setup();
+  try {
+    const s = await f.ai.startSignIn({ account: 'gamma' });
+    const realStore = f.accountSwitch.storeToken;
+    let cancelled;
+    f.accountSwitch.storeToken = async (...a) => {
+      try { f.ai.cancelSignIn(s.id); } catch (err) { cancelled = err; }
+      return realStore(...a);
+    };
+    await f.ai.finishSignIn(s.id, CODE);
+    assert.ok(cancelled instanceof SwitchError && cancelled.code === 'sign-in-saving');
+    assert.equal(f.doppler.state.keys.CLAUDE_CODE_OAUTH_TOKEN_GAMMA, TOKEN);
+  } finally { f.done(); }
+});
+
+test('a usage reading begun before a new sign-in is neither joined nor kept as the new one\'s', async () => {
+  const releases = [];
+  const f = setup({ usage: () => new Promise((r) => releases.push(r)) });
+  try {
+    const old = f.ai.readUsage('beta');
+    for (let i = 0; i < 50 && releases.length < 1; i += 1) await new Promise((r) => setTimeout(r, 5));
+    const s = await f.ai.startSignIn({ account: 'beta', renew: true });
+    await f.ai.finishSignIn(s.id, CODE);
+    const fresh = f.ai.readUsage('beta');
+    for (let i = 0; i < 50 && releases.length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(releases.length, 2, 'the new sign-in got its own reading');
+    releases[0]({ windows: [{ window: 'five_hour', resetsAt: null }] });
+    assert.ok((await old).problem, 'the old reading is reported dropped');
+    assert.equal(f.store.listAiAccounts().find((r) => r.name === 'beta')?.usage ?? null, null, 'nothing kept from it');
+    releases[1]({ windows: [{ window: 'five_hour', resetsAt: null }] });
+    assert.equal((await fresh).problem, null);
+    assert.ok(f.store.listAiAccounts().find((r) => r.name === 'beta').usage);
+  } finally { f.done(); }
+});

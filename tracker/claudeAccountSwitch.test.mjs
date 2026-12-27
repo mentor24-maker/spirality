@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAccountSwitch, SwitchError, SWITCH_WAKES } from './claudeAccountSwitch.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const SECRET = 'sk-ant-oat01-NEVER-SHOWN';
 
@@ -183,6 +186,23 @@ test('Delete refuses an account any project\'s loops use, and one whose record c
   records['/l/starcaster-claude-accounts'] = JSON.stringify({ out: {}, inUse: 'alpha', switchSeen: 'alpha' });
   await mk(d).removeAccount('beta');
   assert.ok(d.calls.some((c) => c.includes('delete CLAUDE_CODE_OAUTH_TOKEN_BETA')), 'with no project using it, the delete goes through');
+});
+
+test('Delete refuses when another project\'s record is a real file that cannot be read, and treats a missing one as no record', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acct-rec-'));
+  const mine = join(dir, 'spirality-claude-accounts');
+  const theirs = join(dir, 'starcaster-claude-accounts');
+  writeFileSync(mine, JSON.stringify({ out: {}, inUse: 'alpha', switchSeen: 'alpha' }));
+  mkdirSync(theirs); // reading a folder as a file fails with EISDIR, not ENOENT
+  const files = () => [{ project: 'spirality', file: mine }, { project: 'starcaster', file: theirs }];
+  const d = deleteDoppler();
+  const mk = () => createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write: d.write, log: () => {}, recordFile: mine, recordFiles: files, now: () => NOW });
+  await assert.rejects(mk().removeAccount('beta'), (e) => e.code === 'record-unreadable' && /starcaster/.test(e.message));
+  assert.ok(!d.calls.length, 'nothing was deleted');
+  rmSync(theirs, { recursive: true });
+  await mk().removeAccount('beta');
+  assert.ok(d.calls.some((c) => c.includes('delete CLAUDE_CODE_OAUTH_TOKEN_BETA')), 'a missing record is no record');
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test('after a hand switch to an account the record marks out, the row is not "out" any more', async () => {
