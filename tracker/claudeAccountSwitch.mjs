@@ -49,10 +49,11 @@ export class SwitchError extends Error {
  * @param {Function} [o.wake]  `(lane) => Promise<{code, line}>`
  * @param {Function} [o.log]
  * @param {string|null} [o.recordFile]  the lanes' account record (SP-641), where an account found out of quota is marked
+ * @param {(() => {project: string, file: string}[])|null} [o.recordFiles]  every project's account record, for Delete: all projects' lanes sign in with these same tokens
  * @param {Function} [o.readRecord]  `(file) => text|null`
  * @param {Function} [o.now]
  */
-export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {}, recordFile = null, readRecord = readRecordFile, now = Date.now }) {
+export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {}, recordFile = null, recordFiles = null, readRecord = readRecordFile, now = Date.now }) {
   const where = `Doppler ${project}/${config}`;
   const writeNow = () => (typeof write === 'function' ? write() : write);
   const args = (...a) => [...a, '--project', project, '--config', config, '--no-check-version'];
@@ -93,6 +94,9 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     const w = writeNow();
     const accounts = accountsOf(keys, current.trim());
     const choice = recordFile ? claudeAccountChoice({ keys: [...keys], switchValue: current.trim(), recordText: readRecord(recordFile), nowMs: now() }) : { kind: 'none' };
+    const recordSeen = recordFile ? policy.readAccountRecord(readRecord(recordFile)).record?.switchSeen : null;
+    // A hand switch (the switch differs from the one the record last saw) clears the switch account's out mark, as claudeAccountChoice does.
+    const handSwitched = (a) => Boolean(current.trim()) && String(a).toLowerCase() === current.trim().toLowerCase() && Boolean(recordSeen) && String(recordSeen).toLowerCase() !== current.trim().toLowerCase();
     const said = (s) => `${s.account} is out until ${claudeInstantText(s.untilMs)}`;
     const sameAccount = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
     const useText = () => {
@@ -112,7 +116,7 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
       : sign.via === 'plain'
         ? { account: null, text: `The plain ${CLAUDE_PLAIN_TOKEN_KEY} (no account named)${sign.account ? `: the switch names ${sign.account}, which has no stored token` : ''}` }
         : { account: null, text: sign.account ? `No stored token for ${sign.account}; the lanes use this machine's own sign-in` : "No account switch is set; the lanes use this machine's own sign-in" };
-    return { available: true, switchAccount: current.trim() || null, inUse, accounts, out: (recordFile ? claudeAccountsOutUntil(readRecord(recordFile), now()) : []).map((o) => ({ account: o.account, until: new Date(o.untilMs).toISOString() })), canSwitch: Boolean(w.run), why: w.run ? null : (w.why ?? 'this server has no write access to Doppler') };
+    return { available: true, switchAccount: current.trim() || null, inUse, accounts, out: (recordFile ? claudeAccountsOutUntil(readRecord(recordFile), now()) : []).filter((o) => !handSwitched(o.account)).map((o) => ({ account: o.account, until: new Date(o.untilMs).toISOString() })), canSwitch: Boolean(w.run), why: w.run ? null : (w.why ?? 'this server has no write access to Doppler') };
   }
 
   /**
@@ -172,9 +176,11 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
   async function tokenOf(account) {
     try {
       const { stdout } = await read('doppler', args('secrets', 'get', claudeAccountKey(account), '--plain'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
-      return String(stdout ?? '').replace(/\r?\n$/, '');
+      const token = String(stdout ?? '').replace(/\r?\n$/, '');
+      if (!token.trim() || /\s/.test(token.trim())) throw Object.assign(new Error('not a token'), { code: 'not-a-token' });
+      return token;
     } catch (err) {
-      throw new SwitchError(502, 'doppler-unreadable', `${claudeAccountKey(account)} could not be read from ${where} (${err?.code ?? 'failed'}).`);
+      throw new SwitchError(502, 'doppler-unreadable', `${claudeAccountKey(account)} could not be read from ${where} (${err?.code ?? 'failed'}), or is empty or not a single word.`);
     }
   }
 
@@ -200,6 +206,15 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     const s = await state();
     const isIt = (a) => String(a ?? '').toLowerCase() === account.toLowerCase();
     if (isIt(s.switchAccount) || isIt(s.inUse?.account)) throw new SwitchError(409, 'account-in-use', `${account} is the account the loops use, so it was not deleted. Switch to another account first.`);
+    let records;
+    try { records = recordFiles ? recordFiles() : []; } catch { throw new SwitchError(409, 'record-unreadable', `The loops' account records could not be listed, so it is not known whether another project's loops use ${account}. Nothing changed.`); }
+    for (const { project: who, file } of records) {
+      const text = readRecord(file);
+      if (text == null) continue;
+      const { record } = policy.readAccountRecord(text);
+      if (!record) throw new SwitchError(409, 'record-unreadable', `${who}'s account record could not be read, so it is not known whether its loops use ${account}. Nothing changed.`);
+      if (isIt(record.inUse)) throw new SwitchError(409, 'account-in-use', `${account} is the account ${who}'s loops use, so it was not deleted. Switch ${who} to another account first.`);
+    }
     const key = claudeAccountKey(account);
     try {
       await w.run('doppler', args('secrets', 'delete', key, '--yes', '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 256 * 1024 });

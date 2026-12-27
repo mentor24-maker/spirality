@@ -94,14 +94,14 @@
  * 0.0.0.0 for every machine on the home network.
  */
 import { execFile, execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { hostname } from 'node:os';
-import { resolve } from 'node:path';
+import { resolve, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAX_ATTACHMENT, openStore, StoreError } from './store.mjs';
-import { claudeAccountRecordFile } from '../scripts/lib/claudeAccount.mjs';
+import { claudeAccountRecordFile, CLAUDE_ACCOUNT_RECORD } from '../scripts/lib/claudeAccount.mjs';
 import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromDoppler, suggestTitles, ALTERNATIVE_COUNT, TIME_LIMIT_MS as SUGGEST_TIME_LIMIT_MS, TitleSuggestError } from './titleSuggest.mjs';
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
@@ -2915,6 +2915,12 @@ function recordFileOf(config) {
   try { return claudeAccountRecordFile(config); } catch { return null; }
 }
 
+/** Every project's account record in the shared log folder (`<slug>-claude-accounts`), so Delete can see whose loops use an account. */
+function allRecordFilesOf(config) {
+  const dir = dirname(claudeAccountRecordFile(config));
+  return readdirSync(dir).filter((n) => n.endsWith(`-${CLAUDE_ACCOUNT_RECORD}`)).map((n) => ({ project: n.slice(0, -(CLAUDE_ACCOUNT_RECORD.length + 1)), file: join(dir, n) }));
+}
+
 /**
  * The long-lived Claude sign-in for the title and next-task suggestions
  * (CLAUDE_TOKEN_VAR, made by `claude setup-token`): read from the project's
@@ -3052,7 +3058,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     let accountSwitch = null;
     try {
       const cfg = loadProjectConfig();
-      accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg) });
+      accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg), recordFiles: () => allRecordFilesOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
     const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.

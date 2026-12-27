@@ -17,3 +17,7 @@ wrong account.
 
 A computer's own sign-in, for sessions started by hand, is still changed on
 that computer; the page gives the command.
+
+### Review fixes, same day
+
+Review found four faults, all fixed. Delete now checks every project's loop record, not only Spirality's, and refuses (naming the project) if one is in use or cannot be read, so no project's loops can lose the account they sign in with. Cancel on the sign-in panel now also cancels a link that is still being fetched, instead of letting it replace whatever the operator opened next. A row no longer says "In Use" and "Out of quota" together after a hand switch. An empty or odd stored sign-in is now reported as a problem instead of quietly showing another account's usage.

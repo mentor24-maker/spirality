@@ -154,3 +154,51 @@ test('a write token made after the server started turns the control on without a
   assert.equal((await sw.state()).canSwitch, true, 'the token appeared: the control is on');
   assert.equal((await sw.switchTo('beta')).account, 'beta');
 });
+
+/** A fake Doppler for Delete: keys, the switch, token values and a delete that sticks. */
+function deleteDoppler({ value = 'alpha', token = 'tok-beta' } = {}) {
+  const keys = new Set(['CLAUDE_CODE_OAUTH_TOKEN_ALPHA', 'CLAUDE_CODE_OAUTH_TOKEN_BETA']);
+  const calls = [];
+  const read = async (cmd, args) => {
+    if (args.includes('--only-names')) return { stdout: JSON.stringify(Object.fromEntries([...keys].map((k) => [k, {}]))) };
+    if (args[2] === 'CLAUDE_ACCOUNT') return { stdout: `${value}\n` };
+    if (args[0] === 'secrets' && args[1] === 'get') return { stdout: `${token}\n` };
+    throw new Error('unexpected read');
+  };
+  const run = async (cmd, args) => { calls.push(args.join(' ')); if (args[1] === 'delete') keys.delete(args[2]); return { stdout: '' }; };
+  return { read, write: { run }, calls };
+}
+
+test('Delete refuses an account any project\'s loops use, and one whose record cannot be read', async () => {
+  const records = { '/l/spirality-claude-accounts': JSON.stringify({ out: {}, inUse: 'alpha', switchSeen: 'alpha' }), '/l/starcaster-claude-accounts': JSON.stringify({ out: {}, inUse: 'beta', switchSeen: 'alpha' }) };
+  const files = () => Object.keys(records).map((file) => ({ project: file.split('/').pop().replace('-claude-accounts', ''), file }));
+  const mk = (d, extra = {}) => createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write: d.write, log: () => {}, recordFile: '/l/spirality-claude-accounts', recordFiles: files, readRecord: (f) => records[f] ?? null, now: () => NOW, ...extra });
+  let d = deleteDoppler();
+  await assert.rejects(mk(d).removeAccount('beta'), (e) => e instanceof SwitchError && e.code === 'account-in-use' && /starcaster/.test(e.message));
+  assert.ok(!d.calls.length, 'nothing was deleted');
+  records['/l/starcaster-claude-accounts'] = '{not json';
+  await assert.rejects(mk(d).removeAccount('beta'), (e) => e.code === 'record-unreadable' && /starcaster/.test(e.message));
+  await assert.rejects(mk(d, { recordFiles: () => { throw new Error('no folder'); } }).removeAccount('beta'), (e) => e.code === 'record-unreadable');
+  assert.ok(!d.calls.length);
+  records['/l/starcaster-claude-accounts'] = JSON.stringify({ out: {}, inUse: 'alpha', switchSeen: 'alpha' });
+  await mk(d).removeAccount('beta');
+  assert.ok(d.calls.some((c) => c.includes('delete CLAUDE_CODE_OAUTH_TOKEN_BETA')), 'with no project using it, the delete goes through');
+});
+
+test('after a hand switch to an account the record marks out, the row is not "out" any more', async () => {
+  const d = fakeDoppler({ value: 'beta' });
+  const s = await createAccountSwitch({ project: 'p', config: 'dev', read: d.read, ...withRecord(record({ beta: '2026-12-21T07:00:00Z' }, 'alpha')) }).state();
+  assert.equal(s.inUse.account, 'beta');
+  assert.deepEqual(s.out, [], 'the old mark is ignored, as the lanes ignore it');
+  const still = await createAccountSwitch({ project: 'p', config: 'dev', read: d.read, ...withRecord(record({ alpha: '2026-12-21T07:00:00Z' }, 'alpha')) }).state();
+  assert.equal(still.out.length, 1, 'another account\'s mark still shows');
+});
+
+test('an empty or many-word stored token is a problem, never passed on', async () => {
+  for (const bad of ['', '  ', 'two words']) {
+    const d = deleteDoppler({ token: bad });
+    await assert.rejects(createAccountSwitch({ project: 'p', config: 'dev', read: d.read, write: d.write }).tokenOf('beta'), (e) => e instanceof SwitchError && e.code === 'doppler-unreadable');
+  }
+  const d = deleteDoppler({ token: 'one-word' });
+  assert.equal(await createAccountSwitch({ project: 'p', config: 'dev', read: d.read }).tokenOf('beta'), 'one-word');
+});

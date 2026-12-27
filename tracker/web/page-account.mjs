@@ -74,8 +74,10 @@ export async function drawAiAccount(box, slug) {
     paint();
     return true;
   };
-  const closePanel = () => { panel.innerHTML = ''; signIn = null; };
-  const openPanel = (html) => { panel.innerHTML = html; panel.querySelector('input')?.focus(); };
+  // Counts every close or open of the panel, so a sign-in link that arrives after its panel was closed or replaced is known stale.
+  let panelEpoch = 0;
+  const closePanel = () => { panelEpoch += 1; panel.innerHTML = ''; signIn = null; };
+  const openPanel = (html) => { panelEpoch += 1; panel.innerHTML = html; panel.querySelector('input')?.focus(); };
   /** Give up a sign-in under way, on the server too. */
   const cancelPanel = () => {
     const id = signIn?.id;
@@ -98,8 +100,14 @@ export async function drawAiAccount(box, slug) {
 
   const startSignIn = async (body, label, button) => {
     say('info', 'Asking Claude for a sign-in link…');
+    const epoch = panelEpoch;
     const got = await attempt('No sign-in link', () => api('POST', `${base}/ai-sign-in`, body), button);
     if (!got || !box.isConnected) return;
+    if (epoch !== panelEpoch) {
+      // Cancelled, or another panel opened, while the link was being fetched: drop this one, on the server too.
+      if (got.id) api('DELETE', `${base}/ai-sign-in/${got.id}`).catch(() => {});
+      return;
+    }
     signIn = { id: got.id, name: got.account, label, renew: Boolean(body.renew) };
     openPanel(renderSignInStep({ label, link: got.link, renew: signIn.renew }));
     say('success', 'The sign-in link is ready.');
