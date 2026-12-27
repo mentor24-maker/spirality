@@ -282,10 +282,11 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
     + `<span class="tile-picture">${picture}</span>`
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
-    + `<span class="tile-facts${asking || round ? ' asking' : ''}"${done ? '' : ` data-fill="${ribbonFill(t, now)}"`}>`
+    + `<span class="tile-facts"${done ? '' : ` data-fill="${ribbonFill(t, now)}"`}>`
     + `<span class="fact stage${answered ? ' feedback-in' : ''}" data-stage="${escapeHtml(status)}"${stageTitle ? ` title="${escapeHtml(stageTitle)}"` : ''}>${escapeHtml(stageWord)}</span>`
-    + (done ? '' : `<span class="fact next">${escapeHtml(next.text)}</span>`)
+    // The age comes before the next change so the next change is what drops off a full ribbon first (app.css .tile-facts).
     + `<span class="fact age">${escapeHtml(age)}</span>`
+    + (done ? '' : `<span class="fact next">${escapeHtml(next.text)}</span>`)
     + '</span></a>';
 }
 
