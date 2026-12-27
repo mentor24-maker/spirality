@@ -293,8 +293,8 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
 // ── Link icons between Queued tiles (SP-780) ─────────────────────────────────
 
 /** The smallest a link icon is drawn, in pixels; it grows with its tiles to LINK_ICON_MAX. */
-export const LINK_ICON_MIN = 16;
-export const LINK_ICON_MAX = 28;
+export const LINK_ICON_MIN = 10;
+export const LINK_ICON_MAX = 16;
 /** The Lucide "link" icon at stroke width 1 (UI_DOCTRINE section 10). */
 export const LINK_ICON = '<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
 /** What the box says for a link whose tickets give no reason. */
@@ -372,88 +372,27 @@ export function linkIconSize(width) {
   return Math.max(LINK_ICON_MIN, Math.min(LINK_ICON_MAX, Math.round(Number.isFinite(w) ? w * 0.2 : 0)));
 }
 
-const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-const overlap = (a, b) => (hits(a, b) ? (Math.min(a.right, b.right) - Math.max(a.left, b.left)) * (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) : 0);
-
 /**
  * Where a link icon's centre goes, in the units the boxes are given in
  * (pixels from one corner of the area). `tiles` is the box of each tile it
  * joins (`{ left, top, right, bottom }`: two for a gap icon, one for a corner
- * icon) and `avoid` the boxes it must not cover (each tile's number, its
- * "Waiting" marker and the words of its ribbon). A gap icon sits on the
- * middle of the gap between the two tiles and slides along it to the nearest
- * spot that covers none of `avoid` or of `placed` (the boxes of icons already put down, which count far worse); a corner icon sits just inside the tile's
- * top left corner, else on the corner itself, else outside it. When nothing
- * is clear it takes the spot that covers least. `{ x, y }`.
+ * icon). A gap icon sits on the middle of the gap between the two tiles; a
+ * corner icon sits on the tile's top left corner. There is no search: the
+ * icon shrinks with its tiles (linkIconSize) so a fixed spot stays clear of
+ * the words, and it always stays on its own gap or corner (Dane chose this on
+ * SP-780, round 5, over a search that sent icons a tile away). `{ x, y }`.
  */
-export function placeLinkIcon({ kind, size, tiles, avoid = [], placed = [] }) {
-  const half = size / 2;
-  const candidates = [];
+export function placeLinkIcon({ kind, tiles }) {
   if (kind === 'gap' && tiles.length === 2) {
     const [a, b] = tiles;
     const side = Math.abs(a.top - b.top) < Math.abs(a.left - b.left);
     if (side) {
-      const x = (Math.min(a.right, b.right) + Math.max(a.left, b.left)) / 2;
-      const top = Math.min(a.top, b.top);
-      const bottom = Math.max(a.bottom, b.bottom);
-      const middle = (top + bottom) / 2;
-      for (let d = 0; middle - d >= top + half || middle + d <= bottom - half; d += 2) {
-        if (middle + d <= bottom - half) candidates.push({ x, y: middle + d });
-        if (d && middle - d >= top + half) candidates.push({ x, y: middle - d });
-      }
-      // The corners where the gap meets the tiles' edges: a dense area leaves no room on the gap itself.
-      candidates.push({ x, y: top }, { x, y: bottom });
-    } else {
-      const y = (Math.min(a.bottom, b.bottom) + Math.max(a.top, b.top)) / 2;
-      const left = Math.min(a.left, b.left);
-      const right = Math.max(a.right, b.right);
-      const middle = (left + right) / 2;
-      for (let d = 0; middle - d >= left + half || middle + d <= right - half; d += 2) {
-        if (middle + d <= right - half) candidates.push({ x: middle + d, y });
-        if (d && middle - d >= left + half) candidates.push({ x: middle - d, y });
-      }
-      candidates.push({ x: left, y }, { x: right, y });
+      return { x: (Math.min(a.right, b.right) + Math.max(a.left, b.left)) / 2, y: (Math.min(a.top, b.top) + Math.max(a.bottom, b.bottom)) / 2 };
     }
-  } else if (tiles.length) {
-    const t = tiles[0];
-    candidates.push({ x: t.left + 2 + half, y: t.top + 2 + half }, { x: t.left, y: t.top }, { x: t.left - half, y: t.top - half });
-    // More spots along the tile's top and left edges, for when icons crowd the corner.
-    for (let d = half; d <= Math.max(half, Math.min(t.right - t.left, t.bottom - t.top) - half); d += half) {
-      candidates.push({ x: t.left + 2 + half + d, y: t.top + 2 + half }, { x: t.left + 2 + half, y: t.top + 2 + half + d });
-    }
+    return { x: (Math.min(a.left, b.left) + Math.max(a.right, b.right)) / 2, y: (Math.min(a.bottom, b.bottom) + Math.max(a.top, b.top)) / 2 };
   }
-  if (!candidates.length) return null;
-  // Covering an icon already placed is far worse than covering part of a word: its click would be lost.
-  const covered = (c) => {
-    const box = { left: c.x - half, right: c.x + half, top: c.y - half, bottom: c.y + half };
-    return avoid.reduce((sum, r) => sum + overlap(box, r), 0) + placed.reduce((sum, r) => sum + 1000 * overlap(box, r), 0);
-  };
-  let best = candidates[0];
-  let least = covered(best);
-  for (const c of candidates) {
-    if (least === 0) break;
-    const n = covered(c);
-    if (n < least) { best = c; least = n; }
-  }
-  if (least === 0) return best;
-  // No preferred spot is clear: search the ground around the tiles it joins, a
-  // pixel pair at a time, nearest the preferred spot first, for one that covers
-  // neither a word nor an icon. A fixed list of spots put icons on ticket numbers
-  // (SP-780, round 4); a search finds the gap in the words wherever it is.
-  const near = tiles.reduce((u, t) => ({ left: Math.min(u.left, t.left), right: Math.max(u.right, t.right), top: Math.min(u.top, t.top), bottom: Math.max(u.bottom, t.bottom) }),
-    { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
-  const from = candidates[0];
-  const grid = [];
-  for (let x = near.left - half; x <= near.right + half; x += 2) {
-    for (let y = near.top - half; y <= near.bottom + half; y += 2) grid.push({ x, y, d: (x - from.x) ** 2 + (y - from.y) ** 2 });
-  }
-  grid.sort((a, b) => a.d - b.d);
-  for (const c of grid) {
-    const n = covered(c);
-    if (n < least) { best = c; least = n; }
-    if (least === 0) break;
-  }
-  return best;
+  if (tiles.length) return { x: tiles[0].left, y: tiles[0].top };
+  return null;
 }
 
 /**

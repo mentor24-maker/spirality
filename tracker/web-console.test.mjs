@@ -1364,68 +1364,25 @@ test('linkWhyHtml: who waits on whom with names and stage, each reason, or "The 
   assert.doesNotMatch(hidden, /could not be read|does not say why|now in/);
 });
 
-test('a link icon is as big as a fifth of its tile, never under 16 pixels (SP-780)', () => {
-  assert.equal(linkIconSize(40), LINK_ICON_MIN);
+test('a link icon is as big as a fifth of its tile, between 10 and 16 pixels (SP-780)', () => {
+  assert.equal(linkIconSize(37), LINK_ICON_MIN);
   assert.equal(linkIconSize(0), LINK_ICON_MIN);
   assert.equal(linkIconSize(NaN), LINK_ICON_MIN);
-  assert.equal(linkIconSize(100), 20);
-  assert.equal(linkIconSize(900), 28);
+  assert.equal(linkIconSize(65), 13);
+  assert.equal(linkIconSize(900), 16);
 });
 
-test('placeLinkIcon: a gap icon sits on the middle of the gap and slides clear of the words; a corner icon sits inside the corner, else on it (SP-780)', () => {
+test('placeLinkIcon: a gap icon sits on the middle of its gap, a corner icon on its tile corner, with no search (SP-780)', () => {
   const a = { left: 0, top: 0, right: 100, bottom: 100 };
   const b = { left: 104, top: 0, right: 204, bottom: 100 };
-  assert.deepEqual(placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b] }), { x: 102, y: 50 });
-  const number = { left: 80, top: 40, right: 110, bottom: 60 };
-  const spot = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], avoid: [number] });
-  assert.equal(spot.x, 102);
-  assert.ok(spot.y + 8 <= 40 || spot.y - 8 >= 60, 'clear of the number');
+  assert.deepEqual(placeLinkIcon({ kind: 'gap', size: 10, tiles: [a, b] }), { x: 102, y: 50 });
   const below = { left: 0, top: 104, right: 100, bottom: 204 };
-  assert.deepEqual(placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, below] }), { x: 50, y: 102 });
-  assert.deepEqual(placeLinkIcon({ kind: 'corner', size: 16, tiles: [a] }), { x: 10, y: 10 });
-  const word = { left: 0, top: 0, right: 30, bottom: 20 };
-  const spot2 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], avoid: [word] });
-  assert.ok(spot2.x + 8 <= 0 || spot2.y + 8 <= 0 || spot2.x - 8 >= 30 || spot2.y - 8 >= 20, 'moved off the words');
-  assert.equal(placeLinkIcon({ kind: 'gap', size: 16, tiles: [] }), null);
-  // A dense area: words fill the gap's whole length, so the icon takes a junction where the tiles' edges are empty.
+  assert.deepEqual(placeLinkIcon({ kind: 'gap', size: 10, tiles: [a, below] }), { x: 50, y: 102 });
+  assert.deepEqual(placeLinkIcon({ kind: 'corner', size: 10, tiles: [a] }), { x: 0, y: 0 });
+  assert.equal(placeLinkIcon({ kind: 'gap', size: 10, tiles: [] }), null);
+  // Words in the way change nothing: the icon stays on its own gap.
   const full = { left: 90, top: 10, right: 114, bottom: 90 };
-  const junction = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], avoid: [full] });
-  assert.deepEqual(junction, { x: 102, y: 0 });
-});
-
-test('placeLinkIcon: two icons that want the same spot do not cover each other (SP-780)', () => {
-  const a = { left: 0, top: 0, right: 100, bottom: 100 };
-  const b = { left: 104, top: 0, right: 204, bottom: 100 };
-  const first = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b] });
-  const box = (c) => ({ left: c.x - 8, right: c.x + 8, top: c.y - 8, bottom: c.y + 8 });
-  const second = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], placed: [box(first)] });
-  const f = box(first);
-  const g = box(second);
-  assert.ok(f.right <= g.left || g.right <= f.left || f.bottom <= g.top || g.bottom <= f.top, 'second icon clear of the first');
-  // Two corner icons on one tile: the second moves along the edge.
-  const c1 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a] });
-  const c2 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], placed: [box(c1)] });
-  const h = box(c2);
-  assert.ok((box(c1).right <= h.left || h.right <= box(c1).left || box(c1).bottom <= h.top || h.bottom <= box(c1).top), 'corner icons clear of each other');
-  // Covering an icon costs more than covering words.
-  const word = { left: 90, top: 40, right: 114, bottom: 60 };
-  const third = placeLinkIcon({ kind: 'gap', size: 16, tiles: [a, b], avoid: [word], placed: [box({ x: 102, y: 30 }), box({ x: 102, y: 70 })] });
-  const t = box(third);
-  for (const y of [30, 70]) assert.ok(t.bottom <= y - 8 || t.top >= y + 8, 'clear of a placed icon');
-});
-
-test('placeLinkIcon: when no preferred spot is clear it searches nearby for one covering no word and no icon (SP-780)', () => {
-  const a = { left: 0, top: 0, right: 100, bottom: 100 };
-  const box = (c) => ({ left: c.x - 8, right: c.x + 8, top: c.y - 8, bottom: c.y + 8 });
-  // Words fill the tile's top left, where every fixed corner spot lies; a small hole is left lower down.
-  const words = [{ left: 0, top: 0, right: 100, bottom: 40 }, { left: 0, top: 40, right: 45, bottom: 100 }, { left: 65, top: 40, right: 100, bottom: 100 }];
-  const spot = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], avoid: words });
-  const s = box(spot);
-  for (const w of words) assert.ok(s.right <= w.left || w.right <= s.left || s.bottom <= w.top || w.bottom <= s.top, 'covers no word');
-  // And not an icon already there either.
-  const spot2 = placeLinkIcon({ kind: 'corner', size: 16, tiles: [a], avoid: words, placed: [s] });
-  const t = box(spot2);
-  assert.ok(s.right <= t.left || t.right <= s.left || s.bottom <= t.top || t.bottom <= s.top, 'covers no icon');
+  assert.deepEqual(placeLinkIcon({ kind: 'gap', size: 10, tiles: [a, b], avoid: [full] }), { x: 102, y: 50 });
 });
 
 test('the link icons are placed again when a slide ends, and the resize observer ignores an unchanged size and a slide in progress (SP-780)', () => {
@@ -1433,7 +1390,7 @@ test('the link icons are placed again when a slide ends, and the resize observer
   assert.match(page, /placeLinks = icons\.length \? place : null;/);
   assert.match(page, /setTimeout\(\(\) => placeLinks\?\.\(\), SLIDE_MS \+ 150\)/);
   assert.match(page, /if \(w === lastW && h === lastH\) return;/);
-  assert.match(page, /placeLinkIcon\(\{[^}]*avoid, placed \}\)/);
+  assert.match(page, /placeLinkIcon\(\{ kind: icon\.dataset\.link, size, tiles: /);
   assert.match(page, /if \(!map\.querySelector\('\.tile-moving'\)\) place\(\);/);
 });
 
@@ -1448,7 +1405,7 @@ test('the Console page wires the link icons: a dialog, keyboard use through a bu
   assert.doesNotMatch(page, /link-icon[^\n]*style="/, 'no inline style in the HTML');
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.map-area > \.tiles \.link-icon \{[^}]*pointer-events: auto;[^}]*z-index: 3;/);
-  assert.match(css, /\.map-area > \.tiles \.link-icon \{[^}]*min-width: 16px; min-height: 16px;/);
+  assert.match(css, /\.map-area > \.tiles \.link-icon \{[^}]*min-width: 10px; min-height: 10px;/);
   assert.match(css, /\.console-map \.tile\.link-joined \{ outline: 2px solid var\(--focus-ring-color\)/);
   assert.match(css, /dialog\.link-why \{[^}]*min-width: min\(\d+px, 100%\);/);
   const app = readFileSync(WEB('app.mjs'), 'utf8');

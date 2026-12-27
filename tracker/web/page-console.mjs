@@ -202,8 +202,8 @@ function wireRouteHelp() {
 
 /**
  * The link icons on the Queued area (SP-780, renderLinkIcon): put each one
- * where placeLinkIcon says, measured from the drawn tiles so it covers no
- * ticket number, "Waiting" marker or ribbon word, and again whenever the map
+ * where placeLinkIcon says (the middle of its gap, or its tile's top left
+ * corner), measured from the drawn tiles, and again whenever the map
  * changes size (the tiles scale with the window). Sets --link-x, --link-y and
  * --link-size on the button, because the page's rules forbid a style attribute
  * in the HTML itself. A click, or Enter or Space, opens the box saying why
@@ -218,13 +218,7 @@ function wireLinkIcons() {
   linkResize = null;
   const icons = [...main.querySelectorAll('.console-map .link-icon')];
   const tileOf = (box, id) => box.querySelector(`a.tile[href="/t/${CSS.escape(id)}"]`);
-  const words = (el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    return range.getBoundingClientRect();
-  };
   const place = () => {
-    const placedIn = new Map();
     for (const icon of icons) {
       const box = icon.closest('.tiles');
       const origin = box.getBoundingClientRect();
@@ -232,20 +226,9 @@ function wireLinkIcons() {
       const ids = icon.dataset.tiles.split(' ');
       const tiles = (icon.dataset.link === 'gap' ? ids : ids.slice(0, 1)).map((id) => tileOf(box, id)).filter(Boolean);
       if (!tiles.length) continue;
-      // Every tile of the area, not only the joined ones: a tile beside the gap has words too.
-      const avoid = [];
-      for (const tile of box.querySelectorAll('a.tile')) {
-        for (const el of tile.querySelectorAll('.tile-number, .tile-held, .tile-facts .fact')) {
-          const r = words(el);
-          if (r.width > 0 && r.height > 0) avoid.push(rel(r));
-        }
-      }
       const size = linkIconSize(Math.min(...tiles.map((t) => t.getBoundingClientRect().width)));
-      const placed = placedIn.get(box) ?? [];
-      placedIn.set(box, placed);
-      const spot = placeLinkIcon({ kind: icon.dataset.link, size, tiles: tiles.map((t) => rel(t.getBoundingClientRect())), avoid, placed });
+      const spot = placeLinkIcon({ kind: icon.dataset.link, size, tiles: tiles.map((t) => rel(t.getBoundingClientRect())) });
       if (!spot) continue;
-      placed.push({ left: spot.x - size / 2, right: spot.x + size / 2, top: spot.y - size / 2, bottom: spot.y + size / 2 });
       icon.style.setProperty('--link-size', `${size}px`);
       icon.style.setProperty('--link-x', `${spot.x}px`);
       icon.style.setProperty('--link-y', `${spot.y}px`);
