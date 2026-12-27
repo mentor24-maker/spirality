@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING } from './web/render.mjs';
+import { contrast, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
@@ -29,7 +29,7 @@ test('a Console tile for a project with a logo: the logo, the number over it, st
   assert.match(html, /<img class="tile-logo" src="https:\/\/alpha\.example\/logo\.png" alt="" referrerpolicy="no-referrer">/);
   assert.doesNotMatch(html, /tile-prefix/);
   assert.match(html, /<span class="tile-number">AL-7<\/span>/);
-  assert.match(html, /<span class="fact stage" data-stage="Queued">Queued<\/span>/);
+  assert.match(html, /<span class="fact stage" data-stage="Queued" title="Queued, round 1">Round 1<\/span>/);
   assert.match(html, /<span class="fact next">in 12 min<\/span>/);
   assert.match(html, /<span class="fact age">3h<\/span>/);
 });
@@ -403,7 +403,7 @@ test('a Ready to launch tile says "Ready", or "Merging" once his merge word stan
   assert.match(merging, /data-stage="Ready to launch" title="Ready to launch, merging">Merging<\/span>/);
   assert.match(merging, /aria-label="[^"]*Ready to launch \(merging\);/);
   assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input', mergeStands: true }), ALPHA, CONSOLE_NOW), /data-stage="Needs your input" title="Needs your input">Needs Input<\/span>/);
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Queued', answerIn: true }), ALPHA, CONSOLE_NOW), /<span class="fact stage" data-stage="Queued">Queued<\/span>/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Queued', answerIn: true }), ALPHA, CONSOLE_NOW), /<span class="fact stage" data-stage="Queued" title="Queued, round 1">Round 1<\/span>/);
 });
 
 test('a Needs your input tile says "Needs Input", then "Feedback Received" in green once his answer is in (SP-751)', () => {
@@ -417,11 +417,14 @@ test('a Needs your input tile says "Needs Input", then "Feedback Received" in gr
   assert.doesNotMatch(answered, /style=/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.tile-facts \.stage\.feedback-in \{ color: var\(--status-ok-ink\); \}/);
-  // The words get a full-width line of their own on a Needs your input tile only, so they are not cut off.
+  // The words get a full-width line of their own on a Needs your input tile and on a Round N tile, so they are not cut off (SP-779).
   assert.match(waiting, /<span class="tile-facts asking" data-fill="0\.\d+">/);
   assert.match(answered, /<span class="tile-facts asking" data-fill="0\.\d+">/);
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Queued' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts" data-fill="0\.\d+">/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), /<span class="tile-facts">/);
   assert.match(css, /\.tile-facts\.asking \.stage \{ grid-column: 1 \/ -1; overflow: visible; white-space: normal;/);
+  // The two-line ribbon never covers the ticket number: the number sits in the flow above it, and the next change shortens before the age (SP-779).
+  assert.match(css, /\.tile:not\(\.tile-compact\):not\(\.tile-tiny\):has\(\.tile-facts\.asking\) \.tile-number \{ position: static; flex: none;/);
+  assert.match(css, /\.tile-facts\.asking \.next \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/);
 });
 
 test('a Live tile shows no next change, and says none aloud: it is finished (SP-333)', () => {
@@ -1144,7 +1147,8 @@ test('a tile carries no browser tooltip of its own; its popup text rides hidden 
 
 test('no part of a tile has a browser tooltip, so only the popup shows (SP-686)', () => {
   const html = renderConsoleTile(consoleTicket({ summary: 'Short words.', hold: { reasons: ['waits on al-3 (still open)'] } }), ALPHA, CONSOLE_NOW);
-  assert.doesNotMatch(html.replace(/<span class="tile-popup-text" hidden>.*?<\/span><\/span>/, ''), /title=/);
+  // The stage word's own title ("Building, round 2", SP-779; the Ready and Needs Input words had one before) is the one allowed.
+  assert.doesNotMatch(html.replace(/<span class="tile-popup-text" hidden>.*?<\/span><\/span>/, '').replace(/(<span class="fact stage[^>]*?) title="[^"]*"/, '$1'), /title=/);
 });
 
 test('each popup detail line sits on its own line (SP-686)', () => {
@@ -1254,7 +1258,7 @@ test('a ribbon fills 4% a minute with its stage colour, up to 60%, and black wor
   assert.equal(ribbonFill({ stageSince: 'not a date' }, CONSOLE_NOW), 0);
   assert.equal(ribbonFill(at(-5), CONSOLE_NOW), 0, 'a time in the future');
   // The tile carries the value; a Live tile carries none.
-  assert.match(renderConsoleTile(consoleTicket({ status: 'Building', ...at(8) }), ALPHA, CONSOLE_NOW), /<span class="tile-facts" data-fill="0\.32">/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Building', ...at(8) }), ALPHA, CONSOLE_NOW), /<span class="tile-facts asking" data-fill="0\.32">/);
   assert.doesNotMatch(renderConsoleTile(consoleTicket({ status: 'Live', ...at(8) }), ALPHA, CONSOLE_NOW), /data-fill/);
   // The fill is a layer behind the words: no colour is typed into the CSS, the words are black.
   const css = drawnCss();
@@ -1269,4 +1273,29 @@ test('a ribbon fills 4% a minute with its stage colour, up to 60%, and black wor
     const mixed = '#' + hex(colour).map((c) => Math.round(c * RIBBON_FILL_CEILING + 255 * (1 - RIBBON_FILL_CEILING)).toString(16).padStart(2, '0')).join('');
     assert.ok(contrast(ink, mixed) >= 4.5, `${ink} reads on ${colour} at the ceiling (${mixed})`);
   }
+});
+
+test('the ribbon says Round N: send-backs plus one, the count itself in Rework, and the other words stay (SP-779)', () => {
+  const round = (status, sentBack) => consoleRound({ status, sentBack });
+  for (const s of ['Requested', 'Queued', 'Building', 'In review']) {
+    assert.equal(round(s, 0), 1);
+    assert.equal(round(s, 1), 2);
+    assert.equal(round(s, 5), 6);
+    assert.equal(round(s, undefined), 1);
+    assert.equal(round(s, 'x'), 1);
+  }
+  assert.equal(round('Rework', 1), 1);
+  assert.equal(round('Rework', 2), 2);
+  assert.equal(round('Rework', undefined), 1);
+  for (const s of ['Needs your input', 'Ready to launch', 'Live']) assert.equal(round(s, 3), null);
+  const b = renderConsoleTile(consoleTicket({ status: 'Building', sentBack: 1 }), ALPHA, CONSOLE_NOW);
+  assert.match(b, /<span class="fact stage" data-stage="Building" title="Building, round 2">Round 2<\/span>/);
+  assert.match(b, /aria-label="[^"]*Building, round 2;/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Rework', sentBack: 2 }), ALPHA, CONSOLE_NOW), />Round 2<\/span>/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), />Live<\/span>/);
+  assert.match(renderConsoleTile(consoleTicket({ status: 'Needs your input' }), ALPHA, CONSOLE_NOW), />Needs Input<\/span>/);  // The number is never cut off: a Round tile uses the full-width stage line, a Live tile keeps the shared line.
+  for (const st of ['Requested', 'Queued', 'Building', 'In review', 'Rework']) {
+    assert.match(renderConsoleTile(consoleTicket({ status: st, sentBack: 11 }), ALPHA, CONSOLE_NOW), /<span class="tile-facts asking" data-fill=/);
+  }
+  assert.doesNotMatch(renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW), /tile-facts asking/);
 });
