@@ -282,9 +282,17 @@ run_relay_worktree_sweep() {
 # A project whose relay is paused on purpose (the Settings page's switch, exit
 # 3 of `pause-check`) raises none, and a project seen for the first time (its
 # time is kept in <log-dir>/<lane>-relay.worktree-firstseen) gets 24 hours
-# before a missing stamp counts. A dry run posts nothing and writes nothing.
+# before a missing stamp counts. The message starts `ALARM: <slug>:` so it is
+# read as another project's alarm, never as Spirality's own. A project found
+# behind must still be behind 2 hours after it was first found so (its own relay
+# has had time to run); a healthy project forgets those times. A dry run posts
+# nothing and writes nothing.
 # It NEVER fails the relay: it always returns 0.
 RELAY_UNCLEARED_AFTER=86400
+# A project found behind must still be behind this long after it was FIRST
+# found behind, so its own relay has had time to run (the Mini just back from
+# being off, a project just unpaused: its clean-up is a few minutes away).
+RELAY_UNCLEARED_RECHECK=7200
 
 # Said when, in Mountain time, for a seconds-since-1970 value ($1).
 relay_uncleared_when() {
@@ -293,43 +301,84 @@ relay_uncleared_when() {
     || echo "$1 (seconds since 1970)"
 }
 
-# One project (or skipped relay). $1 = name, $2 = file stem in <log-dir>,
-# $3 = checkout or "" (a skipped one has none), $4 = skip reason or "".
+# Writes $2 to file $1 and reads it back; 0 only when it is there (SP-807).
+relay_uncleared_save() {
+  local got=""
+  { printf '%s\n' "$2" > "$1"; } 2>/dev/null || return 1
+  got="$(cat "$1" 2>/dev/null || true)"
+  [ "$got" = "$2" ]
+}
+
+# A time kept in file $1: whole seconds in the past, else empty.
+relay_uncleared_read() {
+  local v
+  v="$(cat "$1" 2>/dev/null || true)"
+  case "$v" in ""|*[!0-9]*) v="" ;; esac
+  [ -n "$v" ] && [ "$v" -gt "$2" ] && v=""
+  printf '%s' "$v"
+}
+
+# One project (or skipped relay). $1 = name, $2 = the slug the message starts
+# with (`ALARM: <slug>:`, the form lib/trackerBus.js isOtherProjectAlarm reads
+# as another project's alarm, so it never holds back Spirality's own releases;
+# for a skipped relay only the plist's last name part is known, which matches a
+# project's slug when the plist is named for it, and where it does not the
+# message counts as Spirality's own, the safe side), $3 = file stem in
+# <log-dir>, $4 = checkout or "" (a skipped one has none), $5 = skip reason or "".
 relay_uncleared_one() {
-  local name="$1" stem="$2" checkout="$3" skipreason="$4"
-  local stamp_file="$LOG_DIR_U/$stem-relay.worktree-cleanup" first_file="$LOG_DIR_U/$stem-relay.worktree-firstseen" alarm_file="$LOG_DIR_U/$stem-relay.worktree-alarm"
-  local now last first posted reason="" when body status n="" rest
+  local name="$1" slug="$2" stem="$3" checkout="$4" skipreason="$5"
+  local kept="$stem-relay.worktree-"
+  [ -n "$skipreason" ] && kept="$stem-relay.worktree-skip-"
+  local stamp_file="$LOG_DIR_U/$stem-relay.worktree-cleanup" first_file="$LOG_DIR_U/${kept}firstseen" behind_file="$LOG_DIR_U/${kept}behind" alarm_file="$LOG_DIR_U/$stem-relay.worktree-alarm"
+  local now last first behind posted reason="" when body status n="" rest pline
   now="$(date +%s)"
   last=""
   if [ -z "$skipreason" ]; then
-    last="$(cat "$stamp_file" 2>/dev/null || true)"
-    case "$last" in ""|*[!0-9]*) last="" ;; esac
-    [ -n "$last" ] && [ "$last" -gt "$now" ] && last=""
-    # A fresh stamp: cleared, nothing to say.
-    [ -n "$last" ] && [ $((now - last)) -le "$RELAY_UNCLEARED_AFTER" ] && return 0
+    last="$(relay_uncleared_read "$stamp_file" "$now")"
+    # A fresh stamp: cleared, nothing to say, and nothing to remember.
+    if [ -n "$last" ] && [ $((now - last)) -le "$RELAY_UNCLEARED_AFTER" ]; then
+      [ -z "$DRY_U" ] && rm -f "$first_file" "$behind_file" 2>/dev/null
+      return 0
+    fi
   fi
   # No usable stamp (or a skipped project): a project seen for the first time gets a day.
   if [ -z "$last" ]; then
-    first="$(cat "$first_file" 2>/dev/null || true)"
-    case "$first" in ""|*[!0-9]*) first="" ;; esac
-    [ -n "$first" ] && [ "$first" -gt "$now" ] && first=""
+    first="$(relay_uncleared_read "$first_file" "$now")"
     if [ -z "$first" ]; then
-      [ -z "$DRY_U" ] && { printf '%s\n' "$now" > "$first_file"; } 2>/dev/null
+      if [ -z "$DRY_U" ] && ! relay_uncleared_save "$first_file" "$now"; then
+        echo "[relay] worktrees ($name): could not save the time it was first seen to $first_file, so it cannot be alarmed about until that file can be written."
+      fi
       return 0
     fi
     [ $((now - first)) -le "$RELAY_UNCLEARED_AFTER" ] && return 0
   fi
-  # Paused on purpose: exit 3 of the door's pause-check for that project's relay.
+  # Still behind on a LATER wake: the first wake that finds it behind only notes the time.
+  if [ -z "$DRY_U" ]; then
+    behind="$(relay_uncleared_read "$behind_file" "$now")"
+    if [ -z "$behind" ]; then
+      relay_uncleared_save "$behind_file" "$now" \
+        || echo "[relay] worktrees ($name): behind on its clean-up, but the time could not be saved to $behind_file, so it cannot be alarmed about until that file can be written."
+      return 0
+    fi
+    [ $((now - behind)) -lt "$RELAY_UNCLEARED_RECHECK" ] && return 0
+  fi
+  # Paused on purpose: exit 3 of the door's pause-check for that project's relay,
+  # and its line starts "paused by". Exit 3 with any other line is a setting that
+  # could not be read: said every time, and the alarm goes on.
   if [ -n "$checkout" ]; then
-    (cd "$REPO_U" && SPIRALITY_PROJECT="$checkout" SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 \
+    pline="$(cd "$REPO_U" && SPIRALITY_PROJECT="$checkout" SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 \
       RUN_WITH_TIME_LIMIT_POLL=1 RUN_WITH_TIME_LIMIT_GRACE=5 \
-      "$REPO_U/scripts/run_with_time_limit.sh" 60 -- npm run --silent clickup -- pause-check --lane relay) >/dev/null 2>&1 </dev/null
-    [ $? -eq 3 ] && return 0
+      "$REPO_U/scripts/run_with_time_limit.sh" 60 -- npm run --silent clickup -- pause-check --lane relay 2>/dev/null </dev/null)"
+    if [ $? -eq 3 ]; then
+      case "$pline" in
+        "paused by "*) return 0 ;;
+        *) echo "[relay] worktrees ($name): its pause setting could not be read ($(printf '%s' "$pline" | head -n 1 | cut -c1-160)), so it is NOT treated as paused." ;;
+      esac
+    fi
   fi
   # At most one a day per project.
-  posted="$(cat "$alarm_file" 2>/dev/null || true)"
-  case "$posted" in ""|*[!0-9]*) posted="" ;; esac
-  if [ -n "$posted" ] && [ "$now" -ge "$posted" ] && [ $((now - posted)) -lt "$RELAY_UNCLEARED_AFTER" ]; then return 0; fi
+  posted="$(relay_uncleared_read "$alarm_file" "$now")"
+  if [ -n "$posted" ] && [ $((now - posted)) -lt "$RELAY_UNCLEARED_AFTER" ]; then return 0; fi
   if [ -n "$skipreason" ]; then
     reason="the sweep skips it: $skipreason"
   else
@@ -352,7 +401,14 @@ relay_uncleared_one() {
     echo "[relay] worktrees ($name): uncleared, but the bus message could not be prepared (no temporary file). The next wake tries again."
     return 0
   }
-  printf '%s\n' "ALARM: $name's finished worktrees have gone more than a day without a finished clean-up. Last cleared: $when. Why: $reason." > "$body"
+  # The time of the message is saved BEFORE it is posted, and read back: a file
+  # that cannot be written (a full disk) must not mean one text every wake.
+  if ! relay_uncleared_save "$alarm_file" "$now"; then
+    rm -f "$body"
+    echo "[relay] worktrees ($name): uncleared (last cleared: $when), but $alarm_file could not be written, so NO ALARM was posted (it would repeat every wake)."
+    return 0
+  fi
+  printf '%s\n' "ALARM: $slug: $name's finished worktrees have gone more than a day without a finished clean-up. Last cleared: $when. Why: $reason." > "$body"
   (cd "$REPO_U" && env -u SPIRALITY_PROJECT SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 \
     RUN_WITH_TIME_LIMIT_POLL=1 RUN_WITH_TIME_LIMIT_GRACE=5 \
     "$REPO_U/scripts/run_with_time_limit.sh" "${RELAY_WORKTREE_CLEANUP_POST_LIMIT_SECONDS:-90}" -- \
@@ -360,16 +416,16 @@ relay_uncleared_one() {
   status=$?
   rm -f "$body"
   if [ "$status" -ne 0 ]; then
+    rm -f "$alarm_file" 2>/dev/null
     echo "[relay] worktrees ($name): uncleared (last cleared: $when), and the ALARM did NOT land (bus-post exit $status). The next wake tries again."
     return 0
   fi
-  { printf '%s\n' "$now" > "$alarm_file"; } 2>/dev/null
   echo "[relay] worktrees ($name): uncleared (last cleared: $when): posted an ALARM on the bus (not again for a day)."
   return 0
 }
 
 run_relay_uncleared_check() {
-  local flag lines kind a b c stem
+  local flag lines kind a b c stem slug seen=" " f g
   REPO_U="$1" LOG_DIR_U="$2"
   local agents_dir="$3"
   DRY_U="" NOBUS_U=""
@@ -383,11 +439,22 @@ run_relay_uncleared_check() {
   fi
   while IFS=$'\t' read -r kind a b c; do
     case "$kind" in
-      project) relay_uncleared_one "$a" "${c:-$a}" "$b" "" </dev/null ;;
+      project) relay_uncleared_one "$a" "$a" "${c:-$a}" "$b" "" </dev/null ;;
       skipped)
         stem="$(basename "$a" .relay.plist)"
-        relay_uncleared_one "$stem" "$stem" "" "$b" </dev/null ;;
+        slug="${stem##*.}"
+        seen="$seen$stem "
+        relay_uncleared_one "$stem" "$slug" "$stem" "" "$b" </dev/null ;;
     esac
   done <<< "$lines"
+  # A plist-named relay no longer skipped (it has its project's name now, or is
+  # gone): forget its first-seen and behind times, so a later hiccup starts fresh.
+  if [ -z "$DRY_U" ]; then
+    for f in "$LOG_DIR_U"/*-relay.worktree-skip-firstseen "$LOG_DIR_U"/*-relay.worktree-skip-behind; do
+      [ -e "$f" ] || continue
+      g="${f##*/}"; g="${g%%-relay.worktree-skip-*}"
+      case "$seen" in *" $g "*) ;; *) rm -f "$f" 2>/dev/null ;; esac
+    done
+  fi
   return 0
 }

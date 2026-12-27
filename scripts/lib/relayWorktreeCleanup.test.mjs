@@ -9,6 +9,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmo
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const { isOtherProjectAlarm } = createRequire(import.meta.url)('../../lib/trackerBus.js');
 
 // A shell that exports it must not change what a test sees.
 const cleanEnv = () => { const e = { ...process.env }; delete e.SPIRALITY_PROJECT; return e; };
@@ -227,7 +229,7 @@ function sweepScratch(t, projects) {
     '#!/bin/sh',
     `case "$*" in *bus-post*) echo "bus-post project=$SPIRALITY_PROJECT" >> "${join(s.repo, 'bus-calls')}"; for a in "$@"; do f="$a"; done; cat "$f" >> "${join(s.repo, 'bus-bodies')}"; exit "\${NPM_BUS_EXIT:-0}" ;; esac`,
     // pause-check (SP-807): exit 3 for the project whose folder name is in NPM_PAUSED_FOR.
-    'case "$*" in *pause-check*) case "$SPIRALITY_PROJECT" in */${NPM_PAUSED_FOR:-no-such}) exit 3 ;; esac; exit 0 ;; esac',
+    'case "$*" in *pause-check*) case "$SPIRALITY_PROJECT" in */${NPM_PAUSED_FOR:-no-such}) echo "paused by Dane at now — not starting the relay pass"; exit 3 ;; */${NPM_UNREADABLE_FOR:-no-such}) echo "could not read the pipeline settings, so the relay pass is treated as PAUSED"; exit 3 ;; esac; exit 0 ;; esac',
     `echo "$(pwd) project=$SPIRALITY_PROJECT $*" >> "${join(s.repo, 'calls')}"`,
     'echo "removed wt-one (branch wt-one deleted)"',
     '[ "$SPIRALITY_PROJECT" = "${NPM_FAIL_FOR:-none}" ] && exit 1',
@@ -507,14 +509,20 @@ function uncleared(s, args = [], env = {}) {
 }
 const logf = (s, name) => join(s.repo, 'logs', name);
 const bodies = (s) => (existsSync(join(s.repo, 'bus-bodies')) ? readFileSync(join(s.repo, 'bus-bodies'), 'utf8') : '');
+const ago = (secs) => `${now() - secs}\n`;
 const posts = (s) => (existsSync(join(s.repo, 'bus-calls')) ? readFileSync(join(s.repo, 'bus-calls'), 'utf8').split('\n').filter(Boolean) : []);
 
 test('a stamp over 24 hours old posts one ALARM naming the project, and a second wake the same day posts none (SP-807)', (t) => {
   const s = sweepScratch(t, { alpha: true });
   writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), `${now() - DAY - 600}\n`);
+  uncleared(s);
+  assert.equal(posts(s).length, 0, 'the first wake that finds it behind only notes the time');
+  assert.ok(existsSync(logf(s, 'alpha-relay.worktree-behind')));
+  writeFileSync(logf(s, 'alpha-relay.worktree-behind'), ago(3 * HOUR));
   const r = uncleared(s);
   assert.equal(posts(s).length, 1, r.stdout + r.stderr);
-  assert.match(bodies(s), /^ALARM: alpha's finished worktrees/);
+  assert.match(bodies(s), /^ALARM: alpha: alpha's finished worktrees/);
+  assert.equal(isOtherProjectAlarm(bodies(s).trim(), ['alpha', 'spirality'], 'spirality'), true, 'it must not hold back Spirality\'s own releases');
   assert.match(bodies(s), /Last cleared: \d{4}-\d\d-\d\d \d\d:\d\d M[SD]T/);
   assert.match(r.stdout, /worktrees \(alpha\): uncleared .*posted an ALARM/);
   assert.match(r.stdout, /returned 0/);
@@ -532,6 +540,9 @@ test('a missing stamp counts only after the first day, then posts one ALARM (SP-
   assert.equal(posts(s).length, 0);
   writeFileSync(logf(s, 'alpha-relay.worktree-firstseen'), `${now() - DAY - 60}\n`);
   uncleared(s);
+  assert.equal(posts(s).length, 0, 'a later wake must still find it behind');
+  writeFileSync(logf(s, 'alpha-relay.worktree-behind'), ago(3 * HOUR));
+  uncleared(s);
   assert.equal(posts(s).length, 1);
   assert.match(bodies(s), /never recorded/);
 });
@@ -540,10 +551,13 @@ test('a project the sweep had to skip posts one ALARM naming it with the reason,
   const s = sweepScratch(t, { bare: false });
   uncleared(s);
   assert.equal(posts(s).length, 0);
-  writeFileSync(logf(s, 'com.bare-relay.worktree-firstseen'), `${now() - DAY - 60}\n`);
+  writeFileSync(logf(s, 'com.bare-relay.worktree-skip-firstseen'), `${now() - DAY - 60}\n`);
+  uncleared(s);
+  assert.equal(posts(s).length, 0);
+  writeFileSync(logf(s, 'com.bare-relay.worktree-skip-behind'), ago(3 * HOUR));
   uncleared(s);
   assert.equal(posts(s).length, 1);
-  assert.match(bodies(s), /^ALARM: com\.bare's/);
+  assert.match(bodies(s), /^ALARM: bare: com\.bare's/);
   assert.match(bodies(s), /holds no spirality\.project\.json/);
   uncleared(s);
   assert.equal(posts(s).length, 1);
@@ -553,14 +567,53 @@ test('a fresh stamp and a project paused on purpose post nothing (SP-807)', (t) 
   const s = sweepScratch(t, { alpha: true, beta: true });
   writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), `${now() - HOUR}\n`);
   writeFileSync(logf(s, 'beta-relay.worktree-cleanup'), `${now() - 3 * DAY}\n`);
+  writeFileSync(logf(s, 'beta-relay.worktree-behind'), ago(3 * HOUR));
   uncleared(s, [], { NPM_PAUSED_FOR: 'beta' });
   assert.equal(posts(s).length, 0);
   assert.equal(bodies(s), '');
 });
 
+test('a pause setting that cannot be read does not silence the alarm, and is said every time (SP-807)', (t) => {
+  const s = sweepScratch(t, { beta: true });
+  writeFileSync(logf(s, 'beta-relay.worktree-cleanup'), ago(2 * DAY));
+  writeFileSync(logf(s, 'beta-relay.worktree-behind'), ago(3 * HOUR));
+  const r = uncleared(s, [], { NPM_UNREADABLE_FOR: 'beta' });
+  assert.match(r.stdout, /worktrees \(beta\): its pause setting could not be read/);
+  assert.equal(posts(s).length, 1);
+});
+
+test('an alarm time that cannot be saved posts nothing and says so, rather than texting every wake (SP-807)', (t) => {
+  const s = sweepScratch(t, { alpha: true });
+  writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), ago(2 * DAY));
+  writeFileSync(logf(s, 'alpha-relay.worktree-behind'), ago(3 * HOUR));
+  mkdirSync(logf(s, 'alpha-relay.worktree-alarm')); // a directory: the write fails
+  const r = uncleared(s);
+  assert.match(r.stdout, /could not be written, so NO ALARM was posted/);
+  uncleared(s);
+  assert.equal(posts(s).length, 0);
+  // The first-seen time that cannot be saved is said too.
+  const f = sweepScratch(t, { gamma: true });
+  mkdirSync(logf(f, 'gamma-relay.worktree-firstseen'));
+  assert.match(uncleared(f).stdout, /could not save the time it was first seen/);
+});
+
+test('a project that is healthy again forgets its first-seen and behind times, the plist-named ones too (SP-807)', (t) => {
+  const s = sweepScratch(t, { alpha: true, bare: false });
+  writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), ago(HOUR));
+  writeFileSync(logf(s, 'alpha-relay.worktree-firstseen'), ago(5 * DAY));
+  writeFileSync(logf(s, 'alpha-relay.worktree-behind'), ago(5 * DAY));
+  writeFileSync(logf(s, 'old-relay.worktree-skip-firstseen'), ago(5 * DAY)); // a plist no longer skipped
+  writeFileSync(logf(s, 'old-relay.worktree-skip-behind'), ago(5 * DAY));
+  uncleared(s);
+  for (const n of ['alpha-relay.worktree-firstseen', 'alpha-relay.worktree-behind', 'old-relay.worktree-skip-firstseen', 'old-relay.worktree-skip-behind']) assert.ok(!existsSync(logf(s, n)), n);
+  assert.ok(existsSync(logf(s, 'com.bare-relay.worktree-skip-firstseen')), 'a project still skipped keeps its time');
+  assert.equal(posts(s).length, 0);
+});
+
 test('a failed ALARM post is said and tried again on the next wake (SP-807)', (t) => {
   const s = sweepScratch(t, { alpha: true });
   writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), `${now() - 2 * DAY}\n`);
+  writeFileSync(logf(s, 'alpha-relay.worktree-behind'), ago(3 * HOUR));
   const r = uncleared(s, [], { NPM_BUS_EXIT: '1' });
   assert.match(r.stdout, /ALARM did NOT land \(bus-post exit 1\)/);
   assert.match(r.stdout, /returned 0/);
@@ -573,6 +626,7 @@ test('a failed ALARM post is said and tried again on the next wake (SP-807)', (t
 test('a dry run, and --no-bus, post nothing and write no stamp (SP-807)', (t) => {
   const s = sweepScratch(t, { alpha: true });
   writeFileSync(logf(s, 'alpha-relay.worktree-cleanup'), `${now() - 2 * DAY}\n`);
+  writeFileSync(logf(s, 'alpha-relay.worktree-behind'), ago(3 * HOUR));
   const d = uncleared(s, ['--dry-run']);
   assert.match(d.stdout, /a dry run posts nothing/);
   const n = uncleared(s, ['--no-bus']);

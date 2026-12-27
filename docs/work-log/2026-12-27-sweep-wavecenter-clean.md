@@ -15,3 +15,5 @@ Spirality's bus, which the door texts to Dane. It says which project, when it
 was last cleared and why, at most once a day per project. A project paused on
 the Settings page raises none, and a message that fails to post is said in the
 relay log and tried again on the next wake.
+
+Review fixes (round 2): the alarm now starts `ALARM: <project>:` so one project's alarm no longer holds back every project's automatic releases. A pause setting that could not be read no longer silences the alarm silently; it is said in the relay log every time. The alarm's time is saved and read back before it is posted, so a full disk cannot mean a text every ten minutes. A project that is healthy again forgets its first-seen time, and a project must still be behind two hours after it was first found behind before Dane is texted, so a Mini that was off for a day does not raise false alarms.
