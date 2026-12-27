@@ -1,0 +1,3 @@
+## 2026-12-27 — Move the Add Comments field up on Task Details
+
+The box for adding a note to a ticket used to sit under the very last comment, so on a ticket with a long description and many comments you had to scroll a long way to reach it. It now sits near the top of the left column, straight under the title and status line and above the original request. It is still drawn only while a loop has the ticket (Requested, Queued, Building, In review, Rework and Live), there is still exactly one on the page, and posting a comment works exactly as before. Tickets waiting on you and the phone list page are unchanged. A new test pins the position.

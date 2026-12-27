@@ -348,7 +348,7 @@ test('the ticket page opens on the Quick Action section: in his two statuses one
   // His move, in order: the answer-is-in line, Merge, Close, Go, Your Answer (SP-423), a held bug report's Approve and Reject.
   assert.match(actions, /^\s*\$\{renderAnswerIn\(t\)\}\s*\$\{renderMergeAction\(t\)\}\s*\$\{renderCloseAction\(t\)\}\s*\$\{renderGoAction\(t\)\}\s*\$\{renderPickAction\(t\)\}\s*\$\{renderWordsAction\(t\)\}\s*\$\{renderChatAction\(t\)\}\s*\$\{renderBugReportActions\(t\)\}\s*$/);
   // Left: the pod, his title and status, then the actions (SP-424), then his words and brief (renderQuickAction); right: commands, files made, the ticket open, Delete.
-  assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t, \{ upload, titleStar: true \}\) : renderQuickAction\(t, \{ actions, upload, titleStar: true \}\)\}<\/div>/);
+  assert.match(quick, /<div class="ask\$\{inline \? '' : ' action-pod'\}">\$\{inline \? renderQuickAction\(t, \{ upload, titleStar: true, comment: renderCommentForm\(t\) \}\) : renderQuickAction\(t, \{ actions, upload, titleStar: true \}\)\}<\/div>/);
   assert.match(quick, /<div class="act">\s*\$\{renderCommands\(t\)\}\s*\$\{inline \? actions : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>\s*$/);
   // The status line, the description and the comments are all in the open block.
   const details = /const ticketBody = `([\s\S]*?)`;\n  const actions/.exec(app)?.[1] ?? '';
@@ -633,6 +633,23 @@ test('while a loop has the ticket there is no reply box, and an Add Comment box 
   }
 });
 
+test('SP-787: the Add Comment box sits under the status line and above the original request, once, in every loop status; none elsewhere', () => {
+  const asked = '## Asked\n```\nHis title\n\nHis words\n```\n\n## Goal\nG.';
+  for (const status of LOOP_HAS_STATUSES) {
+    const t = { name: 'x', status, comments: [], description: asked };
+    const html = renderQuickAction(t, { comment: renderCommentForm(t) });
+    assert.equal(html.split('<form class="add-comment">').length - 1, 1, status);
+    assert.ok(html.indexOf('class="status-line"') < html.indexOf('<form class="add-comment">'), `${status}: under the status line`);
+    assert.ok(html.indexOf('</form>') < html.indexOf('Original Request'), `${status}: above the original request`);
+    const plain = { name: 'x', status, comments: [], description: '## Goal\nThe goal.' };
+    const bare = renderQuickAction(plain, { comment: renderCommentForm(plain) });
+    assert.ok(bare.indexOf('</form>') < bare.indexOf('class="summary"'), `${status}: above the summary`);
+  }
+  const his = { name: 'x', status: 'needs your input', comments: [], description: asked };
+  assert.doesNotMatch(renderQuickAction(his, { comment: renderCommentForm(his) }), /add-comment/);
+  assert.doesNotMatch(renderQuickAction({ ...his, status: 'queued' }), /add-comment/, 'the phone page passes none');
+});
+
 test('the demo data: a Queued ticket gets the comment box and a Needs your input ticket the reply box; a comment added there is on the ticket as typed', async () => {
   const f = await fixture();
   try {
@@ -658,11 +675,13 @@ test('the ticket page puts the details in the right column, open, while a loop h
   assert.ok(draw, 'drawTicket found');
   assert.match(draw, /const inline = loopHasIt\(t\);/);
   const body = /const ticketBody = `([\s\S]*?)`;\n  const actions/.exec(draw)?.[1] ?? '';
-  // Everything Details held, the Add Comment box under the comments, Copy at the end.
-  const order = ['<p class="meta">', '${renderSharedFiles(t)}', 'renderEditPanel(t)', '${description}', 'renderAttachments(t)', '<h2 id="comments">Comments</h2>', '${comments ||', '${renderCommentForm(t)}', '<h2>Copy to Another Project</h2>'];
+  // Everything Details held, the comments, Copy at the end; the Add Comment box is on the left (SP-787).
+  const order = ['<p class="meta">', '${renderSharedFiles(t)}', 'renderEditPanel(t)', '${description}', 'renderAttachments(t)', '<h2 id="comments">Comments</h2>', '${comments ||', '<h2>Copy to Another Project</h2>'];
   const at = order.map((part) => body.indexOf(part));
   assert.ok(at.every((i) => i >= 0), `all in the one block: ${order.filter((_, i) => at[i] < 0)}`);
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'in that order');
+  assert.doesNotMatch(body, /renderCommentForm/, 'one box, never under the comments');
+  assert.match(draw, /renderQuickAction\(t, \{ upload, titleStar: true, comment: renderCommentForm\(t\) \}\)/, 'in the left column');
   // In the right column, open, under any actions, on a loop ticket; on his, open on the right too (SP-416).
   assert.match(draw, /\$\{inline \? actions : renderFilesMade\(t\)\}\s*<div class="details">\$\{ticketBody\}<\/div>\s*\$\{renderDeleteAction\(t\)\}\s*<\/div>/);
   assert.doesNotMatch(draw, /<details class="details">/);
@@ -958,7 +977,7 @@ test('Quick Action asks for his move only while the ticket waits on him (SP-118)
     assert.match(html, /role="tooltip">[^<]*Nothing is needed from you\.<\/span>/, status);
   }
   // The page hands the function the ticket's status and answerIn (the whole thread).
-  assert.match(pageScript(), /renderQuickAction\(t, \{ upload, titleStar: true \}\)/);
+  assert.match(pageScript(), /renderQuickAction\(t, \{ upload, titleStar: true, comment: renderCommentForm\(t\) \}\)/);
 });
 
 test('the status is first under the heading, with its line behind an information icon (SP-290)', () => {

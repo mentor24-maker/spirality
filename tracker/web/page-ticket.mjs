@@ -42,7 +42,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     </article>`).join('');
   // The ticket itself, always open in the right column. While a loop has it
   // (SP-291) nothing asks him for a reply, so the right column also carries
-  // any actions and the Add Comment box sits under the comments. In his two
+  // any actions, and the Add Comment box sits in the left column under the status line. In his two
   // statuses (SP-416) everything he needs to act sits on the left, in one
   // pod: his title, the status line and straight under it the actions
   // (SP-424), then his words and the loop's brief; the right column holds
@@ -68,7 +68,6 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
       ${renderAttachments(t)}
       <h2 id="comments">Comments</h2>
       ${comments || '<p class="quiet">No comments yet.</p>'}
-      ${renderCommentForm(t)}
       <h2>Copy to Another Project</h2>
       ${others.length ? `
       <form class="copy">
@@ -102,7 +101,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
   })}
     <section class="quick${inline ? ' loop-has' : ' his-move'}">
       ${renderHeldUp(t, sinceTime)}
-      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload, titleStar: true }) : renderQuickAction(t, { actions, upload, titleStar: true })}</div>
+      <div class="ask${inline ? '' : ' action-pod'}">${inline ? renderQuickAction(t, { upload, titleStar: true, comment: renderCommentForm(t) }) : renderQuickAction(t, { actions, upload, titleStar: true })}</div>
       <div class="act">
       ${renderCommands(t)}
       ${inline ? actions : renderFilesMade(t)}

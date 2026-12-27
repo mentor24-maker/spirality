@@ -549,7 +549,7 @@ const TITLE_STAR = '<button type="button" class="title-star" aria-label="Suggest
  * the description's first paragraph (its "(none attached)" line) is never
  * the summary.
  */
-export function renderQuickAction(t, { actions = null, upload = '', titleStar = false } = {}) {
+export function renderQuickAction(t, { actions = null, upload = '', titleStar = false, comment = '' } = {}) {
   const { name, description, tags = [], comments = [] } = t;
   // The star after the title (SP-775): a button that offers three better titles, only on the Task Details page (it asks for it) and only to someone who may edit the ticket.
   const star = titleStar && t.canEdit === true ? TITLE_STAR : '';
@@ -558,7 +558,9 @@ export function renderQuickAction(t, { actions = null, upload = '', titleStar = 
   // under the status line, and the ask is laid out by renderAskLayout. The
   // phone page passes none and keeps the ask as one red block.
   const page = typeof actions === 'string';
-  const status = page && actions.trim() ? `${renderStatusLine(t)}\n<div class="quick-actions">${actions}</div>` : renderStatusLine(t);
+  const line = page && actions.trim() ? `${renderStatusLine(t)}\n<div class="quick-actions">${actions}</div>` : renderStatusLine(t);
+  // The Add Comment box (SP-787) sits straight under the status line, above his words and the summary; the ticket page passes it only while a loop has the ticket.
+  const status = comment.trim() ? `${line}\n${comment}` : line;
   const card = newestCard(comments);
   const report = bugReport({ tags, description });
   // A bug report's first paragraph is its "(none attached)" screenshots line (SP-286): only a card's context is a summary.
@@ -949,7 +951,8 @@ export function loopHasIt({ status } = {}) {
 }
 
 /**
- * The Add Comment box under a loop ticket's comments (SP-291), as HTML, or
+ * The Add Comment box (SP-291), as HTML, drawn in the left column under a
+ * loop ticket's status line (SP-787), or
  * '' on any other ticket (his two statuses keep the reply box). It posts
  * through the same comments route as the reply box, so a note on a Queued
  * ticket is there when the build loop reads it.
