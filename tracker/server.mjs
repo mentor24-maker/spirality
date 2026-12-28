@@ -112,7 +112,7 @@ import { createHangups } from './hangups.mjs';
 import { ghMainRuns, mainRunsCache } from './ciState.mjs';
 import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
-import { ghFileText, listedFile, sqlHandoffsOf } from './sqlHandoffs.mjs';
+import { ghFileText, listedFile, markable, sqlHandoffsOf } from './sqlHandoffs.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
@@ -1449,7 +1449,35 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // projects they may see; the second read serves the SQL text of one file
     // already on that list at the commit its card named, never any other path.
     if (parts[0] === 'sql-handoffs' && parts.length === 1 && method === 'GET') {
-      return [200, sqlHandoffsOf(store, { only: scopeOf(me), now: now() })];
+      return [200, sqlHandoffsOf(store, { only: scopeOf(me), now: now(), reader: me })];
+    }
+    // The record of which files he ran: only the project's operator,
+    // signed in as a person, marks or unmarks one. Each answer is the list
+    // read again from the store, so the page draws what was saved.
+    if (parts[0] === 'sql-handoffs' && parts[1] === 'marks' && parts.length <= 3 && method === 'POST' && (parts.length === 2 || parts[2] === 'undo')) {
+      const body = await readJson(req);
+      checkBody(body, me, parts.length === 2 ? ['project', 'files', 'mark'] : ['project', 'path']);
+      const project = requireProject(String(body.project ?? ''), me);
+      if (me.kind !== 'human' || project.operator !== me.id) {
+        throw new HttpError(403, 'not-operator', `only ${project.name}'s operator, signed in as a person, may mark its SQL files; ${me.kind === 'human' ? 'you are not its operator' : 'a loop sign-in may not'}. Nothing was saved.`);
+      }
+      requireCanChange(me, project.slug);
+      const view = () => sqlHandoffsOf(store, { only: scopeOf(me), now: now(), reader: me });
+      if (parts.length === 3) {
+        const path = String(body.path ?? '');
+        if (!store.sqlMarks(project.slug).some((m) => m.path === path)) throw new HttpError(404, 'not-marked', `${path} has no mark to undo.`);
+        store.clearSqlMark({ project: project.slug, path });
+        log(`sql mark undone ${project.slug} ${path} actor=${me.id}`);
+        return [200, view()];
+      }
+      const asked = Array.isArray(body.files) ? body.files.map((f) => ({ path: String(f?.path ?? ''), card: Number(f?.card) })) : [];
+      if (!asked.length || asked.length > 200) throw new HttpError(400, 'bad-files', 'name between 1 and 200 SQL files to mark.');
+      if (!['run', 'not-needed'].includes(body.mark)) throw new HttpError(400, 'bad-mark', 'a mark is "run" or "not-needed".');
+      const got = markable(view(), project.slug, asked);
+      if (got.stale) throw new HttpError(409, 'list-changed', `${got.stale} is no longer outstanding as the page showed it; reload the list. Nothing was saved.`);
+      store.setSqlMarks({ project: project.slug, files: got.files, mark: body.mark, actor: me.id });
+      log(`sql marked ${project.slug} ${body.mark} ${got.files.length} file(s) actor=${me.id}`);
+      return [200, view()];
     }
     if (parts[0] === 'sql-handoffs' && parts.length === 2 && parts[1] === 'file' && method === 'GET') {
       const project = requireProject(url.searchParams.get('project') ?? '', me);
