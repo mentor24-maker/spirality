@@ -549,6 +549,7 @@ async function drawSetPassword() {
   health.hidden = true;
   siteNav.hidden = true;
   menuToggle.hidden = true;
+  document.querySelector('header').classList.remove('menu-open');
   setTitle('Set Your Password · Tracker');
   const link = new URLSearchParams(location.search).get('link') ?? '';
   const refused = (answer) => {
@@ -614,6 +615,7 @@ function signedOutHeader(title) {
   health.hidden = true;
   siteNav.hidden = true;
   menuToggle.hidden = true;
+  document.querySelector('header').classList.remove('menu-open');
   showProductionSql([]);
   setTitle(title);
 }

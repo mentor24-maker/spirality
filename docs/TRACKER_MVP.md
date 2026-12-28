@@ -397,7 +397,7 @@ Part of the MVP, not an add-on: without it Dane cannot see or answer
 anything once ClickUp is gone. Built for a desktop browser, and since SP-836
 every page also opens at a phone's own width (the viewport line is in
 `index.html`; `web/phone.css` holds every phone rule, all inside one
-`max-width: 700px` query, so a screen of 1024 pixels or more is unchanged). On
+`max-width: 960px` query, so a screen of 1024 pixels or more is unchanged). On
 a phone the header is the logo, the bell and a Menu button; Menu opens the
 seven site links, who is signed in and Sign Out, and closes on a pick, on
 Escape and on a tap outside. The alarm lines wrap to the phone's width. Three

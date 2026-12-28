@@ -520,7 +520,7 @@ dialog.
   of a tenant's page).
 - **Phone layouts.** The tracker fits phones (SP-836): one site that adapts to
   the screen, at the same addresses. StarCaster's rule for the header folding
-  behind a Menu button applies, at 700px here (StarCaster's is 720px): the
+  behind a Menu button applies, at 960px here (StarCaster's is 720px): the
   header is the logo, the bell and a Menu button, and Menu opens the site
   links, who is signed in and Sign Out. Every phone rule lives in
   `tracker/web/phone.css`, inside that one width. The line under a title

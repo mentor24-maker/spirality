@@ -30,7 +30,7 @@ test('phone.css is served as a stylesheet', async () => {
 
 test('every rule in phone.css sits inside the one narrow-screen query', () => {
   const stripped = PHONE.replace(/\/\*[^]*?\*\//g, '');
-  const start = stripped.indexOf('@media (max-width: 700px) {');
+  const start = stripped.indexOf('@media (max-width: 960px) {');
   assert.ok(start >= 0);
   assert.equal(stripped.slice(0, start).trim(), '', 'nothing before the query');
   let depth = 0;
