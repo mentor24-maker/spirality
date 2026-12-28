@@ -173,3 +173,57 @@ test('the exit trap keeps the folder while the runner still has a child, and the
     assert.equal(existsSync(dir2), false);
   } finally { s.done(); }
 });
+
+test('unreadable and read-only subfolders do not keep a dead pass\'s folder', () => {
+  const s = scratch();
+  try {
+    const dir = sh(s.parent, 'pass_tmp_make a loop-build && echo "$PASS_TMP"').out;
+    mkdirSync(join(dir, 'locked'));
+    mkdirSync(join(dir, 'ro'));
+    writeFileSync(join(dir, 'ro', 'f'), 'x');
+    spawnSync('chmod', ['000', join(dir, 'locked')]);
+    spawnSync('chmod', ['555', join(dir, 'ro')]);
+    const r = sh(s.parent, `pass_tmp_remove "${dir}"`);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /removed/);
+    assert.equal(existsSync(dir), false);
+  } finally { s.done(); }
+});
+
+test('a recorded process number that now belongs to another program does not keep the folder', async () => {
+  const s = scratch();
+  try {
+    const dir = sh(s.parent, 'pass_tmp_make a loop-build && echo "$PASS_TMP"').out;
+    const other = spawn('sleep', ['30'], { stdio: 'ignore' });
+    // The record says this number started at some other time.
+    writeFileSync(join(dir, '.owner'), `${other.pid}|${spawnSync('bash', ['-c', `source "${LIB}"; current_boot`], { encoding: 'utf8' }).stdout.trim()}|Mon Jan  1 00:00:00 2001\n`);
+    const r = sh(s.parent, 'pass_tmp_clear_stale a loop-build');
+    assert.match(r.out, /removed/, r.out);
+    assert.equal(existsSync(dir), false);
+    other.kill();
+    await new Promise((res) => other.on('close', res));
+  } finally { s.done(); }
+});
+
+test('a pass program recorded at its start keeps the folder after the runner is killed outright', async () => {
+  const s = scratch();
+  try {
+    const dir = sh(s.parent, 'pass_tmp_make a loop-build && echo "$PASS_TMP"').out;
+    const kid = spawn('sleep', ['30'], { stdio: 'ignore' });
+    const rec = sh(s.parent, `pass_tmp_record "${dir}/.pids" ${kid.pid}`);
+    assert.equal(rec.status, 0, rec.out);
+    // The runner (.owner) is long gone; the recorded pass program is not.
+    writeFileSync(join(dir, '.owner'), '999999\n');
+    const held = sh(s.parent, 'pass_tmp_clear_stale a loop-build');
+    assert.match(held.out, /still running/, held.out);
+    assert.equal(existsSync(dir), true);
+    kid.kill();
+    await new Promise((res) => kid.on('close', res));
+    assert.match(sh(s.parent, 'pass_tmp_clear_stale a loop-build').out, /removed/);
+  } finally { s.done(); }
+});
+
+test('the runner records its pass program beside the folder when the pass starts', () => {
+  const runner = readFileSync(join(REPO, 'scripts/loop_runner.sh'), 'utf8');
+  assert.match(runner, /pass_tmp_record "\$PASS_TMP\/\.pids"/);
+});

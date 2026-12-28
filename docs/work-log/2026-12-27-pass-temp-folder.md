@@ -28,3 +28,16 @@ The runner's exit now releases its locks before it touches the folder, and the
 heartbeat test keeps its pass folders inside its own scratch folder. Tests run
 the real runner for a finished pass, a failed one, one stopped at its limit, a
 folder in use and a stop signal mid-pass.
+
+A second review found four more gaps. On Linux the exit clean-up counted its
+own helper as a running pass, so it never deleted the folder; it now lists the
+runner's children from the main shell. A folder holding an unreadable or
+read-only subfolder was kept or failed to delete forever; the owner's
+permissions are now restored first, once the pass is known to be over. A
+process number reused by an unrelated program no longer keeps a dead pass's
+folder, because each recorded number now carries the boot and start time, the
+way the lane locks do. The pass's own process is recorded as soon as it starts,
+so a runner killed outright no longer lets the next clear-up delete a folder a
+live pass still uses. A stuck `lsof` is no longer waited on after it is killed.
+Not done: on a completely full disk the check's two small scratch files may not
+be made, and then the folder is kept.

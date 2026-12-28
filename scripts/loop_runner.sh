@@ -1254,7 +1254,15 @@ while true; do
     CLAUDE_TOKEN=""
     if [ -n "$LANE_DOPPLER_TOKEN" ]; then export DOPPLER_TOKEN="$LANE_DOPPLER_TOKEN"; fi
     LANE_DOPPLER_TOKEN=""
-    if [ -n "$PASS_TMP" ]; then export TMPDIR="$PASS_TMP" LOOP_PASS_TMP="$PASS_TMP"; fi
+    if [ -n "$PASS_TMP" ]; then
+      export TMPDIR="$PASS_TMP" LOOP_PASS_TMP="$PASS_TMP"
+      # This subshell outlives a runner killed outright (no exit trap), so
+      # its number goes beside the folder now, not only in the trap.
+      # (sh's parent is this subshell only when it runs here, not in $(...).)
+      sh -c 'echo $PPID' > "$PASS_TMP/.sub" 2>/dev/null
+      pass_tmp_record "$PASS_TMP/.pids" "$(cat "$PASS_TMP/.sub" 2>/dev/null)"
+      rm -f "$PASS_TMP/.sub"
+    fi
     RUN_WITH_TIME_LIMIT_SNAPSHOT="$SNAPSHOT" \
     "$RUN_DIR/scripts/run_with_time_limit.sh" "${LOOP_PASS_LIMIT_SECONDS:-7200}" -- \
       env ${LANE_ENV_PAIRS[@]+"${LANE_ENV_PAIRS[@]}"} "$CLAUDE_BIN" -p "$PROMPT" ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} \

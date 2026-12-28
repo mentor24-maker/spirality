@@ -19,6 +19,24 @@
 # characters on macOS, and the default TMPDIR (/var/folders/...) is already
 # 50 of them.
 
+# The boot and start-time helpers the lane locks use (SP-407): a recorded
+# process number counts only while it is the very process that was recorded.
+if ! declare -F process_started >/dev/null 2>&1; then
+  # shellcheck source=lock_holder.sh
+  source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lock_holder.sh"
+fi
+
+# pass_tmp_record <file> <pid>...: appends "pid boot started" lines for each
+# pid, so a later pass can tell the recorded process from an unrelated one
+# that was given the same number.
+pass_tmp_record() {
+  local f="$1" p; shift
+  for p in "$@"; do
+    case "$p" in ''|*[!0-9]*) continue ;; esac
+    printf '%s|%s|%s\n' "$p" "$(current_boot)" "$(process_started "$p")" >> "$f" 2>/dev/null
+  done
+}
+
 # pass_tmp_parent: the one folder every pass folder lives in (one per user).
 pass_tmp_parent() {
   printf '%s\n' "${LOOP_PASS_TMP_PARENT:-/tmp/loop-pass-$(id -u)}"
@@ -40,7 +58,7 @@ pass_tmp_make() {
     return 1
   fi
   # The runner that made it, so a later pass can tell a live pass from a dead one.
-  echo "$$" > "$PASS_TMP/.owner" 2>/dev/null || true
+  pass_tmp_record "$PASS_TMP/.owner" "$$"
 }
 
 # pass_tmp_users <dir>: one "name(pid)" per program still using the folder
@@ -63,8 +81,8 @@ pass_tmp_users() {
   tenths=$((limit * 10))
   while kill -0 "$lpid" 2>/dev/null; do
     if [ "$waited" -ge "$tenths" ]; then
+      # No wait here: an lsof stuck in the kernel would hold the lane.
       kill -9 "$lpid" 2>/dev/null
-      wait "$lpid" 2>/dev/null
       rm -f "$out" "$err"
       return 2
     fi
@@ -95,6 +113,11 @@ pass_tmp_remove() {
   local dir="$1" users rc
   [ -n "$dir" ] && [ -d "$dir" ] || return 0
   case "$dir" in "$(pass_tmp_parent)"/?*) ;; *) echo "pass folder: refused to delete $dir, it is not under $(pass_tmp_parent)"; return 1 ;; esac
+  # A subfolder the pass made unreadable (mode 000) or read-only (mode 555)
+  # would make lsof warn and rm fail on every later pass. Restoring the
+  # owner's permissions is safe here: callers reach this only once the pass is
+  # over or its recorded process is gone.
+  chmod -R u+rwX "$dir" 2>/dev/null
   users="$(pass_tmp_users "$dir")"; rc=$?
   if [ "$rc" -eq 2 ]; then
     echo "pass folder $dir kept: lsof is missing, failed or timed out, so it cannot tell whether a program still uses it"
@@ -116,15 +139,23 @@ pass_tmp_remove() {
 # the folder's pass recorded is still running: the runner that made it (.owner)
 # or a pass program the runner left behind when it was stopped (.pids).
 pass_tmp_alive() {
-  local f p
+  local f line p b st now
   PASS_TMP_ALIVE_PID=""
+  now="$(current_boot)"
   for f in "$1/.owner" "$1/.pids"; do
     [ -f "$f" ] || continue
-    for p in $(cat "$f" 2>/dev/null); do
+    while IFS= read -r line || [ -n "$line" ]; do
+      p="${line%%|*}"
       case "$p" in ''|*[!0-9]*) continue ;; esac
       [ "$p" = "$$" ] && continue
-      if kill -0 "$p" 2>/dev/null; then PASS_TMP_ALIVE_PID="$p"; return 0; fi
-    done
+      kill -0 "$p" 2>/dev/null || continue
+      b=""; st=""
+      case "$line" in *"|"*) line="${line#*|}"; b="${line%%|*}"; st="${line#*|}" ;; esac
+      # Written on another boot, or the number now belongs to another program.
+      if [ -n "$b" ] && [ -n "$now" ] && [ "$b" != "$now" ]; then continue; fi
+      if [ -n "$st" ] && [ "$st" != "$(process_started "$p")" ]; then continue; fi
+      PASS_TMP_ALIVE_PID="$p"; return 0
+    done < "$f"
   done
   return 1
 }
@@ -136,15 +167,21 @@ pass_tmp_alive() {
 # the next pass's clear-up removes it once they are gone. When pgrep is
 # missing it cannot tell and keeps the folder. Never fails.
 pass_tmp_exit_remove() {
-  local dir="$1" kids
+  local dir="$1" kids kf
   [ -n "$dir" ] && [ -d "$dir" ] || return 0
   if ! command -v pgrep >/dev/null 2>&1; then
     echo "pass folder $dir kept: pgrep is missing, so it cannot tell whether the pass is still running"
     return 0
   fi
-  kids="$(pgrep -P "$$" 2>/dev/null | tr '\n' ' ')"
+  # pgrep writes to a file from this shell, not through a $(...) subshell:
+  # Linux's pgrep lists the subshell itself as a child (SP-810 review).
+  kf="$dir/.kids"
+  pgrep -P "$$" > "$kf" 2>/dev/null
+  kids="$(tr '\n' ' ' < "$kf" 2>/dev/null)"
+  rm -f "$kf"
   if [ -n "${kids// /}" ]; then
-    echo "$kids" > "$dir/.pids" 2>/dev/null
+    # shellcheck disable=SC2086
+    pass_tmp_record "$dir/.pids" $kids
     echo "pass folder $dir kept: the runner stopped while its pass (pid ${kids% }) is still running; the next pass of this lane clears it once that ends"
     return 0
   fi
