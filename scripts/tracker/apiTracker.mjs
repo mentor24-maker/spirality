@@ -324,8 +324,8 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
      * The configured project's pipeline controls (SP-224) as `{ controls:
      * [{ key, value, isDefault }] }`, defaults included. Read-only.
      */
-    async pipelineSettings() {
-      const out = await call('GET', `/pipeline-controls/${encodeURIComponent(project)}`);
+    async pipelineSettings(slug = project) {
+      const out = await call('GET', `/pipeline-controls/${encodeURIComponent(slug)}`);
       if (!out.res.ok) return out;
       if (!Array.isArray(out.json?.controls) || !out.json.controls.length) return refused(502, 'the tracker answered without any pipeline controls.');
       return out;

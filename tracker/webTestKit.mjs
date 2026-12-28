@@ -44,12 +44,12 @@ export async function fixture({ mergePhrase, closePhrase, goPhrase, suggest } = 
       manifestVersion: 2, workspaceId: '111', spaceId: '222', loopQueueListId: '333',
       operatorUserId: seed.operator.id, machineUserId: seed.loop.id,
       githubRepo: 'owner/repo', dopplerProject: 'proj', dopplerConfig: 'dev',
-      launchdPrefix: 'com.example', logDir: '~/loop-logs', mergePhrases: ['merge'],
+      launchdPrefix: 'com.example', logDir: join(dir, 'logs'), mergePhrases: ['merge'],
       governancePaths: [], autoMergeLanes: [], operatorName: 'Dane', projectSlug: slug,
       legacyMachinePrefixes: [], projectScripts: {}, tracker: 'api', trackerUrl: url,
     }));
     return new Promise((resolve) => {
-      const env = { PATH: process.env.PATH, HOME: process.env.HOME, TRACKER_TOKEN_HAND_RUN: loopToken };
+      const env = { PATH: process.env.PATH, HOME: process.env.HOME, TRACKER_TOKEN_HAND_RUN: loopToken, SPIRALITY_DISK_FREE_GB: process.env.SPIRALITY_DISK_FREE_GB ?? '500', ...(process.env.SPIRALITY_DISK_FREE_KEEP ? { SPIRALITY_DISK_FREE_KEEP: process.env.SPIRALITY_DISK_FREE_KEEP } : {}) };
       const child = spawn(process.execPath, [DOOR, ...args], { cwd: project, env });
       let out = '';
       let err = '';

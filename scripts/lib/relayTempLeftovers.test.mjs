@@ -64,6 +64,17 @@ test('less than a day after the last run it does nothing and prints nothing', (t
   assert.deepEqual(s.calls(), []);
 });
 
+test('a .force file beside the stamp runs it now and is removed when the run starts (SP-811)', (t) => {
+  const s = scratch(t);
+  writeFileSync(s.stamp, `${now() - 3600}\n`);
+  writeFileSync(`${s.stamp}.force`, 'now\n');
+  step(s);
+  assert.equal(s.calls().length, 1);
+  assert.equal(existsSync(`${s.stamp}.force`), false);
+  step(s);
+  assert.equal(s.calls().length, 1, 'the next wake is back to once a day');
+});
+
 test('a day after the last run it runs again; a missing, garbled or future stamp is due', (t) => {
   for (const stamp of [`${now() - 86400 - 5}`, 'garbage', `${now() + 100000}`]) {
     const s = scratch(t);

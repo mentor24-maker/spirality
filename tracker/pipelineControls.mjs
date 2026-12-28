@@ -66,6 +66,7 @@ import { BY_TICKET, BY_TICKET_LANES, DEFAULT_MODEL, MODEL_LANES, MODELS } from '
 import wipCap from '../lib/wipCap.js';
 import { RELEASE_GROUP_TITLE } from '../lib/releases.mjs';
 import diskSpace from '../lib/diskSpace.js';
+import diskHold from '../lib/diskHold.js';
 import memoryPressure from '../lib/memoryPressure.js';
 import quietTicket from '../lib/quietTicket.js';
 import usageCutoff from '../lib/usageCutoff.js';
@@ -136,6 +137,22 @@ export const CONTROLS = Object.freeze([
   control({
     key: diskSpace.ALARM_KEY, group: 'disk', kind: 'gigabytes', label: 'disk alarm limit', title: 'Alarm Below (GB)',
     default: String(diskSpace.DEFAULT_ALARM_GB), ...DISK_GB_RANGE,
+  }),
+  control({
+    key: diskHold.CLEAN_KEY, group: 'disk', kind: 'gigabytes', label: 'disk clean-up limit', title: 'Clean Up Below (GB)',
+    default: String(diskHold.DEFAULTS.cleanGb), ...DISK_GB_RANGE,
+  }),
+  control({
+    key: diskHold.HOLD_BUILD_KEY, group: 'disk', kind: 'gigabytes', label: 'disk stop-builds limit', title: 'Stop Builds Below (GB)',
+    default: String(diskHold.DEFAULTS.holdBuildGb), ...DISK_GB_RANGE,
+  }),
+  control({
+    key: diskHold.HOLD_ALL_KEY, group: 'disk', kind: 'gigabytes', label: 'disk stop-everything limit', title: 'Stop All Passes Below (GB)',
+    default: String(diskHold.DEFAULTS.holdAllGb), ...DISK_GB_RANGE,
+  }),
+  control({
+    key: diskHold.RESUME_KEY, group: 'disk', kind: 'gigabytes', label: 'disk start-again limit', title: 'Start Again Above (GB)',
+    default: String(diskHold.DEFAULTS.resumeGb), ...DISK_GB_RANGE,
   }),
   control({
     key: memoryPressure.WARN_KEY, group: 'memory', kind: 'percent', label: 'memory warning limit', title: 'Warning Below (%)',
@@ -246,6 +263,15 @@ export function checkPair(key, value, values = {}) {
     { warnKey: diskSpace.WARN_KEY, alarmKey: diskSpace.ALARM_KEY, warnDefault: diskSpace.DEFAULT_WARN_GB, alarmDefault: diskSpace.DEFAULT_ALARM_GB, noun: 'disk', unit: ' GB' },
     { warnKey: memoryPressure.WARN_KEY, alarmKey: memoryPressure.ALARM_KEY, warnDefault: memoryPressure.DEFAULT_WARN_PCT, alarmDefault: memoryPressure.DEFAULT_ALARM_PCT, noun: 'memory', unit: '%' },
   ];
+  if (Object.values(diskHold.KEYS).includes(key)) {
+    // The hold limits sit in one order: stop-everything below stop-builds
+    // below start-again (lib/diskHold.js), whichever one is being changed.
+    const now = {};
+    for (const [field, k] of Object.entries(diskHold.KEYS)) now[field] = Number(k === key ? value : values[k] ?? diskHold.DEFAULTS[field]);
+    const bad = diskHold.orderProblem(now);
+    if (bad) throw new ControlError('bad-setting', `the disk limits must stay in order; with "${value}" ${bad}.`);
+    return;
+  }
   const p = pairs.find((x) => key === x.warnKey || key === x.alarmKey);
   if (!p) return;
   const warn = Number(key === p.warnKey ? value : values[p.warnKey] ?? p.warnDefault);
