@@ -13,3 +13,5 @@ The list is read from the cards already in the tracker, so nothing new is stored
 for it. It does not say whether a file has been run, because nothing records
 that yet: the next ticket adds the buttons that do. Each box also shows the
 project's production check, or says there is none.
+
+**Review fixes.** The list no longer shows the same file twice (a file named by full path in one card and by bare name in another is one row, also inside one card), keeps each card's file order, and shows the newest card that asked for a file with the link from the newest run block. A link typed with capitals in `GitHub.com` no longer breaks the tab or the card check. When a slow read leaves the browser refusing the copy, the page now says why and keeps the SQL it read, so a second click copies at once. Safari was not opened in this pass.

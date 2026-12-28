@@ -153,3 +153,33 @@ test('ghFileText asks gh for the raw file at the commit, and answers null for a 
   assert.equal(await ghFileText({ run: (c, a, o, cb) => cb(new Error('no')) })({ repo: 'o/r', path: 'a.sql', ref: C1 }), null);
   assert.equal(await ghFileText({ run: (c, a, o, cb) => cb(null, '') })({ repo: 'o/r', path: 'a.sql', ref: C1 }), null);
 });
+
+test('a path named twice in one card, or a full path and its bare name, is one row, in the card\'s order', () => {
+  const got = handoffsFromCard(card('Run docs/SQL/2.sql then docs/SQL/1.sql, then 1.sql again and docs/SQL/1.sql.\n'));
+  assert.deepEqual(got.named, ['docs/SQL/2.sql', 'docs/SQL/1.sql']);
+  const bare = handoffsFromCard(card('Run docs/SQL/x.sql and later x.sql.\n'));
+  assert.equal(bare.named.length, 1, 'a bare name matching a named path is not a second row');
+});
+
+test('a link typed with capitals in the host still reads, and never throws', () => {
+  const body = card(block(C1, 'docs/SQL/a.sql').replace('https://github.com/', 'https://GitHub.com/'));
+  assert.deepEqual(handoffsFromCard(body).blocks.map((b) => [b.file, b.repo]), [['docs/SQL/a.sql', 'o/r']]);
+});
+
+test('across cards a bare name merges with the full path, and a later card in words takes the ticket and time but keeps the link', () => {
+  const w = world();
+  try {
+    const { store, seed } = w;
+    const first = store.listTickets('alpha')[0].id;
+    const later = store.fileTicket({ project: 'alpha', actor: seed.loop.id, name: 'Later ticket', status: 'queued' }).id;
+    store.postComment({ ticket: first, author: seed.loop.id, body: card(block(C1, 'docs/SQL/a.sql'), block(C1, 'docs/SQL/z.sql')) });
+    store.postComment({ ticket: later, author: seed.loop.id, body: card('Run docs/SQL/a.sql again, and z.sql.\n') });
+    store.postComment({ ticket: later, author: seed.loop.id, body: card('Also 2.sql, then 1.sql.\n') });
+    const files = sqlHandoffsOf(store, { only: null }).projects.find((p) => p.slug === 'alpha').files;
+    assert.equal(files.filter((f) => f.name === 'a.sql').length, 1);
+    const a = files.find((f) => f.name === 'a.sql');
+    assert.equal(a.ticket, later, 'the newest card that asked');
+    assert.ok(a.linked && a.ref === C1, 'the link stays from the run block');
+    assert.deepEqual(files.map((f) => f.name).slice(0, 2), ['2.sql', '1.sql'], 'a card\'s files keep its order');
+  } finally { w.cleanup(); }
+});

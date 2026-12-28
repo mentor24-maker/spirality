@@ -62,10 +62,20 @@ export function handoffsFromCard(body) {
   // A quoted line (`> ...`) is somebody else's words.
   const needed = lines.slice(at).filter((line) => !/^\s*>/.test(line)).join('\n');
   const blocks = sqlBlocks(needed).map((b) => ({ ...b, file: decode(b.file) }));
-  const covered = blocks.map((b) => b.file);
-  const named = findSqlFiles(needed).map(decode).filter((f) => !covered.some((c) => c === f || c.endsWith(`/${f}`)));
+  const covered = [...blocks.map((b) => b.file)];
+  const named = [];
+  // Named files keep the card's order; a bare name that matches a path already
+  // listed (a block, or an earlier named path) is not a second row.
+  for (const f of findSqlFiles(needed).map(decode)) {
+    if (sameFile(covered, f)) continue;
+    covered.push(f);
+    named.push(f);
+  }
   return { blocks, named };
 }
+
+/** True when `f` is one of `paths`, or a bare name that one of them ends with. */
+const sameFile = (paths, f) => paths.some((p) => p === f || p.endsWith(`/${f}`) || f.endsWith(`/${p}`));
 
 /** A file's name without its folder. */
 const baseName = (path) => path.split('/').pop();
@@ -112,35 +122,31 @@ export function sqlHandoffsOf(store, { only = null, now = Date.now() } = {}) {
     if (!kinds.has(id)) kinds.set(id, commentAuthorOf(store, id)?.kind === 'machine');
     return kinds.get(id);
   };
-  const linked = new Map();
-  const named = new Map();
+  // One row per file per project. Cards are read oldest first, so a later card
+  // that asks again takes the row's ticket, time and place; the link comes
+  // from the newest run block, and the full path wins over a bare name.
+  const rows = new Map(visible.map((p) => [p.slug, []]));
   for (const c of store.sqlCardRows()) {
     if (!slugs.has(c.project) || !isLoop(c.author)) continue;
     const { blocks, named: words } = handoffsFromCard(c.body);
     const base = { ticket: c.ticket, ticketName: c.ticketName, at: c.createdAt, commentId: c.id };
-    for (const b of blocks) {
-      const key = `${c.project}\n${b.file}`;
-      const had = linked.get(key);
-      if (!had || c.id > had.commentId) linked.set(key, { project: c.project, path: b.file, linked: true, link: b.link, repo: b.repo, ref: b.ref, ...base });
-    }
-    for (const f of words) {
-      const key = `${c.project}\n${f}`;
-      const had = named.get(key);
-      if (!had || c.id > had.commentId) named.set(key, { project: c.project, path: f, linked: false, link: null, repo: null, ref: null, ...base });
-    }
-  }
-  const listed = (project) => [...linked.values()].filter((r) => r.project === project).map((r) => r.path);
-  const rows = new Map(visible.map((p) => [p.slug, []]));
-  for (const r of linked.values()) rows.get(r.project).push(r);
-  for (const r of named.values()) {
-    // A bare file name that matches a listed path is not a second row.
-    if (listed(r.project).some((p) => p === r.path || p.endsWith(`/${r.path}`))) continue;
-    rows.get(r.project).push(r);
+    const list = rows.get(c.project);
+    const entries = [
+      ...blocks.map((b) => ({ path: b.file, linked: true, link: b.link, repo: b.repo, ref: b.ref })),
+      ...words.map((f) => ({ path: f, linked: false, link: null, repo: null, ref: null })),
+    ];
+    entries.forEach((e, order) => {
+      const had = list.find((r) => sameFile([r.path], e.path));
+      if (!had) { list.push({ ...e, ...base, order }); return; }
+      Object.assign(had, base, { order });
+      if (e.path.length > had.path.length) had.path = e.path;
+      if (e.linked) Object.assign(had, { linked: true, link: e.link, repo: e.repo, ref: e.ref });
+    });
   }
   const projects = [];
   for (const p of visible) {
-    const files = rows.get(p.slug).sort((a, b) => b.commentId - a.commentId)
-      .map(({ project: _project, commentId: _id, ...r }) => ({ ...r, name: baseName(r.path) }));
+    const files = rows.get(p.slug).sort((a, b) => b.commentId - a.commentId || a.order - b.order)
+      .map(({ commentId: _id, order: _order, ...r }) => ({ ...r, name: baseName(r.path) }));
     if (!files.length) continue;
     projects.push({
       slug: p.slug, name: p.name,

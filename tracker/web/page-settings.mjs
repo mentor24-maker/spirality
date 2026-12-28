@@ -130,10 +130,13 @@ function drawSqlHandoffs(box, view) {
   box.innerHTML = renderSqlHandoffs(view, open);
   for (const button of box.querySelectorAll('button[data-copy-sql]')) {
     let reset;
+    let kept = null;
     const original = button.innerHTML;
     button.addEventListener('click', async () => {
       const query = new URLSearchParams({ project: button.dataset.project, path: button.dataset.path, ref: button.dataset.ref });
-      const read = (async () => (await api('GET', `/sql-handoffs/file?${query}`)).text)();
+      // The SQL already read is kept, so a second click after a slow read copies at once.
+      const read = kept != null ? Promise.resolve(kept) : (async () => (await api('GET', `/sql-handoffs/file?${query}`)).text)();
+      read.then((t) => { kept = t; }, () => {});
       let copied = false;
       try {
         // Handing the clipboard the promise keeps the copy inside the click, which Safari needs.
@@ -150,6 +153,7 @@ function drawSqlHandoffs(box, view) {
           showMessage({ kind: 'error', text: `Nothing was copied: ${again.message}` }, { inPlace: true });
         }
       }
+      if (!copied && kept != null) showMessage({ kind: 'error', text: 'The SQL was read, but the browser would not copy it after the wait. Click the copy icon again to copy it now.' }, { inPlace: true });
       button.textContent = copied ? 'Copied' : 'Not Copied';
       clearTimeout(reset);
       reset = setTimeout(() => { button.innerHTML = original; }, 1500);

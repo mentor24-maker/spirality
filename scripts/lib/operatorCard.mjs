@@ -169,7 +169,7 @@ export function sqlBlocks(text) {
     if (prose(i + 1) !== '' || prose(i + 3) !== '' || !SQL_BLOCK_ROW.test(prose(i + 4) ?? '')) continue;
     const link = prose(i + 2) ?? '';
     const m = new RegExp(`^${GITHUB_SQL_LINK.source}$`, 'i').exec(link);
-    if (m && isCommitOrMain(m[1])) found.push({ file: m[2], link, repo: /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(link)[1], ref: m[1] });
+    if (m && isCommitOrMain(m[1])) found.push({ file: m[2], link, repo: /^https:\/\/github\.com\/([^/]+\/[^/]+)\//i.exec(link)?.[1] ?? null, ref: m[1] });
   }
   return found;
 }
