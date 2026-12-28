@@ -119,3 +119,32 @@ test('the pages carry hangup and hangupsCheckedAt; reads run no check', async ()
   assert.equal(reads, before);
   assert.equal(consoleOf(store, { now: now() }).tickets[0].hangup, null);
 });
+
+test('a failed read keeps the first sighting of a finished pull request; an open one clears it', async () => {
+  const { store, machine, now, advance } = fixture();
+  const a = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'A', status: 'In review' });
+  store.postComment({ ticket: a.id, author: machine.id, body: 'PR opened: https://github.com/ex/alpha/pull/9' });
+  let state = 'MERGED';
+  const hangups = createHangups({ store, now, stateOf: async () => state });
+  await hangups.check();
+  advance(10 * 60_000);
+  state = null;
+  await hangups.check();
+  advance(11 * 60_000);
+  state = 'MERGED';
+  await hangups.check();
+  assert.match(hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)).reason, /merged/);
+});
+
+test('rule 5 counts from the status change that finished the blocker, not a later edit to it', async () => {
+  const { store, machine, now, advance } = fixture();
+  const blocker = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'B', status: 'Building' });
+  const q = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Q', status: 'Queued', description: `Only a hand-run session may build this ticket: x\nWaits on: ${blocker.id}` });
+  store.changeTicket(blocker.id, { actor: machine.id, status: 'Live' });
+  advance(3 * HOUR);
+  store.changeTicket(blocker.id, { actor: machine.id, tags: ['edited'] });
+  const hangups = createHangups({ store, now });
+  await hangups.check();
+  const h = hangups.hangupFor(store.getTicket(q.id), commentsOf(store, q.id));
+  assert.equal(h.move, 'A hand-run session');
+});

@@ -19,7 +19,7 @@ import quietTicket from '../lib/quietTicket.js';
 import waitsOnLine from '../lib/waitsOn.js';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
-import { commentsOf, whoseMove } from './pageData.mjs';
+import { commentsOf, whoseMove, stageSinceOf } from './pageData.mjs';
 import { trailComments } from './pageData-common.mjs';
 
 const { TERMINAL_STATUSES, statusOf } = loopStatuses;
@@ -91,7 +91,7 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
       const t = info.get(String(id).toLowerCase()) ?? store.getTicket(String(id).toUpperCase());
       if (!t) return { state: 'missing' };
       if (!TERMINAL_STATUSES.includes(t.status)) return { state: 'open' };
-      return { state: 'closed', closedAt: t.updatedAt };
+      return { state: 'closed', closedAt: stageSinceOf(store, t) };
     };
     for (let i = 0; i < open.length; i += 1) {
       const { p, t } = open[i];
@@ -104,7 +104,7 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
       if (pr && pr.openedAt) {
         const key = `${t.id}#${pr.number}`;
         seenKeys.add(key);
-        if (state === 'MERGED' || state === 'CLOSED') { if (!finishedSeen.has(key)) finishedSeen.set(key, new Date(at).toISOString()); } else finishedSeen.delete(key);
+        if (state === 'MERGED' || state === 'CLOSED') { if (!finishedSeen.has(key)) finishedSeen.set(key, new Date(at).toISOString()); } else if (state === 'OPEN') finishedSeen.delete(key);
         prFacts = { state: stateOf ? state : null, openedAt: pr.openedAt, finishedSeenAt: finishedSeen.get(key) ?? null };
       }
       const f = projectFacts(p);
@@ -113,7 +113,7 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
       const move = whoseMove(t, comments, { operatorId: p.operator, prStates });
       const facts = {
         id: t.id, status: t.status, tags: t.tags, description: waitsOnLine.waitsOnText(t),
-        statusSince: entered(t.status) ?? t.updatedAt, queuedSince: entered(statusOf('Queued')),
+        statusSince: stageSinceOf(store, t), queuedSince: entered(statusOf('Queued')),
         comments: comments.map((c) => ({ at: c.createdAt, authorKind: c.authorKind, author: { name: store.getActor(c.author)?.name ?? '', kind: c.authorKind }, body: c.body })),
         move, pr: prFacts, quietHours: f.hours,
         lane: lane ? { paused: pausedLane(f.controls, lane), resumedAt: resumedAt(f.changes, lane) } : {},

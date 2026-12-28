@@ -13,3 +13,10 @@ only reads: it never moves or comments on a ticket.
 It matters because Dane kept finding stuck tickets by noticing, then asking.
 Now the tracker knows first. A pull request it cannot read raises no flag but
 is counted in the log, so "could not tell" never looks like "fine".
+
+Review round: a blocker's finish time now comes from the status change that
+finished it (a later tag edit no longer restarts the two hours), a comment no
+longer restarts the 20 minutes on a finished pull request, one failed GitHub
+read no longer forgets when the check first saw it finished, an unreadable
+pull request is always counted, and only the relay's own notes are quoted as
+"the relay said".
