@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sweep, readManifestStarts, entriesInUse } from './temp_leftovers.mjs';
+import { sweep, readManifestStarts, readManifestTicketPrefix, entriesInUse, registeredWorktrees, containerMounts, touchesAny } from './temp_leftovers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, 'temp_leftovers.mjs');
@@ -168,4 +168,105 @@ test('the command: --dry-run on a scratch folder prints the count line and remov
   assert.equal(existsSync(d), true);
   assert.match(r.stdout, /^1 would be removed, 0 kept, 0 failed, \d+ (KB|MB) would be recovered$/m);
   assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+// The /private/tmp sweep by ticket name (SP-809).
+function tickets(dir, extra = {}) {
+  const lines = [];
+  const code = sweep({
+    dir, starts: [], tickets: ['SP', 'UB'], worktrees: new Set(), mounts: new Set(), inUse: new Set(),
+    io: { out: (l) => lines.push(l), err: (l) => lines.push(l) }, ...extra,
+  });
+  return { code, lines, text: lines.join('\n') };
+}
+
+test('ticket sweep: a day-old sp775r2 goes; young, in use, link, worktree, mounted, claude-502 and an unknown prefix stay', (t) => {
+  const dir = scratch(t);
+  const gone = leftover(dir, 'sp775r2');
+  const gone2 = leftover(dir, 'UB-44-preview');
+  const young = leftover(dir, 'sp776r1', 0);
+  const used = leftover(dir, 'sp777r1');
+  const wt = leftover(dir, 'sp778r1');
+  const mounted = leftover(dir, 'sp779r1');
+  const claude = leftover(dir, 'claude-502');
+  const unknown = leftover(dir, 'zz12-r1');
+  const target = leftover(dir, 'target-elsewhere');
+  symlinkSync(target, join(dir, 'sp780r1'));
+  const r = tickets(dir, { inUse: new Set(['sp777r1']), worktrees: new Set([wt]), mounts: new Set([mounted + '/data']) });
+  assert.equal(r.code, 0, r.text);
+  for (const p of [gone, gone2]) assert.equal(existsSync(p), false, p);
+  for (const p of [young, used, wt, mounted, claude, unknown, target, join(dir, 'sp780r1')]) assert.equal(existsSync(p), true, p);
+  assert.match(r.lines.at(-1), /^2 removed, 5 kept, 0 failed, \d+ (KB|MB) recovered$/);
+  assert.doesNotMatch(r.text, /claude-502|zz12/);
+  assert.match(r.text, /is a git worktree/);
+  assert.match(r.text, /is mounted by a container/);
+});
+
+test('ticket sweep: a folder holding its own .git file is a worktree and stays', (t) => {
+  const dir = scratch(t);
+  const d = leftover(dir, 'sp781r1');
+  writeFileSync(join(d, '.git'), 'gitdir: /x');
+  const old = new Date(Date.now() - 3 * DAY_S * 1000);
+  utimesSync(join(d, '.git'), old, old); utimesSync(d, old, old);
+  const r = tickets(dir);
+  assert.equal(existsSync(d), true);
+  assert.match(r.text, /1 is a git worktree/);
+});
+
+test('ticket sweep: a failed Docker or worktree read removes nothing, says so and exits 1', (t) => {
+  const dir = scratch(t);
+  const d = leftover(dir, 'sp782r1');
+  const a = tickets(dir, { mounts: null });
+  assert.equal(a.code, 1);
+  assert.equal(existsSync(d), true);
+  assert.match(a.text, /could not be read \(Docker failed\), so nothing was removed/);
+  const b = tickets(dir, { worktrees: null });
+  assert.equal(b.code, 1);
+  assert.equal(existsSync(d), true);
+  assert.match(b.text, /git worktree list could not be read, so nothing was removed/);
+  const c = tickets(dir, { inUse: null });
+  assert.equal(c.code, 1);
+  assert.equal(existsSync(d), true);
+});
+
+test('ticket sweep: a dry run lists what would go and removes nothing', (t) => {
+  const dir = scratch(t);
+  const d = leftover(dir, 'sp783r1');
+  const r = tickets(dir, { dryRun: true });
+  assert.equal(existsSync(d), true);
+  assert.match(r.text, /SP: 1 would be removed/);
+  assert.match(r.lines.at(-1), /^1 would be removed, 0 kept, 0 failed, \d+ (KB|MB) would be recovered$/);
+});
+
+test('tracker prefix comes from the manifest; unusable is said', (t) => {
+  const dir = scratch(t);
+  const write = (name, body) => { mkdirSync(join(dir, name)); writeFileSync(join(dir, name, 'spirality.project.json'), JSON.stringify(body)); return join(dir, name); };
+  assert.deepEqual(readManifestTicketPrefix(write('a', { trackerPrefix: 'UB' })), { prefix: 'UB', problem: null });
+  assert.deepEqual(readManifestTicketPrefix(write('b', {})), { prefix: null, problem: null });
+  assert.match(readManifestTicketPrefix(write('c', { trackerPrefix: '9-' })).problem, /trackerPrefix .* is not used/);
+  assert.match(readManifestTicketPrefix(join(dir, 'missing')).problem, /could not be read/);
+});
+
+test('registeredWorktrees and containerMounts: answers, and null on any failed read', () => {
+  const porcelain = 'worktree /tmp/a\nHEAD x\n\nworktree /tmp/b\n';
+  const got = registeredWorktrees(['/r'], { run: () => ({ status: 0, stdout: porcelain }) });
+  assert.ok(got.has('/tmp/a') && got.has('/tmp/b'));
+  assert.equal(registeredWorktrees(['/r'], { run: () => ({ status: 128, stdout: '' }) }), null);
+  const docker = (calls) => (cmd, args) => {
+    if (args[0] === 'ps') return calls.ps;
+    return calls.inspect;
+  };
+  assert.deepEqual([...containerMounts({ run: docker({ ps: { status: 0, stdout: 'abc\n' }, inspect: { status: 0, stdout: '/tmp/sp1\n\n/x\n' } }) })], ['/tmp/sp1', '/x']);
+  assert.equal(containerMounts({ run: docker({ ps: { status: 0, stdout: '' } }) }).size, 0);
+  assert.equal(containerMounts({ run: docker({ ps: { status: 1, stdout: '' } }) }), null);
+  assert.equal(containerMounts({ run: docker({ ps: { status: 0, stdout: 'abc\n' }, inspect: { status: 1, stdout: '' } }) }), null);
+  assert.equal(containerMounts({ run: docker({ ps: { error: Object.assign(new Error('x'), { code: 'ENOENT' }) } }) }).size, 0);
+  assert.equal(containerMounts({ run: docker({ ps: { error: Object.assign(new Error('x'), { code: 'EACCES' }) } }) }), null);
+});
+
+test('touchesAny matches the folder, inside it and holding it, by whole name', () => {
+  assert.equal(touchesAny('/tmp/sp1', new Set(['/tmp/sp1'])), true);
+  assert.equal(touchesAny('/tmp/sp1', new Set(['/tmp/sp1/deep'])), true);
+  assert.equal(touchesAny('/tmp/sp1', new Set(['/tmp'])), true);
+  assert.equal(touchesAny('/tmp/sp1', new Set(['/tmp/sp10'])), false);
 });

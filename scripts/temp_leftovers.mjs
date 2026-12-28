@@ -20,6 +20,13 @@
  *
  *   123 removed, 4 kept, 0 failed, 1.2 GB recovered
  *
+ * With --ticket-names (SP-809) it sweeps the machine-wide /private/tmp (or
+ * --dir) by the ticket rule instead: a name starting with a known project's
+ * `trackerPrefix` (read from the manifests, any letter case), an optional
+ * hyphen and digits, kept when it is a registered git worktree or a running
+ * container mounts it, plus every keep above. It has its own count line.
+ * A failed lsof, git or Docker read removes nothing and says so.
+ *
  * A dry run prints the same lines with "would be" and removes nothing. Every
  * removal is read back; one that did not go is a FAILED line naming the entry.
  * Exit 0 all done, 1 something failed or a manifest list was unusable (said),
@@ -34,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { wizardRelays } from './lib/wizardRelays.mjs';
 
 const require = createRequire(import.meta.url);
-const { SPIRALITY_PREFIXES, manifestPrefixesProblem, matchStart, decide, DAY_MS } = require('../lib/tempLeftovers.js');
+const { SPIRALITY_PREFIXES, manifestPrefixesProblem, matchStart, matchTicket, ticketPrefixes, decide, DAY_MS } = require('../lib/tempLeftovers.js');
 const { removalCountLine } = require('../lib/staleWorktrees.js');
 
 /** A manifest's own list: { starts, problem }. A missing key is no list, not a problem. */
@@ -49,6 +56,67 @@ export function readManifestStarts(checkout) {
   const why = manifestPrefixesProblem(raw.tempLeftoverPrefixes);
   if (why) return { starts: [], problem: `${checkout}: tempLeftoverPrefixes is not used: ${why}` };
   return { starts: [...raw.tempLeftoverPrefixes], problem: null };
+}
+
+/** A manifest's tracker prefix: { prefix, problem }. A manifest with none is no prefix, not a problem. */
+export function readManifestTicketPrefix(checkout) {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(path.join(checkout, 'spirality.project.json'), 'utf8'));
+  } catch (err) {
+    return { prefix: null, problem: `${checkout}: its manifest could not be read (${err.code || err.message})` };
+  }
+  if (raw.trackerPrefix === undefined || raw.trackerPrefix === null) return { prefix: null, problem: null };
+  if (ticketPrefixes([raw.trackerPrefix]).length === 0) return { prefix: null, problem: `${checkout}: trackerPrefix ${JSON.stringify(raw.trackerPrefix)} is not used: it must be letters and digits, a letter first` };
+  return { prefix: raw.trackerPrefix, problem: null };
+}
+
+/**
+ * The folders of every registered git worktree of the given checkouts: a Set
+ * of real paths, or null when any `git worktree list` could not be read (the
+ * sweep then removes nothing, because "a worktree" is unknown).
+ */
+export function registeredWorktrees(checkouts, { run = spawnSync } = {}) {
+  const found = new Set();
+  for (const checkout of checkouts) {
+    const r = run('git', ['-C', checkout, 'worktree', 'list', '--porcelain'], { encoding: 'utf8', timeout: 60000 });
+    if (r.error || r.status !== 0 || typeof r.stdout !== 'string') return null;
+    for (const line of r.stdout.split('\n')) {
+      if (!line.startsWith('worktree ')) continue;
+      const p = line.slice('worktree '.length);
+      found.add(p);
+      try { found.add(fs.realpathSync(p)); } catch { /* a missing worktree folder: the plain path is kept */ }
+    }
+  }
+  return found;
+}
+
+/**
+ * The host folders running containers mount: a Set of paths, or null when
+ * Docker could not be read (a failed `docker ps`/`inspect`, or Docker not
+ * answering). No docker program at all means no containers: an empty Set.
+ */
+export function containerMounts({ run = spawnSync } = {}) {
+  const ps = run('docker', ['ps', '-q'], { encoding: 'utf8', timeout: 60000 });
+  if (ps.error) return ps.error.code === 'ENOENT' ? new Set() : null;
+  if (ps.status !== 0 || typeof ps.stdout !== 'string') return null;
+  const ids = ps.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
+  const mounts = new Set();
+  if (ids.length === 0) return mounts;
+  const r = run('docker', ['inspect', '--format', '{{range .Mounts}}{{println .Source}}{{end}}', ...ids], { encoding: 'utf8', timeout: 60000 });
+  if (r.error || r.status !== 0 || typeof r.stdout !== 'string') return null;
+  for (const line of r.stdout.split('\n')) if (line.trim()) mounts.add(line.trim());
+  return mounts;
+}
+
+/** Is `entry` one of `paths`, inside one, or holding one? Prefix tests are by whole folder name. */
+export function touchesAny(entry, paths) {
+  const e = entry.endsWith('/') ? entry : `${entry}/`;
+  for (const p of paths) {
+    const q = p.endsWith('/') ? p : `${p}/`;
+    if (q.startsWith(e) || e.startsWith(q)) return true;
+  }
+  return false;
 }
 
 /** Every path under `entry` newer than `cutoff`, size in KB: { newestMs, kb } (null newestMs: unreadable). Stops at the first young file. */
@@ -90,7 +158,7 @@ export function entriesInUse(dir, { uid = process.getuid(), run = spawnSync } = 
 }
 
 /** Run the sweep. `io` is { out(line), err(line) }. Returns the exit code. */
-export function sweep({ dir, starts, dryRun = false, limitSeconds = 600, inUse, now = Date.now(), uid = process.getuid(), io, problems = [] }) {
+export function sweep({ dir, starts, tickets = null, worktrees = null, mounts = null, dryRun = false, limitSeconds = 600, inUse, now = Date.now(), uid = process.getuid(), io, problems = [] }) {
   const deadline = Date.now() + limitSeconds * 1000;
   const cutoff = now - DAY_MS;
   let names;
@@ -102,17 +170,19 @@ export function sweep({ dir, starts, dryRun = false, limitSeconds = 600, inUse, 
   const tally = (start) => per.get(start) ?? per.set(start, { removed: 0, kept: 0, failed: 0, reasons: new Map() }).get(start);
   let removed = 0, kept = 0, failed = 0, kb = 0, unmeasured = 0, stopped = false, looked = 0;
   for (const name of names) {
-    if (!matchStart(name, starts)) continue; // not ours: never read, counted or named
+    if (!(tickets ? matchTicket(name, tickets) : matchStart(name, starts))) continue; // not ours: never read, counted or named
     if (Date.now() > deadline) { stopped = true; break; }
     looked += 1;
     const full = path.join(dir, name);
     let st = null;
     try { st = fs.lstatSync(full); } catch { /* unreadable: kept below */ }
     const { newestMs, kb: size } = st && !st.isSymbolicLink() ? walkEntry(full, cutoff) : { newestMs: st ? st.mtimeMs : null, kb: 0 };
-    const verdict = decide(
-      { name, isLink: st ? st.isSymbolicLink() : null, uid: st ? st.uid : null, newestMs, inUse: inUse ? inUse.has(name) : null },
-      { starts, now, uid },
-    );
+    const facts = { name, isLink: st ? st.isSymbolicLink() : null, uid: st ? st.uid : null, newestMs, inUse: inUse ? inUse.has(name) : null };
+    if (tickets) {
+      facts.isWorktree = worktrees ? touchesAny(full, worktrees) || fs.existsSync(path.join(full, '.git')) : null;
+      facts.mounted = mounts ? touchesAny(full, mounts) : null;
+    }
+    const verdict = decide(facts, { starts, now, uid, ticketPrefixes: tickets });
     const t = tally(verdict.start);
     if (verdict.action === 'keep') {
       kept += 1; t.kept += 1;
@@ -138,23 +208,42 @@ export function sweep({ dir, starts, dryRun = false, limitSeconds = 600, inUse, 
   }
   for (const p of problems) io.out(`PROBLEM ${p}`);
   if (inUse === null) io.out('temp leftovers: what is in use could not be read (lsof failed), so nothing was removed: every listed entry is kept');
+  if (tickets && worktrees === null) io.out('temp leftovers: the git worktree list could not be read, so nothing was removed: every ticket-named entry is kept');
+  if (tickets && mounts === null) io.out('temp leftovers: what running containers mount could not be read (Docker failed), so nothing was removed: every ticket-named entry is kept');
   if (stopped) io.out(`temp leftovers: stopped at its ${limitSeconds}s limit after looking at ${looked} listed entries; the rest carries on at the next run`);
   io.out(removalCountLine({ removed, kept, failed, kb, unmeasured }, dryRun));
   if (stopped) return 124;
-  return failed || problems.length || inUse === null ? 1 : 0;
+  return failed || problems.length || inUse === null || (tickets && (worktrees === null || mounts === null)) ? 1 : 0;
 }
 
 function main(argv) {
   const arg = (name) => { const i = argv.indexOf(name); return i === -1 ? undefined : argv[i + 1]; };
   const all = (name) => argv.flatMap((a, i) => (a === name ? [argv[i + 1]] : []));
   const dryRun = argv.includes('--dry-run');
-  const dir = fs.realpathSync(arg('--dir') ?? os.tmpdir());
+  const ticketNames = argv.includes('--ticket-names');
+  const dir = fs.realpathSync(arg('--dir') ?? (ticketNames ? '/private/tmp' : os.tmpdir()));
   const limit = Number(arg('--limit-seconds') ?? 600);
   if (!Number.isFinite(limit) || limit <= 0) { console.error('--limit-seconds must be a number above 0'); return 2; }
   const projects = all('--project').filter(Boolean);
   const agents = arg('--agents'); const repo = arg('--repo');
   if (agents && repo) {
     for (const own of [false, true]) for (const r of wizardRelays({ agentsDir: agents, repo, own })) if (r.project) projects.push(r.project.checkout);
+  }
+  if (ticketNames) {
+    // Spirality's own checkout is always among the projects (this script lives in it).
+    const own = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const checkouts = [...new Set([own, ...projects])];
+    const prefixes = []; const issues = [];
+    for (const c of checkouts) {
+      const { prefix, problem } = readManifestTicketPrefix(c);
+      if (problem) issues.push(problem);
+      if (prefix) prefixes.push(prefix);
+    }
+    const tickets = ticketPrefixes(prefixes);
+    return sweep({
+      dir, starts: [], tickets, worktrees: registeredWorktrees(checkouts), mounts: containerMounts(), dryRun, limitSeconds: limit,
+      inUse: entriesInUse(dir), io: { out: (l) => console.log(l), err: (l) => console.error(l) }, problems: issues,
+    });
   }
   const starts = new Set(SPIRALITY_PREFIXES);
   const problems = [];

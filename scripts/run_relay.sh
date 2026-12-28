@@ -538,6 +538,15 @@ if [ -n "$OWN" ] && declare -F run_relay_temp_leftovers >/dev/null; then
     "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$PROJECT" ${DRY_RUN:+--dry-run}
 fi
 
+# The machine-wide /private/tmp gets its own daily sweep (SP-809), by ticket
+# name (a known project's tracker prefix and digits), with its own stamp, log
+# file and count line. Same limits as above.
+if [ -n "$OWN" ] && declare -F run_relay_tmp_ticket_leftovers >/dev/null; then
+  run_relay_tmp_ticket_leftovers "$REPO" "${RELAY_TEMP_LEFTOVERS_LIMIT_SECONDS:-600}" \
+    "$LOG_DIR/$LANE-relay.tmp-ticket-leftovers" "$LOG_DIR/$LANE-tmp-ticket-leftovers.log" \
+    "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$PROJECT" ${DRY_RUN:+--dry-run}
+fi
+
 # Then, once a day, Spirality's own relay checks that the launchd jobs the
 # installer manages run the command it writes now (SP-499): Spirality's own,
 # then each project whose relay runs Spirality's script (a project on its own
