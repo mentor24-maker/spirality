@@ -86,4 +86,33 @@
   main .waiting-filters { flex-direction: column; align-items: stretch; width: 100%; max-width: 100%; box-sizing: border-box; }
   main .waiting-filters :is(label, .project-picker, .status-picker, .ticket-filter, .date-picker) { flex-direction: column; align-items: stretch; width: 100%; max-width: 100%; box-sizing: border-box; }
   body main .waiting-filters :is(select, input) { width: 100% !important; max-width: 100%; }
+
+  /* Lanes, List, Console, Search and Add Task (SP-838). */
+  /* Lanes: the stages keep a readable width and scroll inside the Lanes' own box; the project's name stays in view at the left edge. */
+  main .lanes { overflow-x: auto; max-width: 100%; }
+  main .lanes .lanes-head, main .lanes .lane { flex: none; width: max-content; grid-template-columns: 7rem repeat(7, 8rem); }
+  main .lanes .lane-corner, main .lanes .lane-name { position: sticky; left: 0; z-index: 2; background: var(--bg-surface); }
+  main .lanes .lane-stage { overflow-wrap: normal; }
+  main .lanes .lane-stage h2 { flex-wrap: wrap; }
+
+  /* List: ticket number and name stay in view at the left edge while the other columns scroll inside the table's own box. The stage is the group's heading above. */
+  main .group table { table-layout: fixed; min-width: 80rem; }
+  body main .group th.id, body main .group td.id { width: 4.5rem; min-width: 4.5rem; max-width: 4.5rem; }
+  body main .group th.name, body main .group td.name, body main .group table.with-project th.name { width: 9.5rem; min-width: 9.5rem; max-width: 9.5rem; }
+  main .group :is(td, th).id, main .group :is(td, th).name { position: sticky; z-index: 1; background: var(--bg-surface); }
+  main .group :is(td, th).id { left: 0; }
+  main .group :is(td, th).name { left: 4.5rem; box-shadow: 1px 0 0 var(--border-light); }
+  main .group thead :is(th.id, th.name) { z-index: 3; background: var(--table-head-bg); }
+  main .group td.name a { display: inline-block; min-height: var(--tap-target); line-height: var(--leading-normal); padding: var(--space-3) 0; }
+  main .group td.id a { display: inline-block; min-height: var(--tap-target); line-height: var(--tap-target); }
+  main .group thead th button.sort { min-height: var(--tap-target); }
+  /* The filters fill the width, two to a row, so the tickets start on the first screen. */
+  main .tasks-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); width: 100%; max-width: 100%; box-sizing: border-box; }
+  main .tasks-bar .class-filters { display: contents; }
+  main .tasks-bar > *, main .tasks-bar .class-filters > * { min-width: 0; }
+  main .tasks-bar :is(.project-picker, .topic-picker, .type-picker, .class-filters label, form.search label) { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); }
+  main .tasks-bar form.search, main .tasks-bar .feature-key { grid-column: 1 / -1; }
+  body main .tasks-bar :is(select, input) { width: 100% !important; max-width: 100%; }
+  /* Add Task: the Project dropdown is the form's full width, so "Pick a Project" reads whole. */
+  body main section.add-task :is(select, textarea, input[type="text"]) { width: 100%; max-width: 100%; }
 }
