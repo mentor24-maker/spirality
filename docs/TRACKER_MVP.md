@@ -394,8 +394,14 @@ the server is a later, separate decision.
 ### Dane's page
 
 Part of the MVP, not an add-on: without it Dane cannot see or answer
-anything once ClickUp is gone. Desktop browser only. Three screens, nothing
-more:
+anything once ClickUp is gone. Built for a desktop browser, and since SP-836
+every page also opens at a phone's own width (the viewport line is in
+`index.html`; `web/phone.css` holds every phone rule, all inside one
+`max-width: 960px` query, so a screen of 1024 pixels or more is unchanged). On
+a phone the header is the logo, the bell and a Menu button; Menu opens the
+seven site links, who is signed in and Sign Out, and closes on a pick, on
+Escape and on a tap outside. The alarm lines wrap to the phone's width. Three
+screens, nothing more:
 
 1. **Waiting on you**: tickets in his two statuses, across every project,
    newest first. This is the one view he uses today. A ticket he has
@@ -1259,8 +1265,8 @@ on. No service, no key: Messages sends it as the Apple ID it is signed into.
 - **What it says:** `Waiting on you: <n> tickets`, each project's name
   with its `<id> <name>` lines under it, then one link to the phone page
   (`/mlist`). No status and no copy of the question: that is read on the page
-  the link opens. The `ALARM:` text from a Team chat ticket links to its
-  project's list, as before.
+  the link opens. Every text links only to `/mlist`, the `ALARM:` text from a
+  Team chat ticket included.
 - **How it is sent.** `osascript` runs a fixed AppleScript that takes the
   number and the text as arguments (`on run argv`); neither is ever pasted
   into the script, so nothing in a ticket name can become AppleScript. A send

@@ -22,6 +22,7 @@ export const PAGE_SCRIPTS = Object.freeze([
   'page-topics.mjs',
   'page-usage.mjs',
   'page-mlist.mjs',
+  'page-menu.mjs',
   'page-account.mjs',
   'page-dialog.mjs',
   'page-filter-fit.mjs',

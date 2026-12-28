@@ -373,6 +373,7 @@ const DOCS_DIR = fileURLToPath(new URL('../docs/', import.meta.url));
 const WEB_FILES = Object.freeze({
   'index.html': 'text/html; charset=utf-8',
   'app.css': 'text/css; charset=utf-8',
+  'phone.css': 'text/css; charset=utf-8',
   ...Object.fromEntries(PAGE_SCRIPTS.map((name) => [name, 'text/javascript; charset=utf-8'])),
   ...Object.fromEntries(RENDER_SCRIPTS.map((name) => [name, 'text/javascript; charset=utf-8'])),
   'wordmark.png': 'image/png',

@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tracker</title>
   <link rel="icon" type="image/png" href="/web/icon.png">
   <link rel="stylesheet" href="/web/app.css">
+  <link rel="stylesheet" href="/web/phone.css">
   <script type="module" src="/web/app.mjs"></script>
 </head>
 <body>
   <header>
     <a class="brand" href="/"><img src="/web/wordmark.png" alt="Spirality" width="160" height="40"></a>
-    <nav class="site" hidden>
+    <nav class="site" id="site-menu" hidden>
       <a href="/projects" data-nav="projects">Projects</a>
       <a href="/tasks" data-nav="tasks">Tasks</a>
       <a href="/topics" data-nav="topics">Topics</a>
@@ -26,6 +28,7 @@
       <a id="bell" href="/" title="Waiting on You" aria-label="Waiting on You" data-colour="grey" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span id="bell-count" class="bell-count" hidden></span></a>
       <span id="who"></span>
       <button id="sign-out" type="button" class="btn" hidden>Sign Out</button>
+      <button id="menu-toggle" type="button" class="btn menu-toggle" aria-controls="site-menu" aria-expanded="false" hidden>Menu</button>
     </span>
   </header>
   <div id="pipeline-offline" class="pipeline-offline-banner" role="alert" hidden></div>
