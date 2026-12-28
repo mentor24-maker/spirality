@@ -83,7 +83,7 @@
  *   2  --check with no `busProject` in the project config: nowhere to post
  *   3  without --check: at least one lane is QUIET
  */
-import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, realpathSync, openSync, readSync, fstatSync, closeSync, statfsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, realpathSync, openSync, readSync, fstatSync, closeSync, statfsSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { homedir, hostname } from 'node:os';
@@ -100,6 +100,7 @@ import { defaultRead as readSettingsFromDoor, wakeFrom } from './lib/wakeSetting
 const require = createRequire(import.meta.url);
 const hb = require('../lib/heartbeat.js');
 const ds = require('../lib/diskSpace.js');
+const dh = require('../lib/diskHold.js');
 const mem = require('../lib/memoryPressure.js');
 const ci = require('../lib/checkIn.js');
 const pr = require('../lib/panicRestart.js');
@@ -382,6 +383,179 @@ export function runDiskCheck({ own, homeSlug = null, check = false, busProject =
     return 1;
   }
   return 0;
+}
+
+/**
+ * The disk hold's heartbeat part (SP-811; the hold itself is asked through
+ * `pause-check`, lib/diskHold.js). Run only by the tracker's home project's
+ * relay, after runDiskCheck. Three things, each its own try so one failing
+ * never stops the others, and none of them changes the run's verdict beyond
+ * a failed post:
+ *
+ *   clean-ups   below the clean-up limit, at most once an hour: remove the
+ *               stamps that gate the relay's worktree and temporary-file
+ *               clean-ups, so the next relay wake runs them now. They only
+ *               do what they would do anyway; nothing new is deleted here.
+ *   the text    free space under the stop-everything limit: one ALARM with
+ *               the free space, the biggest users and what was cleaned, once
+ *               per episode (until space is above the start-again limit).
+ *   the day     one `disk today:` line a day: free space, what was cleared
+ *               and what grew most since yesterday.
+ *
+ * An unreadable disk does none of it. IO is passed in: `reading`, `settings`,
+ * `files` ({ read(name), write(name, text), remove(name), readLog(name) ->
+ * { text, mtimeMs } | null, otherLogs() -> [{ name, kind, text, mtimeMs }] the other projects' own clean-up logs } on the lane files), `biggest()` -> { users: [{
+ * name, bytes }] (the five biggest), all: { name: bytes } (every folder), complete } (measured at most once per run, here), `lanes()`
+ * -> [{ lane, job, text }] the lanes' own logs, `post(text)`, `host`, `now`.
+ */
+export function runDiskHold({ own, reading, settings, files, biggest, lanes = () => [], post, host, check = false, now = Date.now(), out = console.log, err = console.error }) {
+  if (own !== true) return 0;
+  const limits = dh.holdLimitsFrom(settings);
+  // Measuring the biggest folders is slow (du took 59.7 s on the Mini): once
+  // per run, only when the text or the daily line needs it, and the answer
+  // says whether it was cut off.
+  let measured = null;
+  const measure = () => {
+    if (!measured) { try { measured = biggest(); } catch { measured = { users: [], complete: false }; } }
+    return measured;
+  };
+  const WHAT = { 'worktree-cleanup': 'worktrees', 'temp-leftovers': 'temporary files', 'tmp-ticket-leftovers': 'ticket leftovers' };
+  const logs = () => {
+    const own = Object.keys(WHAT).map((n) => {
+      let got = null;
+      try { got = files.readLog(`${n}.log`); } catch { got = null; }
+      return { key: `${n}.log`, what: WHAT[n], text: got ? got.text : null, mtimeMs: got ? got.mtimeMs : null };
+    });
+    // Every other project's own clean-up logs: the disk is shared (SP-811).
+    let others = [];
+    try { others = files.otherLogs ? files.otherLogs() : []; } catch { others = []; }
+    return [...own, ...others.map((o) => ({ key: o.name, what: WHAT[o.kind], text: o.text, mtimeMs: o.mtimeMs }))];
+  };
+  const mountain = (ms) => new Date(ms).toLocaleString('en-US', { timeZone: 'America/Denver', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  let code = 0;
+  const stamps = ['relay.worktree-cleanup', 'relay.temp-leftovers', 'relay.tmp-ticket-leftovers'];
+  let cleaned = null;
+  try {
+    const lastRaw = files.read('heartbeat-disk-clean');
+    const due = dh.cleanDue({ reading, limits, lastForcedMs: lastRaw ? Date.parse(String(lastRaw).trim()) : null, now });
+    if (due.run && check) {
+      // Ask by a `.force` file beside each stamp; the stamps stay, since the
+      // uncleared-for-a-day alarm reads the worktree one (SP-811).
+      for (const stamp of stamps) files.write(`${stamp}.force`, `${new Date(now).toISOString()}\n`);
+      files.write('heartbeat-disk-clean', `${new Date(now).toISOString()}\n`);
+      cleaned = `asked for the worktree and temporary-file clean-ups on the next relay wake (${due.why})`;
+      out(`heartbeat: disk clean-ups: ${cleaned}.`);
+    } else if (!due.run) out(`heartbeat: disk clean-ups not forced: ${due.why}.`);
+  } catch (e) { err(`heartbeat: disk clean-ups could not be asked for (${e.code || e.message}).`); code = 1; }
+  try {
+    const rec = (() => { try { return JSON.parse(files.read('heartbeat-disk-hold') || '{}'); } catch { return {}; } })();
+    const plan = dh.planLowestPost({ reading, limits, record: rec });
+    if (plan.post && check) {
+      const m = measure();
+      const ran = dh.describeCleared({ logs: logs(), now, timeText: mountain });
+      const text = dh.renderLowestPost({ reading, limits, host, biggest: m.users, complete: m.complete, cleaned: [ran ? `latest runs: ${ran}` : null, cleaned].filter(Boolean).join('; ') || null });
+      // Save the record and read it back BEFORE posting: with a full disk every
+      // write fails, and a text posted first would repeat on every wake. A
+      // failed post undoes the record so the next wake tries again.
+      const before = files.read('heartbeat-disk-hold');
+      const record = JSON.stringify(plan.next);
+      files.write('heartbeat-disk-hold', record);
+      if (files.read('heartbeat-disk-hold') !== record) throw new Error('the record of the text could not be read back');
+      const said = post(text);
+      if (said.ok) out('heartbeat: disk is under the stop-everything limit: posted the one text for this episode.');
+      else {
+        try { if (before) files.write('heartbeat-disk-hold', before); else files.remove('heartbeat-disk-hold'); } catch (e) { err(`heartbeat: the record of the text could not be undone (${e.code || e.message}).`); }
+        err(`heartbeat: the lowest-level disk text FAILED to post (${said.why}); the next wake tries again.`); code = 1;
+      }
+    } else if (check) files.write('heartbeat-disk-hold', JSON.stringify(plan.next));
+  } catch (e) { err(`heartbeat: the lowest-level disk text stopped (${e.code || e.message}).`); code = 1; }
+  // Each wake: the reading is kept as a sample, and the lanes that started a
+  // pass with the disk below their limit at the wake before AND the wake after
+  // are recorded (kept until the daily line is written, so a lane that ignored
+  // the hold at noon is still named when space has recovered by midnight), and
+  // the clean-ups' finished runs added to the day's tally.
+  try {
+    if (check && reading && reading.ok) {
+      let samples = [];
+      try { samples = JSON.parse(files.read('heartbeat-disk-samples') || '[]'); } catch { samples = []; }
+      samples = dh.addSample({ samples, reading, now });
+      files.write('heartbeat-disk-samples', JSON.stringify(samples));
+      const names = dh.lanesIgnoringHold({ logs: lanes(), samples, limits });
+      if (names.length) {
+        let known = [];
+        try { known = JSON.parse(files.read('heartbeat-disk-ignored') || '[]'); } catch { known = []; }
+        const all = [...new Set([...(Array.isArray(known) ? known : []), ...names])];
+        if (all.length !== known.length) files.write('heartbeat-disk-ignored', JSON.stringify(all));
+      }
+    }
+  } catch (e) { err(`heartbeat: the disk readings or lane record could not be kept (${e.code || e.message}).`); }
+  try {
+    if (check && reading && reading.ok) {
+      let tally = {};
+      try { tally = JSON.parse(files.read('heartbeat-disk-tally') || '{}'); } catch { tally = {}; }
+      // A log older than a day is a run already in an earlier day's line.
+      const next = dh.addToTally({ tally, logs: logs().filter((l) => Number.isFinite(l.mtimeMs) && now - l.mtimeMs <= 26 * 3600 * 1000) });
+      if (JSON.stringify(next) !== JSON.stringify(tally)) files.write('heartbeat-disk-tally', JSON.stringify(next));
+    }
+  } catch (e) { err(`heartbeat: the clean-up tally could not be kept (${e.code || e.message}).`); }
+  try {
+    if (reading && reading.ok) {
+      const day = new Date(now).toLocaleDateString('en-CA', { timeZone: 'America/Denver' });
+      const prev = (() => { try { return JSON.parse(files.read('heartbeat-disk-daily') || 'null'); } catch { return null; } })();
+      if (!prev || prev.day !== day) {
+        const m = measure();
+        // Every folder's size, not the five biggest: a folder newly in the
+        // top five is not "new growth" (the comparison needs yesterday's size).
+        const users = { ...(m.all || {}) };
+        const todayRow = { day, freeBytes: reading.freeBytes, users, complete: m.complete, full: Boolean(m.all) };
+        let tally = {};
+        try { tally = JSON.parse(files.read('heartbeat-disk-tally') || '{}'); } catch { tally = {}; }
+        const d = dh.describeTally(tally);
+        const cleared = d ? `${d} (every project's clean-ups)` : null;
+        // Lanes that started a pass while the disk was below their limit: the
+        // lanes of a project's own copy of the loop never ask pause-check, so
+        // the lane's own log is the only evidence (the ticket's non-goal).
+        let ignoring = null;
+        let samples = [];
+        try {
+          try { samples = JSON.parse(files.read('heartbeat-disk-samples') || '[]'); } catch { samples = []; }
+          const named = JSON.parse(files.read('heartbeat-disk-ignored') || '[]');
+          const live = dh.lanesIgnoringHold({ logs: lanes(), samples, limits });
+          const sawHold = (Array.isArray(samples) ? samples : []).some((x) => Array.isArray(x) && x[1] < limits.holdBuildGb * dh.GB_BYTES) || (Array.isArray(named) && named.length > 0);
+          ignoring = sawHold ? [...new Set([...(Array.isArray(named) ? named : []), ...live])] : null;
+        } catch { ignoring = null; }
+        out(dh.renderDailyLine({ today: todayRow, yesterday: prev, cleared, ignoring }));
+        if (check) {
+          files.write('heartbeat-disk-daily', JSON.stringify(todayRow));
+          // The day is written: the next one starts its own record, readings and
+          // tally. The tally keeps each log's last counted time, so a run counted
+          // today is never counted again tomorrow.
+          try {
+            files.remove('heartbeat-disk-ignored');
+            files.write('heartbeat-disk-samples', JSON.stringify(dh.resetSamples(samples)));
+            files.write('heartbeat-disk-tally', JSON.stringify(dh.resetTally(tally)));
+          } catch (e) { err(`heartbeat: the day's lane record could not be cleared (${e.code || e.message}).`); }
+        }
+      }
+    }
+  } catch (e) { err(`heartbeat: the daily disk line stopped (${e.code || e.message}).`); }
+  return code;
+}
+
+/**
+ * The biggest folders directly under `home`: `{ users: [{ name, bytes }],
+ * complete }` (du, 90 seconds at most). `complete` is false when du was cut
+ * off or could not run: the list is then a partial one and says so wherever it
+ * is shown (the largest folder may be missing).
+ */
+export function biggestUsers(home, { run = spawnSync } = {}) {
+  const r = run('du', ['-k', '-d', '1', home], { encoding: 'utf8', timeout: 90_000, maxBuffer: 8 * 1024 * 1024 });
+  const text = String(r && r.stdout || '');
+  const users = text.split('\n').map((l) => /^(\d+)\s+(.+)$/.exec(l)).filter(Boolean)
+    .map((m) => ({ name: m[2].replace(home, '~'), bytes: Number(m[1]) * 1024 }))
+    .filter((b) => b.name !== '~')
+    .sort((a, b) => b.bytes - a.bytes);
+  return { users: users.slice(0, 5), all: Object.fromEntries(users.map((b) => [b.name, b.bytes])), complete: Boolean(r) && !r.error && !r.signal };
 }
 
 /**
@@ -874,6 +1048,37 @@ function main(argv) {
     });
   } catch (e) {
     console.log(`disk: cannot tell (the disk check stopped: ${e.message})`);
+  }
+  try {
+    const hold = runDiskHold({
+      own: homeProject.own,
+      reading: readDiskSpace(dirname(diskRecord)),
+      settings,
+      check,
+      host: hostname().replace(/\.local$/, ''),
+      post: busPost,
+      biggest: () => biggestUsers(home),
+      lanes: () => ['loop-build', 'loop-review', 'loop-intake'].flatMap((job) => {
+        let names = [];
+        try { names = readdirSync(dirname(diskRecord)).filter((n) => n.endsWith(`-${job}.log`)); } catch { return []; }
+        return names.map((n) => { try { return { lane: n.replace(/\.log$/, ''), job, text: readFileSync(join(dirname(diskRecord), n), 'utf8').slice(-262144) }; } catch { return null; } }).filter(Boolean);
+      }),
+      files: {
+        otherLogs: () => {
+          const folder = dirname(diskRecord);
+          const own = new Set(['worktree-cleanup', 'temp-leftovers', 'tmp-ticket-leftovers'].map((n) => laneFile(config, `${n}.log`, { home })));
+          return readdirSync(folder).map((n) => ({ n, m: /-(worktree-cleanup|temp-leftovers|tmp-ticket-leftovers)\.log$/.exec(n) })).filter((x) => x.m && !own.has(join(folder, x.n)))
+            .map((x) => { try { const f = join(folder, x.n); return { name: x.n, kind: x.m[1], text: readFileSync(f, 'utf8').slice(-65536), mtimeMs: statSync(f).mtimeMs }; } catch { return null; } }).filter(Boolean);
+        },
+        readLog: (name) => { const f = laneFile(config, name, { home }); if (!existsSync(f)) return null; return { text: readFileSync(f, 'utf8').slice(-65536), mtimeMs: statSync(f).mtimeMs }; },
+        read: (name) => { const f = laneFile(config, name, { home }); return existsSync(f) ? readFileSync(f, 'utf8') : ''; },
+        write: (name, text) => { const f = laneFile(config, name, { home }); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); },
+        remove: (name) => { try { unlinkSync(laneFile(config, name, { home })); } catch (e) { if (e.code !== 'ENOENT') throw e; } },
+      },
+    });
+    diskCode = diskCode || hold;
+  } catch (e) {
+    console.log(`disk hold: stopped (${e.message})`);
   }
   const memoryRecord = laneFile(config, 'heartbeat-memory', { home });
   let memoryCode = 0;

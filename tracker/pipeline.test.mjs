@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { FAILING_AFTER, FAILING_REASONS, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, RELAY_STALL_AFTER, stallAfterOf, STAGES, STALL_FLOOR, STALL_INTERVALS } from './pipeline.mjs';
+import { FAILING_AFTER, FAILING_REASONS, heldForDisk, heldFreshMs, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, RELAY_STALL_AFTER, stallAfterOf, STAGES, STALL_FLOOR, STALL_INTERVALS } from './pipeline.mjs';
 import { logClock, logDate } from './demoData.mjs';
 import { INTERVALS } from '../scripts/lib/loopSchedule.mjs';
 
@@ -52,7 +52,7 @@ test('four stages from scratch logs: a sleeping lane, a running lane, the relay,
       lastStart: at('2026-11-09T18:22:34').toISOString(), lastEnd: at('2026-11-09T18:25:36').toISOString(), lastExit: 0,
       interval: 1800, set: 1800, used: 1800, nextDue: at('2026-11-09T18:55:36').toISOString(),
       failing: false, failedPasses: 0, failingSince: null, failingReason: null, limitResets: null,
-      paused: null, model: null,
+      paused: null, held: null, model: null,
     });
     assert.equal(by.Build.running, true);
     assert.equal(by.Build.nextDue, null);
@@ -66,12 +66,12 @@ test('four stages from scratch logs: a sleeping lane, a running lane, the relay,
     assert.equal(by.Relay.lastEnd, at('2026-11-09T18:37:52').toISOString());
     assert.equal(by.Relay.lastExit, 0);
     // No log: nothing logged, and it wakes as the installer sets it to.
-    assert.deepEqual(by.Intake, { name: 'Intake', job: 'loop-intake', logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: INTERVALS['loop-intake'], set: INTERVALS['loop-intake'], used: null, nextDue: null, failing: false, failedPasses: 0, failingSince: null, failingReason: null, limitResets: null, paused: null, model: null });
+    assert.deepEqual(by.Intake, { name: 'Intake', job: 'loop-intake', logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: INTERVALS['loop-intake'], set: INTERVALS['loop-intake'], used: null, nextDue: null, failing: false, failedPasses: 0, failingSince: null, failingReason: null, limitResets: null, paused: null, held: null, model: null });
     // Times and flags only: no log text anywhere in the answer.
     const text = JSON.stringify(answer);
     assert.doesNotMatch(text, /SECRET|REPORT|working|under way|WebApps|=====/);
     for (const s of answer.stages) {
-      assert.deepEqual(Object.keys(s).sort(), ['failedPasses', 'failing', 'failingReason', 'failingSince', 'interval', 'job', 'lastEnd', 'lastExit', 'lastStart', 'limitResets', 'logged', 'model', 'name', 'nextDue', 'paused', 'running', 'set', 'used']);
+      assert.deepEqual(Object.keys(s).sort(), ['failedPasses', 'failing', 'failingReason', 'failingSince', 'held', 'interval', 'job', 'lastEnd', 'lastExit', 'lastStart', 'limitResets', 'logged', 'model', 'name', 'nextDue', 'paused', 'running', 'set', 'used']);
       // Times, codes and intervals only: every value a flag, a name, an ISO time, a number or null.
       for (const t of [s.lastStart, s.lastEnd, s.nextDue]) assert.ok(t === null || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(t), t);
       assert.ok(s.lastExit === null || Number.isInteger(s.lastExit));
@@ -585,4 +585,40 @@ test('passes Claude refused for a spent usage limit say so, with the reset time 
   // Under three failures in a row: no reason and no reset time.
   const two = readStage(limited('4pm').slice(0, 8).join('\n'), 'loop-intake');
   assert.deepEqual([two.failing, two.limitResets], [false, null]);
+});
+
+test('a lane whose newest word is "held for disk space" shows paused as disk, with the reason, until a pass starts (SP-811)', () => {
+  const held = `[loop-runner] 22:10:00 held for disk space: 15.0 GB free, below the 20 GB limit for new builds; starts again above 25 GB — not starting /loop-build; a pass already running finishes`;
+  const dir = scratch({
+    'proj-loop-build.log': [
+      `===== ${logDate(at('2026-12-27T21:00:00'))} START /loop-build =====`, end('loop-build', at('2026-12-27T21:30:00')),
+      held, `===== ${logDate(at('2026-12-27T22:10:00'))} PAUSED /loop-build =====`, sleeping('loop-build', at('2026-12-27T22:10:00')),
+    ].join('\n'),
+    'proj-relay.log': [held, `===== ${logDate(at('2026-12-27T22:10:00'))} START /relay =====`].join('\n'),
+  });
+  try {
+    const by = Object.fromEntries(pipelineOf({ logDir: dir, slug: 'proj' }, { controls: [], now: ms('2026-12-27T22:20:00') }).stages.map((s) => [s.job, s]));
+    assert.equal(by['loop-build'].paused, 'disk');
+    assert.match(by['loop-build'].held, /^held for disk space: 15\.0 GB free, below the 20 GB limit/);
+    assert.doesNotMatch(by['loop-build'].held, /not starting/);
+    assert.equal(by.relay.paused, null, 'the relay is never shown held');
+    const sw = pipelineOf({ logDir: dir, slug: 'proj' }, { controls: [{ key: 'paused.loop-build', value: 'on' }], now: ms('2026-12-27T22:20:00') }).stages.find((s) => s.job === 'loop-build');
+    assert.equal(sw.paused, 'lane', 'a switch on the Settings page wins');
+    const dead = Object.fromEntries(pipelineOf({ logDir: dir, slug: 'proj' }, { controls: [], now: ms('2026-12-30T22:20:00') }).stages.map((s) => [s.job, s]));
+    assert.equal(dead['loop-build'].held, null, 'a lane whose held line is days old is not shown held');
+    assert.equal(dead['loop-build'].paused, null);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(heldForDisk(`${held}\n===== ${logDate(at('2026-12-27T22:40:00'))} START /loop-build =====`), null, 'a START after the hold means it lifted');
+  assert.equal(heldForDisk(''), null);
+  const paused = `===== ${logDate(at('2026-12-27T22:10:00'))} PAUSED /loop-build =====`;
+  assert.equal(heldForDisk(`${held}\n${paused}\n===== ${logDate(at('2026-12-27T22:40:00'))} SKIP /loop-build (no work; Claude not started) =====`), null, 'a SKIP after the hold means it lifted (a lane that wakes with room and no work never logs a START)');
+  assert.equal(heldForDisk(`${held}\n${paused}\n===== ${logDate(at('2026-12-27T22:40:00'))} END /loop-build (exit 0) =====`), null, 'an END lifts it too');
+  assert.match(heldForDisk(`${held}\n${paused}\n[loop-runner] 22:20:00 sleeping 1800s before the next /loop-build`), /^held for disk space: 15\.0 GB/, 'the sleeping line is not a pass');
+  assert.equal(heldForDisk(`===== ${logDate(at('2026-12-27T21:00:00'))} START /loop-build =====\nThe report: lanes held for disk space now show on the Console.\n===== ${logDate(at('2026-12-27T21:30:00'))} END /loop-build (exit 0) =====`), null, "a pass's own report that says the words is not a hold");
+  assert.equal(heldForDisk(`${held}\nsomething else\n${paused}`), null, "the runner's line must be directly followed by its PAUSED line");
+  const fresh = { now: ms('2026-12-27T22:20:00'), maxAgeMs: heldFreshMs(1800) };
+  assert.match(heldForDisk(`${held}\n${paused}`, fresh), /^held for disk space: 15\.0 GB/, 'a recent hold counts');
+  assert.equal(heldForDisk(`${held}\n${paused}`, { now: ms('2026-12-27T22:10:00') + 8 * 24 * 3600 * 1000, maxAgeMs: heldFreshMs(1800) }), null, 'an 8-day-old hold (a dead lane) does not');
+  assert.equal(heldForDisk(`${held}\n${paused}`, { now: ms('2026-12-27T22:10:00') + (2 * 1800 + 300) * 1000 + 1, maxAgeMs: heldFreshMs(1800) }), null, 'just past two wakes and five minutes');
+  assert.match(heldForDisk(`${held}\n${paused}`, { now: ms('2026-12-27T22:10:00') + (2 * 1800 + 300) * 1000, maxAgeMs: heldFreshMs(1800) }), /held for disk space/, 'exactly at the limit still counts');
 });

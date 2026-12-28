@@ -145,6 +145,25 @@ export function pausedNow({ run } = {}) {
   return { paused: true, why: firstLine(r) };
 }
 
+/**
+ * Which lanes are held for low disk space right now? Asked by running the same
+ * `pause-check` the lanes ask (never a second reading of the disk), with
+ * --peek so asking keeps no memory. The quiet-ticket alarm stays silent about
+ * a ticket whose own lane is held on purpose (SP-811): it is not stuck.
+ * `{ held, lanes, why }`: `lanes` the held ones, `held` whether there are any,
+ * `why` the first reason. A check that cannot run holds nothing.
+ */
+export function diskHeldNow({ run, lanes = ['loop-build', 'loop-review', 'loop-intake'] } = {}) {
+  const heldLanes = [];
+  let why = '';
+  for (const lane of lanes) {
+    const r = runDoor(['pause-check', '--lane', lane, '--peek'], { run, timeoutMs: 60_000 });
+    const line = String(r.stdout || '').split('\n')[0] || '';
+    if (!r.error && r.status === 3 && /held for disk space/.test(line)) { heldLanes.push(lane); why = why || line; }
+  }
+  return { held: heldLanes.length > 0, lanes: heldLanes, why };
+}
+
 /** Post one message to the project's bus, read back by the door. { ok, why }. */
 export function postToBus(text, { run } = {}) {
   const r = runDoor(['bus-post', '--body-file', '-'], { input: text, run, timeoutMs: 60_000 });
