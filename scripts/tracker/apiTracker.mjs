@@ -584,6 +584,14 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       return withJson(out, { docs: out.json.docs });
     },
 
+    /** The operator's newest renames, `json.examples` as `[{ ticket, from, to, at }]` (SP-827). */
+    async listTitleExamples() {
+      const out = await call('GET', '/title-examples');
+      if (!out.res.ok) return out;
+      if (!Array.isArray(out.json?.examples)) return refused(502, 'the tracker answered without a list of title examples.');
+      return withJson(out, { examples: out.json.examples });
+    },
+
     /** One context document's bytes: `{ res, bytes }`, with `bytes` a Buffer when `res.ok`. */
     downloadProjectDoc: (id) => download(`/projects/${encodeURIComponent(project)}/docs/${encodeURIComponent(String(id))}`),
 

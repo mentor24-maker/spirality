@@ -223,3 +223,17 @@ test('SP-775: readTitles with count 3 keeps three, 5 to 10 words first then 11, 
   assert.ok(!all.some((t) => t.toLowerCase() === current.toLowerCase()), 'none equals the current title');
   assert.throws(() => readTitles(FIVE.slice(0, 2).join('\n'), { count: 3 }), (err) => err.code === 'bad-answer' && /not 3 to/.test(err.message));
 });
+
+test('SP-827: the operator\'s renames go before the description, on one line each; with none the input is unchanged', () => {
+  const examples = [{ ticket: 'AL-2', from: 'Fix the\n  Size selector', to: 'Fix the Size selector on Chat' }, { ticket: 'AL-1', from: 'Old', to: 'New one' }];
+  assert.equal(suggestInput({ description: 'Fix the box', title: 'Box fix', examples }),
+    'Titles the operator changed (old => new):\n- Fix the Size selector => Fix the Size selector on Chat\n- Old => New one\n\nDescription: Fix the box\nTitle: Box fix\n');
+  assert.equal(suggestInput({ description: 'Fix the box', examples: [] }), 'Description: Fix the box\n');
+});
+
+test('SP-827: the title rule asks whether a stranger would understand it, and sends the loops to the examples', () => {
+  const rule = readFileSync(TITLE_RULE_FILE, 'utf8');
+  assert.match(rule, /never opened the ticket/);
+  assert.match(rule, /npm run clickup -- title-examples/);
+  assert.match(titlesPrompt(), /Titles the operator changed \(old => new\):/);
+});
