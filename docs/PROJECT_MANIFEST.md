@@ -878,14 +878,26 @@ checkout, and after `npm ci` when the package files changed, when HEAD moved
 and a path in `watch` changed, they run
 `launchctl kickstart -k gui/<uid>/<launchdPrefix>.<job>` and wait up to 20
 seconds for any HTTP answer on `port`. Each runner checks what its own pull
-moved, so whichever pulls a merge first restarts the server. The log gets one
-line either way:
+moved, so whichever pulls a merge first restarts the server, once it has read
+this field (see below). The log gets one line either way:
 
 - `server restarted for <old>..<new>` once the port answers;
 - `SERVER RESTART FAILED`, `SERVER RESTART DID NOT COME BACK` or
   `SERVER NOT RESTARTED` (git could not say what moved), each naming the
   range and the exact `launchctl kickstart` command to run by hand. The pass
   carries on; the next pull does not retry a restart that failed.
+
+**After adding or changing this field, restart the project's build, review and
+intake lanes once.** `loop_runner.sh` reads the field only when it starts, and
+those lanes run for days; the relay starts fresh on every tick and needs
+nothing. Until then, a merge one of them pulls first leaves the server on old
+code and logs nothing. Do it after the Mini has pulled the merge that carries
+the field, and between passes (the runner's only child process is `sleep`), so
+no work is cut off:
+`launchctl kickstart -k gui/$(id -u)/<launchdPrefix>.loop-build`, then the same
+for `loop-review` and `loop-intake`. Found on UB-46, "Restart Upwork Blaster
+automatically after each merge" (2026-12-27): its lanes had been running since
+Dec 24 and did not know about the field its merge had just added.
 
 A pull that changes only paths outside `watch` restarts nothing and logs
 nothing. The pull itself is unchanged: it still runs only into a clean `main`,
