@@ -277,7 +277,10 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    read the send-back in `comments`, fix what it named, and push to the SAME
    PR. **A worktree you take up again may have been slimmed (SP-812):** when
    the disk ran low the relay deleted an idle worktree's `node_modules` and
-   build output (never its files). Before anything runs, `if [ -f package-lock.json ] && [ ! -d node_modules ]; then npm ci; fi`. A `MAIN MOVED: ... — conflict` note newer than the send-back is part of
+   build output (never its files), and a run stopped part way can leave a
+   half-deleted `node_modules`. So always, before anything runs:
+   `if [ -f package-lock.json ]; then npm ci; fi` (never only when the folder
+   is missing). A `MAIN MOVED: ... — conflict` note newer than the send-back is part of
    the rework even when review did not name it.
 
    The eight statuses are `Requested → Rework → Queued → Building →

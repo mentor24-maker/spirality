@@ -39,6 +39,7 @@ function scratch(t) {
     '[ -n "${NPM_SLEEP:-}" ] && sleep "$NPM_SLEEP"',
     'echo "removed wt-one (branch wt-one deleted)"',
     'echo "kept wt-two: ACTIVE"',
+    '[ -z "${NPM_SLIM:-}" ] || echo "$NPM_SLIM"',
     '[ "${NPM_COUNT-x}" = "" ] || echo "${NPM_COUNT:-1 removed, 1 kept, 0 failed}"',
     'echo "  tracker: 2 request(s) this run" >&2',
     'exit "${NPM_EXIT:-0}"',
@@ -689,4 +690,19 @@ test('a dry run, and --no-bus, post nothing and write no stamp (SP-807)', (t) =>
   const f = sweepScratch(t, { gamma: true });
   uncleared(f, ['--dry-run']);
   assert.ok(!existsSync(logf(f, 'gamma-relay.worktree-firstseen')), 'a dry run writes no first-seen time');
+});
+
+test('a failed slimming is named as such, counts as a failed run, and a clean one resets the count (SP-812)', (t) => {
+  const s = scratch(t);
+  const r1 = run(s, [], { NPM_EXIT: '1', NPM_COUNT: '1 removed, 2 kept, 0 failed', NPM_SLIM: 'packages cleared: 1 worktree, 1.0 GB recovered, 2 failed' });
+  assert.match(r1.stdout, /\[relay\] worktrees: packages cleared: 1 worktree, 1\.0 GB recovered, 2 failed/);
+  assert.match(r1.stdout, /exit 1: 2 worktree\(s\) could not have their packages cleared/);
+  assert.doesNotMatch(r1.stdout, /git refused some removals/);
+  assert.equal(s.failures().split(' ')[0], '1', 'counted as a failed run');
+  run(s, [], { NPM_EXIT: '1', NPM_COUNT: '1 removed, 2 kept, 0 failed', NPM_SLIM: 'packages cleared: 1 worktree, 1.0 GB recovered, 2 failed' });
+  assert.equal(s.busCalls().length, 1, 'the second one in a row posts');
+  const ok = scratch(t);
+  const r = run(ok, [], { NPM_COUNT: '1 removed, 2 kept, 0 failed', NPM_SLIM: 'packages cleared: 3 worktrees, 2.1 GB recovered, 0 failed' });
+  assert.match(r.stdout, /packages cleared: 3 worktrees, 2\.1 GB recovered, 0 failed/);
+  assert.equal(ok.failures(), null);
 });

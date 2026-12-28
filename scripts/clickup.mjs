@@ -134,7 +134,7 @@ import {
 } from '../lib/passHandback.js';
 import { runGh, ghFailure } from './lib/ghRun.mjs';
 import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLine, countLine, folderName, removalPlan, removalLine, failedLine, removalCountLine } from '../lib/staleWorktrees.js';
-import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programBlocking, splitToolFiles, setAside, folderKb, newestEditMs, slimFolders } from '../lib/worktreeFacts.mjs';
+import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programBlocking, splitToolFiles, setAside, folderKb, newestEditMs, slimFolders, onSlimList } from '../lib/worktreeFacts.mjs';
 import { slimPlan, runSlim, slimCountLine } from '../lib/slimWorktrees.js';
 
 // ── The ids, written down once ───────────────────────────────────────────────
@@ -1907,9 +1907,12 @@ if (cmd === 'whoami') {
           self: r.w.self, locked: r.w.locked, unread: !fresh, ignored: fresh?.ignored ?? null, touchedMs,
           newestEditMs: fresh ? newestEditMs(r.w.path, fresh.changed) : NaN,
           program: programBlocking(programs, realOf(r.w.path)),
+          hasPr: Boolean(r.pr),
+          // A pull request that is finished is named, not read (`unread` then only means that): it may be slimmed. A ticket that could not be read (`problem`) keeps the folder.
+          ticketProblem: Boolean(r.ticket?.problem),
           ticketStatus: r.ticket && !r.ticket.problem && !r.ticket.unread ? statusOf(r.ticket) : '',
         };
-        entries.push({ folder: folderName(r.w.path), path: r.w.path, touchedMs: Number.isFinite(touchedMs) ? touchedMs : 0, plan: slimPlan(w, { nowMs: idleNow, isRebuildable: (p) => offList([p], rebuildable ?? []).length === 0 }) });
+        entries.push({ folder: folderName(r.w.path), path: r.w.path, touchedMs: Number.isFinite(touchedMs) ? touchedMs : 0, plan: slimPlan(w, { nowMs: idleNow, isRebuildable: (p) => onSlimList(p, project.slimmableFolders ?? []) }) });
       }
       const result = runSlim({
         entries, freeBytes: freeNow, stopAtBytes: limitBytes, dryRun,
@@ -1926,7 +1929,6 @@ if (cmd === 'whoami') {
     }
   }
   if (notChecked.size) {
-
     const names = [...notChecked].sort();
     console.log(`ignored files were not checked (the manifest has no rebuildableIgnored list): ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` and ${names.length - 20} more` : ''}`);
   }

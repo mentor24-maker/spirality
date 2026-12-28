@@ -201,6 +201,11 @@ run_relay_worktree_cleanup() {
   local slim_line
   slim_line="$(grep -E '^packages cleared: [0-9]+ worktrees?, ' "$out" 2>/dev/null | tail -1)"
   [ -n "$slim_line" ] && echo "[relay] $tag: $slim_line"
+  # A failed slimming exits 1 while the removals' own count says 0 failed: read
+  # its failed count too, so the run is reported and counted as failed.
+  local slim_failed=0
+  [ -n "$slim_line" ] && slim_failed="$(printf '%s\n' "$slim_line" | sed -n 's/.*, \([0-9][0-9]*\) failed.*/\1/p')"
+  slim_failed="${slim_failed:-0}"
   local where="each worktree's line is in $log_file"
   [ -n "$dry" ] && where="a dry run: nothing removed, nothing written"
   if [ "$status" -ne 124 ] && [ -n "$count" ]; then
@@ -208,11 +213,17 @@ run_relay_worktree_cleanup() {
     if [ "$status" -eq 0 ]; then
       echo "[relay] $tag: $count ($where)"
     else
-      echo "[relay] $tag: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again in an hour."
+      if [[ "$count" == *", 0 failed"* ]] && [ "$slim_failed" -gt 0 ]; then
+        echo "[relay] $tag: $count (exit $status: $slim_failed worktree(s) could not have their packages cleared, each one a FAILED line; $where). They are tried again in an hour."
+      else
+        echo "[relay] $tag: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again in an hour."
+      fi
     fi
     [ -z "$dry" ] && relay_worktree_cleanup_stamp "$stamp_file"
     if [[ "$count" != *", 0 failed"* ]]; then
       relay_worktree_cleanup_note_run "$stamp_file.failures" failed "$count (exit $status: git refused some removals)" "$tag" "$repo" "$log_file" "$dry" "$nobus"
+    elif [ "$slim_failed" -gt 0 ]; then
+      relay_worktree_cleanup_note_run "$stamp_file.failures" failed "$count; $slim_line (exit $status: packages were not cleared)" "$tag" "$repo" "$log_file" "$dry" "$nobus"
     else
       relay_worktree_cleanup_note_run "$stamp_file.failures" ok "" "$tag" "$repo" "$log_file" "$dry" "$nobus"
     fi
