@@ -557,9 +557,9 @@ function showSuggestSide(box, on) {
   try { localStorage.setItem(SUGGEST_SWITCH_KEY, on ? '1' : '0'); } catch { /* the box still works; a reload shows the Add Task side */ }
 }
 
-/** The Suggest button names the side a press shows (SP-748): Write while Suggest Next Tasks shows, Suggest while the form does. */
+/** The Suggest button names the side a press shows (SP-748): Add Single Task while Suggest Next Tasks shows (SP-822: "Write" did not say it brings the form back), Suggest while the form does. */
 function suggestSwitchWord(suggesting) {
-  return suggesting ? 'Write' : 'Suggest';
+  return suggesting ? 'Add Single Task' : 'Suggest';
 }
 
 /** The Suggest button: each press shows the other side. */
