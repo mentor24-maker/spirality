@@ -23,6 +23,9 @@ case "$*" in
   *" tickets "*)
     if [ -z "$STUB_TASKS" ]; then echo "tickets FAILED: stubbed outage" >&2; exit 1; fi
     /bin/cat "$STUB_TASKS" ;;
+  *" pause-check "*)
+    if [ -n "$STUB_DISK_HELD" ]; then echo "held for disk space: 8.0 GB free, below the 10 GB limit (stub)"; exit 3; fi
+    exit 0 ;;
   *" status-moves "*)
     if [ -n "$FAKE_MOVES_FAIL" ]; then echo "status-moves FAILED: stubbed outage" >&2; exit 1; fi
     if [ -n "$STUB_MOVES" ]; then /bin/cat "$STUB_MOVES"; else echo '[]'; fi ;;
@@ -131,6 +134,23 @@ test('an empty queue is IDLE, not an unreadable one; a config it cannot read exi
     const broken = b.run('loop_throughput.mjs', [], { env: { STUB_TASKS: tasks, SPIRALITY_PROJECT: path.join(b.dir, 'no-such-project') } });
     assert.equal(broken.status, 4, broken.out);
     assert.match(broken.out, /the project config could not be read/);
+  } finally { b.cleanup(); }
+});
+
+test('a stalled queue is not announced while a lane is held for low disk space, and is once the hold lifts (SP-811)', () => {
+  const b = bench();
+  try {
+    const tasks = path.join(b.dir, 'tasks.json');
+    fs.writeFileSync(tasks, JSON.stringify([
+      ticket('SP-1', 'live', 9 * DAY, 3 * DAY),
+      ticket('SP-2', 'queued', 9 * DAY, 3 * DAY),
+    ]));
+    const held = b.run('loop_throughput.mjs', ['--check', '--force'], { env: { STUB_TASKS: tasks, STUB_DISK_HELD: '1' } });
+    assert.equal(b.postCount(), 0, 'held on purpose: no STALLED post');
+    assert.match(held.out, /Not posting the stall: .*held for low disk space/);
+    const lifted = b.run('loop_throughput.mjs', ['--check', '--force'], { env: { STUB_TASKS: tasks } });
+    assert.equal(lifted.status, 1);
+    assert.equal(b.postCount(), 1, 'the hold lifted and the stall is real: it posts');
   } finally { b.cleanup(); }
 });
 

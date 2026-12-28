@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { FAILING_AFTER, FAILING_REASONS, heldForDisk, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, RELAY_STALL_AFTER, stallAfterOf, STAGES, STALL_FLOOR, STALL_INTERVALS } from './pipeline.mjs';
+import { FAILING_AFTER, FAILING_REASONS, heldForDisk, heldFreshMs, logFolderOf, pausedBy, pipelineOf, readEarlierTail, readStage, readTail, RELAY_STALL_AFTER, stallAfterOf, STAGES, STALL_FLOOR, STALL_INTERVALS } from './pipeline.mjs';
 import { logClock, logDate } from './demoData.mjs';
 import { INTERVALS } from '../scripts/lib/loopSchedule.mjs';
 
@@ -597,13 +597,16 @@ test('a lane whose newest word is "held for disk space" shows paused as disk, wi
     'proj-relay.log': [held, `===== ${logDate(at('2026-12-27T22:10:00'))} START /relay =====`].join('\n'),
   });
   try {
-    const by = Object.fromEntries(pipelineOf({ logDir: dir, slug: 'proj' }, { controls: [] }).stages.map((s) => [s.job, s]));
+    const by = Object.fromEntries(pipelineOf({ logDir: dir, slug: 'proj' }, { controls: [], now: ms('2026-12-27T22:20:00') }).stages.map((s) => [s.job, s]));
     assert.equal(by['loop-build'].paused, 'disk');
     assert.match(by['loop-build'].held, /^held for disk space: 15\.0 GB free, below the 20 GB limit/);
     assert.doesNotMatch(by['loop-build'].held, /not starting/);
     assert.equal(by.relay.paused, null, 'the relay is never shown held');
-    const sw = pipelineOf({ logDir: dir, slug: 'proj' }, { controls: [{ key: 'paused.loop-build', value: 'on' }] }).stages.find((s) => s.job === 'loop-build');
+    const sw = pipelineOf({ logDir: dir, slug: 'proj' }, { controls: [{ key: 'paused.loop-build', value: 'on' }], now: ms('2026-12-27T22:20:00') }).stages.find((s) => s.job === 'loop-build');
     assert.equal(sw.paused, 'lane', 'a switch on the Settings page wins');
+    const dead = Object.fromEntries(pipelineOf({ logDir: dir, slug: 'proj' }, { controls: [], now: ms('2026-12-30T22:20:00') }).stages.map((s) => [s.job, s]));
+    assert.equal(dead['loop-build'].held, null, 'a lane whose held line is days old is not shown held');
+    assert.equal(dead['loop-build'].paused, null);
   } finally { rmSync(dir, { recursive: true, force: true }); }
   assert.equal(heldForDisk(`${held}\n===== ${logDate(at('2026-12-27T22:40:00'))} START /loop-build =====`), null, 'a START after the hold means it lifted');
   assert.equal(heldForDisk(''), null);
@@ -613,4 +616,9 @@ test('a lane whose newest word is "held for disk space" shows paused as disk, wi
   assert.match(heldForDisk(`${held}\n${paused}\n[loop-runner] 22:20:00 sleeping 1800s before the next /loop-build`), /^held for disk space: 15\.0 GB/, 'the sleeping line is not a pass');
   assert.equal(heldForDisk(`===== ${logDate(at('2026-12-27T21:00:00'))} START /loop-build =====\nThe report: lanes held for disk space now show on the Console.\n===== ${logDate(at('2026-12-27T21:30:00'))} END /loop-build (exit 0) =====`), null, "a pass's own report that says the words is not a hold");
   assert.equal(heldForDisk(`${held}\nsomething else\n${paused}`), null, "the runner's line must be directly followed by its PAUSED line");
+  const fresh = { now: ms('2026-12-27T22:20:00'), maxAgeMs: heldFreshMs(1800) };
+  assert.match(heldForDisk(`${held}\n${paused}`, fresh), /^held for disk space: 15\.0 GB/, 'a recent hold counts');
+  assert.equal(heldForDisk(`${held}\n${paused}`, { now: ms('2026-12-27T22:10:00') + 8 * 24 * 3600 * 1000, maxAgeMs: heldFreshMs(1800) }), null, 'an 8-day-old hold (a dead lane) does not');
+  assert.equal(heldForDisk(`${held}\n${paused}`, { now: ms('2026-12-27T22:10:00') + (2 * 1800 + 300) * 1000 + 1, maxAgeMs: heldFreshMs(1800) }), null, 'just past two wakes and five minutes');
+  assert.match(heldForDisk(`${held}\n${paused}`, { now: ms('2026-12-27T22:10:00') + (2 * 1800 + 300) * 1000, maxAgeMs: heldFreshMs(1800) }), /held for disk space/, 'exactly at the limit still counts');
 });

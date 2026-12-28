@@ -128,7 +128,7 @@ test('the text carries what the clean-ups logged, and the daily line adds up eve
   assert.match(r.posts[0], /worktrees 3 removed, 45 MB recovered/);
   assert.match(r.posts[0], /ticket leftovers 1361 removed, 10\.5 GB recovered \(2 not measured\)/, 'the ending written when a size could not be read is read');
   const daily = r.lines.find((l) => l.startsWith('disk today:'));
-  assert.match(daily, /cleared: worktrees 3 removed, 45\.0 MB recovered over 1 run; ticket leftovers 1361 removed, 10\.5 GB recovered \(2 not measured\) over 1 run;/);
+  assert.match(daily, /cleared: worktrees 3 removed, 45\.0 MB recovered over 1 run; ticket leftovers 1361 removed, 10\.5 GB recovered \(2 not measured\) over 1 run \(every project's clean-ups\);/);
   assert.doesNotMatch(daily, /temporary files/, 'a run three days old is not today\'s work');
 });
 
@@ -145,38 +145,83 @@ test('the day\'s tally covers every run: a second run is added, and the line cle
   const lastDay = make({ 'heartbeat-disk-tally': second.store.get('heartbeat-disk-tally'), 'heartbeat-disk-daily': JSON.stringify({ day: '2026-12-26', freeBytes: 50 * GB, users: {}, full: true }) });
   lastDay.run();
   assert.match(lastDay.lines.find((l) => l.startsWith('disk today:')), /worktrees 6 removed, 3\.0 GB recovered over 2 runs/);
-  assert.equal(lastDay.store.has('heartbeat-disk-tally'), false, 'the next day starts its own tally');
+  assert.equal(dh.describeTally(JSON.parse(lastDay.store.get('heartbeat-disk-tally'))), null, 'the next day starts its own counts');
 });
 
-test('the daily line names a lane that started a pass while the disk was below ITS limit, even when space recovered before the line', () => {
+test('a failed post leaves no record, and a full disk (every write failing) posts nothing, so the text never repeats', () => {
+  const full = rig({ args: { reading: reading(8) } });
+  const write = full.store.set.bind(full.store);
+  void write;
+  let calls = 0;
+  const r = rig({ args: { reading: reading(8) } });
+  const files = { read: (n) => r.store.get(n) || '', write: () => { calls += 1; const e = new Error('ENOSPC'); e.code = 'ENOSPC'; throw e; }, remove: () => {}, readLog: () => null };
+  const posts = [];
+  for (let wake = 0; wake < 3; wake += 1) {
+    runDiskHold({ own: true, reading: reading(8), settings: SETTINGS, check: true, host: 'm', now: NOW + wake * 600000, biggest: () => ({ users: [], complete: true }), post: (t) => { posts.push(t); return { ok: true }; }, files, out: () => {}, err: () => {} });
+  }
+  assert.equal(posts.length, 0, 'the record could not be saved, so nothing was said, three wakes running');
+  assert.ok(calls > 0);
+  // A write that "succeeds" but reads back empty is no record either.
+  const lying = { read: () => '', write: () => {}, remove: () => {}, readLog: () => null };
+  const posts2 = [];
+  runDiskHold({ own: true, reading: reading(8), settings: SETTINGS, check: true, host: 'm', now: NOW, biggest: () => ({ users: [], complete: true }), post: (t) => { posts2.push(t); return { ok: true }; }, files: lying, out: () => {}, err: () => {} });
+  assert.equal(posts2.length, 0);
+});
+
+test('a post that fails after the record was saved undoes the record, so the next wake tries again', () => {
+  let ok = false;
+  const r = rig({ args: { reading: reading(8), post: (t) => { r.posts.push(t); return ok ? { ok: true } : { ok: false, why: 'bus down' }; } } });
+  assert.equal(r.run(), 1);
+  assert.equal(r.store.has('heartbeat-disk-hold'), false);
+  ok = true;
+  assert.equal(r.run(), 0);
+  assert.equal(r.posts.length, 2);
+  assert.equal(r.run(), 0);
+  assert.equal(r.posts.length, 2, 'said once it landed');
+});
+
+test('the daily line names a lane that started a pass with the disk below ITS limit at the wakes either side, and never one that obeyed', () => {
   const local = (ms) => { const d = new Date(ms); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
-  const sinceBuild = new Date(NOW - 10 * 3600 * 1000).toISOString();
-  const lanes = [
-    { lane: 'wavecenter-loop-build', job: 'loop-build', text: `===== ${local(NOW - 6 * 3600 * 1000)} START /loop-build =====\n` },
-    { lane: 'spirality-loop-build', job: 'loop-build', text: `===== ${local(NOW - 12 * 3600 * 1000)} START /loop-build =====\n` },
-    // Review ran at -6h, long before the lowest level began (-1h): it obeyed.
-    { lane: 'spirality-loop-review', job: 'loop-review', text: `===== ${local(NOW - 6 * 3600 * 1000)} START /loop-review =====\n` },
-  ];
-  const heldsince = JSON.stringify({ build: sinceBuild, all: new Date(NOW - 3600 * 1000).toISOString() });
-  // While the disk is low a wake records who ignored the hold...
-  const low = rig({ lanes, args: { reading: reading(8) }, files: { 'heartbeat-disk-heldsince': heldsince, 'heartbeat-disk-daily': JSON.stringify({ day: '2026-12-27', freeBytes: 1, users: {}, full: true }) } });
-  low.run();
-  assert.deepEqual(JSON.parse(low.store.get('heartbeat-disk-ignored')), ['wavecenter-loop-build']);
-  // ...and when the day's line is written after space recovered, the record is still named.
-  const later = rig({ lanes: [], args: { reading: reading(40) }, files: { 'heartbeat-disk-ignored': low.store.get('heartbeat-disk-ignored') } });
-  later.run();
-  assert.match(later.lines.find((l) => l.startsWith('disk today:')), /NOT obeying the hold: wavecenter-loop-build$/);
-  assert.equal(later.store.has('heartbeat-disk-ignored'), false, 'cleared once the line is written');
-  const quiet = rig({ lanes: [lanes[1]], args: { reading: reading(15) }, files: { 'heartbeat-disk-heldsince': heldsince } });
-  quiet.run();
-  assert.match(quiet.lines.find((l) => l.startsWith('disk today:')), /no lane started a pass while held$/);
+  const mk = (lane, job, ms) => ({ lane, job, text: `===== ${local(ms)} START /${job} =====\n` });
+  const files = { 'heartbeat-disk-daily': JSON.stringify({ day: '2026-12-27', freeBytes: 1, users: {}, full: true }) };
+  const wake = (store, freeGb, ms, lanes) => { const r = rig({ lanes, args: { reading: reading(freeGb), now: ms }, files: store }); r.run(); return r; };
+  // Build lane that ignored the hold: started at 15 GB with 15 GB at both wakes.
+  let r = wake(files, 15, NOW - 600000, []);
+  r = wake(Object.fromEntries(r.store), 15, NOW + 600000, [mk('wavecenter-loop-build', 'loop-build', NOW), mk('spirality-loop-review', 'loop-review', NOW)]);
+  assert.deepEqual(JSON.parse(r.store.get('heartbeat-disk-ignored')), ['wavecenter-loop-build'], 'review is not held at 15 GB');
+  // A lane that obeyed: space dipped to 19 GB only between wakes (22 GB at the wake before its start).
+  let o = wake(files, 22, NOW - 600000, []);
+  o = wake(Object.fromEntries(o.store), 19, NOW + 600000, [mk('spirality-loop-build', 'loop-build', NOW)]);
+  assert.equal(o.store.has('heartbeat-disk-ignored'), false, 'it asked at 22 GB and was rightly allowed');
 });
 
-test('each level\'s start time is kept below its limit and both are dropped above the start-again limit', () => {
-  const r = rig({ args: { reading: reading(15) } });
-  r.run();
-  assert.deepEqual(JSON.parse(r.store.get('heartbeat-disk-heldsince')), { build: '2026-12-27T20:00:00.000Z', all: null });
-  const above = rig({ args: { reading: reading(30) }, files: { 'heartbeat-disk-heldsince': JSON.stringify({ build: '2026-12-27T10:00:00.000Z', all: null }) } });
-  above.run();
-  assert.ok(above.removed.includes('heartbeat-disk-heldsince'));
+test('a multi-day run of wakes with real log endings: each run is counted once, each lane blamed on its own day only', () => {
+  const DAY = 24 * 3600 * 1000;
+  const local = (ms) => { const d = new Date(ms); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+  const day1 = Date.parse('2026-12-27T20:00:00-07:00');
+  const real = (n, size) => `kept x: UNPUSHED\n${n} removed, 94 kept, 0 failed, ${size} recovered\n  tracker: 3 request(s) this run\n`;
+  let store = { 'heartbeat-disk-daily': JSON.stringify({ day: '2026-12-26', freeBytes: 1, users: {}, full: true }) };
+  const run = (freeGb, ms, { logs, lanes } = {}) => {
+    const r = rig({ files: store, logs, lanes: lanes || [], args: { reading: reading(freeGb), now: ms, own: true } });
+    r.run();
+    store = Object.fromEntries(r.store);
+    return r;
+  };
+  const wc = { lane: 'wavecenter-loop-build', job: 'loop-build', text: `===== ${local(day1 + 3600000)} START /loop-build =====\n` };
+  const logs1 = { 'worktree-cleanup.log': { text: real(1, '10.0 GB'), mtimeMs: day1 + 1000 } };
+  run(15, day1);
+  run(15, day1 + 2 * 3600000, { logs: logs1, lanes: [wc] });
+  const first = run(15, day1 + 5 * 3600000, { logs: logs1, lanes: [wc] });
+  const line1 = first.lines.find((l) => l.startsWith('disk today:'));
+  // Day 2: nothing ran, no lane started; the same log and the same old start are still on disk.
+  const second = run(40, day1 + DAY + 3600000, { logs: logs1, lanes: [wc] });
+  run(40, day1 + DAY + 2 * 3600000, { logs: logs1, lanes: [wc] });
+  const day3 = run(40, day1 + 2 * DAY + 3600000, { logs: logs1, lanes: [wc] });
+  const l2 = second.lines.find((l) => l.startsWith('disk today:'));
+  const l3 = day3.lines.find((l) => l.startsWith('disk today:'));
+  assert.ok(line1 || l2, 'a line was written');
+  const all = [line1, l2, l3].filter(Boolean).join('\n');
+  assert.equal((all.match(/worktrees 1 removed, 10\.0 GB recovered over 1 run/g) || []).length, 1, 'the one 10 GB sweep is reported on exactly one day');
+  assert.equal((all.match(/NOT obeying the hold: wavecenter-loop-build/g) || []).length, 1, 'the lane that ignored the hold is named on one day only');
+  assert.doesNotMatch(l3 || '', /NOT obeying/);
 });

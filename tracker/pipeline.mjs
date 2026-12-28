@@ -360,6 +360,11 @@ export function pausedBy(controls, job) {
   return null;
 }
 
+/** How old a held lane's PAUSED line may be and still count: two wakes and five minutes. */
+export function heldFreshMs(intervalSeconds) {
+  return (2 * Number(intervalSeconds) + 300) * 1000;
+}
+
 /**
  * Whether a lane is held for low disk space right now (SP-811), from its log:
  * the reason, or null. Only the runner's own two lines count: its dated
@@ -370,7 +375,7 @@ export function pausedBy(controls, job) {
  * means the hold has lifted: a lane that wakes with room and no work writes a
  * SKIP, never a START.
  */
-export function heldForDisk(text) {
+export function heldForDisk(text, { now = null, maxAgeMs = null } = {}) {
   const lines = String(text ?? '').split('\n');
   const isDated = (l) => /^===== \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} /.test(l);
   let found = null;
@@ -379,6 +384,14 @@ export function heldForDisk(text) {
   }
   if (found == null) return null;
   if (lines.slice(found + 2).some(isDated)) return null;
+  // A hold counts only while its PAUSED line is recent enough for the lane's
+  // wake time: a held lane writes a new pair every wake, so an old pair is a
+  // lane that died while held, and must fall through to the quiet check.
+  if (Number.isFinite(now) && Number.isFinite(maxAgeMs)) {
+    const m = /^===== (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) /.exec(lines[found + 1]);
+    const at = m ? new Date(`${m[1]}T${m[2]}`).getTime() : NaN;
+    if (!Number.isFinite(at) || now - at > maxAgeMs) return null;
+  }
   return lines[found].replace(/^\[loop-runner\] \d{2}:\d{2}:\d{2} /, '').replace(/ — not starting.*$/, '').trim();
 }
 
@@ -425,7 +438,7 @@ export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYT
       let stage = readStage(text, job, { interval: relayUsed ?? set, now });
       // A lane held for low disk space is paused in the Console's eyes, with
       // the reason (SP-811); a switch on the Settings page still wins.
-      const held = job === 'relay' ? null : heldForDisk(text);
+      const held = job === 'relay' ? null : heldForDisk(text, { now, maxAgeMs: heldFreshMs(relayUsed ?? set) });
       const paused = switched ?? (held ? 'disk' : null);
       if (!stage.logged) {
         // Nothing of this job's in the log: the nightly trim may just have

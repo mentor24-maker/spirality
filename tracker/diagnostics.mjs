@@ -31,7 +31,7 @@ import { LANES } from '../lib/onboardLanes.mjs';
 import { loadProjectConfig, PROJECT_ENV } from '../lib/projectConfig.mjs';
 import { laneFile } from '../scripts/lib/laneFiles.mjs';
 import { BACKUP_JOB, OFF_MINI_STALE_MS, laneSettings, offMiniCopyState, passLimitMs, readDiskSpace, readLaneLog } from '../scripts/heartbeat.mjs';
-import { heldForDisk, pausedBy, readEarlierTail, readTail, STAGES } from './pipeline.mjs';
+import { heldForDisk, heldFreshMs, pausedBy, readEarlierTail, readTail, STAGES } from './pipeline.mjs';
 import { prToCheck, waitingFor } from './pageData.mjs';
 import { trailComments, visibleProjects } from './pageData-common.mjs';
 import { cardAsk } from './web/render.mjs';
@@ -209,7 +209,7 @@ function laneRow(store, project, name, job, { now, env }) {
   }
   // Held for low disk space: on purpose, so amber and never green or
   // red, the same as the Console's Paused (the runner writes a PAUSED beat).
-  const held = log.readable && job !== 'relay' ? heldForDisk(log.text) : null;
+  const held = log.readable && job !== 'relay' ? heldForDisk(log.text, { now, maxAgeMs: heldFreshMs(set.intervalMs / 1000) }) : null;
   if (held) return row('amber', `Held for disk space: ${held.replace(/^held for disk space: /, '')}`, last);
   const report = hb.recencyReport({
     now,
