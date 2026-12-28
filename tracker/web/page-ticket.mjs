@@ -314,7 +314,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     clearMessageIf('Deleting…');
   });
   const panel = wireEditPanel(t);
-  wireTitleStar(t, panel);
+  titleStar = wireTitleStar(t, panel);
   // The Add Task box (SP-733) files into this ticket's project and stays on this ticket, with whatever is typed on it.
   const again = (opts) => drawTicket(t.id, null, panel?.typed() ?? null, opts);
   wireAddTask(t.project, again, false, null, t.id);
@@ -325,6 +325,7 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
     const keptBox = main.querySelector('form.add-comment textarea');
     if (keptBox) keptBox.value = kept.reply;
     panel?.restore(kept);
+    titleStar?.restore(kept);
   }
   if (said) {
     if (said.message) showMessage(said.message);
@@ -369,6 +370,9 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
  */
 const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outcome: 'How It Ended', topics: 'Topics', priority: 'Priority', tags: 'Tags', assignee: 'Assigned To', status: 'Status', name: 'Name', description: 'Description' });
 
+// The title box of the page drawn last; the Change panel asks it what is typed there so a save keeps it.
+let titleStar = null;
+
 /**
  * The star after the title (SP-775). A click opens a box under the title: a
  * field for his own title (SP-827), there at once and still there when no
@@ -382,9 +386,12 @@ const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outc
 function wireTitleStar(t, panel) {
   const star = main.querySelector('button.title-star');
   const box = main.querySelector('.title-ideas');
-  if (!star || !box) return;
-  let renamed = false;
+  if (!star || !box) return null;
+  // `renaming` holds the run's results from the moment a rename starts (a second Enter or click must not send a second rename).
+  let renaming = false;
   let running = false;
+  // The run's outcome, kept so a box closed and opened again during a run shows that run instead of asking for another.
+  let latest = null;
   const close = () => { box.hidden = true; box.replaceChildren(); box.removeAttribute('data-holds-beat'); star.disabled = false; };
   const line = (text, kind = 'quiet') => {
     const p = document.createElement('p');
@@ -404,13 +411,14 @@ function wireTitleStar(t, panel) {
     }
   };
   const rename = async (title, { own = false } = {}) => {
+    if (renaming) return;
+    renaming = true;
     for (const b of box.querySelectorAll('button, input')) b.disabled = true;
     showMessage({ kind: 'info', text: 'Renaming…' });
     let saved = false;
     try {
       await api('PATCH', `/tickets/${encodeURIComponent(t.id)}`, { name: title, ifVersion: t.version });
       saved = true;
-      renamed = true;
       const stored = await api('GET', `/tickets/${encodeURIComponent(t.id)}`);
       if (stored?.name !== title) throw new Error('the tracker did not answer with the new title.');
     } catch (err) {
@@ -419,42 +427,53 @@ function wireTitleStar(t, panel) {
       if (saved) return show({ text: `Title changed to \u201c${title}\u201d, but it could not be read back (${err.message}). Check the heading.`, error: true }, true);
       // Another save came first: draw the page again so the next pick works.
       if (err instanceof Refused && err.status === 409) return show({ text: `Not renamed: ${MOVED_MESSAGE}${own ? ` Your title was \u201c${title}\u201d.` : ''}`, error: true }, false);
+      renaming = false;
       for (const b of box.querySelectorAll('button, input')) b.disabled = false;
       box.querySelector('button.title-again').disabled = running;
+      paint();
       return showMessage({ kind: 'error', text: `Not renamed: ${err.message}` });
     }
     await show({ text: `Title changed to \u201c${title}\u201d.` }, true);
   };
-  const ask = async () => {
+  // Draw the run's outcome into the open box, if there is one and no rename is under way.
+  const paint = () => {
     const offers = box.querySelector('.title-offers');
-    const again = box.querySelector('button.title-again');
-    running = true;
-    again.disabled = true;
-    offers.replaceChildren(line('Suggesting titles…'));
-    let titles;
-    try {
-      ({ titles } = await api('POST', `/tickets/${encodeURIComponent(t.id)}/suggest-titles`, {}));
-    } catch (err) {
-      if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was not changed.');
-      if (!offers.isConnected) return;
-      offers.replaceChildren(line('No suggestions this time. Write your own title, or press Suggest Again.'));
-      return showMessage({ kind: 'error', text: err instanceof Refused ? err.message : 'No titles could be suggested this time. Try again.' });
-    } finally {
-      running = false;
-      again.disabled = false;
-    }
-    // He renamed the ticket while the run was out: these titles are for the old name.
-    if (renamed) return;
-    // The page was drawn again while the run was out (a comment posted, say): this list is gone, so say so.
-    if (!box.isConnected) return showMessage({ kind: 'info', text: 'The page was redrawn while titles were being suggested, so they were dropped. Click the star again.' });
-    // He closed the box while the run was out.
-    if (!offers.isConnected) return;
+    if (!offers || renaming || !latest) return;
+    if (latest.state === 'running') return void offers.replaceChildren(line('Suggesting titles…'));
+    if (latest.state === 'failed') return void offers.replaceChildren(line('No suggestions this time. Write your own title, or press Suggest Again.'));
+    const { titles } = latest;
     offers.innerHTML = `<ul class="title-choices">${titles.map((title) => `<li><button type="button" class="btn title-idea">${escapeHtml(title)}</button></li>`).join('')}</ul>`;
     const list = offers.querySelector('ul');
     list.querySelectorAll('button.title-idea').forEach((button, at) => button.addEventListener('click', () => rename(titles[at])));
     // Move focus to the first title only if he has not moved it elsewhere (his own title's field, say) while the run was out.
     const active = document.activeElement;
     if (!active || active === document.body || active === star) list.querySelector('button')?.focus();
+  };
+  const ask = async () => {
+    if (running) return paint();
+    running = true;
+    latest = { state: 'running' };
+    const again = box.querySelector('button.title-again');
+    if (again) again.disabled = true;
+    paint();
+    try {
+      const { titles } = await api('POST', `/tickets/${encodeURIComponent(t.id)}/suggest-titles`, {});
+      latest = { state: 'done', titles };
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was not changed.');
+      latest = { state: 'failed' };
+      paint();
+      // The page was drawn again while the run was out, or the box is shut: say nothing about a list nobody sees.
+      if (box.isConnected && !box.hidden) showMessage({ kind: 'error', text: err instanceof Refused ? err.message : 'No titles could be suggested this time. Try again.' });
+      return;
+    } finally {
+      running = false;
+      const idle = box.querySelector('button.title-again');
+      if (idle) idle.disabled = renaming;
+    }
+    // The page was drawn again while the run was out (a comment posted, say): this list is gone, so say so.
+    if (!box.isConnected) return showMessage({ kind: 'info', text: 'The page was redrawn while titles were being suggested, so they were dropped. Click the star again.' });
+    paint();
   };
   const open = () => {
     star.disabled = true;
@@ -472,9 +491,26 @@ function wireTitleStar(t, panel) {
     });
     box.querySelector('button.title-again').addEventListener('click', ask);
     box.querySelector('button.title-keep').addEventListener('click', close);
-    ask();
+    // A run already out is waited for and shown; only otherwise start one.
+    if (running) { box.querySelector('button.title-again').disabled = true; paint(); } else ask();
   };
   star.addEventListener('click', open);
+  return {
+    // The open box's own-title text and cursor, or null when the box is shut.
+    typed() {
+      const input = box.hidden ? null : box.querySelector('#title-own');
+      if (!input) return null;
+      return { text: input.value, start: input.selectionStart, end: input.selectionEnd, focused: document.activeElement === input };
+    },
+    restore(kept) {
+      if (!kept?.title) return;
+      open();
+      const input = box.querySelector('#title-own');
+      input.value = kept.title.text;
+      if (kept.title.focused) input.focus();
+      input.setSelectionRange(kept.title.start ?? kept.title.text.length, kept.title.end ?? kept.title.text.length);
+    },
+  };
 }
 
 /**
@@ -503,6 +539,7 @@ function wireEditPanel(t) {
     tag: field === 'tags' ? '' : tagBox.value,
     name: field !== 'name' && nameBox && nameBox.value !== t.name ? nameBox.value : null,
     description: field !== 'description' && !editor.hidden ? area.value : null,
+    title: titleStar?.typed() ?? null,
   });
   // Draw the ticket again; if that fails the save already happened (or was
   // refused), so say which, and leave the panel held: it shows an old version.

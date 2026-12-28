@@ -2195,7 +2195,13 @@ test('SP-827: the star\'s box has a field for his own title from the start, and 
   // A run only ever fills its own part of the box, so typed text stays.
   const ask = star.slice(star.indexOf('const ask = async'), star.indexOf('const open = '));
   assert.doesNotMatch(ask, /box\.(innerHTML|replaceChildren)|close\(\)/);
-  assert.match(ask, /Write your own title, or press Suggest Again/);
+  assert.match(star, /Write your own title, or press Suggest Again/);
+  // The review's three finds: the typed title is carried across a redraw, a reopened box shows the run already out, and a rename holds the run's results.
+  assert.match(src, /title: titleStar\?\.typed\(\) \?\? null/);
+  assert.match(src, /titleStar\?\.restore\(kept\)/);
+  assert.match(star, /if \(running\) \{[^}]*paint\(\); \} else ask\(\)/);
+  assert.match(star, /if \(!offers \|\| renaming \|\| !latest\) return/);
+  assert.match(star, /if \(renaming\) return;\n    renaming = true;/);
   // A 409 redraws the page, so his words are given back in the message.
   assert.match(star, /Your title was/);
 });
