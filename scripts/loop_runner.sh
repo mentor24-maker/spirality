@@ -907,8 +907,17 @@ read_model() {
 
 # A template with X's, the one form macOS and GNU mktemp both accept.
 PASS_OUT="$(mktemp "${TMPDIR:-/tmp}/$LANE-pass.XXXXXX")"
-trap 'rm -rf "$LOCK" "$PASS_OUT" 2>/dev/null; [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$SYNC_LOCK"' EXIT
+PASS_TMP=""
+PASS_TMP_RELEASE_OK=""
+# The locks go first, so a slow or cut-short delete never leaves them behind;
+# then the pass folder, unless the pass program is still running (a stop signal
+# to the runner alone), when it stays for the next pass's clear-up (SP-810).
+trap 'rm -rf "$LOCK" "$PASS_OUT" 2>/dev/null; [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$SYNC_LOCK"; [ -n "$PASS_TMP" ] && declare -F pass_tmp_exit_remove >/dev/null && pass_tmp_exit_remove "$PASS_TMP" >> "$LOG" 2>&1' EXIT
 
+# One temporary folder per pass, deleted when it ends (SP-810).
+# shellcheck source=lib/pass_tmp.sh
+# A copy of this runner without the file runs on without a pass folder.
+[ -f "$REPO/scripts/lib/pass_tmp.sh" ] && source "$REPO/scripts/lib/pass_tmp.sh"
 # shellcheck source=lib/back_to_main.sh
 source "$REPO/scripts/lib/back_to_main.sh"
 # A pull that changes a file the tracker server loads restarts it, so it runs the new code (SP-150).
@@ -995,6 +1004,17 @@ while true; do
     fi
   else
     echo "[loop-runner] $(date "+%H:%M:%S") main checkout is not on a clean main — not pulling. Every pass runs stale code until it is put back on main." >> "$LOG"
+  fi
+
+  # 1b. Leftover pass folders of this lane's dead passes are cleared every
+  #     turn, before the pause and work checks, so an idle or paused lane
+  #     does not keep them for hours (SP-810). Only when the Spirality this
+  #     lane runs on has the change: Spirality's own lane always (its folder
+  #     is the release), a project's lane once a pass has run on a release that
+  #     has it (PASS_TMP_RELEASE_OK is set at step 4).
+  if [ -n "$OWN" ] && [ -f "$REPO/scripts/lib/pass_tmp.sh" ]; then PASS_TMP_RELEASE_OK=yes; fi
+  if [ -n "$PASS_TMP_RELEASE_OK" ] && declare -F pass_tmp_clear_stale >/dev/null; then
+    pass_tmp_clear_stale "$LANE" "$SKILL" >> "$LOG" 2>&1
   fi
 
   # 2. Paused? First the project's own lane settings and switch (SP-395,
@@ -1123,6 +1143,10 @@ while true; do
     pass_args "$REPO"
   fi
 
+  # Does the Spirality this pass runs from carry the pass folder? A project's
+  # release older than the change does not, and its pass runs as before.
+  PASS_TMP_RELEASE_OK=""
+  [ -f "$RUN_DIR/scripts/lib/pass_tmp.sh" ] && PASS_TMP_RELEASE_OK=yes
   PREV_REAL_PASS="$LAST_REAL_PASS"
   LAST_REAL_PASS="$(date +%s)"
   read_model
@@ -1212,6 +1236,14 @@ while true; do
     [0-9a-f]*-*-*-*-*) PASS_SESSION_ARGS=(--session-id "$PASS_SESSION") ;;
     *) PASS_SESSION=""; PASS_SESSION_ARGS=() ;;
   esac
+  # This pass's own temporary folder (SP-810): first this lane's leftovers
+  # from a pass that died, then a new one, handed to the pass as TMPDIR and
+  # LOOP_PASS_TMP. A failure to make one is logged and the pass runs as before.
+  PASS_TMP=""
+  if [ -n "$PASS_TMP_RELEASE_OK" ] && declare -F pass_tmp_make >/dev/null; then
+    pass_tmp_clear_stale "$LANE" "$SKILL" >> "$LOG" 2>&1
+    pass_tmp_make "$LANE" "$SKILL" >> "$LOG" 2>&1 || PASS_TMP=""
+  fi
   echo "" >> "$LOG"
   # The START line names the model, so the Settings page (tracker/pipeline.mjs)
   # and the time-in-status report can tell which pass ran on what.
@@ -1238,6 +1270,15 @@ while true; do
     CLAUDE_TOKEN=""
     if [ -n "$LANE_DOPPLER_TOKEN" ]; then export DOPPLER_TOKEN="$LANE_DOPPLER_TOKEN"; fi
     LANE_DOPPLER_TOKEN=""
+    if [ -n "$PASS_TMP" ]; then
+      export TMPDIR="$PASS_TMP" LOOP_PASS_TMP="$PASS_TMP"
+      # This subshell outlives a runner killed outright (no exit trap), so
+      # its number goes beside the folder now, not only in the trap.
+      # (sh's parent is this subshell only when it runs here, not in $(...).)
+      sh -c 'echo $PPID' > "$PASS_TMP/.sub" 2>/dev/null
+      pass_tmp_record "$PASS_TMP/.pids" "$(cat "$PASS_TMP/.sub" 2>/dev/null)"
+      rm -f "$PASS_TMP/.sub"
+    fi
     RUN_WITH_TIME_LIMIT_SNAPSHOT="$SNAPSHOT" \
     "$RUN_DIR/scripts/run_with_time_limit.sh" "${LOOP_PASS_LIMIT_SECONDS:-7200}" -- \
       env ${LANE_ENV_PAIRS[@]+"${LANE_ENV_PAIRS[@]}"} "$CLAUDE_BIN" -p "$PROMPT" ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} \
@@ -1253,6 +1294,13 @@ while true; do
   # `claude -p` exits 0 whenever it produced output, so the code is a fact
   # about the process, not a verdict on the pass. The pass's own report is.
   echo "===== $(date "+%Y-%m-%d %H:%M:%S") END /$SKILL (exit $CODE — not a verdict; the pass's report above is) =====" >> "$LOG"
+  # The pass is over, however it ended: its temporary folder goes (SP-810).
+  # One still in use stays, the line says which program, and the next pass of
+  # this lane tries again. Never changes CODE or stops the runner.
+  if [ -n "$PASS_TMP" ]; then
+    pass_tmp_remove "$PASS_TMP" >> "$LOG" 2>&1 || true
+    PASS_TMP=""
+  fi
   # A pass the time limit stopped has no report, so the door is asked to say
   # what it was doing, on the ticket the pass held (lib/passTimeout.js), and
   # to hand that ticket to the operator on its second stop (SP-455). It never
