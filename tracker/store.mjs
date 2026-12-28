@@ -512,6 +512,15 @@ CREATE TABLE IF NOT EXISTS production_sql_texts (
   project     TEXT PRIMARY KEY REFERENCES projects(slug),
   day         TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sql_marks (
+  project     TEXT NOT NULL REFERENCES projects(slug),
+  path        TEXT NOT NULL,
+  mark        TEXT NOT NULL,
+  card        INTEGER NOT NULL,
+  actor       INTEGER NOT NULL REFERENCES actors(id),
+  at          TEXT NOT NULL,
+  PRIMARY KEY (project, path)
+);
 CREATE TABLE IF NOT EXISTS next_suggestion_runs (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   project     TEXT NOT NULL REFERENCES projects(slug),
@@ -2298,6 +2307,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM next_suggestion_runs WHERE project = ?').run(slug);
         db.prepare('DELETE FROM health_reports WHERE project = ?').run(slug);
         db.prepare('DELETE FROM production_sql_texts WHERE project = ?').run(slug);
+        db.prepare('DELETE FROM sql_marks WHERE project = ?').run(slug);
         // Its weekly progress reports (tracker/progressReport.mjs) are about this project only.
         db.prepare('DELETE FROM top_developments WHERE project = ?').run(slug);
         db.prepare('DELETE FROM progress_reports WHERE project = ?').run(slug);
@@ -3363,6 +3373,49 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     sqlCardRows() {
       return db.prepare("SELECT c.id, c.ticket, c.author, c.body, c.created_at, t.name AS ticket_name, t.project FROM comments c JOIN tickets t ON t.id = c.ticket WHERE c.body LIKE '%.sql%' AND c.body LIKE '%NEEDED FROM %' ORDER BY c.id").all()
         .map((r) => ({ id: num(r.id), ticket: r.ticket, ticketName: r.ticket_name, project: r.project, author: num(r.author), body: r.body, createdAt: r.created_at }));
+    },
+
+    /**
+     * The SQL files a person marked on Settings > Database Setup, one
+     * project's: `{ path, mark, card, actor, actorName, at }`, newest first.
+     * `mark` is `run` or `not-needed`; `card` is the newest card comment that
+     * had handed the file over when it was marked.
+     */
+    sqlMarks(project) {
+      return db.prepare('SELECT m.*, a.name AS actor_name FROM sql_marks m LEFT JOIN actors a ON a.id = m.actor WHERE m.project = ? ORDER BY m.at DESC, m.path').all(String(project))
+        .map((r) => ({ path: r.path, mark: r.mark, card: num(r.card), actor: num(r.actor), actorName: r.actor_name ?? null, at: r.at }));
+    },
+
+    /**
+     * Mark SQL files of one project: `files` is `[{ path, card }]`, `mark` is
+     * `run` or `not-needed`. One transaction, each row read back; a file
+     * already marked is marked again (its mark, card, actor and time replaced).
+     * Answers the rows saved.
+     */
+    setSqlMarks({ project, files, mark, actor }) {
+      if (!['run', 'not-needed'].includes(mark)) throw new StoreError('bad-mark', `a SQL mark is "run" or "not-needed", not "${mark}".`);
+      if (!this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
+      if (!Array.isArray(files) || !files.length) throw new StoreError('bad-files', 'name at least one SQL file to mark.');
+      return transaction(() => {
+        const at = now();
+        const put = db.prepare('INSERT INTO sql_marks (project, path, mark, card, actor, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project, path) DO UPDATE SET mark = excluded.mark, card = excluded.card, actor = excluded.actor, at = excluded.at');
+        for (const f of files) put.run(project, String(f.path), mark, Number(f.card), actor, at);
+        const saved = this.sqlMarks(project);
+        for (const f of files) {
+          const row = saved.find((m) => m.path === f.path);
+          if (!row || row.mark !== mark || row.card !== Number(f.card) || row.actor !== actor) {
+            throw new StoreError('write-failed', `the mark on ${f.path} did not read back as written.`);
+          }
+        }
+        return files.map((f) => saved.find((m) => m.path === f.path));
+      });
+    },
+
+    /** Take one file's mark off, read back. Answers true when there was one. */
+    clearSqlMark({ project, path }) {
+      const r = db.prepare('DELETE FROM sql_marks WHERE project = ? AND path = ?').run(String(project), String(path));
+      if (this.sqlMarks(project).some((m) => m.path === path)) throw new StoreError('write-failed', `the mark on ${path} was still there after it was removed.`);
+      return num(r.changes) === 1;
     },
 
     /** A ticket's comments, oldest first. */

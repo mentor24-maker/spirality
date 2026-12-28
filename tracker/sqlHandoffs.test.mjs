@@ -62,9 +62,9 @@ test('the list: rows newest first, one row per file with the newest link and tic
     assert.equal(box.files.find((f) => !f.linked).link, null);
     // The reader sees only their own projects.
     assert.deepEqual(sqlHandoffsOf(store, { only: new Set(['beta']) }).projects, []);
-    // Nothing on it says a file has run.
-    assert.doesNotMatch(renderSqlHandoffs(list), /\b(Applied|Done|Not Run|Already Run)\b/);
-    assert.match(renderSqlHandoffs(list), /The tracker does not record which you ran\./);
+    // Nothing is marked yet, and a reader who is not the operator sees no mark buttons.
+    assert.deepEqual(box.handled, []);
+    assert.doesNotMatch(renderSqlHandoffs(list), /data-mark/);
   } finally { w.cleanup(); }
 });
 

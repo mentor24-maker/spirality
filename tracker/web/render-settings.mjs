@@ -256,37 +256,53 @@ export function productionSqlLine(production) {
   return `Production check: ${production.state}. ${production.note ? `${production.note} ` : ''}(${mountainTime(production.at)})`;
 }
 
+/** The words for a mark, as Already Handled shows it. */
+const MARK_WORDS = { run: 'Run', 'not-needed': 'Not Needed' };
+
 /**
- * The Database Setup tab (SP-824): one closed box per project that has a SQL
- * file, a row per file. Nothing here says a file has run: nothing records
- * that yet. Every word from a card is escaped, and a link is drawn only for
- * an https address.
+ * The Database Setup tab (SP-824, SP-825): one closed box per project that has
+ * a SQL file. Outstanding files first, a row each; marked files in a closed
+ * "Already Handled" list below, with who, when and an Undo. The buttons are
+ * drawn only for the project's operator (`canMark`). Every word from a card is
+ * escaped, and a link is drawn only for an https address.
  */
 export function renderSqlHandoffs(view, open = new Set()) {
   const projects = view?.projects ?? [];
   if (!projects.length) return '<p class="quiet">No SQL files yet: no card has asked you to run one.</p>';
-  const row = (project, f) => {
-    const ticket = f.ticket ? `<a href="/t/${encodeURIComponent(f.ticket)}">${escapeHtml(f.ticket)}</a> ${escapeHtml(f.ticketName ?? '')}` : '';
-    if (!f.linked || !httpsOnly(f.link)) {
-      return `<tr data-path="${escapeHtml(f.path)}"><td class="label">${escapeHtml(f.name)}<span class="in-effect">Named on the card, no link</span></td><td>${ticket}</td><td>${escapeHtml(mountainTime(f.at))}</td><td class="actions"></td></tr>`;
-    }
-    const name = `<a href="${escapeHtml(f.link)}" rel="noopener noreferrer" target="_blank">${escapeHtml(f.name)}</a>`;
-    const copy = `<button type="button" class="action" data-copy-sql data-project="${escapeHtml(project.slug)}" data-path="${escapeHtml(f.path)}" data-ref="${escapeHtml(f.ref)}" aria-label="Copy SQL" title="Copy SQL">${COPY_ICON}</button>`;
-    return `<tr data-path="${escapeHtml(f.path)}"><td class="label">${name}<span class="in-effect">${escapeHtml(f.path)}</span></td><td>${ticket}</td><td>${escapeHtml(mountainTime(f.at))}</td><td class="actions">${copy}${supabaseLink(project, 'Open Supabase')}</td></tr>`;
-  };
   const supabaseLink = (project, label) => (project.openUrl && httpsOnly(project.openUrl)
     ? `<a class="btn btn-sm" href="${escapeHtml(project.openUrl)}" rel="noopener noreferrer" target="_blank">${label}</a>` : '');
+  const fileData = (project, f) => `data-project="${escapeHtml(project.slug)}" data-path="${escapeHtml(f.path)}" data-card="${escapeHtml(String(f.card))}"`;
+  const markButtons = (project, f) => (project.canMark
+    ? `<button type="button" class="btn btn-sm" data-mark="run" ${fileData(project, f)}>Mark as Run</button><button type="button" class="btn btn-sm" data-mark="not-needed" ${fileData(project, f)}>Not Needed</button>` : '');
+  const ticketOf = (f) => (f.ticket ? `<a href="/t/${encodeURIComponent(f.ticket)}">${escapeHtml(f.ticket)}</a> ${escapeHtml(f.ticketName ?? '')}` : '');
+  const nameOf = (f) => (f.linked && httpsOnly(f.link)
+    ? `<a href="${escapeHtml(f.link)}" rel="noopener noreferrer" target="_blank">${escapeHtml(f.name)}</a><span class="in-effect">${escapeHtml(f.path)}</span>`
+    : `${escapeHtml(f.name)}<span class="in-effect">Named on the card, no link</span>`);
+  const row = (project, f) => {
+    const copy = f.linked && httpsOnly(f.link)
+      ? `<button type="button" class="action" data-copy-sql data-project="${escapeHtml(project.slug)}" data-path="${escapeHtml(f.path)}" data-ref="${escapeHtml(f.ref)}" aria-label="Copy SQL" title="Copy SQL">${COPY_ICON}</button>${supabaseLink(project, 'Open Supabase')}` : '';
+    return `<tr data-path="${escapeHtml(f.path)}"><td class="label">${nameOf(f)}</td><td>${ticketOf(f)}</td><td>${escapeHtml(mountainTime(f.at))}</td><td class="actions">${copy}${markButtons(project, f)}</td></tr>`;
+  };
+  const handledRow = (project, f) => `<tr data-path="${escapeHtml(f.path)}"><td class="label">${nameOf(f)}</td><td>${ticketOf(f)}</td><td>${escapeHtml(MARK_WORDS[f.mark] ?? f.mark)}: ${escapeHtml(f.markedBy ?? 'someone')}, ${escapeHtml(mountainTime(f.markedAt))}</td><td class="actions">${project.canMark ? `<button type="button" class="btn btn-sm" data-undo-mark ${fileData(project, f)}>Undo</button>` : ''}</td></tr>`;
   const box = (p) => {
     const none = p.openUrl && httpsOnly(p.openUrl) ? supabaseLink(p, 'Open Supabase')
       : `<span class="quiet">No Supabase address yet. <a href="/projects/${encodeURIComponent(p.slug)}/edit">Add one on the project's edit form</a>.</span>`;
+    const handled = p.handled ?? [];
+    const all = p.canMark && p.files.length ? ` <button type="button" class="btn btn-sm" data-mark-all data-project="${escapeHtml(p.slug)}" data-name="${escapeHtml(p.name)}">Mark All as Run</button>` : '';
+    const outstanding = p.files.length
+      ? `<div class="table-wrap"><table class="projects"><thead><tr><th>File</th><th>Ticket</th><th>Last Asked For</th><th class="actions">Actions</th></tr></thead><tbody>${p.files.map((f) => row(p, f)).join('')}</tbody></table></div>`
+      : '<p class="quiet">Nothing is outstanding: every file has been marked.</p>';
+    const done = handled.length
+      ? `<details class="sql-handled"><summary>Already Handled (${handled.length})</summary><div class="table-wrap"><table class="projects"><thead><tr><th>File</th><th>Ticket</th><th>Marked</th><th class="actions">Actions</th></tr></thead><tbody>${handled.map((f) => handledRow(p, f)).join('')}</tbody></table></div></details>` : '';
     return `<details class="pipeline-controls sql-handoffs" data-project="${escapeHtml(p.slug)}"${open.has(p.slug) ? ' open' : ''}>
       <summary>${escapeHtml(p.name)} (${p.files.length} ${filesWord(p.files.length)})</summary>
       <div class="project-body">
         <p class="quiet">${escapeHtml(productionSqlLine(p.production))}</p>
-        <p>${none}</p>
-        <div class="table-wrap"><table class="projects"><thead><tr><th>File</th><th>Ticket</th><th>Last Asked For</th><th class="actions">Actions</th></tr></thead><tbody>${p.files.map((f) => row(p, f)).join('')}</tbody></table></div>
+        <p>${none}${all}</p>
+        ${outstanding}
+        ${done}
       </div>
     </details>`;
   };
-  return `<p class="quiet">Every SQL file a card asked you to run, whether or not it has been run since. The tracker does not record which you ran.</p>${projects.map(box).join('')}`;
+  return `<p class="quiet">Every SQL file a card asked you to run that you have not marked. A file asked for again on a newer card comes back here. Marking one records it for your reference only; the red production banner clears only when the production check reads the database.</p>${projects.map(box).join('')}`;
 }

@@ -7,8 +7,9 @@
  * holds the card's "NEEDED FROM DANE:" banner. Only that part is read, so his
  * own words, a card's fenced or quoted words and a plain loop comment never
  * add a row. A file in a run block (DOCTRINE 6.5) has a link to its commit; a
- * file only named in a card's words has none and says so. Nothing here says a
- * file has run: nothing records that (SP-825 adds the record).
+ * file only named in a card's words has none and says so. A file a person
+ * marked (SP-825: Mark as Run, Not Needed) leaves the outstanding list for
+ * `handled`, until a card newer than its mark hands it over again.
  *
  * Three parts, so tests and the demo never call GitHub:
  *
@@ -110,11 +111,12 @@ function productionLine(reports, now) {
  * The tab's list: `{ projects: [{ slug, name, supabaseUrl, openUrl, production,
  * files }] }` for each project in `only` (a Set of slugs, or null for all)
  * that has at least one file. A file is `{ path, name, linked, link, repo,
- * ref, ticket, ticketName, at }`, newest first; a file asked for twice is one
+ * ref, ticket, ticketName, at, card }`, newest first (`card` is the newest card's
+ * comment id, which a mark remembers); a file asked for twice is one
  * row with the newest card's link and ticket. A file only named in words has
  * `linked: false` and no link.
  */
-export function sqlHandoffsOf(store, { only = null, now = Date.now() } = {}) {
+export function sqlHandoffsOf(store, { only = null, now = Date.now(), reader = null } = {}) {
   const visible = store.listProjects().filter((p) => only == null || only.has(p.slug));
   const slugs = new Set(visible.map((p) => p.slug));
   const kinds = new Map();
@@ -145,17 +147,45 @@ export function sqlHandoffsOf(store, { only = null, now = Date.now() } = {}) {
   }
   const projects = [];
   for (const p of visible) {
-    const files = rows.get(p.slug).sort((a, b) => b.commentId - a.commentId || a.order - b.order)
-      .map(({ commentId: _id, order: _order, ...r }) => ({ ...r, name: baseName(r.path) }));
-    if (!files.length) continue;
+    const all = rows.get(p.slug).sort((a, b) => b.commentId - a.commentId || a.order - b.order)
+      .map(({ commentId, order: _order, ...r }) => ({ ...r, card: commentId, name: baseName(r.path) }));
+    // A mark holds only while no newer card has handed the file over again.
+    const marks = new Map(store.sqlMarks(p.slug).map((m) => [m.path, m]));
+    const files = [];
+    const handled = [];
+    for (const f of all) {
+      const m = marks.get(f.path);
+      if (m && m.card >= f.card) handled.push({ ...f, mark: m.mark, markedBy: m.actorName, markedAt: m.at });
+      else files.push(f);
+    }
+    handled.sort((a, b) => String(b.markedAt).localeCompare(String(a.markedAt)));
+    if (!all.length) continue;
     projects.push({
       slug: p.slug, name: p.name,
       supabaseUrl: p.supabaseUrl ?? null, openUrl: supabaseOpenUrl(p.supabaseUrl),
       production: productionLine(store.healthReports(p.slug), now),
-      files,
+      canMark: !!reader && reader.kind === 'human' && p.operator === reader.id,
+      files, handled,
     });
   }
   return { projects };
+}
+
+/**
+ * The files a mark request names, each checked against the project's list as
+ * it stands: `{ files }` of `{ path, card }` that are all outstanding with
+ * exactly that card, or `{ stale }` naming the first that is not (it was
+ * handed over again, or marked, since the page drew).
+ */
+export function markable(list, slug, asked) {
+  const project = list.projects.find((p) => p.slug === slug);
+  const files = [];
+  for (const a of asked) {
+    const f = project?.files.find((x) => x.path === a.path && x.card === a.card);
+    if (!f) return { stale: String(a.path) };
+    files.push({ path: f.path, card: f.card });
+  }
+  return { files };
 }
 
 /**

@@ -546,8 +546,16 @@ run, read from the cards themselves (`tracker/sqlHandoffs.mjs`), each row with
 the file linked at the commit its card named, its ticket, when it was last
 asked for, a copy icon that puts that file's SQL on the clipboard, and Open
 Supabase (the project's optional Supabase Address, set on its edit form).
-Nothing records which files he ran, so the list says so and never marks one
-(a later ticket adds the record). Two reads serve it: `GET /sql-handoffs` and
+A file he has dealt with is marked (SP-825): Mark as Run or Not Needed on each
+row, Mark All as Run on the box (after a question naming the project and the
+count), each moving the file to a closed Already Handled list that shows the
+mark, who and when, with Undo. The mark is stored per project and file in
+`sql_marks` with the newest card's comment id, so a card that hands the file
+over again brings it back. Only the project's operator, signed in as a person,
+sets or undoes one (`POST /sql-handoffs/marks`, `/marks/undo`; a loop or another
+person is 403 and nothing is saved; a list that changed since the page drew is
+409). The marks never touch the production banner, text or bell. Deleting a
+project deletes its marks. Two reads serve it: `GET /sql-handoffs` and
 `GET /sql-handoffs/file`, which serves only a file and commit already on the list.
 It also holds the stage colours and, under them,
 **Pipeline Controls** (SP-224): for each project the reader may see, how
