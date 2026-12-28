@@ -17,3 +17,5 @@ pass, says so in the log with the commit, and carries on by itself once main is
 green. Nothing is switched off and nobody has to type anything. A build or
 merge commit that cannot be read still counts as "could not verify", never as
 healthy.
+
+**Review fixes.** A "resume auto-merging" now answers only old entries that have no recorded merge commit, so a build still running or unreadable when Dane resumed is still read. A red build is always reported first, even when something else went unchecked in the same pass. A main build that is red but has no recorded answer yet holds the pass instead of being waved through. The hold also ignores pull request runs and skips a commit while any of its workflows is still running.

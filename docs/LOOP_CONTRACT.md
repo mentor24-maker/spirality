@@ -1234,12 +1234,17 @@ writes nothing more than before. With lanes listed it runs
   names the pull request and posts one alarm; still running, no run yet or
   cancelled is no verdict and is asked again. Every merge in the ledger is
   checked, so a later merge cannot hide an earlier one's red build. An entry
-  with no verdict that is older than Dane's newest "resume auto-merging" is
-  already answered, so the resume sticks. An unreadable build or merge
-  commit goes under "could not fully verify".
+  with no recorded merge commit and no verdict that is older than Dane's
+  newest "resume auto-merging" was written before this rule and is already
+  answered, so the resume sticks; an entry that has a commit is still read
+  after a resume. A red build is reported first, even when something else
+  went unchecked in the same pass. An unreadable build or merge commit goes
+  under "could not fully verify".
 - **Main red from another change holds the pass.** While the newest finished
-  build on main is red and is not an auto-merged change's own, no lane
-  merges. The log names the commit; nothing is latched or alarmed, and the
+  build on main is red and is not an auto-merged change's own (a commit
+  whose red build was already answered), no lane merges. A commit counts as
+  finished only when every one of its runs has; a pull request's run does not
+  count. The log names the commit; nothing is latched or alarmed, and the
   next pass with a green main carries on by itself, with nothing for Dane to
   type.
 - The stop and resume phrases are read from the bus (`busProject`) and from

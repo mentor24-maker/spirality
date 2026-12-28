@@ -1255,12 +1255,14 @@ function laneIo(repo) {
     // Main's newest FINISHED build, with the commit it ran on (SP-832): the
     // relay holds a pass when it is red and is not an auto-merged change's own.
     mainBuildIsRed: (onRepo) => {
-      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--limit', '30', '--json', 'conclusion,status,createdAt,headSha']);
+      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--limit', '30', '--json', 'conclusion,status,createdAt,headSha,event']);
       if (!out.ok) return { known: false, red: false, why: 'could not read the build history for main' };
       try {
         const runs = JSON.parse(out.stdout);
         if (!Array.isArray(runs)) return { known: false, red: false, why: 'the build history for main was unparseable' };
-        return { known: true, ...(newestFinishedBuild(runs) || { red: false }) };
+        // A fork's pull request can have a branch named main: only runs of main itself count.
+        const own = runs.filter((r) => !/^pull_request/.test(String(r && r.event || '')));
+        return { known: true, ...(newestFinishedBuild(own) || { red: false }) };
       } catch {
         return { known: false, red: false, why: 'the build history for main was unparseable' };
       }
