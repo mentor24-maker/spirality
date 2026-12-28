@@ -288,7 +288,7 @@ function createAlarmChannel({
     }
     wanted.attempts += 1;
     try {
-      await sendText({ to: project.alertPhone, text: alarmText({ ticketId: ticket.id, projectName: project.name, text: wanted.text, pageUrl, projectSlug: project.slug }) });
+      await sendText({ to: project.alertPhone, text: alarmText({ projectName: project.name, text: wanted.text, pageUrl }) });
     } catch (err) {
       const ms = waitFor(wanted.attempts);
       wanted.notBefore = now() + ms;
