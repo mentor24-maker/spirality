@@ -714,8 +714,14 @@ worktrees filled the Mini's disk, so each project's relay pass now runs
   and writes neither the stamp nor the log file.
 
 Spirality's own relay also runs it for each project whose relay runs its own
-wizard copy (SP-500), leaving out any whose manifest sets `ownLanes`
-(SP-662): that project runs its own lanes and its folders are its own.
+wizard copy (SP-500), a project whose manifest sets `ownLanes` included
+(SP-807; SP-662 had left it out): `ownLanes` stops the installer, releases and
+lane tokens, not this clean-up. After the sweep the relay reads, for every
+project with a `*.relay.plist` on the machine, when its last clean-up finished
+(`<logDir>/<lane>-relay.worktree-cleanup`). A project more than 24 hours behind,
+with no usable stamp after its first day, or one the sweep had to skip puts one
+message starting `ALARM:` on Spirality's bus (texted to Dane), at most one a
+day per project; a project paused on the Settings page raises none.
 
 ### The temporary-folder sweep
 

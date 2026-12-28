@@ -127,3 +127,25 @@ test('the lane name is read from laneName, else the slug, and a bad one falls ba
   const cli = spawnSync('node', [HELPER, '--agents', s.agents, '--repo', s.repo], { encoding: 'utf8' });
   assert.match(cli.stdout, new RegExp(`^project\\tcassidy\\t${a}\\tphoebe$`, 'm'));
 });
+
+test('a project whose manifest sets ownLanes is listed like any other (SP-807)', (t) => {
+  const s = setup(t);
+  const apart = s.project('apart', { projectSlug: 'apart', ownLanes: 'X-1' });
+  s.relay('com.apart.relay', join(apart, 'scripts', 'run_relay.sh'), apart);
+  assert.deepEqual(wizardRelays({ agentsDir: s.agents, repo: s.repo }), [
+    { plist: join(s.agents, 'com.apart.relay.plist'), project: { slug: 'apart', checkout: apart, lane: 'apart' } },
+  ]);
+});
+
+test('--all lists every relay, Spirality\'s own and the ones on its script included (SP-807)', (t) => {
+  const s = setup(t);
+  writeFileSync(join(s.repo, 'spirality.project.json'), JSON.stringify({ projectSlug: 'spirality' }));
+  const own = join(s.repo, 'scripts', 'run_relay.sh');
+  const other = s.project('other', { projectSlug: 'other' });
+  const third = s.project('third', { projectSlug: 'third' });
+  s.relay('com.a.relay', own, s.repo);
+  s.relay('com.b.relay', own, third);
+  s.relay('com.c.relay', join(other, 'scripts', 'run_relay.sh'), other);
+  const slugs = wizardRelays({ agentsDir: s.agents, repo: s.repo, all: true }).map((r) => r.project.slug);
+  assert.deepEqual(slugs, ['spirality', 'third', 'other']);
+});
