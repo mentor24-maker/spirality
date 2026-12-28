@@ -1246,7 +1246,10 @@ writes nothing more than before. With lanes listed it runs
   finished only when every one of its runs has; a pull request's run does not
   count. The log names the commit; nothing is latched or alarmed, and the
   next pass with a green main carries on by itself, with nothing for Dane to
-  type.
+  type. A pass that holds also frees the merge window if one of this lane's
+  own tickets took it, so a long hold never reads as a stuck merge. The
+  24-hour limit on an announcement is a safety rule and stays: one announced
+  more than a day before main is green again is cancelled, not merged.
 - The stop and resume phrases are read from the bus (`busProject`) and from
   every ticket the relay read that pass (`Ready to launch` and `Needs your
   input`); a stop is kept in the ledger. An unreadable bus or ledger, or a

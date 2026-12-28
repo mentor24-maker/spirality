@@ -1269,12 +1269,13 @@ function laneIo(repo) {
     },
     // The build of ONE commit on main: 'green', 'red' or 'pending' (SP-832).
     buildOfCommit: (onRepo, sha) => {
-      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--commit', String(sha), '--limit', '30', '--json', 'conclusion,status']);
+      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--commit', String(sha), '--limit', '30', '--json', 'conclusion,status,event']);
       if (!out.ok) return { known: false, why: `could not read the build for commit ${String(sha).slice(0, 12)}` };
       try {
         const runs = JSON.parse(out.stdout);
         if (!Array.isArray(runs)) return { known: false, why: `the build for commit ${String(sha).slice(0, 12)} was unparseable` };
-        return { known: true, state: classifyCommitRuns(runs) };
+        // Same filter as mainBuildIsRed: a pull request run can share main's branch and commit.
+        return { known: true, state: classifyCommitRuns(runs.filter((r) => !/^pull_request/.test(String(r && r.event || '')))) };
       } catch {
         return { known: false, why: `the build for commit ${String(sha).slice(0, 12)} was unparseable` };
       }
