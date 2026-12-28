@@ -161,17 +161,18 @@ relay_worktree_cleanup_note_run() {
 }
 
 run_relay_worktree_cleanup() {
-  local repo="$1" limit="$2" stamp_file="$3" log_file="$4" dry="" nobus="" flag status out count
+  local repo="$1" limit="$2" stamp_file="$3" log_file="$4" dry="" nobus="" noslim="" flag status out count
   local args=(stale-worktrees --remove)
   shift 4
   for flag in "$@"; do
-    case "$flag" in --dry-run) dry="--dry-run" ;; --no-bus) nobus=yes ;; esac
+    case "$flag" in --dry-run) dry="--dry-run" ;; --no-bus) nobus=yes ;; --no-slim) noslim=yes ;; esac
   done
   if [ "$dry" = "--dry-run" ]; then
     args+=(--dry-run)
   elif ! relay_worktree_cleanup_due "$stamp_file"; then
     return 0
   fi
+  [ -n "$noslim" ] && args+=(--no-slim)
   [ -z "$dry" ] && rm -f "$stamp_file.force"
   # Where the command's lines go: the log file, or for a dry run (which
   # writes nothing) a temporary one removed below.
@@ -266,6 +267,9 @@ run_relay_worktree_sweep() {
         # 3.2 under `set -u` ends the script on a bare "${empty[@]}": on
         # 2026-12-15 that stopped every relay pass before its END line (SP-597).
         pflags=("${flags[@]+"${flags[@]}"}")
+        # The sweep is for projects on their own copy of the loop: its build skill does not
+        # reinstall packages in a reused worktree, so their packages are never slimmed (SP-812).
+        pflags+=(--no-slim)
         local pbus=""
         if pbus="$(cd "$repo" && SPIRALITY_PROJECT="$b" SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 node "$repo/scripts/project_config.mjs" busProject 2>/dev/null </dev/null)" && [ -z "$pbus" ]; then
           pflags+=(--no-bus)

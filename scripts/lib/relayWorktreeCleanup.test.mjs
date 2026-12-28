@@ -270,7 +270,7 @@ test('the sweep clears each wizard project from Spirality\'s folder with its own
   const r = sweep(s);
   const calls = s.calls();
   assert.equal(calls.length, 2, calls.join('\n'));
-  assert.match(calls[0], new RegExp(`^${s.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} project=.*projects/alpha run --silent clickup -- stale-worktrees --remove$`));
+  assert.match(calls[0], new RegExp(`^${s.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} project=.*projects/alpha run --silent clickup -- stale-worktrees --remove --no-slim$`));
   assert.match(calls[1], /project=.*projects\/beta /);
   assert.match(r.stdout, /^\[relay\] worktrees \(alpha\): 1 removed, 1 kept, 0 failed \(each worktree's line is in .*logs\/alpha-worktree-cleanup\.log\)$/m);
   assert.match(r.stdout, /^\[relay\] worktrees \(beta\): 1 removed/m);
@@ -316,7 +316,7 @@ test('a project with no manifest is said once a day as skipped and the others st
 test('a dry run sweeps every project with --dry-run and writes no stamp or log', (t) => {
   const s = sweepScratch(t, { alpha: true, bare: false });
   const r = sweep(s, ['--dry-run'], { NPM_COUNT: '4 would be removed, 1 kept, 0 failed' });
-  assert.match(s.calls()[0], /stale-worktrees --remove --dry-run$/);
+  assert.match(s.calls()[0], /stale-worktrees --remove --dry-run --no-slim$/);
   assert.match(r.stdout, /^\[relay\] worktrees \(alpha\): 4 would be removed, 1 kept, 0 failed \(a dry run/m);
   assert.match(r.stdout, /skipped .*com\.bare\.relay\.plist/);
   assert.equal(existsSync(join(s.repo, 'logs', 'alpha-relay.worktree-cleanup')), false);

@@ -134,7 +134,7 @@ import {
 } from '../lib/passHandback.js';
 import { runGh, ghFailure } from './lib/ghRun.mjs';
 import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLine, countLine, folderName, removalPlan, removalLine, failedLine, removalCountLine } from '../lib/staleWorktrees.js';
-import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programBlocking, splitToolFiles, setAside, folderKb, newestEditMs, slimFolders, onSlimList } from '../lib/worktreeFacts.mjs';
+import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programBlocking, splitToolFiles, setAside, folderKb, newestEditMs, slimFolders, onSlimList, folderWrittenMs } from '../lib/worktreeFacts.mjs';
 import { slimPlan, runSlim, slimCountLine } from '../lib/slimWorktrees.js';
 
 // ── The ids, written down once ───────────────────────────────────────────────
@@ -1748,9 +1748,9 @@ if (cmd === 'whoami') {
     return Boolean(e.head) && spawnSync('git', ['merge-base', '--is-ancestor', e.head, 'origin/main'], { cwd: GIT_CWD }).status === 0;
   };
   const tickets = new Map();
-  const ticketFor = async (id) => {
+  const ticketFor = async (id, again = false) => {
     const key = id.toLowerCase();
-    if (!tickets.has(key)) {
+    if (again || !tickets.has(key)) {
       let reading;
       try {
         const out = await tracker.getTask(id);
@@ -1873,7 +1873,9 @@ if (cmd === 'whoami') {
   // (lib/slimWorktrees.js decides; worktreeFacts.mjs slimFolders deletes).
   let slimLine = '';
   let slimFailed = 0;
-  {
+  // --no-slim: a project whose lanes run their own copy of the loop, whose skills do not reinstall packages in a reused worktree (the relay's sweep passes it).
+  if (flag('no-slim')) console.log('packages: not cleared, this project runs its own copy of the loop and may not reinstall them');
+  else {
     const { readDiskSpace } = await import('./heartbeat.mjs');
     const { default: diskHold } = await import('../lib/diskHold.js');
     let limitsRead;
@@ -1899,28 +1901,43 @@ if (cmd === 'whoami') {
     else {
       const idleNow = Date.now();
       const entries = [];
-      for (const r of read) {
-        if (gonePaths.has(r.w.path)) continue;
+      const slimmable = (p) => onSlimList(p, project.slimmableFolders ?? []);
+      // Everything slimPlan needs, read now. `ticket` is the reading to use: the one taken at the start for the first plan, a fresh one just before a deletion.
+      const factsFor = (r, ticket, programsNow) => {
         const fresh = readFiles(r.w.path);
         const touchedMs = r.w.touchedMs;
-        const w = {
+        return {
           self: r.w.self, locked: r.w.locked, unread: !fresh, ignored: fresh?.ignored ?? null, touchedMs,
           newestEditMs: fresh ? newestEditMs(r.w.path, fresh.changed) : NaN,
-          program: programBlocking(programs, realOf(r.w.path)),
+          program: programBlocking(programsNow, realOf(r.w.path)),
           hasPr: Boolean(r.pr),
+          ticketId: ticket?.id || '',
           // A pull request that is finished is named, not read (`unread` then only means that): it may be slimmed. A ticket that could not be read (`problem`) keeps the folder.
-          ticketProblem: Boolean(r.ticket?.problem),
-          ticketStatus: r.ticket && !r.ticket.problem && !r.ticket.unread ? statusOf(r.ticket) : '',
+          ticketProblem: Boolean(ticket?.problem),
+          ticketStatus: ticket && !ticket.problem && !ticket.unread ? statusOf(ticket) : '',
         };
-        entries.push({ folder: folderName(r.w.path), path: r.w.path, touchedMs: Number.isFinite(touchedMs) ? touchedMs : 0, plan: slimPlan(w, { nowMs: idleNow, isRebuildable: (p) => onSlimList(p, project.slimmableFolders ?? []) }) });
+      };
+      const planFor = (r, w, nowMs) => slimPlan(w, { nowMs, isRebuildable: slimmable, mtimeOf: (f) => folderWrittenMs(r.w.path, f) });
+      const byPath = new Map();
+      for (const r of read) {
+        if (gonePaths.has(r.w.path)) continue;
+        byPath.set(r.w.path, r);
+        const touchedMs = r.w.touchedMs;
+        entries.push({ folder: folderName(r.w.path), path: r.w.path, touchedMs: Number.isFinite(touchedMs) ? touchedMs : 0, plan: planFor(r, factsFor(r, r.ticket, programs), idleNow) });
       }
-      const result = runSlim({
+      // The whole pass keeps inside the relay's 900 seconds: it stops starting new worktrees at 600 seconds from the command's start (the removals before it count).
+      const budgetMs = Math.max(1, Number(process.env.SPIRALITY_SLIM_BUDGET_SECONDS) || 600) * 1000;
+      const result = await runSlim({
         entries, freeBytes: freeNow, stopAtBytes: limitBytes, dryRun,
-        slim: (e) => {
-          // The programs are read again just before the folders go.
-          const again = programBlocking(readPrograms(), realOf(e.path));
-          if (typeof again !== 'string' || again) return { ok: false, kb: null, error: again ? `a running program is using it: ${again}` : 'whether a program is using it could not be checked' };
-          return slimFolders(e.path, e.plan.folders);
+        deadlineMs: Date.now() - process.uptime() * 1000 + budgetMs,
+        slim: async (e) => {
+          // Everything is read again just before the folders go: the ticket, the last-used time, the files and the programs (a pass may have taken the folder up since the first reading).
+          const r = byPath.get(e.path);
+          const ticketNow = r.ticket?.id && String(r.pr?.state).toUpperCase() === 'OPEN' ? await ticketFor(r.ticket.id, true) : r.ticket;
+          const again = { ...r, w: { ...r.w, touchedMs: touchedAt(e.path) } };
+          const replan = planFor(again, factsFor(again, ticketNow, readPrograms()), Date.now());
+          if (!replan.slim) return { kept: `read again just before deleting: ${replan.why}` };
+          return slimFolders(e.path, replan.folders);
         },
       });
       for (const l of result.lines) console.log(l);

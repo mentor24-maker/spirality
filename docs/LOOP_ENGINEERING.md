@@ -681,7 +681,13 @@ manifest's `slimmableFolders`; never a file, `.env*`, `supabase/` or anything el
 the clean-up's wider rebuildable list holds) and stops the moment free space is back
 above the limit. Idle means nothing in it changed for six hours, no program uses it
 (Docker mounts included), it is not locked, it has a pull request, and its ticket was
-read and is not in Building. A pass that takes such a worktree up again always runs
+read and is not in Building (the ticket, the last-used time, the files and the
+programs are read again just before each deletion; a folder written in the last six
+hours, a root-level `node_modules` aside, counts as in use; a nested `node_modules`,
+a listed folder holding a `.env*` or `supabase` file, and a pull request naming no
+ticket are all kept; it stops starting new worktrees 600 seconds into the command;
+`--no-slim`, which the sweep for projects on their own copy of the loop passes, turns
+it off). A pass that takes such a worktree up again always runs
 `npm ci` first (both skills say so), because a run stopped part way can leave a
 half-deleted `node_modules`. One line, `packages cleared: N worktrees, X recovered,
 F failed`, goes to the log and the relay line.
