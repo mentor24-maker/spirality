@@ -2170,7 +2170,7 @@ test('SP-775 rework: the star keeps typed text, focus, the 409 redraw and an hon
   // Typed text rides every redraw, as the Change panel's saves do.
     assert.match(star, /drawTicket\(t\.id, said, panel\?\.typed\(\) \?\? null\)/);
   // A 409 draws the page again so the next pick works.
-  assert.match(star, /status === 409\) return show\(\{ text: `Not renamed: \$\{MOVED_MESSAGE\}`, error: true \}, false\)/);
+  assert.match(star, /status === 409\) return show\(\{ text: `Not renamed: \$\{MOVED_MESSAGE\}[^\n]*`, error: true \}, false\)/);
   // A failed read-back after a good save is not "Not renamed".
   assert.match(star, /saved = true;/);
   assert.match(star, /could not be read back/);
@@ -2182,4 +2182,20 @@ test('SP-775 rework: the star keeps typed text, focus, the 409 redraw and an hon
   assert.match(css, /\.title-choices \.title-idea \{[^}]*white-space: normal;[^}]*max-width: 100%;|\.title-choices \.title-idea \{[^}]*max-width: 100%;[^}]*white-space: normal;/);
   // A long title wraps to more lines: the button grows instead of fixing its height.
   assert.match(css, /\.title-choices \.title-idea \{[^}]*height: auto;[^}]*min-height: var\(--btn-height\);/);
+});
+
+test('SP-827: the star\'s box has a field for his own title from the start, and keeps it when suggestions arrive or fail', () => {
+  const src = readFileSync(WEB('page-ticket.mjs'), 'utf8');
+  const star = src.slice(src.indexOf('function wireTitleStar'), src.indexOf('function wireEditPanel'));
+  assert.match(star, /<label for="title-own">Write My Own Title<\/label>/);
+  assert.match(star, /class="btn btn-save">Use My Title</);
+  assert.match(star, /rename\(title, \{ own: true \}\)/);
+  // The box is drawn, then the run starts: the field never waits for it.
+  assert.ok(star.indexOf('form class="title-own"') < star.lastIndexOf('ask();'));
+  // A run only ever fills its own part of the box, so typed text stays.
+  const ask = star.slice(star.indexOf('const ask = async'), star.indexOf('const open = '));
+  assert.doesNotMatch(ask, /box\.(innerHTML|replaceChildren)|close\(\)/);
+  assert.match(ask, /Write your own title, or press Suggest Again/);
+  // A 409 redraws the page, so his words are given back in the message.
+  assert.match(star, /Your title was/);
 });

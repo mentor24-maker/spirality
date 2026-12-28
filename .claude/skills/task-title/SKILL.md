@@ -17,6 +17,31 @@ about: >
 A title is an instruction Dane could give out loud: **do this, to that, in
 this place.** He scans a list of them; each must be understood at a glance.
 
+## First: would a stranger understand it?
+
+Read the title as someone who has never opened the ticket. If they could not
+say what will be different when it is done, it fails, however well it keeps
+the rule below.
+
+- **Never use a name the spec made up.** A screen, section or button that does
+  not exist yet means nothing to the reader. Say what the person will be able
+  to do, in everyday words.
+- **A button's name must not run into the sentence.** "Add Mark as Run
+  buttons" cannot be read at once. Describe the button by what it does; when
+  an existing name is needed and reads as part of the sentence, put it in
+  single quotes: "Add 'All Projects' option to dropdown on Topics".
+- **A slice stands alone.** Name what this slice gives the person, never a
+  piece of its sister ticket's design.
+
+## Learn from the titles Dane changed
+
+When he changes a title, the old one was wrong and the new one is how he says
+it. Before naming a ticket, a loop or session reads his newest changes, old
+title then new, with `npm run clickup -- title-examples`; a title suggestion
+run is given them in its input. Copy how he words things, never what those
+tickets were about. If the command fails or prints none, the rule here is
+enough: carry on.
+
 ## The rule
 
 - **Fewer than 12 words, always; 5 to 10 words preferred.** Fewer than 5 is
@@ -51,6 +76,7 @@ Action first:
 | Search box on the filter bar is hard to find | Move Search field to the same row as the filters |
 | Tweaks to Tasks header | Keep the Tasks filter bar on one row at 1024 pixels wide |
 | Claude account in use is not visible anywhere | Show the Claude account in use on the Reporting page |
+| Add Mark as Run buttons to Database Setup in Settings | Add buttons in Settings to mark SQL files as run |
 | Color coding of task backgrounds | Remove color coding of task backgrounds in Live stage |
 
 Place first (the page comes first, then the instruction):
@@ -63,7 +89,8 @@ Place first (the page comes first, then the instruction):
 
 ## Checking a title
 
-Count the words (under 12); read the first one (a verb, or "On <page>," then a verb?); look for a colon or a
+Read it as a stranger: is it clear what will change, with no made-up name in
+it? Count the words (under 12); read the first one (a verb, or "On <page>," then a verb?); look for a colon or a
 clause that explains why. Any of those fails: rewrite, moving the why into the
 description. A title that cannot be improved without changing the asker's
 meaning stays as they wrote it.

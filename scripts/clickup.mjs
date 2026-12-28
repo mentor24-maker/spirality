@@ -272,6 +272,8 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   context-docs [--to <folder>]                    the project's Context Documents: list them, or with --to save each into the
                                                   folder, checked against its size; exit 1 if any did not save (or the tracker
                                                   keeps none)
+  title-examples                                  read-only: titles the operator changed, newest first, one per line:
+                                                  - <old title> => <the title he chose>. Read before naming a ticket (SP-827)
   task-name --task <id>                           the name and nothing else (for a PR title)
   move --task <id> --to <project slug>            move a ticket, with every comment, file, tag and event, into another
                                                   tracker project under its next id; the old id keeps opening it. Read
@@ -2091,6 +2093,20 @@ if (cmd === 'whoami') {
     process.exit(1);
   }
   console.error(`${listed.files.length} attachment(s) on ${task} saved to ${folder}`);
+
+} else if (cmd === 'title-examples') {
+  // The titles the operator changed (SP-827): the task-title skill sends
+  // every pass that names a ticket here first, to learn his wording.
+  const listed = await tracker.listTitleExamples();
+  if (listed.unsupported) {
+    console.error(listed.json?.err || 'this tracker keeps no title examples');
+    process.exit(1);
+  }
+  if (!listed.res.ok) die('read the title examples', listed);
+  const { exampleLines } = await import('../tracker/titleSuggest.mjs');
+  const lines = exampleLines(listed.json.examples);
+  console.log(lines.length ? lines.join('\n') : 'title-examples: (none)');
+  reportLimits();
 
 } else if (cmd === 'context-docs') {
   // The project's Context Documents (the tracker's Docs page): listed, or

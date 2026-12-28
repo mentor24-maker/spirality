@@ -224,9 +224,24 @@ export function claudeArgs(prompt) {
   return ['-p', prompt, '--tools', '', '--no-session-persistence', '--output-format', 'text'];
 }
 
-/** What the run reads on standard input: the description, and the title when one was typed. */
-export function suggestInput({ description, title }) {
-  const lines = [`Description: ${String(description).trim()}`];
+/** How many of the operator's renames a title run is sent, and `title-examples` prints (SP-827). */
+export const EXAMPLE_COUNT = 20;
+
+/** A title on one line, however it was stored. */
+const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+/** The operator's renames as lines, newest first: `- <old title> => <the title he chose>`. */
+export function exampleLines(examples = []) {
+  return examples.map((e) => `- ${oneLine(e.from)} => ${oneLine(e.to)}`);
+}
+
+/**
+ * What the run reads on standard input: the operator's renames when there are
+ * any (SP-827), the description, and the title when one was typed.
+ */
+export function suggestInput({ description, title, examples = [] }) {
+  const lines = examples.length ? ['Titles the operator changed (old => new):', ...exampleLines(examples), ''] : [];
+  lines.push(`Description: ${String(description).trim()}`);
   if (title != null && String(title).trim()) lines.push(`Title: ${String(title).trim()}`);
   return `${lines.join('\n')}\n`;
 }
@@ -321,7 +336,7 @@ export function titlesPrompt(file = SKILL_FILE, read = (p) => readFileSync(p, 'u
  * (CLAUDE_TOKEN_VAR) for the run's environment, or null to run on the
  * machine's own sign-in as before. Rejects with a TitleSuggestError.
  */
-export async function suggestTitles({ description, title = null }, { local = null, fetchImpl, log = () => {}, count = SUGGESTION_COUNT, current = null, ...claudeOptions } = {}) {
+export async function suggestTitles({ description, title = null, examples = [] }, { local = null, fetchImpl, log = () => {}, count = SUGGESTION_COUNT, current = null, ...claudeOptions } = {}) {
   if (typeof description !== 'string' || !description.trim()) {
     throw new TitleSuggestError('no-description', 'a description is needed to suggest titles from.');
   }
@@ -333,16 +348,16 @@ export async function suggestTitles({ description, title = null }, { local = nul
     } catch (err) {
       throw new TitleSuggestError('failed', `the suggest-titles skill could not be read (${err.message}).`);
     }
-    const attempt = await localFirst({ system: prompt, input: suggestInput({ description, title }), read: (text) => readTitles(text, { count, current }) }, { config: local, fetchImpl });
+    const attempt = await localFirst({ system: prompt, input: suggestInput({ description, title, examples }), read: (text) => readTitles(text, { count, current }) }, { config: local, fetchImpl });
     log(answeredLine('suggest-titles', attempt));
     if (attempt.value) return attempt.value;
   } else {
     log(answeredLine('suggest-titles', { reason: 'not-configured' }));
   }
-  return suggestTitlesWithClaude({ description, title }, { ...claudeOptions, count, current });
+  return suggestTitlesWithClaude({ description, title, examples }, { ...claudeOptions, count, current });
 }
 
-function suggestTitlesWithClaude({ description, title = null }, { count = SUGGESTION_COUNT, current = null, command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
+function suggestTitlesWithClaude({ description, title = null, examples = [] }, { count = SUGGESTION_COUNT, current = null, command = 'claude', timeoutMs = TIME_LIMIT_MS, skillFile = SKILL_FILE, run = spawn, token = null } = {}) {
   let prompt;
   try {
     prompt = titlesPrompt(skillFile);
@@ -390,7 +405,7 @@ function suggestTitlesWithClaude({ description, title = null }, { count = SUGGES
     });
     // A run that exits without reading its input is not an error of ours.
     child.stdin.on('error', () => {});
-    child.stdin.end(suggestInput({ description, title }));
+    child.stdin.end(suggestInput({ description, title, examples }));
   });
 }
 

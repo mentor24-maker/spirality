@@ -3840,6 +3840,28 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     },
 
     /**
+     * The renames a project's operator made, newest first, as
+     * `[{ ticket, from, to, at }]`: what a title run and the loops learn his
+     * style from. One per ticket, its newest; never a rename by a
+     * loop or by anyone but that project's operator. `only` is a Set of
+     * project slugs to keep to, or null for every project.
+     */
+    titleExamples({ only = null, limit = 20 } = {}) {
+      const rows = db.prepare(`SELECT e.ticket, t.project, e.from_value, e.to_value, e.at
+        FROM events e JOIN tickets t ON t.id = e.ticket JOIN projects p ON p.slug = t.project JOIN actors a ON a.id = e.actor
+        WHERE e.field = 'name' AND e.actor = p.operator AND a.kind = 'human' ORDER BY e.id DESC`).all();
+      const seen = new Set();
+      const out = [];
+      for (const r of rows) {
+        if (out.length >= limit) break;
+        if ((only && !only.has(r.project)) || seen.has(r.ticket)) continue;
+        seen.add(r.ticket);
+        out.push({ ticket: r.ticket, from: r.from_value, to: r.to_value, at: r.at });
+      }
+      return out;
+    },
+
+    /**
      * Every move of a project's tickets into `status`, oldest first:
      * `[{ ticket, at }]`. The weekly progress report reads the moves into
      * Live from it (tracker/progressReport.mjs).

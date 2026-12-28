@@ -370,9 +370,11 @@ export async function drawTicket(id, said = null, kept = null, { filed = null, u
 const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outcome: 'How It Ended', topics: 'Topics', priority: 'Priority', tags: 'Tags', assignee: 'Assigned To', status: 'Status', name: 'Name', description: 'Description' });
 
 /**
- * The star after the title (SP-775). A click asks the tracker for three
- * alternative titles and lists them under the title, with Suggest Again and
- * Keep Current Title. Nothing is renamed until one is clicked: then the
+ * The star after the title (SP-775). A click opens a box under the title: a
+ * field for his own title (SP-827), there at once and still there when no
+ * suggestion comes back, and above it three alternatives from the tracker,
+ * with Suggest Again and Keep Current Title. Nothing is renamed until one is
+ * clicked or his own is sent: then the
  * existing PATCH sends the name with the version the page was drawn with, the
  * ticket is read back, and the page is drawn again with a line saying so. The
  * list marks itself data-holds-beat so the timed redraw leaves it open.
@@ -381,6 +383,8 @@ function wireTitleStar(t, panel) {
   const star = main.querySelector('button.title-star');
   const box = main.querySelector('.title-ideas');
   if (!star || !box) return;
+  let renamed = false;
+  let running = false;
   const close = () => { box.hidden = true; box.replaceChildren(); box.removeAttribute('data-holds-beat'); star.disabled = false; };
   const line = (text, kind = 'quiet') => {
     const p = document.createElement('p');
@@ -399,13 +403,14 @@ function wireTitleStar(t, panel) {
       showMessage({ kind: 'error', text: `${changed ? 'Renamed' : 'Not renamed'}, but the page could not refresh (${err.message}). Reload to see the ticket as stored.` });
     }
   };
-  const rename = async (title) => {
-    for (const b of box.querySelectorAll('button')) b.disabled = true;
+  const rename = async (title, { own = false } = {}) => {
+    for (const b of box.querySelectorAll('button, input')) b.disabled = true;
     showMessage({ kind: 'info', text: 'Renaming…' });
     let saved = false;
     try {
       await api('PATCH', `/tickets/${encodeURIComponent(t.id)}`, { name: title, ifVersion: t.version });
       saved = true;
+      renamed = true;
       const stored = await api('GET', `/tickets/${encodeURIComponent(t.id)}`);
       if (stored?.name !== title) throw new Error('the tracker did not answer with the new title.');
     } catch (err) {
@@ -413,39 +418,63 @@ function wireTitleStar(t, panel) {
       // The save went through and only the read-back failed: never say "Not renamed".
       if (saved) return show({ text: `Title changed to \u201c${title}\u201d, but it could not be read back (${err.message}). Check the heading.`, error: true }, true);
       // Another save came first: draw the page again so the next pick works.
-      if (err instanceof Refused && err.status === 409) return show({ text: `Not renamed: ${MOVED_MESSAGE}`, error: true }, false);
-      for (const b of box.querySelectorAll('button')) b.disabled = false;
+      if (err instanceof Refused && err.status === 409) return show({ text: `Not renamed: ${MOVED_MESSAGE}${own ? ` Your title was \u201c${title}\u201d.` : ''}`, error: true }, false);
+      for (const b of box.querySelectorAll('button, input')) b.disabled = false;
+      box.querySelector('button.title-again').disabled = running;
       return showMessage({ kind: 'error', text: `Not renamed: ${err.message}` });
     }
     await show({ text: `Title changed to \u201c${title}\u201d.` }, true);
   };
   const ask = async () => {
-    star.disabled = true;
-    box.hidden = false;
-    box.setAttribute('data-holds-beat', '');
-    box.replaceChildren(line('Suggesting titles…'));
+    const offers = box.querySelector('.title-offers');
+    const again = box.querySelector('button.title-again');
+    running = true;
+    again.disabled = true;
+    offers.replaceChildren(line('Suggesting titles…'));
     let titles;
     try {
       ({ titles } = await api('POST', `/tickets/${encodeURIComponent(t.id)}/suggest-titles`, {}));
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was not changed.');
-      close();
+      if (!offers.isConnected) return;
+      offers.replaceChildren(line('No suggestions this time. Write your own title, or press Suggest Again.'));
       return showMessage({ kind: 'error', text: err instanceof Refused ? err.message : 'No titles could be suggested this time. Try again.' });
+    } finally {
+      running = false;
+      again.disabled = false;
     }
+    // He renamed the ticket while the run was out: these titles are for the old name.
+    if (renamed) return;
     // The page was drawn again while the run was out (a comment posted, say): this list is gone, so say so.
     if (!box.isConnected) return showMessage({ kind: 'info', text: 'The page was redrawn while titles were being suggested, so they were dropped. Click the star again.' });
-    star.disabled = false;
-    box.innerHTML = `<ul class="title-choices">${titles.map((title) => `<li><button type="button" class="btn title-idea">${escapeHtml(title)}</button></li>`).join('')}</ul>
-      <div class="title-ideas-actions"><button type="button" class="btn title-again">Suggest Again</button><button type="button" class="btn title-keep">Keep Current Title</button></div>`;
-    const list = box.querySelector('ul');
+    // He closed the box while the run was out.
+    if (!offers.isConnected) return;
+    offers.innerHTML = `<ul class="title-choices">${titles.map((title) => `<li><button type="button" class="btn title-idea">${escapeHtml(title)}</button></li>`).join('')}</ul>`;
+    const list = offers.querySelector('ul');
     list.querySelectorAll('button.title-idea').forEach((button, at) => button.addEventListener('click', () => rename(titles[at])));
+    // Move focus to the first title only if he has not moved it elsewhere (his own title's field, say) while the run was out.
+    const active = document.activeElement;
+    if (!active || active === document.body || active === star) list.querySelector('button')?.focus();
+  };
+  const open = () => {
+    star.disabled = true;
+    box.hidden = false;
+    box.setAttribute('data-holds-beat', '');
+    box.innerHTML = `<div class="title-offers"></div>
+      <form class="title-own"><label for="title-own">Write My Own Title</label><div class="title-own-row"><input id="title-own" type="text" autocomplete="off" required><button type="submit" class="btn btn-save">Use My Title</button></div></form>
+      <div class="title-ideas-actions"><button type="button" class="btn title-again">Suggest Again</button><button type="button" class="btn title-keep">Keep Current Title</button></div>`;
+    box.querySelector('form.title-own').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const title = box.querySelector('#title-own').value.trim();
+      if (!title) return showMessage({ kind: 'error', text: 'Not renamed: write a title first.' });
+      if (title === t.name) return showMessage({ kind: 'info', text: 'That is already the title, so nothing changed.' });
+      rename(title, { own: true });
+    });
     box.querySelector('button.title-again').addEventListener('click', ask);
     box.querySelector('button.title-keep').addEventListener('click', close);
-    // Move focus to the first title only if he has not moved it elsewhere while the run was out.
-    const active = document.activeElement;
-    if (!active || active === document.body || active === star || box.contains(active)) list.querySelector('button')?.focus();
+    ask();
   };
-  star.addEventListener('click', ask);
+  star.addEventListener('click', open);
 }
 
 /**
