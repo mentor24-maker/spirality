@@ -361,6 +361,22 @@ export function pausedBy(controls, job) {
 }
 
 /**
+ * Whether a lane's newest word in its log is "held for disk space" (SP-811):
+ * the reason line as written by the runner, or null. The hold is decided by
+ * `pause-check` as each pass is about to start, and the runner logs its line
+ * and a dated PAUSED line; a START after it means the hold has lifted.
+ */
+export function heldForDisk(text) {
+  const s = String(text ?? '');
+  const at = s.lastIndexOf('held for disk space');
+  if (at < 0) return null;
+  const after = s.slice(at);
+  if (/^===== \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} START /m.test(after)) return null;
+  const line = /held for disk space[^\n]*/.exec(after)[0];
+  return line.replace(/ — not starting.*$/, '').trim();
+}
+
+/**
  * GET /pipeline's answer: `{ stages: [{ name, job, logged, running,
  * lastStart, lastEnd, lastExit, interval, set, used, nextDue, failing,
  * failedPasses, failingSince, failingReason, paused, model }] }`, `model`
@@ -388,12 +404,12 @@ export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYT
   const folder = logFolderOf(logDir);
   return {
     stages: STAGES.map(({ name, job }) => {
-      const paused = pausedBy(controls, job);
+      const switched = pausedBy(controls, job);
       const set = seconds(wake?.[job]) ?? intervalOf(job);
       // The relay's next start comes from the wake time its tick goes by; the lanes write theirs as a sleeping line.
       const relayUsed = job === 'relay' ? (relayIntervalOf(folder, lane) ?? intervalOf(job)) : null;
       const log = join(folder, `${lane}-${job}.log`);
-      const unreadable = { name, job, logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: relayUsed ?? set, set, used: relayUsed, nextDue: null, ...NOT_FAILING, paused, model: null, unreadable: true };
+      const unreadable = { name, job, logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: relayUsed ?? set, set, used: relayUsed, nextDue: null, ...NOT_FAILING, paused: switched, held: null, model: null, unreadable: true };
       let text;
       try {
         text = readTail(log, tailBytes);
@@ -401,6 +417,10 @@ export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYT
         return unreadable;
       }
       let stage = readStage(text, job, { interval: relayUsed ?? set, now });
+      // A lane held for low disk space is paused in the Console's eyes, with
+      // the reason (SP-811); a switch on the Settings page still wins.
+      const held = job === 'relay' ? null : heldForDisk(text);
+      const paused = switched ?? (held ? 'disk' : null);
       if (!stage.logged) {
         // Nothing of this job's in the log: the nightly trim may just have
         // emptied it, so its last pass is in the earlier copy (SP-458).
@@ -420,6 +440,7 @@ export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYT
         failing: stage.failing, failedPasses: stage.failedPasses,
         failingSince: iso(stage.failingSince), failingReason: stage.failingReason, limitResets: stage.limitResets ?? null,
         paused,
+        held,
         model: stage.model,
       };
     }),

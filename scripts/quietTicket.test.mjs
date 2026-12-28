@@ -12,13 +12,14 @@ const config = { projectSlug: 'rs', busProject: 'bus', trackerUrl: 'http://t' };
 const clock = () => { let v = ''; return { read: () => v, write: (x) => { v = x; } }; };
 
 function harness({ own, others = [], record = [] }) {
-  const state = { record, posts: [], lines: [], paused: false, failPost: false };
+  const state = { record, posts: [], lines: [], paused: false, diskHeld: false, failPost: false };
   const run = (extra = {}) => runQuietTicket({
     argv: ['--check', '--force'], config, now: NOW, readClock: clock(),
     readTickets: () => ({ own, all: [...own, ...others], unread: [] }),
     readRecord: () => state.record,
     writeRecord: (r) => { state.record = r; return null; },
     paused: () => ({ paused: state.paused, why: 'test' }),
+    diskHeld: () => ({ held: state.diskHeld, why: 'held for disk space: 15.0 GB free' }),
     post: (text) => { if (state.failPost) return { ok: false, why: 'down' }; state.posts.push(text); return { ok: true }; },
     out: (l) => state.lines.push(l),
     ...extra,
@@ -74,6 +75,18 @@ test('paused relay: nothing posted, nothing marked said', () => {
   assert.equal(h.run(), 0);
   assert.equal(h.state.posts.length, 0);
   assert.equal(h.state.record[0].lastPostedAt, null);
+});
+
+test('a lane held for low disk space: nothing posted about quiet tickets, nothing marked said, and it says why (SP-811)', () => {
+  const h = harness({ own: [rs14] });
+  h.state.diskHeld = true;
+  assert.equal(h.run(), 0);
+  assert.equal(h.state.posts.length, 0);
+  assert.equal(h.state.record[0].lastPostedAt, null);
+  assert.match(h.state.lines.join('\n'), /a lane is held for low disk space/);
+  h.state.diskHeld = false;
+  assert.equal(h.run(), 0);
+  assert.equal(h.state.posts.length, 1, 'the hold lifts and the alarm goes');
 });
 
 test('a failed read says CANNOT TELL and exits 2; nothing quiet says so', () => {
@@ -139,4 +152,20 @@ test('SP-632: the Settings page line is used and printed first; a failed read fa
   assert.equal(fb.state.record.length, 1, 'a failed read never silences the check');
 
   assert.equal(readQuietHours({ run: () => ({ status: 0, stdout: 'wip-cap=5\nquiet.hours=2\n' }) }).hours, 2);
+});
+
+test('diskHeldNow asks pause-check with --peek for each lane and holds only on a held-for-disk exit 3 (SP-811)', async () => {
+  const { diskHeldNow } = await import('./lib/watchdogDoor.mjs');
+  const calls = [];
+  const run = (lines) => (cmd, args) => {
+    calls.push(args.slice(-4).join(' '));
+    const lane = args[args.indexOf('--lane') + 1];
+    return lines[lane] || { status: 0, stdout: 'running\n' };
+  };
+  const held = diskHeldNow({ run: run({ 'loop-review': { status: 3, stdout: 'held for disk space: 8.0 GB free, below the 10 GB limit\n' } }) });
+  assert.equal(held.held, true);
+  assert.match(held.why, /^held for disk space/);
+  assert.ok(calls.every((c) => c.includes('--peek')), 'asking keeps no memory');
+  assert.equal(diskHeldNow({ run: run({ 'loop-build': { status: 3, stdout: 'the whole pipeline is paused\n' } }) }).held, false, 'a pause switch is not a disk hold');
+  assert.equal(diskHeldNow({ run: run({ 'loop-build': { status: 1, stdout: '', error: new Error('x') } }) }).held, false, 'a check that cannot run holds nothing');
 });

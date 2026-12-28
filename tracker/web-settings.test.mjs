@@ -456,3 +456,23 @@ test('npm run clickup -- pause-check holds the build lane below 20 GB and every 
     await f.cleanup();
   }
 });
+
+test('pause-check obeys the home project\'s disk limits for every project, not its own page (SP-811)', async () => {
+  const f = await fixture();
+  const keep = process.env.SPIRALITY_DISK_FREE_GB;
+  try {
+    // The home project is the one whose config sits in Spirality's own folder.
+    f.store.createProject({ slug: 'spirality', name: 'Spirality', prefix: 'SP', operator: f.operator.id, createdBy: f.operator.id });
+    f.store.setPipelineSetting({ project: 'spirality', setting: 'disk.resume-gb', value: '45', actor: f.operator.id });
+    f.store.setPipelineSetting({ project: 'spirality', setting: 'disk.hold-build-gb', value: '40', actor: f.operator.id });
+    process.env.SPIRALITY_DISK_FREE_GB = '30';
+    const beta = await f.door('beta', 'pause-check', '--lane', 'loop-build');
+    assert.equal(beta.code, 3, beta.err);
+    assert.match(beta.out, /^held for disk space: 30\.0 GB free, below the 40 GB limit for new builds/);
+    const alpha = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
+    assert.equal(alpha.code, 3, 'every project is held by the same limit');
+  } finally {
+    if (keep === undefined) delete process.env.SPIRALITY_DISK_FREE_GB; else process.env.SPIRALITY_DISK_FREE_GB = keep;
+    await f.cleanup();
+  }
+});

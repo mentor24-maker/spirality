@@ -4519,7 +4519,22 @@ if (cmd === 'whoami') {
   // is one small file per lane in the log folder.
   const { readDiskSpace } = await import('./heartbeat.mjs');
   const { default: diskHold } = await import('../lib/diskHold.js');
-  const limits = diskHold.holdLimitsFrom(read.ok ? { ok: true, text: (read.controls || []).map((c) => `${c.key}=${c.value}`).join('\n') } : { ok: false, why: read.why });
+  // There is one disk, so every project's lanes obey the limits set on the
+  // tracker's home project (the one whose config sits in Spirality's own
+  // folder), never their own project's page, which has no Disk Space part.
+  const homeSlug = (() => { try { return loadProjectConfig({ project: SPIRALITY_ROOT }).projectSlug; } catch { return null; } })();
+  let limitsRead = read;
+  if (homeSlug && homeSlug !== project.projectSlug) {
+    try {
+      const out = await tracker.pipelineSettings(homeSlug);
+      limitsRead = out.unsupported ? { ok: false, why: out.json?.err || 'unsupported' }
+        : !out.res.ok ? { ok: false, why: `${homeSlug}'s settings: HTTP ${out.res.status}` }
+          : { ok: true, controls: out.json.controls };
+    } catch (err) {
+      limitsRead = { ok: false, why: `${homeSlug}'s settings: ${err.message}` };
+    }
+  }
+  const limits = diskHold.holdLimitsFrom(limitsRead.ok ? { ok: true, text: (limitsRead.controls || []).map((c) => `${c.key}=${c.value}`).join('\n') } : { ok: false, why: limitsRead.why });
   let stateFile = null;
   try { stateFile = laneFile(project, `disk-hold-${lane}`); } catch (e) { console.error(`pause-check: no place for the disk-hold memory (${e.message}); judging by free space alone.`); }
   let wasHeld = false;
@@ -4531,7 +4546,8 @@ if (cmd === 'whoami') {
     ? { ok: true, freeBytes: stood * diskHold.GB_BYTES, totalBytes: 1000 * diskHold.GB_BYTES }
     : readDiskSpace(stateFile ? dirname(stateFile) : homedir());
   const hold = diskHold.holdVerdict({ reading, limits, lane, wasHeld });
-  if (stateFile && hold.next !== wasHeld) {
+  // --peek asks without keeping the memory (the quiet-ticket alarm asking, not a lane).
+  if (stateFile && hold.next !== wasHeld && !process.argv.includes('--peek')) {
     try {
       if (hold.next) { mkdirSync(dirname(stateFile), { recursive: true }); writeFileSync(stateFile, 'held\n'); } else unlinkSync(stateFile);
     } catch (e) {

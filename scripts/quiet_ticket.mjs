@@ -117,11 +117,12 @@ export function readRecord(file) {
  *   readRecord    () => record
  *   writeRecord   (record) => null | why
  *   paused        () => { paused, why }
+ *   diskHeld      () => { held, why }  a lane held for low disk space (SP-811)
  *   post          (text, { alarm }) => { ok, why }
  *   readClock     fileClock-shaped
  */
 export function runQuietTicket({
-  argv = [], config, now = Date.now(), readTickets, readRecord: getRecord, writeRecord: putRecord, paused, post, readClock, readHours = () => ({ hours: quiet.QUIET_AFTER_HOURS, note: '' }), out = console.log,
+  argv = [], config, now = Date.now(), readTickets, diskHeld = () => ({ held: false, why: '' }), readRecord: getRecord, writeRecord: putRecord, paused, post, readClock, readHours = () => ({ hours: quiet.QUIET_AFTER_HOURS, note: '' }), out = console.log,
 }) {
   const flag = (name) => argv.includes(`--${name}`);
   const CHECK = flag('check');
@@ -178,6 +179,16 @@ export function runQuietTicket({
     return 0;
   }
 
+  // A lane held for low disk space (SP-811) is held on purpose: a ticket
+  // waiting on it is not stuck, so nothing is said until the hold lifts.
+  const h = items.length ? diskHeld() : { held: false };
+  if (h.held) {
+    out(`Not posting: a lane is held for low disk space (${h.why}). The findings above still stand.`);
+    const why = putRecord(plan.record);
+    if (why) out(`The record of stalls could not be written (${why}).`);
+    return 0;
+  }
+
   let failed = 0;
   for (const i of items) {
     const sent = post(i.text, { alarm: i.alarm });
@@ -205,6 +216,7 @@ function main(argv) {
     readRecord: () => readRecord(recordFile),
     writeRecord: (record) => writeRecord(recordFile, record),
     paused: () => door.pausedNow(),
+    diskHeld: () => door.diskHeldNow(),
     // A message starting ALARM: is texted by the bus; the text itself carries it.
     post: (text) => door.postToBus(text),
     readClock: fileClock(laneFile(config, 'quiet-ticket-read.stamp')),

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runDiskHold, biggestUsers } from '../heartbeat.mjs';
+import dh from '../../lib/diskHold.js';
 
 const GB = 1024 ** 3;
 const reading = (freeGb) => ({ ok: true, freeBytes: freeGb * GB, totalBytes: 228 * GB });
@@ -15,14 +16,16 @@ function rig(over = {}) {
   const posts = [];
   const lines = [];
   const errs = [];
+  const measures = { n: 0 };
   const args = {
     own: true, reading: reading(40), settings: SETTINGS, check: true, host: 'mac-mini', now: NOW,
-    biggest: () => [{ name: '~/WebApps', bytes: 90 * GB }],
+    biggest: () => { measures.n += 1; return { users: [{ name: '~/WebApps', bytes: 90 * GB }], complete: true }; },
+    lanes: () => over.lanes || [],
     post: (t) => { posts.push(t); return over.postOk === false ? { ok: false, why: 'bus down' } : { ok: true }; },
-    files: { read: (n) => store.get(n) || '', write: (n, t) => store.set(n, t), remove: (n) => removed.push(n) },
+    files: { readLog: (n) => (over.logs && over.logs[n]) || null, read: (n) => store.get(n) || '', write: (n, t) => store.set(n, t), remove: (n) => removed.push(n) },
     out: (l) => lines.push(l), err: (l) => errs.push(l), ...over.args,
   };
-  return { run: () => runDiskHold(args), store, removed, posts, lines, errs };
+  return { run: () => runDiskHold(args), store, removed, posts, lines, errs, measures };
 }
 
 test('below 50 GB the clean-up stamps are removed once an hour, and nothing else is deleted', () => {
@@ -87,7 +90,65 @@ test('without --check nothing is written, forced or posted', () => {
 test('biggestUsers reads du and keeps the five biggest, shortening the home folder', () => {
   const run = () => ({ stdout: ['10\t/h/a', '900\t/h/b', '50\t/h/c', '1000\t/h', '5\t/h/d', '6\t/h/e', '7\t/h/f'].join('\n') });
   const got = biggestUsers('/h', { run });
-  assert.equal(got.length, 5);
-  assert.deepEqual(got[0], { name: '~/b', bytes: 900 * 1024 });
-  assert.deepEqual(biggestUsers('/h', { run: () => ({ stdout: '' }) }), []);
+  assert.equal(got.users.length, 5);
+  assert.equal(got.complete, true);
+  assert.deepEqual(got.users[0], { name: '~/b', bytes: 900 * 1024 });
+  assert.deepEqual(biggestUsers('/h', { run: () => ({ stdout: '' }) }).users, []);
+});
+
+test('a du that was cut off says the list is incomplete, and the text and daily line say so', () => {
+  const cut = biggestUsers('/h', { run: () => ({ stdout: '10\t/h/a', error: { code: 'ETIMEDOUT' }, signal: 'SIGTERM' }) });
+  assert.equal(cut.complete, false);
+  assert.equal(cut.users.length, 1, 'the partial list is kept, never passed off as whole');
+  const r = rig({ args: { reading: reading(8), biggest: () => cut } });
+  r.run();
+  assert.match(r.posts[0], /the measuring was cut off/);
+  assert.match(r.lines.join('\n'), /growth not measured \(the folder measuring was cut off\)/);
+});
+
+test('the biggest folders are measured once per run, even with the text and the daily line both due', () => {
+  const r = rig({ args: { reading: reading(8) } });
+  r.run();
+  assert.equal(r.posts.length, 1);
+  assert.equal(r.lines.filter((l) => l.startsWith('disk today:')).length, 1);
+  assert.equal(r.measures.n, 1);
+});
+
+test('the text and the daily line carry what the clean-ups logged, read from their own logs', () => {
+  const logs = {
+    'worktree-cleanup.log': { text: 'kept a: STALE\n3 removed, 93 kept, 0 failed, 45 MB recovered\n', mtimeMs: NOW - 1000 },
+    'tmp-ticket-leftovers.log': { text: 'UB: 98 removed\n1361 removed, 618 kept, 0 failed, 10.5 GB recovered\n', mtimeMs: NOW - 2000 },
+    'temp-leftovers.log': { text: '3691 removed, 3886 kept, 0 failed, 90 MB recovered\n', mtimeMs: NOW - 3 * 24 * 3600 * 1000 },
+  };
+  const r = rig({ logs, args: { reading: reading(8) } });
+  r.run();
+  assert.match(r.posts[0], /worktrees 3 removed, 45 MB recovered/);
+  assert.match(r.posts[0], /ticket leftovers 1361 removed, 10\.5 GB recovered/);
+  const daily = r.lines.find((l) => l.startsWith('disk today:'));
+  assert.match(daily, /cleared: worktrees 3 removed, 45 MB recovered; ticket leftovers 1361 removed, 10\.5 GB recovered;/);
+  assert.doesNotMatch(daily, /temporary files/, 'a run three days old is not today\'s work');
+});
+
+test('the daily line names a lane that started a pass while the disk was below its limit', () => {
+  const since = new Date(NOW - 3 * 3600 * 1000).toISOString();
+  const local = (ms) => { const d = new Date(ms); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+  const lanes = [
+    { lane: 'wavecenter-loop-build', job: 'loop-build', text: `===== ${local(NOW - 3600 * 1000)} START /loop-build =====\n` },
+    { lane: 'spirality-loop-build', job: 'loop-build', text: `===== ${local(NOW - 5 * 3600 * 1000)} START /loop-build =====\n` },
+  ];
+  const r = rig({ lanes, args: { reading: reading(15) }, files: { 'heartbeat-disk-heldsince': `${since}\n` } });
+  r.run();
+  assert.match(r.lines.find((l) => l.startsWith('disk today:')), /NOT obeying the hold: wavecenter-loop-build$/);
+  const quiet = rig({ lanes: [lanes[1]], args: { reading: reading(15) }, files: { 'heartbeat-disk-heldsince': `${since}\n` } });
+  quiet.run();
+  assert.match(quiet.lines.find((l) => l.startsWith('disk today:')), /no lane started a pass while held$/);
+});
+
+test('the time the hold began is kept below the stop-builds limit and dropped above the start-again limit', () => {
+  const r = rig({ args: { reading: reading(15) } });
+  r.run();
+  assert.match(r.store.get('heartbeat-disk-heldsince'), /^2026-12-27T20:00:00\.000Z/);
+  const above = rig({ args: { reading: reading(30) }, files: { 'heartbeat-disk-heldsince': 'x\n' } });
+  above.run();
+  assert.ok(above.removed.includes('heartbeat-disk-heldsince'));
 });
