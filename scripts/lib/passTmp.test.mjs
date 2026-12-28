@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -226,4 +226,52 @@ test('a pass program recorded at its start keeps the folder after the runner is 
 test('the runner records its pass program beside the folder when the pass starts', () => {
   const runner = readFileSync(join(REPO, 'scripts/loop_runner.sh'), 'utf8');
   assert.match(runner, /pass_tmp_record "\$PASS_TMP\/\.pids"/);
+});
+
+test('clearing a dead pass\'s folder never changes the mode of a file, only of folders (hard-linked clone objects)', () => {
+  const s = scratch();
+  try {
+    const dir = sh(s.parent, 'pass_tmp_make a loop-build && echo "$PASS_TMP"').out;
+    const orig = join(s.parent, '..', 'orig-object');
+    writeFileSync(orig, 'x');
+    spawnSync('chmod', ['444', orig]);
+    spawnSync('ln', [orig, join(dir, 'linked-object')]);
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    spawnSync('chmod', ['000', join(dir, 'a', 'b')]);
+    spawnSync('chmod', ['555', join(dir, 'a')]);
+    const r = sh(s.parent, `pass_tmp_remove "${dir}"`);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(existsSync(dir), false);
+    assert.equal(statSync(orig).mode & 0o777, 0o444, 'the original file stayed read-only');
+  } finally { s.done(); }
+});
+
+test('a program listening on a socket inside the folder, with no other file open there, keeps the folder', async () => {
+  // A short parent: a socket's path may not pass about 100 characters, and the test temp folder is longer.
+  const short = join(realpathSync('/tmp'), `ci-${process.pid}`, 'p');
+  const s = { parent: short, done: () => rmSync(join(short, '..'), { recursive: true, force: true }) };
+  try {
+    const dir = sh(s.parent, 'pass_tmp_make a loop-build && echo "$PASS_TMP"').out;
+    const sock = join(dir, 's');
+    const child = spawn('node', ['-e', `require('net').createServer().listen(${JSON.stringify(sock)});setTimeout(()=>{},30000)`], { cwd: tmpdir(), stdio: 'ignore' });
+    for (let i = 0; i < 50 && !existsSync(sock); i++) await new Promise((res) => setTimeout(res, 100));
+    const kept = sh(s.parent, `pass_tmp_remove "${dir}"`);
+    assert.equal(kept.status, 3, kept.out);
+    assert.match(kept.out, /kept: still used by node\(\d+\)/);
+    assert.equal(existsSync(dir), true);
+    child.kill();
+    await new Promise((res) => child.on('close', res));
+    assert.match(sh(s.parent, `pass_tmp_remove "${dir}"`).out, /removed/);
+  } finally { s.done(); }
+});
+
+test('the runner clears leftovers every turn before the pause and work checks, and only on a release that has the library', () => {
+  const run = readFileSync(join(REPO, 'scripts/loop_runner.sh'), 'utf8');
+  const turn = run.indexOf('# 1b. Leftover pass folders');
+  const pause = run.indexOf('# 2. Paused?');
+  assert.ok(turn > 0 && turn < pause, 'the turn-top clear-up comes before the pause check');
+  assert.match(run, /\[ -f "\$RUN_DIR\/scripts\/lib\/pass_tmp\.sh" \] && PASS_TMP_RELEASE_OK=yes/);
+  assert.match(run, /if \[ -n "\$PASS_TMP_RELEASE_OK" \] && declare -F pass_tmp_make/);
+  // A project's lane has no release test passed until a pass has run on one.
+  assert.match(run, /if \[ -n "\$OWN" \] && \[ -f "\$REPO\/scripts\/lib\/pass_tmp\.sh" \]; then PASS_TMP_RELEASE_OK=yes/);
 });

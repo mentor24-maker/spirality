@@ -41,3 +41,18 @@ so a runner killed outright no longer lets the next clear-up delete a folder a
 live pass still uses. A stuck `lsof` is no longer waited on after it is killed.
 Not done: on a completely full disk the check's two small scratch files may not
 be made, and then the folder is kept.
+
+A third review found four more gaps. The runner is loaded from Spirality's
+folder by every project's lane, so the new folder would have reached all of
+them on merge, not when their release moves. A pass folder is now made, and
+leftovers cleared, only when the Spirality folder the pass runs from holds
+`scripts/lib/pass_tmp.sh`: Spirality's own lane has it at once, a project's lane
+gets it only when its release does (a project lane on an older release runs as
+before, and clears nothing until a pass has run on a release that has it). The
+permission fix now touches folders only, never a file, because a local git clone
+shares object files with the original repository through hard links. Leftovers
+are now cleared at the top of every turn, before the pause and work checks, so
+an idle or paused lane does not keep a dead pass's folder for hours. And a
+program listening on a socket inside the folder, with no other file open there,
+now keeps the folder: `lsof -U` is read for the folder's path in both its
+`/tmp` and `/private/tmp` forms, with the same time limit.

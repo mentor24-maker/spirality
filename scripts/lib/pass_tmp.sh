@@ -61,44 +61,68 @@ pass_tmp_make() {
   pass_tmp_record "$PASS_TMP/.owner" "$$"
 }
 
-# pass_tmp_users <dir>: one "name(pid)" per program still using the folder
-# (an open file or a working folder inside it), nothing when none. Returns 2
-# when it cannot tell (no lsof, lsof printed an error, or lsof ran past
-# LOOP_PASS_TMP_LSOF_SECONDS, default 120), and the folder is then kept, never
-# deleted. lsof also exits 1 when it simply finds nothing, so an error is read
-# from what it prints on stderr, not from its exit code alone (SP-810 review).
-pass_tmp_users() {
-  local parent out err pid="" name="" lpid waited=0 limit tenths rc line
-  command -v lsof >/dev/null 2>&1 || return 2
-  parent="$(pass_tmp_parent)"
-  mkdir -p "$parent" 2>/dev/null
-  out="$(mktemp "$parent/.lsof-out.XXXXXX" 2>/dev/null)" || return 2
-  err="$(mktemp "$parent/.lsof-err.XXXXXX" 2>/dev/null)" || { rm -f "$out"; return 2; }
-  lsof -F pc +D "$1" > "$out" 2> "$err" < /dev/null &
+# _pass_tmp_lsof <out> <err> <lsof args...>: runs lsof into the two files with
+# the time limit LOOP_PASS_TMP_LSOF_SECONDS (default 120). Returns 0 when it
+# finished with nothing on stderr and an exit of 0 or 1 (1 is "found nothing"),
+# 2 when it cannot tell (printed an error, exited above 1, or ran past the
+# limit and was killed without being waited on, so one stuck in the kernel
+# cannot hold the lane).
+_pass_tmp_lsof() {
+  local out="$1" err="$2" lpid waited=0 limit tenths rc
+  shift 2
+  lsof "$@" > "$out" 2> "$err" < /dev/null &
   lpid=$!
   limit="${LOOP_PASS_TMP_LSOF_SECONDS:-120}"
   case "$limit" in ''|*[!0-9]*) limit=120 ;; esac
   tenths=$((limit * 10))
   while kill -0 "$lpid" 2>/dev/null; do
     if [ "$waited" -ge "$tenths" ]; then
-      # No wait here: an lsof stuck in the kernel would hold the lane.
       kill -9 "$lpid" 2>/dev/null
-      rm -f "$out" "$err"
       return 2
     fi
     sleep 0.1
     waited=$((waited + 1))
   done
   wait "$lpid" 2>/dev/null; rc=$?
-  if [ -s "$err" ] || [ "$rc" -gt 1 ]; then
-    rm -f "$out" "$err"
-    return 2
-  fi
-  local list=""
+  if [ -s "$err" ] || [ "$rc" -gt 1 ]; then return 2; fi
+  return 0
+}
+
+# pass_tmp_users <dir>: one "name(pid)" per program still using the folder
+# (an open file, a working folder inside it, or a Unix socket whose path is in
+# it), nothing when none. Returns 2 when it cannot tell (no lsof, lsof printed
+# an error, or lsof ran past LOOP_PASS_TMP_LSOF_SECONDS), and the folder is
+# then kept, never deleted. lsof also exits 1 when it simply finds nothing, so
+# an error is read from what it prints on stderr, not from its exit code alone.
+# `lsof +D` does not list a socket that is the only thing a program holds in
+# the folder (macOS), so `lsof -U` is read too, for the folder's path in both
+# its /tmp and /private/tmp forms (SP-810 review).
+pass_tmp_users() {
+  local dir="$1" parent out err pid="" name="" line list="" alt
+  command -v lsof >/dev/null 2>&1 || return 2
+  parent="$(pass_tmp_parent)"
+  mkdir -p "$parent" 2>/dev/null
+  out="$(mktemp "$parent/.lsof-out.XXXXXX" 2>/dev/null)" || return 2
+  err="$(mktemp "$parent/.lsof-err.XXXXXX" 2>/dev/null)" || { rm -f "$out"; return 2; }
+  if ! _pass_tmp_lsof "$out" "$err" -F pc +D "$dir"; then rm -f "$out" "$err"; return 2; fi
   while IFS= read -r line; do
     case "$line" in
       p*) pid="${line#p}" ;;
       c*) name="${line#c}"; [ "$pid" = "$$" ] || list="$list$name($pid)"$'\n' ;;
+    esac
+  done < "$out"
+  if ! _pass_tmp_lsof "$out" "$err" -U -F pcn; then rm -f "$out" "$err"; return 2; fi
+  case "$dir" in
+    /private/tmp/*) alt="${dir#/private}" ;;
+    /tmp/*) alt="/private$dir" ;;
+    *) alt="$dir" ;;
+  esac
+  pid=""; name=""
+  while IFS= read -r line; do
+    case "$line" in
+      p*) pid="${line#p}" ;;
+      c*) name="${line#c}" ;;
+      n"$dir"|n"$dir"/*|n"$alt"|n"$alt"/*) [ "$pid" = "$$" ] || list="$list$name($pid)"$'\n' ;;
     esac
   done < "$out"
   rm -f "$out" "$err"
@@ -114,10 +138,13 @@ pass_tmp_remove() {
   [ -n "$dir" ] && [ -d "$dir" ] || return 0
   case "$dir" in "$(pass_tmp_parent)"/?*) ;; *) echo "pass folder: refused to delete $dir, it is not under $(pass_tmp_parent)"; return 1 ;; esac
   # A subfolder the pass made unreadable (mode 000) or read-only (mode 555)
-  # would make lsof warn and rm fail on every later pass. Restoring the
-  # owner's permissions is safe here: callers reach this only once the pass is
-  # over or its recorded process is gone.
-  chmod -R u+rwX "$dir" 2>/dev/null
+  # would make lsof warn and rm fail on every later pass. Deleting a file needs
+  # write permission on its folder, not on the file, so only FOLDERS get the
+  # owner's permissions back: a file's mode is never touched, because a local
+  # git clone's object files are hard links shared with the original
+  # repository. One folder at a time, so a folder is opened before its
+  # children are looked at.
+  find "$dir" -type d ! -perm -700 -exec chmod u+rwx {} \; 2>/dev/null
   users="$(pass_tmp_users "$dir")"; rc=$?
   if [ "$rc" -eq 2 ]; then
     echo "pass folder $dir kept: lsof is missing, failed or timed out, so it cannot tell whether a program still uses it"

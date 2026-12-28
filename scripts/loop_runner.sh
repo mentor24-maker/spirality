@@ -908,6 +908,7 @@ read_model() {
 # A template with X's, the one form macOS and GNU mktemp both accept.
 PASS_OUT="$(mktemp "${TMPDIR:-/tmp}/$LANE-pass.XXXXXX")"
 PASS_TMP=""
+PASS_TMP_RELEASE_OK=""
 # The locks go first, so a slow or cut-short delete never leaves them behind;
 # then the pass folder, unless the pass program is still running (a stop signal
 # to the runner alone), when it stays for the next pass's clear-up (SP-810).
@@ -1003,6 +1004,17 @@ while true; do
     fi
   else
     echo "[loop-runner] $(date "+%H:%M:%S") main checkout is not on a clean main — not pulling. Every pass runs stale code until it is put back on main." >> "$LOG"
+  fi
+
+  # 1b. Leftover pass folders of this lane's dead passes are cleared every
+  #     turn, before the pause and work checks, so an idle or paused lane
+  #     does not keep them for hours (SP-810). Only when the Spirality this
+  #     lane runs on has the change: Spirality's own lane always (its folder
+  #     is the release), a project's lane once a pass has run on a release that
+  #     has it (PASS_TMP_RELEASE_OK is set at step 4).
+  if [ -n "$OWN" ] && [ -f "$REPO/scripts/lib/pass_tmp.sh" ]; then PASS_TMP_RELEASE_OK=yes; fi
+  if [ -n "$PASS_TMP_RELEASE_OK" ] && declare -F pass_tmp_clear_stale >/dev/null; then
+    pass_tmp_clear_stale "$LANE" "$SKILL" >> "$LOG" 2>&1
   fi
 
   # 2. Paused? First the project's own lane settings and switch (SP-395,
@@ -1131,6 +1143,10 @@ while true; do
     pass_args "$REPO"
   fi
 
+  # Does the Spirality this pass runs from carry the pass folder? A project's
+  # release older than the change does not, and its pass runs as before.
+  PASS_TMP_RELEASE_OK=""
+  [ -f "$RUN_DIR/scripts/lib/pass_tmp.sh" ] && PASS_TMP_RELEASE_OK=yes
   PREV_REAL_PASS="$LAST_REAL_PASS"
   LAST_REAL_PASS="$(date +%s)"
   read_model
@@ -1224,7 +1240,7 @@ while true; do
   # from a pass that died, then a new one, handed to the pass as TMPDIR and
   # LOOP_PASS_TMP. A failure to make one is logged and the pass runs as before.
   PASS_TMP=""
-  if declare -F pass_tmp_make >/dev/null; then
+  if [ -n "$PASS_TMP_RELEASE_OK" ] && declare -F pass_tmp_make >/dev/null; then
     pass_tmp_clear_stale "$LANE" "$SKILL" >> "$LOG" 2>&1
     pass_tmp_make "$LANE" "$SKILL" >> "$LOG" 2>&1 || PASS_TMP=""
   fi

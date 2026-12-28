@@ -352,3 +352,30 @@ test('a stop signal to the runner alone leaves the folder of the pass still runn
     s.cleanup();
   }
 });
+
+test('a paused lane still clears the folder a dead pass left, at the top of the turn', async () => {
+  const s = scratch({ pauseExit: 1 });
+  try {
+    const left = join(s.passes, 'proj-loop-build.dead001');
+    mkdirSync(left, { recursive: true });
+    writeFileSync(join(left, '.owner'), '999999\n');
+    const log = await runTurns(s);
+    assert.match(log, /PAUSED/);
+    assert.match(log, /pass folder \S+proj-loop-build\.dead001 removed/, log);
+    assert.equal(existsSync(left), false);
+  } finally { s.cleanup(); }
+});
+
+test('a Spirality release without the pass folder library runs the pass as before: no folder, no clear-up', async () => {
+  const s = scratch({ claudeExtra: 'echo "seen:[$LOOP_PASS_TMP]"\n' });
+  try {
+    rmSync(join(s.repo, 'scripts', 'lib', 'pass_tmp.sh'));
+    const left = join(s.passes, 'proj-loop-build.old0001');
+    mkdirSync(left, { recursive: true });
+    const log = await runTurns(s);
+    assert.match(log, /END \/loop-build \(exit 0/);
+    assert.match(log, /seen:\[\]/);
+    assert.doesNotMatch(log, /pass folder/);
+    assert.equal(existsSync(left), true, 'an older release touches no folder');
+  } finally { s.cleanup(); }
+});
