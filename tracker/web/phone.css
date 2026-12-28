@@ -91,7 +91,7 @@
   /* Lanes: the stages keep a readable width and scroll inside the Lanes' own box; the project's name stays in view at the left edge. */
   main .lanes { overflow-x: auto; max-width: 100%; }
   main .lanes .lanes-head, main .lanes .lane { flex: none; width: max-content; grid-template-columns: 7rem repeat(7, 8rem); }
-  main .lanes .lane-corner, main .lanes .lane-name { position: sticky; left: 0; z-index: 2; background: var(--bg-surface); }
+  main .lanes .lane-corner, main .lanes .lane-name { position: sticky; left: 0; z-index: 4; background: var(--bg-surface); }
   main .lanes .lane-stage { overflow-wrap: normal; }
   main .lanes .lane-stage h2 { flex-wrap: wrap; }
 

@@ -17,7 +17,7 @@ const has = (re) => assert.match(rules, re);
 test('Lanes keep readable stage widths and scroll inside their own box', () => {
   has(/main \.lanes \{ overflow-x: auto; max-width: 100%/);
   has(/main \.lanes \.lanes-head, main \.lanes \.lane \{[^}]*grid-template-columns: 7rem repeat\(7, 8rem\)/);
-  has(/main \.lanes \.lane-corner, main \.lanes \.lane-name \{ position: sticky; left: 0/);
+  has(/main \.lanes \.lane-corner, main \.lanes \.lane-name \{ position: sticky; left: 0; z-index: 4/);
 });
 
 test('the List keeps the ticket number and name in view while the rest scrolls', () => {
