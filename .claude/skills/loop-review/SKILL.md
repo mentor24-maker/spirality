@@ -84,7 +84,7 @@ echo "${LOOP_RUNNER_PID:-}"
 
 3. **Verify independently — do not trust the build loop's word.**
    - **Read the project's context documents first:** into this lane's
-     own folder, emptied first, `CTX=/tmp/<project>-context-review && rm -rf "$CTX" &&
+     own folder, emptied first, `CTX="${LOOP_PASS_TMP:-$(mktemp -d)}/context-review" && rm -rf "$CTX" &&
      mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"`, then read every file on its
      `saved <path>` lines (never whatever else a folder holds). It exits
      non-zero naming any file that did not save: report that, never review

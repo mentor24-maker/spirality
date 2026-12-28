@@ -96,7 +96,7 @@ step to take.
    word of the spec:
 
    ```bash
-   npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments
+   npm run clickup -- attachments --task <id> --to "${LOOP_PASS_TMP:-$(mktemp -d)}/<id>-attachments"
    ```
 
    It prints `saved <path> (<size> bytes)` per file and exits non-zero naming
@@ -111,7 +111,7 @@ step to take.
    lane's own folder, emptied at the start of each pass, and read every one before writing a word of the spec:
 
    ```bash
-   CTX=/tmp/<project>-context-intake && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"
+   CTX="${LOOP_PASS_TMP:-$(mktemp -d)}/context-intake" && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"
    ```
 
    It prints `saved <path> (<size> bytes)` per file (`context-docs: (none)`
@@ -382,8 +382,8 @@ makes:
 ```bash
 npm run clickup -- queue --status Requested                     # the requests, first line = the one to take
 npm run clickup -- get --task <id>                              # his title and his words
-npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments   # save the files he attached, to read
-CTX=/tmp/<project>-context-intake && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"   # the project's Context Documents, into this lane's own emptied folder, to read first
+npm run clickup -- attachments --task <id> --to "${LOOP_PASS_TMP:-$(mktemp -d)}/<id>-attachments"   # save the files he attached, to read
+CTX="${LOOP_PASS_TMP:-$(mktemp -d)}/context-intake" && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"   # the project's Context Documents, into this lane's own emptied folder, to read first
 npm run clickup -- comments --task <id>                         # anything he added since
 npm run clickup -- task --name "..." --status Requested --tags <tag> --type <k> --started-by <s> --body-file -   # a further slice
 npm run clickup -- describe --task <id> --body-file -           # REPLACE the description with the spec

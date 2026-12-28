@@ -68,7 +68,7 @@ step to take.
   opens a picture) before writing the tasks:
 
   ```bash
-  npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments
+  npm run clickup -- attachments --task <id> --to "${LOOP_PASS_TMP:-$(mktemp -d)}/<id>-attachments"
   ```
 
   It prints `saved <path> (<size> bytes)` per file and exits non-zero naming

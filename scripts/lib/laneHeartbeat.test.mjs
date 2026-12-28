@@ -72,7 +72,7 @@ function scratch({ beat = true, beatMode = 'ok', sleep = false, pauseExit = 0, s
   mkdirSync(join(dir, 'bin'));
   mkdirSync(logs);
   for (const f of ['loop_runner.sh', 'run_with_time_limit.sh', 'loop_runner_delay.mjs', 'loop_policy.mjs']) copyFileSync(join(SCRIPTS, f), join(repo, 'scripts', f));
-  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'laneSettings.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
+  for (const f of ['back_to_main.sh', 'pass_tmp.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'laneSettings.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
   for (const f of ['loopRunnerGuard.js', 'loopPolicy.js', 'passClaim.js', 'pipelinePause.js', 'projectConfig.mjs', 'package.json']) copyFileSync(join(ROOT, 'lib', f), join(repo, 'lib', f));
   const beatProgram = join(dir, 'bin', 'beat.mjs');
   const beats = join(dir, 'beats');
@@ -273,6 +273,7 @@ test('with no laneHeartbeatCommand nothing is run and the log is the same as bef
     const shape = log.split(s.repo).join('REPO')
       .replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, 'DATE').replace(/\d\d:\d\d:\d\d/g, 'TIME')
       .replace(/Claude session [0-9a-f-]{36}/g, 'Claude session ID')
+      .replace(/pass folder \S+ removed/g, 'pass folder PATH removed')
       .split('\n').filter((l) => l && !/not pulling/.test(l));
     // Every line of the turn, exactly as the runner wrote it before SP-397.
     assert.deepEqual(shape, [
@@ -284,6 +285,8 @@ test('with no laneHeartbeatCommand nothing is run and the log is the same as bef
       '[loop-runner] TIME Claude session ID',
       'pass report',
       "===== DATE END /loop-build (exit 0 — not a verdict; the pass's report above is) =====",
+      // The pass's own temporary folder, removed when it ended (SP-810).
+      'pass folder PATH removed',
       "[loop-runner] TIME could not read /loop-build's wake time from the tracker (no answer) — keeping the last good value, 3600s",
       '[loop-runner] TIME sleeping 3600s before the next /loop-build (a wake ends it early)',
     ], log);
