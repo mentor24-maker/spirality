@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { noProjectsLine, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, laneFit, LANE_TILE_SIZES } from './render.mjs';
+import { noProjectsLine, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
 import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
@@ -287,8 +287,9 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const laneHead = (c) => `<h2><span class="stage-name">${escapeHtml(c.status)}</span><span class="count quiet">${c.tickets.length}</span></h2>`;
   const laneColumns = working.map((c) => ({ ...c, tickets: c.tickets.map((t) => ({ ...t, project: t.project ?? board.project })) }));
   const stages = `${view === 'lanes'
-    ? renderLanes(laneColumns, projects, laneHead)
+    ? `${renderHangupStale(board.hangupsCheckedAt)}${renderLanes(laneColumns, projects, laneHead)}`
     : `<div class="list">${columns.map(group).join('')}</div>`}`;
+  setLanesCheck(view === 'lanes' && !into ? (board.hangupsCheckedAt ?? null) : undefined);
   // The standard Tasks header (SP-732), then the stages; drawn into another page, the stages alone.
   if (into) into.innerHTML = stages;
   else main.innerHTML = `${tasksHeader({
@@ -429,6 +430,11 @@ export function fitLanes(root = main) {
     tiles.forEach((tile, i) => { tile.hidden = i >= shown; });
     more.textContent = `+${tiles.length - shown}`;
     more.hidden = shown >= tiles.length;
+    // A hung-up ticket folded into the "+N" still shows its dot and says so aloud.
+    const hungHidden = tiles.slice(shown).filter((tile) => tile.hasAttribute('data-hangup')).length;
+    more.classList.toggle('hung', hungHidden > 0);
+    if (hungHidden) more.setAttribute('aria-label', `${tiles.length - shown} more; ${hungHidden} hung up`);
+    else more.removeAttribute('aria-label');
   }
 }
 window.addEventListener('resize', () => fitLanes());

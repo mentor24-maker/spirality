@@ -327,6 +327,8 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
     clock.moveTo(start);
   }
 
+  // SP-816: a ticket that can never start, filed last so no other ticket's number moves. The hang-up check marks it, and the Console and Lanes draw their red dot on it.
+  file('alpha', 'A ticket waiting on something that is not a ticket', 'queued', { priority: 'normal', description: '## Order\nWaits on: the design review' }, 'machine');
   return { operator: op, loop, token, expect };
 }
 
