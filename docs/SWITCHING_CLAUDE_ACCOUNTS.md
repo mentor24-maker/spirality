@@ -114,6 +114,11 @@ browser. The new account then joins the automatic order in section 2. If its
 usage matches another account's exactly, the page says so: the browser was
 probably signed in to the other one.
 
+When this page went live (2026-12-27), no sign-in with a real Claude account
+had been completed through it: only a made-up code had been tried, and it was
+refused. The first time, check that the page says it worked and that the
+account's row shows its usage. If it does not, use Terminal, below.
+
 **Renew** (a sign-in lasts about a year): press the pencil, then **Sign In
 Again**. **Sign-In Expires** reads "Not recorded" for a sign-in made before
 this page existed, or stored from Terminal.
@@ -121,7 +126,8 @@ this page existed, or stored from Terminal.
 **Edit** changes the name shown and the note, not the stored name. **Clone**
 opens Add Account with the model and note filled in; the new account still
 needs its own sign-in. **Delete** takes the sign-in out of Doppler; the
-account the loops use is refused. Claude itself still honours a deleted
+account the loops use is refused. Finish any open sign-in first, even one for
+another account: deleting closes it. Claude itself still honours a deleted
 sign-in until it expires or is revoked in that account's claude.ai settings.
 
 **From Terminal**, when the page is not available, at the Mini: sign the
