@@ -19,3 +19,11 @@ Second review round: the check no longer cuts pieces out of file names such as
 it is a whole host name), and it now also takes out an address with no
 `http://` that has a path (`github.com/o/r/pull/1`) or a port
 (`localhost:4180/x`, `127.0.0.1:4180/t/SP-1`).
+
+Third review round: the check was cutting machine names out of real alarm
+texts ("Alarm on Spirality from mac-mini.local" lost its last word), so a
+bare `.local` name with no port and no path is now left alone. A port only
+counts as part of an address after localhost or a number address, or when a
+path follows it, so "relay exit:127" and "notify.mjs:857" read as before.
+A name that ends like a file (CLAUDE.md/DOCTRINE.md, Node.js/Bash) is no
+longer taken for a web address. Tests cover each case through the real sender.

@@ -13,6 +13,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { pageUrlOf } from './server.mjs';
+import trackerBus from '../lib/trackerBus.js';
 import { cardAsk, tabTitle } from './web/render.mjs';
 
 const PAGE = 'http://tracker.example:8787/';
@@ -911,7 +912,7 @@ test('textSettings: an address with no http:// in front is taken out too, but fi
 });
 
 test('textSettings: a bare host with a path or a port is taken out', async () => {
-  for (const bare of ['github.com/o/r/pull/1', '127.0.0.1:4180/t/SP-1', 'localhost:4180/x', 'mac-mini:4180/t/SP-1', 'mac-mini.local']) {
+  for (const bare of ['github.com/o/r/pull/1', '127.0.0.1:4180/t/SP-1', 'localhost:4180/x', 'mac-mini:4180/t/SP-1', 'mac-mini.local/t/SP-1']) {
     const logs = [];
     const sent = await reachesMessages(`Look at ${bare} now`, logs);
     assert.equal(sent, `Look at now\n${PUBLIC}/mlist`, `${bare} became ${sent}`);
@@ -926,7 +927,22 @@ test('textSettings: file names and repository paths stay exactly as written, wit
     assert.equal(await reachesMessages(text, logs), text);
     assert.deepEqual(logs, []);
   }
-  assert.equal(await reachesMessages(`Open mac-mini.local.\n${PUBLIC}/mlist`), `Open .\n${PUBLIC}/mlist`);
+});
+
+test('textSettings: a bare .local name, a port after a plain word, and file-name pairs stay exactly as written', async () => {
+  for (const words of ['Alarm on Spirality from mac-mini.local', 'Open mac-mini.local.', 'relay exit:127 status:500', 'crash at notify.mjs:857 now', 'CLAUDE.md/DOCTRINE.md differ', 'Fix Node.js/Bash check']) {
+    const logs = [];
+    const text = `${words}\n${PUBLIC}/mlist`;
+    assert.equal(await reachesMessages(text, logs), text, words);
+    assert.deepEqual(logs, [], words);
+  }
+});
+
+test('textSettings: an alarm text built by alarmText from a mac-mini.local post arrives exactly as built', async () => {
+  const text = trackerBus.alarmText({ projectName: 'Spirality', text: '**From mac-mini.local** · 8:45 PM\nwatchdog tripped', pageUrl: PUBLIC });
+  const logs = [];
+  assert.equal(await reachesMessages(text, logs), text);
+  assert.deepEqual(logs, []);
 });
 
 test('textSettings: a text with nothing to take out keeps its spacing and logs nothing; a missing link added logs once', async () => {
