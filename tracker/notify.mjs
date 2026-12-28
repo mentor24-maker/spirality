@@ -859,9 +859,21 @@ export function imessageSender({ run, osascript = 'osascript', timeoutMs = 30_00
 
 /**
  * An address in a text: from http(s):// or a bare www. to the next space or
- * closing mark, or a bare host name ending .local (the home network's names).
+ * closing mark; or, with no scheme, a whole `.local` host name (the home
+ * network's names), a dotted host name followed by a path, or a host (name,
+ * localhost or IPv4) followed by a port of three to five digits. A bare name
+ * must not start straight after a word character, dot, slash, @ or hyphen,
+ * so file names (settings.local.json, .env.local, tracker/notify.mjs) and
+ * times (10:30) are left alone.
  */
-const TEXT_LINK = /(?:https?:\/\/|www\.)[^\s<>"'`)\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.local\b(?::\d+)?(?:\/[^\s<>"'`)\]]*)?/gi;
+const PATH = '(?:\\/[^\\s<>"\'`)\\]]*)';
+const BARE_START = '(?<![\\w./@-])';
+const TEXT_LINK = new RegExp([
+  '(?:https?:\\/\\/|www\\.)[^\\s<>"\'`)\\]]+',
+  `${BARE_START}[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.local(?![\\w-]|\\.\\w)(?::\\d+)?${PATH}?`,
+  `${BARE_START}(?:[a-z0-9-]+(?:\\.[a-z0-9-]+)*|\\d{1,3}(?:\\.\\d{1,3}){3}):\\d{3,5}(?![\\w-])${PATH}?`,
+  `${BARE_START}(?:[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,}|\\d{1,3}(?:\\.\\d{1,3}){3})${PATH}`,
+].join('|'), 'gi');
 
 /** The `host[:port]` of a page address, or null. */
 function hostOf(pageUrl) {

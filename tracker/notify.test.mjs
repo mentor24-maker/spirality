@@ -910,6 +910,25 @@ test('textSettings: an address with no http:// in front is taken out too, but fi
   }
 });
 
+test('textSettings: a bare host with a path or a port is taken out', async () => {
+  for (const bare of ['github.com/o/r/pull/1', '127.0.0.1:4180/t/SP-1', 'localhost:4180/x', 'mac-mini:4180/t/SP-1', 'mac-mini.local']) {
+    const logs = [];
+    const sent = await reachesMessages(`Look at ${bare} now`, logs);
+    assert.equal(sent, `Look at now\n${PUBLIC}/mlist`, `${bare} became ${sent}`);
+    assert.equal(logs.length, 1);
+  }
+});
+
+test('textSettings: file names and repository paths stay exactly as written, with no log line', async () => {
+  for (const words of ['Stop .claude/settings.local.json from reaching a commit', 'Load .env.local before the preview starts', 'Edit tracker/notify.mjs and docs/PLAN.md at 10:30']) {
+    const logs = [];
+    const text = `${words}\n${PUBLIC}/mlist`;
+    assert.equal(await reachesMessages(text, logs), text);
+    assert.deepEqual(logs, []);
+  }
+  assert.equal(await reachesMessages(`Open mac-mini.local.\n${PUBLIC}/mlist`), `Open .\n${PUBLIC}/mlist`);
+});
+
 test('textSettings: a text with nothing to take out keeps its spacing and logs nothing; a missing link added logs once', async () => {
   const logs = [];
   const text = `Two  spaces  here\n\n${PUBLIC}/mlist`;

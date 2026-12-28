@@ -13,3 +13,9 @@ text is not sent and the failure is logged like any failed send. The next kind
 of text anyone adds gets the same protection without remembering to.
 
 After review: Review found three ways a non-phone link could still get into a text. The check now takes out a link ending `/mlist/` (the real page answers that with a redirect to the desktop front page), a `/mlist` link on any other host, and addresses written without `http://`, such as `www.` names and the home network's `.local` names. A text that needs nothing taken out keeps its spacing and logs nothing. The test text now carries the same public link a real text does.
+
+Second review round: the check no longer cuts pieces out of file names such as
+`.claude/settings.local.json` or `.env.local` (a `.local` name only counts when
+it is a whole host name), and it now also takes out an address with no
+`http://` that has a path (`github.com/o/r/pull/1`) or a port
+(`localhost:4180/x`, `127.0.0.1:4180/t/SP-1`).
