@@ -31,7 +31,7 @@ function world({ open = [], tickets = [], states = {}, failGh = false, failDoor 
     const [cmd] = args;
     const out = (stdout = '', status = 0, stderr = '') => ({ status, stdout, stderr });
     if (failDoor === cmd) return out('', 1, `${cmd} broke`);
-    if (cmd === 'tickets') return out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, name: 'n', status: t.status, tags: t.tags || ['dependabot'] }))));
+    if (cmd === 'tickets') return out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, name: 'n', status: t.status, outcome: t.outcome ?? null, tags: t.tags || ['dependabot'] }))));
     if (cmd === 'get') { const t = w.tickets.find((x) => x.id === args[2]); return out(`Task ${t.id}\n${t.text}`); }
     if (cmd === 'comments') { const t = w.tickets.find((x) => x.id === args[2]); return out(t.comments || ''); }
     if (cmd === 'task') {
@@ -46,6 +46,9 @@ function world({ open = [], tickets = [], states = {}, failGh = false, failDoor 
       t.comments = `${t.comments || ''}PR opened: ${args[4]}\n`;
       return out();
     }
+    if (cmd === 'comment') { const t = w.tickets.find((x) => x.id === args[2]); t.comments = `${t.comments || ''}${input}\n`; }
+    if (cmd === 'classify') { const t = w.tickets.find((x) => x.id === args[2]); t.outcome = args[args.indexOf('--outcome') + 1]; }
+    if (cmd === 'status') { const t = w.tickets.find((x) => x.id === args[2]); t.status = args[4].toLowerCase(); }
     w.writes.push([cmd, ...args.slice(1)]);
     return out();
   };
@@ -195,4 +198,71 @@ test('the source names no project, repository or ticket id', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('./dependabot_tickets.mjs', import.meta.url), 'utf8') + readFileSync(new URL('../lib/dependabotTickets.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\//g, ''), /normie|mentor24|starcaster|wavecenter|\b(?:SP|SC|WC)-\d+/i);
+});
+
+const MARK = "Dependabot's PR 11 was closed without merging, so there is nothing left to review here.";
+
+test('a body at GitHub\'s size limit is cut to make room for the link, with a note, and the ticket is recorded', () => {
+  const big = `| Package | From | To |\n| --- | --- | --- |\n| [a](https://x/a) | \`1.0.0\` | \`1.1.0\` |\n| [b](https://x/b) | \`2.0.0\` | \`2.0.1\` |\n| [c](https://x/c) | \`3.0.0\` | \`3.0.1\` |\n\n${'notes '.repeat(11000)}`;
+  assert.ok(big.length >= 65536);
+  const w = world({ open: [PR(84, { title: 'Bump the npm-production group with 3 updates', body: big })] });
+  const r = run(w);
+  assert.equal(r.code, 0, w.complained.join('\n'));
+  const body = w.bodies.get(84);
+  assert.ok(body.length <= 65536);
+  assert.match(body, /cut the end of this text/);
+  assert.match(body, /Ticket: \S+\/t\/SP-100\n$/);
+  assert.ok(w.writes.some((x) => x[0] === 'pr-opened'));
+  assert.ok(w.stamp);
+  const task = w.writes.find((x) => x[0] === 'task');
+  assert.match(task[4], /- c: 3\.0\.0 to 3\.0\.1/, 'read from the table');
+});
+
+test('a title that claims more updates than could be read says so on the ticket and in its name', () => {
+  const w = world({ open: [PR(84, { title: 'Bump the npm-production group with 6 updates', body: 'Updates `a` from 1.0.0 to 1.1.0\n' })] });
+  run(w);
+  const task = w.writes.find((x) => x[0] === 'task');
+  assert.match(task[1], /^Review 6 npm-production package updates/);
+  assert.match(task[4], /title says 6 updates, but this check could read 1 package/);
+});
+
+test('a half-finished ticket whose pull request merged is recorded first, then closed', () => {
+  const w = world({ tickets: [{ id: 'SP-1', status: 'in review', text: 'https://github.com/o/r/pull/10', comments: '' }], states: { 10: { state: 'MERGED', comments: [] } } });
+  w.bodies.set(10, 'old body');
+  const r = run(w);
+  assert.equal(r.code, 0);
+  const order = w.writes.map((x) => x[0]);
+  assert.ok(order.indexOf('pr-opened') >= 0 && order.indexOf('pr-opened') < order.indexOf('fixup-live'));
+});
+
+test('a won\'t-do ending posts its note before closing, and a missing outcome is retried next week', () => {
+  const w = world({ tickets: [{ id: 'SP-2', status: 'rework', text: 'https://github.com/o/r/pull/11', comments: '' }], states: { 11: { state: 'CLOSED', comments: [] } } });
+  w.door = ((orig) => (args, o) => (args[0] === 'classify' && !w.classifyFailed ? ((w.classifyFailed = true), { status: 1, stdout: '', stderr: 'classify broke' }) : orig(args, o)))(w.door);
+  const first = run(w);
+  assert.equal(first.code, 1);
+  const order = w.writes.map((x) => x[0]);
+  assert.ok(order.indexOf('comment') < order.indexOf('status'), 'note first');
+  assert.equal(w.stamp, null);
+  const second = run(w);
+  assert.equal(second.code, 0, w.complained.join('\n'));
+  assert.equal(w.tickets[0].outcome, 'wont-do');
+  assert.equal(w.writes.filter((x) => x[0] === 'comment').length, 1, 'the note is not posted twice');
+});
+
+test('a reopened pull request gets a new ticket when this check closed the old one, never when Dane did', () => {
+  const closedByUs = world({ open: [PR(11)], tickets: [{ id: 'SP-2', status: 'live', outcome: 'wont-do', text: 'https://github.com/o/r/pull/11', comments: MARK }] });
+  run(closedByUs);
+  assert.ok(closedByUs.writes.some((x) => x[0] === 'task'), 'a new ticket is filed');
+  const byDane = world({ open: [PR(11)], tickets: [{ id: 'SP-2', status: 'live', outcome: 'wont-do', text: 'https://github.com/o/r/pull/11', comments: 'Dane: not now' }] });
+  run(byDane);
+  assert.ok(!byDane.writes.some((x) => x[0] === 'task'), 'his closing is left alone');
+});
+
+test('Live tickets that need nothing are not read', () => {
+  const w = world({ open: [], tickets: [{ id: 'SP-3', status: 'live', outcome: 'done', text: 'https://github.com/o/r/pull/9', comments: '' }] });
+  let reads = 0;
+  const door = w.door;
+  w.door = (args, o) => { if (args[0] === 'get' || args[0] === 'comments') reads += 1; return door(args, o); };
+  run(w);
+  assert.equal(reads, 0);
 });

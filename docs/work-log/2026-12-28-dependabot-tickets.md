@@ -7,3 +7,17 @@ Each project's relay now runs a weekly check, the first pass after noon Mountain
 When a pull request later merges, its ticket is closed. When it is closed without merging, the ticket goes to Live as "won't do" with a note. A ticket a lane is building is left until the next check. The loop-review skill has a short section for these tickets, and the contract records the one exception to "the pull request title is the ticket name".
 
 If GitHub or the tracker cannot be read, the step says FAILED, does not mark the week done, tries again on the next pass and raises the usual failed-job alarm. It never says "no updates waiting" after a failed read. `npm run dependabot:tickets -- --dry-run` prints what it would do and writes nothing.
+
+**Rework (review's six findings).**
+Review sent this back with six problems, all fixed here. A pull request whose
+description is at GitHub's size limit can now still get its ticket link: the
+end of the description is cut, with a note saying so. The package list is read
+from the table at the top of Dependabot's text, so a long description no longer
+loses packages, and the ticket says so when Dependabot's title claims more
+updates than could be read. A ticket whose pull request merged before it was
+ever recorded is recorded first and then closed. Closing a ticket for an
+abandoned pull request now writes the note first and retries a missing outcome
+the next week. A pull request that is reopened after its ticket was closed gets
+a new ticket (one Dane closed himself is left alone). And finished tickets that
+need nothing are no longer read every week, so the check stays quick as the
+list grows.

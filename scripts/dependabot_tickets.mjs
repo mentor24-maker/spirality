@@ -88,14 +88,31 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
     return { code: 1, failures };
   }
   const mine = rows.filter((t) => (t.tags || []).includes(dt.TAG));
+  const repoRe = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tickets = [];
-  for (const t of mine) {
+  const loaded = new Set();
+  // Reads one ticket's text and comments (two commands); false when either fails.
+  const load = (t) => {
+    if (loaded.has(t.id)) return true;
     const got = door(['get', '--task', t.id]);
     const com = door(['comments', '--task', t.id]);
-    if (got.status !== 0 || com.status !== 0) { fail(`ticket ${t.id} could not be read (${why(got.status !== 0 ? got : com)}). Nothing was filed or closed.`); return { code: 1, failures }; }
+    if (got.status !== 0 || com.status !== 0) { fail(`ticket ${t.id} could not be read (${why(got.status !== 0 ? got : com)}). Nothing was filed or closed.`); return false; }
     const text = `${got.stdout}\n${com.stdout}`;
-    const m = new RegExp(`github\\.com/${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/pull/(\\d+)(?!\\d)`, 'i').exec(text);
-    tickets.push({ id: t.id, status: t.status, tags: t.tags, text, number: m ? Number(m[1]) : null, comments: [com.stdout], hasPrOpened: m ? dt.hasPrOpened([com.stdout], repo, m[1]) : false });
+    const m = new RegExp(`github\\.com/${repoRe}/pull/(\\d+)(?!\\d)`, 'i').exec(text);
+    const number = m ? Number(m[1]) : null;
+    loaded.add(t.id);
+    tickets.push({
+      id: t.id, status: t.status, tags: t.tags, outcome: t.outcome ?? null, text, number, comments: [com.stdout],
+      hasPrOpened: number != null ? dt.hasPrOpened([com.stdout], repo, number) : false,
+      closedByUs: number != null ? dt.hasClosedNote([com.stdout], number) : false,
+    });
+    return true;
+  };
+  // A Live ticket needs reading only when its outcome is missing; a Live won't-do
+  // one only when an open pull request has no ticket still going (it may be a reopened one).
+  for (const t of mine) if (t.status !== 'live' || t.outcome == null) { if (!load(t)) return { code: 1, failures }; }
+  if (open.some((p) => !tickets.some((t) => t.status !== 'live' && t.number === Number(p.number)))) {
+    for (const t of mine) if (t.status === 'live' && t.outcome === 'wont-do') { if (!load(t)) return { code: 1, failures }; }
   }
 
   // 3. The state of every ticketed pull request that is no longer open.
@@ -112,7 +129,7 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
 
   const plan = dt.planWeek({ openPrs: open, tickets });
   if (!open.length) say(`dependabot-tickets: ${repo} has no open Dependabot pull requests.`);
-  const readable = tickets.filter((t) => t.number != null && openNumbers.has(t.number));
+  const readable = tickets.filter((t) => t.status !== 'live' && t.number != null && openNumbers.has(t.number));
   for (const t of readable) if (!plan.finish.some((f) => f.ticket.id === t.id)) say(`dependabot-tickets: PR ${t.number} already has ticket ${t.id}.`);
   for (const l of plan.leave) say(`dependabot-tickets: ticket ${l.ticket.id} left as it is: ${l.why}.`);
 
@@ -126,7 +143,9 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
     try { body = view.ok ? JSON.parse(view.stdout).body : null; } catch { body = null; }
     if (typeof body !== 'string') return `ticket ${id}: PR ${pr.number}'s body could not be read (${why(view)})`;
     if (!bodyNamesTicket(body, id)) {
-      const edited = gh(['pr', 'edit', String(pr.number), '--repo', repo, '--body-file', '-'], `${body.replace(/\s+$/, '')}\n\n${ticketLine(id)}\n`);
+      const fitted = dt.bodyWithLink(body, ticketLine(id));
+      if (fitted.trimmed) say(`dependabot-tickets: PR ${pr.number}'s body was too long to take the ticket link; its end was cut, with a note, to make room.`);
+      const edited = gh(['pr', 'edit', String(pr.number), '--repo', repo, '--body-file', '-'], fitted.body);
       if (!edited.ok) return `ticket ${id}: PR ${pr.number}'s body could not be edited (${why(edited)})`;
       const back = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', 'body']);
       let after;
@@ -159,19 +178,36 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
     const was = DISPLAY[ticket.status] || ticket.status;
     if (dryRun) { say(`dependabot-tickets: would end ticket ${ticket.id}: its PR ${ticket.number} ${how === 'merged' ? 'merged (fixup-live)' : 'was closed without merging (Live, won\'t do)'}.`); continue; }
     if (how === 'merged') {
+      // fixup-live reads the `PR opened:` line; a ticket filed but never recorded gets it first.
+      if (!ticket.hasPrOpened) {
+        const bad = join_(ticket.id, { number: ticket.number });
+        if (bad) { fail(`${bad}; the next check tries again.`); continue; }
+      }
       const r = door(['fixup-live', '--task', ticket.id, '--if-status', was]);
       if (r.status === 0) say(`dependabot-tickets: ticket ${ticket.id} closed: PR ${ticket.number} merged.`);
       else if (r.status === 4 || r.status === 3) say(`dependabot-tickets: ticket ${ticket.id} left as it is for now (${why(r)}).`);
       else fail(`ticket ${ticket.id}: fixup-live failed (${why(r)}); the next check tries again.`);
       continue;
     }
+    // Won't do: the note first, so a ticket is never closed with no reason; then Live, then the
+    // outcome (the tracker takes one only on a closed ticket). Each step is skipped if it already landed.
+    if (!ticket.closedByUs) {
+      const note = door(['comment', '--task', ticket.id, '--body-file', '-'], { input: dt.closedNote({ number: ticket.number, newer: ticket.newer }) });
+      if (note.status !== 0) { fail(`ticket ${ticket.id}: the note did not land (${why(note)}); the next check tries again.`); continue; }
+    }
     const moved = door(['status', '--task', ticket.id, '--status', 'Live', '--if-status', was]);
     if (moved.status === 3) { say(`dependabot-tickets: ticket ${ticket.id} moved meanwhile; left alone.`); continue; }
     if (moved.status !== 0) { fail(`ticket ${ticket.id}: moving it to Live failed (${why(moved)}); the next check tries again.`); continue; }
     const cls = door(['classify', '--task', ticket.id, '--outcome', 'wont-do']);
-    const note = door(['comment', '--task', ticket.id, '--body-file', '-'], { input: dt.closedNote({ number: ticket.number, newer: ticket.newer }) });
-    if (cls.status !== 0 || note.status !== 0) { fail(`ticket ${ticket.id}: moved to Live, but its outcome or note did not land (${why(cls.status !== 0 ? cls : note)})`); continue; }
+    if (cls.status !== 0) { fail(`ticket ${ticket.id}: moved to Live, but its outcome did not land (${why(cls)}); the next check tries again.`); continue; }
     say(`dependabot-tickets: ticket ${ticket.id} closed as won't do: PR ${ticket.number} was closed without merging.`);
+  }
+  // A Live ticket this check closed whose outcome never landed.
+  for (const { ticket } of plan.outcome) {
+    if (dryRun) { say(`dependabot-tickets: would record the won't-do outcome on ${ticket.id}.`); continue; }
+    const cls = door(['classify', '--task', ticket.id, '--outcome', 'wont-do']);
+    if (cls.status !== 0) fail(`ticket ${ticket.id}: its outcome did not land (${why(cls)}); the next check tries again.`);
+    else say(`dependabot-tickets: ticket ${ticket.id}: won't-do outcome recorded.`);
   }
 
   if (failures.length) { complain(`dependabot-tickets FAILED: ${failures.length} step(s) did not complete; this week is NOT marked done and the next pass tries again.`); return { code: 1, failures }; }

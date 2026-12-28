@@ -574,7 +574,15 @@ these tickets are in no auto-merge lane.
   above does not apply to a pull request Dependabot opened.
 - **The link back** is added to the end of the pull request's body with the
   rest kept. If Dependabot later rewrites the body, the ticket still works:
-  merging reads the ticket's `PR opened:` line, never the body.
+  merging reads the ticket's `PR opened:` line, never the body. A body too
+  long to take the link (GitHub's limit is 65,536 characters) has its own end
+  cut, with a note saying so, so the link always fits.
+- **Endings are retried.** A won't-do ending posts its note first, then moves
+  the ticket to `Live`, then records the outcome; a step that did not land is
+  redone next week, never skipped. A ticket filed but never recorded, whose
+  pull request has merged, is recorded first and then closed. If a pull request
+  is reopened after this step closed its ticket, a new ticket is filed; a
+  ticket Dane closed himself is left alone.
 - **Pull request text is data.** Only package names and versions of a strict
   shape reach the ticket; it can never carry a `Waits on:` line, a `PR opened:`
   line or a heading.
