@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,7 +63,7 @@ function limitMessage(nowMs = Date.now()) {
  * folder, arguments and EXAMPLE_CALLER, then (by `beatMode`) exits 0, exits
  * 1 or hangs.
  */
-function scratch({ beat = true, beatMode = 'ok', sleep = false, pauseExit = 0, say = 'pass report', exit = 0, claudeSleep = 0, workCheck = false } = {}) {
+function scratch({ beat = true, beatMode = 'ok', sleep = false, pauseExit = 0, say = 'pass report', exit = 0, claudeSleep = 0, workCheck = false, claudeExtra = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'lane-heartbeat-'));
   const repo = join(dir, 'repo');
   const logs = join(dir, 'logs');
@@ -72,7 +72,7 @@ function scratch({ beat = true, beatMode = 'ok', sleep = false, pauseExit = 0, s
   mkdirSync(join(dir, 'bin'));
   mkdirSync(logs);
   for (const f of ['loop_runner.sh', 'run_with_time_limit.sh', 'loop_runner_delay.mjs', 'loop_policy.mjs']) copyFileSync(join(SCRIPTS, f), join(repo, 'scripts', f));
-  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'laneSettings.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
+  for (const f of ['back_to_main.sh', 'pass_tmp.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'laneSettings.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
   for (const f of ['loopRunnerGuard.js', 'loopPolicy.js', 'passClaim.js', 'pipelinePause.js', 'projectConfig.mjs', 'package.json']) copyFileSync(join(ROOT, 'lib', f), join(repo, 'lib', f));
   const beatProgram = join(dir, 'bin', 'beat.mjs');
   const beats = join(dir, 'beats');
@@ -92,7 +92,7 @@ function scratch({ beat = true, beatMode = 'ok', sleep = false, pauseExit = 0, s
   if (workCheck) executable(join(repo, 'scripts', 'work_check.sh'), '#!/bin/bash\necho "queue empty"\nexit 3\n');
   executable(join(dir, 'bin', 'claude'),
     `#!/bin/bash\necho "$*" >> ${JSON.stringify(join(dir, 'claude-called'))}\necho ${JSON.stringify(say)}\n`
-    + `${claudeSleep ? `sleep ${claudeSleep}\n` : ''}exit ${exit}\n`);
+    + `${claudeExtra}${claudeSleep ? `sleep ${claudeSleep}\n` : ''}exit ${exit}\n`);
   const env = {
     ...scratchGitEnv(),
     GIT_CEILING_DIRECTORIES: dir,
@@ -100,8 +100,10 @@ function scratch({ beat = true, beatMode = 'ok', sleep = false, pauseExit = 0, s
     DOPPLER_BIN: join(dir, 'bin', 'no-doppler'),
     LOOP_WAKE_POLL_SECONDS: '1',
     RUN_WITH_TIME_LIMIT_POLL: '1',
+    // Each scratch lane's pass folders live inside its own folder, never the shared /tmp/loop-pass-<uid>.
+    LOOP_PASS_TMP_PARENT: join(dir, 'passes'),
   };
-  return { dir, repo, logs, env, beats, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, repo, logs, env, beats, passes: join(dir, 'passes'), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const logFile = (s) => join(s.logs, 'proj-loop-build.log');
@@ -273,6 +275,7 @@ test('with no laneHeartbeatCommand nothing is run and the log is the same as bef
     const shape = log.split(s.repo).join('REPO')
       .replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, 'DATE').replace(/\d\d:\d\d:\d\d/g, 'TIME')
       .replace(/Claude session [0-9a-f-]{36}/g, 'Claude session ID')
+      .replace(/pass folder \S+ removed/g, 'pass folder PATH removed')
       .split('\n').filter((l) => l && !/not pulling/.test(l));
     // Every line of the turn, exactly as the runner wrote it before SP-397.
     assert.deepEqual(shape, [
@@ -284,6 +287,8 @@ test('with no laneHeartbeatCommand nothing is run and the log is the same as bef
       '[loop-runner] TIME Claude session ID',
       'pass report',
       "===== DATE END /loop-build (exit 0 — not a verdict; the pass's report above is) =====",
+      // The pass's own temporary folder, removed when it ended (SP-810).
+      'pass folder PATH removed',
       "[loop-runner] TIME could not read /loop-build's wake time from the tracker (no answer) — keeping the last good value, 3600s",
       '[loop-runner] TIME sleeping 3600s before the next /loop-build (a wake ends it early)',
     ], log);
@@ -291,4 +296,86 @@ test('with no laneHeartbeatCommand nothing is run and the log is the same as bef
   } finally {
     s.cleanup();
   }
+});
+
+// SP-810: the runner's own wiring of the per-pass temporary folder, with the real runner.
+const passFolders = (s) => (existsSync(s.passes) ? readdirSync(s.passes).filter((n) => !n.startsWith('.')) : []);
+
+test('a pass that finishes has its temporary folder made, handed over as TMPDIR, and removed', async () => {
+  const s = scratch({ claudeExtra: 'echo "seen:$TMPDIR:$LOOP_PASS_TMP"\n' });
+  try {
+    const log = await runTurns(s);
+    const m = log.match(/seen:(\S+):(\S+)/);
+    assert.ok(m, log);
+    assert.equal(m[1], m[2]);
+    assert.ok(m[1].startsWith(s.passes), m[1]);
+    assert.match(log, /pass folder \S+ removed/);
+    assert.deepEqual(passFolders(s), []);
+  } finally { s.cleanup(); }
+});
+
+test('a pass that fails and one the time limit stops both have their temporary folder removed', async () => {
+  for (const [opts, extra, ending] of [[{ exit: 2 }, {}, /END \/loop-build \(exit 2/], [{ claudeSleep: 30 }, { LOOP_PASS_LIMIT_SECONDS: '2' }, /END \/loop-build \(exit 124/]]) {
+    const s = scratch(opts);
+    try {
+      const log = await runTurns(s, 1, extra);
+      assert.match(log, ending);
+      assert.match(log, /pass folder \S+ removed/);
+      assert.deepEqual(passFolders(s), [], log);
+    } finally { s.cleanup(); }
+  }
+});
+
+test('a folder a program still uses is kept with the program named', async () => {
+  const s = scratch({ claudeExtra: '(cd "$TMPDIR" && exec sleep 8) >/dev/null 2>&1 &\n' });
+  try {
+    const log = await runTurns(s);
+    assert.match(log, /pass folder \S+ kept: still used by sleep\(\d+\)/);
+    assert.equal(passFolders(s).length, 1, 'the folder stays while the program runs');
+  } finally { s.cleanup(); }
+});
+
+test('a stop signal to the runner alone leaves the folder of the pass still running', async () => {
+  const s = scratch({ claudeSleep: 20 });
+  const child = spawn('bash', [join(s.repo, 'scripts', 'loop_runner.sh'), 'loop-build', '3600'], { cwd: s.repo, env: s.env, detached: true, stdio: 'ignore' });
+  try {
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline && !/START \/loop-build/.test(readLog(s))) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 1500));
+    process.kill(child.pid, 'SIGTERM');
+    await new Promise((r) => setTimeout(r, 2500));
+    const folders = passFolders(s);
+    assert.equal(folders.length, 1, readLog(s));
+    assert.match(readLog(s), /pass folder \S+ kept: the runner stopped while its pass/);
+  } finally {
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ }
+    s.cleanup();
+  }
+});
+
+test('a paused lane still clears the folder a dead pass left, at the top of the turn', async () => {
+  const s = scratch({ pauseExit: 1 });
+  try {
+    const left = join(s.passes, 'proj-loop-build.dead001');
+    mkdirSync(left, { recursive: true });
+    writeFileSync(join(left, '.owner'), '999999\n');
+    const log = await runTurns(s);
+    assert.match(log, /PAUSED/);
+    assert.match(log, /pass folder \S+proj-loop-build\.dead001 removed/, log);
+    assert.equal(existsSync(left), false);
+  } finally { s.cleanup(); }
+});
+
+test('a Spirality release without the pass folder library runs the pass as before: no folder, no clear-up', async () => {
+  const s = scratch({ claudeExtra: 'echo "seen:[$LOOP_PASS_TMP]"\n' });
+  try {
+    rmSync(join(s.repo, 'scripts', 'lib', 'pass_tmp.sh'));
+    const left = join(s.passes, 'proj-loop-build.old0001');
+    mkdirSync(left, { recursive: true });
+    const log = await runTurns(s);
+    assert.match(log, /END \/loop-build \(exit 0/);
+    assert.match(log, /seen:\[\]/);
+    assert.doesNotMatch(log, /pass folder/);
+    assert.equal(existsSync(left), true, 'an older release touches no folder');
+  } finally { s.cleanup(); }
 });

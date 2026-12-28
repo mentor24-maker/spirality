@@ -68,7 +68,7 @@ step to take.
   opens a picture) before writing the tasks:
 
   ```bash
-  npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments
+  npm run clickup -- attachments --task <id> --to "${LOOP_PASS_TMP:-$(mktemp -d)}/<id>-attachments"
   ```
 
   It prints `saved <path> (<size> bytes)` per file and exits non-zero naming
@@ -77,6 +77,13 @@ step to take.
   a pull request. `attachments: COULD NOT BE READ` means the ticket's files
   are unknown: say so on the ticket and in your report, and never treat it
   as none.
+
+## Scratch files go in this pass's own folder (SP-810)
+
+The runner makes one temporary folder per pass, deleted when the pass ends,
+and hands it over as `$LOOP_PASS_TMP` (and as `$TMPDIR`). Attachments, context
+documents, screenshots, browser profiles, logs and preview copies all go
+there, never straight into `/tmp`.
 
 ## Workflow
 

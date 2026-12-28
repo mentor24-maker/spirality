@@ -313,7 +313,7 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    Read tool opens a picture) before writing any code:
 
    ```bash
-   npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments
+   npm run clickup -- attachments --task <id> --to "${LOOP_PASS_TMP:-$(mktemp -d)}/<id>-attachments"
    ```
 
    It prints `saved <path> (<size> bytes)` per file and exits non-zero naming
@@ -323,12 +323,18 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    are unknown: say so on the ticket and in your report, and never treat it
    as none.
 
+   **Scratch files go in this pass's own folder (SP-810).** The runner makes
+   one temporary folder per pass, deleted when the pass ends, and hands it over
+   as `$LOOP_PASS_TMP` (and as `$TMPDIR`). Attachments, context documents,
+   screenshots, browser profiles, logs and preview copies all go there, never
+   straight into `/tmp`.
+
    **Read the project's context documents first.** The Docs page keeps files
    for the project as a whole. Save them outside the repository, into this
    lane's own folder, emptied at the start of each pass, and read every one before writing any code:
 
    ```bash
-   CTX=/tmp/<project>-context-build && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"
+   CTX="${LOOP_PASS_TMP:-$(mktemp -d)}/context-build" && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"
    ```
 
    It prints `saved <path> (<size> bytes)` per file (`context-docs: (none)`
@@ -528,8 +534,8 @@ npm run clickup -- queue --claimable --note-holds                      # FIRST L
 npm run clickup -- claim --task <id>                                   # safe claim; exit 3 = moved, waits on a ticket or shares a file: take the next
 npm run clickup -- likely-files --task <id> --files <path>,<path>      # an older ticket naming no files: add its Likely files: line first
 npm run clickup -- get --task <id>                                     # header + body; also shows any recorded PR, send-back rounds and attachments
-npm run clickup -- attachments --task <id> --to /tmp/<id>-attachments  # save the ticket's files, to read before building
-CTX=/tmp/<project>-context-build && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"   # the project's Context Documents, into this lane's own emptied folder, to read first
+npm run clickup -- attachments --task <id> --to "${LOOP_PASS_TMP:-$(mktemp -d)}/<id>-attachments"  # save the ticket's files, to read before building
+CTX="${LOOP_PASS_TMP:-$(mktemp -d)}/context-build" && rm -rf "$CTX" && mkdir -p "$CTX" && npm run clickup -- context-docs --to "$CTX"   # the project's Context Documents, into this lane's own emptied folder, to read first
 npm run clickup -- comments --task <id>                                # the review notes live here on a Rework ticket
 npm run clickup -- pr-opened --task <id> --pr <pr-url> --human-hours <N> --body-file -   # record the PR — REQUIRED, and it verifies itself
 npm run clickup -- status --task <id> --status "In review"             # hand off (assignees auto-cleared)
