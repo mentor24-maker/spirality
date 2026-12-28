@@ -31,3 +31,15 @@ same file. Links to other docs start with `../`.
 
 **Never add a thread to this file.** It is not edited for a new thread, and it
 keeps no list of threads: a list every thread adds to would clash again.
+
+**Shipping it.** A pull request that changes only prompt logs and other
+documents can merge without Dane's word, in a project that runs auto-merge
+Lane A (Spirality does): once it passes review, the relay announces it, waits
+an hour for an objection and merges it. The rules, and the rule documents that
+never auto-merge, are in [LOOP_CONTRACT.md](LOOP_CONTRACT.md), "The auto-merge
+lanes". Prompts that ship in the same pull request as page or loop code wait
+for his word with it.
+
+**Take out secrets and private details before committing.** The text is public
+from the moment its branch is pushed, so neither the review nor the hour's wait
+can protect it.
