@@ -7,9 +7,10 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { escapeHtml, renderPipelineControls, drainLine, refusalMemory } from './render.mjs';
+import { escapeHtml, renderPipelineControls, renderSqlHandoffs, drainLine, refusalMemory } from './render.mjs';
 import { api, setTitle, main, showMessage, onMessageClosed, SignedOut, drawSignIn, action } from './app.mjs';
 import { drawAiAccount } from './page-account.mjs';
+import { copyText } from './page-tasks.mjs';
 
 /**
  * The Settings page: every stage in the contract's order, as the server lists
@@ -44,6 +45,7 @@ export async function drawSettings() {
       <div class="ai-account"></div>
       <div class="pipeline-controls">${controls.length ? '' : '<p class="quiet">No projects to show: none exists yet, so there are no pipeline controls.</p>'}</div>
     </div>
+    <div class="settings-tab" data-tab="database-setup"><div class="sql-handoffs-box"></div></div>
     <div class="settings-tab" data-tab="styles">
       <h2>Stage Colours</h2>
       <p class="quiet">Choose a colour for each stage of the loop. The same colours show for everyone.</p>
@@ -53,6 +55,22 @@ export async function drawSettings() {
       </form>
     </div>`;
   showSettingsTab(settingsTabAt());
+  // The SQL list is read on the tab's own request, never with every page.
+  let sqlLoaded = false;
+  const loadSqlHandoffs = async () => {
+    if (sqlLoaded) return;
+    sqlLoaded = true;
+    const box = main.querySelector('div.sql-handoffs-box');
+    box.innerHTML = '<p class="quiet">Loading…</p>';
+    try {
+      drawSqlHandoffs(box, await api('GET', '/sql-handoffs'));
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out.');
+      sqlLoaded = false;
+      box.innerHTML = `<p class="error" role="alert">The SQL list could not be read: ${escapeHtml(err.message)} This is not the same as having none.</p>`;
+    }
+  };
+  if (settingsTabAt() === 'database-setup') loadSqlHandoffs();
   for (const a of main.querySelectorAll('nav.settings-tabs a')) {
     a.addEventListener('click', (e) => {
       // The tab changes in place: no redraw, so nothing typed is lost.
@@ -60,6 +78,7 @@ export async function drawSettings() {
       e.stopPropagation();
       history.replaceState(null, '', `${location.pathname}${location.search}#${a.dataset.tab}`);
       showSettingsTab(a.dataset.tab);
+      if (a.dataset.tab === 'database-setup') loadSqlHandoffs();
     });
   }
   drawAiAccount(main.querySelector('div.ai-account'), controls.find((v) => v.own)?.project.slug);
@@ -100,9 +119,48 @@ export async function drawSettings() {
   });
 }
 
+/**
+ * The Database Setup tab (SP-824): the list, and each row's copy icon, which
+ * reads that file's SQL from the tracker (which reads GitHub at the card's
+ * commit) and puts it on the clipboard. A failed read says so and copies
+ * nothing; the address is never copied in place of the SQL.
+ */
+function drawSqlHandoffs(box, view) {
+  const open = new Set([...box.querySelectorAll('details.sql-handoffs[open]')].map((d) => d.dataset.project));
+  box.innerHTML = renderSqlHandoffs(view, open);
+  for (const button of box.querySelectorAll('button[data-copy-sql]')) {
+    let reset;
+    const original = button.innerHTML;
+    button.addEventListener('click', async () => {
+      const query = new URLSearchParams({ project: button.dataset.project, path: button.dataset.path, ref: button.dataset.ref });
+      const read = (async () => (await api('GET', `/sql-handoffs/file?${query}`)).text)();
+      let copied = false;
+      try {
+        // Handing the clipboard the promise keeps the copy inside the click, which Safari needs.
+        if (window.isSecureContext && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': read.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+          copied = true;
+        } else {
+          copied = await copyText(await read, button);
+        }
+      } catch (err) {
+        if (err instanceof SignedOut) return drawSignIn('You were signed out; nothing was copied.');
+        // The promise form may be refused by a browser while the read itself worked: try the plain copy once.
+        try { copied = await copyText(await read, button); } catch (again) {
+          showMessage({ kind: 'error', text: `Nothing was copied: ${again.message}` }, { inPlace: true });
+        }
+      }
+      button.textContent = copied ? 'Copied' : 'Not Copied';
+      clearTimeout(reset);
+      reset = setTimeout(() => { button.innerHTML = original; }, 1500);
+    });
+  }
+}
+
 /** The Settings page's tabs (SP-289), in menu order; the first opens by default. */
 const SETTINGS_TABS = [
   { id: 'pipeline-controls', title: 'Pipeline Controls' },
+  { id: 'database-setup', title: 'Database Setup' },
   { id: 'styles', title: 'Styles' },
 ];
 

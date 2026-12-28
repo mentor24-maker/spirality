@@ -540,7 +540,16 @@ there refreshes it (it copies only each `SKILL.md`, removes a copy whose
 original is gone, and writes nothing when a file looks like it holds a key,
 when a name is not plain, or when it finds no commands at all); the refreshed
 copy goes in through a pull request.
-**Settings** (`/settings`) holds the stage colours and, under them,
+**Settings** (`/settings`) has a **Database Setup** tab (`#database-setup`, SP-824):
+one closed box per project listing every SQL file a loop's card asked Dane to
+run, read from the cards themselves (`tracker/sqlHandoffs.mjs`), each row with
+the file linked at the commit its card named, its ticket, when it was last
+asked for, a copy icon that puts that file's SQL on the clipboard, and Open
+Supabase (the project's optional Supabase Address, set on its edit form).
+Nothing records which files he ran, so the list says so and never marks one
+(a later ticket adds the record). Two reads serve it: `GET /sql-handoffs` and
+`GET /sql-handoffs/file`, which serves only a file and commit already on the list.
+It also holds the stage colours and, under them,
 **Pipeline Controls** (SP-224): for each project the reader may see, how
 often each lane wakes, whether the whole pipeline or one lane is paused, the
 work-in-progress cap and the model each lane runs on, every one marked

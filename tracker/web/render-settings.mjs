@@ -240,3 +240,53 @@ export function refusalMemory() {
     close(id) { if (id != null) refused.delete(id); },
   };
 }
+
+/** The count word in a box's title. */
+const filesWord = (n) => (n === 1 ? 'File' : 'Files');
+
+const COPY_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+
+/** An address as a link only when it is https (a card's text is data). */
+const httpsOnly = (href) => /^https:\/\//.test(String(href ?? ''));
+
+/** The one line on production under a project's box title: its "Production SQL" report, or why there is none (SP-824). */
+export function productionSqlLine(production) {
+  if (!production) return 'No production check is set up for this project, so the tracker cannot tell which of these have run.';
+  if (production.stale) return 'The check has stopped reporting, so the tracker cannot tell which of these have run.';
+  return `Production check: ${production.state}. ${production.note ? `${production.note} ` : ''}(${mountainTime(production.at)})`;
+}
+
+/**
+ * The Database Setup tab (SP-824): one closed box per project that has a SQL
+ * file, a row per file. Nothing here says a file has run: nothing records
+ * that yet. Every word from a card is escaped, and a link is drawn only for
+ * an https address.
+ */
+export function renderSqlHandoffs(view, open = new Set()) {
+  const projects = view?.projects ?? [];
+  if (!projects.length) return '<p class="quiet">No SQL files yet: no card has asked you to run one.</p>';
+  const row = (project, f) => {
+    const ticket = f.ticket ? `<a href="/t/${encodeURIComponent(f.ticket)}">${escapeHtml(f.ticket)}</a> ${escapeHtml(f.ticketName ?? '')}` : '';
+    if (!f.linked || !httpsOnly(f.link)) {
+      return `<tr data-path="${escapeHtml(f.path)}"><td class="label">${escapeHtml(f.name)}<span class="in-effect">Named on the card, no link</span></td><td>${ticket}</td><td>${escapeHtml(mountainTime(f.at))}</td><td class="actions"></td></tr>`;
+    }
+    const name = `<a href="${escapeHtml(f.link)}" rel="noopener noreferrer" target="_blank">${escapeHtml(f.name)}</a>`;
+    const copy = `<button type="button" class="action" data-copy-sql data-project="${escapeHtml(project.slug)}" data-path="${escapeHtml(f.path)}" data-ref="${escapeHtml(f.ref)}" aria-label="Copy SQL" title="Copy SQL">${COPY_ICON}</button>`;
+    return `<tr data-path="${escapeHtml(f.path)}"><td class="label">${name}<span class="in-effect">${escapeHtml(f.path)}</span></td><td>${ticket}</td><td>${escapeHtml(mountainTime(f.at))}</td><td class="actions">${copy}${supabaseLink(project, 'Open Supabase')}</td></tr>`;
+  };
+  const supabaseLink = (project, label) => (project.openUrl && httpsOnly(project.openUrl)
+    ? `<a class="btn btn-sm" href="${escapeHtml(project.openUrl)}" rel="noopener noreferrer" target="_blank">${label}</a>` : '');
+  const box = (p) => {
+    const none = p.openUrl && httpsOnly(p.openUrl) ? supabaseLink(p, 'Open Supabase')
+      : `<span class="quiet">No Supabase address yet. <a href="/projects/${encodeURIComponent(p.slug)}/edit">Add one on the project's edit form</a>.</span>`;
+    return `<details class="pipeline-controls sql-handoffs" data-project="${escapeHtml(p.slug)}"${open.has(p.slug) ? ' open' : ''}>
+      <summary>${escapeHtml(p.name)} (${p.files.length} ${filesWord(p.files.length)})</summary>
+      <div class="project-body">
+        <p class="quiet">${escapeHtml(productionSqlLine(p.production))}</p>
+        <p>${none}</p>
+        <div class="table-wrap"><table class="projects"><thead><tr><th>File</th><th>Ticket</th><th>Last Asked For</th><th class="actions">Actions</th></tr></thead><tbody>${p.files.map((f) => row(p, f)).join('')}</tbody></table></div>
+      </div>
+    </details>`;
+  };
+  return `<p class="quiet">Every SQL file a card asked you to run, whether or not it has been run since. The tracker does not record which you ran.</p>${projects.map(box).join('')}`;
+}

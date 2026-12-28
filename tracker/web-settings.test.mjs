@@ -384,11 +384,11 @@ test('GET /pipeline marks the stages paused from the project\'s controls (SP-237
   }
 });
 
-test('Settings is two tabs, each project a box that stays open across a Save, its buttons the four kinds (SP-289, SP-321)', () => {
+test('Settings is three tabs, each project a box that stays open across a Save, its buttons the four kinds (SP-289, SP-321)', () => {
   const app = pageScript();
   const css = readFileSync(WEB('app.css'), 'utf8');
-  // The menu: Pipeline Controls first (and the default), then Styles; the address names the tab.
-  assert.match(app, /const SETTINGS_TABS = \[\s*\{ id: 'pipeline-controls', title: 'Pipeline Controls' \},\s*\{ id: 'styles', title: 'Styles' \},\s*\];/);
+  // The menu: Pipeline Controls first (and the default), then Database Setup (SP-824), then Styles; the address names the tab.
+  assert.match(app, /const SETTINGS_TABS = \[\s*\{ id: 'pipeline-controls', title: 'Pipeline Controls' \},\s*\{ id: 'database-setup', title: 'Database Setup' \},\s*\{ id: 'styles', title: 'Styles' \},\s*\];/);
   assert.match(app, /return SETTINGS_TABS\.some\(\(t\) => t\.id === named\) \? named : SETTINGS_TABS\[0\]\.id;/);
   assert.match(app, /history\.replaceState\(null, '', `\$\{location\.pathname\}\$\{location\.search\}#\$\{a\.dataset\.tab\}`\);/);
   // Stage Colours sits in the Styles tab, the projects in Pipeline Controls.
