@@ -243,7 +243,7 @@ test('SP-303, SP-730: the open Add Task box has a green Suggest button after the
   parts['.suggest-switch'].press();
   assert.deepEqual(state(), ['true', true, false, '1']);
   // SP-748: the button names the side a press shows.
-  assert.equal(parts['.suggest-switch'].textContent, 'Write', 'while Suggest Next Tasks shows, the button says Write');
+  assert.equal(parts['.suggest-switch'].textContent, 'Add Single Task', 'while Suggest Next Tasks shows, the button says how to get the form back (SP-822)');
   parts['.suggest-switch'].press();
   assert.deepEqual(state(), ['false', false, true, '0']);
   assert.equal(parts['.suggest-switch'].textContent, 'Suggest', 'while the form shows, it says Suggest');
