@@ -5654,7 +5654,7 @@ test('/topics is the page itself', async () => {
     const base = await f.serve();
     const r = await fetch(`${base}/topics`, { headers: { accept: 'text/html' } });
     assert.equal(r.status, 200);
-    assert.match(await r.text(), /<nav class="site" hidden>/);
+    assert.match(await r.text(), /<nav class="site" id="site-menu" hidden>/);
   } finally { await f.cleanup(); }
 });
 

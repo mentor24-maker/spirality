@@ -518,10 +518,13 @@ dialog.
 - **Tenants' published pages**: the R rules of MODULE_UI_DOCTRINE §1b, the P
   rules, and all of `docs/DEVICE_STYLES.md` (desktop, tablet and phone styles
   of a tenant's page).
-- **Phone layouts.** The tracker is built for one width, a desktop screen
-  (SP-184, `docs/TRACKER_MVP.md`), so StarCaster's rules for narrow screens
-  (the header folding behind a Menu button at 720px, the line under a title
-  clamped under 640px) wait until it is not.
+- **Phone layouts.** The tracker fits phones (SP-836): one site that adapts to
+  the screen, at the same addresses. StarCaster's rule for the header folding
+  behind a Menu button applies, at 700px here (StarCaster's is 720px): the
+  header is the logo, the bell and a Menu button, and Menu opens the site
+  links, who is signed in and Sign Out. Every phone rule lives in
+  `tracker/web/phone.css`, inside that one width. The line under a title
+  clamped under 640px still waits.
 - **StarCaster's `docs/Markdown Files/STYLE_GUIDE.md`** (April 2026): its
   sections on buttons, forms and the line under a title are superseded by the
   rules above, in StarCaster too.
@@ -595,7 +598,7 @@ own words.
 | 10.3 A 40-character word | Met: names, cells, cards and the strip break anywhere. | The walk |
 | 10.4 No layout only in a breakpoint | Met: each `@media` rule adjusts a layout the base rules already set. | The walk |
 | 10.5 to 10.9 Details, real buttons, user text, focus, tiles | Met as far as the walk saw; no test holds it. | The walk |
-| 10.10 Phones | Not decided in Alphire UX; Spirality keeps what it has and adds nothing new. | None |
+| 10.10 Phones | Not decided in Alphire UX; Spirality's phone rules are `tracker/web/phone.css`, one narrow-screen query (SP-836). | `tracker/web-phone.test.mjs` and the walk |
 
 **Styles no page uses** were removed (SP-760): `.field-short`, `.quick-reply`
 and `.edit-note`. `.table-filter-row` stays, though no table has a filter row

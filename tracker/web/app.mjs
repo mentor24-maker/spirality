@@ -49,6 +49,7 @@ import { drawUsers } from './page-users.mjs';
 import { docAt, commandAt, underDocs, drawDocs, drawCommand, drawDoc } from './page-docs.mjs';
 import { drawTopics } from './page-topics.mjs';
 import { drawMlist, phoneLayout } from './page-mlist.mjs';
+import { wireMenu } from './page-menu.mjs';
 
 /** Where an earlier version of the page kept a pasted token; removed on load, never read. */
 const OLD_TOKEN_KEY = 'tracker-token';
@@ -90,6 +91,7 @@ const bellNumber = document.getElementById('bell-count');
 const busCount = document.getElementById('bus');
 const health = document.getElementById('health');
 const siteNav = document.querySelector('header nav.site');
+const menuToggle = document.getElementById('menu-toggle');
 export let me = null;
 
 /**
@@ -546,6 +548,7 @@ async function drawSetPassword() {
   busCount.hidden = true;
   health.hidden = true;
   siteNav.hidden = true;
+  menuToggle.hidden = true;
   setTitle('Set Your Password · Tracker');
   const link = new URLSearchParams(location.search).get('link') ?? '';
   const refused = (answer) => {
@@ -610,6 +613,7 @@ function signedOutHeader(title) {
   busCount.hidden = true;
   health.hidden = true;
   siteNav.hidden = true;
+  menuToggle.hidden = true;
   showProductionSql([]);
   setTitle(title);
 }
@@ -1015,6 +1019,7 @@ export async function route({ place = null } = {}) {
     signOut.hidden = false;
     bell.hidden = false;
     siteNav.hidden = false;
+    menuToggle.hidden = false;
     showProject();
     // The health lines are on every page (SP-218): drawn from the last answer, read at once when there is none yet.
     if (pipelineState) showHealth();
@@ -1397,6 +1402,7 @@ document.addEventListener('click', (e) => {
   route();
 });
 window.addEventListener('popstate', route);
+wireMenu(menuToggle, document.querySelector('header'));
 signOut.addEventListener('click', async () => {
   let answer;
   try {
