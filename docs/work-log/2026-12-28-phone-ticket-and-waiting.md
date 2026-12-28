@@ -5,3 +5,5 @@ On a phone, a ticket's page now reads as one column: the ask, its answer buttons
 Waiting on You was a table whose ticket names were cut off at the right edge. Each waiting ticket is now a small card: project and status on the top line, the ticket's name under it, then when it last changed. Its filters stack at full width. Dialogs fit the screen and their close button is a finger tall.
 
 All of it lives in the phone stylesheet, inside the narrow-screen query, so a computer's screen draws exactly what it did before.
+
+After review: the filter boxes really are full width now (they had been squeezed beside their labels), a wide table in a description scrolls in its own box without splitting words, and a long project name no longer runs into the status. Before and after pictures are kept in `docs/work-log/images/phone-ticket-and-waiting/`.

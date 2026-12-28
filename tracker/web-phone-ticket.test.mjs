@@ -35,6 +35,15 @@ test('each Waiting on You ticket is a card, and its filters stack at full width'
   has(/main table\.tickets td\.when \{[^}]*white-space: normal/);
   has(/main \.waiting-filters \{ flex-direction: column/);
   has(/main \.waiting-filters :is\(select, input\) \{ width: 100% !important/);
+  // The pickers hold their label and dropdown in a column, or the dropdown shrinks beside its label (measured 112 pixels).
+  has(/main \.waiting-filters :is\([^)]*\.project-picker[^)]*\) \{ flex-direction: column/);
+  // The older auto-width rule must not name the waiting filters: :is() takes its heaviest entry's weight and would outrank the full-width rule.
+  assert.doesNotMatch(rules, /:is\([^)]*\.waiting-filters[^)]*\) select \{ width: auto/);
+  has(/main table\.tickets td \{[^}]*white-space: normal/);
+});
+
+test('a wide table in a description scrolls in its own box and keeps its words whole', () => {
+  has(/main \.description :is\(th, td\) \{ overflow-wrap: break-word/);
 });
 
 test('this ticket adds no raw colours and no rule outside the phone query', () => {
