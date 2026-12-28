@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { searchTickets, PRIORITIES } from './pageData.mjs';
-import { renderProjectPicker, renderTopicPicker, renderClassFilters, validPicks, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, drawnChoice, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
+import { renderProjectPicker, renderTopicPicker, renderClassFilters, validPicks, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, drawnChoice, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
@@ -1175,10 +1175,10 @@ test('the pod button is named for what it opens and still reads each stage (SP-1
   test('the List view\'s tables use the sortable headings, in a table wrap with every table\'s heading look', () => {
     const app = pageScript();
     assert.match(app, /<div class="table-wrap"><table class="sortable\$\{all \? ' with-project' : ''\}"><thead>\$\{renderSortHeadings\(null, \{ project: all \}\)\}<\/thead>/);
-    assert.match(app, /<tr data-id="\$\{escapeHtml\(t\.id\)\}">/);
+    assert.match(app, /<tr data-id="\$\{escapeHtml\(t\.id\)\}"\$\{hangupOf\(t\) \? ' class="hung"' : ''\}>/);
     // SP-193: the id is the first cell, a link to the ticket, and the name cell no longer repeats it.
     const row = /const row = \(status\) => \(t\) => `[\s\S]*?<\/tr>`;/.exec(app)[0];
-    assert.match(row, /<tr data-id="[^\n]*">\s*<td class="id"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">\$\{escapeHtml\(t\.id\)\}<\/a><\/td>\s*<td class="name">/);
+    assert.match(row, /<tr data-id="[^\n]*>\s*<td class="id"><span class="id-stack"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">\$\{escapeHtml\(t\.id\)\}<\/a>\$\{renderListHangup\(t\)\}<\/span><\/td>\s*<td class="name">/);
     const nameCell = /<td class="name">.*<\/td>/.exec(row)[0];
     assert.doesNotMatch(nameCell, /escapeHtml\(t\.id\)/, 'the name cell shows only the name');
     assert.doesNotMatch(nameCell, /ANSWER_IN_NOTE|answer-in/, 'the answer-in words are gone from the name cell (SP-201)');
@@ -1439,4 +1439,21 @@ test('List, Lanes and Console all fill their filters from the kept choices befor
   assert.match(consolePage, /renderTopicPicker\(topics, heldTopic\(\)\)/);
   assert.match(consolePage, /wireKeptTopic\(\);/);
   assert.doesNotMatch(app, /tracker-task-filters|pickedClass/, 'the shared helper holds no page\'s name or key');
+});
+
+test('a hung-up ticket\'s List row is pink with the red dot under its number, and says why by mouse, keyboard and speech (SP-817)', () => {
+  const hangup = { reason: 'Nothing has changed <b>in</b> 5 hours.', move: 'The build loop', since: '2026-12-01T00:00:00Z', holdsUp: 2 };
+  const mark = renderListHangup({ id: 'SP-1', name: 'Stuck', status: 'Queued', hangup });
+  assert.match(mark, /^<span class="hangup-mark" tabindex="0" role="img" aria-label="Hung up: Nothing has changed &lt;b&gt;in&lt;\/b&gt; 5 hours">/);
+  assert.match(mark, /<span class="hangup-dot" aria-hidden="true"><\/span>/);
+  assert.match(mark, /Whose Move<\/span> The build loop/);
+  assert.match(mark, /Holds Up<\/span> 2 tickets/);
+  assert.equal(renderListHangup({ id: 'SP-2', name: 'Fine' }), '');
+  assert.equal(renderListHangup({ id: 'SP-2', hangup: null }), '');
+  const page = readFileSync(WEB('page-tasks.mjs'), 'utf8');
+  assert.match(page, /<tr data-id="\$\{escapeHtml\(t\.id\)\}"\$\{hangupOf\(t\) \? ' class="hung"' : ''\}>/);
+  assert.match(page, /<span class="id-stack"><a [^>]*>\$\{escapeHtml\(t\.id\)\}<\/a>\$\{renderListHangup\(t\)\}<\/span>/);
+  assert.match(readFileSync(WEB('page-console.mjs'), 'utf8'), /\.group \.hangup-mark/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.group tbody tr\.hung, \.group tbody tr\.hung:hover \{ background: var\(--hangup-row-bg\); \}/);
 });

@@ -236,6 +236,8 @@ test('the colours the shared values darkened can be read on the grounds they are
     ['--tab-selected', '--bg-surface', 4.5],
     ['--btn-text', '--message-success', 4.5], ['--btn-text', '--message-error', 4.5],
     ['--status-warn-ink', '--status-warn-bg', 4.5],
+    // SP-817: the words a hung-up List row holds, on its pink.
+    ['--ink-primary', '--hangup-row-bg', 4.5], ['--ink-secondary', '--hangup-row-bg', 4.5], ['--link-ink', '--hangup-row-bg', 4.5], ['--ink-muted', '--hangup-row-bg', 4.5],
   ]) assert.ok(contrast(colour(ink), colour(ground)) >= least, `${ink} on ${ground}`);
 });
 

@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { noProjectsLine, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
+import { noProjectsLine, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, hangupOf, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
 import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
@@ -259,8 +259,8 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     ? { tags: knownOf.get(t.project) ?? [], topics: projectOf.get(t.project)?.topics ?? [], operator: projectOf.get(t.project)?.operator ?? null }
     : { tags: known, topics: board.topics, operator: board.operator });
   const row = (status) => (t) => `
-    <tr data-id="${escapeHtml(t.id)}">
-      <td class="id"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a></td>
+    <tr data-id="${escapeHtml(t.id)}"${hangupOf(t) ? ' class="hung"' : ''}>
+      <td class="id"><span class="id-stack"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a>${renderListHangup(t)}</span></td>
       <td class="name"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.name)}</a></td>
       ${projectCell(t)}
       <td class="priority">${renderListPriority(t)}</td>
@@ -318,10 +318,8 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     el.style.setProperty('--stage-text', look.text);
   }
   wireSortHeadings(columns);
-  if (view === 'lanes') {
-    fitLanes(main);
-    wireTilePopups();
-  }
+  if (view === 'lanes') fitLanes(main);
+  wireTilePopups();
   if (!into) {
     wireKeptTopic();
   }
