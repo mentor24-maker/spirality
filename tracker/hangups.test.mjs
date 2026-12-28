@@ -1,0 +1,121 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openStore } from './store.mjs';
+import { createHangups } from './hangups.mjs';
+import { boardOf, consoleOf, everyProjectBoardOf, commentsOf } from './pageData.mjs';
+
+function fixture() {
+  let clock = Date.parse('2026-12-27T08:00:00Z');
+  const now = () => clock;
+  const store = openStore(':memory:', { now: () => new Date(clock).toISOString() });
+  const advance = (ms) => { clock += ms; };
+  const human = store.createActor({ kind: 'human', name: 'Operator' });
+  const machine = store.createActor({ kind: 'machine', name: 'loop-build' });
+  store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: human.id, repo: 'ex/alpha' });
+  return { store, human, machine, now, advance };
+}
+const HOUR = 3_600_000;
+
+test('a ticket quiet past quiet.hours + 1 is hung up, with a reason, a move and the chain it holds', async () => {
+  const { store, machine, now, advance } = fixture();
+  const a = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Secret Name A', status: 'Building' });
+  const b = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Secret Name B', status: 'Queued', description: `Waits on: ${a.id}` });
+  const logs = [];
+  const hangups = createHangups({ store, now, log: (l) => logs.push(l) });
+  advance(2.5 * HOUR);
+  await hangups.check();
+  assert.equal(hangups.hangupFor(a, commentsOf(store, a.id)), null, '2.5 hours is under the 3 hour line');
+  advance(1 * HOUR);
+  const r = await hangups.check();
+  assert.deepEqual([r.checked, r.hungUp], [2, 1]);
+  const h = hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id));
+  assert.equal(h.move, 'The build loop');
+  assert.equal(h.holdsUp, 1);
+  assert.match(h.reason, /Building/);
+  assert.doesNotMatch(h.reason, /Secret Name/);
+  assert.equal(hangups.hangupFor(store.getTicket(b.id), commentsOf(store, b.id)), null, 'only the cause is flagged');
+  assert.match(logs.at(-1), /^hangups: checked 2 ticket\(s\), 1 hung up, 0 could not be told$/);
+});
+
+test('a comment or status change after the check clears the flag at once', async () => {
+  const { store, machine, now, advance } = fixture();
+  const a = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'A', status: 'Building' });
+  const hangups = createHangups({ store, now });
+  advance(4 * HOUR);
+  await hangups.check();
+  assert.ok(hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)));
+  store.postComment({ ticket: a.id, author: machine.id, body: 'still here' });
+  assert.equal(hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)), null);
+});
+
+test('a finished pull request is flagged 20 minutes after the check first saw it; an unreadable one is counted, never flagged', async () => {
+  const { store, machine, now, advance } = fixture();
+  const a = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'A', status: 'In review' });
+  store.postComment({ ticket: a.id, author: machine.id, body: 'PR opened: https://github.com/ex/alpha/pull/9' });
+  let state = 'MERGED';
+  const hangups = createHangups({ store, now, stateOf: async () => state });
+  await hangups.check();
+  advance(19 * 60_000);
+  await hangups.check();
+  assert.equal(hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)), null);
+  advance(2 * 60_000);
+  await hangups.check();
+  assert.match(hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)).reason, /merged/);
+  state = null;
+  const logs = [];
+  const unread = createHangups({ store, now, stateOf: async () => null, log: (l) => logs.push(l) });
+  await unread.check();
+  assert.equal(unread.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)), null);
+  assert.match(logs.at(-1), /, 1 could not be told$/);
+});
+
+test('a check that throws is logged, the last answer and its time stay', async () => {
+  const { store, machine, now, advance } = fixture();
+  store.fileTicket({ project: 'alpha', actor: machine.id, name: 'A', status: 'Building' });
+  const logs = [];
+  const hangups = createHangups({ store, now, log: (l) => logs.push(l) });
+  await hangups.check();
+  const at = hangups.checkedAt();
+  advance(HOUR);
+  store.listProjects = () => { throw new Error('boom'); };
+  assert.equal(await hangups.check(), null);
+  assert.equal(hangups.checkedAt(), at);
+  assert.match(logs.at(-1), /check failed.*boom/);
+});
+
+test('a paused lane is not quiet; switching it back on restarts the clock', async () => {
+  const { store, human, machine, now, advance } = fixture();
+  const a = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'A', status: 'Building' });
+  store.setPipelineSetting({ project: 'alpha', setting: 'paused.loop-build', value: 'on', actor: human.id });
+  const hangups = createHangups({ store, now });
+  advance(5 * HOUR);
+  await hangups.check();
+  assert.equal(hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)), null);
+  store.setPipelineSetting({ project: 'alpha', setting: 'paused.loop-build', value: 'off', actor: human.id });
+  advance(1 * HOUR);
+  await hangups.check();
+  assert.equal(hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)), null);
+  advance(3 * HOUR);
+  await hangups.check();
+  assert.ok(hangups.hangupFor(store.getTicket(a.id), commentsOf(store, a.id)));
+});
+
+test('the pages carry hangup and hangupsCheckedAt; reads run no check', async () => {
+  const { store, human, machine, now, advance } = fixture();
+  const a = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'A', status: 'Building' });
+  let reads = 0;
+  const hangups = createHangups({ store, now, stateOf: async () => { reads += 1; return 'OPEN'; } });
+  assert.equal(consoleOf(store, { now: now(), hangups }).hangupsCheckedAt, null);
+  advance(4 * HOUR);
+  await hangups.check();
+  const before = reads;
+  const c = consoleOf(store, { now: now(), hangups });
+  assert.equal(c.hangupsCheckedAt, hangups.checkedAt());
+  assert.equal(c.tickets.find((t) => t.id === a.id).hangup.move, 'The build loop');
+  const board = boardOf(store, 'alpha', { viewerId: human.id, hangups });
+  assert.equal(board.hangupsCheckedAt, hangups.checkedAt());
+  assert.ok(board.columns.flatMap((col) => col.tickets).find((t) => t.id === a.id).hangup);
+  assert.equal(everyProjectBoardOf(store, { viewerId: human.id, hangups }).hangupsCheckedAt, hangups.checkedAt());
+  assert.equal(reads, before);
+  assert.equal(consoleOf(store, { now: now() }).tickets[0].hangup, null);
+});

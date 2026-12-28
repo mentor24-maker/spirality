@@ -108,6 +108,7 @@ import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
+import { createHangups } from './hangups.mjs';
 import { ghMainRuns, mainRunsCache } from './ciState.mjs';
 import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
@@ -953,6 +954,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     const answers = await Promise.all(prs.map((pr) => (pr.repo ? prCache.stateOf(pr) : Promise.resolve(null))));
     return new Map(prs.map((pr, i) => [pr.ticket, { number: pr.number, state: answers[i] }]));
   }
+  // The hang-up check (tracker/hangups.mjs): its newest answer, read by the Console and the boards.
+  const hangups = createHangups({ store, stateOf: prCache ? (pr) => prCache.stateOf(pr) : null, now, log });
   const resets = resetLimiter(now);
   // The public address's host as a Host header names it (`name:8443`; no port for 443).
   const publicHost = publicUrl ? new URL(publicUrl).host.toLowerCase() : null;
@@ -1292,7 +1295,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // lane times (pageData.consoleOf says null, never a guess).
     if (parts.length === 1 && parts[0] === 'in-flight' && method === 'GET') {
       const only = scopeOf(me);
-      return [200, consoleOf(store, { only, now: now(), pipeline: lanesNow('in-flight'), prStates: await prStatesOf(prsToCheck(store, { only })) })];
+      return [200, consoleOf(store, { only, now: now(), hangups, pipeline: lanesNow('in-flight'), prStates: await prStatesOf(prsToCheck(store, { only })) })];
     }
 
     // Dane's page: the Projects screen, the project Tasks opens, and the New
@@ -1780,7 +1783,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'board' && method === 'GET') {
       const slug = requireProject(parts[1], me).slug;
       const prStates = await prStatesOf(prsToCheck(store, { only: new Set([slug]) }));
-      const board = boardOf(store, slug, { viewerId: me.id, prStates });
+      const board = boardOf(store, slug, { viewerId: me.id, prStates, hangups });
       return [200, board];
     }
 
@@ -1791,7 +1794,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (parts.length === 2 && parts[0] === 'all-projects' && parts[1] === 'board' && method === 'GET') {
       const only = scopeOf(me);
       const prStates = await prStatesOf(prsToCheck(store, { only }));
-      return [200, everyProjectBoardOf(store, { only, viewerId: me.id, prStates })];
+      return [200, everyProjectBoardOf(store, { only, viewerId: me.id, prStates, hangups })];
     }
 
     // The Docs page's Task Files table: every file on the project's
@@ -2618,7 +2621,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     return null;
   }
 
-  return async function handle(req, res) {
+  const handle = async function handle(req, res) {
     // The address is read inside the error handling below: one that cannot
     // be read (`//[`) used to throw before it, and the rejection stopped
     // the whole tracker. Until it is read, the log names the raw address.
@@ -2729,6 +2732,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (wrote && waker) waker.afterWrite(wrote, { actor: me });
     if (wrote && notifier) await notifier.afterWrite(wrote.ticket, wrote.changed, wrote.comment ? { comment: wrote.comment, on: wrote.on } : {});
   };
+  // Startup starts its timer (startServer); a test's handler runs no check on its own.
+  handle.hangups = hangups;
+  return handle;
 }
 
 /**
@@ -2821,10 +2827,11 @@ export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = e
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts, running, runningFrom = REPO_ROOT }) {
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts, running, hangupsOn = false, runningFrom = REPO_ROOT }) {
   // The server's own start passes `running`, read before Doppler is asked; this read is the fallback for tests and tools.
   const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
   const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts });
+  if (hangupsOn) handle.hangups.start();
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -3067,7 +3074,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const cfg = loadProjectConfig();
       accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg), recordFiles: () => allRecordFilesOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
-    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
+    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), hangupsOn: true, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),
