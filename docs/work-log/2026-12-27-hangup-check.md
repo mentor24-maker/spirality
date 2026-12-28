@@ -24,3 +24,7 @@ pull request is always counted, and only the relay's own notes are quoted as
 ### Review round 3
 
 The hang-up check made six more mistakes on other projects' tickets, now fixed. It now reads the relay's seat on every project (for example "starcaster relay"), follows a ticket that moved to another project instead of calling it missing, gives Dane's answer its full 30 minutes even when the pull request is already closed, leaves a ticket he is holding by hand alone, counts the 30 minutes from his own word rather than a teammate's later comment, and names a hand-run session as the mover for every rule when one holds the ticket.
+
+### Review round 4
+
+Four more stuck-ticket answers were wrong, now fixed. The relay's own notes (such as "main moved") no longer make it the holder, so PIC-60's case names the hand-run session; a ticket a hand-run session built and sent to In Review now says the review loop unless the session spoke after it entered that status. A merge word on a pull request that did merge is now reported as a finished pull request, not as "nothing has acted on it". A ticket held by hand is left alone even when its pull request is closed. A hand-run-only ticket held back because it shares files with work in flight is no longer called free; the tracker reads this from the stored pull request files and the tickets' `Likely files:` lines, so a pull request whose files the tracker never recorded is not seen.

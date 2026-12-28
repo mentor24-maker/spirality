@@ -387,8 +387,10 @@ Never hung up: a ticket waiting on Dane (it keeps its orange ring), one
 waiting its turn, one waiting on a ticket that is still open, one held for
 shared files, one tagged `deferred`, and (rule 6) one whose lane is paused on
 the Settings page, unless a hand-run session holds it. Quiet time counts from
-the later of the last word on it and the lane being switched back on. The
-usage cut-off is not read here: the server has no answer for it, so a ticket
+the later of the last word on it and the lane being switched back on. A hold
+for shared files is read from the tracker's stored pull request files and the
+`Likely files:` lines (a pull request whose files were never recorded is not
+seen). The relay's own notes never make it the holder. The usage cut-off is not read here: the server has no answer for it, so a ticket
 held by the cut-off alone can still show as quiet. In a chain only the ticket
 causing it is flagged, with `holdsUp`, how many open tickets wait on it.
 

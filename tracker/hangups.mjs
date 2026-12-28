@@ -21,6 +21,7 @@ import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import waitingOnOperator from '../lib/waitingOnOperator.js';
 import busRelayPlan from '../lib/busRelayPlan.js';
+import fileHold from '../lib/fileHold.js';
 import { commentsOf, whoseMove, stageSinceOf } from './pageData.mjs';
 import { trailComments } from './pageData-common.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
@@ -113,6 +114,18 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
       if (!TERMINAL_STATUSES.includes(t.status)) return { state: 'open' };
       return { state: 'closed', closedAt: stageSinceOf(store, t) };
     };
+    // Held for shared files: the store's record of each open pull request's files, and the
+    // `Likely files:` lines of tickets being built. No GitHub call; a pull request the store has no
+    // files for is not seen, so a hold by one is missed rather than invented.
+    const prFilesOf = new Map();
+    const openOf = new Map();
+    const fileHeldOf = (p, t) => {
+      if (!prFilesOf.has(p.slug)) { prFilesOf.set(p.slug, store.prFiles(p.slug)); openOf.set(p.slug, open.filter((o) => o.p.slug === p.slug).map((o) => o.t)); }
+      try {
+        const r = fileHold.fileHolds({ ticket: t, tickets: openOf.get(p.slug), records: prFilesOf.get(p.slug), repo: p.repo ?? null });
+        return r.holders.length > 0;
+      } catch { return false; }
+    };
     for (let i = 0; i < open.length; i += 1) {
       const { p, t } = open[i];
       const { pr } = prs[i];
@@ -144,7 +157,7 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
         comments: clickupComments, operatorId: p.operator, isMachine: (c) => c.user.kind === 'machine', teammates: true,
       }).state === 'hand-held';
       const facts = {
-        wordAt, heldByHand,
+        wordAt, heldByHand, fileHeld: t.status === 'queued' && fileHeldOf(p, t),
         id: t.id, status: t.status, tags: t.tags, description: waitsOnLine.waitsOnText(t),
         statusSince: stageSinceOf(store, t), queuedSince: entered(statusOf('Queued')),
         comments: comments.map((c) => ({ at: c.createdAt, authorKind: c.authorKind, author: { name: store.getActor(c.author)?.name ?? '', kind: c.authorKind }, body: c.body })),

@@ -160,3 +160,19 @@ test('a blocker moved to another project is not called missing, and the chain co
   assert.equal(hangups.hangupFor(store.getTicket(q.id), commentsOf(store, q.id)), null, 'waiting on an open moved ticket is not "never starts"');
   assert.ok(moved.id !== blocker.id);
 });
+
+test('a hand-run-only ticket sharing a file with an open pull request is held, not flagged free', async () => {
+  const { store, machine, now, advance } = fixture();
+  store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Other', status: 'Building', description: 'Likely files: tracker/server.mjs' });
+  const other = store.listTickets('alpha')[0];
+  store.recordPrFiles({ project: 'alpha', number: 9, ticket: other.id, repo: 'ex/alpha', files: ['tracker/server.mjs'], actor: machine.id });
+  const q = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Q', status: 'Queued', description: 'Only a hand-run session may build this ticket: x\nLikely files: tracker/server.mjs' });
+  advance(3 * HOUR);
+  const hangups = createHangups({ store, now });
+  await hangups.check();
+  assert.equal(hangups.hangupFor(store.getTicket(q.id), commentsOf(store, q.id)), null);
+  const free = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Free', status: 'Queued', description: 'Only a hand-run session may build this ticket: x\nLikely files: docs/other.md' });
+  advance(3 * HOUR);
+  await hangups.check();
+  assert.equal(hangups.hangupFor(store.getTicket(free.id), commentsOf(store, free.id)).move, 'A hand-run session');
+});
