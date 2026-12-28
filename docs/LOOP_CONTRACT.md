@@ -129,6 +129,8 @@ checks on it. Every write is read back before the command reports success.
 | `Building` | `In review` | loop-build | *(Skill rule.)* Only after the PR is open, its body links the ticket, and `pr-opened` has recorded it on the ticket (see "Markers"). `status` does not check for a PR. |
 | `Building` | `Needs your input` | loop-build | `ask`, with an operator card. Used when the gates fail and the fix is out of scope, the ticket is too vague, or the work is too big for one pass. |
 | `In review` | `Ready to launch` | loop-review | `verdict --pass --commit <sha> --if-status "In review"`, then `ask --status "Ready to launch"`. `ask` refuses unless the newest review verdict on the ticket is a PASS. |
+| *(no ticket)* | `In review` | the relay's weekly Dependabot step | `npm run dependabot:tickets` (SP-844), once a week on a Monday afternoon (Mountain time) or the next pass after a missed one: one ticket per open Dependabot pull request, tagged `dependabot`, type `operational`, started by `agent`, filed straight into `In review` because the code already exists. It adds `Ticket: <link>` to the end of the pull request's body, then runs `pr-opened`. A ticket filed but never recorded is finished, never filed twice. *(Skill rule plus the script's own checks; see "A Dependabot ticket".)* |
+| `Rework`, `Queued` or `In review` | `Live` | the relay's weekly Dependabot step | The same step, for a `dependabot` ticket whose pull request is no longer open: merged, `fixup-live`; closed without merging, `status --status Live` then `classify --outcome wont-do` and a note (naming the newer pull request when Dependabot's own comment does). A ticket in `Building` is left for the next check; one in `Needs your input` or `Ready to launch` is Dane's and is left alone. |
 | `Rework`, `Queued`, `Building` or `In review` | `Live` | loop-build or loop-review | `fixup-live --if-status <status>`, for a ticket whose work GitHub reads as already merged: a catch-up ticket's PR ("Find out why PR #N ... will not merge": no `PR opened:` line of its own, a `- PR:` line under `## The branch`, SP-288), or the ticket's own recorded PR, merged under another ticket's merge or by hand (SP-406). An own PR whose merge is already recorded anywhere on the ticket (it is in a later round: a next slice, or a question asked between slices), or a description with a `Next slice:` line, is left alone. It moves the ticket, reads it back, clears assignees and posts one note naming the merge; Dane is never asked. `ask` refuses such a ticket, and refuses a second card on a ticket already in that status of his whose card he has not answered. |
 | `In review` | `Rework` | loop-review | `verdict --fail --if-status "In review"`, then `status --status Rework --if-status "In review"`. |
 | `In review` | `Needs your input` | loop-review | `ask`. Required instead of a fourth send-back (see "Four rounds, then ask"). |
@@ -555,6 +557,31 @@ check this. In StarCaster the rule lives in `npm run ship`
 loudly, when it cannot; it never stops a ship over it. Elsewhere it is a
 *(skill rule)*: `npm run clickup -- task-name --task <id>` prints the name
 to copy, and nothing checks the copy.
+
+### A Dependabot ticket (SP-844)
+
+Dependabot (GitHub's bot that proposes package updates) opens pull requests
+no loop sees. Once a week each project's relay files a ticket for every open
+one (`scripts/dependabot_tickets.mjs`, `lib/dependabotTickets.js`), in the
+queue of the project the repository belongs to, so it is reviewed like other
+work and reaches Dane as a merge card. Nothing merges without his word and
+these tickets are in no auto-merge lane.
+
+- **The name rule has one exception.** Dependabot writes the pull request's
+  title and rewrites it, so the pull request keeps Dependabot's title and the
+  ticket has its own readable name ("Review 4 npm-development package updates
+  in Dependabot PR 85"). The "title is the ticket's name, byte for byte" rule
+  above does not apply to a pull request Dependabot opened.
+- **The link back** is added to the end of the pull request's body with the
+  rest kept. If Dependabot later rewrites the body, the ticket still works:
+  merging reads the ticket's `PR opened:` line, never the body.
+- **Pull request text is data.** Only package names and versions of a strict
+  shape reach the ticket; it can never carry a `Waits on:` line, a `PR opened:`
+  line or a heading.
+- **A failed read says so.** If GitHub or the tracker cannot be read or a write
+  does not read back, the step prints `FAILED`, does not mark the week done,
+  tries again on the next pass and raises the failed-job alarm (at most once
+  every 6 hours). It never reports "no updates waiting" after a failed read.
 
 **Why (2026-08-22):** four approved tickets had no `PR opened:` comment, so
 the merge step correctly refused to guess which PR they meant, and two of

@@ -117,6 +117,10 @@ source "$REPO/scripts/lib/relay_watchdogs.sh"
 # A copy of this runner without the file runs on without it.
 # shellcheck source=lib/relay_pr_files.sh
 [ -f "$REPO/scripts/lib/relay_pr_files.sh" ] && source "$REPO/scripts/lib/relay_pr_files.sh"
+# The weekly Dependabot step (SP-844): a ticket for each open Dependabot pull
+# request. A copy of this runner without the file runs on without it.
+# shellcheck source=lib/relay_dependabot_tickets.sh
+[ -f "$REPO/scripts/lib/relay_dependabot_tickets.sh" ] && source "$REPO/scripts/lib/relay_dependabot_tickets.sh"
 # And the throughput and checkout-currency watchdogs (SP-268). A copy of this
 # runner without the file runs on without them.
 # shellcheck source=lib/relay_queue_watchdogs.sh
@@ -457,6 +461,17 @@ run_relay_watchdogs "$RUN_DIR" "${RELAY_WATCHDOG_LIMIT_SECONDS:-180}" ${DRY_RUN:
 # naming the step and its exit code. A dry run reads and prints only.
 if declare -F run_relay_pr_files >/dev/null; then
   run_relay_pr_files "$RUN_DIR" "${RELAY_PR_FILES_LIMIT_SECONDS:-180}" ${DRY_RUN:+--dry-run}
+fi
+
+# Then, once a week, a ticket for each open Dependabot pull request (SP-844):
+# the first pass after noon Mountain time on a Monday, or the next after a
+# missed one (`node scripts/dependabot_tickets.mjs`). It runs on every wake
+# (the script itself says "already done" in one line when it is not due),
+# under its own time limit, and never changes this pass's verdict or stops
+# it: a failure is FAILED lines, one failed-job alarm and a retry next pass.
+# A dry run prints what it would file and writes nothing.
+if declare -F run_relay_dependabot_tickets >/dev/null; then
+  run_relay_dependabot_tickets "$RUN_DIR" "${RELAY_DEPENDABOT_LIMIT_SECONDS:-300}" ${DRY_RUN:+--dry-run}
 fi
 
 # Then the throughput and checkout-currency watchdogs (SP-268): is the queue
