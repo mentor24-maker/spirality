@@ -134,7 +134,8 @@ import {
 } from '../lib/passHandback.js';
 import { runGh, ghFailure } from './lib/ghRun.mjs';
 import { parseWorktreeList, passWorktrees, prForBranch, worktreeFlag, worktreeLine, countLine, folderName, removalPlan, removalLine, failedLine, removalCountLine } from '../lib/staleWorktrees.js';
-import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programBlocking, splitToolFiles, setAside, folderKb } from '../lib/worktreeFacts.mjs';
+import { readFiles, offList, baseUnderCleanMerges, missingFromGitHub, readPrograms, programBlocking, splitToolFiles, setAside, folderKb, newestEditMs, slimFolders } from '../lib/worktreeFacts.mjs';
+import { slimPlan, runSlim, slimCountLine } from '../lib/slimWorktrees.js';
 
 // ── The ids, written down once ───────────────────────────────────────────────
 // They live in spirality.project.json at the repository root (see
@@ -1823,6 +1824,7 @@ if (cmd === 'whoami') {
   const tally = { removed: 0, kept: 0, failed: 0, kb: 0, unmeasured: 0 };
   const rebuildable = project.rebuildableIgnored;
   const notChecked = new Set();
+  const gonePaths = new Set();
   const programs = readPrograms();
   const measured = (kb) => { if (kb === null) tally.unmeasured += 1; else tally.kb += kb; };
   for (const r of read) {
@@ -1863,15 +1865,75 @@ if (cmd === 'whoami') {
       if (cut.status !== 0) { tally.failed += 1; console.log(failedLine(folder, cut.stderr || cut.error?.message, `removed, but branch ${plan.branch} was not deleted`)); continue; }
     }
     tally.removed += 1;
+    gonePaths.add(r.w.path);
     console.log(removalLine(folder, plan, false));
   }
+  // ── Slimming (SP-812): below the disk manager's first level only, the
+  // worktrees that stay lose their installed packages and build output
+  // (lib/slimWorktrees.js decides; worktreeFacts.mjs slimFolders deletes).
+  let slimLine = '';
+  let slimFailed = 0;
+  {
+    const { readDiskSpace } = await import('./heartbeat.mjs');
+    const { default: diskHold } = await import('../lib/diskHold.js');
+    let limitsRead;
+    try {
+      // One disk, one set of limits: the tracker's home project's page (as pause-check does).
+      const homeSlug = (() => { try { return loadProjectConfig({ project: SPIRALITY_ROOT }).projectSlug; } catch { return null; } })();
+      const out = await tracker.pipelineSettings(homeSlug && homeSlug !== project.projectSlug ? homeSlug : undefined);
+      limitsRead = out.unsupported ? { ok: false, why: out.json?.err || 'unsupported' } : !out.res.ok ? { ok: false, why: `HTTP ${out.res.status}` } : { ok: true, text: (out.json.controls || []).map((c) => `${c.key}=${c.value}`).join('\n') };
+    } catch (err) { limitsRead = { ok: false, why: err.message }; }
+    const limits = diskHold.holdLimitsFrom(limitsRead);
+    // SPIRALITY_DISK_FREE_GB stands in for the real reading, as in pause-check (tests and trials).
+    const stood = Number(process.env.SPIRALITY_DISK_FREE_GB);
+    const standIn = Boolean(process.env.SPIRALITY_DISK_FREE_GB) && Number.isFinite(stood) && stood >= 0;
+    const freeNow = () => {
+      if (standIn) return stood * diskHold.GB_BYTES;
+      const rd = readDiskSpace(GIT_CWD);
+      return rd.ok ? rd.freeBytes : null;
+    };
+    const limitBytes = limits.cleanGb * diskHold.GB_BYTES;
+    const first = freeNow();
+    if (first === null) console.log('packages: not cleared, free space could not be read');
+    else if (first >= limitBytes) console.log(`packages: not cleared, ${(first / diskHold.GB_BYTES).toFixed(1)} GB free is not below ${limits.cleanGb} GB`);
+    else {
+      const idleNow = Date.now();
+      const entries = [];
+      for (const r of read) {
+        if (gonePaths.has(r.w.path)) continue;
+        const fresh = readFiles(r.w.path);
+        const touchedMs = r.w.touchedMs;
+        const w = {
+          self: r.w.self, locked: r.w.locked, unread: !fresh, ignored: fresh?.ignored ?? null, touchedMs,
+          newestEditMs: fresh ? newestEditMs(r.w.path, fresh.changed) : NaN,
+          program: programBlocking(programs, realOf(r.w.path)),
+          ticketStatus: r.ticket && !r.ticket.problem && !r.ticket.unread ? statusOf(r.ticket) : '',
+        };
+        entries.push({ folder: folderName(r.w.path), path: r.w.path, touchedMs: Number.isFinite(touchedMs) ? touchedMs : 0, plan: slimPlan(w, { nowMs: idleNow, isRebuildable: (p) => offList([p], rebuildable ?? []).length === 0 }) });
+      }
+      const result = runSlim({
+        entries, freeBytes: freeNow, stopAtBytes: limitBytes, dryRun,
+        slim: (e) => {
+          // The programs are read again just before the folders go.
+          const again = programBlocking(readPrograms(), realOf(e.path));
+          if (typeof again !== 'string' || again) return { ok: false, kb: null, error: again ? `a running program is using it: ${again}` : 'whether a program is using it could not be checked' };
+          return slimFolders(e.path, e.plan.folders);
+        },
+      });
+      for (const l of result.lines) console.log(l);
+      slimFailed = result.failed;
+      slimLine = slimCountLine(result, dryRun);
+    }
+  }
   if (notChecked.size) {
+
     const names = [...notChecked].sort();
     console.log(`ignored files were not checked (the manifest has no rebuildableIgnored list): ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` and ${names.length - 20} more` : ''}`);
   }
+  if (slimLine) console.log(slimLine);
   console.log(removalCountLine(tally, dryRun));
   reportLimits();
-  process.exit(tally.failed ? 1 : 0);
+  process.exit(tally.failed || slimFailed ? 1 : 0);
 
 } else if (cmd === 'pass-reconcile') {
   // THE FIRST THING A LOOP-BUILD PASS DOES (SP-101; StarCaster's command of

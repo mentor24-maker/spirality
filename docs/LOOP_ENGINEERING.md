@@ -673,6 +673,17 @@ with a `kept` line naming the first file or program, when:
 
 A closed pull request, or none, keeps the rules above.
 
+**Slimming (SP-812).** Only below the disk manager's first level (`disk.clean-gb`,
+50 GB by default), the same `--remove` run also clears the worktrees it kept:
+oldest idle first, it deletes their installed packages and build output (git-ignored
+folders on the rebuildable list: `node_modules`, `coverage`, the manifest's
+`rebuildableIgnored` folders; never a file, `.env*` or `supabase/`) and stops the
+moment free space is back above the limit. Idle means nothing in it changed for six
+hours, no program uses it (Docker mounts included), it is not locked, and its ticket
+is not in Building. A pass that takes such a worktree up again reinstalls first
+(`npm ci`; both skills say so). One line, `packages cleared: N worktrees, X recovered,
+F failed`, goes to the log and the relay line.
+
 `--dry-run` prints the same lines as `would remove ...` and runs no git
 removal and no branch delete. A count line ends it: removed, kept, failed,
 and the space recovered, measured before each removal.

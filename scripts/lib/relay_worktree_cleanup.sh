@@ -195,6 +195,12 @@ run_relay_worktree_cleanup() {
   count="$(grep -E '^[0-9]+ (removed|would be removed), [0-9]+ kept, [0-9]+ failed(, [0-9.]+ (KB|MB|GB) (recovered|would be recovered)( \([0-9]+ not measured\))?)?$' "$out" 2>/dev/null | tail -1)"
   # The sweep names the project it is clearing: `[relay] worktrees (<slug>):`.
   local tag="worktrees${RELAY_WORKTREE_CLEANUP_LABEL:+ ($RELAY_WORKTREE_CLEANUP_LABEL)}"
+  # Below the disk manager's first level the same command also clears idle
+  # worktrees' installed packages and build output (SP-812): its own line, which
+  # the daily disk line and the log search "packages cleared" read.
+  local slim_line
+  slim_line="$(grep -E '^packages cleared: [0-9]+ worktrees?, ' "$out" 2>/dev/null | tail -1)"
+  [ -n "$slim_line" ] && echo "[relay] $tag: $slim_line"
   local where="each worktree's line is in $log_file"
   [ -n "$dry" ] && where="a dry run: nothing removed, nothing written"
   if [ "$status" -ne 124 ] && [ -n "$count" ]; then
