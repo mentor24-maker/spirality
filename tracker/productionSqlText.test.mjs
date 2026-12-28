@@ -50,7 +50,7 @@ test('an alarm at 7 AM sends nothing, at 8 AM sends one text, and a second tick 
     const lines = f.texts[0].text.split('\n');
     assert.equal(lines[0], '🔴 PRODUCTION');
     assert.match(lines[1], /^PressPlay: 2 file\(s\) waiting/);
-    assert.equal(lines[2], 'http://tracker.test');
+    assert.equal(lines[2], 'http://tracker.test/mlist');
     assert.deepEqual((await f.run(at(22, 9))).sent, []);
     assert.equal(f.texts.length, 1);
     assert.ok(f.logs.some((l) => /sent to the project's alert phone/.test(l)));
@@ -127,5 +127,5 @@ test('a failed send says NOT sent and is tried again at the next tick, without k
 test('the pure rule and the text hold no project name of their own', () => {
   const project = { slug: 'x', name: 'Zed', alertPhone: '1', reports: [], lastDay: null };
   assert.deepEqual(morningTextsDue({ projects: [project], now: at(22, 9) }), []);
-  assert.equal(productionSqlText({ project, waiting: { stale: false, note: 'a\nb' }, pageUrl: 'http://t/' }), '🔴 PRODUCTION\nZed: a b\nhttp://t');
+  assert.equal(productionSqlText({ project, waiting: { stale: false, note: 'a\nb' }, pageUrl: 'http://t/' }), '🔴 PRODUCTION\nZed: a b\nhttp://t/mlist');
 });

@@ -51,13 +51,13 @@ export function morningTextsDue({ projects, now }) {
 /** One line, so a note can never add a line to the text. */
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 
-/** The text: `🔴 PRODUCTION`, the project and what waits, then the tracker link. */
+/** The text: `🔴 PRODUCTION`, the project and what waits, then the phone page link. */
 export function productionSqlText({ project, waiting, pageUrl }) {
   const said = waiting.stale ? ' (the check has stopped reporting)' : '';
   return [
     '🔴 PRODUCTION',
     `${oneLine(project.name || project.slug)}: ${oneLine(waiting.note) || 'database changes are waiting to run'}${said}`,
-    String(pageUrl).replace(/\/+$/, ''),
+    `${String(pageUrl).replace(/\/+$/, '')}/mlist`,
   ].join('\n');
 }
 
