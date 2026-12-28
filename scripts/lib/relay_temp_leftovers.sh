@@ -27,6 +27,11 @@
 # It NEVER fails the relay: whatever the sweep does, this returns 0, so the
 # relay pass carries on to its END line with its own verdict unchanged.
 #
+# The same function also runs the /private/tmp sweep (SP-809) through
+# run_relay_tmp_ticket_leftovers, which sets RELAY_TEMP_LEFTOVERS_EXTRA to
+# `--ticket-names` and RELAY_TEMP_LEFTOVERS_LABEL to `temp leftovers (/private/tmp)`,
+# so that sweep has its own stamp, its own log file and its own count line.
+#
 # A dry run passes --dry-run, runs whatever the stamp says, and writes neither
 # the stamp nor <log-file>.
 
@@ -44,6 +49,7 @@ relay_temp_leftovers_due() {
 
 run_relay_temp_leftovers() {
   local repo="$1" limit="$2" stamp_file="$3" log_file="$4" agents="$5" project="" dry="" flag out status count t
+  local label="${RELAY_TEMP_LEFTOVERS_LABEL:-temp leftovers}"
   shift 5
   for flag in "$@"; do
     case "$flag" in --dry-run) dry="--dry-run" ;; *) project="$flag" ;; esac
@@ -57,6 +63,7 @@ run_relay_temp_leftovers() {
   fi
   # The sweep stops itself a little before the outer limit, so it can say so.
   local args=(--limit-seconds "$limit" --agents "$agents" --repo "$repo")
+  [ -n "${RELAY_TEMP_LEFTOVERS_EXTRA:-}" ] && args+=("$RELAY_TEMP_LEFTOVERS_EXTRA")
   [ -n "$project" ] && args+=(--project "$project")
   [ -n "$dry" ] && args+=(--dry-run)
   # Stamp first: a run the relay kills (it is time-limited) is not retried at every wake.
@@ -64,7 +71,7 @@ run_relay_temp_leftovers() {
     t="$(date +%s)"
     { printf '%s\n' "$t" > "$stamp_file"; } 2>/dev/null
     if [ "$(cat "$stamp_file" 2>/dev/null)" != "$t" ]; then
-      echo "[relay] temp leftovers: the time of this run could NOT be written to $stamp_file, so the next wake runs the sweep again."
+      echo "[relay] $label: the time of this run could NOT be written to $stamp_file, so the next wake runs the sweep again."
     fi
   fi
   (cd "$repo" && "$repo/scripts/run_with_time_limit.sh" $((limit + 120)) -- node "$repo/scripts/temp_leftovers.mjs" "${args[@]}") > "$out" 2>&1
@@ -74,14 +81,19 @@ run_relay_temp_leftovers() {
   [ -n "$dry" ] && where="a dry run: nothing removed, nothing written"
   if [ -n "$count" ]; then
     case "$status" in
-      0) echo "[relay] temp leftovers: $count ($where)" ;;
-      124) echo "[relay] temp leftovers: $count (stopped at its time limit; the rest carries on tomorrow; $where)" ;;
-      *) echo "[relay] temp leftovers: $count (exit $status: something failed or a manifest list was unusable, see PROBLEM and FAILED lines; $where)" ;;
+      0) echo "[relay] $label: $count ($where)" ;;
+      124) echo "[relay] $label: $count (stopped at its time limit; the rest carries on tomorrow; $where)" ;;
+      *) echo "[relay] $label: $count (exit $status: something failed or a manifest list was unusable, see PROBLEM and FAILED lines; $where)" ;;
     esac
   else
-    echo "[relay] temp leftovers: the sweep FAILED (exit $status: it printed no count line; $where). The relay pass carries on and its verdict is unchanged."
-    [ -n "$dry" ] && sed -n 's/^\(..*\)$/[relay] temp leftovers said: \1/p' "$out"
+    echo "[relay] $label: the sweep FAILED (exit $status: it printed no count line; $where). The relay pass carries on and its verdict is unchanged."
+    [ -n "$dry" ] && while IFS= read -r said_line; do [ -n "$said_line" ] && echo "[relay] $label said: $said_line"; done < "$out"
   fi
   if [ -n "$dry" ] && [ "$out" != "/dev/null" ]; then rm -f "$out"; fi
   return 0
+}
+
+# The /private/tmp sweep by ticket name (SP-809). Same arguments as run_relay_temp_leftovers.
+run_relay_tmp_ticket_leftovers() {
+  RELAY_TEMP_LEFTOVERS_EXTRA="--ticket-names" RELAY_TEMP_LEFTOVERS_LABEL="temp leftovers (/private/tmp)" run_relay_temp_leftovers "$@"
 }
