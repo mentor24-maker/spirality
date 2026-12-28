@@ -112,3 +112,9 @@ test('phone dropdowns have room for 16-pixel text (SP-836)', () => {
   assert.match(PHONE, /body main select \{ min-width: 7rem/);
   assert.match(PHONE, /\.tasks-bar, form\.report-scope[^}]*select \{ width: auto !important/);
 });
+
+test('the Tasks List keeps a width its dropdowns fit in, and the Docs search box wraps (SP-836)', () => {
+  assert.match(PHONE, /main \.group table \{ min-width: 80rem; \}/);
+  assert.match(PHONE, /main \.doc-filters \{ flex-wrap: wrap; \}/);
+  assert.match(PHONE, /main \.doc-filters #doc-search \{ min-width: 0; \}/);
+});

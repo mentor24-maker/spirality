@@ -47,6 +47,13 @@
   main form { max-width: 100%; }
   main form input:not([type="checkbox"]):not([type="radio"]), main form select { width: 100%; max-width: 100%; }
 
+  /* The Tasks List's columns are fixed widths: the table keeps a width its dropdowns fit in and scrolls inside its own box. */
+  main .group table { min-width: 80rem; }
+
+  /* The Docs search box wraps under its label and fits the screen. */
+  main .doc-filters { flex-wrap: wrap; }
+  main .doc-filters #doc-search { min-width: 0; }
+
   /* A wide table scrolls inside its own box, never the page. */
   main :not(.table-wrap) > table:not([hidden]) { display: block; max-width: 100%; overflow-x: auto; }
 }
