@@ -31,7 +31,7 @@ function world({ open = [], tickets = [], states = {}, failGh = false, failDoor 
     const [cmd] = args;
     const out = (stdout = '', status = 0, stderr = '') => ({ status, stdout, stderr });
     if (failDoor === cmd) return out('', 1, `${cmd} broke`);
-    if (cmd === 'tickets') return out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, name: 'n', status: t.status, outcome: t.outcome ?? null, tags: t.tags || ['dependabot'] }))));
+    if (cmd === 'tickets') return out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, name: 'n', status: t.status, outcome: t.outcome ?? null, created: t.created, tags: t.tags || ['dependabot'] }))));
     if (cmd === 'get') { const t = w.tickets.find((x) => x.id === args[2]); return out(`Task ${t.id}\n${t.text}`); }
     if (cmd === 'comments') { const t = w.tickets.find((x) => x.id === args[2]); return out(t.comments || ''); }
     if (cmd === 'task') {
@@ -260,6 +260,34 @@ test('a reopened pull request gets a new ticket when this check closed the old o
 
 test('Live tickets that need nothing are not read', () => {
   const w = world({ open: [], tickets: [{ id: 'SP-3', status: 'live', outcome: 'done', text: 'https://github.com/o/r/pull/9', comments: '' }] });
+  let reads = 0;
+  const door = w.door;
+  w.door = (args, o) => { if (args[0] === 'get' || args[0] === 'comments') reads += 1; return door(args, o); };
+  run(w);
+  assert.equal(reads, 0);
+});
+
+test('a ticket Dane closed with any outcome is not duplicated while its pull request is open', () => {
+  for (const outcome of ['done', 'duplicate', 'test']) {
+    const w = world({ open: [PR(11)], tickets: [{ id: 'SP-2', status: 'live', outcome, text: 'https://github.com/o/r/pull/11', comments: 'Dane: not now' }] });
+    run(w);
+    assert.ok(!w.writes.some((x) => x[0] === 'task'), `outcome ${outcome}: no second ticket`);
+  }
+});
+
+test('a merged Live ticket with no outcome is marked done, then never read again', () => {
+  const w = world({ open: [], tickets: [{ id: 'SP-3', status: 'live', text: 'https://github.com/o/r/pull/9', comments: 'PR opened: https://github.com/o/r/pull/9\n' }] });
+  run(w);
+  assert.equal(w.tickets[0].outcome, 'done');
+  let reads = 0;
+  const door = w.door;
+  w.door = (args, o) => { if (args[0] === 'get' || args[0] === 'comments') reads += 1; return door(args, o); };
+  run(w, { force: true });
+  assert.equal(reads, 0);
+});
+
+test('an old Live ticket made before the open pull request is not read', () => {
+  const w = world({ open: [{ ...PR(11), createdAt: '2026-12-20T00:00:00Z' }], tickets: [{ id: 'SP-3', status: 'live', outcome: 'done', created: '2026-11-01T00:00:00Z', text: 'x', comments: '' }] });
   let reads = 0;
   const door = w.door;
   w.door = (args, o) => { if (args[0] === 'get' || args[0] === 'comments') reads += 1; return door(args, o); };

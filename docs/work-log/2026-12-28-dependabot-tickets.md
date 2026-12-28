@@ -21,3 +21,9 @@ the next week. A pull request that is reopened after its ticket was closed gets
 a new ticket (one Dane closed himself is left alone). And finished tickets that
 need nothing are no longer read every week, so the check stays quick as the
 list grows.
+
+Second review round: a ticket Dane closed himself (done, duplicate or test, not
+only won't do) is now found and left alone while its pull request is still open,
+so no second ticket is filed. A merged ticket with no outcome is read once and
+marked done, so later weeks skip it; and when a new pull request needs a
+look at old tickets, only those made since it opened are read.

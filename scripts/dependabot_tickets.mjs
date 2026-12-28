@@ -71,7 +71,7 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
   }
 
   // 1. The open pull requests.
-  const listed = gh(['pr', 'list', '--repo', repo, '--author', dt.DEPENDABOT_LOGIN, '--state', 'open', '--limit', '100', '--json', 'number,title,body,headRefName,files']);
+  const listed = gh(['pr', 'list', '--repo', repo, '--author', dt.DEPENDABOT_LOGIN, '--state', 'open', '--limit', '100', '--json', 'number,title,body,headRefName,files,createdAt']);
   let open;
   try { open = listed.ok ? JSON.parse(listed.stdout) : null; } catch { open = null; }
   if (!Array.isArray(open)) {
@@ -108,11 +108,19 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
     });
     return true;
   };
-  // A Live ticket needs reading only when its outcome is missing; a Live won't-do
-  // one only when an open pull request has no ticket still going (it may be a reopened one).
+  // A Live ticket with no outcome is read once (a merged one is then marked done, so it is never read
+  // again). When an open pull request has no ticket still going, any other Live ticket made since that
+  // pull request opened is read too, whatever its outcome: Dane may have closed it, or it may be a reopened one.
   for (const t of mine) if (t.status !== 'live' || t.outcome == null) { if (!load(t)) return { code: 1, failures }; }
-  if (open.some((p) => !tickets.some((t) => t.status !== 'live' && t.number === Number(p.number)))) {
-    for (const t of mine) if (t.status === 'live' && t.outcome === 'wont-do') { if (!load(t)) return { code: 1, failures }; }
+  const unmatched = open.filter((p) => !tickets.some((t) => t.status !== 'live' && t.number === Number(p.number)));
+  if (unmatched.length) {
+    const since = Math.min(...unmatched.map((p) => Date.parse(p.createdAt) || 0));
+    for (const t of mine) {
+      if (t.status !== 'live' || t.outcome == null) continue;
+      const made = Date.parse(t.created);
+      if (Number.isFinite(made) && made < since) continue;
+      if (!load(t)) return { code: 1, failures };
+    }
   }
 
   // 3. The state of every ticketed pull request that is no longer open.
@@ -201,6 +209,12 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
     const cls = door(['classify', '--task', ticket.id, '--outcome', 'wont-do']);
     if (cls.status !== 0) { fail(`ticket ${ticket.id}: moved to Live, but its outcome did not land (${why(cls)}); the next check tries again.`); continue; }
     say(`dependabot-tickets: ticket ${ticket.id} closed as won't do: PR ${ticket.number} was closed without merging.`);
+  }
+  // A merged ticket with no outcome: mark it done so later checks skip it.
+  for (const { ticket } of plan.settle) {
+    if (dryRun) { say(`dependabot-tickets: would record the done outcome on ${ticket.id}.`); continue; }
+    const cls = door(['classify', '--task', ticket.id, '--outcome', 'done']);
+    if (cls.status !== 0) fail(`ticket ${ticket.id}: its done outcome did not land (${why(cls)}); the next check tries again.`);
   }
   // A Live ticket this check closed whose outcome never landed.
   for (const { ticket } of plan.outcome) {
