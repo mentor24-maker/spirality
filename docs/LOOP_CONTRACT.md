@@ -1227,6 +1227,21 @@ writes nothing more than before. With lanes listed it runs
   back, the `MAIN MOVED:` notes, and one line on the bus.
 - **A merge that ran and cannot be confirmed turns every lane off** there
   and then, says so on the bus, and stays off until "resume auto-merging".
+- **Auto-merge turns itself off only for its own red build (SP-832).** Each
+  lane merge keeps its merge commit in the ledger, and the relay reads the
+  build of that commit on main, never the newest build. Finished and green is
+  recorded and never read again; finished and red turns every lane off,
+  names the pull request and posts one alarm; still running, no run yet or
+  cancelled is no verdict and is asked again. Every merge in the ledger is
+  checked, so a later merge cannot hide an earlier one's red build. An entry
+  with no verdict that is older than Dane's newest "resume auto-merging" is
+  already answered, so the resume sticks. An unreadable build or merge
+  commit goes under "could not fully verify".
+- **Main red from another change holds the pass.** While the newest finished
+  build on main is red and is not an auto-merged change's own, no lane
+  merges. The log names the commit; nothing is latched or alarmed, and the
+  next pass with a green main carries on by itself, with nothing for Dane to
+  type.
 - The stop and resume phrases are read from the bus (`busProject`) and from
   every ticket the relay read that pass (`Ready to launch` and `Needs your
   input`); a stop is kept in the ledger. An unreadable bus or ledger, or a

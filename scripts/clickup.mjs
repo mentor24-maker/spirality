@@ -57,6 +57,7 @@ import { filedTrackerUrl, machineSenderTag } from '../lib/substrateConfig.js';
 // The auto-merge lanes (SP-202): the pass, and the ledger's file IO.
 import { runLanePass, isMergeDigestAlarm } from '../lib/relayAutoMerge.js';
 import { readLedgerFile, saveLedgerIfReadable } from '../lib/autoMergeLedgerFile.js';
+import { classifyCommitRuns, newestFinishedBuild } from '../lib/autoMergeLane.js';
 import { readLeaseFile, saveLeaseIfReadable } from '../lib/mergeWindowLeaseFile.js';
 import { windowDecision } from '../lib/mergeWindowLease.js';
 
@@ -1251,19 +1252,40 @@ function laneIo(repo) {
       try { return { ok: true, pr: JSON.parse(view.stdout) }; } catch { return { ok: false, why: 'gh returned non-JSON' }; }
     },
     postNotice: postLaneNotice,
+    // Main's newest FINISHED build, with the commit it ran on (SP-832): the
+    // relay holds a pass when it is red and is not an auto-merged change's own.
     mainBuildIsRed: (onRepo) => {
-      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--limit', '1', '--json', 'conclusion,status,createdAt']);
+      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--limit', '30', '--json', 'conclusion,status,createdAt,headSha']);
       if (!out.ok) return { known: false, red: false, why: 'could not read the build history for main' };
       try {
-        const last = JSON.parse(out.stdout)[0];
-        if (!last) return { known: true, red: false };
-        // A run still going is not a red run.
-        if (String(last.status || '').toUpperCase() !== 'COMPLETED') return { known: true, red: false };
-        const c = String(last.conclusion || '').toUpperCase();
-        return { known: true, red: !['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(c), at: Number(new Date(last.createdAt)) || 0 };
+        const runs = JSON.parse(out.stdout);
+        if (!Array.isArray(runs)) return { known: false, red: false, why: 'the build history for main was unparseable' };
+        return { known: true, ...(newestFinishedBuild(runs) || { red: false }) };
       } catch {
         return { known: false, red: false, why: 'the build history for main was unparseable' };
       }
+    },
+    // The build of ONE commit on main: 'green', 'red' or 'pending' (SP-832).
+    buildOfCommit: (onRepo, sha) => {
+      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--commit', String(sha), '--limit', '30', '--json', 'conclusion,status']);
+      if (!out.ok) return { known: false, why: `could not read the build for commit ${String(sha).slice(0, 12)}` };
+      try {
+        const runs = JSON.parse(out.stdout);
+        if (!Array.isArray(runs)) return { known: false, why: `the build for commit ${String(sha).slice(0, 12)} was unparseable` };
+        return { known: true, state: classifyCommitRuns(runs) };
+      } catch {
+        return { known: false, why: `the build for commit ${String(sha).slice(0, 12)} was unparseable` };
+      }
+    },
+    // The merge commit of a merged pull request, from GitHub.
+    mergeCommit: (onRepo, number) => {
+      const out = gh(['pr', 'view', String(number), '--repo', onRepo, '--json', 'state,mergeCommit']);
+      if (!out.ok) return { ok: false, why: out.stderr.trim().slice(0, 200) || 'gh failed' };
+      try {
+        const got = JSON.parse(out.stdout);
+        const oid = String(got?.mergeCommit?.oid || '');
+        return oid && String(got.state).toUpperCase() === 'MERGED' ? { ok: true, sha: oid } : { ok: false, why: `PR #${number} shows no merge commit` };
+      } catch { return { ok: false, why: 'gh returned non-JSON' }; }
     },
   };
 }
@@ -3953,12 +3975,12 @@ if (cmd === 'whoami') {
     if (outcome.stage === 'pre-merge') return { outcome: 'refused', why: outcome.refusal.why };
     if (!outcome.merged.ok) return { outcome: 'refused', why: `the merge command itself failed (${outcome.merged.stderr.trim().slice(0, 300)})` };
     // `gh` exiting 0 is not a merge. Only MERGED, read back, is one.
-    const after = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', 'state,mergedAt']);
+    const after = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', 'state,mergedAt,mergeCommit']);
     let afterJson = null;
     try { afterJson = after.ok ? JSON.parse(after.stdout) : null; } catch { afterJson = null; }
     const state = String(afterJson?.state || '').toUpperCase();
     if (state !== 'MERGED') return { outcome: 'not-observed', why: `\`gh pr merge\` exited 0 but PR #${pr.number} reads back as "${state || 'unreadable'}", not MERGED` };
-    return { outcome: 'merged', mergedAt: afterJson.mergedAt || new Date().toISOString(), base: String(view.baseRefName || '') };
+    return { outcome: 'merged', mergedAt: afterJson.mergedAt || new Date().toISOString(), base: String(view.baseRefName || ''), commit: String(afterJson.mergeCommit?.oid || '') };
   };
 
   /** After a lane merge: the note, the Live (or Queued) move, MAIN MOVED. Problems are returned, never thrown. */
