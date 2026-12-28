@@ -320,7 +320,7 @@ test('Lanes is a Tasks view: routed, remembered, drawn by drawProject, with no i
   const app = pageScript();
   assert.match(app, /\^\\\/\(list\|lanes\)\(\?:\\\/\(\[\^\/\]\+\)\)\?\$/, 'the route pattern names lanes');
   assert.match(app, /localStorage\.getItem\(VIEW_KEY\) === 'lanes' \? 'lanes' : 'list'/, 'Lanes is remembered as the last Tasks view');
-  assert.match(app, /view === 'lanes'\s*\? renderLanes\(laneColumns, projects, laneHead\)/, 'drawProject draws the lanes');
+  assert.match(app, /view === 'lanes'\s*\? `\$\{renderHangupStale\(board\.hangupsCheckedAt\)\}\$\{renderLanes\(laneColumns, projects, laneHead\)\}`/, 'drawProject draws the lanes');
   assert.doesNotMatch(readFileSync(WEB('render-tasks.mjs'), 'utf8').split('export const LANE_TILE_SIZES')[1], /style="/, 'no inline style="" in the lanes markup');
 });
 

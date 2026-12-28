@@ -86,7 +86,9 @@ const server = await startServer({ store, port, log: (line) => console.log(line)
   // The Settings page's AI Account table: made-up accounts in memory, never Doppler or Claude (SP-798).
   ...demoAiAccounts(store),
   // The Tasks page's Suggest Next Tasks box: a quick stand-in that answers five made-up tasks, never Claude (SP-251).
-  suggest: { run: demoSuggest() } });
+  suggest: { run: demoSuggest() },
+  // The hang-up check runs at start, so the Console and Lanes show their red dot on the demo's ticket that can never start (SP-816).
+  hangupsOn: true });
 accountMail.pageUrl = `http://127.0.0.1:${server.address().port}`;
 
 console.log(`\nDemo tracker (test data only) at http://127.0.0.1:${server.address().port}/`);

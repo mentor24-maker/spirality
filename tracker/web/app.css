@@ -162,6 +162,11 @@
   --tile-sent-3: #a8a8a8;
   --tile-glow: var(--bg-surface);
   --tile-prefix-on-feature: rgba(255, 255, 255, 0.6);
+  /* The hung-up mark (SP-816): a share of the tile's width, never under the minimum. */
+  --hangup-dot-fill: #d92d20;
+  --hangup-dot-border: var(--border-black);
+  --hangup-dot-share: 25%;
+  --hangup-dot-min: 8px;
   /* A Console tile's feature colour (SP-234), in render.mjs FEATURE_PALETTE's order. */
   --feature-0: #ffd6d6;
   --feature-1: #ffe2c2;
@@ -1231,6 +1236,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile:hover, .tile:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
 .tile.waiting { box-shadow: 0 0 0 3px var(--status-warn); }
 /* SP-377: a Queued ticket the build loop will not claim yet (its Waits on: line) carries a small mark in its top corner; its title says why. Not .waiting, which is "waiting on you". A compact tile keeps it; a tiny one has no room. */
+.tile .hangup-dot { position: absolute; top: 50%; left: 50%; z-index: 3; box-sizing: border-box; width: var(--hangup-dot-share); min-width: var(--hangup-dot-min); aspect-ratio: 1; transform: translate(-50%, -50%); border: 1px solid var(--hangup-dot-border); border-radius: var(--radius-pill); background: var(--hangup-dot-fill); pointer-events: none; }
 .tile-held { position: absolute; top: 0.25rem; right: 0.25rem; z-index: 1; padding: 0 0.3rem; border: 1px solid var(--status-warn-ink); border-radius: var(--radius-sm); background: var(--status-warn-bg); color: var(--status-warn-ink); font-size: var(--text-xs); font-weight: 600; line-height: var(--leading-tight); }
 .tile-tiny .tile-held { display: none; }
 .tile-picture { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
@@ -1384,6 +1390,11 @@ form.usage-filter select { width: auto; max-width: calc(var(--field-w-pick) * 2)
 .lanes .tile-logo { max-width: 80%; max-height: 80%; }
 .lane-more { align-self: center; white-space: nowrap; line-height: 1; font-size: var(--text-xs); font-weight: 700; color: var(--ink-secondary); }
 .lane-more[hidden] { display: none; }
+.lane-more.hung { position: relative; }
+.lane-more.hung::after { content: ''; position: absolute; top: 0; right: 0; box-sizing: border-box; width: var(--hangup-dot-min); aspect-ratio: 1; transform: translate(60%, -60%); border: 1px solid var(--hangup-dot-border); border-radius: var(--radius-pill); background: var(--hangup-dot-fill); }
+.tile.more summary { position: relative; }
+.tile.more summary .hangup-dot { top: 0; left: auto; right: 0; width: var(--hangup-dot-min); transform: translate(40%, -40%); }
+.tile.more .more-list li.hung .hangup-dot { position: static; display: inline-block; width: var(--hangup-dot-min); vertical-align: middle; transform: none; }
 /* SP-759: the one "Are you sure?" dialog (Alphire UX 9, 3.9) in place of the browser's confirm() and prompt(). */
 dialog.ask-dialog { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(360px, 100%); background: var(--bg-surface); color: var(--ink-primary); }
 dialog.ask-dialog::backdrop { background: var(--backdrop); }

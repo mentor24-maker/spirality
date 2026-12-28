@@ -504,6 +504,14 @@ dialog.
   arrow.
 - **Interactive things are real `<button>`s and links**, and an image has alt
   text.
+- **A hung-up ticket's tile carries a red dot with a black border** (SP-816),
+  in the exact middle of the tile, a quarter of its width and never under 8
+  pixels, on the Console and Lanes. One function draws it
+  (`renderHangupDot`), its colours and size are the `--hangup-dot-*` tokens,
+  and it never blinks or pulses. The tile's popup says why ("Hung Up:", "Whose
+  Move:", "Holds Up:") and its spoken label ends "; hung up:" and the reason.
+  When the check has not run for 15 minutes, both pages say so in one line, so
+  no dots never wrongly means no hangups.
 - **A style written for a container must not reach the user's text inside
   it** (StarCaster DOCTRINE §5.36): ticket descriptions and comments keep their
   own formatting.
