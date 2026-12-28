@@ -2209,6 +2209,11 @@ test('SP-827: the star\'s box has a field for his own title from the start, and 
   assert.match(star, /titleStar\?\.paint\(true\)/);
   assert.match(star, /if \(focusFirst && /);
   assert.match(star, /if \(renaming\) return;\n    renaming = true;/);
+  // Round 3: a sign-out ends the run, a star click reuses only a run out or finished titles for the same name and description, and a new run waits for a request still out.
+  assert.match(star, /if \(titleRun === run\) titleRun = null;\n\s+return drawSignIn\('You were signed out; the title was not changed\.'\)/);
+  assert.match(star, /have\.key === `\$\{t\.name\}\\u0000\$\{t\.description \?\? ''\}`/);
+  assert.match(star, /await titleOut\.done/);
+  assert.match(star, /open\(true\)/);
   // A 409 redraws the page, so his words are given back in the message.
   assert.match(star, /Your title was/);
 });

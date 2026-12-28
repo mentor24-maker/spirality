@@ -3842,21 +3842,29 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     /**
      * The renames a project's operator made, newest first, as
      * `[{ ticket, from, to, at }]`: what a title run and the loops learn his
-     * style from. One per ticket, its newest; never a rename by a
-     * loop or by anyone but that project's operator. `only` is a Set of
-     * project slugs to keep to, or null for every project.
+     * style from. One per ticket: the title that stood before his first
+     * rename in his latest unbroken run of renames on it (a rename by a loop
+     * or by anyone else ends a run), and his newest title. A pair whose two
+     * titles are the same (A to B and back to A) is left out. `only` is a Set
+     * of project slugs to keep to, or null for every project.
      */
     titleExamples({ only = null, limit = 20 } = {}) {
-      const rows = db.prepare(`SELECT e.ticket, t.project, e.from_value, e.to_value, e.at
+      const rows = db.prepare(`SELECT e.ticket, t.project, e.from_value, e.to_value, e.at, (e.actor = p.operator AND a.kind = 'human') AS his
         FROM events e JOIN tickets t ON t.id = e.ticket JOIN projects p ON p.slug = t.project JOIN actors a ON a.id = e.actor
-        WHERE e.field = 'name' AND e.actor = p.operator AND a.kind = 'human' ORDER BY e.id DESC`).all();
-      const seen = new Set();
-      const out = [];
+        WHERE e.field = 'name' ORDER BY e.id DESC`).all();
+      const runs = new Map();
       for (const r of rows) {
+        if (only && !only.has(r.project)) continue;
+        const run = runs.get(r.ticket);
+        if (run?.closed) continue;
+        if (!r.his) { if (run) run.closed = true; continue; }
+        if (run) { run.from = r.from_value; continue; }
+        runs.set(r.ticket, { ticket: r.ticket, from: r.from_value, to: r.to_value, at: r.at, closed: false });
+      }
+      const out = [];
+      for (const { ticket, from, to, at } of runs.values()) {
         if (out.length >= limit) break;
-        if ((only && !only.has(r.project)) || seen.has(r.ticket)) continue;
-        seen.add(r.ticket);
-        out.push({ ticket: r.ticket, from: r.from_value, to: r.to_value, at: r.at });
+        if (from !== to) out.push({ ticket, from, to, at });
       }
       return out;
     },

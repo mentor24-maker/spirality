@@ -6032,7 +6032,7 @@ test('title-examples: only the operator\'s renames, newest first, one per ticket
     }
     const all = await f.call('GET', '/title-examples', { token: f.machineToken });
     assert.equal(all.status, 200, all.text);
-    assert.deepEqual(all.body.examples.map((e) => [e.ticket, e.from, e.to]), [[a.id, 'First try', 'Say it plainly'], [b.id, 'Gibberish two', 'Secret beta title']]);
+    assert.deepEqual(all.body.examples.map((e) => [e.ticket, e.from, e.to]), [[a.id, 'Gibberish one', 'Say it plainly'], [b.id, 'Gibberish two', 'Secret beta title']]);
     const theirs = await f.call('GET', '/title-examples', { token: member.token });
     assert.deepEqual(theirs.body.examples.map((e) => e.to), ['Say it plainly'], 'never one from a project they are not on');
     assert.equal((await f.call('GET', '/title-examples', { token: null })).status, 401);
@@ -6042,7 +6042,7 @@ test('title-examples: only the operator\'s renames, newest first, one per ticket
     const at = await f.serve(f.store, { claudeCommand: stub.command, suggestTimeoutMs: 5000 });
     const run = await f.call('POST', `/tickets/${d.id}/suggest-titles`, { at, token: member.token, body: {} });
     assert.equal(run.status, 200, run.text);
-    assert.match(stub.seen().input, /^Titles the operator changed \(old => new\):\n- First try => Say it plainly\n\nDescription: words/);
+    assert.match(stub.seen().input, /^Titles the operator changed \(old => new\):\n- Gibberish one => Say it plainly\n\nDescription: words/);
     assert.doesNotMatch(stub.seen().input, /Secret beta/);
   } finally { await f.cleanup(); }
 });

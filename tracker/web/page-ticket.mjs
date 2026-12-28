@@ -374,6 +374,8 @@ const STRIP_FIELDS = Object.freeze({ type: 'Type', startedBy: 'Started By', outc
 let titleStar = null;
 // The title run for one ticket ({ id, state: 'running' | 'done' | 'failed', titles }), kept outside the page so a redraw (a Priority save, say) shows the run already out instead of asking for another.
 let titleRun = null;
+// The suggest-titles request still out for one ticket ({ id, done }), whatever became of its run: the tracker refuses a second run for a person while one is under way, so a new run waits for it.
+let titleOut = null;
 
 /**
  * The star after the title (SP-775). A click opens a box under the title: a
@@ -459,15 +461,29 @@ function wireTitleStar(t, panel) {
   };
   const ask = async () => {
     if (running()) return paint();
-    const run = { id: t.id, state: 'running' };
+    // `key` is what the titles were asked for: finished titles are reused only for the same name and description.
+    const run = { id: t.id, state: 'running', key: `${t.name}\u0000${t.description ?? ''}` };
     titleRun = run;
     paint();
     try {
-      const { titles } = await api('POST', `/tickets/${encodeURIComponent(t.id)}/suggest-titles`, {});
+      // An earlier request for this ticket is still out (a rename closed its run): wait for it, then ask once.
+      if (titleOut?.id === t.id) {
+        await titleOut.done;
+        if (titleRun !== run) return;
+      }
+      const request = api('POST', `/tickets/${encodeURIComponent(t.id)}/suggest-titles`, {});
+      const out = { id: t.id, done: request.then(() => {}, () => {}) };
+      titleOut = out;
+      out.done.then(() => { if (titleOut === out) titleOut = null; });
+      const { titles } = await request;
       run.state = 'done';
       run.titles = titles;
     } catch (err) {
-      if (err instanceof SignedOut) return drawSignIn('You were signed out; the title was not changed.');
+      if (err instanceof SignedOut) {
+        // End the run, or the star would stay at "Suggesting titles…" after signing in again.
+        if (titleRun === run) titleRun = null;
+        return drawSignIn('You were signed out; the title was not changed.');
+      }
       run.state = 'failed';
       // Draw into whichever page is current: this one may have been redrawn while the run was out.
       titleStar?.paint();
@@ -476,7 +492,10 @@ function wireTitleStar(t, panel) {
     }
     titleStar?.paint(true);
   };
-  const open = () => {
+  const open = (keep = false) => {
+    // A click on the star reuses only a run still out, or titles finished for this same name and description; the redraw after a save (`keep`) shows whatever it had.
+    const have = mine();
+    if (!keep && have && have.state !== 'running' && !(have.state === 'done' && have.key === `${t.name}\u0000${t.description ?? ''}`)) titleRun = null;
     star.disabled = true;
     box.hidden = false;
     box.setAttribute('data-holds-beat', '');
@@ -495,7 +514,7 @@ function wireTitleStar(t, panel) {
     // A run already out is waited for and shown; only otherwise start one.
     if (mine()) paint(); else ask();
   };
-  star.addEventListener('click', open);
+  star.addEventListener('click', () => open());
   return {
     paint,
     isOpen: () => !box.hidden && box.isConnected,
@@ -507,7 +526,7 @@ function wireTitleStar(t, panel) {
     },
     restore(kept) {
       if (!kept?.title) return;
-      open();
+      open(true);
       const input = box.querySelector('#title-own');
       input.value = kept.title.text;
       if (kept.title.focused) input.focus();
