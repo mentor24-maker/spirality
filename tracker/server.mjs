@@ -2987,10 +2987,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     log(doppler.line);
     const mail = await loadMailSettings({ host, port, log, run: doppler.run });
     log(handOverEmailLine(mail, store.listProjects()));
-    const text = textSettings({ run: promisify(execFile) });
     // The text's link opens on his phone, off the home network: the public page address the account emails use, never this machine's own 127.0.0.1 or its .local name.
     const sharedUrl = sharedPageUrl({ host, port });
     const textPageUrl = accountPageUrl({ host, port });
+    // Every text passes the phone-page-only check inside this sender.
+    const text = textSettings({ run: promisify(execFile), pageUrl: textPageUrl, log });
     log(text.sendText
       ? `hand-over text: on, through Messages on this Mac, to each project's alert phone, linking to ${textPageUrl}; an ALARM: post on a Team chat ticket is texted the same way.`
       : `hand-over text: off, and so is the bus alarm text. ${text.why}`);

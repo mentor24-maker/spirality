@@ -857,13 +857,65 @@ export function imessageSender({ run, osascript = 'osascript', timeoutMs = 30_00
   };
 }
 
+/** An address in a text: from http(s):// to the next space or closing mark. */
+const TEXT_LINK = /https?:\/\/[^\s<>"'`)\]]+/gi;
+
+/** True when `link` is the phone page: the path is exactly `/mlist`, whatever the query. */
+function isPhonePageLink(link) {
+  try { return new URL(link).pathname.replace(/\/+$/, '') === '/mlist'; } catch { return false; }
+}
+
+/**
+ * The text with every address that is not the phone page taken out of the
+ * words, and a phone page link added when none is left (`pageUrl`, the
+ * tracker's public address). Returns `{ text, changed }`. Only a path of
+ * exactly `/mlist` passes; `/list/mlist` and the front page do not. No
+ * address is written here: the added link is built from `pageUrl`.
+ */
+export function phonePageLinksOnly(text, pageUrl) {
+  const original = String(text ?? '');
+  let kept = 0;
+  const stripped = original.replace(TEXT_LINK, (found) => {
+    const trail = found.match(/[.,;:!?]+$/)?.[0] ?? '';
+    const link = trail ? found.slice(0, -trail.length) : found;
+    if (isPhonePageLink(link)) { kept += 1; return found; }
+    return trail;
+  });
+  let out = stripped.split('\n').map((line) => line.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/, '')).filter((line, i, all) => line.trim() || (i > 0 && i < all.length - 1 && all[i - 1].trim() && original.split('\n')[i]?.trim() === '')).join('\n').trim();
+  if (!kept && pageUrl) out = `${out}\n${String(pageUrl).replace(/\/+$/, '')}/mlist`.trim();
+  return { text: out, changed: out !== original.trim() || stripped !== original };
+}
+
+/**
+ * `sendText` wrapped so the finished text only ever links to the phone page
+ * (SP-835): the one place every tracker text passes through. A text it had
+ * to change is still sent, with one log line that holds neither the number
+ * nor the text. A fault in the check is logged and the text is not sent,
+ * thrown like a failed send so the caller's retry rules apply.
+ */
+export function phoneLinksSender(sendText, { pageUrl, log = () => {} } = {}) {
+  return async function sendPhoneLinksOnly({ to, text }) {
+    let checked;
+    try {
+      checked = phonePageLinksOnly(text, pageUrl);
+    } catch (err) {
+      log(`text link check: NOT sent, the check failed (${err.message}).`);
+      throw new Error(`the link check on the text failed: ${err.message}`);
+    }
+    if (checked.changed) log('text link check: a link that was not the phone page was taken out of a text before it was sent.');
+    return sendText({ to, text: checked.text });
+  };
+}
+
 /**
  * The text settings: `{ sendText }`, or `{ sendText: null, why }` when this
  * machine cannot send one (not a Mac, or no osascript). Whether a project
- * gets texts is its own alert phone's business, decided per hand-over.
+ * gets texts is its own alert phone's business, decided per hand-over. Every
+ * text goes through `phoneLinksSender`; `pageUrl` is the address a missing
+ * phone page link is added from.
  */
-export function textSettings({ platform = process.platform, exists = existsSync, run, osascript = '/usr/bin/osascript' } = {}) {
+export function textSettings({ platform = process.platform, exists = existsSync, run, osascript = '/usr/bin/osascript', pageUrl = null, log = () => {} } = {}) {
   if (platform !== 'darwin') return { sendText: null, why: `this machine is not a Mac (${platform}), so there is no Messages to send from.` };
   if (!exists(osascript)) return { sendText: null, why: `${osascript} is not on this machine.` };
-  return { sendText: imessageSender({ run, osascript }) };
+  return { sendText: phoneLinksSender(imessageSender({ run, osascript }), { pageUrl, log }) };
 }

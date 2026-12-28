@@ -1,0 +1,13 @@
+## 2026-12-28 — Allow only phone page links in every text message
+
+Dane kept getting texts that opened the desktop site. Two kinds of text still
+carried such a link: the morning "PRODUCTION" text (it linked to the main front
+page) and any alarm text whose words held some other address.
+
+Now the morning text links to the phone page. More important, every text the
+tracker sends passes one check on its way out: any address that is not the
+phone page is taken out of the words, and if no phone page link is left, one is
+added. A text the check changed is still sent, and the log says so in one line
+that holds neither the number nor the words. If the check itself breaks, the
+text is not sent and the failure is logged like any failed send. The next kind
+of text anyone adds gets the same protection without remembering to.
