@@ -2837,3 +2837,29 @@ test('SP-602: a database from before usage rows named an account gains the colum
     } finally { again.close(); }
   } finally { rmSync(f.dir, { recursive: true, force: true }); }
 });
+
+test('titleExamples pairs his newest title with the one before his first rename in his latest run (SP-827)', () => {
+  const f = fixture();
+  try {
+    const { store, human, machine } = f;
+    const mk = (name) => store.fileTicket({ project: 'alpha', actor: machine.id, name, status: 'queued' });
+    const rename = (t, actor, name) => store.changeTicket(t.id, { actor, name });
+    // Two renames in a row: the loop's title, then his newest.
+    const two = mk('Loop wording');
+    rename(two, human.id, 'First try wording');
+    rename(two, human.id, 'Say it plainly now');
+    // A to B and back to A teaches nothing.
+    const back = mk('Same again');
+    rename(back, human.id, 'Other words');
+    rename(back, human.id, 'Same again');
+    // A loop's rename in between ends the run: only his latest run counts.
+    const between = mk('Old one');
+    rename(between, human.id, 'His early try');
+    rename(between, machine.id, 'Loop took over');
+    rename(between, human.id, 'His later title');
+    assert.deepEqual(store.titleExamples().map((e) => [e.ticket, e.from, e.to]), [
+      [between.id, 'Loop took over', 'His later title'],
+      [two.id, 'Loop wording', 'Say it plainly now'],
+    ]);
+  } finally { f.cleanup(); }
+});
