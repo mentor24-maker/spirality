@@ -715,6 +715,13 @@ before the first. The check runs at start and every five minutes
 or that got a comment, after the check answers `hangup: null` at once. The
 rules are in `docs/WATCHDOGS.md`.
 
+The Console and Lanes draw it (SP-816): a hung-up ticket's tile carries a red
+dot with a black border in its middle (`renderHangupDot`), its popup gains
+"Hung Up:", "Whose Move:" and, when others wait on it, "Holds Up:", and its
+spoken label ends "; hung up: <reason>". When `hangupsCheckedAt` is missing or
+over 15 minutes old, both pages show "Hangup check has not run." or "Hangup
+check last ran at <Mountain time>.". The demo tracker runs the check at start.
+
 ### Kept Runs and Filed Suggestions
 
 Every finished Suggest Next Tasks run is kept (table `next_suggestion_runs`),

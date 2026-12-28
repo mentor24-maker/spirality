@@ -205,6 +205,39 @@ export function placePopup(tile, popup, screen, gap = 8) {
   return { top, left };
 }
 
+/** How old the hang-up check's last good answer may be before the pages say so. */
+export const HANGUP_STALE_MS = 15 * 60 * 1000;
+
+/**
+ * A ticket's hang-up answer as `{ reason, move, holdsUp }`, or null when the
+ * ticket has none (pageData.mjs gives each ticket `hangup`, SP-815).
+ */
+export function hangupOf(t) {
+  const h = t?.hangup;
+  if (!h || typeof h !== 'object' || !String(h.reason ?? '').trim()) return null;
+  return { reason: String(h.reason).trim(), move: String(h.move ?? '').trim(), holdsUp: Number(h.holdsUp) || 0 };
+}
+
+/**
+ * The red dot a hung-up ticket's tile carries, as HTML ('' for any other
+ * ticket). One function for the Console and Lanes tiles (and the List, in its
+ * own ticket). It is decoration: the tile's spoken label and popup say why.
+ */
+export function renderHangupDot(t) {
+  return hangupOf(t) ? '<span class="hangup-dot" aria-hidden="true"></span>' : '';
+}
+
+/**
+ * The line both pages show when the hang-up check is not current, so no dots
+ * never wrongly means no hangups: '' when `checkedAt` (ISO) is under 15
+ * minutes old.
+ */
+export function renderHangupStale(checkedAt, now = Date.now()) {
+  const at = Date.parse(String(checkedAt ?? ''));
+  if (Number.isFinite(at) && now - at <= HANGUP_STALE_MS) return '';
+  return `<p class="quiet hangup-stale">${Number.isFinite(at) ? `Hangup check last ran at ${escapeHtml(mountainTime(at))}.` : 'Hangup check has not run.'}</p>`;
+}
+
 /**
  * What a Console tile's popup holds (SP-686), as HTML from one ticket: its id
  * and full title, its short description (`summary`, already shortened by the
@@ -223,6 +256,8 @@ export function renderTilePopup(t, now = Date.now()) {
   const feature = consoleFeature(t);
   const pr = /\/pull\/(\d+)/.exec(String(t?.pullRequest ?? ''))?.[1];
   const lines = [];
+  const hung = hangupOf(t);
+  if (hung) { lines.push(['Hung Up', hung.reason]); if (hung.move) lines.push(['Whose Move', hung.move]); if (hung.holdsUp > 0) lines.push(['Holds Up', `${hung.holdsUp} ticket${hung.holdsUp === 1 ? '' : 's'}`]); }
   // A value the Console cannot read is left out, never drawn as its dash (SP-686).
   const age = consoleAge(t?.stageSince, now);
   if (status) lines.push(['Stage', age === CONSOLE_UNKNOWN ? status : `${status} for ${age}`]);
@@ -274,13 +309,14 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   const round = consoleRound(t);
   const stageWord = ready ? (merging ? 'Merging' : 'Ready') : asking ? (answered ? 'Feedback Received' : 'Needs Input') : round ? `Round ${round}` : status;
   const stageTitle = ready ? `${status}${merging ? ', merging' : ''}` : asking ? `${status}${answered ? ', answer is in' : ''}` : round ? `${status}, round ${round}` : '';
-  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
+  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${hangupOf(t) ? `; hung up: ${hangupOf(t).reason.replace(/\.$/, '')}` : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
   const sent = done ? 0 : consoleSentBack(t);
   const classes = `tile${size ? ` ${size}` : ''}${sent ? ` sent sent-${Math.min(sent, SENT_BACK_SHADES.length - 1)}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
   return `<a class="${classes}"${marked}${attrs} href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`
     + `<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span>`
     + `<span class="tile-picture">${picture}</span>`
+    + renderHangupDot(t)
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
     + `<span class="tile-facts"${done ? '' : ` data-fill="${ribbonFill(t, now)}"`}>`

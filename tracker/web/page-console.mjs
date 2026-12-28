@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { stageLooks, renderConsole, consoleForProject, helpOf, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick, placeLinkIcon, linkIconSize } from './render.mjs';
+import { stageLooks, renderConsole, consoleForProject, helpOf, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, renderHangupStale, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick, placeLinkIcon, linkIconSize } from './render.mjs';
 import { keepHeld } from './page-dialog.mjs';
 import { wireFilterFit } from './page-filter-fit.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
@@ -412,6 +412,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
       </form>
     </dialog>
     ${shown.tickets.some((t) => t.status !== 'Live') ? '' : '<p class="quiet">Nothing is in flight.</p>'}
+    ${renderHangupStale(answer.hangupsCheckedAt)}
     ${renderConsole(shown, Date.now(), { running: runningAreas(lastPipeline()) })}`;
   // SP-669: the Add Task box, where List and Lanes have it; its redraws draw the Console again.
   wireAddTask(pickedProject || null, 'console', adding, inProject.tickets.map((t) => ({ ...t, projectName: answer.projects.find((p) => p.slug === t.project)?.name })));

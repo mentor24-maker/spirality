@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
+import { contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, renderHangupDot, renderHangupStale, renderLaneTile, HANGUP_STALE_MS, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
@@ -1483,4 +1483,37 @@ test('the Console page wires the link icons: a dialog, keyboard use through a bu
   assert.match(css, /dialog\.link-why \{[^}]*min-width: min\(\d+px, 100%\);/);
   const app = readFileSync(WEB('app.mjs'), 'utf8');
   assert.match(app, /dialog: Boolean\(main\.querySelector\('dialog\[open\]'\)\)/, 'an open dialog holds the minute\'s redraw');
+});
+
+test('a hung-up ticket carries the red dot, its popup lines and its spoken reason on the Console and Lanes; any other ticket carries none (SP-816)', () => {
+  const hangup = { reason: 'Nothing has changed <b>in</b> 5 hours.', move: 'The build loop', since: '2026-12-01T00:00:00Z', holdsUp: 6 };
+  const hung = renderConsoleTile(consoleTicket({ hangup }), ALPHA, CONSOLE_NOW);
+  assert.match(hung, /<span class="hangup-dot" aria-hidden="true"><\/span>/);
+  assert.match(hung, /aria-label="[^"]*; hung up: Nothing has changed &lt;b&gt;in&lt;\/b&gt; 5 hours\.">/);
+  const popup = renderTilePopup(consoleTicket({ hangup }), CONSOLE_NOW);
+  assert.match(popup, /Hung Up<\/span> Nothing has changed &lt;b&gt;in&lt;\/b&gt; 5 hours\./);
+  assert.match(popup, /Whose Move<\/span> The build loop/);
+  assert.match(popup, /Holds Up<\/span> 6 tickets/);
+  assert.doesNotMatch(renderTilePopup(consoleTicket({ hangup: { ...hangup, holdsUp: 0 } }), CONSOLE_NOW), /Holds Up/);
+  const lane = renderLaneTile({ ...consoleTicket({ hangup }), waiting: false }, ALPHA, 'Building');
+  assert.match(lane, /hangup-dot/);
+  assert.match(lane, /; hung up: /);
+  for (const none of [consoleTicket(), consoleTicket({ hangup: null })]) {
+    assert.equal(renderHangupDot(none), '');
+    assert.doesNotMatch(renderConsoleTile(none, ALPHA, CONSOLE_NOW), /hangup|hung up/);
+    assert.doesNotMatch(renderTilePopup(none, CONSOLE_NOW), /Hung Up/);
+  }
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.tile \.hangup-dot \{[^}]*top: 50%; left: 50%;[^}]*width: var\(--hangup-dot-share\); min-width: var\(--hangup-dot-min\);[^}]*translate\(-50%, -50%\)/);
+  assert.match(css, /--hangup-dot-min: 8px;/);
+});
+
+test('the hang-up check says so on both pages when it has not run or is over 15 minutes old (SP-816)', () => {
+  const at = Date.parse('2026-12-28T20:00:00Z');
+  assert.match(renderHangupStale(null, at), /Hangup check has not run\./);
+  assert.match(renderHangupStale('garbage', at), /Hangup check has not run\./);
+  assert.equal(renderHangupStale(new Date(at - HANGUP_STALE_MS).toISOString(), at), '');
+  assert.equal(renderHangupStale(new Date(at - 60000).toISOString(), at), '');
+  const old = renderHangupStale(new Date(at - HANGUP_STALE_MS - 1000).toISOString(), at);
+  assert.match(old, /Hangup check last ran at Dec 28, 2026, 12:44 PM MST\./);
 });

@@ -7,7 +7,7 @@
  * ticket text is escaped before it is drawn.
  */
 import { escapeHtml, capital, option, byText, lastIfMissing } from './render-common.mjs';
-import { renderTilePicture, renderTilePopup, consoleFeature, featureColourIndex, consoleWaiting } from './render-console.mjs';
+import { renderTilePicture, renderTilePopup, renderHangupDot, hangupOf, consoleFeature, featureColourIndex, consoleWaiting } from './render-console.mjs';
 
 /**
  * The words every filter bar's project picker offers for "every project"
@@ -537,11 +537,11 @@ export function renderLaneTile(t, project, status) {
   const waiting = consoleWaiting({ waitingOnOperator: t?.waiting });
   const feature = consoleFeature(t);
   const full = { ...t, status, waitingOnOperator: waiting };
-  const spoken = `${id}: ${t?.name ?? ''}. ${status}${feature ? `; feature ${feature}` : ''}${waiting ? '; waiting on you' : ''}.`;
+  const spoken = `${id}: ${t?.name ?? ''}. ${status}${feature ? `; feature ${feature}` : ''}${waiting ? '; waiting on you' : ''}${hangupOf(t) ? `; hung up: ${hangupOf(t).reason.replace(/\.$/, '')}` : ''}.`;
   const classes = `tile lane-tile${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}`;
   return `<a class="${classes}" href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`
     + `<span class="tile-popup-text" hidden>${renderTilePopup(full)}</span>`
-    + `<span class="tile-picture">${renderTilePicture(t, project)}</span></a>`;
+    + `<span class="tile-picture">${renderTilePicture(t, project)}</span>${renderHangupDot(t)}</a>`;
 }
 
 /**
