@@ -908,7 +908,10 @@ read_model() {
 # A template with X's, the one form macOS and GNU mktemp both accept.
 PASS_OUT="$(mktemp "${TMPDIR:-/tmp}/$LANE-pass.XXXXXX")"
 PASS_TMP=""
-trap '[ -n "$PASS_TMP" ] && declare -F pass_tmp_remove >/dev/null && pass_tmp_remove "$PASS_TMP" >> "$LOG" 2>&1; rm -rf "$LOCK" "$PASS_OUT" 2>/dev/null; [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$SYNC_LOCK"' EXIT
+# The locks go first, so a slow or cut-short delete never leaves them behind;
+# then the pass folder, unless the pass program is still running (a stop signal
+# to the runner alone), when it stays for the next pass's clear-up (SP-810).
+trap 'rm -rf "$LOCK" "$PASS_OUT" 2>/dev/null; [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$SYNC_LOCK"; [ -n "$PASS_TMP" ] && declare -F pass_tmp_exit_remove >/dev/null && pass_tmp_exit_remove "$PASS_TMP" >> "$LOG" 2>&1' EXIT
 
 # One temporary folder per pass, deleted when it ends (SP-810).
 # shellcheck source=lib/pass_tmp.sh

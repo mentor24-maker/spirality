@@ -78,6 +78,13 @@ step to take.
   are unknown: say so on the ticket and in your report, and never treat it
   as none.
 
+## Scratch files go in this pass's own folder (SP-810)
+
+The runner makes one temporary folder per pass, deleted when the pass ends,
+and hands it over as `$LOOP_PASS_TMP` (and as `$TMPDIR`). Attachments, context
+documents, screenshots, browser profiles, logs and preview copies all go
+there, never straight into `/tmp`.
+
 ## Workflow
 
 1. **Interview until confident.** Ask Dane focused questions — a few at a

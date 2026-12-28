@@ -96,12 +96,80 @@ test('the runner hands the folder to the pass, removes it after the pass and in 
   assert.match(run, /export TMPDIR="\$PASS_TMP" LOOP_PASS_TMP="\$PASS_TMP"/);
   assert.match(run, /pass_tmp_clear_stale "\$LANE" "\$SKILL"/);
   assert.match(run, /pass_tmp_remove "\$PASS_TMP" >> "\$LOG"/);
-  assert.match(run.match(/^trap .*EXIT$/m)[0], /pass_tmp_remove/);
+  const trap = run.match(/^trap .*EXIT$/m)[0];
+  assert.match(trap, /pass_tmp_exit_remove/);
+  assert.ok(trap.indexOf('rm -rf "$LOCK"') < trap.indexOf('pass_tmp_exit_remove'), 'locks are released before the folder is touched');
 });
 
-test('no loop skill tells a pass to write straight into /tmp', () => {
+test('no loop skill tells a pass to write straight into /tmp, and each carries the scratch-folder rule', () => {
   for (const skill of ['loop-build', 'loop-review', 'loop-intake', 'loop-spec']) {
     const text = readFileSync(join(REPO, `.claude/skills/${skill}/SKILL.md`), 'utf8');
+    assert.match(text, /Scratch files go in this pass's own folder \(SP-810\)/, `${skill} lacks the rule`);
+    assert.match(text, /screenshots, browser profiles, logs and preview copies/, `${skill} lacks the list`);
     assert.doesNotMatch(text, /(^|[\s"'=`])\/tmp\//m, `${skill} names /tmp`);
   }
+});
+
+function fakeLsof(dir, body) {
+  const bin = join(dir, 'fakebin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'lsof'), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  return bin;
+}
+function shWithPath(parent, bin, script, extraEnv = {}) {
+  const r = spawnSync('bash', ['-c', `source "${LIB}"\n${script}`], {
+    encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOOP_PASS_TMP_PARENT: parent, ...extraEnv },
+  });
+  return { status: r.status, out: `${r.stdout}${r.stderr}`.trim() };
+}
+
+test('an lsof that prints an error, exits above 1 or hangs means "cannot tell": the folder is kept', () => {
+  const s = scratch();
+  try {
+    const made = sh(s.parent, 'pass_tmp_make a loop-build && echo "$PASS_TMP"');
+    const dir = made.out;
+    const cases = [
+      ['echo "lsof: WARNING: something" >&2; exit 1', {}],
+      ['exit 2', {}],
+      ['sleep 30', { LOOP_PASS_TMP_LSOF_SECONDS: '1' }],
+    ];
+    for (const [body, env] of cases) {
+      const bin = fakeLsof(s.parent + '-bin', body);
+      const r = shWithPath(s.parent, bin, `pass_tmp_remove "${dir}"`, env);
+      assert.equal(r.status, 2, `${body}: ${r.out}`);
+      assert.match(r.out, /kept: lsof is missing, failed or timed out/);
+      assert.equal(existsSync(dir), true, `${body} deleted the folder`);
+    }
+    // An lsof that finds nothing exits 1 quietly: that is "free", and the folder goes.
+    const quiet = fakeLsof(s.parent + '-bin', 'exit 1');
+    const r = shWithPath(s.parent, quiet, `pass_tmp_remove "${dir}"`);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(existsSync(dir), false);
+  } finally { s.done(); rmSync(s.parent + '-bin', { recursive: true, force: true }); }
+});
+
+test('the exit trap keeps the folder while the runner still has a child, and the next pass clears it only once that is gone', async () => {
+  const s = scratch();
+  try {
+    const dir = sh(s.parent, 'pass_tmp_make a loop-build && echo "$PASS_TMP"').out;
+    const r = sh(s.parent, `sleep 30 & kid=$!; pass_tmp_exit_remove "${dir}"; echo "kid=$kid"; kill $kid`);
+    assert.match(r.out, /kept: the runner stopped while its pass \(pid \d+\) is still running/, r.out);
+    assert.equal(existsSync(dir), true);
+    // A pass program that is still alive: the next pass of the lane leaves the folder.
+    const kid = spawn('sleep', ['30'], { stdio: 'ignore' });
+    writeFileSync(join(dir, '.pids'), `${kid.pid}\n`);
+    const held = sh(s.parent, 'pass_tmp_clear_stale a loop-build');
+    assert.match(held.out, /still running/);
+    assert.equal(existsSync(dir), true);
+    kid.kill();
+    await new Promise((res) => kid.on('close', res));
+    const freed = sh(s.parent, 'pass_tmp_clear_stale a loop-build');
+    assert.match(freed.out, /removed/);
+    assert.equal(existsSync(dir), false);
+    // With no child at all the exit trap removes it like any end of a pass.
+    const dir2 = sh(s.parent, 'pass_tmp_make a loop-build && echo "$PASS_TMP"').out;
+    const done = sh(s.parent, `pass_tmp_exit_remove "${dir2}"`);
+    assert.match(done.out, /removed/);
+    assert.equal(existsSync(dir2), false);
+  } finally { s.done(); }
 });
