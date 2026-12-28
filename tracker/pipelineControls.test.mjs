@@ -91,7 +91,9 @@ test('Memory: two whole-percent limits, 20 and 10 by default, 1 to 99, the alarm
 
 test('Disk Space: two whole-GB limits, 20 and 5 by default, 1 to 1,000, the alarm below the warning (SP-447)', () => {
   assert.deepEqual(CONTROLS.filter((c) => c.group === 'disk').map((c) => [c.key, c.kind, c.default, c.title]),
-    [['disk.warn-gb', 'gigabytes', '20', 'Warning Below (GB)'], ['disk.alarm-gb', 'gigabytes', '5', 'Alarm Below (GB)']]);
+    [['disk.warn-gb', 'gigabytes', '20', 'Warning Below (GB)'], ['disk.alarm-gb', 'gigabytes', '5', 'Alarm Below (GB)'],
+      ['disk.clean-gb', 'gigabytes', '50', 'Clean Up Below (GB)'], ['disk.hold-build-gb', 'gigabytes', '20', 'Stop Builds Below (GB)'],
+      ['disk.hold-all-gb', 'gigabytes', '10', 'Stop All Passes Below (GB)'], ['disk.resume-gb', 'gigabytes', '25', 'Start Again Above (GB)']]);
   assert.equal(checkControl('disk.warn-gb', ' 30 '), '30');
   assert.equal(checkControl('disk.alarm-gb', 1), '1');
   for (const value of [0, 1001, '2.5', 'lots', '']) {
@@ -129,4 +131,14 @@ test('Claude Usage holds the usage cutoff: 95 by default, 50 to 100, every proje
     [['usage.stop-at', 'percent', '95', 'Stop at Usage (%)', 50, 100]]);
   assert.equal(GROUPS.find((g) => g.key === 'usage').title, 'Claude Usage');
   assert.equal(GROUPS.find((g) => g.key === 'usage').onlyOnOwnProject, undefined);
+});
+
+test('the disk hold limits stay in order: stop-everything below stop-builds below start-again (SP-811)', () => {
+  const values = { 'disk.hold-all-gb': '10', 'disk.hold-build-gb': '20', 'disk.resume-gb': '25' };
+  assert.equal(checkPair('disk.hold-build-gb', '24', values), undefined);
+  assert.equal(checkPair('disk.clean-gb', '5', values), undefined, 'the clean-up limit stands on its own');
+  assert.throws(() => checkPair('disk.hold-all-gb', '20', values), { code: 'bad-setting', message: /disk limits must stay in order/ });
+  assert.throws(() => checkPair('disk.hold-build-gb', '25', values), { code: 'bad-setting' });
+  assert.throws(() => checkPair('disk.resume-gb', '20', values), { code: 'bad-setting' });
+  assert.throws(() => checkPair('disk.resume-gb', '9', {}), { code: 'bad-setting' }, 'with nothing stored, the defaults are the other side');
 });

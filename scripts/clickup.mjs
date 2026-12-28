@@ -32,7 +32,8 @@ import { readFileSync, writeFileSync, existsSync, statSync, unlinkSync, mkdirSyn
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir, hostname } from 'node:os';
-import { join as joinPath, basename, extname, resolve as resolvePath } from 'node:path';
+import { join as joinPath, basename, extname, resolve as resolvePath, dirname } from 'node:path';
+import { laneFile } from './lib/laneFiles.mjs';
 import {
   DISPLAY, STAGE_ORDER, CLAIMABLE_BY_BUILD, OPERATOR_STATUSES, BUILDING, NEEDS_YOUR_INPUT, QUEUED, LIVE, PRIORITY_VALUE,
   isClaimableByBuild, isOperatorStatus, isReadyToLaunch, claimOrder, compareWithinStatus, statusOf, TERMINAL_STATUSES,
@@ -4490,9 +4491,46 @@ if (cmd === 'whoami') {
     read = { ok: false, why: err.message };
   }
   const verdict = settingsPauseVerdict(read, lane, { projectLanes: project.projectLanes });
-  console.log(verdict.line);
+  if (verdict.code !== 0) {
+    console.log(verdict.line);
+    reportLimits();
+    process.exit(verdict.code);
+  }
+  // Not paused: then the disk (SP-811). Low free space holds a lane the same
+  // way a pause does (exit 3, one line the runner logs, a pass already
+  // running finishes); the relay is never held, and a disk that cannot be
+  // read holds nothing. The memory of "held" (the gap that stops flapping)
+  // is one small file per lane in the log folder.
+  const { readDiskSpace } = await import('./heartbeat.mjs');
+  const { default: diskHold } = await import('../lib/diskHold.js');
+  const limits = diskHold.holdLimitsFrom(read.ok ? { ok: true, text: (read.controls || []).map((c) => `${c.key}=${c.value}`).join('\n') } : { ok: false, why: read.why });
+  let stateFile = null;
+  try { stateFile = laneFile(project, `disk-hold-${lane}`); } catch (e) { console.error(`pause-check: no place for the disk-hold memory (${e.message}); judging by free space alone.`); }
+  let wasHeld = false;
+  try { wasHeld = stateFile != null && diskHold.readHeld(existsSync(stateFile) ? readFileSync(stateFile, 'utf8') : ''); } catch { wasHeld = false; }
+  // SPIRALITY_DISK_FREE_GB stands in for the real reading, for tests and for
+  // trying the hold by hand (it is read here and nowhere else).
+  const stood = Number(process.env.SPIRALITY_DISK_FREE_GB);
+  const reading = process.env.SPIRALITY_DISK_FREE_GB && Number.isFinite(stood) && stood >= 0
+    ? { ok: true, freeBytes: stood * diskHold.GB_BYTES, totalBytes: 1000 * diskHold.GB_BYTES }
+    : readDiskSpace(stateFile ? dirname(stateFile) : homedir());
+  const hold = diskHold.holdVerdict({ reading, limits, lane, wasHeld });
+  if (stateFile && hold.next !== wasHeld) {
+    try {
+      if (hold.next) { mkdirSync(dirname(stateFile), { recursive: true }); writeFileSync(stateFile, 'held\n'); } else unlinkSync(stateFile);
+    } catch (e) {
+      console.error(`pause-check: could not keep the disk-hold memory in ${stateFile} (${e.code || e.message}); the next check judges by free space alone.`);
+    }
+  }
+  const settled = limits.problem ? ` (disk limits are the defaults: ${limits.problem})` : '';
+  if (hold.held) {
+    console.log(`${hold.line} — not starting /${lane}${settled}; a pass already running finishes`);
+    reportLimits();
+    process.exit(3);
+  }
+  console.log(hold.unknown ? `${verdict.line}; ${hold.line}${settled}` : verdict.line);
   reportLimits();
-  process.exit(verdict.code);
+  process.exit(0);
 
 } else if (cmd === 'release') {
   // Spirality's releases (SP-265, docs/INTEGRATION.md "How a change reaches

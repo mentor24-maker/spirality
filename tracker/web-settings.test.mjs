@@ -281,8 +281,8 @@ test('npm run clickup -- settings prints every control as name=value, defaults i
     const lines = r.out.trim().split('\n');
     assert.equal(lines.length, f.store.pipelineSettings('alpha').length);
     assert.ok(lines.every((l) => /^[a-z.-]+=[^\s]+$/.test(l)), r.out);
-    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'memory.warn-pct=20', 'memory.alarm-pct=10', 'quiet.hours=2']) assert.ok(lines.includes(l), l);
-    assert.match(r.err, /20 pipeline control\(s\) for alpha, 1 changed from the default/);
+    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'disk.clean-gb=50', 'disk.hold-build-gb=20', 'disk.hold-all-gb=10', 'disk.resume-gb=25', 'memory.warn-pct=20', 'memory.alarm-pct=10', 'quiet.hours=2']) assert.ok(lines.includes(l), l);
+    assert.match(r.err, /24 pipeline control\(s\) for alpha, 1 changed from the default/);
     const missing = await f.door('nope', 'settings');
     assert.equal(missing.code, 1);
     assert.equal(missing.out, '');
@@ -435,4 +435,24 @@ test('Settings > Pipeline Controls opens with the AI Account section, read from 
   assert.match(section, /\/claude-account`, \{ account: wanted \}/, 'the switch names the account and nothing else');
   assert.match(section, /attempt\('Not switched'/, 'a refusal is said, and the old account stays showing');
   assert.doesNotMatch(readFileSync(WEB('page-usage.mjs'), 'utf8'), /ai-accounts|claude-account`, \{ account/, 'API Usage has no switch code');
+});
+
+test('npm run clickup -- pause-check holds the build lane below 20 GB and every lane but the relay below 10, with the gap before it starts again (SP-811)', async () => {
+  const f = await fixture();
+  const keep = process.env.SPIRALITY_DISK_FREE_GB;
+  const at = async (gb, lane) => { process.env.SPIRALITY_DISK_FREE_GB = String(gb); return f.door('alpha', 'pause-check', '--lane', lane); };
+  try {
+    const held = await at(15, 'loop-build');
+    assert.equal(held.code, 3, held.err);
+    assert.match(held.out, /^held for disk space: 15\.0 GB free, below the 20 GB limit for new builds; starts again above 25 GB — not starting \/loop-build/);
+    assert.equal((await at(15, 'loop-review')).code, 0, 'review still runs below 20');
+    assert.equal((await at(8, 'loop-review')).code, 3, 'review is held below 10');
+    assert.equal((await at(0.5, 'relay')).code, 0, 'the relay is never held');
+    assert.equal((await at(22, 'loop-build')).code, 3, 'held through the gap: not above 25 yet');
+    assert.equal((await at(26, 'loop-build')).code, 0, 'above 25 it starts again');
+    assert.equal((await at(22, 'loop-build')).code, 0, 'and stays running in the gap');
+  } finally {
+    if (keep === undefined) delete process.env.SPIRALITY_DISK_FREE_GB; else process.env.SPIRALITY_DISK_FREE_GB = keep;
+    await f.cleanup();
+  }
 });

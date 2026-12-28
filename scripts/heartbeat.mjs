@@ -100,6 +100,7 @@ import { defaultRead as readSettingsFromDoor, wakeFrom } from './lib/wakeSetting
 const require = createRequire(import.meta.url);
 const hb = require('../lib/heartbeat.js');
 const ds = require('../lib/diskSpace.js');
+const dh = require('../lib/diskHold.js');
 const mem = require('../lib/memoryPressure.js');
 const ci = require('../lib/checkIn.js');
 const pr = require('../lib/panicRestart.js');
@@ -382,6 +383,80 @@ export function runDiskCheck({ own, homeSlug = null, check = false, busProject =
     return 1;
   }
   return 0;
+}
+
+/**
+ * The disk hold's heartbeat part (SP-811; the hold itself is asked through
+ * `pause-check`, lib/diskHold.js). Run only by the tracker's home project's
+ * relay, after runDiskCheck. Three things, each its own try so one failing
+ * never stops the others, and none of them changes the run's verdict beyond
+ * a failed post:
+ *
+ *   clean-ups   below the clean-up limit, at most once an hour: remove the
+ *               stamps that gate the relay's worktree and temporary-file
+ *               clean-ups, so the next relay wake runs them now. They only
+ *               do what they would do anyway; nothing new is deleted here.
+ *   the text    free space under the stop-everything limit: one ALARM with
+ *               the free space, the biggest users and what was cleaned, once
+ *               per episode (until space is above the start-again limit).
+ *   the day     one `disk today:` line a day: free space, what was cleared
+ *               and what grew most since yesterday.
+ *
+ * An unreadable disk does none of it. IO is passed in: `reading`, `settings`,
+ * `files` ({ read(name), write(name, text), remove(name) } on the lane
+ * files), `biggest()` -> [{ name, bytes }], `post(text)`, `host`, `now`.
+ */
+export function runDiskHold({ own, reading, settings, files, biggest, post, host, check = false, now = Date.now(), out = console.log, err = console.error }) {
+  if (own !== true) return 0;
+  const limits = dh.holdLimitsFrom(settings);
+  let code = 0;
+  const stamps = ['relay.worktree-cleanup', 'relay.temp-leftovers', 'relay.tmp-ticket-leftovers'];
+  let cleaned = null;
+  try {
+    const lastRaw = files.read('heartbeat-disk-clean');
+    const due = dh.cleanDue({ reading, limits, lastForcedMs: lastRaw ? Date.parse(String(lastRaw).trim()) : null, now });
+    if (due.run && check) {
+      for (const stamp of stamps) files.remove(stamp);
+      files.write('heartbeat-disk-clean', `${new Date(now).toISOString()}\n`);
+      cleaned = `asked for the worktree and temporary-file clean-ups on the next relay wake (${due.why})`;
+      out(`heartbeat: disk clean-ups: ${cleaned}.`);
+    } else if (!due.run) out(`heartbeat: disk clean-ups not forced: ${due.why}.`);
+  } catch (e) { err(`heartbeat: disk clean-ups could not be asked for (${e.code || e.message}).`); code = 1; }
+  try {
+    const rec = (() => { try { return JSON.parse(files.read('heartbeat-disk-hold') || '{}'); } catch { return {}; } })();
+    const plan = dh.planLowestPost({ reading, limits, record: rec });
+    if (plan.post && check) {
+      let users = [];
+      try { users = biggest(); } catch { users = []; }
+      const said = post(dh.renderLowestPost({ reading, limits, host, biggest: users, cleaned }));
+      if (said.ok) { files.write('heartbeat-disk-hold', JSON.stringify(plan.next)); out('heartbeat: disk is under the stop-everything limit: posted the one text for this episode.'); }
+      else { err(`heartbeat: the lowest-level disk text FAILED to post (${said.why}); the next wake tries again.`); code = 1; }
+    } else if (check) files.write('heartbeat-disk-hold', JSON.stringify(plan.next));
+  } catch (e) { err(`heartbeat: the lowest-level disk text stopped (${e.code || e.message}).`); code = 1; }
+  try {
+    if (reading && reading.ok) {
+      const day = new Date(now).toLocaleDateString('en-CA', { timeZone: 'America/Denver' });
+      const prev = (() => { try { return JSON.parse(files.read('heartbeat-disk-daily') || 'null'); } catch { return null; } })();
+      if (!prev || prev.day !== day) {
+        const users = {};
+        for (const b of (() => { try { return biggest(); } catch { return []; } })()) users[b.name] = b.bytes;
+        const todayRow = { day, freeBytes: reading.freeBytes, users };
+        out(dh.renderDailyLine({ today: todayRow, yesterday: prev, cleared: prev ? null : null }));
+        if (check) files.write('heartbeat-disk-daily', JSON.stringify(todayRow));
+      }
+    }
+  } catch (e) { err(`heartbeat: the daily disk line stopped (${e.code || e.message}).`); }
+  return code;
+}
+
+/** The biggest folders directly under `home`, `[{ name, bytes }]` (du, one minute at most); [] when it cannot be measured. */
+export function biggestUsers(home, { run = spawnSync } = {}) {
+  const r = run('du', ['-k', '-d', '1', home], { encoding: 'utf8', timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+  const text = String(r && r.stdout || '');
+  return text.split('\n').map((l) => /^(\d+)\s+(.+)$/.exec(l)).filter(Boolean)
+    .map((m) => ({ name: m[2].replace(home, '~'), bytes: Number(m[1]) * 1024 }))
+    .filter((b) => b.name !== '~')
+    .sort((a, b) => b.bytes - a.bytes).slice(0, 5);
 }
 
 /**
@@ -874,6 +949,25 @@ function main(argv) {
     });
   } catch (e) {
     console.log(`disk: cannot tell (the disk check stopped: ${e.message})`);
+  }
+  try {
+    const hold = runDiskHold({
+      own: homeProject.own,
+      reading: readDiskSpace(dirname(diskRecord)),
+      settings,
+      check,
+      host: hostname().replace(/\.local$/, ''),
+      post: busPost,
+      biggest: () => biggestUsers(home),
+      files: {
+        read: (name) => { const f = laneFile(config, name, { home }); return existsSync(f) ? readFileSync(f, 'utf8') : ''; },
+        write: (name, text) => { const f = laneFile(config, name, { home }); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); },
+        remove: (name) => { try { unlinkSync(laneFile(config, name, { home })); } catch (e) { if (e.code !== 'ENOENT') throw e; } },
+      },
+    });
+    diskCode = diskCode || hold;
+  } catch (e) {
+    console.log(`disk hold: stopped (${e.message})`);
   }
   const memoryRecord = laneFile(config, 'heartbeat-memory', { home });
   let memoryCode = 0;
