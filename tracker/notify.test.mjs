@@ -914,7 +914,7 @@ test('an ALARM: post on Team chat sends one text to the bus project\'s alert pho
   assert.equal(f.texts[0].text, [
     'Alarm on StarCaster Bus from mini',
     'ALARM: the heartbeat stopped at 09:10',
-    'http://tracker.example:8787/list/sc-bus',
+    'http://tracker.example:8787/mlist',
   ].join('\n'));
   assert.ok(f.lines.includes(`bus alarm text sent: comment ${r.body.id} on SB-1 to the project's alert phone.`), f.lines.join('\n'));
   await f.cleanup();
@@ -985,7 +985,7 @@ test('a stamped alarm post (as bus-post really sends it) is texted without the "
   assert.match(f.store.listComments(f.chat.id).at(-1).body, /\[machine\]/, 'the stored post carries the stamp');
   assert.equal(r.status, 201);
   assert.equal(f.texts.length, 1);
-  assert.equal(f.texts[0].text, 'Alarm on StarCaster Bus from mac-mini\nALARM: heartbeat stopped\nhttp://tracker.example:8787/list/sc-bus');
+  assert.equal(f.texts[0].text, 'Alarm on StarCaster Bus from mac-mini\nALARM: heartbeat stopped\nhttp://tracker.example:8787/mlist');
   assert.doesNotMatch(f.texts[0].text, /\[machine\]/);
   await f.cleanup();
 });
