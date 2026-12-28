@@ -11,6 +11,7 @@ import { escapeHtml, renderPipelineControls, renderSqlHandoffs, drainLine, refus
 import { api, setTitle, main, showMessage, onMessageClosed, SignedOut, drawSignIn, action } from './app.mjs';
 import { drawAiAccount } from './page-account.mjs';
 import { copyText } from './page-tasks.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /**
  * The Settings page: every stage in the contract's order, as the server lists
@@ -128,6 +129,7 @@ export async function drawSettings() {
 function drawSqlHandoffs(box, view) {
   const open = new Set([...box.querySelectorAll('details.sql-handoffs[open]')].map((d) => d.dataset.project));
   box.innerHTML = renderSqlHandoffs(view, open);
+  wireSqlMarks(box, view);
   for (const button of box.querySelectorAll('button[data-copy-sql]')) {
     let reset;
     let kept = null;
@@ -157,6 +159,58 @@ function drawSqlHandoffs(box, view) {
       button.textContent = copied ? 'Copied' : 'Not Copied';
       clearTimeout(reset);
       reset = setTimeout(() => { button.innerHTML = original; }, 1500);
+    });
+  }
+}
+
+/**
+ * The mark buttons of the Database Setup tab (SP-825). A press sends the files
+ * with the card each was drawn under; the tracker answers with the list read
+ * again from its store, and the page says it saved only when every file is in
+ * that answer's Already Handled list with the mark sent (or, for Undo, back in
+ * the outstanding list). A refusal or a mismatch goes on the message strip.
+ */
+function wireSqlMarks(box, view) {
+  const send = async (url, body, check, said) => {
+    showMessage({ kind: 'info', text: 'Saving…' });
+    try {
+      const back = await api('POST', url, body);
+      const project = back.projects.find((p) => p.slug === body.project);
+      const wrong = project ? check(project) : ['the project'];
+      if (wrong.length) throw new Error(`the tracker read back a different list for ${wrong.join(', ')}.`);
+      drawSqlHandoffs(box, back);
+      showMessage({ kind: 'success', text: said }, { afterSave: true });
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn('You were signed out; nothing was saved.');
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}` });
+    }
+  };
+  const fileOf = (b) => ({ path: b.dataset.path, card: Number(b.dataset.card) });
+  const markFiles = (project, files, mark, said) => send('/sql-handoffs/marks', { project, files, mark },
+    (p) => files.filter((f) => !(p.handled ?? []).some((h) => h.path === f.path && h.mark === mark)).map((f) => f.path), said);
+  for (const b of box.querySelectorAll('button[data-mark]')) {
+    b.addEventListener('click', () => {
+      b.disabled = true;
+      markFiles(b.dataset.project, [fileOf(b)], b.dataset.mark, b.dataset.mark === 'run' ? 'Saved: the file is marked as run.' : 'Saved: the file is marked as not needed.')
+        .finally(() => { b.disabled = false; });
+    });
+  }
+  for (const b of box.querySelectorAll('button[data-undo-mark]')) {
+    b.addEventListener('click', () => {
+      b.disabled = true;
+      send('/sql-handoffs/marks/undo', { project: b.dataset.project, path: b.dataset.path },
+        (p) => (p.files.some((f) => f.path === b.dataset.path) ? [] : [b.dataset.path]), 'Saved: the file is back in the outstanding list.')
+        .finally(() => { b.disabled = false; });
+    });
+  }
+  for (const b of box.querySelectorAll('button[data-mark-all]')) {
+    b.addEventListener('click', async () => {
+      // Only the files drawn in this project's list now: one added later is not marked.
+      const files = [...box.querySelectorAll(`button[data-mark="run"][data-project="${CSS.escape(b.dataset.project)}"]`)].map(fileOf);
+      if (!files.length) return;
+      const yes = await askFirst({ question: `Mark all ${files.length} outstanding SQL ${files.length === 1 ? 'file' : 'files'} in ${b.dataset.name} as run?`, button: 'Mark All as Run', tone: 'choice' });
+      if (!yes) return;
+      await markFiles(b.dataset.project, files, 'run', `Saved: ${files.length} ${files.length === 1 ? 'file is' : 'files are'} marked as run.`);
     });
   }
 }
