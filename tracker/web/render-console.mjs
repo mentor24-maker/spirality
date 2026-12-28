@@ -205,6 +205,59 @@ export function placePopup(tile, popup, screen, gap = 8) {
   return { top, left };
 }
 
+/** How old the hang-up check's last good answer may be before the pages say so. */
+export const HANGUP_STALE_MS = 15 * 60 * 1000;
+
+/**
+ * A ticket's hang-up answer as `{ reason, move, holdsUp }`, or null when the
+ * ticket has none (pageData.mjs gives each ticket `hangup`, SP-815).
+ */
+export function hangupOf(t) {
+  const h = t?.hangup;
+  if (!h || typeof h !== 'object' || !String(h.reason ?? '').trim()) return null;
+  return { reason: String(h.reason).trim(), move: String(h.move ?? '').trim(), holdsUp: Number(h.holdsUp) || 0 };
+}
+
+/**
+ * The red dot a hung-up ticket's tile carries, as HTML ('' for any other
+ * ticket). One function for the Console and Lanes tiles (and the List, in its
+ * own ticket). It is decoration: the tile's spoken label and popup say why.
+ */
+export function renderHangupDot(t) {
+  return hangupOf(t) ? '<span class="hangup-dot" aria-hidden="true"></span>' : '';
+}
+
+/**
+ * The line both pages show when the hang-up check is not current, so no dots
+ * never wrongly means no hangups: '' when `checkedAt` (ISO) is under 15
+ * minutes old.
+ */
+export function renderHangupStale(checkedAt, now = Date.now()) {
+  const at = Date.parse(String(checkedAt ?? ''));
+  if (Number.isFinite(at) && now - at <= HANGUP_STALE_MS) return '';
+  return `<p class="quiet hangup-stale">${Number.isFinite(at) ? `Hangup check last ran at ${escapeHtml(mountainTime(at))}.` : 'Hangup check has not run.'}</p>`;
+}
+
+// The check time of the Lanes page on screen (undefined when Lanes is not drawn),
+// so an open page can say "Hangup check last ran at ..." the beat it goes stale.
+let lanesCheck;
+export function setLanesCheck(checkedAt) { lanesCheck = checkedAt; }
+
+/**
+ * Keep the stale line on an open Lanes page current without redrawing it:
+ * `root` is the page's container. Returns true when it added, changed or
+ * removed the line.
+ */
+export function syncHangupStale(root, now = Date.now()) {
+  if (lanesCheck === undefined || !root || !root.querySelector('.lanes')) return false;
+  const html = renderHangupStale(lanesCheck, now);
+  const line = root.querySelector('.hangup-stale');
+  if (!html) { if (!line) return false; line.remove(); return true; }
+  if (line) return false;
+  root.querySelector('.lanes').insertAdjacentHTML('beforebegin', html);
+  return true;
+}
+
 /**
  * What a Console tile's popup holds (SP-686), as HTML from one ticket: its id
  * and full title, its short description (`summary`, already shortened by the
@@ -223,6 +276,8 @@ export function renderTilePopup(t, now = Date.now()) {
   const feature = consoleFeature(t);
   const pr = /\/pull\/(\d+)/.exec(String(t?.pullRequest ?? ''))?.[1];
   const lines = [];
+  const hung = hangupOf(t);
+  if (hung) { lines.push(['Hung Up', hung.reason]); if (hung.move) lines.push(['Whose Move', hung.move]); if (hung.holdsUp > 0) lines.push(['Holds Up', `${hung.holdsUp} ticket${hung.holdsUp === 1 ? '' : 's'}`]); }
   // A value the Console cannot read is left out, never drawn as its dash (SP-686).
   const age = consoleAge(t?.stageSince, now);
   if (status) lines.push(['Stage', age === CONSOLE_UNKNOWN ? status : `${status} for ${age}`]);
@@ -274,13 +329,14 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   const round = consoleRound(t);
   const stageWord = ready ? (merging ? 'Merging' : 'Ready') : asking ? (answered ? 'Feedback Received' : 'Needs Input') : round ? `Round ${round}` : status;
   const stageTitle = ready ? `${status}${merging ? ', merging' : ''}` : asking ? `${status}${answered ? ', answer is in' : ''}` : round ? `${status}, round ${round}` : '';
-  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}.`;
+  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}${hangupOf(t) ? `; hung up: ${hangupOf(t).reason.replace(/\.$/, '')}` : ''}.`;
   const sent = done ? 0 : consoleSentBack(t);
   const classes = `tile${size ? ` ${size}` : ''}${sent ? ` sent sent-${Math.min(sent, SENT_BACK_SHADES.length - 1)}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
   return `<a class="${classes}"${marked}${attrs} href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`
     + `<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span>`
     + `<span class="tile-picture">${picture}</span>`
+    + renderHangupDot(t)
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
     + `<span class="tile-facts"${done ? '' : ` data-fill="${ribbonFill(t, now)}"`}>`
@@ -927,9 +983,10 @@ export function renderConsole(answer, now = Date.now(), { running = [] } = {}) {
     });
     if (placed.more) {
       const n = placed.more.hidden.length;
+      const hungHidden = placed.more.hidden.filter((t) => hangupOf(t)).length;
       tiles.push(`<details class="tile more ${moreOpens(area, placed.grid, placed.more)}${sizeClass ? ` ${sizeClass}` : ''}" data-stage="${escapeHtml(area.status)}" data-features="${escapeHtml(moreFeatures(placed.more.hidden))}"${placeAttrs(area, placed.grid, placed.more)}>`
-        + `<summary aria-label="${escapeHtml(`${n} more in ${area.status}`)}">+${n} More</summary>`
-        + `<ul class="more-list">${placed.more.hidden.map((t) => `<li><a href="/t/${encodeURIComponent(String(t.id ?? ''))}">${escapeHtml(String(t.id ?? ''))}</a> ${escapeHtml(t.name ?? '')}<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span></li>`).join('')}</ul></details>`);
+        + `<summary aria-label="${escapeHtml(`${n} more in ${area.status}${hungHidden ? `; ${hungHidden} hung up` : ''}`)}">+${n} More${hungHidden ? '<span class="hangup-dot" aria-hidden="true"></span>' : ''}</summary>`
+        + `<ul class="more-list">${placed.more.hidden.map((t) => `<li${hangupOf(t) ? ' class="hung"' : ''}><a href="/t/${encodeURIComponent(String(t.id ?? ''))}">${escapeHtml(String(t.id ?? ''))}</a>${renderHangupDot(t)} ${escapeHtml(t.name ?? '')}<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span></li>`).join('')}</ul></details>`);
     }
     // SP-780: Queued's link icons stand beside the tiles, never inside one (each tile is a link itself).
     if (area.status === 'Queued') tiles.push(...linkIconsOf(placed.tiles).map(renderLinkIcon));
