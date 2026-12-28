@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCard, validateCard, buildCard, renderCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, findSqlFiles, sqlBlockFiles, sqlFilesWithoutBlock, sqlBlockFor, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, SQL_BLOCK_HEAD, countWords, fenceFor, fenceLines, splitFences, renderCardComment, choiceFormProblems } from './operatorCard.mjs';
+import { parseCard, validateCard, buildCard, renderCard, cardSurvived, findBlockquoteLines, findBranchLinks, branchLinkRefusal, findSqlFiles, sqlBlockFiles, sqlBlocks, sqlFilesWithoutBlock, sqlBlockFor, sqlHandoffRefusal, databaseFiles, sqlHeaderSentence, sqlFilesMissingFromNeeded, launchSqlRefusal, SQL_BLOCK_HEAD, countWords, fenceFor, fenceLines, splitFences, renderCardComment, choiceFormProblems } from './operatorCard.mjs';
 
 const sixty = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
 
@@ -431,4 +431,13 @@ test('a card with no choices needs no recommendation (SP-742)', () => {
     'Restart it.\nYour move: Reply "restarted" once it has run.', 'Talk it over.\nYour move: Reply in VS Code — it needs a conversation.']) {
     assert.deepEqual(validateCard({ asked: 'x', context, needed }), [], needed);
   }
+});
+
+test('sqlBlocks gives each correct block\'s file, link, repository and commit, and sqlBlockFiles is its paths (SP-824)', () => {
+  const text = handoff(`${block(C, 'docs/SQL/a.sql')}\n\n\n${block('main', 'docs/SQL/b.sql')}`);
+  assert.deepEqual(sqlBlocks(text).map((b) => [b.file, b.repo, b.ref, b.link]), [
+    ['docs/SQL/a.sql', 'o/r', C, `https://github.com/o/r/blob/${C}/docs/SQL/a.sql`],
+    ['docs/SQL/b.sql', 'o/r', 'main', 'https://github.com/o/r/blob/main/docs/SQL/b.sql'],
+  ]);
+  assert.deepEqual(sqlBlockFiles(text), ['docs/SQL/a.sql', 'docs/SQL/b.sql']);
 });

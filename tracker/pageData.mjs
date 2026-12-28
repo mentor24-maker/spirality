@@ -475,7 +475,7 @@ export function projectDetailsOf(store, slug, { withAlerts = false } = {}) {
     open: store.listTickets(project.slug, { open: true }).length,
     statuses: STAGE_ORDER.map((name) => ({ status: name, count: counts.get(statusOf(name)) })),
     members: store.listMembers(project.slug),
-    ...(withAlerts ? { alertEmail: project.alertEmail, alertPhone: project.alertPhone, handOverEmail: project.handOverEmail } : {}),
+    ...(withAlerts ? { alertEmail: project.alertEmail, alertPhone: project.alertPhone, handOverEmail: project.handOverEmail, supabaseUrl: project.supabaseUrl } : {}),
   };
 }
 
