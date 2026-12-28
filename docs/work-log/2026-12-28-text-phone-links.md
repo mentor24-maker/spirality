@@ -11,3 +11,5 @@ added. A text the check changed is still sent, and the log says so in one line
 that holds neither the number nor the words. If the check itself breaks, the
 text is not sent and the failure is logged like any failed send. The next kind
 of text anyone adds gets the same protection without remembering to.
+
+After review: Review found three ways a non-phone link could still get into a text. The check now takes out a link ending `/mlist/` (the real page answers that with a redirect to the desktop front page), a `/mlist` link on any other host, and addresses written without `http://`, such as `www.` names and the home network's `.local` names. A text that needs nothing taken out keeps its spacing and logs nothing. The test text now carries the same public link a real text does.

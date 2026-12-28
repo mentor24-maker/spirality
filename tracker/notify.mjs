@@ -857,33 +857,63 @@ export function imessageSender({ run, osascript = 'osascript', timeoutMs = 30_00
   };
 }
 
-/** An address in a text: from http(s):// to the next space or closing mark. */
-const TEXT_LINK = /https?:\/\/[^\s<>"'`)\]]+/gi;
+/**
+ * An address in a text: from http(s):// or a bare www. to the next space or
+ * closing mark, or a bare host name ending .local (the home network's names).
+ */
+const TEXT_LINK = /(?:https?:\/\/|www\.)[^\s<>"'`)\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.local\b(?::\d+)?(?:\/[^\s<>"'`)\]]*)?/gi;
 
-/** True when `link` is the phone page: the path is exactly `/mlist`, whatever the query. */
-function isPhonePageLink(link) {
-  try { return new URL(link).pathname.replace(/\/+$/, '') === '/mlist'; } catch { return false; }
+/** The `host[:port]` of a page address, or null. */
+function hostOf(pageUrl) {
+  try { return new URL(String(pageUrl)).host.toLowerCase(); } catch { return null; }
+}
+
+/**
+ * True when `link` is the phone page: the path is exactly `/mlist` (no extra
+ * slash), whatever the query, and, when `pageUrl` is known, on that origin.
+ */
+function isPhonePageLink(link, pageUrl) {
+  try {
+    const url = new URL(link);
+    if (url.pathname !== '/mlist') return false;
+    return !pageUrl || url.origin === new URL(String(pageUrl)).origin;
+  } catch { return false; }
 }
 
 /**
  * The text with every address that is not the phone page taken out of the
  * words, and a phone page link added when none is left (`pageUrl`, the
- * tracker's public address). Returns `{ text, changed }`. Only a path of
- * exactly `/mlist` passes; `/list/mlist` and the front page do not. No
- * address is written here: the added link is built from `pageUrl`.
+ * tracker's public address). Returns `{ text, changed }`; `changed` is true
+ * only when a link was taken out or one was added, and a text with nothing
+ * to take out keeps its spacing. Only a path of exactly `/mlist` on the
+ * public address passes; `/mlist/`, `/list/mlist`, the front page and other
+ * hosts do not. A bare `www.` address, a `.local` name and the public
+ * address's own host name without `https://` are taken out too. No address
+ * is written here: the added link is built from `pageUrl`.
  */
 export function phonePageLinksOnly(text, pageUrl) {
   const original = String(text ?? '');
+  const ownHost = hostOf(pageUrl);
+  const bareOwn = ownHost ? new RegExp(`(?<![\\w./@-])${ownHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])(?:\\/[^\\s<>"'\`)\\]]*)?`, 'gi') : null;
   let kept = 0;
-  const stripped = original.replace(TEXT_LINK, (found) => {
+  let removed = 0;
+  const strip = (found) => {
     const trail = found.match(/[.,;:!?]+$/)?.[0] ?? '';
     const link = trail ? found.slice(0, -trail.length) : found;
-    if (isPhonePageLink(link)) { kept += 1; return found; }
+    if (/^https?:\/\//i.test(link) && isPhonePageLink(link, pageUrl)) { kept += 1; return found; }
+    removed += 1;
     return trail;
-  });
-  let out = stripped.split('\n').map((line) => line.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/, '')).filter((line, i, all) => line.trim() || (i > 0 && i < all.length - 1 && all[i - 1].trim() && original.split('\n')[i]?.trim() === '')).join('\n').trim();
-  if (!kept && pageUrl) out = `${out}\n${String(pageUrl).replace(/\/+$/, '')}/mlist`.trim();
-  return { text: out, changed: out !== original.trim() || stripped !== original };
+  };
+  let stripped = original.replace(TEXT_LINK, strip);
+  if (bareOwn) stripped = stripped.replace(bareOwn, (found) => (/^https?:\/\//i.test(found) ? found : strip(found)));
+  let out = stripped;
+  if (removed) {
+    const lines = original.split('\n');
+    out = stripped.split('\n').map((line) => line.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/, '')).filter((line, i, all) => line.trim() || (i > 0 && i < all.length - 1 && all[i - 1].trim() && lines[i]?.trim() === '')).join('\n').trim();
+  }
+  let added = false;
+  if (!kept && pageUrl) { out = `${out}\n${String(pageUrl).replace(/\/+$/, '')}/mlist`.trim(); added = true; }
+  return { text: out, changed: removed > 0 || added };
 }
 
 /**
@@ -902,7 +932,7 @@ export function phoneLinksSender(sendText, { pageUrl, log = () => {} } = {}) {
       log(`text link check: NOT sent, the check failed (${err.message}).`);
       throw new Error(`the link check on the text failed: ${err.message}`);
     }
-    if (checked.changed) log('text link check: a link that was not the phone page was taken out of a text before it was sent.');
+    if (checked.changed) log('text link check: a text was changed so it links only to the phone page before it was sent.');
     return sendText({ to, text: checked.text });
   };
 }

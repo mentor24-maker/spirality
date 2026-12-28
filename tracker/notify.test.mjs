@@ -896,6 +896,28 @@ test('textSettings: /mlist links pass unchanged and say nothing; a look-alike pa
   assert.equal(sent, `Go\n${PUBLIC}/mlist`);
 });
 
+test('textSettings: /mlist/ with an extra slash, another host and the Mini address are not the phone page', async () => {
+  for (const link of [`${PUBLIC}/mlist/`, 'https://evil.com/mlist', 'http://127.0.0.1:4180/mlist', 'http://mac-mini.local:4180/mlist']) {
+    const sent = await reachesMessages(`Go\n${link}`);
+    assert.equal(sent, `Go\n${PUBLIC}/mlist`, `${link} became ${sent}`);
+  }
+});
+
+test('textSettings: an address with no http:// in front is taken out too, but file names and ticket ids stay', async () => {
+  for (const bare of ['spirality.alphire.agency/list/x', 'www.github.com/x', 'mac-mini.local:4180/t/SP-1', 'www.example.org']) {
+    const sent = await reachesMessages(`Look at ${bare} and notify.mjs for SP-12`);
+    assert.equal(sent, `Look at and notify.mjs for SP-12\n${PUBLIC}/mlist`, `${bare} became ${sent}`);
+  }
+});
+
+test('textSettings: a text with nothing to take out keeps its spacing and logs nothing; a missing link added logs once', async () => {
+  const logs = [];
+  const text = `Two  spaces  here\n\n${PUBLIC}/mlist`;
+  assert.equal(await reachesMessages(text, logs), text);
+  assert.deepEqual(logs, []);
+  assert.equal(phonePageLinksOnly('Two  spaces', PUBLIC).changed, true);
+});
+
 test('phonePageLinksOnly: an address with no phone link left gets one; no public address means none is added', () => {
   assert.deepEqual(phonePageLinksOnly('no links here', PUBLIC), { text: `no links here\n${PUBLIC}/mlist`, changed: true });
   assert.equal(phonePageLinksOnly(`x ${PUBLIC}/t/SP-1`, null).text, 'x');
