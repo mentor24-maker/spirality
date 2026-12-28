@@ -4078,7 +4078,7 @@ test('GET /projects/:slug/board keeps the shape outside sites read: the eight co
     f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'One', status: 'queued', priority: 'high', tags: ['x'] });
     const r = await f.call('GET', '/projects/alpha/board', { token: f.humanToken });
     assert.equal(r.status, 200);
-    assert.deepEqual(Object.keys(r.body), ['project', 'projectName', 'columns', 'operator', 'topics', 'tags', 'classes']);
+    assert.deepEqual(Object.keys(r.body), ['project', 'projectName', 'hangupsCheckedAt', 'columns', 'operator', 'topics', 'tags', 'classes']);
     assert.deepEqual(r.body.topics, [], "SP-247: the project's topics to pick from");
     assert.deepEqual(r.body.tags, ['x'], "SP-309: the project's tags, saved or in use, to pick from");
     assert.deepEqual([r.body.project, r.body.projectName], ['alpha', 'Alpha']);
@@ -4090,7 +4090,7 @@ test('GET /projects/:slug/board keeps the shape outside sites read: the eight co
       assert.ok(Array.isArray(c.tickets));
     }
     const [ticket] = r.body.columns.find((c) => c.status === 'Queued').tickets;
-    assert.deepEqual(Object.keys(ticket), ['id', 'name', 'priority', 'tags', 'assignee', 'updatedAt', 'pullRequest', 'answerIn', 'mergeStands', 'waiting', 'version', 'assigneeId', 'topics', 'type', 'startedBy', 'outcome']);
+    assert.deepEqual(Object.keys(ticket), ['id', 'hangup', 'name', 'priority', 'tags', 'assignee', 'updatedAt', 'pullRequest', 'answerIn', 'mergeStands', 'waiting', 'version', 'assigneeId', 'topics', 'type', 'startedBy', 'outcome']);
     assert.equal(ticket.assigneeId, null, 'SP-244: the assignee by id, beside its name');
     assert.deepEqual(ticket.topics, [], "SP-247: the ticket's topics");
     assert.equal(ticket.version, f.store.getTicket('AL-1').version, 'the version the list saves with is the stored one');

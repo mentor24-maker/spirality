@@ -679,6 +679,19 @@ its own `--every` is **Cannot Tell**, "No report since <time>", whatever it
 last said. The same name sent again replaces it; there is no command to remove
 one yet. A report changes no ticket and sends no text or bus post.
 
+### Hung-up tickets on the pages (SP-815)
+
+`consoleOf` and `boardOf` (and the All Projects board) give each ticket
+`hangup`: null, or `{ reason, move, since, holdsUp }`. `reason` is one plain
+sentence naming no ticket, only ids; `move` says whose move it is ("Yours", "A
+hand-run session", "The build loop", "The review loop", "The relay"); `since`
+is an ISO time; `holdsUp` counts the open tickets waiting on it. Each answer
+also carries `hangupsCheckedAt`, the ISO time of the last good check, or null
+before the first. The check runs at start and every five minutes
+(`tracker/hangups.mjs`); a page read runs none. A ticket whose status changed,
+or that got a comment, after the check answers `hangup: null` at once. The
+rules are in `docs/WATCHDOGS.md`.
+
 ### Kept Runs and Filed Suggestions
 
 Every finished Suggest Next Tasks run is kept (table `next_suggestion_runs`),

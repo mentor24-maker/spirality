@@ -353,6 +353,50 @@ claimed, and the weekly digest speaks on Mondays.
   report says; it never hides a stall. Requested, Queued, Needs your input and
   Ready to launch have their own checks. It only speaks: it moves nothing.
 
+## Hung-up tickets (SP-815)
+
+The tracker itself checks every open ticket for a hang-up every five minutes
+and keeps the newest answer in memory (`tracker/hangups.mjs`, deciding with
+`lib/hangup.js`). It only reads: it moves, comments on and changes nothing,
+and sends no text, email or bus post. The Console and the boards carry its
+answer; each check logs one line (`hangups: checked N ticket(s), M hung up, K
+could not be told`).
+
+A ticket is hung up when one of these is true; the first that fits gives the
+reason. The limits are named constants at the top of `lib/hangup.js`.
+
+1. **Finished pull request, open ticket.** Its pull request is merged or
+   closed and the ticket has not moved for 20 minutes after the check first
+   saw that. Only a pull request recorded since the ticket last entered
+   Queued counts.
+2. **Pull request open, still Building.** Its `PR opened:` comment is newer
+   than its move to Building and 20 minutes old.
+3. **His word not acted on.** His answer, or his merge word, is in and his
+   comment is 30 minutes old. The reason carries the first line of what the
+   relay said since, if it said anything.
+4. **Waits on something that cannot finish.** A Queued ticket whose `Waits
+   on:` line names a ticket that does not exist, or something that is not a
+   ticket id.
+5. **Free, but for a hand-run session only.** A Queued ticket whose only hold
+   is `hand-run session only`, free for 2 hours, counted from the later of its
+   move to Queued and the last ticket it waited on finishing.
+6. **Quiet.** In Building, In review or Rework with no comment and no status
+   change for the project's `quiet.hours` setting plus one hour (`findQuiet`).
+
+Never hung up: a ticket waiting on Dane (it keeps its orange ring), one
+waiting its turn, one waiting on a ticket that is still open, one held for
+shared files, one tagged `deferred`, and (rule 6) one whose lane is paused on
+the Settings page, unless a hand-run session holds it. Quiet time counts from
+the later of the last word on it and the lane being switched back on. A hold
+for shared files is read from the tracker's stored pull request files and the
+`Likely files:` lines (a pull request whose files were never recorded is not
+seen). The relay's own notes never make it the holder. The usage cut-off is not read here: the server has no answer for it, so a ticket
+held by the cut-off alone can still show as quiet. In a chain only the ticket
+causing it is flagged, with `holdsUp`, how many open tickets wait on it.
+
+A pull request state that could not be read raises no flag and is counted in
+the log line. A check that throws is logged and the last good answer stays.
+
 ## The calls for Dane
 
 The sort follows [PLAN.md](PLAN.md) "What stays project-specific", which
