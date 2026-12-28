@@ -12,6 +12,9 @@
 # whose pull request is gone are ended. A dry run passes --dry-run too: it
 # prints what it would do and writes nothing.
 #
+# A folder with no scripts/dependabot_tickets.mjs (a project on an older release) is skipped with one
+# line, no alarm.
+#
 # It NEVER fails the relay: whatever the check does, this returns 0. A failed
 # check prints FAILED lines, is NOT marked done (the next pass tries again) and
 # raises the existing failed-job alarm (scripts/report_job_failure.mjs, at most
@@ -19,6 +22,11 @@
 run_relay_dependabot_tickets() {
   local repo="$1" limit="$2" dry="${3:-}" status log
   local args=()
+  # A project on an older named release has no such script yet (SP-844): say so once, no alarm.
+  if [ ! -f "$repo/scripts/dependabot_tickets.mjs" ]; then
+    echo "[relay] dependabot-tickets: this release has no Dependabot step yet; skipped until the project moves to a release that has it."
+    return 0
+  fi
   [ "$dry" = "--dry-run" ] && args+=(--dry-run)
   log="$(mktemp "${TMPDIR:-/tmp}/dependabot-tickets.XXXXXX")" || log=""
   if [ -n "$log" ]; then

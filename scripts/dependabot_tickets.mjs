@@ -126,7 +126,8 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
   // 3. The state of every ticketed pull request that is no longer open.
   const openNumbers = new Set(open.map((p) => Number(p.number)));
   for (const t of tickets) {
-    if (t.number == null || openNumbers.has(t.number) || t.status === 'live' || t.status === 'building' || HIS.has(t.status)) continue;
+    if (t.number == null || openNumbers.has(t.number) || t.status === 'building' || HIS.has(t.status)) continue;
+    if (t.status === 'live' && (t.outcome != null || t.closedByUs)) continue;
     const v = gh(['pr', 'view', String(t.number), '--repo', repo, '--json', 'state,comments']);
     let j;
     try { j = v.ok ? JSON.parse(v.stdout) : null; } catch { j = null; }
@@ -210,11 +211,11 @@ export function check({ dryRun = false, force = false, repo, stampFile, now = ne
     if (cls.status !== 0) { fail(`ticket ${ticket.id}: moved to Live, but its outcome did not land (${why(cls)}); the next check tries again.`); continue; }
     say(`dependabot-tickets: ticket ${ticket.id} closed as won't do: PR ${ticket.number} was closed without merging.`);
   }
-  // A merged ticket with no outcome: mark it done so later checks skip it.
-  for (const { ticket } of plan.settle) {
-    if (dryRun) { say(`dependabot-tickets: would record the done outcome on ${ticket.id}.`); continue; }
-    const cls = door(['classify', '--task', ticket.id, '--outcome', 'done']);
-    if (cls.status !== 0) fail(`ticket ${ticket.id}: its done outcome did not land (${why(cls)}); the next check tries again.`);
+  // A Live ticket with no outcome whose pull request has ended: record how, so later checks skip it.
+  for (const { ticket, outcome } of plan.settle) {
+    if (dryRun) { say(`dependabot-tickets: would record the ${outcome} outcome on ${ticket.id}.`); continue; }
+    const cls = door(['classify', '--task', ticket.id, '--outcome', outcome]);
+    if (cls.status !== 0) fail(`ticket ${ticket.id}: its ${outcome} outcome did not land (${why(cls)}); the next check tries again.`);
   }
   // A Live ticket this check closed whose outcome never landed.
   for (const { ticket } of plan.outcome) {

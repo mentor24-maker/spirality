@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,16 @@ test('a failed dry run raises no alarm', () => {
   const r = step(s, ['--dry-run'], { CHECK_EXIT: '1' });
   assert.match(r.stdout, /FAILED/);
   assert.deepEqual(s.calls(), ['check --dry-run']);
+});
+
+test('a release with no Dependabot script is skipped with one line, no alarm, no failure', () => {
+  const s = scratch();
+  rmSync(join(s.repo, 'scripts', 'dependabot_tickets.mjs'));
+  const r = step(s, [], { CHECK_EXIT: '1' });
+  assert.match(r.stdout, /this release has no Dependabot step yet/);
+  assert.match(r.stdout, /returned 0/);
+  assert.doesNotMatch(r.stdout, /FAILED/);
+  assert.deepEqual(s.calls(), []);
 });
 
 test('run_relay.sh sources the step and runs it before the queue watchdogs', () => {

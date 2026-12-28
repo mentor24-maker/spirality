@@ -261,7 +261,11 @@ other, with these differences:
   send it back for that.
 - **A failure or a conflict goes to `Rework` as usual**, and the build loop
   fixes it on the same branch. A pull request Dependabot has already closed or
-  merged is ended by the next weekly check; leave it to that.
+  merged is ended by you at once, never left for the weekly check (the lane
+  would take the same ticket every pass until Monday): merged, run
+  `fixup-live --task <id> --if-status "In review"`; closed without merging,
+  post a note saying so, `status --status Live --if-status "In review"`, then
+  `classify --outcome wont-do`.
 - **Never merge, and never post an `@dependabot` command.** A pass verdict
   hands Dane the merge card as for any other ticket.
 

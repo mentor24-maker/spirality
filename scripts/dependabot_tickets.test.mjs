@@ -275,8 +275,27 @@ test('a ticket Dane closed with any outcome is not duplicated while its pull req
   }
 });
 
+test('a Live ticket with no outcome is settled by its pull request: merged done, closed wont-do, open left', () => {
+  const t = (id, n) => ({ id, status: 'live', text: `https://github.com/o/r/pull/${n}`, comments: `PR opened: https://github.com/o/r/pull/${n}\n` });
+  const w = world({ open: [], tickets: [t('SP-3', 9), t('SP-4', 8), t('SP-5', 7)], states: { 9: { state: 'MERGED', comments: [] }, 8: { state: 'CLOSED', comments: [] }, 7: { state: 'OPEN', comments: [] } } });
+  const r = run(w);
+  assert.equal(r.code, 0, w.complained.join('\n'));
+  assert.equal(w.tickets[0].outcome, 'done');
+  assert.equal(w.tickets[1].outcome, 'wont-do');
+  assert.equal(w.tickets[2].outcome, undefined, 'a still-open pull request is not settled');
+});
+
+test('a newer ticket Dane closed stands even when this check closed an older one for the same pull request', () => {
+  const w = world({ open: [PR(11)], tickets: [
+    { id: 'SP-2', status: 'live', outcome: 'wont-do', text: 'https://github.com/o/r/pull/11', comments: MARK },
+    { id: 'SP-9', status: 'live', outcome: 'done', text: 'https://github.com/o/r/pull/11', comments: 'Dane: done' },
+  ] });
+  run(w);
+  assert.ok(!w.writes.some((x) => x[0] === 'task'), 'no third ticket');
+});
+
 test('a merged Live ticket with no outcome is marked done, then never read again', () => {
-  const w = world({ open: [], tickets: [{ id: 'SP-3', status: 'live', text: 'https://github.com/o/r/pull/9', comments: 'PR opened: https://github.com/o/r/pull/9\n' }] });
+  const w = world({ open: [], states: { 9: { state: 'MERGED', comments: [] } }, tickets: [{ id: 'SP-3', status: 'live', text: 'https://github.com/o/r/pull/9', comments: 'PR opened: https://github.com/o/r/pull/9\n' }] });
   run(w);
   assert.equal(w.tickets[0].outcome, 'done');
   let reads = 0;

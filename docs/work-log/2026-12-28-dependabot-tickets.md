@@ -27,3 +27,12 @@ only won't do) is now found and left alone while its pull request is still open,
 so no second ticket is filed. A merged ticket with no outcome is read once and
 marked done, so later weeks skip it; and when a new pull request needs a
 look at old tickets, only those made since it opened are read.
+
+Third review round: a project whose relay still runs an older release (one with
+no Dependabot script) now skips the step with one line instead of failing and
+raising an alarm every few hours. The review lane ends a ticket whose pull
+request already merged or closed at once, instead of re-taking it until Monday.
+Only the newest ticket for a pull request decides whether to file again, so a
+ticket Dane closed after a reopen is never replaced. And a closed ticket is
+marked done only when its pull request really merged (won't do if it closed
+unmerged; left alone while still open).
