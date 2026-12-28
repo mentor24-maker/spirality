@@ -97,12 +97,16 @@
 
   /* List: ticket number and name stay in view at the left edge while the other columns scroll inside the table's own box. The stage is the group's heading above. */
   main .group table { table-layout: fixed; min-width: 80rem; }
-  body main .group th.id, body main .group td.id { width: 4.5rem; min-width: 4.5rem; max-width: 4.5rem; }
-  body main .group th.name, body main .group td.name, body main .group table.with-project th.name { width: 9.5rem; min-width: 9.5rem; max-width: 9.5rem; }
+  /* The pinned pair is measured, not guessed: border-box widths, so the name's offset is exactly the number's width, and the last column takes the table's spare width instead of the pinned two. */
+  body main .group :is(th, td).id, body main .group :is(th, td).name, body main .group table.with-project th.name { box-sizing: border-box; }
+  body main .group th.id, body main .group td.id { width: 4.75rem; min-width: 4.75rem; max-width: 4.75rem; }
+  body main .group th.name, body main .group td.name, body main .group table.with-project th.name { width: 7.5rem; min-width: 7.5rem; max-width: 7.5rem; }
+  body main .group table :is(th, td):last-child { width: auto; }
   main .group :is(td, th).id, main .group :is(td, th).name { position: sticky; z-index: 1; background: var(--bg-surface); }
   main .group :is(td, th).id { left: 0; }
-  main .group :is(td, th).name { left: 4.5rem; box-shadow: 1px 0 0 var(--border-light); }
-  main .group thead :is(th.id, th.name) { z-index: 3; background: var(--table-head-bg); }
+  main .group :is(td, th).name { left: 4.75rem; box-shadow: 1px 0 0 var(--border-light); }
+  /* Heavier than app.css's sticky-heading rule (z-index 2), so the pinned headings stay above the headings that slide under them. */
+  body main .group table thead tr:not(.table-filter-row) :is(th.id, th.name) { z-index: 3; background: var(--table-head-bg); }
   main .group td.name a { display: inline-block; min-height: var(--tap-target); line-height: var(--leading-normal); padding: var(--space-3) 0; }
   main .group td.id a { display: inline-block; min-height: var(--tap-target); line-height: var(--tap-target); }
   main .group thead th button.sort { min-height: var(--tap-target); }
@@ -115,4 +119,7 @@
   body main .tasks-bar :is(select, input) { width: 100% !important; max-width: 100%; }
   /* Add Task: the Project dropdown is the form's full width, so "Pick a Project" reads whole. */
   body main section.add-task :is(select, textarea, input[type="text"]) { width: 100%; max-width: 100%; }
+  /* The Project label sits above its dropdown so the dropdown is the whole width of the form. */
+  body main section.add-task .pane-project.fields { grid-template-columns: minmax(0, 1fr); flex: 1 1 100%; }
+  body main section.add-task .pane-project.fields > .beside > * { grid-column: 1; justify-self: stretch; }
 }
