@@ -49,7 +49,7 @@ export async function fixture({ mergePhrase, closePhrase, goPhrase, suggest } = 
       legacyMachinePrefixes: [], projectScripts: {}, tracker: 'api', trackerUrl: url,
     }));
     return new Promise((resolve) => {
-      const env = { PATH: process.env.PATH, HOME: process.env.HOME, TRACKER_TOKEN_HAND_RUN: loopToken, SPIRALITY_DISK_FREE_GB: process.env.SPIRALITY_DISK_FREE_GB ?? '500' };
+      const env = { PATH: process.env.PATH, HOME: process.env.HOME, TRACKER_TOKEN_HAND_RUN: loopToken, SPIRALITY_DISK_FREE_GB: process.env.SPIRALITY_DISK_FREE_GB ?? '500', ...(process.env.SPIRALITY_DISK_FREE_KEEP ? { SPIRALITY_DISK_FREE_KEEP: process.env.SPIRALITY_DISK_FREE_KEEP } : {}) };
       const child = spawn(process.execPath, [DOOR, ...args], { cwd: project, env });
       let out = '';
       let err = '';

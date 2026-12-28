@@ -295,7 +295,8 @@ test('npm run clickup -- pause-check: exit 0 running, 3 paused naming who and wh
   try {
     const running = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
     assert.equal(running.code, 0, running.err);
-    assert.equal(running.out.trim(), 'running — neither the whole pipeline nor loop-build is paused');
+    // The fixture has no home project, so the limits are the defaults and the line says so (SP-811).
+    assert.match(running.out.trim(), /^running — neither the whole pipeline nor loop-build is paused \(disk limits are the defaults: /);
 
     f.store.setPipelineSetting({ project: 'alpha', setting: 'paused.loop-build', value: 'on', actor: f.operator.id });
     const lane = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
@@ -440,6 +441,8 @@ test('Settings > Pipeline Controls opens with the AI Account section, read from 
 test('npm run clickup -- pause-check holds the build lane below 20 GB and every lane but the relay below 10, with the gap before it starts again (SP-811)', async () => {
   const f = await fixture();
   const keep = process.env.SPIRALITY_DISK_FREE_GB;
+  process.env.SPIRALITY_DISK_FREE_KEEP = '1';
+  f.store.createProject({ slug: 'spirality', name: 'Spirality', prefix: 'SP', operator: f.operator.id, createdBy: f.operator.id });
   const at = async (gb, lane) => { process.env.SPIRALITY_DISK_FREE_GB = String(gb); return f.door('alpha', 'pause-check', '--lane', lane); };
   try {
     const held = await at(15, 'loop-build');
@@ -453,6 +456,36 @@ test('npm run clickup -- pause-check holds the build lane below 20 GB and every 
     assert.equal((await at(22, 'loop-build')).code, 0, 'and stays running in the gap');
   } finally {
     if (keep === undefined) delete process.env.SPIRALITY_DISK_FREE_GB; else process.env.SPIRALITY_DISK_FREE_GB = keep;
+    delete process.env.SPIRALITY_DISK_FREE_KEEP;
+    await f.cleanup();
+  }
+});
+
+test('pause-check: a hold is kept when the limits cannot be read, a stand-in reading keeps no memory, and the defaults are always said (SP-811)', async () => {
+  const f = await fixture(); // no home project: the limits fall back to the defaults
+  const keep = process.env.SPIRALITY_DISK_FREE_GB;
+  try {
+    process.env.SPIRALITY_DISK_FREE_KEEP = '1';
+    process.env.SPIRALITY_DISK_FREE_GB = '15';
+    const held = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
+    assert.equal(held.code, 3, held.err);
+    process.env.SPIRALITY_DISK_FREE_GB = '40';
+    const kept = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
+    assert.equal(kept.code, 3, 'above the default 25 but not clearly back: the hold stays while the limits are unreadable');
+    assert.match(kept.out, /the limits could not be read/);
+    process.env.SPIRALITY_DISK_FREE_GB = '60';
+    const back = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
+    assert.equal(back.code, 0, 'clearly back: it runs');
+    assert.match(back.out, /disk limits are the defaults/, 'and says the defaults were used');
+    // A trial with a stand-in reading and no KEEP never writes the lane's memory.
+    delete process.env.SPIRALITY_DISK_FREE_KEEP;
+    process.env.SPIRALITY_DISK_FREE_GB = '15';
+    assert.equal((await f.door('alpha', 'pause-check', '--lane', 'loop-build')).code, 3);
+    process.env.SPIRALITY_DISK_FREE_GB = '22';
+    assert.equal((await f.door('alpha', 'pause-check', '--lane', 'loop-build')).code, 0, 'the 15 GB trial left no hold behind');
+  } finally {
+    if (keep === undefined) delete process.env.SPIRALITY_DISK_FREE_GB; else process.env.SPIRALITY_DISK_FREE_GB = keep;
+    delete process.env.SPIRALITY_DISK_FREE_KEEP;
     await f.cleanup();
   }
 });
@@ -460,6 +493,7 @@ test('npm run clickup -- pause-check holds the build lane below 20 GB and every 
 test('pause-check obeys the home project\'s disk limits for every project, not its own page (SP-811)', async () => {
   const f = await fixture();
   const keep = process.env.SPIRALITY_DISK_FREE_GB;
+  process.env.SPIRALITY_DISK_FREE_KEEP = '1';
   try {
     // The home project is the one whose config sits in Spirality's own folder.
     f.store.createProject({ slug: 'spirality', name: 'Spirality', prefix: 'SP', operator: f.operator.id, createdBy: f.operator.id });
@@ -473,6 +507,7 @@ test('pause-check obeys the home project\'s disk limits for every project, not i
     assert.equal(alpha.code, 3, 'every project is held by the same limit');
   } finally {
     if (keep === undefined) delete process.env.SPIRALITY_DISK_FREE_GB; else process.env.SPIRALITY_DISK_FREE_GB = keep;
+    delete process.env.SPIRALITY_DISK_FREE_KEEP;
     await f.cleanup();
   }
 });

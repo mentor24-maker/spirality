@@ -361,19 +361,25 @@ export function pausedBy(controls, job) {
 }
 
 /**
- * Whether a lane's newest word in its log is "held for disk space" (SP-811):
- * the reason line as written by the runner, or null. The hold is decided by
- * `pause-check` as each pass is about to start, and the runner logs its line
- * and a dated PAUSED line; a START after it means the hold has lifted.
+ * Whether a lane is held for low disk space right now (SP-811), from its log:
+ * the reason, or null. Only the runner's own two lines count: its dated
+ * `[loop-runner] HH:MM:SS held for disk space: ...` line DIRECTLY followed by
+ * its `===== date PAUSED /skill =====` line, so a pass's report that merely
+ * says the words (or a held lane's own text) is never read as a hold. Any
+ * later dated line (START, SKIP or END; a PAUSED for another reason too)
+ * means the hold has lifted: a lane that wakes with room and no work writes a
+ * SKIP, never a START.
  */
 export function heldForDisk(text) {
-  const s = String(text ?? '');
-  const at = s.lastIndexOf('held for disk space');
-  if (at < 0) return null;
-  const after = s.slice(at);
-  if (/^===== \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} START /m.test(after)) return null;
-  const line = /held for disk space[^\n]*/.exec(after)[0];
-  return line.replace(/ — not starting.*$/, '').trim();
+  const lines = String(text ?? '').split('\n');
+  const isDated = (l) => /^===== \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} /.test(l);
+  let found = null;
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (/^\[loop-runner\] \d{2}:\d{2}:\d{2} held for disk space/.test(lines[i]) && /^===== \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} PAUSED \//.test(lines[i + 1])) found = i;
+  }
+  if (found == null) return null;
+  if (lines.slice(found + 2).some(isDated)) return null;
+  return lines[found].replace(/^\[loop-runner\] \d{2}:\d{2}:\d{2} /, '').replace(/ — not starting.*$/, '').trim();
 }
 
 /**

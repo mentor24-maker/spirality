@@ -4540,14 +4540,18 @@ if (cmd === 'whoami') {
   let wasHeld = false;
   try { wasHeld = stateFile != null && diskHold.readHeld(existsSync(stateFile) ? readFileSync(stateFile, 'utf8') : ''); } catch { wasHeld = false; }
   // SPIRALITY_DISK_FREE_GB stands in for the real reading, for tests and for
-  // trying the hold by hand (it is read here and nowhere else).
+  // trying the hold by hand (it is read here and nowhere else). A stand-in
+  // reading never writes the lane's real memory (a trial at 22 GB would leave
+  // a real lane held), unless SPIRALITY_DISK_FREE_KEEP is set, which the tests
+  // that check the memory itself set.
   const stood = Number(process.env.SPIRALITY_DISK_FREE_GB);
-  const reading = process.env.SPIRALITY_DISK_FREE_GB && Number.isFinite(stood) && stood >= 0
+  const standIn = Boolean(process.env.SPIRALITY_DISK_FREE_GB) && Number.isFinite(stood) && stood >= 0;
+  const reading = standIn
     ? { ok: true, freeBytes: stood * diskHold.GB_BYTES, totalBytes: 1000 * diskHold.GB_BYTES }
     : readDiskSpace(stateFile ? dirname(stateFile) : homedir());
   const hold = diskHold.holdVerdict({ reading, limits, lane, wasHeld });
   // --peek asks without keeping the memory (the quiet-ticket alarm asking, not a lane).
-  if (stateFile && hold.next !== wasHeld && !process.argv.includes('--peek')) {
+  if (stateFile && hold.next !== wasHeld && !process.argv.includes('--peek') && !(standIn && !process.env.SPIRALITY_DISK_FREE_KEEP)) {
     try {
       if (hold.next) { mkdirSync(dirname(stateFile), { recursive: true }); writeFileSync(stateFile, 'held\n'); } else unlinkSync(stateFile);
     } catch (e) {
@@ -4560,7 +4564,7 @@ if (cmd === 'whoami') {
     reportLimits();
     process.exit(3);
   }
-  console.log(hold.unknown ? `${verdict.line}; ${hold.line}${settled}` : verdict.line);
+  console.log(hold.unknown ? `${verdict.line}; ${hold.line}${settled}` : limits.problem ? `${verdict.line}${settled}` : verdict.line);
   reportLimits();
   process.exit(0);
 

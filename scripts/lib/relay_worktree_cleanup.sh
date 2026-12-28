@@ -72,6 +72,10 @@ RELAY_WORKTREE_CLEANUP_REPOST_EVERY=21600
 # number, in the future, or at least an hour old (or $3 seconds).
 relay_worktree_cleanup_due() {
   local stamp_file="$1" now="${2:-$(date +%s)}" every="${3:-$RELAY_WORKTREE_CLEANUP_EVERY}" last
+  # The heartbeat asks for a run now when the disk is low (SP-811) by writing
+  # <stamp-file>.force, never by touching the stamp, which the uncleared-for-a-day
+  # alarm reads. The run removes it when it starts.
+  [ -e "$stamp_file.force" ] && return 0
   last="$(cat "$stamp_file" 2>/dev/null || true)"
   case "$last" in ""|*[!0-9]*) return 0 ;; esac
   [ "$now" -lt "$last" ] && return 0
@@ -168,6 +172,7 @@ run_relay_worktree_cleanup() {
   elif ! relay_worktree_cleanup_due "$stamp_file"; then
     return 0
   fi
+  [ -z "$dry" ] && rm -f "$stamp_file.force"
   # Where the command's lines go: the log file, or for a dry run (which
   # writes nothing) a temporary one removed below.
   out="$log_file"

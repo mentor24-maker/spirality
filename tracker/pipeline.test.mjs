@@ -607,4 +607,10 @@ test('a lane whose newest word is "held for disk space" shows paused as disk, wi
   } finally { rmSync(dir, { recursive: true, force: true }); }
   assert.equal(heldForDisk(`${held}\n===== ${logDate(at('2026-12-27T22:40:00'))} START /loop-build =====`), null, 'a START after the hold means it lifted');
   assert.equal(heldForDisk(''), null);
+  const paused = `===== ${logDate(at('2026-12-27T22:10:00'))} PAUSED /loop-build =====`;
+  assert.equal(heldForDisk(`${held}\n${paused}\n===== ${logDate(at('2026-12-27T22:40:00'))} SKIP /loop-build (no work; Claude not started) =====`), null, 'a SKIP after the hold means it lifted (a lane that wakes with room and no work never logs a START)');
+  assert.equal(heldForDisk(`${held}\n${paused}\n===== ${logDate(at('2026-12-27T22:40:00'))} END /loop-build (exit 0) =====`), null, 'an END lifts it too');
+  assert.match(heldForDisk(`${held}\n${paused}\n[loop-runner] 22:20:00 sleeping 1800s before the next /loop-build`), /^held for disk space: 15\.0 GB/, 'the sleeping line is not a pass');
+  assert.equal(heldForDisk(`===== ${logDate(at('2026-12-27T21:00:00'))} START /loop-build =====\nThe report: lanes held for disk space now show on the Console.\n===== ${logDate(at('2026-12-27T21:30:00'))} END /loop-build (exit 0) =====`), null, "a pass's own report that says the words is not a hold");
+  assert.equal(heldForDisk(`${held}\nsomething else\n${paused}`), null, "the runner's line must be directly followed by its PAUSED line");
 });

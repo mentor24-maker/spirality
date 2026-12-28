@@ -40,6 +40,8 @@ RELAY_TEMP_LEFTOVERS_EVERY=86400
 # Is a run due? 0 yes, 1 not yet.
 relay_temp_leftovers_due() {
   local stamp_file="$1" now="${2:-$(date +%s)}" last
+  # A run asked for now by the heartbeat when the disk is low (SP-811): <stamp-file>.force.
+  [ -e "$stamp_file.force" ] && return 0
   last="$(cat "$stamp_file" 2>/dev/null || true)"
   case "$last" in ""|*[!0-9]*) return 0 ;; esac
   [ "$now" -lt "$last" ] && return 0
@@ -68,6 +70,7 @@ run_relay_temp_leftovers() {
   [ -n "$dry" ] && args+=(--dry-run)
   # Stamp first: a run the relay kills (it is time-limited) is not retried at every wake.
   if [ -z "$dry" ]; then
+    rm -f "$stamp_file.force"
     t="$(date +%s)"
     { printf '%s\n' "$t" > "$stamp_file"; } 2>/dev/null
     if [ "$(cat "$stamp_file" 2>/dev/null)" != "$t" ]; then

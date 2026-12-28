@@ -180,17 +180,33 @@ export function runQuietTicket({
   }
 
   // A lane held for low disk space (SP-811) is held on purpose: a ticket
-  // waiting on it is not stuck, so nothing is said until the hold lifts.
+  // waiting on it is not stuck, so nothing is said about it until the hold
+  // lifts. Only tickets whose OWN lane is held: between 10 and 20 GB only
+  // builds are held, and a stuck In review ticket is still announced.
   const h = items.length ? diskHeld() : { held: false };
+  let toPost = items;
   if (h.held) {
-    out(`Not posting: a lane is held for low disk space (${h.why}). The findings above still stand.`);
-    const why = putRecord(plan.record);
-    if (why) out(`The record of stalls could not be written (${why}).`);
-    return 0;
+    const held = new Set(h.lanes || ['loop-build', 'loop-review', 'loop-intake']);
+    const laneOf = (status) => {
+      const st = String(status || '').toLowerCase();
+      if (st === 'in review') return ['loop-review'];
+      if (st === 'building' || st === 'rework' || st === 'queued') return ['loop-build'];
+      if (st === 'requested') return ['loop-intake'];
+      return null; // unknown: any held lane may be the reason
+    };
+    const isHeld = (i) => { const l = laneOf(i.entry.status); return l ? l.some((x) => held.has(x)) : true; };
+    const silenced = items.filter(isHeld);
+    toPost = items.filter((i) => !isHeld(i));
+    if (silenced.length) out(`Not posting about ${silenced.map((i) => i.entry.ticket).join(', ')}: the lane that holds ${silenced.length === 1 ? 'it is' : 'them is'} held for low disk space (${h.why}). The findings above still stand.`);
+    if (!toPost.length) {
+      const why = putRecord(plan.record);
+      if (why) out(`The record of stalls could not be written (${why}).`);
+      return 0;
+    }
   }
 
   let failed = 0;
-  for (const i of items) {
+  for (const i of toPost) {
     const sent = post(i.text, { alarm: i.alarm });
     if (!sent.ok) {
       failed += 1;
@@ -201,7 +217,7 @@ export function runQuietTicket({
   }
   const why = putRecord(plan.record);
   if (why) out(`Posted, but the record of stalls could not be written (${why}); the next pass may post again.`);
-  if (items.length) out(`Posted ${items.length - failed} message(s) to the bus.`);
+  if (toPost.length) out(`Posted ${toPost.length - failed} message(s) to the bus.`);
   return failed ? 1 : 0;
 }
 

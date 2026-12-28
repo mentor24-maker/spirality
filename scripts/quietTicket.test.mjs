@@ -12,14 +12,14 @@ const config = { projectSlug: 'rs', busProject: 'bus', trackerUrl: 'http://t' };
 const clock = () => { let v = ''; return { read: () => v, write: (x) => { v = x; } }; };
 
 function harness({ own, others = [], record = [] }) {
-  const state = { record, posts: [], lines: [], paused: false, diskHeld: false, failPost: false };
+  const state = { record, posts: [], lines: [], paused: false, diskHeld: false, heldLanes: undefined, failPost: false };
   const run = (extra = {}) => runQuietTicket({
     argv: ['--check', '--force'], config, now: NOW, readClock: clock(),
     readTickets: () => ({ own, all: [...own, ...others], unread: [] }),
     readRecord: () => state.record,
     writeRecord: (r) => { state.record = r; return null; },
     paused: () => ({ paused: state.paused, why: 'test' }),
-    diskHeld: () => ({ held: state.diskHeld, why: 'held for disk space: 15.0 GB free' }),
+    diskHeld: () => ({ held: state.diskHeld, lanes: state.heldLanes, why: 'held for disk space: 15.0 GB free' }),
     post: (text) => { if (state.failPost) return { ok: false, why: 'down' }; state.posts.push(text); return { ok: true }; },
     out: (l) => state.lines.push(l),
     ...extra,
@@ -83,10 +83,23 @@ test('a lane held for low disk space: nothing posted about quiet tickets, nothin
   assert.equal(h.run(), 0);
   assert.equal(h.state.posts.length, 0);
   assert.equal(h.state.record[0].lastPostedAt, null);
-  assert.match(h.state.lines.join('\n'), /a lane is held for low disk space/);
+  assert.match(h.state.lines.join('\n'), /held for low disk space/);
   h.state.diskHeld = false;
   assert.equal(h.run(), 0);
   assert.equal(h.state.posts.length, 1, 'the hold lifts and the alarm goes');
+});
+
+test('only the tickets whose own lane is held are silenced: builds held, a stuck In review ticket is still announced (SP-811)', () => {
+  const inReview = { ...rs14, id: 'RS-15', name: 'Another stuck ticket', status: 'in review' };
+  const h = harness({ own: [rs14, inReview] });
+  h.state.diskHeld = true;
+  h.state.heldLanes = ['loop-build'];
+  assert.equal(h.run(), 0);
+  assert.equal(h.state.posts.length, 1, 'the In review ticket is announced');
+  assert.match(h.state.posts[0], /RS-15/);
+  assert.doesNotMatch(h.state.posts[0], /RS-14/);
+  assert.equal(h.state.record.find((e) => e.ticket === 'RS-14').lastPostedAt, null, 'the held one is not marked said');
+  assert.ok(h.state.record.find((e) => e.ticket === 'RS-15').lastPostedAt, 'the announced one is');
 });
 
 test('a failed read says CANNOT TELL and exits 2; nothing quiet says so', () => {
@@ -164,6 +177,7 @@ test('diskHeldNow asks pause-check with --peek for each lane and holds only on a
   };
   const held = diskHeldNow({ run: run({ 'loop-review': { status: 3, stdout: 'held for disk space: 8.0 GB free, below the 10 GB limit\n' } }) });
   assert.equal(held.held, true);
+  assert.deepEqual(held.lanes, ['loop-review'], 'it names which lane is held');
   assert.match(held.why, /^held for disk space/);
   assert.ok(calls.every((c) => c.includes('--peek')), 'asking keeps no memory');
   assert.equal(diskHeldNow({ run: run({ 'loop-build': { status: 3, stdout: 'the whole pipeline is paused\n' } }) }).held, false, 'a pause switch is not a disk hold');

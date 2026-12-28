@@ -405,7 +405,7 @@ export function runDiskCheck({ own, homeSlug = null, check = false, busProject =
  * An unreadable disk does none of it. IO is passed in: `reading`, `settings`,
  * `files` ({ read(name), write(name, text), remove(name), readLog(name) ->
  * { text, mtimeMs } | null } on the lane files), `biggest()` -> { users: [{
- * name, bytes }], complete } (measured at most once per run, here), `lanes()`
+ * name, bytes }] (the five biggest), all: { name: bytes } (every folder), complete } (measured at most once per run, here), `lanes()`
  * -> [{ lane, job, text }] the lanes' own logs, `post(text)`, `host`, `now`.
  */
 export function runDiskHold({ own, reading, settings, files, biggest, lanes = () => [], post, host, check = false, now = Date.now(), out = console.log, err = console.error }) {
@@ -433,7 +433,9 @@ export function runDiskHold({ own, reading, settings, files, biggest, lanes = ()
     const lastRaw = files.read('heartbeat-disk-clean');
     const due = dh.cleanDue({ reading, limits, lastForcedMs: lastRaw ? Date.parse(String(lastRaw).trim()) : null, now });
     if (due.run && check) {
-      for (const stamp of stamps) files.remove(stamp);
+      // Ask by a `.force` file beside each stamp; the stamps stay, since the
+      // uncleared-for-a-day alarm reads the worktree one (SP-811).
+      for (const stamp of stamps) files.write(`${stamp}.force`, `${new Date(now).toISOString()}\n`);
       files.write('heartbeat-disk-clean', `${new Date(now).toISOString()}\n`);
       cleaned = `asked for the worktree and temporary-file clean-ups on the next relay wake (${due.why})`;
       out(`heartbeat: disk clean-ups: ${cleaned}.`);
@@ -450,37 +452,70 @@ export function runDiskHold({ own, reading, settings, files, biggest, lanes = ()
       else { err(`heartbeat: the lowest-level disk text FAILED to post (${said.why}); the next wake tries again.`); code = 1; }
     } else if (check) files.write('heartbeat-disk-hold', JSON.stringify(plan.next));
   } catch (e) { err(`heartbeat: the lowest-level disk text stopped (${e.code || e.message}).`); code = 1; }
+  // Each wake while the disk is low: when each level began, which lanes started
+  // a pass since (kept until the daily line is written, so a lane that ignored
+  // the hold at noon is still named when space has recovered by midnight), and
+  // the clean-ups' finished runs added to the day's tally.
   try {
-    // When the disk first fell below the stop-builds limit; kept until space is
-    // above the start-again limit. The daily line reads lanes against it.
     if (check && reading && reading.ok) {
-      const had = files.read('heartbeat-disk-heldsince');
-      if (!had && reading.freeBytes < limits.holdBuildGb * dh.GB_BYTES) files.write('heartbeat-disk-heldsince', `${new Date(now).toISOString()}\n`);
-      else if (had && reading.freeBytes > limits.resumeGb * dh.GB_BYTES) files.remove('heartbeat-disk-heldsince');
+      const prev = dh.readSince(files.read('heartbeat-disk-heldsince'));
+      const since = dh.nextSince({ reading, limits, prev, now });
+      if (!Number.isFinite(since.buildMs) && !Number.isFinite(since.allMs)) { if (Number.isFinite(prev.buildMs) || Number.isFinite(prev.allMs)) files.remove('heartbeat-disk-heldsince'); }
+      else if (since.buildMs !== prev.buildMs || since.allMs !== prev.allMs) {
+        files.write('heartbeat-disk-heldsince', JSON.stringify({ build: Number.isFinite(since.buildMs) ? new Date(since.buildMs).toISOString() : null, all: Number.isFinite(since.allMs) ? new Date(since.allMs).toISOString() : null }));
+      }
+      // Only while the disk is still in the hold (not above the start-again
+      // limit): starts after it lifted were rightly allowed.
+      if (reading.freeBytes <= limits.resumeGb * dh.GB_BYTES && (Number.isFinite(since.buildMs) || Number.isFinite(since.allMs))) {
+        const names = dh.lanesIgnoringHold({ logs: lanes(), since });
+        if (names.length) {
+          let known = [];
+          try { known = JSON.parse(files.read('heartbeat-disk-ignored') || '[]'); } catch { known = []; }
+          const all = [...new Set([...(Array.isArray(known) ? known : []), ...names])];
+          if (all.length !== known.length) files.write('heartbeat-disk-ignored', JSON.stringify(all));
+        }
+      }
     }
-  } catch (e) { err(`heartbeat: the disk hold's start time could not be kept (${e.code || e.message}).`); }
+  } catch (e) { err(`heartbeat: the disk hold's start time or lane record could not be kept (${e.code || e.message}).`); }
+  try {
+    if (check && reading && reading.ok) {
+      let tally = {};
+      try { tally = JSON.parse(files.read('heartbeat-disk-tally') || '{}'); } catch { tally = {}; }
+      // A log older than a day is a run already in an earlier day's line.
+      const next = dh.addToTally({ tally, logs: logs().filter((l) => Number.isFinite(l.mtimeMs) && now - l.mtimeMs <= 26 * 3600 * 1000) });
+      if (JSON.stringify(next) !== JSON.stringify(tally)) files.write('heartbeat-disk-tally', JSON.stringify(next));
+    }
+  } catch (e) { err(`heartbeat: the clean-up tally could not be kept (${e.code || e.message}).`); }
   try {
     if (reading && reading.ok) {
       const day = new Date(now).toLocaleDateString('en-CA', { timeZone: 'America/Denver' });
       const prev = (() => { try { return JSON.parse(files.read('heartbeat-disk-daily') || 'null'); } catch { return null; } })();
       if (!prev || prev.day !== day) {
         const m = measure();
-        const users = {};
-        for (const b of m.users) users[b.name] = b.bytes;
-        const todayRow = { day, freeBytes: reading.freeBytes, users, complete: m.complete };
-        const cleared = dh.describeCleared({ logs: logs(), now, withinMs: 24 * 60 * 60 * 1000 });
+        // Every folder's size, not the five biggest: a folder newly in the
+        // top five is not "new growth" (the comparison needs yesterday's size).
+        const users = { ...(m.all || {}) };
+        const todayRow = { day, freeBytes: reading.freeBytes, users, complete: m.complete, full: Boolean(m.all) };
+        let tally = {};
+        try { tally = JSON.parse(files.read('heartbeat-disk-tally') || '{}'); } catch { tally = {}; }
+        const cleared = dh.describeTally(tally);
         // Lanes that started a pass while the disk was below their limit: the
         // lanes of a project's own copy of the loop never ask pause-check, so
         // the lane's own log is the only evidence (the ticket's non-goal).
         let ignoring = null;
         try {
-          const sinceRaw = files.read('heartbeat-disk-heldsince');
-          const since = sinceRaw ? Date.parse(String(sinceRaw).trim()) : null;
-          const level = reading.freeBytes < limits.holdAllGb * dh.GB_BYTES ? 'all' : 'build';
-          ignoring = Number.isFinite(since) ? dh.lanesIgnoringHold({ logs: lanes(), sinceMs: since, level }) : null;
+          const sinceNow = dh.readSince(files.read('heartbeat-disk-heldsince'));
+          const named = JSON.parse(files.read('heartbeat-disk-ignored') || '[]');
+          const live = Number.isFinite(sinceNow.buildMs) || Number.isFinite(sinceNow.allMs) ? dh.lanesIgnoringHold({ logs: lanes(), since: sinceNow }) : [];
+          const sawHold = Number.isFinite(sinceNow.buildMs) || Number.isFinite(sinceNow.allMs) || (Array.isArray(named) && named.length > 0);
+          ignoring = sawHold ? [...new Set([...(Array.isArray(named) ? named : []), ...live])] : null;
         } catch { ignoring = null; }
         out(dh.renderDailyLine({ today: todayRow, yesterday: prev, cleared, ignoring }));
-        if (check) files.write('heartbeat-disk-daily', JSON.stringify(todayRow));
+        if (check) {
+          files.write('heartbeat-disk-daily', JSON.stringify(todayRow));
+          // The day is written: the next one starts its own record and tally.
+          try { files.remove('heartbeat-disk-ignored'); files.remove('heartbeat-disk-tally'); } catch (e) { err(`heartbeat: the day's lane record could not be cleared (${e.code || e.message}).`); }
+        }
       }
     }
   } catch (e) { err(`heartbeat: the daily disk line stopped (${e.code || e.message}).`); }
@@ -499,8 +534,8 @@ export function biggestUsers(home, { run = spawnSync } = {}) {
   const users = text.split('\n').map((l) => /^(\d+)\s+(.+)$/.exec(l)).filter(Boolean)
     .map((m) => ({ name: m[2].replace(home, '~'), bytes: Number(m[1]) * 1024 }))
     .filter((b) => b.name !== '~')
-    .sort((a, b) => b.bytes - a.bytes).slice(0, 5);
-  return { users, complete: Boolean(r) && !r.error && !r.signal };
+    .sort((a, b) => b.bytes - a.bytes);
+  return { users: users.slice(0, 5), all: Object.fromEntries(users.map((b) => [b.name, b.bytes])), complete: Boolean(r) && !r.error && !r.signal };
 }
 
 /**
