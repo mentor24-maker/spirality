@@ -2168,18 +2168,52 @@ test('SP-775 rework: the star keeps typed text, focus, the 409 redraw and an hon
   const src = readFileSync(WEB('page-ticket.mjs'), 'utf8');
   const star = src.slice(src.indexOf('function wireTitleStar'), src.indexOf('function wireEditPanel'));
   // Typed text rides every redraw, as the Change panel's saves do.
-    assert.match(star, /drawTicket\(t\.id, said, panel\?\.typed\(\) \?\? null\)/);
+    assert.match(star, /panel\?\.typed\(\) \?\? null/);
+    assert.match(star, /drawTicket\(t\.id, said, typed && changed/);
   // A 409 draws the page again so the next pick works.
-  assert.match(star, /status === 409\) return show\(\{ text: `Not renamed: \$\{MOVED_MESSAGE\}`, error: true \}, false\)/);
+  assert.match(star, /status === 409\) return show\(\{ text: `Not renamed: \$\{MOVED_MESSAGE\}[^\n]*`, error: true \}, false\)/);
   // A failed read-back after a good save is not "Not renamed".
   assert.match(star, /saved = true;/);
   assert.match(star, /could not be read back/);
   // Focus moves to the first title only if he has not moved it elsewhere.
   assert.match(star, /document\.activeElement/);
-  // A redraw while the run is out drops the list, and says so.
-  assert.match(star, /!box\.isConnected\) return showMessage/);
+  // A redraw while the run is out keeps the run: the next page shows it (SP-827).
+  assert.doesNotMatch(star, /dropped/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.title-choices \.title-idea \{[^}]*white-space: normal;[^}]*max-width: 100%;|\.title-choices \.title-idea \{[^}]*max-width: 100%;[^}]*white-space: normal;/);
   // A long title wraps to more lines: the button grows instead of fixing its height.
   assert.match(css, /\.title-choices \.title-idea \{[^}]*height: auto;[^}]*min-height: var\(--btn-height\);/);
+});
+
+test('SP-827: the star\'s box has a field for his own title from the start, and keeps it when suggestions arrive or fail', () => {
+  const src = readFileSync(WEB('page-ticket.mjs'), 'utf8');
+  const star = src.slice(src.indexOf('function wireTitleStar'), src.indexOf('function wireEditPanel'));
+  assert.match(star, /<label for="title-own">Write My Own Title<\/label>/);
+  assert.match(star, /class="btn btn-save">Use My Title</);
+  assert.match(star, /rename\(title, \{ own: true \}\)/);
+  // The box is drawn, then the run starts: the field never waits for it.
+  assert.ok(star.indexOf('form class="title-own"') < star.lastIndexOf('ask();'));
+  // A run only ever fills its own part of the box, so typed text stays.
+  const ask = star.slice(star.indexOf('const ask = async'), star.indexOf('const open = '));
+  assert.doesNotMatch(ask, /box\.(innerHTML|replaceChildren)|close\(\)/);
+  assert.match(star, /Write your own title, or press Suggest Again/);
+  // The review's three finds: the typed title is carried across a redraw, a reopened box shows the run already out, and a rename holds the run's results.
+  assert.match(src, /title: titleStar\?\.typed\(\) \?\? null/);
+  assert.match(src, /titleStar\?\.restore\(kept\)/);
+  assert.match(star, /if \(mine\(\)\) paint\(\); else ask\(\)/);
+  assert.match(star, /if \(!offers \|\| renaming \|\| !latest\) return/);
+  // Round 2: the run lives outside the page, a saved rename carries no title, a refusal puts focus in his field, and only a finished run moves focus.
+  assert.match(src, /let titleRun = null;/);
+  assert.match(star, /typed && changed \? \{ \.\.\.typed, title: null \} : typed/);
+  assert.match(star, /if \(own\) box\.querySelector\('#title-own'\)\?\.focus\(\)/);
+  assert.match(star, /titleStar\?\.paint\(true\)/);
+  assert.match(star, /if \(focusFirst && /);
+  assert.match(star, /if \(renaming\) return;\n    renaming = true;/);
+  // Round 3: a sign-out ends the run, a star click reuses only a run out or finished titles for the same name and description, and a new run waits for a request still out.
+  assert.match(star, /if \(titleRun === run\) titleRun = null;\n\s+return drawSignIn\('You were signed out; the title was not changed\.'\)/);
+  assert.match(star, /have\.key === `\$\{t\.name\}\\u0000\$\{t\.description \?\? ''\}`/);
+  assert.match(star, /await titleOut\.done/);
+  assert.match(star, /open\(true\)/);
+  // A 409 redraws the page, so his words are given back in the message.
+  assert.match(star, /Your title was/);
 });

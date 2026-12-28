@@ -102,7 +102,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAX_ATTACHMENT, openStore, StoreError } from './store.mjs';
 import { claudeAccountRecordFile, CLAUDE_ACCOUNT_RECORD } from '../scripts/lib/claudeAccount.mjs';
-import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromDoppler, suggestTitles, ALTERNATIVE_COUNT, TIME_LIMIT_MS as SUGGEST_TIME_LIMIT_MS, TitleSuggestError } from './titleSuggest.mjs';
+import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromDoppler, suggestTitles, ALTERNATIVE_COUNT, EXAMPLE_COUNT, TIME_LIMIT_MS as SUGGEST_TIME_LIMIT_MS, TitleSuggestError } from './titleSuggest.mjs';
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
@@ -1063,7 +1063,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     }
     titleRuns.add(me.id);
     try {
-      return await suggestTitles({ description, title }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: tokenNow(), local: localModel, log, ...(count ? { count, current } : {}) });
+      return await suggestTitles({ description, title, examples: store.titleExamples({ only: scopeOf(me), limit: EXAMPLE_COUNT }) }, { command: claudeCommand, timeoutMs: suggestTimeoutMs, token: tokenNow(), local: localModel, log, ...(count ? { count, current } : {}) });
     } catch (err) {
       if (!(err instanceof TitleSuggestError)) throw err;
       log(`suggest-titles: no suggestions (${err.code}): ${err.message}`);
@@ -1247,6 +1247,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (parts.length === 1 && parts[0] === 'waiting' && method === 'GET') {
       const only = scopeOf(me);
       return [200, waitingFor(store, me.id, { only, pipeline: lanesNow('waiting'), prStates: await prStatesOf(prsToCheck(store, { only })) })];
+    }
+
+    // The operator's newest renames, old title and new, on the projects the
+    // caller may see: what the loops read before they name a ticket
+    // (`npm run clickup -- title-examples`). Writes nothing.
+    if (parts.length === 1 && parts[0] === 'title-examples' && method === 'GET') {
+      return [200, { examples: store.titleExamples({ only: scopeOf(me), limit: EXAMPLE_COUNT }) }];
     }
 
     // Dane's page: the bus count in the header (Dane's choice D on the bus ticket), the posts on each

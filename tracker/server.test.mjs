@@ -6015,3 +6015,34 @@ test('related-tasks: ranks by words and by the ticket open, names no project the
     assert.equal(f.store.listTickets('alpha').length, before, 'a search writes nothing');
   } finally { await f.cleanup(); }
 });
+
+// ── The titles the operator changed (SP-827) ─────────────────────────────────
+
+test('title-examples: only the operator\'s renames, newest first, one per ticket, on projects the caller may see; a title run is sent them', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    const mk = (project, name) => f.store.fileTicket({ project, name, description: 'words', status: 'queued', actor: f.machine.id });
+    const patch = (t, token, name) => f.call('PATCH', `/tickets/${t.id}`, { token, body: { name, ifVersion: f.store.getTicket(t.id).version } });
+    const [a, b, c, d] = [mk('alpha', 'Gibberish one'), mk('beta', 'Gibberish two'), mk('alpha', 'Loop name'), mk('alpha', 'Member name')];
+    const member = memberOf(f, 'Mel', 'editor');
+    for (const [t, token, name] of [[a, f.humanToken, 'First try'], [b, f.humanToken, 'Secret beta title'], [a, f.humanToken, 'Say it plainly'], [c, f.machineToken, 'Loop rename'], [d, member.token, 'Member rename']]) {
+      const r = await patch(t, token, name);
+      assert.equal(r.status, 200, r.text);
+    }
+    const all = await f.call('GET', '/title-examples', { token: f.machineToken });
+    assert.equal(all.status, 200, all.text);
+    assert.deepEqual(all.body.examples.map((e) => [e.ticket, e.from, e.to]), [[a.id, 'Gibberish one', 'Say it plainly'], [b.id, 'Gibberish two', 'Secret beta title']]);
+    const theirs = await f.call('GET', '/title-examples', { token: member.token });
+    assert.deepEqual(theirs.body.examples.map((e) => e.to), ['Say it plainly'], 'never one from a project they are not on');
+    assert.equal((await f.call('GET', '/title-examples', { token: null })).status, 401);
+    assert.equal(f.store.titleExamples({ limit: 1 }).length, 1);
+
+    const stub = stubClaude(f.dir, 'examples', `process.stdout.write(${JSON.stringify(['Suggest better titles beside the title', 'Offer three titles on Task Details', 'Show a star after the title', 'Rename a task from three choices'].join('\n'))});`);
+    const at = await f.serve(f.store, { claudeCommand: stub.command, suggestTimeoutMs: 5000 });
+    const run = await f.call('POST', `/tickets/${d.id}/suggest-titles`, { at, token: member.token, body: {} });
+    assert.equal(run.status, 200, run.text);
+    assert.match(stub.seen().input, /^Titles the operator changed \(old => new\):\n- Gibberish one => Say it plainly\n\nDescription: words/);
+    assert.doesNotMatch(stub.seen().input, /Secret beta/);
+  } finally { await f.cleanup(); }
+});

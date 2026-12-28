@@ -179,7 +179,10 @@ The one rule for a ticket's name is the task-title skill
 (`.claude/skills/task-title/SKILL.md`, next to the other skills): fewer than
 12 words, an instruction, every key word in. It is kept in that one file, so
 this page does not repeat it. The star beside a title on the Task Details page
-offers three titles written to it (SP-775).
+offers three titles written to it (SP-775) and a field for your own. The titles
+the operator changes are sent with every suggestion, and
+`npm run clickup -- title-examples` prints them for a pass to read before it
+names a ticket (SP-827).
 
 A pull request's title is still the ticket's name, byte for byte.
 `npm run clickup -- rename --task <id> --name "..."` changes a name, read back;

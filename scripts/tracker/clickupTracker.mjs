@@ -23,6 +23,7 @@ function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 /** A project's context documents are kept only by the tracker (docs/TRACKER_MVP.md, "Context Documents"). */
 export const NO_CONTEXT_DOCS_ON_CLICKUP = 'Context documents are kept only in the tracker; this project\'s tickets are on ClickUp, where this door keeps none. Nothing was read or saved.';
+export const NO_TITLE_EXAMPLES_ON_CLICKUP = 'title examples are kept only by the tracker; ClickUp has none to read.';
 
 /** Files on a ticket are kept only by the tracker (docs/TRACKER_MVP.md, "Attachments"). */
 export const NO_ATTACHMENTS_ON_CLICKUP = 'Attachments are kept only in the tracker; this project\'s tickets are on ClickUp, where this door reads no files. Nothing was saved.';
@@ -254,5 +255,6 @@ export function createClickupTracker({ token, apiBase, timeoutMs, log = console.
     downloadAttachment: async () => unsupported(NO_ATTACHMENTS_ON_CLICKUP),
     listProjectDocs: async () => unsupported(NO_CONTEXT_DOCS_ON_CLICKUP),
     downloadProjectDoc: async () => unsupported(NO_CONTEXT_DOCS_ON_CLICKUP),
+    listTitleExamples: async () => unsupported(NO_TITLE_EXAMPLES_ON_CLICKUP),
   };
 }
