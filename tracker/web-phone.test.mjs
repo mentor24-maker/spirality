@@ -102,3 +102,13 @@ test('the menu closes on a pick, on Escape (focus back on the button) and on a t
   s.fire(s.listeners.doc, 'click', { target: s.inside });
   assert.ok(s.classes.has(OPEN_CLASS), 'a tap inside the header does not');
 });
+
+test('a Console pop-up never takes a negative top edge from a header that scrolled away (SP-836)', () => {
+  const src = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(src, /top: Math\.max\(0, document\.querySelector\('body > header'\)\.getBoundingClientRect\(\)\.bottom\)/);
+});
+
+test('phone dropdowns have room for 16-pixel text (SP-836)', () => {
+  assert.match(PHONE, /body main select \{ min-width: 7rem/);
+  assert.match(PHONE, /\.tasks-bar, form\.report-scope[^}]*select \{ width: auto !important/);
+});

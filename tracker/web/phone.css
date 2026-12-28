@@ -33,6 +33,9 @@
   body { --btn-height: var(--tap-target); }
   main button, main select, main input:not([type="checkbox"]):not([type="radio"]), main textarea { min-height: var(--tap-target); font-size: 16px !important; box-sizing: border-box; }
   main textarea { min-height: 6rem; }
+  /* The 16-pixel text needs the room 12 pixels had: dropdowns grow to fit their longest word. */
+  body main select { min-width: 7rem; max-width: 100%; }
+  body main :is(.tasks-bar, form.report-scope, form.usage-filter, .waiting-filters) select, body main .tasks-bar .search-filters select { width: auto !important; }
   main input[type="checkbox"], main input[type="radio"] { min-width: 1.5rem; min-height: 1.5rem; }
 
   /* The Pipeline Stages pod fits: its stages wrap instead of running off the right edge. */

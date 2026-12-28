@@ -318,7 +318,7 @@ function showPopup(anchor) {
   popup.innerHTML = text.innerHTML;
   popup.classList.add('shown');
   const a = anchor.getBoundingClientRect();
-  const screen = { top: document.querySelector('body > header').getBoundingClientRect().bottom, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
+  const screen = { top: Math.max(0, document.querySelector('body > header').getBoundingClientRect().bottom), width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
   const { top, left } = placePopup(a, popup.getBoundingClientRect(), screen);
   popup.style.setProperty('top', `${top + window.scrollY}px`);
   popup.style.setProperty('left', `${left + window.scrollX}px`);
