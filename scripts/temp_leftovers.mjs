@@ -139,7 +139,7 @@ export function touchesAny(entry, paths) {
 }
 
 /** Every path under `entry` newer than `cutoff`, size in KB: { newestMs, kb } (null newestMs: unreadable). Stops at the first young file. */
-export function walkEntry(entry, cutoff) {
+export function walkEntry(entry, cutoff, { topCtime = false } = {}) {
   let kb = 0;
   let newest = 0;
   const stack = [entry];
@@ -149,6 +149,8 @@ export function walkEntry(entry, cutoff) {
     try { st = fs.lstatSync(p); } catch { return { newestMs: null, kb: 0 }; }
     kb += (st.blocks ?? Math.ceil(st.size / 512)) * 512 / 1024;
     newest = Math.max(newest, st.mtimeMs);
+    // `mv` keeps the old modified time but changes the change time: a file moved in a moment ago is young (SP-809).
+    if (topCtime && p === entry) newest = Math.max(newest, st.ctimeMs);
     if (newest >= cutoff) return { newestMs: newest, kb };
     if (st.isDirectory()) {
       let names;
@@ -169,15 +171,25 @@ export function entriesInUse(dir, { uid = process.getuid(), run = spawnSync } = 
   if (r.error || (r.status !== 0 && r.status !== 1) || typeof r.stdout !== 'string') return null;
   const used = new Set();
   const prefix = dir.endsWith('/') ? dir : `${dir}/`;
+  // lsof prints a path as the program typed it: /tmp/x for /private/tmp/x, /var/... for /private/var/...
+  const prefixes = [prefix];
+  if (prefix.startsWith('/private/')) prefixes.push(prefix.slice('/private'.length));
   for (const line of r.stdout.split('\n')) {
-    if (line[0] !== 'n' || !line.startsWith(`n${prefix}`)) continue;
-    used.add(line.slice(1 + prefix.length).split('/')[0]);
+    if (line[0] !== 'n') continue;
+    const pre = prefixes.find((x) => line.startsWith(`n${x}`));
+    if (!pre) continue;
+    used.add(decodeLsof(line.slice(1 + pre.length).split('/')[0]));
   }
   return used;
 }
 
+/** lsof writes a byte it will not print as \xNN (a name with an accent comes out `caf\xc3\xa9`): turn those runs back into UTF-8 text. */
+export function decodeLsof(s) {
+  return s.replace(/(?:\\x[0-9a-fA-F]{2})+/g, (run) => Buffer.from(run.match(/[0-9a-fA-F]{2}/g).map((h) => parseInt(h, 16))).toString('utf8'));
+}
+
 /** Run the sweep. `io` is { out(line), err(line) }. Returns the exit code. */
-export function sweep({ dir, starts, tickets = null, worktrees = null, mounts = null, dryRun = false, limitSeconds = 600, inUse, now = Date.now(), uid = process.getuid(), io, problems = [] }) {
+export function sweep({ dir, starts, tickets = null, worktrees = null, mounts = null, dryRun = false, useCtime = true, limitSeconds = 600, inUse, now = Date.now(), uid = process.getuid(), io, problems = [] }) {
   const deadline = Date.now() + limitSeconds * 1000;
   const cutoff = now - DAY_MS;
   let names;
@@ -195,7 +207,7 @@ export function sweep({ dir, starts, tickets = null, worktrees = null, mounts = 
     const full = path.join(dir, name);
     let st = null;
     try { st = fs.lstatSync(full); } catch { /* unreadable: kept below */ }
-    const { newestMs, kb: size } = st && !st.isSymbolicLink() ? walkEntry(full, cutoff) : { newestMs: st ? st.mtimeMs : null, kb: 0 };
+    const { newestMs, kb: size } = st && !st.isSymbolicLink() ? walkEntry(full, cutoff, { topCtime: !!tickets && useCtime }) : { newestMs: st ? st.mtimeMs : null, kb: 0 };
     const facts = { name, isLink: st ? st.isSymbolicLink() : null, uid: st ? st.uid : null, newestMs, inUse: inUse ? inUse.has(name) : null };
     if (tickets) {
       facts.isWorktree = worktrees ? touchesAny(full, worktrees) || fs.existsSync(path.join(full, '.git')) : null;
@@ -208,7 +220,7 @@ export function sweep({ dir, starts, tickets = null, worktrees = null, mounts = 
       t.reasons.set(verdict.reason, (t.reasons.get(verdict.reason) ?? 0) + 1);
       continue;
     }
-    if (dryRun) { removed += 1; t.removed += 1; kb += size; continue; }
+    if (dryRun) { removed += 1; t.removed += 1; kb += size; if (tickets) io.out(`would remove ${full}`); continue; }
     try {
       fs.rmSync(full, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     } catch (err) {

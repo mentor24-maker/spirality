@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sweep, readManifestStarts, readManifestTicketPrefix, entriesInUse, registeredWorktrees, containerMounts, touchesAny, realPathOfNearest } from './temp_leftovers.mjs';
+import { decodeLsof, walkEntry, sweep, readManifestStarts, readManifestTicketPrefix, entriesInUse, registeredWorktrees, containerMounts, touchesAny, realPathOfNearest } from './temp_leftovers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, 'temp_leftovers.mjs');
@@ -174,7 +174,7 @@ test('the command: --dry-run on a scratch folder prints the count line and remov
 function tickets(dir, extra = {}) {
   const lines = [];
   const code = sweep({
-    dir, starts: [], tickets: ['SP', 'UB'], worktrees: new Set(), mounts: new Set(), inUse: new Set(),
+    dir, starts: [], tickets: ['SP', 'UB'], worktrees: new Set(), mounts: new Set(), inUse: new Set(), useCtime: false, // fixtures are backdated with utimes, which also moves the change time
     io: { out: (l) => lines.push(l), err: (l) => lines.push(l) }, ...extra,
   });
   return { code, lines, text: lines.join('\n') };
@@ -236,6 +236,39 @@ test('ticket sweep: a dry run lists what would go and removes nothing', (t) => {
   assert.equal(existsSync(d), true);
   assert.match(r.text, /SP: 1 would be removed/);
   assert.match(r.lines.at(-1), /^1 would be removed, 0 kept, 0 failed, \d+ (KB|MB) would be recovered$/);
+});
+
+test('ticket sweep: a dry run names each entry that would go', (t) => {
+  const dir = scratch(t);
+  const d = leftover(dir, 'sp784r1');
+  const r = tickets(dir, { dryRun: true });
+  assert.ok(r.lines.includes(`would remove ${d}`));
+});
+
+test('entriesInUse: a /tmp spelling under /private/tmp and an accented name are both seen (SP-809)', () => {
+  const out = 'p1\nn/tmp/x/sp991sock/s.sock\nn/private/tmp/x/sp992\nn/tmp/x/sp993-caf\\xc3\\xa9.log\n';
+  const used = entriesInUse('/private/tmp/x', { run: () => ({ status: 0, stdout: out }) });
+  assert.deepEqual([...used].sort(), ['sp991sock', 'sp992', 'sp993-café.log']);
+  assert.equal(decodeLsof('a\\xc3\\xa9b'), 'aéb');
+});
+
+test('walkEntry: a file moved in a moment ago is young by its change time under the ticket rule (SP-809)', (t) => {
+  const dir = scratch(t);
+  const f = join(dir, 'sp994-moved.log');
+  writeFileSync(f, 'x');
+  const old = new Date(Date.now() - 3 * DAY_S * 1000);
+  utimesSync(f, old, old); // modified long ago, changed just now
+  const cutoff = Date.now() - DAY_S * 1000;
+  assert.ok(walkEntry(f, cutoff).newestMs < cutoff);
+  assert.ok(walkEntry(f, cutoff, { topCtime: true }).newestMs >= cutoff);
+});
+
+test('ticket sweep: an entry changed a moment ago stays even when its modified time is old (SP-809)', (t) => {
+  const dir = scratch(t);
+  const d = leftover(dir, 'sp994-moved');
+  const r = tickets(dir, { useCtime: true });
+  assert.equal(existsSync(d), true);
+  assert.match(r.text, /1 changed in the last 24 hours/);
 });
 
 test('tracker prefix comes from the manifest; unusable is said', (t) => {
