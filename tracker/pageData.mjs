@@ -83,7 +83,7 @@ function kindOfActor(store, id) {
  * "Machine or Dane" is read off the author, never off a stamp, so every
  * comment the waiting verdict reads comes through here.
  */
-function commentsOf(store, ticketId) {
+export function commentsOf(store, ticketId) {
   return store.listComments(ticketId).map((c) => ({ ...c, authorKind: kindOfActor(store, c.author) }));
 }
 
@@ -542,7 +542,7 @@ const queueShapeOf = (t) => ({
  * page cannot disagree (SP-201); `prStates` is the same GitHub read that page
  * gets (SP-226). With no `viewerId`, never. Null when there is no such project.
  */
-export function boardOf(store, slug, { viewerId = null, prStates = null, liveCountOnly = false } = {}) {
+export function boardOf(store, slug, { viewerId = null, prStates = null, liveCountOnly = false, hangups = null } = {}) {
   const project = store.getProject(slug);
   if (!project) return null;
   const byStatus = new Map(STAGE_ORDER.map((name) => [statusOf(name), []]));
@@ -567,11 +567,14 @@ export function boardOf(store, slug, { viewerId = null, prStates = null, liveCou
   return {
     project: project.slug,
     projectName: project.name,
+    hangupsCheckedAt: hangups ? hangups.checkedAt() : null,
     columns: STAGE_ORDER.map((name) => ({
       status: name,
       ...(liveCountOnly && statusOf(name) === LIVE ? { count: liveCount } : {}),
-      tickets: byStatus.get(statusOf(name)).slice().sort(inQueueOrder).map((t) => ({ t, move: whoseMove(t, commentsOf(store, t.id), { operatorId: project.operator, viewerId, prStates }) })).map(({ t, move }) => ({
+      tickets: byStatus.get(statusOf(name)).slice().sort(inQueueOrder).map((t) => { const comments = commentsOf(store, t.id); return { t, comments, move: whoseMove(t, comments, { operatorId: project.operator, viewerId, prStates }) }; }).map(({ t, comments, move }) => ({
         id: t.id,
+        // The hang-up check's answer for the ticket, or null (tracker/hangups.mjs).
+        hangup: hangups ? hangups.hangupFor(t, comments) : null,
         name: t.name,
         priority: t.priority,
         tags: t.tags,
@@ -621,8 +624,8 @@ export const ALL_PROJECTS_NAME = 'All Projects';
  * project's operator, topics and saved tags. `topics` is every project's
  * topics, each with its project's slug and name, for the Topic picker.
  */
-export function everyProjectBoardOf(store, { only = null, viewerId = null, prStates = null } = {}) {
-  const boards = visibleProjects(store, only).map((p) => boardOf(store, p.slug, { viewerId, prStates, liveCountOnly: true }));
+export function everyProjectBoardOf(store, { only = null, viewerId = null, prStates = null, hangups = null } = {}) {
+  const boards = visibleProjects(store, only).map((p) => boardOf(store, p.slug, { viewerId, prStates, liveCountOnly: true, hangups }));
   const raw = new Map(boards.flatMap((b) => store.listTickets(b.project)).filter((t) => t.status !== LIVE).map((t) => [t.id, t]));
   const inOrder = (a, b) => compareWithinStatus(queueShapeOf(raw.get(a.id)), queueShapeOf(raw.get(b.id)));
   const own = (b) => (x) => ({ ...x, project: b.project, projectName: b.projectName });
@@ -630,6 +633,7 @@ export function everyProjectBoardOf(store, { only = null, viewerId = null, prSta
     project: null,
     projectName: ALL_PROJECTS_NAME,
     all: true,
+    hangupsCheckedAt: hangups ? hangups.checkedAt() : null,
     projects: boards.map((b) => ({ slug: b.project, name: b.projectName, operator: b.operator, topics: b.topics, tags: b.tags })),
     columns: STAGE_ORDER.map((name, i) => ({
       status: name,
@@ -670,7 +674,7 @@ function laneOf(name) {
  * history that set its status (or filed it) to that status. Its last change
  * (`updatedAt`) when the history records no such step.
  */
-function stageSinceOf(store, ticket) {
+export function stageSinceOf(store, ticket) {
   let at = null;
   for (const e of store.listEvents(ticket.id)) {
     if ((e.field === 'status' || e.field === 'created') && e.to === ticket.status) at = e.at;
@@ -797,7 +801,7 @@ function holdOf(store, ticket) {
   return reasons.length ? { reasons } : null;
 }
 
-export function consoleOf(store, { only = null, pipeline = null, prStates = null, now = Date.now() } = {}) {
+export function consoleOf(store, { only = null, pipeline = null, prStates = null, now = Date.now(), hangups = null } = {}) {
   const projects = visibleProjects(store, only);
   const lanes = pipeline?.stages ? new Map(pipeline.stages.map((s) => [s.job, s])) : null;
   const rank = new Map(STAGE_ORDER.map((name, i) => [statusOf(name), i]));
@@ -834,7 +838,8 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
       // The map's Live area shows the last day's launches only (SP-333).
       if (done && !(now - Date.parse(stageSince) <= CONSOLE_LIVE_MS)) continue;
       // One verdict for the ring and the next change, so a tile says "You" exactly when Waiting on You lists it.
-      const move = whoseMove(t, commentsOf(store, t.id), { operatorId: project.operator, prStates });
+      const comments = commentsOf(store, t.id);
+      const move = whoseMove(t, comments, { operatorId: project.operator, prStates });
       rows.push({
         ticket: t,
         out: {
@@ -847,6 +852,8 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
           assignee: nameOf(t.assignee),
           updatedAt: t.updatedAt,
           stageSince,
+          // The hang-up check's answer for the ticket, or null (tracker/hangups.mjs).
+          hangup: hangups ? hangups.hangupFor(t, comments) : null,
           // How many times the ticket's status changed to Rework: the Console shades its tile by it.
           sentBack: sentBackOf(store, t),
           waitingOnOperator: move.waiting,
@@ -870,6 +877,7 @@ export function consoleOf(store, { only = null, pipeline = null, prStates = null
   return {
     projects: projects.map((p) => ({ slug: p.slug, name: p.name, prefix: p.prefix, logo: p.logo ?? null })),
     tickets: rows.map((r) => r.out),
+    hangupsCheckedAt: hangups ? hangups.checkedAt() : null,
     // SP-668: the filter bar's Topic picker and class filters, the same choices List and Lanes offer.
     topics: projects.flatMap((p) => projectTopicsOf(store, p.slug).map((x) => ({ ...x, project: p.slug, projectName: p.name }))),
     classes: CLASS_FILTERS,
