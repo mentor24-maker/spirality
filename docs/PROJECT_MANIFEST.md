@@ -72,6 +72,8 @@ What each version added:
     version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-662, 2026-12-21):
     `rebuildableIgnored`. A version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-812, 2026-12-28):
+    `slimmableFolders`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-664, 2026-12-21):
     `tempLeftoverPrefixes`. A version 2 manifest needs no change.
 
@@ -365,6 +367,21 @@ and names them.
 - **Required**: no
 - **Default**: none (`null`): ignored files are not checked
 - **Example**: `["*.log", "dist"]`
+
+### `slimmableFolders`
+
+Build-output folders (git-ignored, rebuilt by the project's own install or
+build) that the disk manager may delete from an idle worktree when free space
+runs low (SP-812, `docs/LOOP_ENGINEERING.md`, "Slimming"). `node_modules`,
+`.next`, `.nuxt`, `.turbo` and `.svelte-kit` are always on the list. Same
+matching as `rebuildableIgnored`. Never `.env*` or `supabase/`, whatever is
+listed. A folder that is not packages or build output (a link to a hosting
+project, say) does not belong here.
+
+- **Kind**: list of text (may be empty)
+- **Required**: no
+- **Default**: `[]` (the built-in names only)
+- **Example**: `["dist", "build"]`
 
 ### `tempLeftoverPrefixes`
 

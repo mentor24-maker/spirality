@@ -79,7 +79,9 @@ echo "${LOOP_RUNNER_PID:-}"
 2. **Check out the PR in a worktree.** Reuse the build worktree if it is still
    there, or add one from the PR branch:
    `git worktree add .claude/worktrees/<slug>-review -b <branch>-review origin/<branch>`.
-   Run `npm ci` if there is a lockfile. Merge `origin/main` in first so you
+   Run `npm ci` if there is a lockfile (always for a reused worktree: when the
+   disk ran low the relay may have deleted its `node_modules` and build output,
+   SP-812). Merge `origin/main` in first so you
    test the code as it would land.
 
    **A conflict is a fast send-back.** If `get` shows `main: ... conflict`

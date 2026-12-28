@@ -39,6 +39,7 @@ function scratch(t) {
     '[ -n "${NPM_SLEEP:-}" ] && sleep "$NPM_SLEEP"',
     'echo "removed wt-one (branch wt-one deleted)"',
     'echo "kept wt-two: ACTIVE"',
+    '[ -z "${NPM_SLIM:-}" ] || echo "$NPM_SLIM"',
     '[ "${NPM_COUNT-x}" = "" ] || echo "${NPM_COUNT:-1 removed, 1 kept, 0 failed}"',
     'echo "  tracker: 2 request(s) this run" >&2',
     'exit "${NPM_EXIT:-0}"',
@@ -269,7 +270,7 @@ test('the sweep clears each wizard project from Spirality\'s folder with its own
   const r = sweep(s);
   const calls = s.calls();
   assert.equal(calls.length, 2, calls.join('\n'));
-  assert.match(calls[0], new RegExp(`^${s.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} project=.*projects/alpha run --silent clickup -- stale-worktrees --remove$`));
+  assert.match(calls[0], new RegExp(`^${s.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} project=.*projects/alpha run --silent clickup -- stale-worktrees --remove --no-slim$`));
   assert.match(calls[1], /project=.*projects\/beta /);
   assert.match(r.stdout, /^\[relay\] worktrees \(alpha\): 1 removed, 1 kept, 0 failed \(each worktree's line is in .*logs\/alpha-worktree-cleanup\.log\)$/m);
   assert.match(r.stdout, /^\[relay\] worktrees \(beta\): 1 removed/m);
@@ -315,7 +316,7 @@ test('a project with no manifest is said once a day as skipped and the others st
 test('a dry run sweeps every project with --dry-run and writes no stamp or log', (t) => {
   const s = sweepScratch(t, { alpha: true, bare: false });
   const r = sweep(s, ['--dry-run'], { NPM_COUNT: '4 would be removed, 1 kept, 0 failed' });
-  assert.match(s.calls()[0], /stale-worktrees --remove --dry-run$/);
+  assert.match(s.calls()[0], /stale-worktrees --remove --dry-run --no-slim$/);
   assert.match(r.stdout, /^\[relay\] worktrees \(alpha\): 4 would be removed, 1 kept, 0 failed \(a dry run/m);
   assert.match(r.stdout, /skipped .*com\.bare\.relay\.plist/);
   assert.equal(existsSync(join(s.repo, 'logs', 'alpha-relay.worktree-cleanup')), false);
@@ -689,4 +690,19 @@ test('a dry run, and --no-bus, post nothing and write no stamp (SP-807)', (t) =>
   const f = sweepScratch(t, { gamma: true });
   uncleared(f, ['--dry-run']);
   assert.ok(!existsSync(logf(f, 'gamma-relay.worktree-firstseen')), 'a dry run writes no first-seen time');
+});
+
+test('a failed slimming is named as such, counts as a failed run, and a clean one resets the count (SP-812)', (t) => {
+  const s = scratch(t);
+  const r1 = run(s, [], { NPM_EXIT: '1', NPM_COUNT: '1 removed, 2 kept, 0 failed', NPM_SLIM: 'packages cleared: 1 worktree, 1.0 GB recovered, 2 failed' });
+  assert.match(r1.stdout, /\[relay\] worktrees: packages cleared: 1 worktree, 1\.0 GB recovered, 2 failed/);
+  assert.match(r1.stdout, /exit 1: 2 worktree\(s\) could not have their packages cleared/);
+  assert.doesNotMatch(r1.stdout, /git refused some removals/);
+  assert.equal(s.failures().split(' ')[0], '1', 'counted as a failed run');
+  run(s, [], { NPM_EXIT: '1', NPM_COUNT: '1 removed, 2 kept, 0 failed', NPM_SLIM: 'packages cleared: 1 worktree, 1.0 GB recovered, 2 failed' });
+  assert.equal(s.busCalls().length, 1, 'the second one in a row posts');
+  const ok = scratch(t);
+  const r = run(ok, [], { NPM_COUNT: '1 removed, 2 kept, 0 failed', NPM_SLIM: 'packages cleared: 3 worktrees, 2.1 GB recovered, 0 failed' });
+  assert.match(r.stdout, /packages cleared: 3 worktrees, 2\.1 GB recovered, 0 failed/);
+  assert.equal(ok.failures(), null);
 });

@@ -673,6 +673,25 @@ with a `kept` line naming the first file or program, when:
 
 A closed pull request, or none, keeps the rules above.
 
+**Slimming (SP-812).** Only below the disk manager's first level (`disk.clean-gb`,
+50 GB by default), the same `--remove` run also clears the worktrees it kept:
+oldest idle first, it deletes their installed packages and build output (git-ignored
+folders named `node_modules`, `.next`, `.nuxt`, `.turbo`, `.svelte-kit` or on the
+manifest's `slimmableFolders`; never a file, `.env*`, `supabase/` or anything else
+the clean-up's wider rebuildable list holds) and stops the moment free space is back
+above the limit. Idle means nothing in it changed for six hours, no program uses it
+(Docker mounts included), it is not locked, it has a pull request, and its ticket was
+read and is not in Building (the ticket, the last-used time, the files and the
+programs are read again just before each deletion; a folder written in the last six
+hours, a root-level `node_modules` aside, counts as in use; a nested `node_modules`,
+a listed folder holding a `.env*` or `supabase` file, and a pull request naming no
+ticket are all kept; it stops starting new worktrees 600 seconds into the command;
+`--no-slim`, which the sweep for projects on their own copy of the loop passes, turns
+it off). A pass that takes such a worktree up again always runs
+`npm ci` first (both skills say so), because a run stopped part way can leave a
+half-deleted `node_modules`. One line, `packages cleared: N worktrees, X recovered,
+F failed`, goes to the log and the relay line.
+
 `--dry-run` prints the same lines as `would remove ...` and runs no git
 removal and no branch delete. A count line ends it: removed, kept, failed,
 and the space recovered, measured before each removal.

@@ -161,17 +161,18 @@ relay_worktree_cleanup_note_run() {
 }
 
 run_relay_worktree_cleanup() {
-  local repo="$1" limit="$2" stamp_file="$3" log_file="$4" dry="" nobus="" flag status out count
+  local repo="$1" limit="$2" stamp_file="$3" log_file="$4" dry="" nobus="" noslim="" flag status out count
   local args=(stale-worktrees --remove)
   shift 4
   for flag in "$@"; do
-    case "$flag" in --dry-run) dry="--dry-run" ;; --no-bus) nobus=yes ;; esac
+    case "$flag" in --dry-run) dry="--dry-run" ;; --no-bus) nobus=yes ;; --no-slim) noslim=yes ;; esac
   done
   if [ "$dry" = "--dry-run" ]; then
     args+=(--dry-run)
   elif ! relay_worktree_cleanup_due "$stamp_file"; then
     return 0
   fi
+  [ -n "$noslim" ] && args+=(--no-slim)
   [ -z "$dry" ] && rm -f "$stamp_file.force"
   # Where the command's lines go: the log file, or for a dry run (which
   # writes nothing) a temporary one removed below.
@@ -195,6 +196,17 @@ run_relay_worktree_cleanup() {
   count="$(grep -E '^[0-9]+ (removed|would be removed), [0-9]+ kept, [0-9]+ failed(, [0-9.]+ (KB|MB|GB) (recovered|would be recovered)( \([0-9]+ not measured\))?)?$' "$out" 2>/dev/null | tail -1)"
   # The sweep names the project it is clearing: `[relay] worktrees (<slug>):`.
   local tag="worktrees${RELAY_WORKTREE_CLEANUP_LABEL:+ ($RELAY_WORKTREE_CLEANUP_LABEL)}"
+  # Below the disk manager's first level the same command also clears idle
+  # worktrees' installed packages and build output (SP-812): its own line, which
+  # the daily disk line and the log search "packages cleared" read.
+  local slim_line
+  slim_line="$(grep -E '^packages cleared: [0-9]+ worktrees?, ' "$out" 2>/dev/null | tail -1)"
+  [ -n "$slim_line" ] && echo "[relay] $tag: $slim_line"
+  # A failed slimming exits 1 while the removals' own count says 0 failed: read
+  # its failed count too, so the run is reported and counted as failed.
+  local slim_failed=0
+  [ -n "$slim_line" ] && slim_failed="$(printf '%s\n' "$slim_line" | sed -n 's/.*, \([0-9][0-9]*\) failed.*/\1/p')"
+  slim_failed="${slim_failed:-0}"
   local where="each worktree's line is in $log_file"
   [ -n "$dry" ] && where="a dry run: nothing removed, nothing written"
   if [ "$status" -ne 124 ] && [ -n "$count" ]; then
@@ -202,11 +214,17 @@ run_relay_worktree_cleanup() {
     if [ "$status" -eq 0 ]; then
       echo "[relay] $tag: $count ($where)"
     else
-      echo "[relay] $tag: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again in an hour."
+      if [[ "$count" == *", 0 failed"* ]] && [ "$slim_failed" -gt 0 ]; then
+        echo "[relay] $tag: $count (exit $status: $slim_failed worktree(s) could not have their packages cleared, each one a FAILED line; $where). They are tried again in an hour."
+      else
+        echo "[relay] $tag: $count (exit $status: git refused some removals, each one a FAILED line; $where). They are tried again in an hour."
+      fi
     fi
     [ -z "$dry" ] && relay_worktree_cleanup_stamp "$stamp_file"
     if [[ "$count" != *", 0 failed"* ]]; then
       relay_worktree_cleanup_note_run "$stamp_file.failures" failed "$count (exit $status: git refused some removals)" "$tag" "$repo" "$log_file" "$dry" "$nobus"
+    elif [ "$slim_failed" -gt 0 ]; then
+      relay_worktree_cleanup_note_run "$stamp_file.failures" failed "$count; $slim_line (exit $status: packages were not cleared)" "$tag" "$repo" "$log_file" "$dry" "$nobus"
     else
       relay_worktree_cleanup_note_run "$stamp_file.failures" ok "" "$tag" "$repo" "$log_file" "$dry" "$nobus"
     fi
@@ -249,6 +267,9 @@ run_relay_worktree_sweep() {
         # 3.2 under `set -u` ends the script on a bare "${empty[@]}": on
         # 2026-12-15 that stopped every relay pass before its END line (SP-597).
         pflags=("${flags[@]+"${flags[@]}"}")
+        # The sweep is for projects on their own copy of the loop: its build skill does not
+        # reinstall packages in a reused worktree, so their packages are never slimmed (SP-812).
+        pflags+=(--no-slim)
         local pbus=""
         if pbus="$(cd "$repo" && SPIRALITY_PROJECT="$b" SPIRALITY_ACCEPT_UNVERSIONED_MANIFEST=1 node "$repo/scripts/project_config.mjs" busProject 2>/dev/null </dev/null)" && [ -z "$pbus" ]; then
           pflags+=(--no-bus)
