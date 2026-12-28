@@ -87,7 +87,7 @@ run_relay_temp_leftovers() {
     esac
   else
     echo "[relay] $label: the sweep FAILED (exit $status: it printed no count line; $where). The relay pass carries on and its verdict is unchanged."
-    [ -n "$dry" ] && sed -n 's/^\(..*\)$/[relay] $label said: \1/p' "$out"
+    [ -n "$dry" ] && while IFS= read -r said_line; do [ -n "$said_line" ] && echo "[relay] $label said: $said_line"; done < "$out"
   fi
   if [ -n "$dry" ] && [ "$out" != "/dev/null" ]; then rm -f "$out"; fi
   return 0

@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sweep, readManifestStarts, readManifestTicketPrefix, entriesInUse, registeredWorktrees, containerMounts, touchesAny } from './temp_leftovers.mjs';
+import { sweep, readManifestStarts, readManifestTicketPrefix, entriesInUse, registeredWorktrees, containerMounts, touchesAny, realPathOfNearest } from './temp_leftovers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, 'temp_leftovers.mjs');
@@ -256,12 +256,26 @@ test('registeredWorktrees and containerMounts: answers, and null on any failed r
     if (args[0] === 'ps') return calls.ps;
     return calls.inspect;
   };
-  assert.deepEqual([...containerMounts({ run: docker({ ps: { status: 0, stdout: 'abc\n' }, inspect: { status: 0, stdout: '/tmp/sp1\n\n/x\n' } }) })], ['/tmp/sp1', '/x']);
+  { const m = containerMounts({ run: docker({ ps: { status: 0, stdout: 'abc\n' }, inspect: { status: 0, stdout: '/tmp/sp1\n\n/x\n' } }) }); assert.ok(m.has('/tmp/sp1') && m.has('/x')); }
   assert.equal(containerMounts({ run: docker({ ps: { status: 0, stdout: '' } }) }).size, 0);
   assert.equal(containerMounts({ run: docker({ ps: { status: 1, stdout: '' } }) }), null);
   assert.equal(containerMounts({ run: docker({ ps: { status: 0, stdout: 'abc\n' }, inspect: { status: 1, stdout: '' } }) }), null);
   assert.equal(containerMounts({ run: docker({ ps: { error: Object.assign(new Error('x'), { code: 'ENOENT' }) } }) }).size, 0);
   assert.equal(containerMounts({ run: docker({ ps: { error: Object.assign(new Error('x'), { code: 'EACCES' }) } }) }), null);
+});
+
+test('containerMounts adds the real path of a mount given through a linked parent, even for a missing source', () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'temp-leftovers-test-')));
+  const real = join(base, 'real');
+  mkdirSync(real);
+  symlinkSync(real, join(base, 'link'));
+  const run = (cmd, args) => (args[0] === 'ps' ? { status: 0, stdout: 'abc\n' } : { status: 0, stdout: `${join(base, 'link', 'sp990r1')}\n` });
+  const got = containerMounts({ run });
+  assert.ok(got.has(join(base, 'link', 'sp990r1')));
+  assert.ok(got.has(join(real, 'sp990r1')), 'the real path of a source that no longer exists is added');
+  assert.equal(touchesAny(join(real, 'sp990r1'), got), true);
+  assert.equal(realPathOfNearest('/nonexistent-root-xyz/a/b'), '/nonexistent-root-xyz/a/b');
+  rmSync(base, { recursive: true, force: true });
 });
 
 test('touchesAny matches the folder, inside it and holding it, by whole name', () => {

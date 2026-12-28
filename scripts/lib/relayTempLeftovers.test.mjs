@@ -113,3 +113,14 @@ test('the /private/tmp sweep passes --ticket-names and prints its own labelled c
   assert.match(r.stdout, /^\[relay\] temp leftovers \(\/private\/tmp\): 3 removed, 1 kept, 0 failed, 12 MB recovered \(/m);
   assert.match(r.stdout, /returned 0/);
 });
+
+test('a failed dry run prints what the sweep said under the real label, for both sweeps', (t) => {
+  for (const fn of ['run_relay_temp_leftovers', 'run_relay_tmp_ticket_leftovers']) {
+    const s = scratch(t);
+    const r = spawnSync('bash', ['-c', `source "$1"; shift; ${fn} "$@"; echo "returned $?"`, 'x', LIB, s.repo, '30', s.stamp, s.log, '/agents', '/the/project', '--dry-run'], {
+      encoding: 'utf8', env: { ...process.env, SWEEP_EXIT: '3', SWEEP_COUNT: '', RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2' },
+    });
+    assert.match(r.stdout, /\[relay\] temp leftovers[^\n]* said: ophandoff-: 3 removed, 1 kept/, fn);
+    assert.doesNotMatch(r.stdout, /\$label/, fn);
+  }
+});

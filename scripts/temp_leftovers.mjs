@@ -105,8 +105,27 @@ export function containerMounts({ run = spawnSync } = {}) {
   if (ids.length === 0) return mounts;
   const r = run('docker', ['inspect', '--format', '{{range .Mounts}}{{println .Source}}{{end}}', ...ids], { encoding: 'utf8', timeout: 60000 });
   if (r.error || r.status !== 0 || typeof r.stdout !== 'string') return null;
-  for (const line of r.stdout.split('\n')) if (line.trim()) mounts.add(line.trim());
+  for (const line of r.stdout.split('\n')) {
+    const src = line.trim();
+    if (!src) continue;
+    mounts.add(src);
+    const real = realPathOfNearest(src);
+    if (real) mounts.add(real);
+  }
   return mounts;
+}
+
+/** The real path of `p`, resolving its nearest existing parent when `p` itself is gone (`/tmp/x` becomes `/private/tmp/x`). Null when nothing resolves. */
+export function realPathOfNearest(p) {
+  const tail = [];
+  let cur = p;
+  for (;;) {
+    try { return path.join(fs.realpathSync(cur), ...tail.reverse()); } catch { /* try the parent */ }
+    const up = path.dirname(cur);
+    if (up === cur) return null;
+    tail.push(path.basename(cur));
+    cur = up;
+  }
 }
 
 /** Is `entry` one of `paths`, inside one, or holding one? Prefix tests are by whole folder name. */
