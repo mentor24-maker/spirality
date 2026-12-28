@@ -516,6 +516,13 @@ if declare -F run_relay_worktree_cleanup >/dev/null; then
     run_relay_worktree_sweep "$REPO" "${RELAY_WORKTREE_CLEANUP_LIMIT_SECONDS:-900}" "$LOG_DIR" \
       "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" "$LOG_DIR/$LANE-relay.worktree-sweep-note" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
   fi
+  # And the alarm (SP-807): any project, Spirality included, whose clean-up has
+  # not finished in a day puts one ALARM: message a day on Spirality's bus.
+  # Only Spirality's own relay; it never changes this pass's verdict.
+  if [ -n "$OWN" ] && declare -F run_relay_uncleared_check >/dev/null; then
+    run_relay_uncleared_check "$REPO" "$LOG_DIR" \
+      "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
+  fi
 fi
 
 # Then, once a day, Spirality's own relay sweeps the Mini's temporary folder
