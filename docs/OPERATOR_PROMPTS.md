@@ -40,6 +40,6 @@ never auto-merge, are in [LOOP_CONTRACT.md](LOOP_CONTRACT.md), "The auto-merge
 lanes". Prompts that ship in the same pull request as page or loop code wait
 for his word with it.
 
-**Take out secrets and private details before opening the pull request.** The
-text is public from the moment its branch is pushed, so neither the review nor
-the hour's wait can protect it.
+**Take out secrets and private details before committing.** The text is public
+from the moment its branch is pushed, so neither the review nor the hour's wait
+can protect it.
