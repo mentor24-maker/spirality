@@ -35,7 +35,7 @@
   main textarea { min-height: 6rem; }
   /* The 16-pixel text needs the room 12 pixels had: dropdowns grow to fit their longest word. */
   body main select { min-width: 7rem; max-width: 100%; }
-  body main :is(.tasks-bar, form.report-scope, form.usage-filter, .waiting-filters) select, body main .tasks-bar .search-filters select { width: auto !important; }
+  body main :is(.tasks-bar, form.report-scope, form.usage-filter) select, body main .tasks-bar .search-filters select { width: auto !important; }
   main input[type="checkbox"], main input[type="radio"] { min-width: 1.5rem; min-height: 1.5rem; }
 
   /* The Pipeline Stages pod fits: its stages wrap instead of running off the right edge. */
@@ -56,4 +56,34 @@
 
   /* A wide table scrolls inside its own box, never the page. */
   main :not(.table-wrap) > table:not([hidden]) { display: block; max-width: 100%; overflow-x: auto; }
+
+  /* Task Details and Waiting on You (SP-837): one column, and nothing runs past the screen. */
+  main .quick, main .quick.loop-has, main .quick.his-move { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+  main .quick > *, main .quick .act { min-width: 0; max-width: 100%; }
+  main .quick .action-pod { padding: var(--space-5); }
+  main .banner, main .quick, main .description, main .ticket-box, main dialog { overflow-wrap: anywhere; }
+  main .description :is(th, td) { overflow-wrap: break-word; }
+  main .description pre, main .quick pre, main .banner pre { max-width: 100%; box-sizing: border-box; }
+  main .description img, main .quick img { max-width: 100%; height: auto; }
+  main .quick form.words-action .row, main .quick .chat-action { flex-wrap: wrap; }
+  main .quick form.words-action .row .btn, main .quick .chat-action .btn, main .quick form.pick-action select { max-width: 100%; }
+  main .quick .status-tip { max-width: calc(100vw - var(--space-8)); }
+  dialog { max-width: calc(100vw - var(--space-6)); min-width: 0; }
+  dialog button.close { min-width: var(--tap-target); min-height: var(--tap-target); }
+
+  /* Each Waiting on You ticket is a small card: project and status on one line, then its name, then when. */
+  main .table-wrap:has(> table.tickets) { max-height: none; overflow: visible; border: 0; }
+  main table.tickets, main table.tickets tbody { display: block; max-width: 100%; overflow: visible; }
+  main table.tickets thead { display: none; }
+  main table.tickets tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); padding: var(--space-4); margin-bottom: var(--space-4); border: 1px solid var(--border-black); border-radius: var(--radius-input); }
+  main table.tickets td { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; white-space: normal; }
+  main table.tickets td.project { grid-column: 1; grid-row: 1; }
+  main table.tickets td.status { grid-column: 2; grid-row: 1; font-weight: 700; text-align: right; }
+  main table.tickets td:nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
+  main table.tickets td.when { grid-column: 1 / -1; grid-row: 3; white-space: normal; color: var(--ink-secondary); }
+  main table.tickets a { display: inline-block; min-height: var(--tap-target); line-height: var(--tap-target); }
+  main table.tickets td:nth-child(3) a { line-height: var(--leading-normal); padding: var(--space-3) 0; }
+  main .waiting-filters { flex-direction: column; align-items: stretch; width: 100%; max-width: 100%; box-sizing: border-box; }
+  main .waiting-filters :is(label, .project-picker, .status-picker, .ticket-filter, .date-picker) { flex-direction: column; align-items: stretch; width: 100%; max-width: 100%; box-sizing: border-box; }
+  body main .waiting-filters :is(select, input) { width: 100% !important; max-width: 100%; }
 }
