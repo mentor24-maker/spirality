@@ -7,12 +7,13 @@ import { openStore } from './store.mjs';
 import { startServer } from './server.mjs';
 import {
   createNotifier, DEFAULT_FROM, digestText, nextDigestAt, previousDigestAt, handOverEmail, handOverEmailLine, handOverText, imessageSender, mailEnvFromDoppler, mailSettingsFromEnv,
-  newestAsk, osascriptArgs, resendSender, SEND_SCRIPT, textSettings,
+  newestAsk, osascriptArgs, phonePageLinksOnly, resendSender, SEND_SCRIPT, textSettings,
 } from './notify.mjs';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { pageUrlOf } from './server.mjs';
+import trackerBus from '../lib/trackerBus.js';
 import { cardAsk, tabTitle } from './web/render.mjs';
 
 const PAGE = 'http://tracker.example:8787/';
@@ -857,6 +858,113 @@ test('textSettings: off on a machine that is not a Mac or has no osascript; on o
   assert.match(bare.why, /osascript is not on this machine/);
   const mac = textSettings({ platform: 'darwin', exists: () => true, run: async () => {} });
   assert.equal(typeof mac.sendText, 'function');
+});
+
+// ── Every text links only to the phone page (SP-835) ──
+
+const PUBLIC = 'https://spirality.alphire.agency';
+
+/** What reaches Messages when `text` goes through the real sender, with `run` standing in for osascript. */
+async function reachesMessages(text, logs = []) {
+  const calls = [];
+  const { sendText } = textSettings({ platform: 'darwin', exists: () => true, run: async (file, args) => { calls.push(args); return { stdout: '' }; }, pageUrl: `${PUBLIC}/`, log: (l) => logs.push(l) });
+  await sendText({ to: PHONE, text });
+  assert.equal(calls.length, 1);
+  return calls[0][calls[0].length - 1];
+}
+
+test('textSettings: a text holding any other address reaches Messages with only /mlist links, and at least one', async () => {
+  for (const link of [`${PUBLIC}/`, `${PUBLIC}/list/x`, `${PUBLIC}/t/SP-1`, `${PUBLIC}/settings`, 'http://mac-mini.local:4180/tickets/SP-1', 'https://github.com/o/r/pull/1']) {
+    const logs = [];
+    const sent = await reachesMessages(`Hello there\nSee ${link} now.`, logs);
+    const links = sent.match(/https?:\/\/\S+/g) ?? [];
+    assert.ok(links.length >= 1, `no link left for ${link}: ${sent}`);
+    for (const l of links) assert.equal(new URL(l).pathname, '/mlist', `${link} became ${sent}`);
+    assert.equal(links.includes(link), false);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].includes(PHONE), false);
+    assert.equal(logs[0].includes('Hello'), false);
+  }
+});
+
+test('textSettings: /mlist links pass unchanged and say nothing; a look-alike path does not pass', async () => {
+  for (const text of [`Go\n${PUBLIC}/mlist`, `Go\n${PUBLIC}/mlist?ticket=SP-1`]) {
+    const logs = [];
+    assert.equal(await reachesMessages(text, logs), text);
+    assert.deepEqual(logs, []);
+  }
+  const sent = await reachesMessages(`Go\n${PUBLIC}/list/mlist`);
+  assert.equal(sent, `Go\n${PUBLIC}/mlist`);
+});
+
+test('textSettings: /mlist/ with an extra slash, another host and the Mini address are not the phone page', async () => {
+  for (const link of [`${PUBLIC}/mlist/`, 'https://evil.com/mlist', 'http://127.0.0.1:4180/mlist', 'http://mac-mini.local:4180/mlist']) {
+    const sent = await reachesMessages(`Go\n${link}`);
+    assert.equal(sent, `Go\n${PUBLIC}/mlist`, `${link} became ${sent}`);
+  }
+});
+
+test('textSettings: an address with no http:// in front is taken out too, but file names and ticket ids stay', async () => {
+  for (const bare of ['spirality.alphire.agency/list/x', 'www.github.com/x', 'mac-mini.local:4180/t/SP-1', 'www.example.org']) {
+    const sent = await reachesMessages(`Look at ${bare} and notify.mjs for SP-12`);
+    assert.equal(sent, `Look at and notify.mjs for SP-12\n${PUBLIC}/mlist`, `${bare} became ${sent}`);
+  }
+});
+
+test('textSettings: a bare host with a path or a port is taken out', async () => {
+  for (const bare of ['github.com/o/r/pull/1', '127.0.0.1:4180/t/SP-1', 'localhost:4180/x', 'mac-mini:4180/t/SP-1', 'mac-mini.local/t/SP-1']) {
+    const logs = [];
+    const sent = await reachesMessages(`Look at ${bare} now`, logs);
+    assert.equal(sent, `Look at now\n${PUBLIC}/mlist`, `${bare} became ${sent}`);
+    assert.equal(logs.length, 1);
+  }
+});
+
+test('textSettings: file names and repository paths stay exactly as written, with no log line', async () => {
+  for (const words of ['Stop .claude/settings.local.json from reaching a commit', 'Load .env.local before the preview starts', 'Edit tracker/notify.mjs and docs/PLAN.md at 10:30']) {
+    const logs = [];
+    const text = `${words}\n${PUBLIC}/mlist`;
+    assert.equal(await reachesMessages(text, logs), text);
+    assert.deepEqual(logs, []);
+  }
+});
+
+test('textSettings: a bare .local name, a port after a plain word, and file-name pairs stay exactly as written', async () => {
+  for (const words of ['Alarm on Spirality from mac-mini.local', 'Open mac-mini.local.', 'relay exit:127 status:500', 'crash at notify.mjs:857 now', 'CLAUDE.md/DOCTRINE.md differ', 'Fix Node.js/Bash check']) {
+    const logs = [];
+    const text = `${words}\n${PUBLIC}/mlist`;
+    assert.equal(await reachesMessages(text, logs), text, words);
+    assert.deepEqual(logs, [], words);
+  }
+});
+
+test('textSettings: an alarm text built by alarmText from a mac-mini.local post arrives exactly as built', async () => {
+  const text = trackerBus.alarmText({ projectName: 'Spirality', text: '**From mac-mini.local** · 8:45 PM\nwatchdog tripped', pageUrl: PUBLIC });
+  const logs = [];
+  assert.equal(await reachesMessages(text, logs), text);
+  assert.deepEqual(logs, []);
+});
+
+test('textSettings: a text with nothing to take out keeps its spacing and logs nothing; a missing link added logs once', async () => {
+  const logs = [];
+  const text = `Two  spaces  here\n\n${PUBLIC}/mlist`;
+  assert.equal(await reachesMessages(text, logs), text);
+  assert.deepEqual(logs, []);
+  assert.equal(phonePageLinksOnly('Two  spaces', PUBLIC).changed, true);
+});
+
+test('phonePageLinksOnly: an address with no phone link left gets one; no public address means none is added', () => {
+  assert.deepEqual(phonePageLinksOnly('no links here', PUBLIC), { text: `no links here\n${PUBLIC}/mlist`, changed: true });
+  assert.equal(phonePageLinksOnly(`x ${PUBLIC}/t/SP-1`, null).text, 'x');
+});
+
+test('textSettings: a fault in the check is logged and thrown, and nothing is sent', async () => {
+  const logs = [];
+  const calls = [];
+  const { sendText } = textSettings({ platform: 'darwin', exists: () => true, run: async () => { calls.push(1); }, pageUrl: PUBLIC, log: (l) => logs.push(l) });
+  await assert.rejects(() => sendText({ to: PHONE, text: { toString() { throw new Error('boom'); } } }), /link check/);
+  assert.equal(calls.length, 0);
+  assert.match(logs[0], /NOT sent/);
 });
 
 // ── The bus alarm text (SP-163, Dane's choice D: a text for alarms only) ──

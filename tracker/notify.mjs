@@ -858,12 +858,113 @@ export function imessageSender({ run, osascript = 'osascript', timeoutMs = 30_00
 }
 
 /**
+ * An address in a text: from http(s):// or a bare www. to the next space or
+ * closing mark; or, with no scheme, a whole `.local` host name (the home
+ * network's names) with a port or a path, a dotted host name followed by a
+ * path (not one ending like a file), a host followed by a port and a path, or
+ * localhost or an IPv4 address with a port of three to five digits. A bare name
+ * must not start straight after a word character, dot, slash, @ or hyphen,
+ * so file names (settings.local.json, .env.local, tracker/notify.mjs) and
+ * times (10:30) are left alone.
+ */
+const PATH = '(?:\\/[^\\s<>"\'`)\\]]*)';
+const BARE_START = '(?<![\\w./@-])';
+const FILE_ENDINGS = 'js|mjs|cjs|ts|json|md|sh|sql|css|html|yml|txt|log';
+const TEXT_LINK = new RegExp([
+  '(?:https?:\\/\\/|www\\.)[^\\s<>"\'`)\\]]+',
+  // A `.local` name counts only with a port or a path: a bare "from mac-mini.local" in an alarm stays.
+  `${BARE_START}[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.local(?![\\w-]|\\.\\w)(?::\\d+${PATH}?|${PATH})`,
+  // Any host with a port needs a path after it ("relay exit:127" and "notify.mjs:857" are not addresses).
+  `${BARE_START}[a-z0-9-]+(?:\\.[a-z0-9-]+)*:\\d{3,5}(?![\\w-])${PATH}`,
+  // localhost and IPv4 addresses count with a port alone.
+  `${BARE_START}(?:localhost|\\d{1,3}(?:\\.\\d{1,3}){3}):\\d{3,5}(?![\\w-])${PATH}?`,
+  // A dotted name then a path, unless the name ends like a file (CLAUDE.md/DOCTRINE.md, Node.js/Bash).
+  `${BARE_START}(?:[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?!(?:${FILE_ENDINGS})(?![a-z0-9]))[a-z]{2,}|\\d{1,3}(?:\\.\\d{1,3}){3})${PATH}`,
+].join('|'), 'gi');
+
+/** The `host[:port]` of a page address, or null. */
+function hostOf(pageUrl) {
+  try { return new URL(String(pageUrl)).host.toLowerCase(); } catch { return null; }
+}
+
+/**
+ * True when `link` is the phone page: the path is exactly `/mlist` (no extra
+ * slash), whatever the query, and, when `pageUrl` is known, on that origin.
+ */
+function isPhonePageLink(link, pageUrl) {
+  try {
+    const url = new URL(link);
+    if (url.pathname !== '/mlist') return false;
+    return !pageUrl || url.origin === new URL(String(pageUrl)).origin;
+  } catch { return false; }
+}
+
+/**
+ * The text with every address that is not the phone page taken out of the
+ * words, and a phone page link added when none is left (`pageUrl`, the
+ * tracker's public address). Returns `{ text, changed }`; `changed` is true
+ * only when a link was taken out or one was added, and a text with nothing
+ * to take out keeps its spacing. Only a path of exactly `/mlist` on the
+ * public address passes; `/mlist/`, `/list/mlist`, the front page and other
+ * hosts do not. A bare `www.` address, a `.local` name and the public
+ * address's own host name without `https://` are taken out too. No address
+ * is written here: the added link is built from `pageUrl`.
+ */
+export function phonePageLinksOnly(text, pageUrl) {
+  const original = String(text ?? '');
+  const ownHost = hostOf(pageUrl);
+  const bareOwn = ownHost ? new RegExp(`(?<![\\w./@-])${ownHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])(?:\\/[^\\s<>"'\`)\\]]*)?`, 'gi') : null;
+  let kept = 0;
+  let removed = 0;
+  const strip = (found) => {
+    const trail = found.match(/[.,;:!?]+$/)?.[0] ?? '';
+    const link = trail ? found.slice(0, -trail.length) : found;
+    if (/^https?:\/\//i.test(link) && isPhonePageLink(link, pageUrl)) { kept += 1; return found; }
+    removed += 1;
+    return trail;
+  };
+  let stripped = original.replace(TEXT_LINK, strip);
+  if (bareOwn) stripped = stripped.replace(bareOwn, (found) => (/^https?:\/\//i.test(found) ? found : strip(found)));
+  let out = stripped;
+  if (removed) {
+    const lines = original.split('\n');
+    out = stripped.split('\n').map((line) => line.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/, '')).filter((line, i, all) => line.trim() || (i > 0 && i < all.length - 1 && all[i - 1].trim() && lines[i]?.trim() === '')).join('\n').trim();
+  }
+  let added = false;
+  if (!kept && pageUrl) { out = `${out}\n${String(pageUrl).replace(/\/+$/, '')}/mlist`.trim(); added = true; }
+  return { text: out, changed: removed > 0 || added };
+}
+
+/**
+ * `sendText` wrapped so the finished text only ever links to the phone page
+ * (SP-835): the one place every tracker text passes through. A text it had
+ * to change is still sent, with one log line that holds neither the number
+ * nor the text. A fault in the check is logged and the text is not sent,
+ * thrown like a failed send so the caller's retry rules apply.
+ */
+export function phoneLinksSender(sendText, { pageUrl, log = () => {} } = {}) {
+  return async function sendPhoneLinksOnly({ to, text }) {
+    let checked;
+    try {
+      checked = phonePageLinksOnly(text, pageUrl);
+    } catch (err) {
+      log(`text link check: NOT sent, the check failed (${err.message}).`);
+      throw new Error(`the link check on the text failed: ${err.message}`);
+    }
+    if (checked.changed) log('text link check: a text was changed so it links only to the phone page before it was sent.');
+    return sendText({ to, text: checked.text });
+  };
+}
+
+/**
  * The text settings: `{ sendText }`, or `{ sendText: null, why }` when this
  * machine cannot send one (not a Mac, or no osascript). Whether a project
- * gets texts is its own alert phone's business, decided per hand-over.
+ * gets texts is its own alert phone's business, decided per hand-over. Every
+ * text goes through `phoneLinksSender`; `pageUrl` is the address a missing
+ * phone page link is added from.
  */
-export function textSettings({ platform = process.platform, exists = existsSync, run, osascript = '/usr/bin/osascript' } = {}) {
+export function textSettings({ platform = process.platform, exists = existsSync, run, osascript = '/usr/bin/osascript', pageUrl = null, log = () => {} } = {}) {
   if (platform !== 'darwin') return { sendText: null, why: `this machine is not a Mac (${platform}), so there is no Messages to send from.` };
   if (!exists(osascript)) return { sendText: null, why: `${osascript} is not on this machine.` };
-  return { sendText: imessageSender({ run, osascript }) };
+  return { sendText: phoneLinksSender(imessageSender({ run, osascript }), { pageUrl, log }) };
 }
