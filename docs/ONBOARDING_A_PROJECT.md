@@ -986,8 +986,9 @@ post rules are in [PROJECT_MANIFEST.md](PROJECT_MANIFEST.md) and
   is copied in, so a fix reaches every project without a re-copy. A project
   set up before then still carries its copy until its own queue removes it
   (gap 1; WaveCenter is separate and keeps its own, WC-278); until then Spirality's relay clears that project's finished
-  worktrees every hour (SP-500), unless its manifest sets
-  `ownLanes` (SP-662). The project's `CLAUDE.md` and doctrine stay
+  worktrees every hour (SP-500), a manifest with
+  `ownLanes` included (SP-807), and puts an `ALARM:` on the bus when a
+  project's clean-up has gone a day unfinished. The project's `CLAUDE.md` and doctrine stay
   in the project: they are its rules for agents.
 
 ## 7. The project's Supabase database

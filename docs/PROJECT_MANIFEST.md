@@ -264,7 +264,9 @@ Spirality and reaches the tracker only through its API. With it set,
 `scripts/install_loop_runner.sh` refuses `--install`, `--uninstall` and
 `--rename-from` for the project (exit 2, with or without `--take-over`),
 `npm run clickup -- release name` refuses to name it a release (exit 2), and
-`scripts/scope_project_lanes.sh` leaves it out and makes no token. The key
+`scripts/scope_project_lanes.sh` leaves it out and makes no token. It does
+**not** stop Spirality's hourly worktree clean-up of the project's finished
+folders (SP-807). The key
 belongs in the project's own manifest, filed through its own queue.
 
 - **Kind**: text, the ticket id of the decision; `null` is the same as left out
