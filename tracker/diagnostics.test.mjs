@@ -216,6 +216,18 @@ test('Health: a lane is Green when fresh, Red when quiet, Amber when paused, nev
   } finally { m.cleanup(); }
 });
 
+test('Health: a lane held for low disk space is Amber with the reason, and Green again once a later line lifts it (SP-811)', () => {
+  const m = machine();
+  try {
+    const held = `[loop-runner] 12:00:00 held for disk space: 15.0 GB free, below the 20 GB limit for new builds; starts again above 25 GB — not starting /loop-build; a pass already running finishes\n===== ${stamp(NOW - 5 * MIN)} PAUSED /loop-build =====\n`;
+    m.write('loop-build.log', held);
+    assert.equal(m.row('Build').state, 'amber');
+    assert.match(m.row('Build').reading, /^Held for disk space: 15\.0 GB free/);
+    m.write('loop-build.log', `${held}===== ${stamp(NOW - 2 * MIN)} SKIP /loop-build (no work; Claude not started) =====\n`);
+    assert.notEqual(m.row('Build').state, 'amber');
+  } finally { m.cleanup(); }
+});
+
 test('Health: disk and memory follow the Settings page limits', () => {
   const m = machine();
   try {

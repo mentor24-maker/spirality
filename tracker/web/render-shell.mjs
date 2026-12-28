@@ -109,6 +109,7 @@ export function lowerMeridiem(text) {
 
 /** Why a stage is paused, in words: "the whole pipeline is paused", "Build is paused". */
 function pausedWords(s) {
+  if (s.paused === 'disk') return `${s.name} is held for disk space${s.held ? ` (${s.held.replace(/^held for disk space: /, '')})` : ''}`;
   return s.paused === 'pipeline' ? 'the whole pipeline is paused' : `${s.name} is paused`;
 }
 
@@ -146,7 +147,7 @@ export function renderPipelinePod(answer, timeOf, now = Date.now()) {
       title = `${s.name}: a pass is running now${s.paused ? `; ${pausedWords(s)}, so it finishes and no new one starts` : ''}`;
     } else if (s.paused) {
       shown = 'Paused';
-      title = `${s.name}: ${pausedWords(s)} on the Settings page`;
+      title = s.paused === 'disk' ? `${s.name}: ${pausedWords(s)}` : `${s.name}: ${pausedWords(s)} on the Settings page`;
     } else if (!s.logged) {
       shown = '–';
       title = `${s.name}: no passes logged yet`;

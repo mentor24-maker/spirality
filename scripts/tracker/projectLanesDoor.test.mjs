@@ -38,7 +38,7 @@ async function fixture() {
       manifestVersion: 2, workspaceId: '111', spaceId: '222', loopQueueListId: '333',
       operatorUserId: human.id, machineUserId: machine.id,
       githubRepo: 'owner/repo', dopplerProject: 'proj', dopplerConfig: 'dev',
-      launchdPrefix: 'com.example', logDir: '~/loop-logs', mergePhrases: ['merge'],
+      launchdPrefix: 'com.example', logDir: join(dir, 'logs'), mergePhrases: ['merge'],
       governancePaths: [], autoMergeLanes: [], operatorName: 'Dane', projectSlug: slug,
       legacyMachinePrefixes: [], projectScripts: {}, tracker: 'api', trackerUrl: url, trackerPrefix: prefix,
       ...extra,
@@ -48,7 +48,7 @@ async function fixture() {
   const alpha = folder('alpha', 'AL', { projectLanes: ['loop-handoff'] });
   const beta = folder('beta', 'BE', {});
   const run = (cwd, args) => new Promise((resolve) => {
-    const env = { PATH: process.env.PATH, HOME: process.env.HOME, TRACKER_TOKEN_HAND_RUN: machineToken };
+    const env = { PATH: process.env.PATH, HOME: process.env.HOME, TRACKER_TOKEN_HAND_RUN: machineToken, SPIRALITY_DISK_FREE_GB: '500' };
     const child = spawn(process.execPath, [DOOR, ...args], { cwd, env });
     let out = '';
     let err = '';

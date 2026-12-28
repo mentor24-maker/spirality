@@ -781,7 +781,7 @@ export async function drawSearch(params, { filed = null, unchecked = false, uplo
  * over plain http on the Mini, where the browser hides navigator.clipboard,
  * so off a secure page it copies from a hidden text box instead.
  */
-async function copyText(text, button) {
+export async function copyText(text, button) {
   if (window.isSecureContext && navigator.clipboard) {
     try {
       await navigator.clipboard.writeText(text);

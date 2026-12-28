@@ -394,8 +394,14 @@ the server is a later, separate decision.
 ### Dane's page
 
 Part of the MVP, not an add-on: without it Dane cannot see or answer
-anything once ClickUp is gone. Desktop browser only. Three screens, nothing
-more:
+anything once ClickUp is gone. Built for a desktop browser, and since SP-836
+every page also opens at a phone's own width (the viewport line is in
+`index.html`; `web/phone.css` holds every phone rule, all inside one
+`max-width: 960px` query, so a screen of 1024 pixels or more is unchanged). On
+a phone the header is the logo, the bell and a Menu button; Menu opens the
+seven site links, who is signed in and Sign Out, and closes on a pick, on
+Escape and on a tap outside. The alarm lines wrap to the phone's width. Three
+screens, nothing more:
 
 1. **Waiting on you**: tickets in his two statuses, across every project,
    newest first. This is the one view he uses today. A ticket he has
@@ -534,7 +540,16 @@ there refreshes it (it copies only each `SKILL.md`, removes a copy whose
 original is gone, and writes nothing when a file looks like it holds a key,
 when a name is not plain, or when it finds no commands at all); the refreshed
 copy goes in through a pull request.
-**Settings** (`/settings`) holds the stage colours and, under them,
+**Settings** (`/settings`) has a **Database Setup** tab (`#database-setup`, SP-824):
+one closed box per project listing every SQL file a loop's card asked Dane to
+run, read from the cards themselves (`tracker/sqlHandoffs.mjs`), each row with
+the file linked at the commit its card named, its ticket, when it was last
+asked for, a copy icon that puts that file's SQL on the clipboard, and Open
+Supabase (the project's optional Supabase Address, set on its edit form).
+Nothing records which files he ran, so the list says so and never marks one
+(a later ticket adds the record). Two reads serve it: `GET /sql-handoffs` and
+`GET /sql-handoffs/file`, which serves only a file and commit already on the list.
+It also holds the stage colours and, under them,
 **Pipeline Controls** (SP-224): for each project the reader may see, how
 often each lane wakes, whether the whole pipeline or one lane is paused, the
 work-in-progress cap and the model each lane runs on, every one marked
@@ -678,6 +693,19 @@ the note, and Last Good Reading is the newest `ok`. A report older than twice
 its own `--every` is **Cannot Tell**, "No report since <time>", whatever it
 last said. The same name sent again replaces it; there is no command to remove
 one yet. A report changes no ticket and sends no text or bus post.
+
+### Hung-up tickets on the pages (SP-815)
+
+`consoleOf` and `boardOf` (and the All Projects board) give each ticket
+`hangup`: null, or `{ reason, move, since, holdsUp }`. `reason` is one plain
+sentence naming no ticket, only ids; `move` says whose move it is ("Yours", "A
+hand-run session", "The build loop", "The review loop", "The relay"); `since`
+is an ISO time; `holdsUp` counts the open tickets waiting on it. Each answer
+also carries `hangupsCheckedAt`, the ISO time of the last good check, or null
+before the first. The check runs at start and every five minutes
+(`tracker/hangups.mjs`); a page read runs none. A ticket whose status changed,
+or that got a comment, after the check answers `hangup: null` at once. The
+rules are in `docs/WATCHDOGS.md`.
 
 ### Kept Runs and Filed Suggestions
 
@@ -1246,8 +1274,8 @@ on. No service, no key: Messages sends it as the Apple ID it is signed into.
 - **What it says:** `Waiting on you: <n> tickets`, each project's name
   with its `<id> <name>` lines under it, then one link to the phone page
   (`/mlist`). No status and no copy of the question: that is read on the page
-  the link opens. The `ALARM:` text from a Team chat ticket links to its
-  project's list, as before.
+  the link opens. Every text links only to `/mlist`, the `ALARM:` text from a
+  Team chat ticket included.
 - **How it is sent.** `osascript` runs a fixed AppleScript that takes the
   number and the text as arguments (`on run argv`); neither is ever pasted
   into the script, so nothing in a ticket name can become AppleScript. A send

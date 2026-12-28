@@ -153,22 +153,30 @@ export function findSqlFiles(text) {
 }
 
 /**
- * The repository paths that carry a correct run block in `text` (DOCTRINE
- * 6.5): the head line, a blank line, a GitHub link to the file by commit or
- * by `main` and nothing else, a blank line, a row of `#`, all outside a fence.
+ * Every correct run block in `text` (DOCTRINE 6.5): the head line, a blank
+ * line, a GitHub link to the file by commit or by `main` and nothing else, a
+ * blank line, a row of `#`, all outside a fence. Each is `{ file, link, repo,
+ * ref }`: the repository path, the link as written, `owner/name`, and the
+ * commit or `main` it names. One parser, so the tracker's Database Setup list
+ * (SP-824) reads blocks exactly as the card check does.
  */
-export function sqlBlockFiles(text) {
+export function sqlBlocks(text) {
   const lines = fenceLines(text);
-  const covered = [];
+  const found = [];
   const prose = (i) => (lines[i] && lines[i].role === 'prose' ? lines[i].line.trim() : null);
   for (let i = 0; i < lines.length; i += 1) {
     if (prose(i) !== SQL_BLOCK_HEAD) continue;
     if (prose(i + 1) !== '' || prose(i + 3) !== '' || !SQL_BLOCK_ROW.test(prose(i + 4) ?? '')) continue;
     const link = prose(i + 2) ?? '';
     const m = new RegExp(`^${GITHUB_SQL_LINK.source}$`, 'i').exec(link);
-    if (m && isCommitOrMain(m[1])) covered.push(m[2]);
+    if (m && isCommitOrMain(m[1])) found.push({ file: m[2], link, repo: /^https:\/\/github\.com\/([^/]+\/[^/]+)\//i.exec(link)?.[1] ?? null, ref: m[1] });
   }
-  return covered;
+  return found;
+}
+
+/** The repository paths that carry a correct run block in `text` (sqlBlocks). */
+export function sqlBlockFiles(text) {
+  return sqlBlocks(text).map((b) => b.file);
 }
 
 /**

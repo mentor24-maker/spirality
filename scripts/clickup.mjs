@@ -32,7 +32,8 @@ import { readFileSync, writeFileSync, existsSync, statSync, unlinkSync, mkdirSyn
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir, hostname } from 'node:os';
-import { join as joinPath, basename, extname, resolve as resolvePath } from 'node:path';
+import { join as joinPath, basename, extname, resolve as resolvePath, dirname } from 'node:path';
+import { laneFile } from './lib/laneFiles.mjs';
 import {
   DISPLAY, STAGE_ORDER, CLAIMABLE_BY_BUILD, OPERATOR_STATUSES, BUILDING, NEEDS_YOUR_INPUT, QUEUED, LIVE, PRIORITY_VALUE,
   isClaimableByBuild, isOperatorStatus, isReadyToLaunch, claimOrder, compareWithinStatus, statusOf, TERMINAL_STATUSES,
@@ -56,6 +57,7 @@ import { filedTrackerUrl, machineSenderTag } from '../lib/substrateConfig.js';
 // The auto-merge lanes (SP-202): the pass, and the ledger's file IO.
 import { runLanePass, isMergeDigestAlarm } from '../lib/relayAutoMerge.js';
 import { readLedgerFile, saveLedgerIfReadable } from '../lib/autoMergeLedgerFile.js';
+import { classifyCommitRuns, newestFinishedBuild } from '../lib/autoMergeLane.js';
 import { readLeaseFile, saveLeaseIfReadable } from '../lib/mergeWindowLeaseFile.js';
 import { windowDecision } from '../lib/mergeWindowLease.js';
 
@@ -1250,19 +1252,43 @@ function laneIo(repo) {
       try { return { ok: true, pr: JSON.parse(view.stdout) }; } catch { return { ok: false, why: 'gh returned non-JSON' }; }
     },
     postNotice: postLaneNotice,
+    // Main's newest FINISHED build, with the commit it ran on (SP-832): the
+    // relay holds a pass when it is red and is not an auto-merged change's own.
     mainBuildIsRed: (onRepo) => {
-      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--limit', '1', '--json', 'conclusion,status,createdAt']);
+      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--limit', '30', '--json', 'conclusion,status,createdAt,headSha,event']);
       if (!out.ok) return { known: false, red: false, why: 'could not read the build history for main' };
       try {
-        const last = JSON.parse(out.stdout)[0];
-        if (!last) return { known: true, red: false };
-        // A run still going is not a red run.
-        if (String(last.status || '').toUpperCase() !== 'COMPLETED') return { known: true, red: false };
-        const c = String(last.conclusion || '').toUpperCase();
-        return { known: true, red: !['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(c), at: Number(new Date(last.createdAt)) || 0 };
+        const runs = JSON.parse(out.stdout);
+        if (!Array.isArray(runs)) return { known: false, red: false, why: 'the build history for main was unparseable' };
+        // A fork's pull request can have a branch named main: only runs of main itself count.
+        const own = runs.filter((r) => !/^pull_request/.test(String(r && r.event || '')));
+        return { known: true, ...(newestFinishedBuild(own) || { red: false }) };
       } catch {
         return { known: false, red: false, why: 'the build history for main was unparseable' };
       }
+    },
+    // The build of ONE commit on main: 'green', 'red' or 'pending' (SP-832).
+    buildOfCommit: (onRepo, sha) => {
+      const out = gh(['run', 'list', '--repo', onRepo, '--branch', 'main', '--commit', String(sha), '--limit', '30', '--json', 'conclusion,status,event']);
+      if (!out.ok) return { known: false, why: `could not read the build for commit ${String(sha).slice(0, 12)}` };
+      try {
+        const runs = JSON.parse(out.stdout);
+        if (!Array.isArray(runs)) return { known: false, why: `the build for commit ${String(sha).slice(0, 12)} was unparseable` };
+        // Same filter as mainBuildIsRed: a pull request run can share main's branch and commit.
+        return { known: true, state: classifyCommitRuns(runs.filter((r) => !/^pull_request/.test(String(r && r.event || '')))) };
+      } catch {
+        return { known: false, why: `the build for commit ${String(sha).slice(0, 12)} was unparseable` };
+      }
+    },
+    // The merge commit of a merged pull request, from GitHub.
+    mergeCommit: (onRepo, number) => {
+      const out = gh(['pr', 'view', String(number), '--repo', onRepo, '--json', 'state,mergeCommit']);
+      if (!out.ok) return { ok: false, why: out.stderr.trim().slice(0, 200) || 'gh failed' };
+      try {
+        const got = JSON.parse(out.stdout);
+        const oid = String(got?.mergeCommit?.oid || '');
+        return oid && String(got.state).toUpperCase() === 'MERGED' ? { ok: true, sha: oid } : { ok: false, why: `PR #${number} shows no merge commit` };
+      } catch { return { ok: false, why: 'gh returned non-JSON' }; }
     },
   };
 }
@@ -3952,12 +3978,12 @@ if (cmd === 'whoami') {
     if (outcome.stage === 'pre-merge') return { outcome: 'refused', why: outcome.refusal.why };
     if (!outcome.merged.ok) return { outcome: 'refused', why: `the merge command itself failed (${outcome.merged.stderr.trim().slice(0, 300)})` };
     // `gh` exiting 0 is not a merge. Only MERGED, read back, is one.
-    const after = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', 'state,mergedAt']);
+    const after = gh(['pr', 'view', String(pr.number), '--repo', repo, '--json', 'state,mergedAt,mergeCommit']);
     let afterJson = null;
     try { afterJson = after.ok ? JSON.parse(after.stdout) : null; } catch { afterJson = null; }
     const state = String(afterJson?.state || '').toUpperCase();
     if (state !== 'MERGED') return { outcome: 'not-observed', why: `\`gh pr merge\` exited 0 but PR #${pr.number} reads back as "${state || 'unreadable'}", not MERGED` };
-    return { outcome: 'merged', mergedAt: afterJson.mergedAt || new Date().toISOString(), base: String(view.baseRefName || '') };
+    return { outcome: 'merged', mergedAt: afterJson.mergedAt || new Date().toISOString(), base: String(view.baseRefName || ''), commit: String(afterJson.mergeCommit?.oid || '') };
   };
 
   /** After a lane merge: the note, the Live (or Queued) move, MAIN MOVED. Problems are returned, never thrown. */
@@ -4506,9 +4532,66 @@ if (cmd === 'whoami') {
     read = { ok: false, why: err.message };
   }
   const verdict = settingsPauseVerdict(read, lane, { projectLanes: project.projectLanes });
-  console.log(verdict.line);
+  if (verdict.code !== 0) {
+    console.log(verdict.line);
+    reportLimits();
+    process.exit(verdict.code);
+  }
+  // Not paused: then the disk (SP-811). Low free space holds a lane the same
+  // way a pause does (exit 3, one line the runner logs, a pass already
+  // running finishes); the relay is never held, and a disk that cannot be
+  // read holds nothing. The memory of "held" (the gap that stops flapping)
+  // is one small file per lane in the log folder.
+  const { readDiskSpace } = await import('./heartbeat.mjs');
+  const { default: diskHold } = await import('../lib/diskHold.js');
+  // There is one disk, so every project's lanes obey the limits set on the
+  // tracker's home project (the one whose config sits in Spirality's own
+  // folder), never their own project's page, which has no Disk Space part.
+  const homeSlug = (() => { try { return loadProjectConfig({ project: SPIRALITY_ROOT }).projectSlug; } catch { return null; } })();
+  let limitsRead = read;
+  if (homeSlug && homeSlug !== project.projectSlug) {
+    try {
+      const out = await tracker.pipelineSettings(homeSlug);
+      limitsRead = out.unsupported ? { ok: false, why: out.json?.err || 'unsupported' }
+        : !out.res.ok ? { ok: false, why: `${homeSlug}'s settings: HTTP ${out.res.status}` }
+          : { ok: true, controls: out.json.controls };
+    } catch (err) {
+      limitsRead = { ok: false, why: `${homeSlug}'s settings: ${err.message}` };
+    }
+  }
+  const limits = diskHold.holdLimitsFrom(limitsRead.ok ? { ok: true, text: (limitsRead.controls || []).map((c) => `${c.key}=${c.value}`).join('\n') } : { ok: false, why: limitsRead.why });
+  let stateFile = null;
+  try { stateFile = laneFile(project, `disk-hold-${lane}`); } catch (e) { console.error(`pause-check: no place for the disk-hold memory (${e.message}); judging by free space alone.`); }
+  let wasHeld = false;
+  try { wasHeld = stateFile != null && diskHold.readHeld(existsSync(stateFile) ? readFileSync(stateFile, 'utf8') : ''); } catch { wasHeld = false; }
+  // SPIRALITY_DISK_FREE_GB stands in for the real reading, for tests and for
+  // trying the hold by hand (it is read here and nowhere else). A stand-in
+  // reading never writes the lane's real memory (a trial at 22 GB would leave
+  // a real lane held), unless SPIRALITY_DISK_FREE_KEEP is set, which the tests
+  // that check the memory itself set.
+  const stood = Number(process.env.SPIRALITY_DISK_FREE_GB);
+  const standIn = Boolean(process.env.SPIRALITY_DISK_FREE_GB) && Number.isFinite(stood) && stood >= 0;
+  const reading = standIn
+    ? { ok: true, freeBytes: stood * diskHold.GB_BYTES, totalBytes: 1000 * diskHold.GB_BYTES }
+    : readDiskSpace(stateFile ? dirname(stateFile) : homedir());
+  const hold = diskHold.holdVerdict({ reading, limits, lane, wasHeld });
+  // --peek asks without keeping the memory (the quiet-ticket alarm asking, not a lane).
+  if (stateFile && hold.next !== wasHeld && !process.argv.includes('--peek') && !(standIn && !process.env.SPIRALITY_DISK_FREE_KEEP)) {
+    try {
+      if (hold.next) { mkdirSync(dirname(stateFile), { recursive: true }); writeFileSync(stateFile, 'held\n'); } else unlinkSync(stateFile);
+    } catch (e) {
+      console.error(`pause-check: could not keep the disk-hold memory in ${stateFile} (${e.code || e.message}); the next check judges by free space alone.`);
+    }
+  }
+  const settled = limits.problem ? ` (disk limits are the defaults: ${limits.problem})` : '';
+  if (hold.held) {
+    console.log(`${hold.line} — not starting /${lane}${settled}; a pass already running finishes`);
+    reportLimits();
+    process.exit(3);
+  }
+  console.log(hold.unknown ? `${verdict.line}; ${hold.line}${settled}` : limits.problem ? `${verdict.line}${settled}` : verdict.line);
   reportLimits();
-  process.exit(verdict.code);
+  process.exit(0);
 
 } else if (cmd === 'release') {
   // Spirality's releases (SP-265, docs/INTEGRATION.md "How a change reaches

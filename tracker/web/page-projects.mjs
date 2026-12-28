@@ -531,6 +531,7 @@ export async function drawEditProject(slug) {
       ${field('prefix', 'Ticket Prefix', fixed, ` disabled${filled(p.prefix)}`)}
       ${field('url', 'Web Address', 'Optional. Starts http:// or https://.', ` class="field-long" inputmode="url" spellcheck="false"${filled(p.url)}`)}
       ${field('logo', 'Logo', "Optional. An image's web address, starting http:// or https://.", ` class="field-long" inputmode="url" spellcheck="false"${filled(p.logo)}`)}
+      ${field('supabaseUrl', 'Supabase Address', 'Optional. Starts https://supabase.com/dashboard/project/ and names one project; it opens that project\'s SQL editor from Settings.', ` class="field-long" inputmode="url" spellcheck="false"${filled(p.supabaseUrl)}`)}
       ${field('repo', 'GitHub Repository', REPO_HINT, ` class="field-long" autocapitalize="off" spellcheck="false"${filled(p.repo)}`)}
       ${field('alertEmail', 'Alert Email', ALERT_EMAIL_HINT, ` inputmode="email" autocapitalize="off" spellcheck="false"${filled(p.alertEmail)}`)}
       <label class="check"><input id="handOverEmail" type="checkbox"${p.handOverEmail ? ' checked' : ''}> Hand-Over Email</label>
@@ -557,6 +558,7 @@ export async function drawEditProject(slug) {
         name: value('name'), url: value('url'), logo: value('logo'), repo: value('repo'), owner: value('owner') ? Number(value('owner')) : null,
         alertEmail: value('alertEmail'), alertPhone: value('alertPhone'), overview,
         handOverEmail: form.querySelector('#handOverEmail').checked,
+        supabaseUrl: value('supabaseUrl'),
       });
       // The answer is the project as read back: an overview that did not stick is said, never passed over.
       if ((saved.overview ?? '') !== (overview.trim() ? overview : '')) throw new Error('the overview did not read back as typed. Try again.');

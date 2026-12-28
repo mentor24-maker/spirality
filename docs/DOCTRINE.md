@@ -578,6 +578,32 @@ Related: §3.12 (a guard after the refusal is unreachable) and §3.11 (a survey
 that skips what it cannot read has surveyed nothing) — this check fails when it
 scans zero files for exactly that reason.
 
+### 3.20 When a fault comes back in a new place, guard the exit, not the place
+
+2026-12-27, SP-835, "Allow only phone page links in every text message".
+
+Dane asked for his texts to open on his phone. Each fix corrected the kind of
+text that had just gone wrong: SP-503 the addresses, SP-755 the alarms whose
+words held a ticket's address, SP-806 every other alarm. All three were right,
+tested and live, and the morning production SQL text still linked to the
+desktop site, because it is built in a file none of them opened. Dane reported
+the fault again: *"I continue to get text messages linking to the desktop
+website."*
+
+Each kind of text builds its own words, but every one leaves through the same
+sender. A rule kept by the builders has to be remembered by each new one; a
+rule kept by the sender holds for texts nobody has written yet.
+
+**Do this:**
+
+- When the operator reports a fault that was already fixed once, list everything
+  that can produce it before fixing the one he saw.
+- Put the rule in the one place they all pass through, and test it there with
+  input no current caller sends.
+- Check when the last fix went live against when he saw the fault. Here the
+  alarm texts he had seen were all sent before SP-806 was running, so they said
+  nothing about whether it worked.
+
 ---
 
 ## 4. Secrets

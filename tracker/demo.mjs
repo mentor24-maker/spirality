@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { CLOSE_PHRASE, GO_PHRASE, startServer } from './server.mjs';
-import { DEMO_OWN_PROJECT, DEMO_TOPICS, demoAiAccounts, demoCodeSize, demoNewestRelease, demoPrState, demoSuggest, seedDemo, tickingClock, writeDemoLogs } from './demoData.mjs';
+import { DEMO_OWN_PROJECT, DEMO_TOPICS, demoAiAccounts, demoCodeSize, demoSqlFile, demoNewestRelease, demoPrState, demoSuggest, seedDemo, tickingClock, writeDemoLogs } from './demoData.mjs';
 import { setPasswordUrl } from './account.mjs';
 import { loadProjectConfig } from '../lib/projectConfig.mjs';
 import { buildReport, dueWeek } from './progressReport.mjs';
@@ -80,6 +80,7 @@ const pipeline = { logDir: dir, slug: 'alpha' };
 const server = await startServer({ store, port, log: (line) => console.log(line), mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, pipeline, readPrState: demoPrState,
   // The codebase's size on GitHub is a stand-in too: a made-up figure, never GitHub (SP-441).
   readCodeSize: demoCodeSize,
+  readSqlFile: demoSqlFile,
   // The Settings page's Spirality Release group: Alpha stands in for Spirality's own project, and the newest release is a stand-in too (SP-275).
   ownProject: DEMO_OWN_PROJECT, newestRelease: demoNewestRelease,
   // The Settings page's AI Account table: made-up accounts in memory, never Doppler or Claude (SP-798).

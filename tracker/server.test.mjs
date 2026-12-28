@@ -1636,7 +1636,7 @@ test('PATCH /projects/:slug changes a project\'s name, web address, logo and own
     assert.deepEqual(f.store.getProject('alpha'), {
       slug: 'alpha', name: 'Alpha Two', prefix: 'AL', operator: f.human.id,
       url: 'https://alpha.example', logo: 'https://alpha.example/l.png', owner: f.human.id, repo: null,
-      alertEmail: null, alertPhone: null, overview: null, handOverEmail: false,
+      alertEmail: null, alertPhone: null, overview: null, handOverEmail: false, supabaseUrl: null,
     });
     const listed = (await f.call('GET', '/projects')).body.projects.find((p) => p.slug === 'alpha');
     assert.equal(listed.name, 'Alpha Two');
@@ -1913,7 +1913,7 @@ test('admin: create-actor prints only the token on stdout, and that token signs 
       assert.deepEqual(store.actorForToken(token), { id: 1, kind: 'machine', name: 'Build loop' });
       assert.deepEqual(store.listSites(), [{ id: 3, name: 'Site page', url: 'https://site.example/spirality' }]);
       assert.deepEqual(store.listActors().map((a) => a.name), ['Build loop', 'Operator', 'Site page'], 'a refused site made no actor');
-      assert.deepEqual(store.getProject('beta'), { slug: 'beta', name: 'Beta', prefix: 'BE', operator: 2, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null, overview: null, handOverEmail: false });
+      assert.deepEqual(store.getProject('beta'), { slug: 'beta', name: 'Beta', prefix: 'BE', operator: 2, url: null, logo: null, owner: null, repo: null, alertEmail: null, alertPhone: null, overview: null, handOverEmail: false, supabaseUrl: null });
       assert.equal(store.getProject('gamma'), null);
       const server = await startServer({ store, port: 0 });
       try {
@@ -4078,7 +4078,7 @@ test('GET /projects/:slug/board keeps the shape outside sites read: the eight co
     f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'One', status: 'queued', priority: 'high', tags: ['x'] });
     const r = await f.call('GET', '/projects/alpha/board', { token: f.humanToken });
     assert.equal(r.status, 200);
-    assert.deepEqual(Object.keys(r.body), ['project', 'projectName', 'columns', 'operator', 'topics', 'tags', 'classes']);
+    assert.deepEqual(Object.keys(r.body), ['project', 'projectName', 'hangupsCheckedAt', 'columns', 'operator', 'topics', 'tags', 'classes']);
     assert.deepEqual(r.body.topics, [], "SP-247: the project's topics to pick from");
     assert.deepEqual(r.body.tags, ['x'], "SP-309: the project's tags, saved or in use, to pick from");
     assert.deepEqual([r.body.project, r.body.projectName], ['alpha', 'Alpha']);
@@ -4090,7 +4090,7 @@ test('GET /projects/:slug/board keeps the shape outside sites read: the eight co
       assert.ok(Array.isArray(c.tickets));
     }
     const [ticket] = r.body.columns.find((c) => c.status === 'Queued').tickets;
-    assert.deepEqual(Object.keys(ticket), ['id', 'name', 'priority', 'tags', 'assignee', 'updatedAt', 'pullRequest', 'answerIn', 'mergeStands', 'waiting', 'version', 'assigneeId', 'topics', 'type', 'startedBy', 'outcome']);
+    assert.deepEqual(Object.keys(ticket), ['id', 'hangup', 'name', 'priority', 'tags', 'assignee', 'updatedAt', 'pullRequest', 'answerIn', 'mergeStands', 'waiting', 'version', 'assigneeId', 'topics', 'type', 'startedBy', 'outcome']);
     assert.equal(ticket.assigneeId, null, 'SP-244: the assignee by id, beside its name');
     assert.deepEqual(ticket.topics, [], "SP-247: the ticket's topics");
     assert.equal(ticket.version, f.store.getTicket('AL-1').version, 'the version the list saves with is the stored one');
@@ -5654,7 +5654,7 @@ test('/topics is the page itself', async () => {
     const base = await f.serve();
     const r = await fetch(`${base}/topics`, { headers: { accept: 'text/html' } });
     assert.equal(r.status, 200);
-    assert.match(await r.text(), /<nav class="site" hidden>/);
+    assert.match(await r.text(), /<nav class="site" id="site-menu" hidden>/);
   } finally { await f.cleanup(); }
 });
 

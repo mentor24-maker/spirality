@@ -1271,7 +1271,7 @@ test('the popup opens above its tile, left edges in line; below when there is no
   // The page places its one shared popup by it, whether the mouse or the keyboard opened it.
   const show = /function showPopup\(anchor\) \{([\s\S]*?)\n\}/.exec(pageScript())[1];
   assert.match(show, /const \{ top, left \} = placePopup\(a, popup\.getBoundingClientRect\(\), screen\);/);
-  assert.match(show, /top: document\.querySelector\('body > header'\)\.getBoundingClientRect\(\)\.bottom/, 'the header stays put and in front');
+  assert.match(show, /top: Math\.max\(0, document\.querySelector\('body > header'\)\.getBoundingClientRect\(\)\.bottom\)/, 'the header bottom, never negative once it scrolls away on a phone (SP-836)');
 });
 
 test('a tile darkens one step for each time its ticket went into Rework, 3 or more the same, and says so in words (SP-740)', () => {

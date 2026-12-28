@@ -56,6 +56,7 @@ test('a project\'s details name its prefix, operator, open count and a count per
       alertEmail: null,
       alertPhone: null,
       handOverEmail: false,
+      supabaseUrl: 'https://supabase.com/dashboard/project/demoprojectref',
       open: f.store.listTickets('alpha', { open: true }).length,
       statuses: loopStatuses.STAGE_ORDER.map((name) => ({
         status: name,
@@ -303,7 +304,7 @@ test('the Edit project form is a person\'s only, filled in, with the slug and pr
   for (const id of ['slug', 'prefix']) assert.match(form, new RegExp(`field\\('${id}',[^\\n]* disabled\\$\\{filled\\(p\\.${id}\\)\\}`), id);
   assert.match(form, /o\.id === p\.owner\?\.id \? ' selected' : ''/);
   // The change names only what may change; never the slug or prefix.
-  assert.match(form, /api\('PATCH', `\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, \{\n\s+name: value\('name'\), url: value\('url'\), logo: value\('logo'\), repo: value\('repo'\), owner: value\('owner'\) \? Number\(value\('owner'\)\) : null,\n\s+alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\n\s+handOverEmail: form\.querySelector\('#handOverEmail'\)\.checked,\n\s+\}\)/);
+  assert.match(form, /api\('PATCH', `\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, \{\n\s+name: value\('name'\), url: value\('url'\), logo: value\('logo'\), repo: value\('repo'\), owner: value\('owner'\) \? Number\(value\('owner'\)\) : null,\n\s+alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\n\s+handOverEmail: form\.querySelector\('#handOverEmail'\)\.checked,\n\s+supabaseUrl: value\('supabaseUrl'\),\n\s+\}\)/);
   assert.match(form, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}` \}, \{ inPlace: true \}\);/);
   assert.ok(!/main\.innerHTML/.test(form.slice(form.indexOf("addEventListener('submit'"))), 'a refused save never redraws the form, so nothing typed is lost');
   // Saving opens the details page, which reads the project back from the server.
@@ -766,7 +767,7 @@ test('the Overview page shows the overview as Markdown above its key links, or "
   assert.match(app, /No overview yet\.\$\{me\?\.kind === 'human' \? ` <a href="\/projects\/\$\{encodeURIComponent\(p\.slug\)\}\/edit">Write one on Edit Project<\/a>\.` : ''\}/);
   // The Edit Project form's box, filled with what is saved and sent with the rest.
   assert.match(app, /<label for="overview">Overview<\/label>\s*<span class="hint">\$\{OVERVIEW_HINT\}<\/span>\s*<textarea id="overview" maxlength="20000">\$\{escapeHtml\(p\.overview \?\? ''\)\}<\/textarea>/);
-  assert.match(app, /alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\s*handOverEmail: form\.querySelector\('#handOverEmail'\)\.checked,\s*\}\);/);
+  assert.match(app, /alertEmail: value\('alertEmail'\), alertPhone: value\('alertPhone'\), overview,\s*handOverEmail: form\.querySelector\('#handOverEmail'\)\.checked,\s*supabaseUrl: value\('supabaseUrl'\),\s*\}\);/);
   // The save is read back: an overview that did not stick is said.
   assert.match(app, /if \(\(saved\.overview \?\? ''\) !== \(overview\.trim\(\) \? overview : ''\)\) throw new Error\('the overview did not read back as typed\. Try again\.'\);/);
 });

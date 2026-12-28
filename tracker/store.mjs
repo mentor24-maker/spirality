@@ -270,7 +270,8 @@ CREATE TABLE IF NOT EXISTS projects (
   alert_email TEXT,
   alert_phone TEXT,
   overview    TEXT,
-  handover_email INTEGER NOT NULL DEFAULT 0
+  handover_email INTEGER NOT NULL DEFAULT 0,
+  supabase_url TEXT
 );
 CREATE TABLE IF NOT EXISTS tickets (
   id          TEXT PRIMARY KEY,
@@ -744,7 +745,7 @@ const NOBODY = hashPassword(randomBytes(32).toString('base64url'));
 const num = (v) => (v == null ? null : Number(v));
 
 /** The project fields updateProject may change; the slug and prefix never do. */
-const PROJECT_CHANGEABLE = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview', 'handOverEmail']);
+const PROJECT_CHANGEABLE = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview', 'handOverEmail', 'supabaseUrl']);
 
 /** The columns an actor gained after the first databases were made. */
 const LATER_ACTOR_COLUMNS = Object.freeze({ token_hash: 'TEXT', email: 'TEXT', password_hash: 'TEXT', site_url: 'TEXT', acts_for: 'INTEGER REFERENCES actors(id)', allowed: 'TEXT' });
@@ -771,7 +772,7 @@ export function checkSiteUrl(value) {
  * project until its Edit Project page turns it on (Dane, 2026-12-01: he reads
  * the list, not the email).
  */
-const LATER_PROJECT_COLUMNS = Object.freeze({ url: 'TEXT', logo: 'TEXT', owner: 'INTEGER REFERENCES actors(id)', repo: 'TEXT', alert_email: 'TEXT', alert_phone: 'TEXT', overview: 'TEXT', handover_email: 'INTEGER NOT NULL DEFAULT 0' });
+const LATER_PROJECT_COLUMNS = Object.freeze({ url: 'TEXT', logo: 'TEXT', owner: 'INTEGER REFERENCES actors(id)', repo: 'TEXT', alert_email: 'TEXT', alert_phone: 'TEXT', overview: 'TEXT', handover_email: 'INTEGER NOT NULL DEFAULT 0', supabase_url: 'TEXT' });
 
 /**
  * The columns a ticket gained after the first databases were made. `place`
@@ -829,6 +830,24 @@ function optionalAddress(value, what) {
     } catch { /* refused below */ }
   }
   throw new StoreError('bad-address', `${what} must be a web address starting http:// or https://, not "${value}".`);
+}
+
+/**
+ * A project's Supabase address : a dashboard page of one project,
+ * `https://supabase.com/dashboard/project/<ref>` (with a page after it, such
+ * as `/sql/new`, if wanted), nothing else. No password, no #part. Answers the
+ * address, or null for none; anything else throws `bad-supabase-address`.
+ */
+function optionalSupabaseAddress(value) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'string' && value === value.trim()) {
+    try {
+      const u = new URL(value);
+      if (u.protocol === 'https:' && u.hostname === 'supabase.com' && !u.port && !u.username && !u.password && !u.hash
+        && /^\/dashboard\/project\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_./-]*)?$/.test(u.pathname) && !u.pathname.includes('..')) return value;
+    } catch { /* refused below */ }
+  }
+  throw new StoreError('bad-supabase-address', `a project's Supabase address is a dashboard page of one project, https://supabase.com/dashboard/project/<project>, not "${value}".`);
 }
 
 /** A GitHub repository's owner and name, each GitHub's own characters. */
@@ -918,6 +937,7 @@ function projectFromRow(row) {
     alertEmail: row.alert_email ?? null, alertPhone: row.alert_phone ?? null,
     overview: row.overview ?? null,
     handOverEmail: Number(row.handover_email) === 1,
+    supabaseUrl: row.supabase_url ?? null,
   };
 }
 
@@ -2187,7 +2207,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         throw err;
       }
       const made = this.getProject(slug);
-      const wanted = { slug, name, prefix, operator, url: address, logo: image, owner, repo: repository, alertEmail: email, alertPhone: phone, overview: null, handOverEmail: false };
+      const wanted = { slug, name, prefix, operator, url: address, logo: image, owner, repo: repository, alertEmail: email, alertPhone: phone, overview: null, handOverEmail: false, supabaseUrl: null };
       if (!made || Object.keys(wanted).some((k) => made[k] !== wanted[k])) {
         throw new StoreError('write-failed', `project "${slug}" did not read back as written.`);
       }
@@ -2224,6 +2244,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       if ('alertPhone' in changes) wanted.alertPhone = optionalAlertPhone(changes.alertPhone);
       if ('overview' in changes) wanted.overview = optionalOverview(changes.overview);
       if ('handOverEmail' in changes) wanted.handOverEmail = requireSwitch(changes.handOverEmail);
+      if ('supabaseUrl' in changes) wanted.supabaseUrl = optionalSupabaseAddress(changes.supabaseUrl);
       if ('owner' in changes) {
         const owner = changes.owner ?? null;
         if (owner != null && this.getActor(requireActor(owner, 'the owner')).kind !== 'human') {
@@ -2231,8 +2252,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         }
         wanted.owner = owner;
       }
-      const r = db.prepare('UPDATE projects SET name = ?, url = ?, logo = ?, owner = ?, repo = ?, alert_email = ?, alert_phone = ?, overview = ?, handover_email = ? WHERE slug = ?')
-        .run(wanted.name, wanted.url, wanted.logo, wanted.owner, wanted.repo, wanted.alertEmail, wanted.alertPhone, wanted.overview, wanted.handOverEmail ? 1 : 0, slug);
+      const r = db.prepare('UPDATE projects SET name = ?, url = ?, logo = ?, owner = ?, repo = ?, alert_email = ?, alert_phone = ?, overview = ?, handover_email = ?, supabase_url = ? WHERE slug = ?')
+        .run(wanted.name, wanted.url, wanted.logo, wanted.owner, wanted.repo, wanted.alertEmail, wanted.alertPhone, wanted.overview, wanted.handOverEmail ? 1 : 0, wanted.supabaseUrl, slug);
       const saved = this.getProject(slug);
       if (num(r.changes) !== 1 || !saved || Object.keys(wanted).some((k) => saved[k] !== wanted[k])) {
         throw new StoreError('write-failed', `project "${slug}" did not read back as changed.`);
@@ -3332,6 +3353,16 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       const mark = db.prepare('SELECT comment FROM seen_marks WHERE actor = ? AND ticket = ?').get(actor, String(ticket));
       return num(db.prepare('SELECT COUNT(*) AS n FROM comments WHERE ticket = ? AND id > ? AND author != ?')
         .get(String(ticket), mark ? num(mark.comment) : 0, actor).n);
+    },
+
+    /**
+     * Every comment that could be a loop's card naming a SQL file, oldest first:
+     * `{ id, ticket, ticketName, project, author, body, createdAt }`. A cheap
+     * prefilter only; tracker/sqlHandoffs.mjs decides which are cards.
+     */
+    sqlCardRows() {
+      return db.prepare("SELECT c.id, c.ticket, c.author, c.body, c.created_at, t.name AS ticket_name, t.project FROM comments c JOIN tickets t ON t.id = c.ticket WHERE c.body LIKE '%.sql%' AND c.body LIKE '%NEEDED FROM %' ORDER BY c.id").all()
+        .map((r) => ({ id: num(r.id), ticket: r.ticket, ticketName: r.ticket_name, project: r.project, author: num(r.author), body: r.body, createdAt: r.created_at }));
     },
 
     /** A ticket's comments, oldest first. */

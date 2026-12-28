@@ -121,7 +121,7 @@ test('bellColour: grey while nothing waits, red for any count of 1 or more', () 
 
 test('Waiting on you is a bell on the right, just before "Signed in as", coloured from the count wherever it is read', () => {
   const html = readFileSync(WEB('index.html'), 'utf8');
-  const nav = /<nav class="site" hidden>([\s\S]*?)<\/nav>/.exec(html)[1];
+  const nav = /<nav class="site" id="site-menu" hidden>([\s\S]*?)<\/nav>/.exec(html)[1];
   assert.deepEqual([...nav.matchAll(/>([^<]+)<\/a>/g)].map((m) => m[1]), ['Projects', 'Tasks', 'Topics', 'Reporting', 'Users', 'Docs', 'Settings']);
   assert.doesNotMatch(nav, /Waiting on you/);
   const me = /<span class="me">([\s\S]*?)<\/span>\s*<\/header>/.exec(html)[1];
@@ -153,7 +153,7 @@ test('Waiting on you is a bell on the right, just before "Signed in as", coloure
 test('the main menu shows only to someone signed in: hidden in the page, shown with "Signed in as", hidden on every signed-out view (SP-211)', () => {
   const html = readFileSync(WEB('index.html'), 'utf8');
   // Starts hidden, so it never shows during "Loading…" before the sign-in check answers.
-  assert.match(html, /<nav class="site" hidden>/);
+  assert.match(html, /<nav class="site" id="site-menu" hidden>/);
   assert.doesNotMatch(html, /<nav class="site">/);
   // The wordmark stays visible to everyone.
   assert.match(html, /<a class="brand" href="\/"><img src="\/web\/wordmark\.png"/);

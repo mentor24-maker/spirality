@@ -59,6 +59,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { watchdogSettings, nodeName, readAllTickets, readStatusMoves, postToBus } from './lib/watchdogDoorCalls.mjs';
+import { diskHeldNow } from './lib/watchdogDoor.mjs';
 
 const require = createRequire(import.meta.url);
 const throughput = require('../lib/loopThroughput.js');
@@ -565,6 +566,17 @@ clearUnknownStamps();
 if (!v.stalled) {
   // A recovery clears the suppression, so the next stall is announced at once.
   clearStamp();
+  exitWith(v.exitCode);
+}
+
+// A lane held for low disk space (SP-811) is held on purpose, so a queue that
+// stopped getting shorter while it was held is not a stall to announce. Asked
+// the way the lanes ask, so a failed read holds nothing back. The suppression
+// stamp is left as it was: when the hold lifts and the stall is real, it posts.
+const heldNow = diskHeldNow();
+if (heldNow.held) {
+  console.log('');
+  console.log(`Not posting the stall: ${heldNow.lanes.join(', ')} held for low disk space (${heldNow.why}). Said again once the hold lifts, if the queue is still stalled.`);
   exitWith(v.exitCode);
 }
 

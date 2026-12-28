@@ -360,6 +360,41 @@ export function pausedBy(controls, job) {
   return null;
 }
 
+/** How old a held lane's PAUSED line may be and still count: two wakes and five minutes. */
+export function heldFreshMs(intervalSeconds) {
+  return (2 * Number(intervalSeconds) + 300) * 1000;
+}
+
+/**
+ * Whether a lane is held for low disk space right now (SP-811), from its log:
+ * the reason, or null. Only the runner's own two lines count: its dated
+ * `[loop-runner] HH:MM:SS held for disk space: ...` line DIRECTLY followed by
+ * its `===== date PAUSED /skill =====` line, so a pass's report that merely
+ * says the words (or a held lane's own text) is never read as a hold. Any
+ * later dated line (START, SKIP or END; a PAUSED for another reason too)
+ * means the hold has lifted: a lane that wakes with room and no work writes a
+ * SKIP, never a START.
+ */
+export function heldForDisk(text, { now = null, maxAgeMs = null } = {}) {
+  const lines = String(text ?? '').split('\n');
+  const isDated = (l) => /^===== \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} /.test(l);
+  let found = null;
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (/^\[loop-runner\] \d{2}:\d{2}:\d{2} held for disk space/.test(lines[i]) && /^===== \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} PAUSED \//.test(lines[i + 1])) found = i;
+  }
+  if (found == null) return null;
+  if (lines.slice(found + 2).some(isDated)) return null;
+  // A hold counts only while its PAUSED line is recent enough for the lane's
+  // wake time: a held lane writes a new pair every wake, so an old pair is a
+  // lane that died while held, and must fall through to the quiet check.
+  if (Number.isFinite(now) && Number.isFinite(maxAgeMs)) {
+    const m = /^===== (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) /.exec(lines[found + 1]);
+    const at = m ? new Date(`${m[1]}T${m[2]}`).getTime() : NaN;
+    if (!Number.isFinite(at) || now - at > maxAgeMs) return null;
+  }
+  return lines[found].replace(/^\[loop-runner\] \d{2}:\d{2}:\d{2} /, '').replace(/ — not starting.*$/, '').trim();
+}
+
 /**
  * GET /pipeline's answer: `{ stages: [{ name, job, logged, running,
  * lastStart, lastEnd, lastExit, interval, set, used, nextDue, failing,
@@ -388,12 +423,12 @@ export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYT
   const folder = logFolderOf(logDir);
   return {
     stages: STAGES.map(({ name, job }) => {
-      const paused = pausedBy(controls, job);
+      const switched = pausedBy(controls, job);
       const set = seconds(wake?.[job]) ?? intervalOf(job);
       // The relay's next start comes from the wake time its tick goes by; the lanes write theirs as a sleeping line.
       const relayUsed = job === 'relay' ? (relayIntervalOf(folder, lane) ?? intervalOf(job)) : null;
       const log = join(folder, `${lane}-${job}.log`);
-      const unreadable = { name, job, logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: relayUsed ?? set, set, used: relayUsed, nextDue: null, ...NOT_FAILING, paused, model: null, unreadable: true };
+      const unreadable = { name, job, logged: false, running: false, lastStart: null, lastEnd: null, lastExit: null, interval: relayUsed ?? set, set, used: relayUsed, nextDue: null, ...NOT_FAILING, paused: switched, held: null, model: null, unreadable: true };
       let text;
       try {
         text = readTail(log, tailBytes);
@@ -401,6 +436,10 @@ export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYT
         return unreadable;
       }
       let stage = readStage(text, job, { interval: relayUsed ?? set, now });
+      // A lane held for low disk space is paused in the Console's eyes, with
+      // the reason (SP-811); a switch on the Settings page still wins.
+      const held = job === 'relay' ? null : heldForDisk(text, { now, maxAgeMs: heldFreshMs(relayUsed ?? set) });
+      const paused = switched ?? (held ? 'disk' : null);
       if (!stage.logged) {
         // Nothing of this job's in the log: the nightly trim may just have
         // emptied it, so its last pass is in the earlier copy (SP-458).
@@ -420,6 +459,7 @@ export function pipelineOf({ logDir, slug, lane = slug }, { tailBytes = TAIL_BYT
         failing: stage.failing, failedPasses: stage.failedPasses,
         failingSince: iso(stage.failingSince), failingReason: stage.failingReason, limitResets: stage.limitResets ?? null,
         paused,
+        held,
         model: stage.model,
       };
     }),

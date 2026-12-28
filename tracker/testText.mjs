@@ -42,8 +42,8 @@ const config = loadProjectConfig();
 // The link in the text opens on his phone, so it is the settings file's
 // trackerUrl, never Doppler's same-machine TRACKER_URL (127.0.0.1 on the Mini).
 let pageUrl = null;
-try { pageUrl = loadProjectConfig({ env: { ...process.env, TRACKER_URL: '' } }).trackerUrl; } catch { /* said below */ }
-const text = textSettings({ run: promisify(execFile) });
+try { const own = loadProjectConfig({ env: { ...process.env, TRACKER_URL: '' } }); pageUrl = own.trackerPageUrl || own.trackerUrl; } catch { /* said below */ }
+const text = textSettings({ run: promisify(execFile), pageUrl });
 if (!text.sendText) fail(text.why);
 // The operator's sign-in is in the config the project config keeps it in,
 // dopplerOperatorConfig when set, out of the lanes' reach (SP-465).

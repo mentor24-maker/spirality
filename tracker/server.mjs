@@ -108,9 +108,11 @@ import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
+import { createHangups } from './hangups.mjs';
 import { ghMainRuns, mainRunsCache } from './ciState.mjs';
 import { alertsOf, healthOf, laneProjectsOf } from './diagnostics.mjs';
 import { codeSizeCache, codeSizeOf, ghLanguages } from './codeSize.mjs';
+import { ghFileText, listedFile, sqlHandoffsOf } from './sqlHandoffs.mjs';
 import { createNotifier, DEFAULT_FROM, handOverEmailLine, MAIL_FROM, MAIL_KEY, mailEnvFromDoppler, mailSettingsFromEnv, resendSender, textSettings } from './notify.mjs';
 import { sendInvite, sendResetLink } from './account.mjs';
 import { guessProject } from './projectGuess.mjs';
@@ -318,7 +320,7 @@ export const TITLE_RUN_CAP = 3;
 const PROJECT_FIELDS = Object.freeze(['name', 'slug', 'prefix', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone']);
 
 /** The fields a project change may carry. Its slug and prefix build every ticket's id, so they never change. */
-const PROJECT_CHANGE_FIELDS = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview', 'handOverEmail']);
+const PROJECT_CHANGE_FIELDS = Object.freeze(['name', 'url', 'logo', 'owner', 'repo', 'alertEmail', 'alertPhone', 'overview', 'handOverEmail', 'supabaseUrl']);
 const PROJECT_FIXED_FIELDS = Object.freeze(['slug', 'prefix']);
 
 /**
@@ -372,6 +374,7 @@ const DOCS_DIR = fileURLToPath(new URL('../docs/', import.meta.url));
 const WEB_FILES = Object.freeze({
   'index.html': 'text/html; charset=utf-8',
   'app.css': 'text/css; charset=utf-8',
+  'phone.css': 'text/css; charset=utf-8',
   ...Object.fromEntries(PAGE_SCRIPTS.map((name) => [name, 'text/javascript; charset=utf-8'])),
   ...Object.fromEntries(RENDER_SCRIPTS.map((name) => [name, 'text/javascript; charset=utf-8'])),
   'wordmark.png': 'image/png',
@@ -842,7 +845,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, projectCheck = false, projectCheckTimeoutMs = CHECK_TIME_LIMIT_MS, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, aiAccounts = null, running = { commit: null, startedAt: null } } = {}) {
+export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, readSqlFile = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, projectCheck = false, projectCheckTimeoutMs = CHECK_TIME_LIMIT_MS, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, aiAccounts = null, running = { commit: null, startedAt: null } } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -953,6 +956,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     const answers = await Promise.all(prs.map((pr) => (pr.repo ? prCache.stateOf(pr) : Promise.resolve(null))));
     return new Map(prs.map((pr, i) => [pr.ticket, { number: pr.number, state: answers[i] }]));
   }
+  // The hang-up check (tracker/hangups.mjs): its newest answer, read by the Console and the boards.
+  const hangups = createHangups({ store, stateOf: prCache ? (pr) => prCache.stateOf(pr) : null, now, log });
   const resets = resetLimiter(now);
   // The public address's host as a Host header names it (`name:8443`; no port for 443).
   const publicHost = publicUrl ? new URL(publicUrl).host.toLowerCase() : null;
@@ -1292,7 +1297,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // lane times (pageData.consoleOf says null, never a guess).
     if (parts.length === 1 && parts[0] === 'in-flight' && method === 'GET') {
       const only = scopeOf(me);
-      return [200, consoleOf(store, { only, now: now(), pipeline: lanesNow('in-flight'), prStates: await prStatesOf(prsToCheck(store, { only })) })];
+      return [200, consoleOf(store, { only, now: now(), hangups, pipeline: lanesNow('in-flight'), prStates: await prStatesOf(prsToCheck(store, { only })) })];
     }
 
     // Dane's page: the Projects screen, the project Tasks opens, and the New
@@ -1438,6 +1443,21 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const projects = store.listProjects().filter((p) => scope == null || scope.has(p.slug))
         .map((p) => pipelineControlsOf(store, p.slug, { reader: me.id, lanes: lanesFor(p.slug), ownProject, newest }));
       return [200, { projects }];
+    }
+    // Dane's page: the Settings page's Database Setup tab. Anyone
+    // signed in reads the SQL files the loops' cards handed over, for the
+    // projects they may see; the second read serves the SQL text of one file
+    // already on that list at the commit its card named, never any other path.
+    if (parts[0] === 'sql-handoffs' && parts.length === 1 && method === 'GET') {
+      return [200, sqlHandoffsOf(store, { only: scopeOf(me), now: now() })];
+    }
+    if (parts[0] === 'sql-handoffs' && parts.length === 2 && parts[1] === 'file' && method === 'GET') {
+      const project = requireProject(url.searchParams.get('project') ?? '', me);
+      const file = listedFile(sqlHandoffsOf(store, { only: scopeOf(me), now: now() }), project.slug, url.searchParams.get('path') ?? '', url.searchParams.get('ref') ?? '');
+      if (!file) throw new HttpError(404, 'not-listed', 'that file is not on the Database Setup list.');
+      const text = readSqlFile ? await readSqlFile({ repo: file.repo, path: file.path, ref: file.ref }) : null;
+      if (text == null) throw new HttpError(502, 'cannot-read', `the file could not be read from GitHub (${file.repo}, ${file.path}); nothing was copied.`);
+      return [200, { path: file.path, ref: file.ref, text }];
     }
     // A project's own lanes (its config's `projectLanes`), which this
     // tracker cannot read for itself: the project's door sends them
@@ -1780,7 +1800,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'board' && method === 'GET') {
       const slug = requireProject(parts[1], me).slug;
       const prStates = await prStatesOf(prsToCheck(store, { only: new Set([slug]) }));
-      const board = boardOf(store, slug, { viewerId: me.id, prStates });
+      const board = boardOf(store, slug, { viewerId: me.id, prStates, hangups });
       return [200, board];
     }
 
@@ -1791,7 +1811,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (parts.length === 2 && parts[0] === 'all-projects' && parts[1] === 'board' && method === 'GET') {
       const only = scopeOf(me);
       const prStates = await prStatesOf(prsToCheck(store, { only }));
-      return [200, everyProjectBoardOf(store, { only, viewerId: me.id, prStates })];
+      return [200, everyProjectBoardOf(store, { only, viewerId: me.id, prStates, hangups })];
     }
 
     // The Docs page's Task Files table: every file on the project's
@@ -2618,7 +2638,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     return null;
   }
 
-  return async function handle(req, res) {
+  const handle = async function handle(req, res) {
     // The address is read inside the error handling below: one that cannot
     // be read (`//[`) used to throw before it, and the rejection stopped
     // the whole tracker. Until it is read, the log names the raw address.
@@ -2729,6 +2749,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     if (wrote && waker) waker.afterWrite(wrote, { actor: me });
     if (wrote && notifier) await notifier.afterWrite(wrote.ticket, wrote.changed, wrote.comment ? { comment: wrote.comment, on: wrote.on } : {});
   };
+  // Startup starts its timer (startServer); a test's handler runs no check on its own.
+  handle.hangups = hangups;
+  return handle;
 }
 
 /**
@@ -2821,10 +2844,11 @@ export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = e
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts, running, runningFrom = REPO_ROOT }) {
+export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, readSqlFile, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts, running, hangupsOn = false, runningFrom = REPO_ROOT }) {
   // The server's own start passes `running`, read before Doppler is asked; this read is the fallback for tests and tools.
   const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
-  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts });
+  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, readSqlFile, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts });
+  if (hangupsOn) handle.hangups.start();
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -2987,10 +3011,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     log(doppler.line);
     const mail = await loadMailSettings({ host, port, log, run: doppler.run });
     log(handOverEmailLine(mail, store.listProjects()));
-    const text = textSettings({ run: promisify(execFile) });
     // The text's link opens on his phone, off the home network: the public page address the account emails use, never this machine's own 127.0.0.1 or its .local name.
     const sharedUrl = sharedPageUrl({ host, port });
     const textPageUrl = accountPageUrl({ host, port });
+    // Every text passes the phone-page-only check inside this sender.
+    const text = textSettings({ run: promisify(execFile), pageUrl: textPageUrl, log });
     log(text.sendText
       ? `hand-over text: on, through Messages on this Mac, to each project's alert phone, linking to ${textPageUrl}; an ALARM: post on a Team chat ticket is texted the same way.`
       : `hand-over text: off, and so is the bus alarm text. ${text.why}`);
@@ -3067,7 +3092,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const cfg = loadProjectConfig();
       accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg), recordFiles: () => allRecordFilesOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
-    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), ownProject, running,
+    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), hangupsOn: true, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), readSqlFile: ghFileText(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),

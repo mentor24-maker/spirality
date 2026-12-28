@@ -281,8 +281,8 @@ test('npm run clickup -- settings prints every control as name=value, defaults i
     const lines = r.out.trim().split('\n');
     assert.equal(lines.length, f.store.pipelineSettings('alpha').length);
     assert.ok(lines.every((l) => /^[a-z.-]+=[^\s]+$/.test(l)), r.out);
-    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'memory.warn-pct=20', 'memory.alarm-pct=10', 'quiet.hours=2']) assert.ok(lines.includes(l), l);
-    assert.match(r.err, /20 pipeline control\(s\) for alpha, 1 changed from the default/);
+    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'disk.clean-gb=50', 'disk.hold-build-gb=20', 'disk.hold-all-gb=10', 'disk.resume-gb=25', 'memory.warn-pct=20', 'memory.alarm-pct=10', 'quiet.hours=2']) assert.ok(lines.includes(l), l);
+    assert.match(r.err, /24 pipeline control\(s\) for alpha, 1 changed from the default/);
     const missing = await f.door('nope', 'settings');
     assert.equal(missing.code, 1);
     assert.equal(missing.out, '');
@@ -295,7 +295,8 @@ test('npm run clickup -- pause-check: exit 0 running, 3 paused naming who and wh
   try {
     const running = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
     assert.equal(running.code, 0, running.err);
-    assert.equal(running.out.trim(), 'running — neither the whole pipeline nor loop-build is paused');
+    // The fixture has no home project, so the limits are the defaults and the line says so (SP-811).
+    assert.match(running.out.trim(), /^running — neither the whole pipeline nor loop-build is paused \(disk limits are the defaults: /);
 
     f.store.setPipelineSetting({ project: 'alpha', setting: 'paused.loop-build', value: 'on', actor: f.operator.id });
     const lane = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
@@ -383,11 +384,11 @@ test('GET /pipeline marks the stages paused from the project\'s controls (SP-237
   }
 });
 
-test('Settings is two tabs, each project a box that stays open across a Save, its buttons the four kinds (SP-289, SP-321)', () => {
+test('Settings is three tabs, each project a box that stays open across a Save, its buttons the four kinds (SP-289, SP-321)', () => {
   const app = pageScript();
   const css = readFileSync(WEB('app.css'), 'utf8');
-  // The menu: Pipeline Controls first (and the default), then Styles; the address names the tab.
-  assert.match(app, /const SETTINGS_TABS = \[\s*\{ id: 'pipeline-controls', title: 'Pipeline Controls' \},\s*\{ id: 'styles', title: 'Styles' \},\s*\];/);
+  // The menu: Pipeline Controls first (and the default), then Database Setup (SP-824), then Styles; the address names the tab.
+  assert.match(app, /const SETTINGS_TABS = \[\s*\{ id: 'pipeline-controls', title: 'Pipeline Controls' \},\s*\{ id: 'database-setup', title: 'Database Setup' \},\s*\{ id: 'styles', title: 'Styles' \},\s*\];/);
   assert.match(app, /return SETTINGS_TABS\.some\(\(t\) => t\.id === named\) \? named : SETTINGS_TABS\[0\]\.id;/);
   assert.match(app, /history\.replaceState\(null, '', `\$\{location\.pathname\}\$\{location\.search\}#\$\{a\.dataset\.tab\}`\);/);
   // Stage Colours sits in the Styles tab, the projects in Pipeline Controls.
@@ -435,4 +436,78 @@ test('Settings > Pipeline Controls opens with the AI Account section, read from 
   assert.match(section, /\/claude-account`, \{ account: wanted \}/, 'the switch names the account and nothing else');
   assert.match(section, /attempt\('Not switched'/, 'a refusal is said, and the old account stays showing');
   assert.doesNotMatch(readFileSync(WEB('page-usage.mjs'), 'utf8'), /ai-accounts|claude-account`, \{ account/, 'API Usage has no switch code');
+});
+
+test('npm run clickup -- pause-check holds the build lane below 20 GB and every lane but the relay below 10, with the gap before it starts again (SP-811)', async () => {
+  const f = await fixture();
+  const keep = process.env.SPIRALITY_DISK_FREE_GB;
+  process.env.SPIRALITY_DISK_FREE_KEEP = '1';
+  f.store.createProject({ slug: 'spirality', name: 'Spirality', prefix: 'SP', operator: f.operator.id, createdBy: f.operator.id });
+  const at = async (gb, lane) => { process.env.SPIRALITY_DISK_FREE_GB = String(gb); return f.door('alpha', 'pause-check', '--lane', lane); };
+  try {
+    const held = await at(15, 'loop-build');
+    assert.equal(held.code, 3, held.err);
+    assert.match(held.out, /^held for disk space: 15\.0 GB free, below the 20 GB limit for new builds; starts again above 25 GB — not starting \/loop-build/);
+    assert.equal((await at(15, 'loop-review')).code, 0, 'review still runs below 20');
+    assert.equal((await at(8, 'loop-review')).code, 3, 'review is held below 10');
+    assert.equal((await at(0.5, 'relay')).code, 0, 'the relay is never held');
+    assert.equal((await at(22, 'loop-build')).code, 3, 'held through the gap: not above 25 yet');
+    assert.equal((await at(26, 'loop-build')).code, 0, 'above 25 it starts again');
+    assert.equal((await at(22, 'loop-build')).code, 0, 'and stays running in the gap');
+  } finally {
+    if (keep === undefined) delete process.env.SPIRALITY_DISK_FREE_GB; else process.env.SPIRALITY_DISK_FREE_GB = keep;
+    delete process.env.SPIRALITY_DISK_FREE_KEEP;
+    await f.cleanup();
+  }
+});
+
+test('pause-check: a hold is kept when the limits cannot be read, a stand-in reading keeps no memory, and the defaults are always said (SP-811)', async () => {
+  const f = await fixture(); // no home project: the limits fall back to the defaults
+  const keep = process.env.SPIRALITY_DISK_FREE_GB;
+  try {
+    process.env.SPIRALITY_DISK_FREE_KEEP = '1';
+    process.env.SPIRALITY_DISK_FREE_GB = '15';
+    const held = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
+    assert.equal(held.code, 3, held.err);
+    process.env.SPIRALITY_DISK_FREE_GB = '40';
+    const kept = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
+    assert.equal(kept.code, 3, 'above the default 25 but not clearly back: the hold stays while the limits are unreadable');
+    assert.match(kept.out, /the limits could not be read/);
+    process.env.SPIRALITY_DISK_FREE_GB = '60';
+    const back = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
+    assert.equal(back.code, 0, 'clearly back: it runs');
+    assert.match(back.out, /disk limits are the defaults/, 'and says the defaults were used');
+    // A trial with a stand-in reading and no KEEP never writes the lane's memory.
+    delete process.env.SPIRALITY_DISK_FREE_KEEP;
+    process.env.SPIRALITY_DISK_FREE_GB = '15';
+    assert.equal((await f.door('alpha', 'pause-check', '--lane', 'loop-build')).code, 3);
+    process.env.SPIRALITY_DISK_FREE_GB = '22';
+    assert.equal((await f.door('alpha', 'pause-check', '--lane', 'loop-build')).code, 0, 'the 15 GB trial left no hold behind');
+  } finally {
+    if (keep === undefined) delete process.env.SPIRALITY_DISK_FREE_GB; else process.env.SPIRALITY_DISK_FREE_GB = keep;
+    delete process.env.SPIRALITY_DISK_FREE_KEEP;
+    await f.cleanup();
+  }
+});
+
+test('pause-check obeys the home project\'s disk limits for every project, not its own page (SP-811)', async () => {
+  const f = await fixture();
+  const keep = process.env.SPIRALITY_DISK_FREE_GB;
+  process.env.SPIRALITY_DISK_FREE_KEEP = '1';
+  try {
+    // The home project is the one whose config sits in Spirality's own folder.
+    f.store.createProject({ slug: 'spirality', name: 'Spirality', prefix: 'SP', operator: f.operator.id, createdBy: f.operator.id });
+    f.store.setPipelineSetting({ project: 'spirality', setting: 'disk.resume-gb', value: '45', actor: f.operator.id });
+    f.store.setPipelineSetting({ project: 'spirality', setting: 'disk.hold-build-gb', value: '40', actor: f.operator.id });
+    process.env.SPIRALITY_DISK_FREE_GB = '30';
+    const beta = await f.door('beta', 'pause-check', '--lane', 'loop-build');
+    assert.equal(beta.code, 3, beta.err);
+    assert.match(beta.out, /^held for disk space: 30\.0 GB free, below the 40 GB limit for new builds/);
+    const alpha = await f.door('alpha', 'pause-check', '--lane', 'loop-build');
+    assert.equal(alpha.code, 3, 'every project is held by the same limit');
+  } finally {
+    if (keep === undefined) delete process.env.SPIRALITY_DISK_FREE_GB; else process.env.SPIRALITY_DISK_FREE_GB = keep;
+    delete process.env.SPIRALITY_DISK_FREE_KEEP;
+    await f.cleanup();
+  }
 });

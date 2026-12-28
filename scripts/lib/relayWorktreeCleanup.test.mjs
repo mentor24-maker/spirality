@@ -107,6 +107,19 @@ test('more than an hour after the last finished run it runs again and moves the 
   assert.ok(s.stampValue() > old);
 });
 
+test('a .force file beside the stamp runs it now, is removed when the run starts, and leaves the stamp\'s own time the last finished run\'s (SP-811)', (t) => {
+  const s = scratch(t);
+  const recent = now() - 120;
+  writeFileSync(s.stamp, `${recent}\n`);
+  writeFileSync(`${s.stamp}.force`, 'now\n');
+  step(s);
+  assert.equal(s.calls().length, 1, 'ran although the stamp is two minutes old');
+  assert.equal(existsSync(`${s.stamp}.force`), false, 'asked for once, not at every wake');
+  assert.ok(s.stampValue() >= recent, 'a finished run still moves the stamp on');
+  step(s);
+  assert.equal(s.calls().length, 1, 'and the next wake is back to once an hour');
+});
+
 test('an unreadable or future stamp counts as due', (t) => {
   for (const value of ['not a time\n', `${now() + 3600}\n`]) {
     const s = scratch(t);

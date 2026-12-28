@@ -1,0 +1,59 @@
+/* The phone's own rules (SP-836): loaded after app.css, and every rule sits inside the one narrow-screen
+   width below, so a screen of 1024 pixels or more draws exactly what app.css draws. A phone gets the
+   viewport line from index.html, then these. */
+@media (max-width: 960px) {
+  /* The header: the logo, the bell and a Menu button. The site links, who is signed in and Sign Out
+     open from Menu. `.me` stops being a box so its parts line up with the logo; the alarm line wraps
+     onto its own row under them. */
+  header { position: static; flex-wrap: wrap; height: auto; min-height: 3.5rem; gap: var(--space-3) var(--space-4); padding: 0 var(--space-5); box-sizing: border-box; max-height: 100vh; overflow-y: auto; }
+  header .me { display: contents; }
+  header .brand { order: 0; }
+  header #bell { order: 1; margin-left: auto; min-height: var(--tap-target); }
+  header .menu-toggle:not([hidden]) { order: 2; display: inline-flex; align-items: center; min-height: var(--tap-target); }
+  body header .health { order: 9; flex: 1 0 100%; margin: 0 0 var(--space-3); }
+  body header nav.site, body header #project, body header #bus, body header #who, body header #sign-out { display: none; }
+  body header.menu-open nav.site:not([hidden]) { display: flex; order: 3; flex: 1 0 100%; flex-direction: column; align-self: auto; gap: 0; }
+  body header.menu-open nav.site:not([hidden]) a { min-height: var(--tap-target); border-bottom: 0; border-left: 2px solid transparent; padding-left: var(--space-3); }
+  body header.menu-open nav.site a.current { border-left-color: var(--brand-blue); }
+  body header.menu-open #project { display: block; order: 4; flex: 1 0 100%; }
+  body header.menu-open #bus { display: inline-block; order: 5; }
+  body header.menu-open #who { display: block; order: 6; flex: 1 0 100%; }
+  body header.menu-open #sign-out:not([hidden]) { display: inline-flex; order: 7; min-height: var(--tap-target); margin-bottom: var(--space-3); }
+  body header.menu-open #bus[hidden], body header.menu-open #project[hidden] { display: none; }
+  /* An alarm still shows on a phone: wrapped to its width. */
+  body.mlist-page header .health:not([hidden]) { display: flex; }
+  html { scroll-padding-top: 1rem; }
+  .messages.in-place { top: 0; }
+
+  /* The page's side margins shrink. */
+  main, body.mlist-page main { padding: var(--space-4) var(--space-4) var(--space-7); }
+  .pipeline-offline, .production-sql, .message { padding: 8px var(--space-4); }
+
+  /* Buttons, dropdowns and boxes to type in are a finger tall, and typed text is 16 pixels so an iPhone does not zoom in. */
+  body { --btn-height: var(--tap-target); }
+  main button, main select, main input:not([type="checkbox"]):not([type="radio"]), main textarea { min-height: var(--tap-target); font-size: 16px !important; box-sizing: border-box; }
+  main textarea { min-height: 6rem; }
+  /* The 16-pixel text needs the room 12 pixels had: dropdowns grow to fit their longest word. */
+  body main select { min-width: 7rem; max-width: 100%; }
+  body main :is(.tasks-bar, form.report-scope, form.usage-filter, .waiting-filters) select, body main .tasks-bar .search-filters select { width: auto !important; }
+  main input[type="checkbox"], main input[type="radio"] { min-width: 1.5rem; min-height: 1.5rem; }
+
+  /* The Pipeline Stages pod fits: its stages wrap instead of running off the right edge. */
+  .title-row { flex-wrap: wrap; }
+  .title-row .pipeline-pod { max-width: 100%; box-sizing: border-box; overflow-x: auto; }
+  .title-row .pipeline-pod .stages { grid-auto-columns: minmax(max-content, 1fr); }
+
+  /* The sign-in, forgot password and set password forms fit. */
+  main form { max-width: 100%; }
+  main form input:not([type="checkbox"]):not([type="radio"]), main form select { width: 100%; max-width: 100%; }
+
+  /* The Tasks List's columns are fixed widths: the table keeps a width its dropdowns fit in and scrolls inside its own box. */
+  main .group table { min-width: 80rem; }
+
+  /* The Docs search box wraps under its label and fits the screen. */
+  main .doc-filters { flex-wrap: wrap; }
+  main .doc-filters #doc-search { min-width: 0; }
+
+  /* A wide table scrolls inside its own box, never the page. */
+  main :not(.table-wrap) > table:not([hidden]) { display: block; max-width: 100%; overflow-x: auto; }
+}
