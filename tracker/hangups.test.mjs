@@ -148,3 +148,15 @@ test('rule 5 counts from the status change that finished the blocker, not a late
   const h = hangups.hangupFor(store.getTicket(q.id), commentsOf(store, q.id));
   assert.equal(h.move, 'A hand-run session');
 });
+
+test('a blocker moved to another project is not called missing, and the chain counts it', async () => {
+  const { store, machine, now } = fixture();
+  store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: null, repo: 'ex/beta' });
+  const blocker = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'B', status: 'Building' });
+  const q = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'Q', status: 'Queued', description: `Waits on: ${blocker.id}` });
+  const moved = store.moveTicket(blocker.id, { project: 'beta', actor: machine.id }).ticket;
+  const hangups = createHangups({ store, now });
+  await hangups.check();
+  assert.equal(hangups.hangupFor(store.getTicket(q.id), commentsOf(store, q.id)), null, 'waiting on an open moved ticket is not "never starts"');
+  assert.ok(moved.id !== blocker.id);
+});

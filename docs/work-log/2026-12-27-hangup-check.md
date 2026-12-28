@@ -20,3 +20,7 @@ longer restarts the 20 minutes on a finished pull request, one failed GitHub
 read no longer forgets when the check first saw it finished, an unreadable
 pull request is always counted, and only the relay's own notes are quoted as
 "the relay said".
+
+### Review round 3
+
+The hang-up check made six more mistakes on other projects' tickets, now fixed. It now reads the relay's seat on every project (for example "starcaster relay"), follows a ticket that moved to another project instead of calling it missing, gives Dane's answer its full 30 minutes even when the pull request is already closed, leaves a ticket he is holding by hand alone, counts the 30 minutes from his own word rather than a teammate's later comment, and names a hand-run session as the mover for every rule when one holds the ticket.

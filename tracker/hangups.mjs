@@ -19,8 +19,11 @@ import quietTicket from '../lib/quietTicket.js';
 import waitsOnLine from '../lib/waitsOn.js';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
+import waitingOnOperator from '../lib/waitingOnOperator.js';
+import busRelayPlan from '../lib/busRelayPlan.js';
 import { commentsOf, whoseMove, stageSinceOf } from './pageData.mjs';
 import { trailComments } from './pageData-common.mjs';
+import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 
 const { TERMINAL_STATUSES, statusOf } = loopStatuses;
 
@@ -70,7 +73,24 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
       for (const t of store.listTickets(p.slug)) if (hangup.OPEN_STATUSES.includes(t.status)) open.push({ p, t });
     }
     const info = new Map(open.map(({ t }) => [t.id.toLowerCase(), t]));
-    const waiters = quietTicket.countWaiters(open.map(({ t }) => ({ id: t.id, waitsOn: waitsOnLine.waitsOn(waitsOnLine.waitsOnText(t)) })));
+    // The ticket an id names now: itself, or where it moved to, or what an old id became on import.
+    const current = (id) => {
+      const given = String(id ?? '').trim();
+      if (!given) return null;
+      const own = info.get(given.toLowerCase()) ?? store.getTicket(given.toUpperCase());
+      if (own) return own;
+      const moved = store.movedId(given) ?? store.movedId(given.toUpperCase());
+      if (moved != null) return store.getTicket(moved) ?? null;
+      for (const sourceId of new Set([given, given.toLowerCase()])) {
+        const mapped = store.importedId({ source: IMPORT_SOURCE, kind: 'ticket', sourceId });
+        if (mapped != null) return store.getTicket(mapped) ?? null;
+      }
+      return null;
+    };
+    const waiters = quietTicket.countWaiters(open.map(({ t }) => ({
+      id: t.id,
+      waitsOn: waitsOnLine.waitsOn(waitsOnLine.waitsOnText(t)).map((w) => current(w)?.id ?? w),
+    })));
     const perProject = new Map();
     const projectFacts = (p) => {
       if (!perProject.has(p.slug)) {
@@ -88,7 +108,7 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
     let hungUp = 0;
     let cannotTell = 0;
     const lookup = (id) => {
-      const t = info.get(String(id).toLowerCase()) ?? store.getTicket(String(id).toUpperCase());
+      const t = current(id);
       if (!t) return { state: 'missing' };
       if (!TERMINAL_STATUSES.includes(t.status)) return { state: 'open' };
       return { state: 'closed', closedAt: stageSinceOf(store, t) };
@@ -111,7 +131,20 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
       const lane = LANE_OF.get(t.status);
       const prStates = prFacts && pr ? new Map([[t.id, { number: pr.number, state: prFacts.state }]]) : null;
       const move = whoseMove(t, comments, { operatorId: p.operator, prStates });
+      // His own answer (the newest comment, when it is his) or the merge word that still stands: the time rule 3 counts from.
+      const clickupComments = comments.slice().reverse().map((c) => ({
+        id: c.id, parent: c.parent ?? null, user: { id: c.author, kind: c.authorKind ?? null }, comment_text: c.body, date: String(Date.parse(c.createdAt)),
+      }));
+      let wordAt = null;
+      if (move.mergeStands) {
+        const word = waitingOnOperator.standingMergeWord(clickupComments, { operatorId: p.operator });
+        if (word && word.date) wordAt = new Date(word.date).toISOString();
+      } else if (move.answerIn && comments.length) wordAt = comments[comments.length - 1].createdAt;
+      const heldByHand = busRelayPlan.answerAwaitingHandback({
+        comments: clickupComments, operatorId: p.operator, isMachine: (c) => c.user.kind === 'machine', teammates: true,
+      }).state === 'hand-held';
       const facts = {
+        wordAt, heldByHand,
         id: t.id, status: t.status, tags: t.tags, description: waitsOnLine.waitsOnText(t),
         statusSince: stageSinceOf(store, t), queuedSince: entered(statusOf('Queued')),
         comments: comments.map((c) => ({ at: c.createdAt, authorKind: c.authorKind, author: { name: store.getActor(c.author)?.name ?? '', kind: c.authorKind }, body: c.body })),
