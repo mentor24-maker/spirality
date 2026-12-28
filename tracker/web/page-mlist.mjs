@@ -14,23 +14,14 @@ import { askFirst } from './page-dialog.mjs';
 
 /** The class the stylesheet keys the phone layout on, set on <body> only while /mlist is open. */
 export const PHONE_CLASS = 'mlist-page';
-/** The viewport line a phone needs to draw the page at its own width rather than a desktop's. */
-const VIEWPORT = 'width=device-width, initial-scale=1';
-
 /**
- * Turn the phone layout on for /mlist and off for every other page: the
- * body class that strips the header down, and the viewport line. The rest
- * of the site stays the desktop page it is (docs/TRACKER_MVP.md).
+ * Turn the /mlist body class on for /mlist and off for every other page.
+ * The viewport line, which makes a phone draw at its own width, is in
+ * index.html for every page (SP-836); the phone rules for the header and
+ * the page margins are in phone.css.
  */
 export function phoneLayout(on) {
   document.body.classList.toggle(PHONE_CLASS, on);
-  let meta = document.head.querySelector('meta[name="viewport"]');
-  if (on && !meta) {
-    meta = document.createElement('meta');
-    meta.name = 'viewport';
-    meta.content = VIEWPORT;
-    document.head.append(meta);
-  } else if (!on && meta) meta.remove();
 }
 
 /** Draw the place the address names: a ticket's ask, Tasks, or Waiting on You. */
