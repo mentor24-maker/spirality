@@ -753,6 +753,18 @@ not on a list is never read, counted or named.
   for Spirality's own project, the project named by the relay's checkout and
   every project the machine's relay plists name; a project with no list is
   not swept, and an unusable list is named as a `PROBLEM` line and ignored.
+- **The machine-wide `/private/tmp` (SP-809).** Build and review passes write
+  there too, under names that start with a ticket id (`sp775r2`,
+  `UB-44-preview`). A second daily sweep, `node scripts/temp_leftovers.mjs
+  --ticket-names` (dry run: add `--dry-run`), takes a direct entry whose name
+  starts with a known project's `trackerPrefix` (read from the manifests, any
+  letter case), an optional hyphen and digits. It needs every keep above, and
+  also keeps a registered git worktree (or a folder holding its own `.git`)
+  and anything a running container mounts. A failed `lsof`, `git worktree
+  list` or Docker read removes nothing and says so. Names that do not match
+  (`claude-502`, `cc-socks`, `com.apple.*`) are never touched. It has its own
+  stamp (`<slug>-relay.tmp-ticket-leftovers`), log file and relay line,
+  `[relay] temp leftovers (/private/tmp): ...`.
 - **Once a day.** `<logDir>/<slug>-relay.temp-leftovers` holds when the last
   run started; a wake less than 24 hours after it skips the step and prints
   nothing. Delete the file to have the next wake run it. A run that dies or
