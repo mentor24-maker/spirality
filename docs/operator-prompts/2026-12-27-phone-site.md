@@ -19,3 +19,11 @@
 3. > /doc-it
 
    Led to: this file, and [DOCTRINE 3.20](../DOCTRINE.md#320-when-a-fault-comes-back-in-a-new-place-guard-the-exit-not-the-place), "When a fault comes back in a new place, guard the exit, not the place".
+
+4. > /close-check
+
+   Led to: the finding, on December 28, that SP-835 and SP-836 were live, SP-837 to SP-840 were queued in order, and only this prompt was missing from the log.
+
+5. > yes, add the prompts and open the pull request
+
+   Led to: [SP-843](http://mac-mini.local:4180/t/SP-843), "Add the phone site thread's last prompts to the prompt log", which adds prompts 4 and 5 to this file.
