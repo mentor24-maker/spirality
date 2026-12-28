@@ -122,7 +122,14 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
   store.recordPrFiles({ project: 'alpha', number: 7, ticket: answered, repo: 'example/repo', head: '7'.repeat(40), files: ['lib/relayLane.js', 'scripts/clickup.mjs'], actor: loop.id });
   store.recordPrFiles({ project: 'alpha', number: 8, ticket: asked, repo: 'example/repo', head: '8'.repeat(40), files: ['docs/TRACKER_MVP.md', 'lib/relayLane.js'], actor: loop.id });
 
-  file('alpha', 'The board is missing: draw the seven columns', 'queued', { description: 'Later.' }, 'machine');
+  const boardTicket = file('alpha', 'The board is missing: draw the seven columns', 'queued', { description: 'Later.' }, 'machine');
+
+  // SP-824: a card on Alpha that handed over two SQL files, as the tracker stores a card
+  // (every banner line wrapped in **), so Settings > Database Setup has a box with files
+  // and Beta, which has none, has no box. Alpha also names a Supabase address.
+  const block = (path) => ['**#################### RUN SQL IN SUPABASE ####################**', '', `**https://github.com/example/repo/blob/${'a'.repeat(40)}/${path}**`, '', `**${'#'.repeat(58)}**`, '', ''].join('\n');
+  say(boardTicket, loop.id, ['**#############################**', '**NEEDED FROM DANE: Run these two files, in this order, then reply here.**', '', '', block('docs/SQL/0001_add_field.sql'), block('docs/SQL/0002_backfill_field.sql'), '**Your move: Reply "ran it".**', '**#############################**'].join('\n'));
+  store.updateProject('alpha', { supabaseUrl: 'https://supabase.com/dashboard/project/demoprojectref' });
 
   // One of each machine status, and Live, for the board. Queued holds three
   // of mixed priority, filed out of order, so its column shows `queue` order
@@ -343,6 +350,11 @@ export const DEMO_LANGUAGES = Object.freeze({ JavaScript: 1_650_000, Shell: 180_
  */
 export async function demoCodeSize() {
   return { ...DEMO_LANGUAGES };
+}
+
+/** The demo's stand-in for reading a listed SQL file (tracker/sqlHandoffs.mjs ghFileText): made-up SQL, never GitHub. */
+export async function demoSqlFile({ path }) {
+  return `-- FEATURE: demo file ${path}\nALTER TABLE assets ADD COLUMN IF NOT EXISTS note text;\n`;
 }
 
 /** A local time as the runners write it: `2026-11-09 18:22:34` (date) or `18:22:34` (clock). */
