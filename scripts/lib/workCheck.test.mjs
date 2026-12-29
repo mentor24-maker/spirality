@@ -239,3 +239,25 @@ test('the real work_check.sh runs workCheck.mjs for the lane, and the runner ask
   assert.ok(at('scripts/pause_check.sh" "$SKILL"') < at('scripts/work_check.sh" "$SKILL"'));
   assert.ok(at('scripts/work_check.sh" "$SKILL"') < at('START /$SKILL'));
 });
+
+// SP-862: a running audit's report ticket is hand-run only, but it is not work for a build pass.
+test('loop-build: a running audit report is never counted as hand-run work, a finished one with no audit is', () => {
+  const A = createRequire(import.meta.url)('../../lib/auditReport.js');
+  const running = A.runningDescription({ level: 'deep', when: new Date('2026-12-29T11:50:00Z') });
+  const get = (body) => ({ stdout: `id: PP-9\nstatus: queued\n---\n${body}\n`, stderr: '' });
+  const answers = (body) => ({ 'pass-reconcile': { status: 0 }, 'wip-check': { status: 0 }, 'queue --claimable': { stdout: '', stderr: 'skipped PP-9: hand-run session only\n' }, 'get --task PP-9': get(body) });
+  const d = door(answers(running));
+  const v = workVerdict('loop-build', { door: d.fn });
+  assert.equal(v.code, NO_WORK, v.line);
+  assert.ok(d.calls.includes('get --task PP-9'));
+  // Not an audit: still work, as before.
+  assert.equal(workVerdict('loop-build', { door: door(answers('Only a hand-run session may build this ticket: x')).fn }).code, WORK);
+  // A ticket that cannot be read counts (the check fails open).
+  const unreadable = door({ ...answers(running), 'get --task PP-9': { status: 1, stderr: 'down' } });
+  assert.equal(workVerdict('loop-build', { door: unreadable.fn }).code, WORK);
+  // A running audit beside a real hand-run ticket: the real one is the work.
+  const two = door({ ...answers(running), 'queue --claimable': { stdout: '', stderr: 'skipped PP-9: hand-run session only\nskipped PP-3: hand-run session only\n' }, 'get --task PP-3': get('Only a hand-run session may build this ticket: y') });
+  const vt = workVerdict('loop-build', { door: two.fn });
+  assert.equal(vt.code, WORK);
+  assert.match(vt.line, /^work: PP-3 is hand-run only/);
+});
