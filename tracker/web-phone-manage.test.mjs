@@ -1,0 +1,41 @@
+/**
+ * Tests for the phone fit of the management pages (SP-839): Projects, a
+ * project's Overview, Topics, Users and Settings. The Name stays in view in
+ * each table, a table's visually hidden words are clipped with its box (they
+ * once widened the Users page), Key Metrics stack, and every rule is held
+ * inside the one phone query so a wide screen is unchanged. One file per
+ * page (SP-352).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { WEB } from './webTestKit.mjs';
+
+const PHONE = readFileSync(WEB('phone.css'), 'utf8');
+const rules = PHONE.replace(/\/\*[^]*?\*\//g, '');
+const has = (re) => assert.match(rules, re);
+
+test('a table box is the containing block for its hidden words, so they never widen the page', () => {
+  has(/main \.table-wrap \{ position: relative; \}/);
+});
+
+test('the Name stays in view in the Projects, Topics, Tags, Users and members tables', () => {
+  has(/main \.table-wrap > table\.projects :is\(th, td\)\.name \{ position: sticky; left: 0; z-index: 1; background: var\(--bg-surface\)/);
+  has(/thead tr:not\(\.table-filter-row\) th\.name \{ z-index: 3; background: var\(--table-head-bg\)/);
+  has(/table\.projects td\.name a \{[^}]*min-height: var\(--tap-target\)/);
+});
+
+test('the row buttons keep one line so they stay tappable inside the scrolling box', () => {
+  has(/:is\(th, td\)\.actions \{ white-space: nowrap; \}/);
+});
+
+test('Key Metrics and the other label-and-value lists stack, each label over its value', () => {
+  has(/main dl\.details \{ grid-template-columns: minmax\(0, 1fr\); gap: 0; \}/);
+  has(/main dl\.details dd \{ min-width: 0; overflow-wrap: anywhere; \}/);
+});
+
+test('this ticket adds no raw colours and no rule outside the phone query', () => {
+  assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,6}\b|rgba?\(/);
+  assert.equal((rules.match(/@media/g) ?? []).length, 1);
+  assert.doesNotMatch(readFileSync(WEB('app.css'), 'utf8'), /SP-839/);
+});
