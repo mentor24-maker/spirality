@@ -439,6 +439,30 @@ export function drawNotOnProject({ ticket = null, project = null }) {
   putTrail([{ label: 'Projects', href: '/projects' }, { label: 'Not on This Project' }]);
 }
 
+/** How long one read may take before it is given up: far longer than the slowest page, short enough that "Loading…" never stays for good. */
+const READ_TIMEOUT_MS = 20_000;
+
+/**
+ * Read `path`, giving up after `timeoutMs` and asking once more, since a
+ * connection that stalled usually answers on a new one. Answers
+ * `{ res, json }`, json null when the body is not JSON. Only for reads: a
+ * write that stalled may still have been made, so it is never sent twice.
+ */
+export async function readWithin(path, options, timeoutMs = READ_TIMEOUT_MS) {
+  for (let tries = 1; ; tries += 1) {
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      const res = await fetch(path, { ...options, signal });
+      let json = null;
+      try { json = await res.json(); } catch (err) { if (signal.aborted) throw err; }
+      return { res, json };
+    } catch (err) {
+      if (!signal.aborted) throw err;
+      if (tries === 2) throw new Error('The tracker did not answer. Reload the page to try again.');
+    }
+  }
+}
+
 /** Call the tracker as the signed-in person. Answers the parsed JSON, or throws with the server's own message. */
 export async function api(method, path, body, { unrecorded = false } = {}) {
   const write = method !== 'GET' && method !== 'HEAD';
@@ -446,19 +470,23 @@ export async function api(method, path, body, { unrecorded = false } = {}) {
   const reads = unrecorded ? null : recording;
   if (write) writing += 1;
   let res;
+  let json = null;
   try {
-    res = await fetch(path, {
+    const options = {
       method,
       credentials: 'same-origin',
       headers: write ? { 'content-type': 'application/json' } : {},
       body: write ? JSON.stringify(body ?? {}) : undefined,
-    });
+    };
+    if (write) res = await fetch(path, options);
+    else ({ res, json } = await readWithin(path, options));
   } finally {
     if (write) writing -= 1;
   }
   if (res.status === 401) throw new SignedOut();
-  let json = null;
-  try { json = await res.json(); } catch { /* reported below */ }
+  if (write) {
+    try { json = await res.json(); } catch { /* reported below */ }
+  }
   if (!res.ok) throw new Refused(json?.message ?? `the tracker answered ${res.status}.`, res.status, json?.field ?? null, json?.yourProjectsOnly === true);
   if (!json) throw new Error('the tracker answered with something that is not JSON.');
   // A timed redraw never replaces the page behind an open question: its reads end here, before anything is drawn from them.
@@ -1434,4 +1462,6 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) beat();
 });
 
+// boot.js watches for this: from here on the page reports its own failures.
+document.documentElement.dataset.started = 'yes';
 route();

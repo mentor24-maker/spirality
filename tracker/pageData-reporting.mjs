@@ -9,7 +9,7 @@ import humanHours from '../lib/humanHours.js';
 import ticketClass from '../lib/ticketClass.js';
 import loopNoticeboards from '../lib/loopNoticeboards.js';
 import { conflictReportOf } from './conflictReport.mjs';
-import { visibleProjects, trailComments } from './pageData-common.mjs';
+import { visibleProjects, trailComments, readingOnce } from './pageData-common.mjs';
 import { REPORT_ZONE, mountainDate, addDays } from './progressReport.mjs';
 
 const { STAGE_ORDER, LIVE, QUEUED, BUILDING, REWORK, OPERATOR_HELD_STATUSES, TERMINAL_STATUSES, statusOf } = loopStatuses;
@@ -603,7 +603,8 @@ function conflictsOf(store, projects) {
  * (`starters` names them), how many of those finished in each range were
  * started by each.
  */
-export function reportsOf(store, { project = null, now = Date.now(), only = null, custom = null, type = null } = {}) {
+export function reportsOf(source, { project = null, now = Date.now(), only = null, custom = null, type = null } = {}) {
+  const store = readingOnce(source);
   let projects = visibleProjects(store, only);
   if (project != null) {
     projects = projects.filter((p) => p.slug === project);

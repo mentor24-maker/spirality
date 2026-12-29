@@ -1512,3 +1512,93 @@ test('Reporting: the two pods, the chart pod and every report card share one 20 
   }
   assert.match(css, /--radius-container: 20px;/, 'the container corner is 20px');
 });
+
+// ── Reporting never stays on "Loading…" ──────────────────────────────────────
+
+test('Reporting: one report reads each ticket\'s comments and events from the database once', () => {
+  const r = reportingStore();
+  try {
+    for (let i = 0; i < 3; i += 1) r.ticket('alpha', 5, [4, 'building'], [3, 'live']);
+    const plain = reportsOf(r.store, { now: r.now, custom: { all: true } });
+    const reads = { listComments: [], listEvents: [] };
+    const counted = Object.create(r.store);
+    for (const name of Object.keys(reads)) counted[name] = (id) => { reads[name].push(id); return r.store[name](id); };
+    assert.deepEqual(reportsOf(counted, { now: r.now, custom: { all: true } }), plain);
+    for (const [name, ids] of Object.entries(reads)) {
+      assert.equal(new Set(ids).size, 3, `${name} read every ticket`);
+      assert.equal(ids.length, 3, `${name} read a ticket more than once`);
+    }
+  } finally { r.done(); }
+});
+
+/** readWithin out of the page script, run with a stand-in fetch. */
+function readWithinWith(fetch) {
+  const source = /\nasync function readWithin\([\s\S]*?\n\}\n/.exec(pageScript())[0];
+  return new Function('fetch', 'READ_TIMEOUT_MS', `${source}; return readWithin;`)(fetch, 20);
+}
+
+/** A fetch that never answers, only stopping when it is given up. */
+const stalled = (path, { signal }) => new Promise((ok, no) => {
+  const alive = setTimeout(() => no(new Error('never given up')), 5_000);
+  signal.addEventListener('abort', () => { clearTimeout(alive); no(signal.reason); });
+});
+
+test('The page: a read that stalls is asked once more, then says the tracker did not answer', async () => {
+  let asked = 0;
+  await assert.rejects(readWithinWith((...a) => { asked += 1; return stalled(...a); })('/reports', {}), /The tracker did not answer\. Reload the page to try again\./);
+  assert.equal(asked, 2);
+  asked = 0;
+  const { json } = await readWithinWith((...a) => { asked += 1; return asked === 1 ? stalled(...a) : Promise.resolve(Response.json({ ok: 1 })); })('/reports', {});
+  assert.deepEqual(json, { ok: 1 });
+});
+
+test('The page: a read refused at once is not asked again, and an answer that is not JSON is null', async () => {
+  let asked = 0;
+  await assert.rejects(readWithinWith(() => { asked += 1; return Promise.reject(new TypeError('Failed to fetch')); })('/reports', {}), /Failed to fetch/);
+  assert.equal(asked, 1);
+  assert.equal((await readWithinWith(() => Promise.resolve(new Response('<p>')))('/reports', {})).json, null);
+});
+
+/** boot.js run on a stand-in page; `kept` is the tab's session storage. */
+function bootOn(kept = new Map()) {
+  const page = { reloads: 0, said: null, timers: [], started: {} };
+  class HTMLScriptElement {}
+  const window = { addEventListener: (type, run, capture) => { assert.deepEqual([type, capture], ['error', true]); page.scriptFails = () => run({ target: new HTMLScriptElement() }); } };
+  const document = {
+    documentElement: { dataset: page.started },
+    createElement: () => ({ setAttribute() {} }),
+    getElementById: () => ({ replaceChildren: (line) => { page.said = line.textContent; } }),
+  };
+  const sessionStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  new Function('window', 'document', 'sessionStorage', 'location', 'setTimeout', 'HTMLScriptElement', readFileSync(WEB('boot.js'), 'utf8'))(
+    window, document, sessionStorage, { reload: () => { page.reloads += 1; } }, (run) => page.timers.push(run), HTMLScriptElement,
+  );
+  return page;
+}
+
+test('The page: a page file that does not load reloads the page once, then says so instead of Loading…', () => {
+  const kept = new Map();
+  const first = bootOn(kept);
+  first.scriptFails();
+  first.timers.at(-1)();
+  assert.deepEqual([first.reloads, first.said], [1, null]);
+  const second = bootOn(kept);
+  second.scriptFails();
+  assert.deepEqual([second.reloads, second.said], [0, 'The page did not finish loading. Reload it to try again.']);
+});
+
+test('The page: once app.mjs has started, boot.js leaves the page alone; index.html loads it first and the server serves it', async () => {
+  const page = bootOn();
+  page.started.started = 'yes';
+  for (const run of page.timers) run();
+  assert.deepEqual([page.reloads, page.said], [0, null]);
+  assert.match(pageScript(), /document\.documentElement\.dataset\.started = 'yes';\nroute\(\);/);
+  const html = readFileSync(WEB('index.html'), 'utf8');
+  assert.ok(html.indexOf('/web/boot.js') > 0 && html.indexOf('/web/boot.js') < html.indexOf('/web/app.mjs'));
+  const f = await fixture();
+  try {
+    const res = await fetch(`${f.url}/web/boot.js`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /^text\/javascript/);
+  } finally { await f.cleanup(); }
+});

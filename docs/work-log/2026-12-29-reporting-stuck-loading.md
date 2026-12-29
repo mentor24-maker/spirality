@@ -1,0 +1,5 @@
+## 2026-12-29 — Stop Reporting page getting stuck on Loading
+
+Two failures left "Loading…" on the page for good, both reproduced in a browser: a read that stalled, since no read had a time limit, and a page script that did not load, since then nothing was running to say so. A read is now given up after 20 seconds and asked once more, then the page says the tracker did not answer; a save is never sent twice. `tracker/web/boot.js`, a small script loaded before the rest, reloads the page once when one of its files does not load, then says so. Both cover every page, not only Reporting.
+
+The report itself was slow too, and the server answers one request at a time, so everything else waited behind it. It read each ticket's comments and events up to several times. `readingOnce` (`tracker/pageData-common.mjs`) reads each once per answer: on a copy of the 12/29 database, All Projects over 30 days went from about 1.0 to 0.5 seconds and All Time from 1.2 to 0.7, with identical figures. Which of the two failures Dane met is not recorded.
