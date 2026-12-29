@@ -699,8 +699,10 @@ loop sign-in only, a person is refused). The tracker keeps the newest report
 per project and name: `ok` is Green, `warn` Amber, `alarm` Red, the Reading is
 the note, and Last Good Reading is the newest `ok`. A report older than twice
 its own `--every` is **Cannot Tell**, "No report since <time>", whatever it
-last said. The same name sent again replaces it; there is no command to remove
-one yet. A report changes no ticket and sends no text or bus post.
+last said. The same name sent again replaces it; `npm run clickup -- health-report
+--check "<Name>" --clear` (`DELETE /health-reports/<project>?check=<Name>`,
+a loop sign-in only) removes that one check's report and reads back that it is
+gone. A report changes no ticket and sends no text or bus post.
 
 ### Hung-up tickets on the pages (SP-815)
 

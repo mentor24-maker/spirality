@@ -8,7 +8,7 @@
 # own time limit: Spirality reads the project's production database and writes
 # the reserved "Production SQL" health report (alarm / ok / warn). <every-seconds>
 # is the relay's own gap between passes, so a stopped relay shows Cannot Tell.
-# A project with no database folder writes nothing. A dry run only prints.
+# A project with no database folder has its old report removed. A dry run only prints.
 #
 # It NEVER fails the relay: this returns 0. A failure is one line naming the
 # step and its exit code; the next pass tries again. A Spirality release older
