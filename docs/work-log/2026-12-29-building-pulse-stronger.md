@@ -1,0 +1,3 @@
+## 2026-12-29 — On Console, make Building's running color pulse stronger and faster
+
+The Building area on the Console fades between a pale and a darker tint of its color while Build is running. It was hard to notice. The pale end is now lighter (10% color instead of 20%), the dark end is darker (35% instead of 30%), and a full cycle takes 4 seconds instead of 8. The page script's matching timer was changed to 4 seconds too, and a new test checks that it always equals twice the stylesheet's duration, so the two cannot drift apart and make the pulse jump on redraw. The still background when Build is idle, and the reduced-motion setting, are unchanged.
