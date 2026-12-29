@@ -42,7 +42,7 @@ import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSi
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
 import { isAsking, closeAsk, markTimed, giveUpIfAsking, leavingPage, HeldByQuestion } from './page-dialog.mjs';
-import { drawReporting } from './page-reporting.mjs';
+import { drawReporting, reportingAsks } from './page-reporting.mjs';
 import { drawUsage } from './page-usage.mjs';
 import { drawSettings } from './page-settings.mjs';
 import { drawUsers } from './page-users.mjs';
@@ -439,15 +439,45 @@ export function drawNotOnProject({ ticket = null, project = null }) {
   putTrail([{ label: 'Projects', href: '/projects' }, { label: 'Not on This Project' }]);
 }
 
+/** True while the address is Reporting's own (not API Usage, under it). */
+export const onReporting = () => location.pathname === '/reporting';
+
+/** A read of a Reporting draw that a newer draw, or another page, took the place of: nobody is waiting for it, so nothing is drawn or said. */
+export class LeftReporting extends Error {}
+
+/** How long a `limited` read may take before it is given up: far longer than the slowest, short enough that "Loading…" never stays for good. */
+const READ_TIMEOUT_MS = 20_000;
+
+/**
+ * Read `path`, giving up after `timeoutMs` and asking once more, since a
+ * connection that stalled usually answers on a new one. Answers what api()
+ * uses of a fetch: `ok`, `status` and `json()`, the body already here, so a
+ * body that stalls is given up too. Only the reads that draw Reporting ask
+ * for it (SP-863): every other read waits as long as its answer takes.
+ */
+export async function readWithin(path, options, timeoutMs = READ_TIMEOUT_MS) {
+  for (let tries = 1; ; tries += 1) {
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      const res = await fetch(path, { ...options, signal });
+      const text = await res.text();
+      return { ok: res.ok, status: res.status, json: async () => JSON.parse(text) };
+    } catch (err) {
+      if (!signal.aborted) throw err;
+      if (tries === 2) throw new Error('The tracker did not answer. Reload the page to try again.');
+    }
+  }
+}
+
 /** Call the tracker as the signed-in person. Answers the parsed JSON, or throws with the server's own message. */
-export async function api(method, path, body, { unrecorded = false } = {}) {
+export async function api(method, path, body, { unrecorded = false, limited = false } = {}) {
   const write = method !== 'GET' && method !== 'HEAD';
   // `unrecorded`: a read that is not what the page shows (the Pipeline Status pod), so a change in it never redraws the page.
   const reads = unrecorded ? null : recording;
   if (write) writing += 1;
   let res;
   try {
-    res = await fetch(path, {
+    res = await (limited && !write ? readWithin : fetch)(path, {
       method,
       credentials: 'same-origin',
       headers: write ? { 'content-type': 'application/json' } : {},
@@ -1007,6 +1037,10 @@ export async function route({ place = null } = {}) {
   forgetBoxPick();
   // A draw that fails late speaks only if it is still the newest draw on the address it began on.
   const began = { seq: ++drawSeq, address: here() };
+  // Whether this draw is Reporting's: its reads have a time limit, so they can fail long after he has moved on.
+  let reportingDraw = onReporting();
+  const asksBefore = reportingAsks();
+  let signedIn = false;
   // Before anything is drawn, the sign-in form too: a phone opening /mlist signed out gets it at the phone's width.
   phoneLayout(location.pathname === '/mlist');
   try {
@@ -1014,9 +1048,10 @@ export async function route({ place = null } = {}) {
       await drawSetPassword();
       return false;
     }
-    me = await api('GET', '/me');
+    me = await api('GET', '/me', undefined, { limited: reportingDraw });
     // Only the page's own reads are kept: who is signed in and the count are not what it shows.
     recording = reads;
+    signedIn = true;
     who.textContent = `Signed in as ${me.name}`;
     signOut.hidden = false;
     bell.hidden = false;
@@ -1071,7 +1106,12 @@ export async function route({ place = null } = {}) {
     } else if (usagePage) {
       await drawUsage();
     } else if (reporting) {
+      // An older draw, whose sign-in check was slow, may arrive here from another page: the newest draws Reporting.
+      if (began.seq !== drawSeq) return false;
+      reportingDraw = true;
       await drawReporting();
+      // Left while it was read: the page he is on now has its own draw.
+      if (began.address !== here()) return false;
     } else if (settings) {
       await drawSettings();
     } else if (usersPage) {
@@ -1129,6 +1169,11 @@ export async function route({ place = null } = {}) {
     return true;
   } catch (err) {
     if (err instanceof HeldByQuestion) return false;
+    // What is on screen now stays, with whatever is typed there.
+    if (err instanceof LeftReporting) return false;
+    if (reportingDraw && (began.seq !== drawSeq || began.address !== here())) return false;
+    // A filter picked while the sign-in check waited has drawn the page, or is drawing it.
+    if (reportingDraw && !signedIn && reportingAsks() !== asksBefore) return false;
     if (place && !(err instanceof SignedOut)) {
       if (began.seq === drawSeq && began.address === here()) showStale([`the page itself (${err.message})`]);
       return false;
@@ -1434,4 +1479,6 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) beat();
 });
 
+// boot.js watches for this: from here on the page reports its own failures.
+document.documentElement.dataset.started = 'yes';
 route();

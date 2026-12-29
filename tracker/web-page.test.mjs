@@ -162,7 +162,7 @@ test('the main menu shows only to someone signed in: hidden in the page, shown w
   assert.match(app, /const siteNav = document\.querySelector\('header nav\.site'\);/);
   // Shown in the same place as "Signed in as", once /me has answered.
   const route = /async function route\(\{ place = null \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(route, /me = await api\('GET', '\/me'\);[\s\S]*?who\.textContent = `Signed in as \$\{me\.name\}`;\s*signOut\.hidden = false;\s*bell\.hidden = false;\s*siteNav\.hidden = false;/);
+  assert.match(route, /me = await api\('GET', '\/me', undefined, \{ limited: reportingDraw \}\);[\s\S]*?who\.textContent = `Signed in as \$\{me\.name\}`;\s*signOut\.hidden = false;\s*bell\.hidden = false;\s*siteNav\.hidden = false;/);
   assert.equal((app.match(/siteNav\.hidden = false;/g) ?? []).length, 1, 'shown in one place only');
   // Hidden on the sign-in screen, Forgot password, after Sign Out or an expired sign-in (all through signedOutHeader), and on Set Your Password.
   assert.match(/function signedOutHeader[\s\S]*?\n\}/.exec(app)[0], /siteNav\.hidden = true;/);
@@ -219,7 +219,7 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   const route = /async function route\(\{ place = null \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(route, /lastDrawn = ticket \|\| project \|\| tasks \|\| isNew \|\| waiting \|\| mlist \? \{ address: here\(\), reads \} : null;/);
   assert.match(route, /place\?\.restore\(\);\s*(?:\/\/[^\n]*\n\s*)?if \(leaving\) \{[^\n]*\}\s*const kept = recording === reads;\s*if \(kept\) recording = null;\s*\/\/[^\n]*\n\s*if \(!waiting\) await refreshCount\(\);\s*if \(kept\) lastDrawn = /, 'his place is back before the page is shown, and the count is not part of what it was drawn from');
-  assert.match(route, /me = await api\('GET', '\/me'\);\s*\/\/[^\n]*\n\s*recording = reads;/, 'who is signed in is not part of it either');
+  assert.match(route, /me = await api\('GET', '\/me', undefined, \{ limited: reportingDraw \}\);\s*\/\/[^\n]*\n\s*recording = reads;/, 'who is signed in is not part of it either');
   // A save's own redraw keeps what the beat compares against, so the next beat does not undo its "Saved" note.
   assert.match(/async function drawAgain\(draw, \{ moved = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0], /await draw\(\);\s*if \(recording === reads && lastDrawn && \(moved \|\| lastDrawn\.address === here\(\)\)\) lastDrawn = \{ address: here\(\), reads, \.\.\.\(lastDrawn\.ticking \? \{ ticking: true \} : \{\}\) \};/);
   assert.equal(app.match(/await drawTicket\(t\.id/g), null, 'every in-page ticket redraw goes through drawAgain');
@@ -227,7 +227,7 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   assert.match(route, /if \(place && !\(err instanceof SignedOut\)\) \{\s*if \(began\.seq === drawSeq && began\.address === here\(\)\) showStale\(/, "a beat's failed draw does not replace the page with an error, and says so beside it");
   assert.match(/function keepPlace\(\) \{[\s\S]*?\n\}/.exec(app)[0], /main\.querySelectorAll\('details'\)[\s\S]*window\.scrollTo\(0, y\);/);
   // Every GET of a draw is kept; a write counts as a save under way until it answers.
-  const api = /async function api\(method, path, body, \{ unrecorded = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0];
+  const api = /async function api\(method, path, body, \{ unrecorded = false, limited = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0];
   assert.match(api, /if \(write\) writing \+= 1;/);
   assert.match(api, /finally \{\s*if \(write\) writing -= 1;\s*\}/);
   assert.match(api, /if \(!write\) reads\?\.set\(path, JSON\.stringify\(json\)\);/);
@@ -294,7 +294,7 @@ test('the set-password page is served without a token, drawn before any sign-in,
   } finally { await f.cleanup(); }
   const app = pageScript();
   // The emailed link's page comes before GET /me, so nobody has to be signed in.
-  assert.ok(app.indexOf("location.pathname === '/set-password'") < app.indexOf("me = await api('GET', '/me')"));
+  assert.ok(app.indexOf("location.pathname === '/set-password'") < app.indexOf("me = await api('GET', '/me'"));
   assert.match(app, /linkCall\('\/account\/link', \{ link \}\)/);
   assert.match(app, /linkCall\('\/account\/set-password', \{ link, password: typed\.password/);
   assert.doesNotMatch(app, /fetch\(`[^`]*\$\{link\}/, 'the link never goes into an address the page fetches');

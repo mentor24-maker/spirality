@@ -32,3 +32,27 @@ export function trailComments(store, ticketId) {
     user: { id: c.author, kind: kindOf(c.author) },
   }));
 }
+
+/**
+ * `store` with each ticket's comments and events, and each actor, read from
+ * the database at most once. A report over every ticket asks for the same
+ * history several times; the server answers one request at a time, so those
+ * repeats kept every other page waiting. Make one per answer and drop it
+ * with the answer: it never sees a later write. Its lists are shared, so a
+ * caller must not change them.
+ */
+export function readingOnce(store) {
+  const once = (name) => {
+    const kept = new Map();
+    return (id) => {
+      if (!kept.has(id)) kept.set(id, store[name](id));
+      return kept.get(id);
+    };
+  };
+  return Object.assign(Object.create(store), {
+    listComments: once('listComments'),
+    listEvents: once('listEvents'),
+    getActor: once('getActor'),
+    delegateOf: once('delegateOf'),
+  });
+}

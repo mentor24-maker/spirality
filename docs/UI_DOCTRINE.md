@@ -253,7 +253,9 @@ never sets its own height, padding or colour; it takes a kind.
   under the title row. Its words are `--text-md`, the one button larger than
   `--text-sm`. In the box, every button along the bottom is green too: Suggest
   Titles, Submit Task, Suggest Again and Close (SP-730, SP-748). The Suggest
-  button beside the picker names the side a press shows: Suggest while the
+  button, right aligned on the row below the Project and Priority pickers
+  (with the title toggle at its left), names the side a press shows: Suggest
+  Tasks while the
   form shows, Add Single Task while Suggest Next Tasks does (SP-822: "Write"
   did not say it brings the form back). The box's × is `--text-2xl`
   and bold (SP-748). The Project dropdown is on every Tasks page: on a
