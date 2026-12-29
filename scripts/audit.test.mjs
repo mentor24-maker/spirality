@@ -337,3 +337,32 @@ test('realLaunch attached: exit 4 from the run script is a failed hand-over, any
     assert.equal(realLaunch({ ...base, script: mk(1) }).ok, false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a log folder written with ~ (as the shipped manifest writes it) is made a real path before the lock and the launch use it', () => {
+  const home = mkdtempSync(join(tmpdir(), 'audit-home-'));
+  const keep = process.env.HOME;
+  process.env.HOME = home;
+  const cwdBefore = process.cwd();
+  try {
+    assert.match(REAL.logDir, /^~\//, 'the shipped manifest writes logDir with a ~');
+    const dir = scratchProject();
+    const { door } = fakeDoor();
+    const launched = [];
+    const out = []; const err = [];
+    const code = main(['--project', dir, '--level', 'light'], {
+      out: (s) => out.push(s), err: (s) => err.push(s), when: WHEN, door, env: { AUDIT_LOG_DIR: '~/loop-logs' },
+      paused: () => null, release: () => ({ ok: true, dir: scratchRelease() }), alarm: () => {},
+      sweepDoor: () => () => ({ status: 1, stdout: '', stderr: 'no door' }),
+      launch: (o) => { launched.push(o); return { ok: true, label: 'com.test.audit' }; },
+    });
+    assert.equal(code, 0, err.join('\n'));
+    assert.equal(launched[0].logDir, join(home, 'loop-logs'));
+    assert.equal(launched[0].log.startsWith(join(home, 'loop-logs')), true);
+    assert.equal(existsSync(join(home, 'loop-logs', 'audit.lock', 'info.json')), true);
+    assert.equal(existsSync(join(cwdBefore, '~')), false);
+    // The manifest's own value goes through the same expansion when nothing overrides it.
+    assert.equal(readProject(dir).logDir, join(home, 'loop-logs'));
+  } finally {
+    if (keep === undefined) delete process.env.HOME; else process.env.HOME = keep;
+  }
+});

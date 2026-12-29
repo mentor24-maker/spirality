@@ -37,6 +37,7 @@ function world(t, claudeBody, { limit = '30' } = {}) {
   const codeDir = join(root, 'release');
   mkdirSync(join(codeDir, 'commands', 'audit'), { recursive: true });
   writeFileSync(join(codeDir, 'commands', 'audit', 'SKILL.md'), '# audit\n');
+  writeFileSync(join(root, 'no-usage.txt'), '');
   const state = join(root, 'ticket.json');
   writeFileSync(state, JSON.stringify({ body: A.runningDescription({ level: 'light', when: new Date(START) }), status: 'queued', cards: [] }));
   // The stand-in door: get, describe and ask on one ticket held in a file.
@@ -66,6 +67,8 @@ process.exit(1);
     PATH: process.env.PATH, HOME: process.env.HOME, AUDIT_LOG_DIR: logs, AUDIT_TEST_DOOR: door, AUDIT_TEST_STATE: state,
     AUDIT_TEST_ALARM_FILE: alarms, CLAUDE_BIN: claude, DOPPLER_BIN: doppler, AUDIT_LIMIT_SECONDS: limit,
     LOOP_PASS_TMP_PARENT: join(root, 'passes'), RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', AUDIT_ROOT: root,
+    // The usage check runs the stand-in claude unless it is told what to read: nothing over the cutoff.
+    USAGE_PROBE_SETTINGS: 'usage.stop-at=95', USAGE_PROBE_OUTPUT: join(root, 'no-usage.txt'),
   };
   const go = () => spawnSync('/bin/bash', [SCRIPT, '--project', project, '--level', 'light', '--ticket', 'DM-7', '--code-dir', codeDir, '--log', log], { encoding: 'utf8', env, timeout: 120_000 });
   const ticket = () => JSON.parse(readFileSync(state, 'utf8'));
@@ -89,6 +92,7 @@ test('a finished run: the report passes the check, the ticket goes to Dane, noth
   const seen = readFileSync(join(w.root, 'args'), 'utf8');
   assert.match(seen, /-p Run an audit with nobody to ask/);
   assert.match(seen, /--disallowedTools Edit NotebookEdit/);
+  assert.match(seen, /--session-id [0-9a-f]{8}-[0-9a-f-]{27}/, 'the run has its own session id, so its usage can be recorded');
   const allowed = seen.split('--allowedTools')[1].split('--disallowedTools')[0];
   assert.doesNotMatch(allowed, /\bEdit\b/, 'Edit is not among the allowed tools');
   assert.match(seen, /--allowedTools Bash Write Read Glob Grep Task TodoWrite WebFetch/);
@@ -131,4 +135,26 @@ test('a short level name that is not one is refused at once', (t) => {
   const r = spawnSync('/bin/bash', [SCRIPT, '--project', w.root, '--level', 'heavy', '--ticket', 'DM-7', '--code-dir', w.root, '--log', w.log], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME } });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /not a level/);
+});
+
+test('a good report written before the time limit stopped the pass is still handed over', (t) => {
+  const w = world(t, `${WRITE_REPORT()}; sleep 60`, { limit: '3' });
+  assert.equal(w.go().status, 0);
+  const tk = w.ticket();
+  assert.equal(tk.status, 'needs your input');
+  assert.doesNotMatch(tk.body.split('\n')[0], /^AUDIT FAILED/);
+  assert.match(tk.cards[0], /File the recommended findings/);
+  assert.equal(w.alarms(), '');
+  assert.equal(R.readLock(w.logs), null);
+});
+
+test('an account past the usage cutoff starts no Claude pass: the run ends as a usage-limit failure', (t) => {
+  const w = world(t, 'echo ran > "$AUDIT_ROOT/claude-ran"; exit 0');
+  const resets = Math.floor(Date.now() / 1000) + 3600;
+  writeFileSync(join(w.root, 'no-usage.txt'), `${JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.99, resetsAt: resets } } } })}\n`);
+  assert.equal(w.go().status, 0);
+  assert.equal(existsSync(join(w.root, 'claude-ran')), false, 'Claude was never started');
+  assert.match(w.ticket().body.split('\n')[0], /^AUDIT FAILED: .*met a Claude usage limit/);
+  assert.match(readFileSync(w.log, 'utf8'), /NOT STARTED/);
+  assert.equal(R.readLock(w.logs), null);
 });

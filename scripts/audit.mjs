@@ -39,6 +39,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { ProjectConfigError, loadProjectConfig } from '../lib/projectConfig.mjs';
 import * as lock from './lib/auditRun.mjs';
+import { expandLogDir } from './lib/laneFiles.mjs';
 
 const require = createRequire(import.meta.url);
 const A = require('../lib/auditReport.js');
@@ -76,7 +77,7 @@ export function readProject(folder) {
   }
   if (!config.projectSlug) return { error: `${folder}'s settings file names no projectSlug` };
   if (!config.trackerUrl) return { error: `${folder}'s settings file names no trackerUrl` };
-  return { slug: String(config.projectSlug), trackerUrl: String(config.trackerUrl).replace(/\/+$/, ''), logDir: config.logDir, laneName: config.laneName };
+  return { slug: String(config.projectSlug), trackerUrl: String(config.trackerUrl).replace(/\/+$/, ''), logDir: expandLogDir(config.logDir), laneName: config.laneName };
 }
 
 /** The real door: `scripts/clickup.mjs <args>` acting for `folder`, under Doppler. */
@@ -143,9 +144,18 @@ function laneEnvPairs(env) {
   return { pairs: (r.stdout || '').split('\0').filter(Boolean) };
 }
 
+/** The Claude account the switch names now (CLAUDE_ACCOUNT in the Doppler project the lanes sign in from), or '' when it cannot be read: a limit on another account then holds as before. */
+function switchAccount({ env }) {
+  const own = loadProjectConfig({ project: SPIRALITY_ROOT, env: {} });
+  if (!own.dopplerProject || !own.dopplerConfig) return '';
+  const r = spawnSync(env.DOPPLER_BIN || 'doppler', ['secrets', 'get', 'CLAUDE_ACCOUNT', '--plain', '--project', own.dopplerProject, '--config', own.dopplerConfig, '--no-check-version'], { cwd: SPIRALITY_ROOT, encoding: 'utf8', env, timeout: 60_000 });
+  const who = r.status === 0 ? String(r.stdout || '').trim() : '';
+  return /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(who) ? who : '';
+}
+
 /** A usage limit or quiet window recorded for a lane name in a log folder: the reason, or null. */
-function policyHold({ laneName, logDir, env }) {
-  const policy = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'loop_policy.mjs'), 'check', '--lane', `${laneName}/audit`, '--dir', logDir, '--slug', laneName], { encoding: 'utf8', env, timeout: 60_000 });
+function policyHold({ laneName, logDir, env, account }) {
+  const policy = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'loop_policy.mjs'), 'check', '--lane', `${laneName}/audit`, '--dir', expandLogDir(logDir), '--slug', laneName, ...(account ? ['--account', account] : [])], { encoding: 'utf8', env, timeout: 60_000 });
   const [action, seconds, ...rest] = (policy.stdout || '').trim().split(/\s+/);
   if ((action === 'stand-down' || action === 'quiet') && Number(seconds) > 0) return `a usage limit or quiet window is in force: ${rest.join(' ').split(' — not starting')[0]}`;
   return null;
@@ -160,7 +170,8 @@ function policyHold({ laneName, logDir, env }) {
 export function realPaused({ folder, project }) {
   const env = { ...process.env, SPIRALITY_PROJECT: folder };
   const door = spawnSync(join(SPIRALITY_ROOT, 'scripts', 'pause_check.sh'), ['loop-build'], { encoding: 'utf8', env, timeout: 120_000 });
-  if (door.status !== 0) return `the pipeline is paused or its pause could not be read: ${(door.stdout || door.stderr || `exit ${door.status}`).trim().split('\n')[0]}`;
+  // pause_check.sh answers for ONE lane (loop-build here, as the audit has none of its own): its words name it.
+  if (door.status !== 0) return `the pipeline or its build lane is paused, or the pause could not be read: ${(door.stdout || door.stderr || `exit ${door.status}`).trim().split('\n')[0]}`;
   const cmd = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'lib', 'laneSettings.mjs'), 'pause-command'], { encoding: 'utf8', env, timeout: 60_000 });
   if (cmd.status !== 0) return `the project's pause command could not be read (${(cmd.stderr || '').trim().split('\n')[0]})`;
   const argv = (cmd.stdout || '').split('\0').filter(Boolean);
@@ -175,8 +186,11 @@ export function realPaused({ folder, project }) {
     }
   }
   const own = loadProjectConfig({ project: SPIRALITY_ROOT, env: {} });
-  return policyHold({ laneName: project.laneName, logDir: project.logDir, env })
-    || policyHold({ laneName: own.laneName, logDir: own.logDir, env: { ...process.env, SPIRALITY_PROJECT: SPIRALITY_ROOT } });
+  // The account the switch names now, so a limit written on another account is lifted, as the lanes do. Read only while a stand-down is on file.
+  const standFile = (c) => join(expandLogDir(c.logDir), `${c.laneName}-standdown`);
+  const account = existsSync(standFile(own)) || existsSync(standFile(project)) ? switchAccount({ env }) : '';
+  return policyHold({ laneName: project.laneName, logDir: project.logDir, env, account })
+    || policyHold({ laneName: own.laneName, logDir: own.logDir, env: { ...process.env, SPIRALITY_PROJECT: SPIRALITY_ROOT }, account });
 }
 
 /** run_audit.sh's exit code for a run whose hand-over (the report check, the card) failed. */
@@ -253,8 +267,9 @@ export function main(argv, deps = {}) {
   const project = readProject(folder);
   if (project.error) { err(`audit: ${project.error}. Nothing was filed.`); return 2; }
   const theDoor = door || realDoor(folder);
-  const logDir = deps.logDir || env.AUDIT_LOG_DIR || loadProjectConfig({ project: SPIRALITY_ROOT, env: {} }).logDir;
-  const alarm = deps.alarm || lock.realAlarm('');
+  // `~/loop-logs` as the manifest writes it is made a real path: launchd and the lock folder both need one.
+  const logDir = expandLogDir(deps.logDir || env.AUDIT_LOG_DIR || loadProjectConfig({ project: SPIRALITY_ROOT, env: {} }).logDir);
+  const alarm = deps.alarm || lock.realAlarm('', folder);
 
   // A run a restart cut off is ended first, so its lock never blocks this start.
   const swept = lock.sweep({ logDir, door: deps.sweepDoor || lock.doorFor, alarm, alive: deps.alive, now: deps.now });

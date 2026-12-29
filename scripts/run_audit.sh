@@ -59,8 +59,16 @@ export SPIRALITY_PROJECT="$PROJECT"
 LANE="$(SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" laneName 2>/dev/null)"
 LOG_DIR="${AUDIT_LOG_DIR:-$(SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" logDir 2>/dev/null)}"
 SKILL=audit
+# Spirality's own manifest says whether usage limits are honoured, as every lane's does.
 USAGE_LIMIT_SLEEP=""
+if [ "$(SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" usageLimitSleep 2>/dev/null)" = "true" ]; then USAGE_LIMIT_SLEEP=yes; fi
+# The model family this run uses (Claude's default, read in the project's folder), so a limit
+# recorded for that model on an account is seen by the account pick, as the lanes see it.
 PASS_FAMILY=""
+if [ -f "$REPO/scripts/lib/modelFamily.mjs" ]; then
+  PASS_FAMILY="$(node "$REPO/scripts/lib/modelFamily.mjs" default --cwd "$PROJECT" 2>/dev/null < /dev/null | head -1)"
+  case "$PASS_FAMILY" in ""|*[!a-z]*) PASS_FAMILY="" ;; esac
+fi
 CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}"
 DOPPLER_BIN="${DOPPLER_BIN:-$(command -v doppler || true)}"
 TOKEN_PROJECT="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerProject 2>/dev/null)"
@@ -100,7 +108,7 @@ PASS_TMP=""
 pass_tmp_make "$LANE" audit >> "$LOG" 2>&1 || PASS_TMP=""
 if [ -z "$PASS_TMP" ]; then PASS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/audit-run.XXXXXX")"; fi
 # Where a run cut off by a restart left its folder, so the sweep can clear it.
-node -e 'const a=require("node:fs");const f=process.argv[1]+"/audit.lock/info.json";try{const i=JSON.parse(a.readFileSync(f,"utf8"));i.tmp=process.argv[2];a.writeFileSync(f,JSON.stringify(i))}catch{}' "$LOG_DIR" "$PASS_TMP" 2>/dev/null
+node "$REPO/scripts/lib/auditRun.mjs" set-tmp --tmp "$PASS_TMP" >> "$LOG" 2>&1 || say "could not record the run's temporary folder on the lock (a restart would leave it behind)"
 
 OUT="$PASS_TMP/pass.out"
 CODE=1
@@ -118,6 +126,39 @@ say "$TOKEN_LINE"
 read_lane_doppler_token
 [ -n "$LANE_DOPPLER_LINE" ] && say "$LANE_DOPPLER_LINE"
 
+# Not started at all when no account has the model or the account is past the usage cutoff
+# (the lanes' own checks): the run ends as one a usage limit stopped, naming why.
+SKIP_RUN=""
+USAGE_LIMITED=""
+if [ -n "${PICK_NO_MODEL_SECONDS:-}" ]; then
+  SKIP_RUN=yes; USAGE_LIMITED=yes
+  say "NOT STARTED: no Claude account has this run's model for another ${PICK_NO_MODEL_SECONDS}s${PICK_SENTENCE:+ ($PICK_SENTENCE)}"
+fi
+if [ -z "$SKIP_RUN" ] && [ -n "$USAGE_LIMIT_SLEEP" ] && [ -f "$REPO/scripts/lib/usageProbe.mjs" ]; then
+  PROBE_SAID="$(
+    if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
+    CLAUDE_TOKEN=""
+    LANE_DOPPLER_TOKEN=""
+    CLAUDE_BIN="$CLAUDE_BIN" node "$REPO/scripts/lib/usageProbe.mjs" 2>>"$LOG" < /dev/null
+  )"
+  read -r PROBE_KIND PROBE_SECONDS PROBE_LINE <<< "$PROBE_SAID"
+  case "$PROBE_SECONDS" in ""|*[!0-9]*) PROBE_SECONDS=0 ;; esac
+  if [ "$PROBE_KIND" = "over" ] && [ "$PROBE_SECONDS" -gt 0 ]; then
+    SKIP_RUN=yes; USAGE_LIMITED=yes
+    say "NOT STARTED: $PROBE_LINE"
+    mark_account_out "$PROBE_SECONDS" "the account reached the usage cutoff before an audit"
+  elif [ -n "$PROBE_LINE" ]; then
+    say "usage check: $PROBE_LINE"
+  fi
+fi
+
+# The run's own Claude session id, so what it spent reaches the API Usage report.
+PASS_SESSION="$(uuidgen 2>/dev/null | tr 'A-Z' 'a-z')"
+case "$PASS_SESSION" in
+  [0-9a-f]*-*-*-*-*) PASS_SESSION_ARGS=(--session-id "$PASS_SESSION") ;;
+  *) PASS_SESSION=""; PASS_SESSION_ARGS=() ;;
+esac
+
 PROMPT="$(cd "$REPO" && node -e 'const A=require("./lib/auditReport.js");process.stdout.write(A.auditPrompt({commandFile:process.argv[1],folder:process.argv[2],slug:process.argv[3],level:process.argv[4],ticket:process.argv[5],tmp:process.argv[6]}))' \
   "$CODE_DIR/commands/audit/SKILL.md" "$PROJECT" "$PROJECT_SLUG" "$LEVEL" "$TICKET" "$PASS_TMP")"
 
@@ -129,6 +170,10 @@ if [ "$(cd "$PROJECT" && pwd -P)" != "$(cd "$REPO" && pwd -P)" ] && [ -d "$CODE_
 fi
 
 # No Edit tool. The tools named are the lanes' own, less Edit and NotebookEdit.
+if [ -n "$SKIP_RUN" ]; then
+  CODE=75
+  : > "$OUT"
+else
 (
   if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
   CLAUDE_TOKEN=""
@@ -137,17 +182,22 @@ fi
   export TMPDIR="$PASS_TMP" LOOP_PASS_TMP="$PASS_TMP"
   cd "$PROJECT" || exit 1
   "$REPO/scripts/run_with_time_limit.sh" "$LIMIT" -- \
-    "$CLAUDE_BIN" -p "$PROMPT" ${PLUGIN_ARGS[@]+"${PLUGIN_ARGS[@]}"} \
+    "$CLAUDE_BIN" -p "$PROMPT" ${PLUGIN_ARGS[@]+"${PLUGIN_ARGS[@]}"} ${PASS_SESSION_ARGS[@]+"${PASS_SESSION_ARGS[@]}"} \
     --allowedTools Bash Write Read Glob Grep Task TodoWrite WebFetch \
     --disallowedTools Edit NotebookEdit
 ) > "$OUT" 2>&1
 CODE=$?
+fi
 cat "$OUT" >> "$LOG" 2>/dev/null
 say "the Claude pass ended with exit $CODE after $(( $(date +%s) - STARTED ))s"
 
+# What the run spent, onto the project's API Usage report, as the lanes do. Never changes the run's outcome.
+if [ -n "$PASS_SESSION" ] && [ -z "$SKIP_RUN" ]; then
+  (cd "$REPO" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/audit" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"}) >> "$LOG" 2>&1 < /dev/null || true
+fi
+
 # A usage limit closes the account for a while: record it as the lanes do.
-USAGE_LIMITED=""
-if [ "$CODE" -ne 0 ] && [ -f "$REPO/scripts/loop_runner_delay.mjs" ]; then
+if [ -z "$SKIP_RUN" ] && [ "$CODE" -ne 0 ] && [ -f "$REPO/scripts/loop_runner_delay.mjs" ]; then
   GUARD_SAID="$(node "$REPO/scripts/loop_runner_delay.mjs" "$OUT" --exit "$CODE" --skill audit --limit "$LIMIT" --model-aware 2>>"$LOG" < /dev/null)"
   read -r GUARD_KIND GUARD_SECONDS GUARD_WHY <<< "$GUARD_SAID"
   if [ "$GUARD_KIND" = "stood-down" ]; then

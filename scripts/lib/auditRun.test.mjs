@@ -149,7 +149,7 @@ test('a failed write is said, not reported as success, and the lock is kept for 
 });
 
 test('a failed alarm is said but never hides the ticket being marked', () => {
-  const { door, st } = fakeDoor(finished());
+  const { door, st } = fakeDoor(A.runningDescription({ level: 'standard', when: new Date(START) }));
   const r = R.endRun({ door, info: info(), outcome: { kind: 'exited', code: 124 }, alarm: () => { throw new Error('bus down'); }, now: NOW });
   assert.equal(r.ok, true);
   assert.match(r.say.join(' '), /alarm could not be raised \(bus down\)/);
@@ -341,4 +341,102 @@ test('a lock with no record yet is left alone for a minute, then cleared; record
   R.update(dir, { adopted: false });
   assert.equal(R.readLock(dir).adopted, false);
   assert.deepEqual(require('node:fs').readdirSync(R.lockPath(dir)), ['info.json'], 'no temporary file is left behind');
+});
+
+// ---- the third send-back (SP-862) ----
+
+test('a good report is handed over even when the pass ended badly after writing it', () => {
+  for (const outcome of [{ kind: 'exited', code: 124 }, { kind: 'exited', code: 1, usageLimit: false }, { kind: 'exited', code: 1, usageLimit: true }]) {
+    const { door, st } = fakeDoor(finished());
+    const a = alarms();
+    const r = R.endRun({ door, info: info(), outcome, alarm: a.alarm, now: NOW });
+    assert.equal(r.ok, true);
+    assert.equal(r.failed, false, JSON.stringify(outcome));
+    assert.deepEqual(a.said, []);
+    assert.equal(st.status, 'needs your input');
+    assert.doesNotMatch(st.body.split('\n')[0], /^AUDIT FAILED/);
+  }
+});
+
+test('a run that never started is failed even if the ticket text looks like a report', () => {
+  const { door, st } = fakeDoor(finished());
+  const r = R.endRun({ door, info: info(), outcome: { kind: 'not-started', why: 'no release' }, alarm: () => {}, now: NOW });
+  assert.equal(r.failed, true);
+  assert.match(st.body.split('\n')[0], /^AUDIT FAILED/);
+});
+
+test('freeing the lock removes only the lock that was read, never a newer audit\'s', (t) => {
+  const dir = tmp(t);
+  const old = info();
+  R.acquire(dir, old);
+  assert.equal(R.releaseIf(dir, old), true);
+  assert.equal(existsSync(R.lockPath(dir)), false);
+  R.acquire(dir, old);
+  R.release(dir);
+  const newer = info({ ticket: 'DM-9', startedAt: START + 60_000 });
+  R.acquire(dir, newer);
+  assert.equal(R.releaseIf(dir, old), false);
+  assert.equal(R.readLock(dir).ticket, 'DM-9');
+});
+
+test('a sweep that spends time on the tracker leaves a newer audit\'s lock in place', (t) => {
+  const dir = tmp(t);
+  R.acquire(dir, info({ adopted: true }));
+  const newer = info({ ticket: 'DM-9', startedAt: NOW });
+  const { door: inner } = fakeDoor(finished());
+  // While the sweep is on the tracker, a new audit takes the lock.
+  const door = () => (args) => {
+    if (args[0] === 'ask') { R.release(dir); R.acquire(dir, newer); }
+    return inner(args);
+  };
+  const r = R.sweep({ logDir: dir, door, alarm: () => {}, alive: () => false, now: NOW, run: () => ({}) });
+  assert.equal(r.found, true);
+  assert.equal(R.readLock(dir).ticket, 'DM-9');
+  assert.match(r.say.join(' '), /newer audit holds the lock/);
+});
+
+test('a ticket that can never be read keeps the lock for a while, then the lock is given up with an alarm', (t) => {
+  const dir = tmp(t);
+  R.acquire(dir, info({ adopted: true }));
+  const { door: dead } = fakeDoor(finished(), { unreadable: true });
+  const a = alarms();
+  const sweepAt = (now) => R.sweep({ logDir: dir, door: () => dead, alarm: a.alarm, alive: () => false, now, run: () => ({}) });
+  const early = sweepAt(START + 3 * 3600_000);
+  assert.equal(early.ok, false);
+  assert.equal(existsSync(R.lockPath(dir)), true);
+  assert.deepEqual(a.said, []);
+  const late = sweepAt(START + R.GIVE_UP_AFTER_MS + 60_000);
+  assert.equal(late.found, true);
+  assert.equal(existsSync(R.lockPath(dir)), false);
+  assert.equal(a.said.length, 1);
+  assert.match(a.said[0], /DM-7.*given up/);
+  assert.match(late.say.join(' '), /GAVE UP/);
+});
+
+test('the log folder as the manifest writes it, with a ~, becomes a real path', async () => {
+  const keep = process.env.AUDIT_LOG_DIR;
+  process.env.AUDIT_LOG_DIR = '~/some-loop-logs';
+  try {
+    const dir = await R.logDirOf();
+    assert.equal(dir.startsWith('~'), false);
+    assert.match(dir, /\/some-loop-logs$/);
+  } finally { if (keep === undefined) delete process.env.AUDIT_LOG_DIR; else process.env.AUDIT_LOG_DIR = keep; }
+});
+
+test('the alarm carries the project, ticket and reason, and a good run clears the reminder', (t) => {
+  const dir = tmp(t);
+  const file = join(dir, 'alarms.txt');
+  const keep = process.env.AUDIT_TEST_ALARM_FILE;
+  process.env.AUDIT_TEST_ALARM_FILE = file;
+  try {
+    const { door } = fakeDoor(A.runningDescription({ level: 'deep', when: new Date(START) }));
+    R.endRun({ door, info: info({ level: 'deep' }), outcome: { kind: 'exited', code: 124 }, alarm: R.realAlarm('/dev/null', '/nowhere/demo'), now: NOW });
+  } finally { if (keep === undefined) delete process.env.AUDIT_TEST_ALARM_FILE; else process.env.AUDIT_TEST_ALARM_FILE = keep; }
+  assert.match(readFileSync(file, 'utf8'), /audit deep of demo \(DM-7\): it was stopped at its 6-hour time limit/);
+  // The reminder file the failed-job report keeps is the one a good run removes.
+  const stamp = join(dir, 'demo-watchdogs', 'failed-audit.stamp');
+  mkdirSync(join(dir, 'demo-watchdogs'));
+  writeFileSync(stamp, '2026-12-29T00:00:00Z\n');
+  assert.equal(R.clearFailureReminder({ logDir: dir, slug: 'demo' }), '');
+  assert.equal(existsSync(stamp), false);
 });

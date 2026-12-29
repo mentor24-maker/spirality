@@ -30,9 +30,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { expandLogDir } from './laneFiles.mjs';
 
 const require = createRequire(import.meta.url);
 const A = require('../../lib/auditReport.js');
+const posts = require('../../lib/watchdogPosts.js');
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const SPIRALITY_ROOT = resolve(HERE, '..', '..');
@@ -42,6 +44,13 @@ export const LAUNCH_GRACE_MS = 5 * 60_000;
 
 /** How long a lock with no record is left alone, in case it is being taken right now. */
 export const EMPTY_LOCK_GRACE_MS = 60_000;
+
+/**
+ * How old a lock may get while its ticket cannot be read or marked before it is
+ * given up: the longest time limit (6 hours, deep) with a day's margin. A deleted
+ * ticket or a moved project folder would otherwise keep every audit out for good.
+ */
+export const GIVE_UP_AFTER_MS = 30 * 3600_000;
 
 export const lockPath = (logDir) => join(logDir, 'audit.lock');
 const infoPath = (logDir) => join(lockPath(logDir), 'info.json');
@@ -92,6 +101,19 @@ export function update(logDir, fields) {
 
 export function release(logDir) {
   rmSync(lockPath(logDir), { recursive: true, force: true });
+}
+
+/**
+ * Free the lock only if it is still the one `info` was read from (same ticket,
+ * same start). A sweep spends seconds on the tracker between reading the lock
+ * and freeing it; a newer audit may have taken it meanwhile, and its lock must
+ * never be deleted. Returns true when it freed the lock.
+ */
+export function releaseIf(logDir, info) {
+  const now = readLock(logDir);
+  if (!now || now.ticket !== info.ticket || Number(now.startedAt) !== Number(info.startedAt)) return false;
+  release(logDir);
+  return true;
 }
 
 /** Is the record's run still going? A launch that has not yet been adopted counts for LAUNCH_GRACE_MS. */
@@ -209,7 +231,9 @@ export function endRun({ door, info, outcome, alarm, now = Date.now() }) {
   // the run could not say so (the tracker was down once, then the run was swept
   // as cut off): the hours it took are never wiped for a late failure.
   let report = null;
-  if (outcome.kind === 'cut-off' && !A.isUnfinished(text)) {
+  // Every pass that started is checked, not only a cut-off one: a pass that wrote a good
+  // report and then ended badly (time limit, a crash on the way out) keeps its report.
+  if (outcome.kind !== 'not-started' && !A.isUnfinished(text)) {
     const check = A.checkReport(text, level);
     if (check.ok) { report = check; reason = ''; }
   }
@@ -222,7 +246,7 @@ export function endRun({ door, info, outcome, alarm, now = Date.now() }) {
     const said = /did not finish: (.*?)\. It ran for /.exec(A.firstLine(text));
     const shown = said ? said[1] : reason;
     const problem = askBack(door, info.ticket, A.failureCard({ level, project: info.slug, reason: shown, link }));
-    try { alarm(`audit ${level} of ${info.slug} (${info.ticket}): ${shown}`); } catch (e) { say.push(`the failed-job alarm could not be raised (${e.message})`); }
+    try { alarm(`audit ${level} of ${info.slug} (${info.ticket}): ${shown}`, { folder: info.folder, log: info.log }); } catch (e) { say.push(`the failed-job alarm could not be raised (${e.message})`); }
     say.push(`FAILED: ${shown}`);
     if (problem) { say.push(`and the ticket could not be marked: ${problem}`); return { ok: false, failed: true, say }; }
     return { ok: true, failed: true, say };
@@ -232,7 +256,7 @@ export function endRun({ door, info, outcome, alarm, now = Date.now() }) {
     const startedText = info.startedAt ? `${p.year}-${String(p.month).padStart(2, '0')}-${p.day} at ${p.time} ${p.zone}` : '';
     const problem = describeBack(door, info.ticket, A.failedDescription({ level, reason, startedText, took, keep: A.isUnfinished(text) ? '' : text }))
       || askBack(door, info.ticket, A.failureCard({ level, project: info.slug, reason, link }));
-    try { alarm(`audit ${level} of ${info.slug} (${info.ticket}): ${reason}`); } catch (e) { say.push(`the failed-job alarm could not be raised (${e.message})`); }
+    try { alarm(`audit ${level} of ${info.slug} (${info.ticket}): ${reason}`, { folder: info.folder, log: info.log }); } catch (e) { say.push(`the failed-job alarm could not be raised (${e.message})`); }
     say.push(`FAILED: ${reason}`);
     if (problem) { say.push(`and the ticket could not be marked: ${problem}`); return { ok: false, failed: true, say }; }
     return { ok: true, failed: true, say };
@@ -282,9 +306,19 @@ export function sweep({ logDir, door, alarm, alive = realAlive, now = Date.now()
     return { found: true, ok: true, say: said };
   }
   const r = endRun({ door: door(info.folder), info, outcome: { kind: 'cut-off' }, alarm, now });
-  // The lock is freed first: a clean-up that fails must never keep every later audit out.
-  if (r.ok) release(logDir);
   const said = [`the ${info.level} audit of ${info.slug} (${info.ticket}) had no process any more`, ...r.say];
+  // The lock is freed first: a clean-up that fails must never keep every later audit out.
+  if (r.ok) {
+    if (!releaseIf(logDir, info)) said.push('a newer audit holds the lock now, so it was left alone');
+  } else if (now - Number(info.startedAt) > GIVE_UP_AFTER_MS) {
+    // A ticket that can never be read or marked must not block every audit for good.
+    const why = `the ${info.level} audit of ${info.slug} (${info.ticket}) could not be ended for ${Math.round(GIVE_UP_AFTER_MS / 3600_000)} hours, so its lock was given up`;
+    try { alarm(`${why}: ${r.say.join('; ')}`, { folder: info.folder, log: info.log }); } catch (e) { said.push(`the alarm for it could not be raised (${e.message})`); }
+    said.push(`GAVE UP: ${why}; look at ${info.ticket} by hand`);
+    releaseIf(logDir, info);
+    cleanUpSaying(info, said, run);
+    return { found: true, ok: true, failed: true, say: said };
+  }
   cleanUpSaying(info, said, run);
   return { found: true, ...r, say: said };
 }
@@ -311,27 +345,57 @@ export function doorFor(folder) {
   };
 }
 
-/** The real failed-job alarm: scripts/report_job_failure.mjs, which posts to the bus at most once every 6 hours. */
-export function realAlarm(logFile) {
-  return (why) => {
+/**
+ * The real failed-job alarm: scripts/report_job_failure.mjs, which posts to the
+ * project's bus at most once every 6 hours. The post shows the end of a log file,
+ * so the reason is written first in a small file of its own (above the end of the
+ * run's log) and that file is the one named: the text says which audit failed and why.
+ */
+export function realAlarm(logFile, folder = '') {
+  return (why, ctx = {}) => {
+    const log = ctx.log || logFile;
+    const project = ctx.folder || folder;
     if (process.env.AUDIT_TEST_ALARM_FILE) { appendFileSync(process.env.AUDIT_TEST_ALARM_FILE, `${why}\n`); return; }
-    const r = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'report_job_failure.mjs'), '--job', 'audit', '--status', '1', '--log', logFile || '/dev/null'], {
-      cwd: SPIRALITY_ROOT, encoding: 'utf8', env: process.env, timeout: 120_000,
-    });
-    if (r.status !== 0) throw new Error(`report_job_failure exited ${r.status}: ${(r.stderr || r.stdout || why).trim().split('\n').pop()}`);
+    const dir = mkdtempSync(join(tmpdir(), 'audit-alarm-'));
+    try {
+      const file = join(dir, 'alarm.txt');
+      let tail = '';
+      try { tail = readFileSync(log, 'utf8').split('\n').slice(-8).join('\n'); } catch { /* no log yet */ }
+      writeFileSync(file, `${why}\n${tail ? `--- end of the run's log (${log}) ---\n${tail}\n` : ''}`);
+      const env = { ...process.env };
+      if (project) env.SPIRALITY_PROJECT = project;
+      const r = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'report_job_failure.mjs'), '--job', 'audit', '--status', '1', '--log', file, '--tail', '12'], {
+        cwd: SPIRALITY_ROOT, encoding: 'utf8', env, timeout: 120_000,
+      });
+      if (r.status !== 0) throw new Error(`report_job_failure exited ${r.status}: ${(r.stderr || r.stdout || why).trim().split('\n').pop()}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   };
 }
 
-/** Spirality's own log folder, from its own manifest, unless AUDIT_LOG_DIR names one (tests). */
+/**
+ * A good run clears the failed-job reminder, as a good lane pass does, so a later
+ * failure is said again at once. `logDir` and `slug` are the project's own, the
+ * place report_job_failure.mjs keeps it. Returns a sentence only when it failed.
+ */
+export function clearFailureReminder({ logDir, slug }) {
+  try {
+    rmSync(posts.failureStampFile({ logDir: expandLogDir(logDir), slug, job: 'audit' }), { force: true });
+    return '';
+  } catch (e) { return `the failed-job reminder could not be cleared (${e.message})`; }
+}
+
+/** Spirality's own log folder, from its own manifest, unless AUDIT_LOG_DIR names one (tests). `~` is made a real path. */
 export async function logDirOf() {
-  if (process.env.AUDIT_LOG_DIR) return process.env.AUDIT_LOG_DIR;
+  if (process.env.AUDIT_LOG_DIR) return expandLogDir(process.env.AUDIT_LOG_DIR);
   const { loadProjectConfig } = await import('../../lib/projectConfig.mjs');
-  return loadProjectConfig({ project: SPIRALITY_ROOT, env: {} }).logDir;
+  return expandLogDir(loadProjectConfig({ project: SPIRALITY_ROOT, env: {} }).logDir);
 }
 
 async function cli(argv) {
   const [cmd] = argv;
-  if (!['adopt', 'finish', 'sweep'].includes(cmd)) { console.error('usage: auditRun.mjs adopt --pid <pid> | finish --code <n> [--out <file>] | sweep'); return 2; }
+  if (!['adopt', 'finish', 'sweep', 'set-tmp'].includes(cmd)) { console.error('usage: auditRun.mjs adopt --pid <pid> | set-tmp --tmp <folder> | finish --code <n> [--out <file>] | sweep'); return 2; }
   const logDir = await logDirOf();
   if (cmd === 'adopt') {
     const pid = Number(arg(argv, 'pid'));
@@ -339,8 +403,13 @@ async function cli(argv) {
     if (!update(logDir, { pid, adopted: true })) { console.error('auditRun adopt: no audit lock is held'); return 1; }
     return 0;
   }
+  if (cmd === 'set-tmp') {
+    if (!arg(argv, 'tmp')) { console.error('auditRun set-tmp: --tmp needs a folder'); return 2; }
+    if (!update(logDir, { tmp: arg(argv, 'tmp') })) { console.error('auditRun set-tmp: no audit lock is held'); return 1; }
+    return 0;
+  }
   if (cmd === 'sweep') {
-    const r = sweep({ logDir, door: doorFor, alarm: realAlarm('') });
+    const r = sweep({ logDir, door: doorFor, alarm: realAlarm('', '') });
     if (!r.found) return 0;
     for (const l of r.say) console.log(`[audit] ${l}`);
     return r.ok ? 0 : 1;
@@ -351,8 +420,16 @@ async function cli(argv) {
   if (!Number.isInteger(code)) { console.error('auditRun finish: --code needs the pass\'s exit code'); return 2; }
   const outFile = arg(argv, 'out');
   const usageLimit = argv.includes('--usage-limit') || (outFile && existsSync(outFile) ? sawUsageLimit(readFileSync(outFile, 'utf8')) : false);
-  const r = endRun({ door: doorFor(info.folder), info, outcome: { kind: 'exited', code, usageLimit: code !== 0 && usageLimit }, alarm: realAlarm(info.log) });
-  if (r.ok) release(logDir);
+  const r = endRun({ door: doorFor(info.folder), info, outcome: { kind: 'exited', code, usageLimit: code !== 0 && usageLimit }, alarm: realAlarm(info.log, info.folder) });
+  if (r.ok && !releaseIf(logDir, info)) r.say.push('a newer audit holds the lock now, so it was left alone');
+  if (r.ok && !r.failed) {
+    try {
+      const { loadProjectConfig } = await import('../../lib/projectConfig.mjs');
+      const own = loadProjectConfig({ project: info.folder, env: {} });
+      const bad = clearFailureReminder({ logDir: own.logDir, slug: own.laneName || own.projectSlug });
+      if (bad) r.say.push(bad);
+    } catch (e) { r.say.push(`the failed-job reminder could not be cleared (${e.message})`); }
+  }
   cleanUpSaying(info, r.say, spawnSync);
   for (const l of r.say) console.log(`[audit] ${l}`);
   return r.ok ? 0 : 1;
