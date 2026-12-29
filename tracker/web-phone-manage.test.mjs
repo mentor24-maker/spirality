@@ -20,9 +20,18 @@ test('a table box is the containing block for its hidden words, so they never wi
 });
 
 test('the Name stays in view in the Projects, Topics, Tags, Users and members tables', () => {
-  has(/main \.table-wrap > table\.projects :is\(th, td\)\.name \{ position: sticky; left: 0; z-index: 1; background: var\(--bg-surface\)/);
+  has(/main \.table-wrap > table\.projects:not\(\.doc-list, \.task-files, \.spirality-docs, \.ai-accounts\) :is\(th, td\)\.name \{ position: sticky; left: 0; z-index: 1; background: var\(--bg-surface\)/);
   has(/thead tr:not\(\.table-filter-row\) th\.name \{ z-index: 3; background: var\(--table-head-bg\)/);
-  has(/table\.projects td\.name a \{[^}]*min-height: var\(--tap-target\)/);
+  has(/table\.projects:not\([^)]*\) td\.name a \{[^}]*min-height: var\(--tap-target\)/);
+});
+
+test('the pinned Name never reaches the Docs and AI Account tables, whose long names would cover their buttons', () => {
+  assert.doesNotMatch(rules, /table\.projects (:is|thead|td\.name)/);
+});
+
+test('the row icon links and the Settings tabs are as tall as a tap target', () => {
+  has(/td\.actions a\.action \{[^}]*min-height: var\(--tap-target\)/);
+  has(/nav\.settings-tabs a \{[^}]*min-height: var\(--tap-target\)/);
 });
 
 test('the row buttons keep one line so they stay tappable inside the scrolling box', () => {
