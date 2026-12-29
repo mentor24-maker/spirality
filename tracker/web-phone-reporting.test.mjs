@@ -23,8 +23,18 @@ test('the Reporting and API Usage filter bars keep their dropdowns at their own 
   has(/main button, main select, main input[^{]*\{ min-height: var\(--tap-target\); font-size: 16px !important/);
 });
 
-test('a wide table (Reporting outcomes, Docs list) scrolls inside its own box, never the page', () => {
+test('a wide table scrolls inside its own box: Reporting outcomes and the Docs list sit in .table-wrap, which scrolls, and the phone rule leaves them to it', () => {
+  const app = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(app, /\.table-wrap \{[^}]*overflow: auto;/, '.table-wrap scrolls in both directions');
+  assert.match(readFileSync(WEB('page-reporting.mjs'), 'utf8'), /<div class="table-wrap"><table class="counts report outcomes">/);
+  assert.match(readFileSync(WEB('render-docs.mjs'), 'utf8'), /<div class="table-wrap"><table class="projects spirality-docs sortable">/);
+  // A table with no box of its own is the only one the phone rule makes scroll.
   has(/main :not\(\.table-wrap\) > table:not\(\[hidden\]\) \{ display: block; max-width: 100%; overflow-x: auto; \}/);
+});
+
+test('a command page wraps a long address and keeps its code blocks inside the screen', () => {
+  has(/main \.command-steps \{ overflow-wrap: anywhere; \}/);
+  has(/main \.command-steps pre \{ max-width: 100%; box-sizing: border-box; \}/);
 });
 
 test('this ticket adds no raw colours and no rule outside the phone query', () => {

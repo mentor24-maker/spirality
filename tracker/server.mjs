@@ -398,6 +398,20 @@ const PAGE_HEADERS = Object.freeze({
 });
 
 /**
+ * Every address the server answers with the page, one entry per shape, so
+ * tracker/web-phone-pages.test.mjs can hold each to the phone list in
+ * tracker/phonePages.mjs. `PAGE_ADDRESSES` are whole addresses,
+ * `PAGE_SHAPES` are addresses with a part that varies, each one shape with no
+ * `|` in it, and `PAGE_HTML_ONLY_*` answer with the page only to a browser
+ * (the same address is also a data call). A page is added here, never
+ * inside pageFile.
+ */
+export const PAGE_ADDRESSES = ['/', '/tasks', '/board', '/list', '/lanes', '/console', '/new', '/settings', '/mlist', '/set-password', '/reporting', '/reporting/usage', '/users', '/docs', '/topics'];
+export const PAGE_SHAPES = [/^\/t\/[^/]+$/, /^\/board\/[^/]+$/, /^\/list\/[^/]+$/, /^\/lanes\/[^/]+$/, /^\/projects\/[^/]+\/edit$/, /^\/docs\/[^/]+\/.+$/, /^\/setup\/[^/]+\/answers$/];
+export const PAGE_HTML_ONLY_ADDRESSES = ['/projects', '/search'];
+export const PAGE_HTML_ONLY_SHAPES = [/^\/projects\/[^/]+$/, /^\/projects\/[^/]+\/overview$/, /^\/setup\/(?!fields$)[^/]+$/];
+
+/**
  * The page file a GET of `pathname` answers with, or null when it is not a
  * page address. `/projects` is both the Projects screen and the call that
  * lists them, and `/projects/<project>` both a project's details page and
@@ -410,13 +424,11 @@ const PAGE_HEADERS = Object.freeze({
  * gets the page; the page's own call asks for anything and gets the data.
  */
 function pageFile(pathname, accept = '') {
-  if (/^\/(?:projects(?:\/[^/]+(?:\/overview)?)?|search|setup\/(?!fields$)[^/]+)$/.test(pathname)) return /\btext\/html\b/.test(accept) ? 'index.html' : null;
-  if (pathname === '/' || /^\/(?:tasks|board|list|lanes|console|new|settings|mlist|set-password|reporting|reporting\/usage|users|docs|topics)$/.test(pathname) || /^\/(?:t|board|list|lanes)\/[^/]+$/.test(pathname)) return 'index.html';
-  if (/^\/projects\/[^/]+\/edit$/.test(pathname)) return 'index.html';
+  if (PAGE_HTML_ONLY_ADDRESSES.includes(pathname) || PAGE_HTML_ONLY_SHAPES.some((re) => re.test(pathname))) return /\btext\/html\b/.test(accept) ? 'index.html' : null;
   // A page under the Docs page, such as one of the substrate's own
-  // documentation files: the page itself draws what the rest names.
-  if (/^\/docs\/[^/]+\/.+$/.test(pathname)) return 'index.html';
-  if (/^\/setup\/[^/]+\/answers$/.test(pathname)) return 'index.html';
+  // documentation files, and a project's setup answers: the page itself
+  // draws what the rest names.
+  if (PAGE_ADDRESSES.includes(pathname) || PAGE_SHAPES.some((re) => re.test(pathname))) return 'index.html';
   const m = /^\/web\/([^/]+)$/.exec(pathname);
   return m && Object.hasOwn(WEB_FILES, m[1]) ? m[1] : null;
 }
