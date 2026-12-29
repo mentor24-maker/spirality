@@ -9,7 +9,7 @@
  */
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, me, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, me, Refused, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -105,9 +105,9 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const { projects, canEditMembers = false } = await api('GET', '/projects');
   // Arriving or reloading is always All Projects, whatever the other pages remember (SP-573).
   const slug = chosen ?? '';
-  // A kept Type the server no longer knows falls back to Any instead of failing the page.
+  // A kept Type the server no longer knows (it refuses it, 400) falls back to Any instead of failing the page. No answer is not a refusal: it keeps the Type and is told.
   const r = await api('GET', reportsPath(slug, range, type)).catch((err) => {
-    if (err instanceof SignedOut || chosen !== undefined || !type) throw err;
+    if (!(err instanceof Refused && err.status === 400) || chosen !== undefined || !type) throw err;
     type = '';
     return api('GET', reportsPath(slug, range, type));
   });

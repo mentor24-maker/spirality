@@ -419,6 +419,15 @@ export class Refused extends Error {
   }
 }
 
+/** A save the tracker took, whose read-back then failed: never to be told as "Not saved". */
+export class NotReadBack extends Error {}
+
+/** For the `.catch` of a save's read-back: the save itself went through, so only the read is said to have failed. */
+export function unreadBack(err) {
+  if (err instanceof SignedOut) throw err;
+  throw new NotReadBack('Sent to the tracker, but it could not be read back. Reload the page to see what is stored.');
+}
+
 /** Whether a refusal is the server's "not on a project you are on" 404 (server.mjs notFound). */
 export const notOnProject = (err) => err instanceof Refused && err.status === 404 && err.yourProjectsOnly === true;
 

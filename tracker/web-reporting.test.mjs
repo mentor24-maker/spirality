@@ -1559,9 +1559,9 @@ test('The page: a read refused at once is not asked again, and an answer that is
   assert.equal((await readWithinWith(() => Promise.resolve(new Response('<p>')))('/reports', {})).json, null);
 });
 
-/** boot.js run on a stand-in page; `kept` is the tab's session storage. */
-function bootOn(kept = new Map()) {
-  const page = { reloads: 0, said: null, timers: [], started: {} };
+/** boot.js run on a stand-in page; `kept` is the tab's session storage, `answers(n)` whether the tracker answers try n, waits pass at once. */
+function bootOn({ kept = new Map(), answers = () => true } = {}) {
+  const page = { reloads: 0, said: null, tries: 0, timers: [], started: {} };
   class HTMLScriptElement {}
   const window = { addEventListener: (type, run, capture) => { assert.deepEqual([type, capture], ['error', true]); page.scriptFails = () => run({ target: new HTMLScriptElement() }); } };
   const document = {
@@ -1570,21 +1570,69 @@ function bootOn(kept = new Map()) {
     getElementById: () => ({ replaceChildren: (line) => { page.said = line.textContent; } }),
   };
   const sessionStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
-  new Function('window', 'document', 'sessionStorage', 'location', 'setTimeout', 'HTMLScriptElement', readFileSync(WEB('boot.js'), 'utf8'))(
-    window, document, sessionStorage, { reload: () => { page.reloads += 1; } }, (run) => page.timers.push(run), HTMLScriptElement,
+  const fetch = async () => {
+    page.tries += 1;
+    if (!answers(page.tries, page)) throw new TypeError('Failed to fetch');
+    return { ok: true };
+  };
+  const setTimeout = (run, ms) => { if (ms === 30_000) page.timers.push(run); else setImmediate(run); };
+  new Function('window', 'document', 'sessionStorage', 'location', 'setTimeout', 'HTMLScriptElement', 'fetch', readFileSync(WEB('boot.js'), 'utf8'))(
+    window, document, sessionStorage, { reload: () => { page.reloads += 1; } }, setTimeout, HTMLScriptElement, fetch,
   );
   return page;
 }
 
-test('The page: a page file that does not load reloads the page once, then says so instead of Loading…', () => {
+/** Let boot.js finish every wait it is on. */
+const settle = async () => { for (let i = 0; i < 60; i += 1) await new Promise((r) => { setImmediate(r); }); };
+
+const NOT_LOADED = 'The page did not finish loading. Reload it to try again.';
+
+test('The page: a page file that does not load reloads the page once, then says so instead of Loading…', async () => {
   const kept = new Map();
-  const first = bootOn(kept);
+  const first = bootOn({ kept });
   first.scriptFails();
-  first.timers.at(-1)();
+  await settle();
   assert.deepEqual([first.reloads, first.said], [1, null]);
-  const second = bootOn(kept);
+  const second = bootOn({ kept });
   second.scriptFails();
-  assert.deepEqual([second.reloads, second.said], [0, 'The page did not finish loading. Reload it to try again.']);
+  await settle();
+  assert.deepEqual([second.reloads, second.said], [0, NOT_LOADED]);
+});
+
+test('The page: it reloads only once the tracker answers, and says so when the tracker stays down', async () => {
+  const back = bootOn({ answers: (n) => n >= 4 });
+  back.scriptFails();
+  await settle();
+  assert.deepEqual([back.tries, back.reloads, back.said], [4, 1, null]);
+  const down = bootOn({ answers: () => false });
+  down.scriptFails();
+  await settle();
+  assert.deepEqual([down.tries, down.reloads, down.said], [12, 0, NOT_LOADED]);
+});
+
+test('The page: one that starts late, while boot.js waits, is not reloaded', async () => {
+  const page = bootOn({ answers: (n, p) => { p.started.started = 'yes'; return true; } });
+  page.timers[0]();
+  await settle();
+  assert.deepEqual([page.tries, page.reloads, page.said], [1, 0, null]);
+});
+
+test('Reporting: only a refused Type falls back to Any; a read with no answer keeps the Type and is told', () => {
+  assert.match(pageScript(), /if \(!\(err instanceof Refused && err\.status === 400\) \|\| chosen !== undefined \|\| !type\) throw err;\s*type = '';/);
+});
+
+test('Settings: a save that went through but could not be read back is never told as "Not saved"', () => {
+  const app = pageScript();
+  const source = /\nfunction unreadBack\([\s\S]*?\n\}\n/.exec(app)[0];
+  class SignedOut extends Error {}
+  class NotReadBack extends Error {}
+  const unreadBack = new Function('SignedOut', 'NotReadBack', `${source}; return unreadBack;`)(SignedOut, NotReadBack);
+  assert.throws(() => unreadBack(new Error('The tracker did not answer.')), (e) => e instanceof NotReadBack && /^Sent to the tracker, but it could not be read back\./.test(e.message));
+  assert.throws(() => unreadBack(new SignedOut()), SignedOut);
+  assert.match(app, /err instanceof NotReadBack \? err\.message : `Not saved: /, 'the stage colours');
+  const move = app.slice(app.indexOf('const moveRelease'), app.indexOf('const save = async', app.indexOf('const moveRelease')));
+  assert.match(move, /\.catch\(unreadBack\);/);
+  assert.ok(move.indexOf('err instanceof NotReadBack') > 0 && move.indexOf('err instanceof NotReadBack') < move.indexOf('`Not saved: '), 'a release move');
 });
 
 test('The page: once app.mjs has started, boot.js leaves the page alone; index.html loads it first and the server serves it', async () => {
