@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { DEMO_SUGGESTIONS, DEMO_TOPICS, demoSuggest, seedDemo } from './demoData.mjs';
-import { LAUNCH_ORDER, boardTasks, closestToLaunching, renderClosest, renderRelated, NEAREST_LINE, escapeHtml, redrawHold, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket, renderEditPanel } from './web/render.mjs';
+import { LAUNCH_ORDER, boardTasks, closestToLaunching, renderClosest, renderRelated, NEAREST_LINE, escapeHtml, redrawHold, drawnChoice, renderTitleChoices, titleModeOf, TITLE_MODES, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, andList, suggestRunLine, renderSuggestRows, renderSuggestionInfo, suggestionFileHref, SUGGEST_TYPES, renderSuggestTypeOptions, SUGGEST_GUIDANCE_LIMIT, suggestGuidanceOver, renderSuggestShapeOptions, suggestGuidancePlaceholder, renderSuggestMap, mapTicket, suggestGuidedLine, ownRows, checklistTicket, renderEditPanel } from './web/render.mjs';
 import { TYPE_LABELS } from '../lib/ticketClass.js';
 import { startServer } from './server.mjs';
 import { GUIDANCE_LIMIT } from './nextSuggest.mjs';
@@ -1025,6 +1025,15 @@ test('a restored Add Task draft is what the fields were drawn with, so the Conso
   assert.match(wire, /title\.defaultValue = draft\.title;\s*description\.defaultValue = draft\.description;/);
   // The beat compares value with defaultValue (fieldsOf); equal means not typing.
   assert.equal(redrawHold({ fields: [{ focused: false, value: 'a draft', initial: 'a draft' }] }), null);
+});
+
+test('a restored priority is what the dropdown was drawn with, so the beat does not read it as typing (SP-802)', () => {
+  const wire = readFileSync(WEB('page-add-task.mjs'), 'utf8');
+  assert.match(wire, /priority\.value = draft\.priority;\s*for \(const o of priority\.options\) o\.defaultSelected = o\.selected;/);
+  // The beat's own reading of a dropdown whose restored option is marked as drawn.
+  const options = [{ value: '', defaultSelected: false }, { value: 'urgent', defaultSelected: true }];
+  assert.equal(redrawHold({ fields: [{ focused: false, value: 'urgent', initial: drawnChoice(options) }] }), null);
+  assert.equal(redrawHold({ fields: [{ focused: false, value: 'urgent', initial: drawnChoice(options.map((o) => ({ ...o, defaultSelected: false }))) }] }), 'typing');
 });
 
 test('the Console keeps its filing warnings across the beat, opens the box for /new, and the beat waits while the Suggest side has focus (SP-669)', () => {

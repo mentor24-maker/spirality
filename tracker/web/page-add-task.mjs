@@ -255,6 +255,7 @@ export function wireAddTask(shown, view, adding, tasks = null, ticketId = null) 
   title.defaultValue = draft.title;
   description.defaultValue = draft.description;
   priority.value = draft.priority;
+  for (const o of priority.options) o.defaultSelected = o.selected;
   let mode = savedTitleMode();
   // 'ask': the next submit asks for titles; 'pick': the choice list is up;
   // 'type': the suggester failed, so he types the title himself.
