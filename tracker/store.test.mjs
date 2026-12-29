@@ -2863,3 +2863,31 @@ test('titleExamples pairs his newest title with the one before his first rename 
     ]);
   } finally { f.cleanup(); }
 });
+
+test('day annotations: saved and read back with author and time, scoped by project, refused when empty or too long, deleted by id', () => {
+  const { store, human, machine, cleanup } = fixture();
+  try {
+    store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE' });
+    assert.deepEqual(store.listDayAnnotations(), [], 'a fresh database has the table and no rows');
+    const a = store.addDayAnnotation({ project: 'alpha', date: '2026-12-14', body: '  two people away  ', author: human.id });
+    assert.equal(a.body, 'two people away', 'trimmed');
+    assert.equal(a.authorName, 'Operator');
+    assert.equal(a.project, 'alpha');
+    store.addDayAnnotation({ project: null, date: '2026-12-14', body: 'holiday', author: human.id });
+    store.addDayAnnotation({ project: 'beta', date: '2026-12-15', body: 'beta day', author: human.id });
+    const bodies = (opts) => store.listDayAnnotations(opts).map((n) => n.body);
+    assert.deepEqual(bodies({ project: 'alpha' }), ['two people away', 'holiday']);
+    assert.deepEqual(bodies({ only: new Set(['alpha']) }), ['two people away'], 'a limited reader never gets an all-projects one');
+    assert.deepEqual(bodies({ from: '2026-12-15' }), ['beta day']);
+    assert.throws(() => store.addDayAnnotation({ project: 'alpha', date: '2026-12-14', body: ' ', author: human.id }), { code: 'empty-annotation' });
+    assert.throws(() => store.addDayAnnotation({ project: 'alpha', date: '2026-12-14', body: 'x'.repeat(2001), author: human.id }), { code: 'annotation-too-long' });
+    assert.throws(() => store.addDayAnnotation({ project: 'alpha', date: '2026-13-40', body: 'x', author: human.id }), { code: 'bad-date' });
+    assert.throws(() => store.addDayAnnotation({ project: 'nope', date: '2026-12-14', body: 'x', author: human.id }), { code: 'unknown-project' });
+    assert.equal(store.listDayAnnotations().length, 3, 'a refused save stores nothing');
+    assert.equal(store.canAnnotate(machine.id, 'alpha'), false, 'a loop never writes one');
+    assert.equal(store.canAnnotate(human.id, null), true);
+    assert.equal(store.deleteDayAnnotation(a.id), true);
+    assert.equal(store.deleteDayAnnotation(a.id), false);
+    assert.equal(store.listDayAnnotations().length, 2);
+  } finally { cleanup(); }
+});

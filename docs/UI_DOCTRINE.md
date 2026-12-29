@@ -496,6 +496,12 @@ method's Enter never submits a rename. The × is named
 Dismiss, so it is never read as the go-ahead Close, and the question names the
 dialog.
 
+**A dialog may have two columns** when it shows a list beside a form (the
+Tasks by Day dialog: annotations and their form on the left, the tasks on the
+right). It sets only a floor (`min-width: min(1100px, 100%)`) like any dialog, the list scrolls in its
+own box while the form stays put, and on a narrow window (800px and under)
+the columns stack with the form's side first.
+
 ---
 
 ## 10. Small rules that hold the rest together

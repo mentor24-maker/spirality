@@ -1442,6 +1442,72 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
     }
 
+    // The Reporting page's Tasks by Day annotations: what explains a day's
+    // numbers. Anyone signed in reads those on the projects they may see
+    // (`?project=<slug>` narrows to that project's and the all-projects ones;
+    // `from` and `to`, YYYY-MM-DD, bound the dates). Only a person, never a
+    // loop, with a role that may change tickets, writes one: on a project they
+    // may change, or, with no project, on all projects when they see every
+    // one. The author or an admin deletes one. Each write is read back.
+    if (parts[0] === 'day-annotations' && parts.length === 1 && method === 'GET') {
+      const scope = scopeOf(me);
+      const slug = url.searchParams.get('project') || null;
+      if (slug != null && (!store.getProject(slug) || (scope != null && !scope.has(slug)))) throw notFound('unknown-project', `project "${slug}"`, scope);
+      const dateOf = (name) => {
+        const given = url.searchParams.get(name);
+        if (given == null || given === '') return null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(given)) throw new HttpError(400, 'bad-date', `${name} must be YYYY-MM-DD, not "${given}".`);
+        return given;
+      };
+      const names = new Map(store.listProjects().map((p) => [p.slug, p.name]));
+      const rows = store.listDayAnnotations({ project: slug, only: scope, from: dateOf('from'), to: dateOf('to') });
+      return [200, { annotations: rows.map((r) => ({ ...r, projectName: r.project == null ? null : names.get(r.project) ?? r.project })) }];
+    }
+    if (parts[0] === 'day-annotations' && parts.length === 1 && method === 'POST') {
+      if (me.kind !== 'human') {
+        throw new HttpError(403, 'people-only', 'only a person can write an annotation; a loop sign-in may not.');
+      }
+      const body = await readJson(req);
+      checkBody(body, me, ['project', 'date', 'body']);
+      const scope = scopeOf(me);
+      const slug = body.project == null || body.project === '' ? null : body.project;
+      if (slug != null && (typeof slug !== 'string' || !store.getProject(slug) || (scope != null && !scope.has(slug)))) throw notFound('unknown-project', `project "${slug}"`, scope);
+      if (!store.canAnnotate(me.id, slug)) {
+        const role = store.roleOf(me.id);
+        throw new HttpError(403, 'cannot-annotate', slug == null
+          ? `${me.name} (${role}) cannot write an all-projects annotation, so nothing was saved; an admin or an editor on every project can.`
+          : `${me.name} (${role}) cannot write annotations on project "${slug}", so nothing was saved; an admin, editor or contributor on the project can.`, { role });
+      }
+      try {
+        const saved = store.addDayAnnotation({ project: slug, date: body.date, body: body.body, author: me.id });
+        const name = slug == null ? null : store.getProject(slug)?.name ?? slug;
+        return [201, { annotation: { ...saved, projectName: name } }];
+      } catch (err) {
+        if (err instanceof StoreError && ['bad-date', 'empty-annotation', 'annotation-too-long'].includes(err.code)) throw new HttpError(400, err.code, err.message);
+        if (err instanceof StoreError && err.code === 'write-failed') throw new HttpError(500, err.code, err.message);
+        throw err;
+      }
+    }
+    if (parts[0] === 'day-annotations' && parts.length === 2 && method === 'DELETE') {
+      if (me.kind !== 'human') {
+        throw new HttpError(403, 'people-only', 'only a person can delete an annotation; a loop sign-in may not.');
+      }
+      const scope = scopeOf(me);
+      const id = /^[0-9]+$/.test(parts[1]) ? Number(parts[1]) : null;
+      const row = id == null ? null : store.getDayAnnotation(id);
+      if (!row || (scope != null && (row.project == null || !scope.has(row.project)))) throw notFound('unknown-annotation', 'annotation', scope);
+      if (row.author !== me.id && store.roleOf(me.id) !== 'admin') {
+        throw new HttpError(403, 'not-author', `${me.name} did not write this annotation, so it was kept; only its author or an admin can delete it.`);
+      }
+      try {
+        store.deleteDayAnnotation(id);
+      } catch (err) {
+        if (err instanceof StoreError && err.code === 'write-failed') throw new HttpError(500, err.code, err.message);
+        throw err;
+      }
+      return [200, { deleted: id }];
+    }
+
     // Dane's page: the Settings page's Pipeline Controls. Anyone
     // signed in reads them for the projects they may see, and a lane reads
     // its own project's (`npm run clickup -- settings`); only the project's

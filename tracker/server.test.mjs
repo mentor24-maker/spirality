@@ -2453,6 +2453,69 @@ test('monthly costs: anyone signed in reads them; a person who is an admin sets 
   } finally { await f.cleanup(); }
 });
 
+test('day annotations: a person who may change tickets writes and reads them, scoped by project; a loop is 403; bad text is 400; only the author or an admin deletes; HTML stays text', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    assert.equal((await f.call('GET', '/day-annotations', { token: null })).status, 401);
+    const post = (body, token = f.humanToken) => f.call('POST', '/day-annotations', { token, body });
+    // A loop sign-in may not write.
+    const loop = await post({ project: 'alpha', date: '2026-10-10', body: 'x' }, f.machineToken);
+    assert.equal(loop.status, 403);
+    assert.match(loop.body.message, /only a person/);
+    // One project's, an all-projects one, and one on another project.
+    const a = await post({ project: 'alpha', date: '2026-10-10', body: '<img src=x onerror=alert(1)>' });
+    assert.equal(a.status, 201, a.text);
+    assert.equal(a.body.annotation.body, '<img src=x onerror=alert(1)>', 'stored as typed; the page shows it as text');
+    assert.equal(a.body.annotation.project, 'alpha');
+    assert.equal(a.body.annotation.authorName, 'Operator');
+    const all = await post({ project: null, date: '2026-10-10', body: 'every project' });
+    assert.equal(all.status, 201);
+    assert.equal(all.body.annotation.project, null);
+    await post({ project: 'beta', date: '2026-10-11', body: 'beta only' });
+    const names = async (qs, token) => (await f.call('GET', `/day-annotations${qs}`, { token })).body.annotations.map((n) => n.body);
+    assert.deepEqual(await names('?project=alpha'), ['<img src=x onerror=alert(1)>', 'every project'], 'a project\'s chart shows its own and the all-projects ones');
+    assert.deepEqual(await names('?project=beta'), ['every project', 'beta only']);
+    assert.equal((await names('')).length, 3, 'All Projects shows every one');
+    assert.deepEqual(await names('?from=2026-10-11&to=2026-10-11'), ['beta only']);
+    assert.equal((await f.call('GET', '/day-annotations?project=nope')).status, 404);
+    // Empty and too-long text are refused with a sentence, and nothing is stored.
+    for (const body of [{ project: 'alpha', date: '2026-10-10', body: '   ' }, { project: 'alpha', date: '2026-10-10', body: 'x'.repeat(2001) }, { project: 'alpha', date: '10/10', body: 'x' }, { project: 'alpha', date: '2026-10-10', body: 'x', extra: 1 }]) {
+      const bad = await post(body);
+      assert.equal(bad.status, 400, JSON.stringify(body).slice(0, 80));
+      assert.ok(bad.body.message);
+    }
+    assert.equal(f.store.listDayAnnotations().length, 3);
+    assert.equal((await post({ project: 'alpha', date: '2026-10-10', body: 'x'.repeat(2000) })).status, 201, '2,000 characters is allowed');
+    // A person limited to alpha sees only alpha's, never an all-projects one, and cannot write outside alpha.
+    const limited = f.store.createActor({ kind: 'human', name: 'Lena' });
+    f.store.setRole({ actor: limited.id, role: 'editor', by: f.human.id });
+    f.store.addMember({ project: 'alpha', actor: limited.id, by: f.human.id });
+    const lt = f.store.issueToken(limited.id);
+    assert.deepEqual((await names('', lt)).slice(0, 1), ['<img src=x onerror=alert(1)>']);
+    assert.ok(!(await names('', lt)).includes('every project') && !(await names('', lt)).includes('beta only'));
+    assert.equal((await f.call('GET', '/day-annotations?project=beta', { token: lt })).status, 404);
+    assert.equal((await post({ project: null, date: '2026-10-10', body: 'x' }, lt)).status, 403, 'an all-projects annotation is not theirs to write');
+    assert.equal((await post({ project: 'beta', date: '2026-10-10', body: 'x' }, lt)).status, 404);
+    const mine = await post({ project: 'alpha', date: '2026-10-12', body: 'from Lena' }, lt);
+    assert.equal(mine.status, 201);
+    // A viewer may read but not write.
+    const viewer = f.store.createActor({ kind: 'human', name: 'Vic' });
+    f.store.setRole({ actor: viewer.id, role: 'viewer', by: f.human.id });
+    f.store.addMember({ project: 'alpha', actor: viewer.id, by: f.human.id });
+    assert.equal((await post({ project: 'alpha', date: '2026-10-10', body: 'x' }, f.store.issueToken(viewer.id))).status, 403);
+    // Delete: the author or an admin, never a loop or another person; outside a limited reader's projects it is 404.
+    const del = (id, token) => f.call('DELETE', `/day-annotations/${id}`, { token });
+    assert.equal((await del(mine.body.annotation.id, f.machineToken)).status, 403);
+    assert.equal((await del(a.body.annotation.id, lt)).status, 403, 'not Lena\'s');
+    assert.equal((await del(all.body.annotation.id, lt)).status, 404, 'an all-projects one is not visible to her');
+    assert.equal((await del(mine.body.annotation.id, lt)).status, 200);
+    assert.equal(f.store.getDayAnnotation(mine.body.annotation.id), null);
+    assert.equal((await del(a.body.annotation.id, f.humanToken)).status, 200, 'an admin deletes another\'s');
+    assert.equal((await del(9999, f.humanToken)).status, 404);
+  } finally { await f.cleanup(); }
+});
+
 test('project changes, adding a project, invites, setup answers and stage colours are an admin\'s alone: an editor, contributor, reviewer or viewer is 403 admin-only and nothing changes; a loop is still people-only; an admin still succeeds', async () => {
   const f = await setupFixture();
   try {
@@ -3340,7 +3403,8 @@ test('GET /reports with from and to answers the custom range; one alone, an unre
     const to = new Date(Date.now() + 3_600_000).toISOString();
     const r = await f.call('GET', `/reports?project=alpha&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
     assert.equal(r.status, 200);
-    const countsOf = (c) => ({ from: c.from, to: c.to, started: c.started, finished: c.finished, days: c.days });
+    const countsOf = (c) => ({ from: c.from, to: c.to, started: c.started, finished: c.finished, days: c.days.map(({ tasks, ...d }) => d) });
+    assert.deepEqual(r.body.custom.days[0].tasks.started.map((x) => x.id), [t.id], 'the day lists the task behind its bar');
     assert.deepEqual(countsOf(r.body.custom), { from, to, started: 1, finished: 1, days: [{ day: from, started: 1, finished: 1 }] });
     assert.deepEqual(r.body.finished, { week: 1, month: 1, all: 1 });
     assert.equal('custom' in (await f.call('GET', '/reports')).body, false);

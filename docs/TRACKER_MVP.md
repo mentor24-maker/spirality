@@ -756,6 +756,34 @@ the totals. Map runs are not counted, and the Type picker does not apply. Only
 kept runs are counted: the newest 50 per project, none from before they were
 kept. The figures come with `GET /reports` as `custom.suggestions`.
 
+### Tasks by Day: Bars That Open and Annotations
+
+Every bar on the Tasks by Day chart opens a large dialog (click, or Tab then
+Enter or Space). Its right column lists the tasks that bar counts: id (a
+link), name, type, status, and the project on All Projects. The server puts
+each ticket in its day's list in the same pass that counts it
+(`custom.days[].tasks.started` and `.finished`, each ticket `{ id, name, type,
+status, project }`), so a bar's number is its list's length whatever the
+Project, Type and timeframe pickers say. The left column holds the day's
+annotations, oldest first, and a form.
+
+An annotation belongs to a calendar date (the one the chart names for that
+bar) and a project, or to all projects; both bars of a day show it, and a day
+with one carries a small mark on the chart. It lives in the `day_annotations`
+table (`id`, `project` empty for all projects, `date`, `body`, `author`,
+`at`), added to an existing database when it opens and changing nothing else.
+Text is 1 to 2,000 characters, shown as plain text, never as markup.
+
+`GET /day-annotations` (optionally `?project=<slug>`, `from`, `to`) answers
+the annotations the reader may see: a project's own plus the all-projects
+ones, or every one on All Projects. A person limited to certain projects sees
+only those projects' annotations, never an all-projects one. `POST
+/day-annotations` (`{ project, date, body }`) is a person's alone, never a
+loop's (403), with a role that may change tickets on the project; an
+all-projects annotation needs a role that may change tickets and sight of
+every project. `DELETE /day-annotations/<id>` is its author's or an admin's.
+Each write is read back before the page says "Saved."
+
 ### The Add Task Box's Suggested Titles
 
 The green Add Task button, at the right of the trail's row, opens the Add

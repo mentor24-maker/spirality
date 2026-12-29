@@ -476,7 +476,14 @@ test('Reporting: the custom range splits started and finished by day, one entry 
     r.store.changeTicket(a, { actor: r.loop.id, status: 'live' });
     const custom = { from: at('2026-10-10T00:00:00Z'), to: at('2026-10-14T23:59:59.999Z') };
     const rep = reportsOf(r.store, { now: r.now, custom });
-    assert.deepEqual(rep.custom.days, [
+    // Each day also lists the tasks behind its bars (SP-784): the lists are as long as the numbers.
+    for (const d of rep.custom.days) {
+      assert.equal(d.tasks.started.length, d.started);
+      assert.equal(d.tasks.finished.length, d.finished);
+    }
+    assert.deepEqual(rep.custom.days[0].tasks.started, [{ id: a, name: 'filed 2026-10-10T03:00:00Z', type: 'none', status: 'live', project: 'alpha' }]);
+    assert.deepEqual(rep.custom.days[2].tasks.finished.map((t) => t.id), [a], 'a task finished on a day is in that day\'s Finished list');
+    assert.deepEqual(rep.custom.days.map(({ tasks, ...d }) => d), [
       { day: '2026-10-10T00:00:00.000Z', started: 1, finished: 0 },
       { day: '2026-10-11T00:00:00.000Z', started: 0, finished: 0 },
       { day: '2026-10-12T00:00:00.000Z', started: 2, finished: 1 },
@@ -500,8 +507,8 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   // Its place: one row, the figures first, the chart after it; the title and pickers above, the report tables below.
   assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><\/div>\s*<form class="report-scope">/);
   assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
-  assert.match(fn, /<\/figure>\s*<\/div>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card tile-type">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
-  assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom, chartOff\) : ''\}<\/figure>\s*<\/div>/);
+  assert.match(fn, /<\/figure>\s*<\/div>\s*<dialog class="kpi-details day-details"[^\n]*<\/dialog>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card tile-type">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
+  assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom, chartOff, marksOf\(annotationRead\)\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.productivity-row \{ display: flex; align-items: stretch;/);
@@ -549,7 +556,8 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   assert.ok(svg.includes(`>${nov14}</text>`) && svg.includes(`>${nov16}</text>`), 'the first and last dates are under the bars');
   const plotSvg = svg.slice(svg.indexOf('chart-plot'), svg.indexOf('chart-counts'));
   assert.doesNotMatch(plotSvg, /<text/, 'no count text is drawn in the stretched plot, where it would be squashed');
-  assert.equal((svg.match(/<g class="bar-hit (started|finished)">/g) ?? []).length, 4, 'each bar has its own hover layer');
+  assert.equal((svg.match(/<g class="bar-hit (started|finished)" tabindex="0" role="button" data-day="\d" data-series="(created|finished)" aria-label="[^"]*, open details" aria-haspopup="dialog">/g) ?? []).length, 4, 'each bar has its own hover layer, a button the keyboard reaches');
+  assert.ok(svg.includes(`aria-label="${nov14}: 3 created, open details"`), 'a bar is named by its day and count');
   assert.match(svg, /<svg class="chart chart-counts">/, 'the counts sit in an unstretched layer');
   assert.match(svg, /<text class="bar-count" x="[\d.]+%" y="[\d.]+%" dy="-4" text-anchor="middle">3<\/text>/, 'a count sits just above its bar, placed by percentage');
   assert.match(css, /\.productivity-chart \.bar-count \{ visibility: hidden;/, 'a count is hidden until its bar is hovered');
@@ -1474,7 +1482,7 @@ test('Reporting: the Task Productivity switches live outside drawReporting, so a
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
   assert.match(app, /^const chartOff = \{\};$/m, 'the on/off record is made once, at the top of the file');
   assert.doesNotMatch(fn, /const off = \{\};/, 'a redraw no longer makes a fresh record');
-  assert.match(fn, /productivityChart\(f\.days, chartFrom, chartOff\)/, 'the first draw of a redraw uses the kept record');
+  assert.match(fn, /productivityChart\(f\.days, chartFrom, chartOff, marksOf\(annotationRead\)\)/, 'the first draw of a redraw uses the kept record');
   assert.match(fn, /const off = chartOff;/, 'a click flips the kept record');
 });
 
@@ -1511,4 +1519,52 @@ test('Reporting: the two pods, the chart pod and every report card share one 20 
     assert.match(rule[0], /border-radius: var\(--radius-container\)/, `${sel} uses the container corner`);
   }
   assert.match(css, /--radius-container: 20px;/, 'the container corner is 20px');
+});
+
+test('Tasks by Day: each bar\'s list is as long as its number, with a Type picked, one project, All Projects and all time (SP-784)', () => {
+  const r = reportingStore();
+  try {
+    r.ticket('alpha', 6, [2, 'live']);
+    r.ticket('beta', 6, [2, 'live']);
+    r.ticket('alpha', 3);
+    r.ticket('beta', 40, [9, 'live']);
+    const r2 = r.store.listProjects();
+    assert.ok(r2.length >= 2);
+    const range = { from: r.now - 14 * DAY, to: r.now };
+    for (const opts of [{}, { project: 'alpha' }, { project: 'beta' }, { type: 'none' }, { type: 'fix' }]) {
+      for (const custom of [range, { all: true }]) {
+        const rep = reportsOf(r.store, { now: r.now, custom, ...opts });
+        assert.ok(rep.custom.days.length > 0);
+        for (const d of rep.custom.days) {
+          assert.equal(d.tasks.started.length, d.started, JSON.stringify(opts));
+          assert.equal(d.tasks.finished.length, d.finished, JSON.stringify(opts));
+        }
+        assert.equal(rep.custom.days.reduce((n, d) => n + d.tasks.finished.length, 0), rep.custom.finished);
+      }
+    }
+  } finally { r.done(); }
+});
+
+test('Tasks by Day: the dialog\'s columns show each task, its annotations as plain text, and a form only for a person who may write (SP-784)', () => {
+  const src = pageScript();
+  const body = /function dayDialogBody\([\s\S]*?\n\}\n/.exec(src)[0];
+  const mountain = /const mountainTime = [\s\S]*?\}\);\n/.exec(src)[0];
+  const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const draw = new Function('escapeHtml', 'statusName', `${mountain}\n${body}\nreturn dayDialogBody;`)(escapeHtml, (s) => s.replace(/^./, (c) => c.toUpperCase()));
+  const types = [{ key: 'fix', label: 'Fix' }];
+  const names = new Map([['alpha', 'Alpha']]);
+  const tasks = [{ id: 'AL-1', name: 'Fix <b>it</b>', type: 'fix', status: 'in review', project: 'alpha' }];
+  const notes = [{ id: 4, project: null, projectName: null, body: '<script>alert(1)</script>', author: 7, authorName: 'Dane', at: '2026-12-14T22:05:00Z' }];
+  const html = draw({ tasks, notes, types, names, everyProject: true, may: () => true, canWrite: true });
+  assert.ok(!html.includes('<script>') && !html.includes('<b>'), 'typed text is escaped');
+  assert.match(html, /<a href="\/t\/AL-1">AL-1<\/a>/);
+  assert.match(html, /<td>Fix<\/td><td>In review<\/td><td>Alpha<\/td>/, 'the type, status and (on All Projects) the project');
+  assert.match(html, /Dane, Dec 14, 3:05 PM MST · All Projects/, 'who and when, in Mountain time');
+  assert.match(html, /<label for="day-note-text">Annotation<\/label>[^]*Add Annotation/);
+  assert.match(html, /day-note-delete">Delete</);
+  const readOnly = draw({ tasks: [], notes: [], types, names, everyProject: false, may: () => false, canWrite: false });
+  assert.doesNotMatch(readOnly, /<form|day-note-delete|<th>Project/);
+  assert.match(readOnly, /No tasks in this bar\./);
+  assert.match(readOnly, /No annotations on this day yet\./);
+  assert.match(draw({ tasks: [], notes: [], types, names, everyProject: false, may: () => false, canWrite: false, notesRead: false }), /could not be read/);
 });
