@@ -499,7 +499,7 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .table-wrap:has(> table.counts.report) { max-width: 40rem; }
 /* Reporting's small reports as cards, two or three across, never four (one at 800px or less). A card's table fills its card, so the width and height limits above are lifted inside one. */
 .report-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(15rem, (100% - 2 * var(--space-5)) / 3), 1fr)); gap: var(--space-5); margin-bottom: var(--space-7); }
-.report-card { min-width: 0; box-sizing: border-box; padding: var(--space-4); border: 1px solid var(--border-black); border-radius: var(--radius-container); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.report-card { min-width: 0; box-sizing: border-box; padding: var(--space-3); border: 1px solid var(--border-black); border-radius: var(--radius-container); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .report-card.tile-type { background: var(--report-tile-type); }
 .report-card.tile-efficiency { background: var(--report-tile-efficiency); }
 .report-card.tile-started { background: var(--report-tile-started); }
