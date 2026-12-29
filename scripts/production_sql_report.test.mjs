@@ -112,7 +112,7 @@ test('a clear that fails exits 1 with a FAILED line and no success line', async 
 });
 
 test('the door is started for the --project folder, not whatever SPIRALITY_PROJECT names', () => {
-  const bin = mkdtempSync(join(tmpdir(), 'fake-npm-'));
+  const bin = mkdtempSync(join(tmpdir(), 'psql-report-'));
   const seen = join(bin, 'seen.txt');
   writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho "$SPIRALITY_PROJECT" >> "${seen}"\necho cleared\n`);
   chmodSync(join(bin, 'npm'), 0o755);
