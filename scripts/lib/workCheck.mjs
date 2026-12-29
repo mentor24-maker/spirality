@@ -33,6 +33,9 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const audit = createRequire(import.meta.url)('../../lib/auditReport.js');
 
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 
@@ -78,15 +81,33 @@ function ticketIds(stdout) {
   return String(stdout ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.split('\t')[0]);
 }
 
+/**
+ * The first hand-run-only ticket the queue skipped that is real work to re-check, or null.
+ * A report ticket whose audit is still running is hand-run only too, but it is
+ * the audit's to finish, not a build pass's (SP-862): it never counts. A ticket
+ * that cannot be read counts, because this check fails open.
+ */
+function firstHandRunWork(stderr, door) {
+  for (const m of stderr.matchAll(/^skipped (\S+): .*hand-run session only/gm)) {
+    const got = door(['get', '--task', m[1]]);
+    if (!got.error && got.status === 0) {
+      const body = String(got.stdout ?? '').split(/^---$/m)[1] ?? '';
+      if (audit.isRunning(body)) continue;
+    }
+    return m[1];
+  }
+  return null;
+}
+
 /** What a `queue` read says: work when it lists a ticket, none when it lists nothing. */
-function fromQueue(r, what, found) {
+function fromQueue(r, what, found, door = defaultDoor) {
   const why = failure(r, what);
   if (why) return { code: WORK, line: `could not tell (${why}), so the pass starts` };
   const ids = ticketIds(r.stdout);
   // A hand-run-only ticket is left out of the list, but the pass must still
   // run to re-check its blockers by reading, or it sits after they clear (SP-704).
-  const handRun = /^skipped (\S+): .*hand-run session only/m.exec(String(r.stderr ?? ''));
-  if (!ids.length && handRun) return { code: WORK, line: `work: ${handRun[1]} is hand-run only, so its blockers are re-checked` };
+  const handRun = ids.length ? null : firstHandRunWork(String(r.stderr ?? ''), door);
+  if (!ids.length && handRun) return { code: WORK, line: `work: ${handRun} is hand-run only, so its blockers are re-checked` };
   if (!ids.length) return { code: NO_WORK, line: `no work: ${found(0)}` };
   return { code: WORK, line: `work: ${found(ids.length)} (${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ', …' : ''})` };
 }
@@ -111,7 +132,7 @@ export function workVerdict(lane, { door = defaultDoor } = {}) {
     }
     // Room, or the cap could not be read: the pass claims either way, so read the queue.
     return fromQueue(door(['queue', '--claimable']), 'the claimable queue read',
-      (n) => (n ? `${n} claimable ticket(s)` : 'no claimable ticket (Rework or Queued)'));
+      (n) => (n ? `${n} claimable ticket(s)` : 'no claimable ticket (Rework or Queued)'), door);
   }
   if (Object.hasOwn(STATUS_OF, lane)) {
     const status = STATUS_OF[lane];
@@ -119,7 +140,7 @@ export function workVerdict(lane, { door = defaultDoor } = {}) {
     // alone (a builder job's ticket, SP-671), so only unbuilt ones are work.
     const args = lane === 'loop-intake' ? ['queue', '--status', status, '--unbuilt', '--not-given-up'] : ['queue', '--status', status];
     return fromQueue(door(args), `the ${status} queue read`,
-      (n) => (n ? `${n} ticket(s) in ${status}` : (lane === 'loop-intake' ? `no ticket in ${status} that intake has not given up on` : `no ticket in ${status}`)));
+      (n) => (n ? `${n} ticket(s) in ${status}` : (lane === 'loop-intake' ? `no ticket in ${status} that intake has not given up on` : `no ticket in ${status}`)), door);
   }
   return { code: WORK, line: `could not tell ("${lane ?? ''}" is not a lane this check knows: ${LANES.join(', ')}), so the pass starts` };
 }

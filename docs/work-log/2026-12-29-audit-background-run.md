@@ -1,0 +1,11 @@
+## 2026-12-29 — Run the audit in the background with limits and a lock
+
+Until now `npm run audit` only filed the report ticket. It now starts the audit itself, on the Mini, with nobody watching, and it makes sure the audit cannot run away.
+
+- **It runs in the background.** The command files the ticket, prints its link and starts the audit as a one-off job of the Mac's own job starter, which removes itself when finished. `--foreground` keeps it attached for watching.
+- **One at a time, for every project.** A single lock stops a second audit while one runs, and names the one running. An audit also does not start while the pipeline or the project is paused, or while a usage limit is in force, and it says which.
+- **Limits.** Light runs get 1 hour, standard 4, deep 6 (estimates; each report records how long its run really took). The run has no Edit tool, and the same hook that stops the lanes merging or reading secrets applies to it.
+- **When it goes wrong, it says so.** A run that fails, is stopped, meets a usage limit or writes a report that fails the shape check puts the reason in the ticket's first line, goes to Dane with a card and raises the failed-job alarm. A restart of the Mini cannot be reported by the run, so the next audit start and each relay pass find a run whose process is gone and mark it the same way. The run's folder and temporary worktree are removed however it ends.
+- **Dane's card.** A finished report offers: file the recommended findings, file all, or file none; a report with no findings gets a Close card.
+- **Loose ends from the last review.** The next audit skips a report that is still running or failed, so it never starts from a report with no commit in it. A running report is not marked hung up before its own level's limit (the old rule said 2 hours) and the build lanes' empty-queue check no longer counts it as work. The audit command's file now states the report's exact shape, including that `### N.` headings are for findings only, and `npm run audit --project=...` without the bare `--` is refused instead of quietly auditing Spirality.
+- The lane's Doppler-token reader moved into the shared sign-in file, unchanged, so the audit run uses the lanes' own sign-in code.

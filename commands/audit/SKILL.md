@@ -87,9 +87,13 @@ Fewer findings than the cap is a good result. Never pad a report to reach it.
 ### 2. Find the last audit and what is already known
 
 - **The last audit**: `npm run clickup -- tickets --json --include-closed`,
-  the newest ticket tagged `audit-report`. Its description's first line
-  gives the commit it read up to. None found: this is the first audit, the
-  scope is the whole project whatever the level, and the report says so.
+  the newest ticket tagged `audit-report` **whose description's first line
+  starts with `Scope:`**. A report whose first line starts with `AUDIT
+  RUNNING:` (still being written) or `AUDIT FAILED:` (a run that did not
+  finish) names no commit and is never the last audit: skip it and take the
+  next newest. The scope line gives the commit it read up to. None found:
+  this is the first audit, the scope is the whole project whatever the level,
+  and the report says so.
 - **Already known**: every open ticket, every ticket tagged `audit`
   (open or closed), and any of those that ended `wont-do`. A finding that
   matches one is dropped, or, if its fix merged and the problem is still
@@ -244,6 +248,35 @@ matters. In this order:
 10. **Scope line**: level, project, the commit range read, the date, and
     how long the audit took.
 
+#### The report's exact shape
+
+`npm run audit` checks every report with `checkReport` (`lib/auditReport.js`)
+before it reaches Dane, and a report that fails the check counts as a failed
+run. The description is, in this order:
+
+1. The scope line, alone on the first line, exactly
+   `Scope: level <level>; project <name>; read <from>..<commit>; <date>; took <time>.`
+   (a first audit: `read whole project up to <commit>`). The commit read up
+   to is the one the next audit starts from. When the ticket was filed by
+   `npm run audit` (its description starts `AUDIT RUNNING:`), the whole
+   description is replaced, so the first line is no longer the running notice.
+2. A line `Hand-run session only` and a line `Filed by: npm run audit`, kept
+   exactly as the filed description has them. Without the first a build lane
+   would claim the ticket; the second is what the step that files Dane's
+   picks looks for.
+3. A line `Findings: <N>`, N being the number of findings the report holds
+   (`Findings: 0` for none).
+4. The report, in the order above. Each finding is headed exactly
+   `### N. Title` (three `#`, the number, a full stop, the title), numbered 1,
+   2, 3 in order, and the count must equal N. **Use a `### N.` heading for a
+   finding and for nothing else**: never for Patterns, Since the last audit or
+   any other section, which are plain paragraphs, bullets or a heading of a
+   different level without a leading number. A numbered `###` heading under
+   Patterns makes the count wrong and fails the report, and a finding headed
+   any other way is not read at all. Put a section's findings under one `##`
+   heading at most, never one `##` per finding.
+5. Fewer findings than the level's cap, never more.
+
 ### 9. Record it and hand it to Dane
 
 - File one report ticket in the project's queue: name "Read the <Month
@@ -270,8 +303,14 @@ matters. In this order:
   `ask --status "Needs your input"` as a card whose move is Close (`Ready to
   launch` is refused without a review verdict), so his word closes it (a ticket with
   no pull request closes that way, `docs/LOOP_CONTRACT.md`).
-- **Run with nobody to ask** (a lane, `claude -p`): file the report ticket, file no
-  finding tickets, hand the report ticket to Dane with `ask`, and stop.
+- **Run with nobody to ask** (a lane, `claude -p`): file no finding tickets and
+  stop once the report is on the ticket. When the prompt names a report ticket
+  already filed (`npm run audit` does), fill in that ticket's description with
+  `describe`, file no second one, and leave its status and the hand-off to the
+  script that started you: it checks the report against the shape above, then
+  hands the ticket to Dane with a card. With no ticket named (a lane, a
+  plain `claude -p`), file the report ticket, hand it to Dane with `ask`, and
+  stop.
 
 ## When to audit
 

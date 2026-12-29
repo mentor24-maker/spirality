@@ -133,6 +133,10 @@ source "$REPO/scripts/lib/relay_watchdogs.sh"
 # runner without the file runs on without it.
 # shellcheck source=lib/relay_temp_leftovers.sh
 [ -f "$REPO/scripts/lib/relay_temp_leftovers.sh" ] && source "$REPO/scripts/lib/relay_temp_leftovers.sh"
+# And on every pass, the check for an audit run a restart cut off (SP-862). A
+# copy of this runner without the file runs on without it.
+# shellcheck source=lib/relay_audit_sweep.sh
+[ -f "$REPO/scripts/lib/relay_audit_sweep.sh" ] && source "$REPO/scripts/lib/relay_audit_sweep.sh"
 # A pass is time-limited so a stuck one cannot hold the relay for good; two
 # passes never overlap, whatever the wake time, because the second finds the
 # lock held.
@@ -538,6 +542,14 @@ if declare -F run_relay_worktree_cleanup >/dev/null; then
     run_relay_uncleared_check "$REPO" "$LOG_DIR" \
       "${RELAY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}" ${DRY_RUN:+--dry-run} ${NO_BUS:+--no-bus}
   fi
+fi
+
+# Every pass, Spirality's own relay looks for an audit run a restart cut off (SP-862):
+# a run whose process is gone is marked failed on its report ticket and its lock
+# freed. Only Spirality's own relay (the lock and the log folder are the machine's).
+# Never changes this pass's verdict or stops it.
+if [ -n "$OWN" ] && declare -F run_relay_audit_sweep >/dev/null; then
+  run_relay_audit_sweep "$REPO" "${RELAY_AUDIT_SWEEP_LIMIT_SECONDS:-300}" ${DRY_RUN:+--dry-run}
 fi
 
 # Then, once a day, Spirality's own relay sweeps the Mini's temporary folder

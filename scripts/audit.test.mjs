@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -38,17 +38,36 @@ function fakeDoor({ mangle = (t) => t, failTask = false, noId = false } = {}) {
       return { status: 0, stdout: 'Created task DM-7', stderr: '' };
     }
     if (args[0] === 'get') {
-      return { status: 0, stdout: mangle(`id: DM-7\nname:     ${ticket.name}\ntags:     ${ticket.tags}\n---\n${ticket.body}\n`), stderr: '' };
+      return { status: 0, stdout: mangle(`id: DM-7\nname:     ${ticket.name}\nstatus:   ${ticket.status || 'queued'}\ntags:     ${ticket.tags}\n---\n${ticket.body}\n`), stderr: '' };
     }
+    if (args[0] === 'describe') { ticket.body = readFileSync(flag('body-file'), 'utf8'); return { status: 0, stdout: '', stderr: '' }; }
+    if (args[0] === 'ask') { ticket.status = 'needs your input'; ticket.card = readFileSync(flag('body-file'), 'utf8'); return { status: 0, stdout: '', stderr: '' }; }
     return { status: 1, stdout: '', stderr: 'unexpected' };
   };
-  return { door, calls };
+  return { door, calls, ticket: () => ticket };
 }
 
-function run(argv, opts) {
+/** A release folder that carries the audit command, and a log folder for the lock; both scratch. */
+function scratchRelease() {
+  const dir = mkdtempSync(join(tmpdir(), 'audit-release-'));
+  mkdirSync(join(dir, 'commands', 'audit'), { recursive: true });
+  writeFileSync(join(dir, 'commands', 'audit', 'SKILL.md'), '# audit\n');
+  return dir;
+}
+
+/** What `run` starts with: nothing paused, a release with the command, a launch that only notes what it was given. */
+function run(argv, opts = {}) {
   const out = []; const err = [];
-  const code = main(argv, { out: (s) => out.push(s), err: (s) => err.push(s), when: WHEN, ...opts });
-  return { code, out: out.join('\n'), err: err.join('\n') };
+  const logDir = opts.logDir || mkdtempSync(join(tmpdir(), 'audit-logs-'));
+  const launched = [];
+  const code = main(argv, {
+    out: (s) => out.push(s), err: (s) => err.push(s), when: WHEN, logDir, env: {},
+    paused: () => null, release: () => ({ ok: true, dir: scratchRelease() }), alarm: () => {},
+    sweepDoor: () => () => ({ status: 1, stdout: '', stderr: 'no door' }),
+    launch: (o) => { launched.push(o); return { ok: true, label: 'com.test.audit' }; },
+    ...opts,
+  });
+  return { code, out: out.join('\n'), err: err.join('\n'), launched, logDir };
 }
 
 test('files the report ticket in the named project, reads it back, prints its link', () => {
@@ -58,7 +77,12 @@ test('files the report ticket in the named project, reads it back, prints its li
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /Filed DM-7: "Read the December 2026 light audit report for demo"/);
   assert.match(r.out, /http:\/\/tracker\.test:1\/t\/DM-7/);
-  assert.match(r.out, /No audit was started/);
+  assert.match(r.out, /running in the background/);
+  assert.equal(r.launched.length, 1);
+  assert.equal(r.launched[0].ticket, 'DM-7');
+  assert.equal(r.launched[0].level, 'light');
+  assert.equal(r.launched[0].foreground, false);
+  assert.match(r.launched[0].codeDir, /audit-release-/);
   const task = calls[0];
   assert.equal(task[0], 'task');
   for (const [flag, want] of [['status', 'Queued'], ['tags', 'audit-report'], ['type', 'operational'], ['started-by', 'agent']]) {
@@ -158,10 +182,100 @@ test('a door that fails with exit 2 proves nothing was filed', () => {
 
 test('parseArgs reads both spellings', () => {
   assert.deepEqual(parseArgs(['--level=deep', '--project', '/x']).flags, { level: 'deep', project: '/x' });
+  assert.deepEqual(parseArgs(['--foreground']).flags, { foreground: true });
 });
 
-test('run as a command, a bad level exits 2 before any door is reached', () => {
-  const r = spawnSync(process.execPath, [SCRIPT, '--level', 'heavy'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /not a level/);
+test('--foreground keeps the run attached', () => {
+  const dir = scratchProject();
+  const r = run(['--project', dir, '--foreground'], { door: fakeDoor().door });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.launched[0].foreground, true);
+  assert.match(r.out, /ran attached/);
+});
+
+test('npm eating --project and --level (no bare --) is refused with exit 2 and nothing is filed', () => {
+  const { door, calls } = fakeDoor();
+  const r = run([], { door, env: { npm_config_project: '/some/folder', npm_config_level: 'deep' } });
+  assert.equal(r.code, 2);
+  assert.match(r.err, /npm took --project\/--level for itself/);
+  assert.match(r.err, /npm run audit -- --project/);
+  assert.equal(calls.length, 0);
+  assert.equal(r.launched.length, 0);
+  // With arguments given, an npm_config variable is not in the way.
+  const dir = scratchProject();
+  assert.equal(run(['--project', dir], { door: fakeDoor().door, env: { npm_config_level: 'deep' } }).code, 0);
+});
+
+test('a second start while one runs, for any project, is refused and files nothing', () => {
+  const dir = scratchProject();
+  const first = run(['--project', dir], { door: fakeDoor().door });
+  assert.equal(first.code, 0, first.err);
+  const { door, calls } = fakeDoor();
+  const second = run(['--project', dir], { door, logDir: first.logDir, alive: () => true });
+  assert.equal(second.code, 3);
+  assert.match(second.err, /an audit is already running: standard audit of demo \(DM-7/);
+  assert.match(second.err, /Nothing was filed/);
+  assert.equal(calls.length, 0);
+  assert.equal(second.launched.length, 0);
+  // A different project is refused just the same.
+  const other = scratchProject();
+  assert.equal(run(['--project', other], { door, logDir: first.logDir, alive: () => true }).code, 3);
+});
+
+test('a lock whose process is gone is not in the way: the cut-off run is ended and the new one starts', () => {
+  const dir = scratchProject();
+  const first = run(['--project', dir], { door: fakeDoor().door });
+  assert.equal(first.code, 0);
+  const calls = [];
+  const sweepDoor = () => (args) => { calls.push(args[0]); return args[0] === 'get' ? { status: 0, stdout: 'status: queued\n---\nAUDIT RUNNING: x\n', stderr: '' } : { status: 0, stdout: '', stderr: '' }; };
+  const second = run(['--project', dir], { door: fakeDoor().door, logDir: first.logDir, alive: () => false, now: Date.now() + 10 * 60_000, sweepDoor });
+  assert.ok(calls.includes('describe'), 'the old ticket was marked');
+  assert.match(second.out, /had no process any more/);
+});
+
+test('a paused pipeline, a paused project or a usage limit stops a start, with the reason printed', () => {
+  const dir = scratchProject();
+  for (const why of ['the pipeline is paused (Settings page)', 'demo is paused', 'a usage limit is in force until 3:00 PM']) {
+    const { door, calls } = fakeDoor();
+    const r = run(['--project', dir], { door, paused: () => why });
+    assert.equal(r.code, 3);
+    assert.ok(r.err.includes(`not starting: ${why}`), r.err);
+    assert.match(r.err, /Nothing was filed/);
+    assert.equal(calls.length, 0);
+    assert.equal(existsSync(join(r.logDir, 'audit.lock')), false, 'no lock taken');
+  }
+});
+
+test('a release without the audit command is refused with one line, before any ticket is filed', () => {
+  const dir = scratchProject();
+  const bare = mkdtempSync(join(tmpdir(), 'audit-release-'));
+  const { door, calls } = fakeDoor();
+  const r = run(['--project', dir], { door, release: () => ({ ok: true, dir: bare }) });
+  assert.equal(r.code, 3);
+  assert.match(r.err, /has no commands\/audit\/SKILL\.md/);
+  assert.equal(calls.length, 0);
+  const none = run(['--project', dir], { door, release: () => ({ ok: false, why: 'no Spirality release is ready for demo' }) });
+  assert.equal(none.code, 3);
+  assert.match(none.err, /no Spirality release is ready/);
+  assert.equal(calls.length, 0);
+});
+
+test('a failed ticket write frees the lock so the next start is not blocked', () => {
+  const dir = scratchProject();
+  const first = run(['--project', dir], { door: fakeDoor({ failTask: true }).door });
+  assert.equal(first.code, 1);
+  assert.equal(existsSync(join(first.logDir, 'audit.lock')), false);
+  assert.equal(run(['--project', dir], { door: fakeDoor().door, logDir: first.logDir }).code, 0);
+});
+
+test('a launch that fails says so on the ticket, frees the lock and exits 1', () => {
+  const dir = scratchProject();
+  const f = fakeDoor();
+  const r = run(['--project', dir], { door: f.door, launch: () => ({ ok: false, why: 'launchctl submit failed (exit 5)' }) });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /the audit could not be started: launchctl submit failed/);
+  assert.match(f.ticket().body.split('\n')[0], /^AUDIT FAILED: .*could not be started: launchctl submit failed/);
+  assert.equal(f.ticket().status, 'needs your input');
+  assert.match(f.ticket().card, /Your move: Close/);
+  assert.equal(existsSync(join(r.logDir, 'audit.lock')), false);
 });

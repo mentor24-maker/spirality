@@ -745,6 +745,52 @@ with no usable stamp after its first day, or one the sweep had to skip puts one
 message starting `ALARM:` on Spirality's bus (texted to Dane), at most one a
 day per project; a project paused on the Settings page raises none.
 
+### Running an audit on the Mini (SP-850, SP-858, SP-862)
+
+`commands/audit/SKILL.md` is the one place the steps of an audit are written.
+`npm run audit` runs it on the Mini with nobody watching:
+
+```bash
+npm run audit -- --project <checkout folder> --level light|standard|deep   # the bare -- matters; standard and Spirality itself are the defaults
+npm run audit -- --level light --foreground                                # attached, to watch it
+```
+
+Without the bare `--`, npm keeps `--project` and `--level` for itself; the
+command notices (`npm_config_project`) and refuses with exit 2.
+
+In order, `scripts/audit.mjs`: ends any run a restart cut off; refuses (exit
+3, nothing filed) when an audit already runs for **any** project (one lock,
+`<logDir>/audit.lock`), the pipeline or the project is paused, a usage limit is
+in force, or the project's Spirality release has no `commands/audit/SKILL.md`;
+files the report ticket (`lib/auditReport.js`); and starts `scripts/run_audit.sh`
+as a one-off launchd job (`launchctl submit`) that removes itself when done.
+Nothing new is installed, so nobody reruns the installer.
+
+`run_audit.sh` signs in as the lanes do (`scripts/lib/lane_signin.sh`), makes
+its own temporary folder (`scripts/lib/pass_tmp.sh`) and starts a headless
+Claude pass under the level's time limit (light 1 hour, standard 4, deep 6:
+estimates, kept in `lib/auditReport.js`; the real length of each run goes on
+its report's scope line). The pass has the lanes' tools **without Edit**, and
+the lane hook that refuses merges and direct Doppler reads applies because the
+run signs in with the loop-intake sign-in (`TRACKER_TOKEN_LOOP_INTAKE`). The
+pass fills in the ticket's description; the script then checks the report
+(`checkReport`) and hands the ticket to Dane with a card (`auditRun.mjs
+finish`). Its log is `<logDir>/audit-<ticket>.log`, outside every repository.
+
+When it goes wrong (the pass fails, hits its time limit or a usage limit, or
+files a report that fails the check) the ticket's first line becomes `AUDIT
+FAILED: <reason>. It ran for <time>.`, it goes to Dane with a Close card, and
+the failed-job alarm (`scripts/report_job_failure.mjs`) is raised. A restart of
+the Mini cannot be reported by the run itself: the next `npm run audit` and
+each Spirality relay pass (`scripts/lib/relay_audit_sweep.sh`) find a lock
+whose process is gone and mark the ticket the same way.
+
+A report ticket is `Queued` and hand-run only while its audit runs, so three
+readers treat it specially: the next audit skips a report whose first line says
+`AUDIT RUNNING:` or `AUDIT FAILED:`; `lib/hangup.js` gives a running one its
+level's time limit (plus 20 minutes) instead of 2 hours; and the empty-queue
+work check (`scripts/lib/workCheck.mjs`) does not count it as work.
+
 ### The temporary-folder sweep
 
 Tests and a few scripts leave folders in the machine's per-user temporary

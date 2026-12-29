@@ -287,7 +287,22 @@ filled the disk.
 ### The files a ticket will likely change (2026-11-16)
 
 Every ticket a loop files names the files it will likely change, on a line
-of its own under `## Affected files / artifacts`:
+of its own under `### An audit's report ticket (SP-862)
+
+`npm run audit` files one ticket per audit, tagged `audit-report`, in `Queued`
+and marked `Hand-run session only` so no build lane claims it. Its first line
+says where the audit is:
+
+- `AUDIT RUNNING: a <level> audit started <date> at <time> ...` while the run is on;
+- `Scope: level <level>; project <name>; read <range>; <date>; took <time>.` once the report is in, followed by `Hand-run session only`, `Filed by: npm run audit`, `Findings: <N>` and the report, each finding headed `### N. Title` (`checkReport` in `lib/auditReport.js` is the one definition);
+- `AUDIT FAILED: ... did not finish: <reason>. It ran for <time>.` when the run failed, was stopped, met a usage limit or filed a report that fails the check.
+
+A finished or failed ticket is handed to Dane in `Needs your input` with a
+card. Readers: a later audit takes the newest report whose first line starts
+`Scope:`; the hang-up check gives a running one its level's time limit; the
+build lane's empty-queue check does not count it as work.
+
+## Affected files / artifacts`:
 
 ```
 Likely files: <path>[, <path> ...]

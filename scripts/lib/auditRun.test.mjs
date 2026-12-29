@@ -1,0 +1,233 @@
+/**
+ * scripts/lib/auditRun.mjs (SP-862): the lock, ending a run and finding a run
+ * a restart cut off. The door is an in-memory stand-in, so nothing here
+ * reaches a tracker; every card it is handed is also checked by the real
+ * `ask` validator.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import * as R from './auditRun.mjs';
+import { parseCard, validateCard } from './operatorCard.mjs';
+
+const A = createRequire(import.meta.url)('../../lib/auditReport.js');
+const START = Date.parse('2026-12-29T11:50:00Z');
+const NOW = START + 125 * 60_000;
+
+function tmp(t) {
+  const d = mkdtempSync(join(tmpdir(), 'audit-run-test-'));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+const info = (over = {}) => ({ pid: 4242, adopted: true, startedAt: START, folder: '/nowhere/demo', slug: 'demo', level: 'standard', ticket: 'DM-7', link: 'http://t.test/t/DM-7', log: '/dev/null', ...over });
+
+const finished = (level = 'standard', n = 2) => A.reportDescription({
+  scope: A.scopeLine({ level, project: 'demo', from: 'abc1234', to: 'def4567', date: '2026-12-29', took: 'unknown' }),
+  body: ['Bottom line.', ...Array.from({ length: n }, (_, i) => `### ${i + 1}. Fix thing ${i + 1}\nLens: Correctness\n`)].join('\n'),
+  findings: n,
+});
+
+/** A stand-in door holding one ticket. `body` is what the pass left in its description. */
+function fakeDoor(body, { failAsk = false, failDescribe = false, unreadable = false, stuckStatus = false } = {}) {
+  const st = { body, status: 'queued', cards: [], calls: [] };
+  const door = (args) => {
+    st.calls.push(args[0]);
+    const flag = (n) => args[args.indexOf(`--${n}`) + 1];
+    if (args[0] === 'get') {
+      if (unreadable) return { status: 1, stdout: '', stderr: 'down' };
+      return { status: 0, stdout: `id: DM-7\nstatus:   ${st.status}\n---\n${st.body}\n  tracker: 3 request(s) this run\n`, stderr: '' };
+    }
+    if (args[0] === 'describe') {
+      if (failDescribe) return { status: 1, stdout: '', stderr: 'describe failed' };
+      st.body = readFileSync(flag('body-file'), 'utf8');
+      return { status: 0, stdout: '', stderr: '' };
+    }
+    if (args[0] === 'ask') {
+      if (failAsk) return { status: 2, stdout: '', stderr: 'refused' };
+      const card = readFileSync(flag('body-file'), 'utf8');
+      st.cards.push(card);
+      if (!stuckStatus) st.status = 'needs your input';
+      return { status: 0, stdout: '', stderr: '' };
+    }
+    return { status: 1, stdout: '', stderr: 'unexpected' };
+  };
+  return { door, st };
+}
+
+const alarms = () => { const said = []; return { alarm: (w) => said.push(w), said }; };
+
+function cardProblems(card) {
+  return validateCard(parseCard(card), 'Needs your input');
+}
+
+test('a finished report goes to Dane with the findings card and the real length of the run', () => {
+  const { door, st } = fakeDoor(finished('standard', 2));
+  const { alarm, said } = alarms();
+  const r = R.endRun({ door, info: info(), outcome: { kind: 'exited', code: 0, usageLimit: false }, alarm, now: NOW });
+  assert.equal(r.ok, true, r.say.join('|'));
+  assert.equal(r.failed, false);
+  assert.equal(st.status, 'needs your input');
+  assert.match(st.body.split('\n')[0], /; took 2 hours 5 minutes\.$/);
+  assert.equal(A.checkReport(st.body, 'standard').ok, true);
+  assert.match(st.cards[0], /File the recommended findings/);
+  assert.deepEqual(cardProblems(st.cards[0]), []);
+  assert.deepEqual(said, [], 'no alarm for a good run');
+});
+
+test('a report with no findings gets a Close card', () => {
+  const { door, st } = fakeDoor(finished('light', 0));
+  const r = R.endRun({ door, info: info({ level: 'light' }), outcome: { kind: 'exited', code: 0 }, alarm: () => {}, now: NOW });
+  assert.equal(r.ok, true, r.say.join('|'));
+  assert.match(st.cards[0], /Your move: Close/);
+  assert.deepEqual(cardProblems(st.cards[0]), []);
+});
+
+const FAIL_CASES = [
+  ['a pass that exits non-zero', { kind: 'exited', code: 3, usageLimit: false }, /the Claude pass exited with code 3/],
+  ['a run stopped at its time limit', { kind: 'exited', code: 124, usageLimit: false }, /stopped at its 4-hour time limit/],
+  ['a run that met a usage limit', { kind: 'exited', code: 1, usageLimit: true }, /met a Claude usage limit/],
+  ['a run cut off by a restart', { kind: 'cut-off' }, /cut off before it finished/],
+  ['a run that could not be started', { kind: 'not-started', why: 'launchctl submit failed' }, /could not be started: launchctl submit failed/],
+];
+for (const [name, outcome, reason] of FAIL_CASES) {
+  test(`${name}: the first line says so, the ticket goes to Dane with a Close card, the alarm is raised`, () => {
+    const { door, st } = fakeDoor(A.runningDescription({ level: 'standard', when: new Date(START) }));
+    const { alarm, said } = alarms();
+    const r = R.endRun({ door, info: info(), outcome, alarm, now: NOW });
+    assert.equal(r.ok, true, r.say.join('|'));
+    assert.equal(r.failed, true);
+    const first = st.body.split('\n')[0];
+    assert.match(first, /^AUDIT FAILED: the standard audit started 2026-12-29 at 4:50 AM MST did not finish: /);
+    assert.match(first, reason);
+    assert.match(first, /It ran for 2 hours 5 minutes\.$/);
+    assert.equal(A.isUnfinished(st.body), true, 'the next audit never takes it for a finished one');
+    assert.equal(st.status, 'needs your input');
+    assert.match(st.cards[0], /Your move: Close/);
+    assert.deepEqual(cardProblems(st.cards[0]), []);
+    assert.equal(said.length, 1);
+    assert.match(said[0], /audit standard of demo \(DM-7\)/);
+  });
+}
+
+test('a pass that exits 0 but filed an incomplete report counts as failed, naming the problems', () => {
+  const { door, st } = fakeDoor('The pass wrote some notes and no report.');
+  const { alarm, said } = alarms();
+  const r = R.endRun({ door, info: info(), outcome: { kind: 'exited', code: 0 }, alarm, now: NOW });
+  assert.equal(r.failed, true);
+  assert.match(st.body.split('\n')[0], /filed an incomplete report: the first line is not a "Scope:" line/);
+  assert.match(st.body.split('\n')[0], /"Findings: <N>" line is missing/);
+  assert.equal(said.length, 1);
+});
+
+test('a pass that left the running notice untouched fails, it is never a finished report', () => {
+  const { door, st } = fakeDoor(A.runningDescription({ level: 'standard', when: new Date(START) }));
+  const r = R.endRun({ door, info: info(), outcome: { kind: 'exited', code: 0 }, alarm: () => {}, now: NOW });
+  assert.equal(r.failed, true);
+  assert.match(st.body.split('\n')[0], /the first line still says the audit is running/);
+});
+
+test('a failed write is said, not reported as success, and the lock is kept for a retry', () => {
+  const askFails = fakeDoor(finished(), { failAsk: true });
+  const r1 = R.endRun({ door: askFails.door, info: info(), outcome: { kind: 'exited', code: 0 }, alarm: () => {}, now: NOW });
+  assert.equal(r1.ok, false);
+  assert.match(r1.say.join(' '), /refused or failed/);
+  const stuck = fakeDoor(finished(), { stuckStatus: true });
+  const r2 = R.endRun({ door: stuck.door, info: info(), outcome: { kind: 'exited', code: 0 }, alarm: () => {}, now: NOW });
+  assert.equal(r2.ok, false);
+  assert.match(r2.say.join(' '), /not Needs your input/);
+  const noRead = fakeDoor(finished(), { unreadable: true });
+  const r3 = R.endRun({ door: noRead.door, info: info(), outcome: { kind: 'exited', code: 0 }, alarm: () => {}, now: NOW });
+  assert.equal(r3.ok, false);
+  assert.match(r3.say.join(' '), /could not be read/);
+});
+
+test('a failed alarm is said but never hides the ticket being marked', () => {
+  const { door, st } = fakeDoor(finished());
+  const r = R.endRun({ door, info: info(), outcome: { kind: 'exited', code: 124 }, alarm: () => { throw new Error('bus down'); }, now: NOW });
+  assert.equal(r.ok, true);
+  assert.match(r.say.join(' '), /alarm could not be raised \(bus down\)/);
+  assert.match(st.body.split('\n')[0], /^AUDIT FAILED/);
+});
+
+// ---- the lock ----
+
+test('one lock for every project: a second take is refused, naming the run that holds it', (t) => {
+  const dir = tmp(t);
+  assert.deepEqual(R.acquire(dir, info()), { ok: true });
+  const second = R.acquire(dir, info({ slug: 'other', ticket: 'OT-1' }));
+  assert.equal(second.ok, false);
+  assert.match(R.heldSentence(second.held), /an audit is already running: standard audit of demo \(DM-7, started/);
+  R.release(dir);
+  assert.deepEqual(R.acquire(dir, info({ slug: 'other' })), { ok: true });
+});
+
+test('a holder is live while its process is, a launch has five minutes to be adopted', () => {
+  assert.equal(R.holderLive(info(), { alive: () => true }), true);
+  assert.equal(R.holderLive(info(), { alive: () => false }), false);
+  assert.equal(R.holderLive(info({ adopted: false, pid: 1 }), { now: START + 60_000, alive: () => false }), true, 'launching');
+  assert.equal(R.holderLive(info({ adopted: false, pid: 1 }), { now: START + R.LAUNCH_GRACE_MS + 1, alive: () => false }), false);
+  assert.equal(R.holderLive(null), false);
+});
+
+test('realAlive is false for a process that does not exist and for one that is not an audit', () => {
+  assert.equal(R.realAlive(2 ** 22 - 3), false);
+  const other = spawn('sleep', ['5']);
+  try { assert.equal(R.realAlive(other.pid), false, 'a live process that is some other program'); } finally { other.kill(); }
+});
+
+// ---- the sweep ----
+
+test('sweep ends a run whose process is gone: ticket marked, alarm raised, folder removed, lock freed', (t) => {
+  const dir = tmp(t);
+  const scratch = join(dir, 'pass-folder');
+  mkdirSync(scratch);
+  writeFileSync(join(scratch, 'half-a-report'), 'x');
+  R.acquire(dir, info({ tmp: scratch, folder: dir }));
+  const { door, st } = fakeDoor(A.runningDescription({ level: 'standard', when: new Date(START) }));
+  const { alarm, said } = alarms();
+  const r = R.sweep({ logDir: dir, door: () => door, alarm, alive: () => false, now: NOW, run: () => ({ status: 0 }) });
+  assert.equal(r.found, true);
+  assert.equal(r.ok, true, r.say.join('|'));
+  assert.match(st.body.split('\n')[0], /^AUDIT FAILED: .*cut off before it finished/);
+  assert.equal(said.length, 1);
+  assert.equal(existsSync(scratch), false, 'the leftover folder is gone');
+  assert.equal(R.readLock(dir), null, 'the lock is freed');
+});
+
+test('sweep leaves a live run alone, and does nothing when there is no lock', (t) => {
+  const dir = tmp(t);
+  assert.deepEqual(R.sweep({ logDir: dir, door: () => assert.fail('no door'), alarm: () => {}, alive: () => false }), { found: false });
+  R.acquire(dir, info());
+  const r = R.sweep({ logDir: dir, door: () => assert.fail('no door'), alarm: () => {}, alive: () => true, now: NOW });
+  assert.deepEqual(r, { found: false });
+  assert.notEqual(R.readLock(dir), null);
+});
+
+test('sweep keeps the lock when the ticket could not be marked, so the next pass tries again', (t) => {
+  const dir = tmp(t);
+  R.acquire(dir, info());
+  const { door } = fakeDoor('x', { unreadable: true });
+  const r = R.sweep({ logDir: dir, door: () => door, alarm: () => {}, alive: () => false, now: NOW, run: () => ({ status: 0 }) });
+  assert.equal(r.ok, false);
+  assert.notEqual(R.readLock(dir), null);
+});
+
+test('the command line: adopt records the process, sweep with no lock prints nothing', (t) => {
+  const dir = tmp(t);
+  const cmd = (...a) => spawnSync(process.execPath, [fileURLToPath(new URL('./auditRun.mjs', import.meta.url)), ...a], { encoding: 'utf8', env: { ...process.env, AUDIT_LOG_DIR: dir } });
+  assert.equal(cmd('adopt', '--pid', '123').status, 1, 'no lock held');
+  R.acquire(dir, info({ adopted: false, pid: 1 }));
+  assert.equal(cmd('adopt', '--pid', '123').status, 0);
+  assert.deepEqual([R.readLock(dir).pid, R.readLock(dir).adopted], [123, true]);
+  assert.equal(cmd('adopt').status, 2);
+  R.release(dir);
+  const s = cmd('sweep');
+  assert.equal(s.status, 0);
+  assert.equal(s.stdout, '');
+});
