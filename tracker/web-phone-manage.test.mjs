@@ -38,6 +38,13 @@ test('the row buttons keep one line so they stay tappable inside the scrolling b
   has(/:is\(th, td\)\.actions \{ white-space: nowrap; \}/);
 });
 
+test('the small buttons and links are a finger tall, and the Database Setup file name stays in view', () => {
+  has(/--btn-height-sm: var\(--tap-target\)/);
+  has(/table\.projects > :is\(thead, tbody\) > tr > :is\(th, td\)\.label \{ position: sticky; left: 0;[^}]*max-width: 8rem/);
+  has(/details\.sql-handoffs \.table-wrap > table\.projects > tbody > tr > td\.actions \{ white-space: normal; width: 9rem; min-width: 9rem; max-width: 9rem; \}/);
+  has(/details\.colex > summary \{ min-height: var\(--tap-target\)/);
+});
+
 test('Key Metrics and the other label-and-value lists stack, each label over its value', () => {
   has(/main dl\.details \{ grid-template-columns: minmax\(0, 1fr\); gap: 0; \}/);
   has(/main dl\.details dd \{ min-width: 0; overflow-wrap: anywhere; \}/);
