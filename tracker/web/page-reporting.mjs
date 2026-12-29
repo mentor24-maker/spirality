@@ -645,7 +645,7 @@ function productivityChart(days, from, off = {}) {
   }).join('');
   // The plot is the one part that stretches (rectangles and lines only, so nothing
   // is squashed); the scale figures and dates are text outside it, at their own size.
-  const plot = `<svg class="chart chart-plot" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tasks created and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">`
+  const plot = `<svg class="chart chart-plot${list.length > 90 ? ' dense' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tasks created and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">`
     + `<line class="chart-grid" x1="0" y1="0" x2="${W - right}" y2="0"></line>`
     + `<line class="chart-axis" x1="0" y1="${H}" x2="${W - right}" y2="${H}"></line>${bars}</svg>`;
   // Over the plot, one unstretched layer: each bar's count (above it, shown on hover) and glow.

@@ -571,7 +571,13 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
     const [hi, lo] = [lum(ink), lum(bg)].sort((a, b) => b - a);
     assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5, `ink on ${bg} is at least 4.5 to 1`);
   }
-  for (const rule of ['chart-key', 'key\\.off', 'chart-label']) assert.doesNotMatch(css.match(new RegExp(`\\.productivity-chart \\.${rule} \\{[^}]*\\}`))[0], /ink-secondary/, `${rule} is black`);
+  for (const rule of ['chart-key', 'key\\.off', 'chart-label', 'chart-empty']) assert.doesNotMatch(css.match(new RegExp(`\\.productivity-chart \\.${rule} \\{[^}]*\\}`))[0], /ink-secondary/, `${rule} is black`);
+  assert.match(css, /\.productivity-chart \.chart-empty \{[^}]*color: var\(--ink-primary\)/, 'the empty line is black');
+  assert.match(css, /\.productivity-chart \.chart-body \{[^}]*padding-top: calc\(var\(--chart-top-size\) \+ var\(--text-sm\) \+ var\(--space-3\)\)/, 'room for the top number and a hover count above the plot');
+  assert.match(css, /svg\.dense rect\.bar \{ stroke: none; \}/, 'narrow bars drop the outline');
+  const dayList = (n) => Array.from({ length: n }, (_, i) => ({ day: String(i), started: 1 + (i % 3), finished: 1 }));
+  assert.match(productivityChart(dayList(365), '2026-01-01'), /class="chart chart-plot dense"/, 'a long range marks the plot dense');
+  assert.doesNotMatch(productivityChart(dayList(30), '2026-01-01'), /chart-plot dense/);
   const empty = productivityChart([{ day: 'x', started: 0, finished: 0 }], '2026-11-14');
   assert.match(empty, /<p class="quiet chart-empty">No tasks created or finished in this range\.<\/p>/);
   assert.match(empty, /Tasks Created/, 'the frame and key stay');
