@@ -6,3 +6,7 @@ First part of "run an audit on the Mini". An audit ends with one report ticket, 
 - `npm run audit -- --project <folder> --level light|standard|deep` files that ticket in the named project's queue (Spirality's own by default), reads it back and prints its link. It starts no audit yet; the background run, one-at-a-time lock, time limits and failure handling come in the next ticket.
 
 Nothing project-specific is written into the code: the project's name and tracker address come from its own manifest.
+
+### Review fixes
+
+The first review found the command refused projects whose settings file uses the older `productSlug` name (PressPlay, Normie); it now reads settings through the shared loader. The report check no longer passes a report whose findings are headed in the wrong shape, ignores numbered headings inside code blocks and later sections, and fails a scope line that does not name the commit the next audit starts from. A failed filing only says "nothing was filed" when the door refused before writing, and a relative `--project` is read from the folder the person typed it in.

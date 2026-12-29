@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { ProjectConfigError, loadProjectConfig } from '../lib/projectConfig.mjs';
 
 const require = createRequire(import.meta.url);
 const A = require('../lib/auditReport.js');
@@ -55,15 +56,20 @@ export function parseArgs(argv) {
   return { flags };
 }
 
-/** Read a folder's manifest: { slug, trackerUrl } or { error }. */
+/**
+ * Read a folder's manifest through the shared loader (so an older settings
+ * file that says productSlug reads the same as a current one):
+ * { slug, trackerUrl } or { error }.
+ */
 export function readProject(folder) {
-  const file = join(folder, 'spirality.project.json');
-  if (!existsSync(file)) return { error: `${folder} has no spirality.project.json, so it is not a project` };
-  let json;
-  try { json = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { return { error: `${file} could not be read: ${e.message}` }; }
-  if (!json.projectSlug) return { error: `${file} names no projectSlug` };
-  if (!json.trackerUrl) return { error: `${file} names no trackerUrl` };
-  return { slug: String(json.projectSlug), trackerUrl: String(json.trackerUrl).replace(/\/+$/, '') };
+  let config;
+  try { config = loadProjectConfig({ project: folder, env: {} }); } catch (e) {
+    if (e instanceof ProjectConfigError) return { error: e.message };
+    throw e;
+  }
+  if (!config.projectSlug) return { error: `${folder}'s settings file names no projectSlug` };
+  if (!config.trackerUrl) return { error: `${folder}'s settings file names no trackerUrl` };
+  return { slug: String(config.projectSlug), trackerUrl: String(config.trackerUrl).replace(/\/+$/, '') };
 }
 
 /** The real door: `scripts/clickup.mjs <args>` acting for `folder`, under Doppler. */
@@ -91,7 +97,10 @@ export function fileReport({ project, level, when = new Date(), door }) {
       '--tags', A.REPORT_TAG, '--type', A.REPORT_TYPE, '--started-by', 'agent', '--id-out', idFile]);
     const id = existsSync(idFile) ? readFileSync(idFile, 'utf8').trim() : '';
     if (made.status !== 0) {
-      const landed = id ? ` The ticket ${id} did land but did not read back whole; check it by hand.` : ' Nothing was filed.';
+      // Only a refusal before anything was written (exit 2) proves nothing was filed.
+      const landed = id ? ` The ticket ${id} did land but did not read back whole; check it by hand.`
+        : made.status === 2 ? ' Nothing was filed.'
+          : ` It is not known whether a ticket was filed; look in the queue for one named "${name}".`;
       return { ok: false, id, why: `the door could not file the report ticket (exit ${made.status}): ${(made.stderr || made.stdout).trim().split('\n').slice(-3).join(' | ')}.${landed}` };
     }
     if (!id) return { ok: false, id, why: 'the door said it filed the ticket but gave no id, so it cannot be read back' };
@@ -112,12 +121,13 @@ export function fileReport({ project, level, when = new Date(), door }) {
 }
 
 /** The command. Returns the exit code. */
-export function main(argv, { door, out = console.log, err = console.error, when } = {}) {
+export function main(argv, { door, out = console.log, err = console.error, when, base } = {}) {
   const parsed = parseArgs(argv);
   if (parsed.error) { err(`audit: ${parsed.error}. Nothing was filed.`); return 2; }
   const lvl = A.parseLevel(parsed.flags.level);
   if (!lvl.ok) { err(`audit: ${lvl.why}. Nothing was filed.`); return 2; }
-  const folder = resolve(parsed.flags.project || SPIRALITY_ROOT);
+  // npm runs this from Spirality's folder; a relative path means the one the person typed it in.
+  const folder = resolve(base || process.env.INIT_CWD || process.cwd(), parsed.flags.project || SPIRALITY_ROOT);
   const project = readProject(folder);
   if (project.error) { err(`audit: ${project.error}. Nothing was filed.`); return 2; }
   const done = fileReport({ project, level: lvl.level, when, door: door || realDoor(folder) });

@@ -14,10 +14,13 @@ import { main, parseArgs, readProject } from './audit.mjs';
 
 const WHEN = new Date('2026-12-29T11:50:00Z');
 const SCRIPT = fileURLToPath(new URL('./audit.mjs', import.meta.url));
+// A complete settings file (the shared loader wants every field): Spirality's own, with the two fields under test changed.
+const REAL = JSON.parse(readFileSync(fileURLToPath(new URL('../spirality.project.json', import.meta.url)), 'utf8'));
+const manifest = (over) => JSON.stringify({ ...REAL, ...over });
 
 function scratchProject() {
   const dir = mkdtempSync(join(tmpdir(), 'audit-test-'));
-  writeFileSync(join(dir, 'spirality.project.json'), JSON.stringify({ projectSlug: 'demo', trackerUrl: 'http://tracker.test:1/' }));
+  writeFileSync(join(dir, 'spirality.project.json'), manifest({ projectSlug: 'demo', trackerUrl: 'http://tracker.test:1/' }));
   return dir;
 }
 
@@ -90,7 +93,7 @@ test('a failed write says so and exits 1; no success line', () => {
   const r = run(['--project', dir], { door: fakeDoor({ failTask: true }).door });
   assert.equal(r.code, 1);
   assert.match(r.err, /could not file the report ticket/);
-  assert.match(r.err, /Nothing was filed/);
+  assert.match(r.err, /not known whether a ticket was filed/);
   assert.equal(r.out, '');
   rmSync(dir, { recursive: true, force: true });
 });
@@ -118,10 +121,38 @@ test('readProject needs a manifest naming a slug and a tracker address', () => {
   const dir = mkdtempSync(join(tmpdir(), 'audit-test-'));
   assert.match(readProject(dir).error, /no spirality\.project\.json/);
   writeFileSync(join(dir, 'spirality.project.json'), '{}');
-  assert.match(readProject(dir).error, /no projectSlug/);
-  writeFileSync(join(dir, 'spirality.project.json'), '{"projectSlug":"a"}');
-  assert.match(readProject(dir).error, /no trackerUrl/);
+  assert.match(readProject(dir).error, /missing required key/);
+  writeFileSync(join(dir, 'spirality.project.json'), manifest({ projectSlug: 'a', trackerUrl: null }));
+  assert.match(readProject(dir).error, /trackerUrl/);
   assert.equal(readProject(scratchProject()).slug, 'demo');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a settings file with the older productSlug name is read', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'audit-test-'));
+  writeFileSync(join(dir, 'spirality.project.json'), (() => { const m = JSON.parse(manifest({ trackerUrl: 'http://tracker.test:1' })); delete m.projectSlug; m.productSlug = 'old'; return JSON.stringify(m); })());
+  const p = readProject(dir);
+  assert.equal(p.error, undefined);
+  assert.equal(p.slug, 'old');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a relative --project is resolved from where the person typed it', () => {
+  const dir = scratchProject();
+  const { door, calls } = fakeDoor();
+  const parent = join(dir, '..');
+  const name = dir.slice(parent.length + 1);
+  const r = run(['--project', name], { door, base: parent });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(calls.length, 2);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a door that fails with exit 2 proves nothing was filed', () => {
+  const dir = scratchProject();
+  const r = run(['--project', dir], { door: (args) => (args[0] === 'task' ? { status: 2, stdout: '', stderr: 'refused' } : { status: 1, stdout: '', stderr: '' }) });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /Nothing was filed/);
   rmSync(dir, { recursive: true, force: true });
 });
 
