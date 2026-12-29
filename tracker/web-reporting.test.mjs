@@ -1563,9 +1563,20 @@ test('Tasks by Day: the dialog\'s columns show each task, its annotations as pla
   assert.match(html, /<label for="day-note-text">Annotation<\/label>[^]*Add Annotation/);
   assert.match(html, /day-note-delete">Delete</);
   assert.ok(html.indexOf('<form') < html.indexOf('<ul class="day-notes">'), 'the form comes first, the saved annotations under it');
+  assert.ok(html.indexOf('</form>') < html.indexOf('day-note-result'), 'the status line is outside the form, so a failed delete is said even with no form');
+  assert.match(draw({ tasks: [], notes: [], types, names, everyProject: false, may: () => true, canWrite: false }), /day-note-result/);
   const readOnly = draw({ tasks: [], notes: [], types, names, everyProject: false, may: () => false, canWrite: false });
   assert.doesNotMatch(readOnly, /<form|day-note-delete|<th>Project/);
   assert.match(readOnly, /No tasks in this bar\./);
   assert.match(readOnly, /No annotations on this day yet\./);
   assert.match(draw({ tasks: [], notes: [], types, names, everyProject: false, may: () => false, canWrite: false, notesRead: false }), /could not be read/);
+});
+
+test('Tasks by Day: a mark takes the mouse, opens a bar that is on, and a save holds the dialog open (SP-784)', () => {
+  const src = pageScript();
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.productivity-chart \.day-mark \{[^}]*pointer-events: all;[^}]*cursor: pointer;/);
+  assert.match(src, /const on = \['started', 'finished'\]\.filter\(\(k\) => !off\[k\]\);/, 'a mark picks a series that is switched on');
+  assert.match(src, /dialog\.addEventListener\('cancel', \(e\) => \{ if \(saving\) e\.preventDefault\(\); \}\);/, 'Escape waits for the save');
+  assert.match(src, /if \(shown !== drawnFor\) return fill\(/, 'a later opening keeps its own typed text');
 });

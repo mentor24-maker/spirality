@@ -767,7 +767,11 @@ status, project }`), so a bar's number is its list's length whatever the
 Project, Type and timeframe pickers say. The left column holds the day's
 form to add one, with every annotation made on that day listed under it,
 oldest first. A small mark on the chart opens its day too, so an annotation
-is reachable when the Type picker or series buttons hide the day's bars.
+is reachable when the Type picker or series buttons hide the day's bars; it
+opens the bar that is switched on and has tasks that day, and the mouse reaches
+it as the keyboard does. The dialog stays open until a save answers, so a
+failed save is always said beside the text typed. When the Type picked has no
+tasks in the range the chart is one line of text and carries no marks.
 
 An annotation belongs to a calendar date (the one the chart names for that
 bar) and a project, or to all projects; both bars of a day show it, and a day

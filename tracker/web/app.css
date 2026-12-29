@@ -624,7 +624,7 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .bar-hit { cursor: pointer; outline: none; }
 .productivity-chart .bar-hit:focus-visible .bar-count, .productivity-chart .bar-hit:focus-visible .glow { visibility: visible; }
 .productivity-chart .bar-hit:focus-visible .hit { stroke: var(--ink-primary); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.productivity-chart .day-mark { fill: var(--status-warn); stroke: var(--bg-surface); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.productivity-chart .day-mark { pointer-events: all; cursor: pointer; fill: var(--status-warn); stroke: var(--bg-surface); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .productivity-chart .chart-label { font-size: var(--text-sm); fill: var(--ink-primary); }
 .productivity-chart .chart-axis { stroke: var(--ink-secondary); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }

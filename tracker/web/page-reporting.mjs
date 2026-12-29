@@ -129,9 +129,9 @@ export function dayDialogBody({ tasks, notes, types, names, everyProject, may, c
     ? '<p class="quiet">The annotations could not be read.</p>'
     : notes.length ? `<ul class="day-notes">${done}</ul>` : '<p class="quiet">No annotations on this day yet.</p>';
   const form = canWrite
-    ? `<form class="day-note-form"><label for="day-note-text">Annotation</label><textarea id="day-note-text" name="annotation" rows="4" maxlength="2000" required></textarea><div class="row"><button type="submit" class="btn">Add Annotation</button></div><p class="day-note-result" role="status"></p></form>`
+    ? `<form class="day-note-form"><label for="day-note-text">Annotation</label><textarea id="day-note-text" name="annotation" rows="4" maxlength="2000" required></textarea><div class="row"><button type="submit" class="btn">Add Annotation</button></div></form>`
     : '';
-  return `<div class="day-columns"><section class="day-left"><h3>Annotations</h3>${form}${saved}</section><section class="day-right"><h3>Tasks</h3>${list}</section></div>`;
+  return `<div class="day-columns"><section class="day-left"><h3>Annotations</h3>${form}<p class="day-note-result" role="status"></p>${saved}</section><section class="day-right"><h3>Tasks</h3>${list}</section></div>`;
 }
 
 export async function drawReporting(chosen, range = timeframeOf('month'), type = '') {
@@ -362,6 +362,9 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     // The server says whether this reader may annotate the picked project; a failed read shows no form.
     const canWrite = me?.kind === 'human' && annotationRead?.may === true;
     let shown = null;
+    // Whether the dialog was opened from a mark (focus returns there) and whether a save is waiting on the server.
+    let fromMark = false;
+    let saving = false;
     /** Draw the dialog's two columns for the bar shown, keeping any typed text. */
     const fill = (typed = '') => {
       const { i, kind } = shown;
@@ -401,36 +404,51 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
         const drawnFor = shown;
         add.disabled = true;
         result.textContent = 'Saving…';
+        // The dialog stays open until the server answers, so a failure is always said where the typed text still is.
+        saving = true;
         try {
           const saved = await api('POST', '/day-annotations', { project: slug || null, date, body: text });
           annotations = [...annotations, saved.annotation];
         } catch (err) {
+          saving = false;
           if (err instanceof SignedOut) return drawSignIn();
           result.textContent = `Not saved: ${err.message}`;
           add.disabled = false;
           return;
         }
+        saving = false;
         drawChart();
-        if (!shown || shown.i !== drawnFor.i || shown.kind !== drawnFor.kind || !dialog.open) return;
+        // Another opening of the dialog is not this one: refresh its list but keep what is typed there.
+        if (!shown || !dialog.open) return;
+        if (shown !== drawnFor) return fill(body.querySelector('#day-note-text')?.value ?? '');
         fill('');
         body.querySelector('.day-note-result').textContent = 'Saved.';
       });
     };
     // A mark opens its day on whichever bar is showing, so it works when the Type or series buttons hide the other.
-    const openMark = (i) => openDay(i, off.started && !off.finished ? 'finished' : 'started');
-    const openDay = (i, kind) => {
+    const openMark = (i) => {
+      const day = f.days[i] ?? {};
+      const on = ['started', 'finished'].filter((k) => !off[k]);
+      const kind = on.find((k) => Number(day[k]) > 0) ?? on[0] ?? (Number(day.started) > 0 || !Number(day.finished) ? 'started' : 'finished');
+      openDay(i, kind, true);
+    };
+    const openDay = (i, kind, viaMark = false) => {
       if (!f.days[i]) return;
+      fromMark = viaMark;
       shown = { i, kind };
       const count = Number(f.days[i][kind]) || 0;
       dialog.querySelector('#day-details-title').textContent = `${dayLabel(dateKey(chartFrom, i))}: ${count} Task${count === 1 ? '' : 's'} ${kind === 'started' ? 'Created' : 'Finished'}`;
       fill();
       dialog.showModal();
     };
-    dialog.querySelector('button.close').addEventListener('click', () => dialog.close());
+    dialog.querySelector('button.close').addEventListener('click', () => { if (!saving) dialog.close(); });
+    dialog.addEventListener('cancel', (e) => { if (saving) e.preventDefault(); });
     dialog.addEventListener('close', () => {
       // Nothing typed is kept in a closed dialog: it would hold the page's timed refresh and be lost on reopening anyway.
       dialog.querySelector('.day-details-body').innerHTML = '';
-      if (shown) chart.querySelector(`.bar-hit[data-day="${shown.i}"][data-series="${shown.kind === 'started' ? 'created' : shown.kind}"]`)?.focus();
+      if (!shown) return;
+      const back = fromMark ? `.day-mark[data-day="${shown.i}"]` : `.bar-hit[data-day="${shown.i}"][data-series="${shown.kind === 'started' ? 'created' : shown.kind}"]`;
+      (chart.querySelector(back) ?? chart.querySelector(`.day-mark[data-day="${shown.i}"], .bar-hit[data-day="${shown.i}"]`))?.focus();
     });
   }
   for (const button of main.querySelectorAll('.fold-toggle')) {
