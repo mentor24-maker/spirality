@@ -1501,3 +1501,14 @@ test('Reporting tiles: the Metric and Value tables use short labels so they fit 
   assert.doesNotMatch(draw, /estimated`/, 'the value says "5 of 7", not "5 of 7 estimated"');
   assert.match(css, /\.report-card table\.counts :is\(th, td\) \{[^}]*white-space: nowrap/, 'cells stay on one line, so the labels must be short');
 });
+
+test('Reporting: the two pods, the chart pod and every report card share one 20 pixel corner (SP-782)', () => {
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  for (const sel of ['.kpi-pod', '.weekly-reports', '.productivity-chart', '.report-card']) {
+    const escaped = sel.replace('.', '\\.');
+    const rule = new RegExp(`^${escaped} \\{[^}]*\\}`, 'm').exec(css);
+    assert.ok(rule, `${sel} has a rule`);
+    assert.match(rule[0], /border-radius: var\(--radius-container\)/, `${sel} uses the container corner`);
+  }
+  assert.match(css, /--radius-container: 20px;/, 'the container corner is 20px');
+});
