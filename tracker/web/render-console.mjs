@@ -807,6 +807,8 @@ export function moreFeatures(hidden) {
  * counts, down the right side beside Ready to launch's count, along the
  * bottom of the middle row, up the left. Each lies where no tile can sit (an
  * area's `head` or `foot`) and clear of each area's name and count.
+ * Rework → Building stands on the center line of Building's first column of
+ * full-size tasks (SP-805): 93.5, the same for one to four tasks.
  * The red arrows are three straight segments (SP-765): one horizontal line
  * along the border between the rows, and a 45 degree diagonal at each end,
  * down and to the left. The left diagonal runs from Building across the
@@ -827,7 +829,7 @@ export const MAP_DETOURS = Object.freeze([
   { from: 'Needs your input', to: 'Queued', kind: 'forward', why: 'Your go, or an answer before anything is built: back to Queued', help: 'You answered, or said go, on a ticket that has no pull request yet. The ticket goes back to [[Queued]] and the [[loop:build|build loop]] takes it in turn: [[Queued → Building]].', path: [[35, 53.2], [35, 44.2]] },
   { from: 'Needs your input', to: 'Rework', kind: 'forward', why: 'Your answer on a ticket with an open pull request: back to Rework', help: 'You answered on a ticket that already has an open pull request. It goes back to [[Rework]], and the [[loop:build|build loop]] takes it before any fresh work: [[Rework → Building]].', path: [[80.8, 77], [89.8, 77]] },
   { from: 'Needs your input', to: 'Live', kind: 'forward', why: 'Your close word, or its pull request already merged: Live', help: 'You said to close the ticket, or its pull request had already merged. Nothing more is built, and the ticket is [[Live]].', path: [[72.2, 76.8], [72.2, 85.8]] },
-  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', help: 'The [[loop:build|build loop]] takes a [[Rework]] ticket before any queued one. It fixes what the notes named and pushes to the same pull request. Then the ticket returns to review: [[Building → In review]].', path: [[90.6, 53.2], [90.6, 44.2]] },
+  { from: 'Rework', to: 'Building', kind: 'forward', why: 'The build loop takes Rework before fresh work', help: 'The [[loop:build|build loop]] takes a [[Rework]] ticket before any queued one. It fixes what the notes named and pushes to the same pull request. Then the ticket returns to review: [[Building → In review]].', path: [[93.5, 53.2], [93.5, 44.2]] },
   { from: 'Building', to: 'Needs your input', kind: 'back', why: 'A question for you mid-build', help: 'The [[loop:build|build loop]] hit something only you can decide and asked you a question mid-build. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Queued]] or, with a pull request open, [[Needs your input → Rework]].', path: [[87, 47], [78.5, 55.5]] },
   { from: 'In review', to: 'Needs your input', kind: 'back', why: 'A question for you mid-review', help: 'The [[loop:review|review loop]] hit something only you can decide and asked you a question mid-review. The ticket waits for your reply. Your answer takes it back: [[Needs your input → Rework]], or [[Needs your input → Live]] if you close it.', path: [[125, 47], [122, 50], [84, 50], [78.5, 55.5]] },
   { from: 'In review', to: 'Rework', kind: 'back', why: 'Review sends it back', help: 'The [[loop:review|review loop]] found something to fix and sent the ticket back with notes. The [[loop:build|build loop]] picks it up next: [[Rework → Building]].', path: [[125, 47], [116.5, 55.5]] },
