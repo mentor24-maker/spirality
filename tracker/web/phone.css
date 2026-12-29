@@ -56,6 +56,7 @@
 
   /* A command's own page (/docs/commands/<name>): a long address in a step wraps, and a code block stays inside the screen. */
   main .command-steps { overflow-wrap: anywhere; }
+  main .command-steps :is(th, td) { overflow-wrap: break-word; }
   main .command-steps pre { max-width: 100%; box-sizing: border-box; }
 
   /* A wide table scrolls inside its own box, never the page. */

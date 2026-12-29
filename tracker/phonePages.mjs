@@ -52,5 +52,6 @@ export const PHONE_PAGES = [
   { at: '/docs', check: BOX },
   { at: '/docs/spirality/PLAN.md', needs: { doc: 'PLAN.md' }, check: FIT },
   { at: '/docs/commands/loop-build', needs: { command: 'loop-build' }, check: FIT },
+  { at: '/docs/commands/audit', needs: { command: 'audit' }, check: BOX },
   { at: `/docs/progress-reports/${DEMO_PROJECT}/1`, needs: { report: { project: DEMO_PROJECT, id: 1 } }, check: BOX },
 ];

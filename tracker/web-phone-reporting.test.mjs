@@ -34,6 +34,7 @@ test('a wide table scrolls inside its own box: Reporting outcomes and the Docs l
 
 test('a command page wraps a long address and keeps its code blocks inside the screen', () => {
   has(/main \.command-steps \{ overflow-wrap: anywhere; \}/);
+  has(/main \.command-steps :is\(th, td\) \{ overflow-wrap: break-word; \}/);
   has(/main \.command-steps pre \{ max-width: 100%; box-sizing: border-box; \}/);
 });
 
