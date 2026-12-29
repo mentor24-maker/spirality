@@ -338,6 +338,15 @@ CREATE TABLE IF NOT EXISTS monthly_costs (
   copied      INTEGER NOT NULL DEFAULT 0,
   at          TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS day_annotations (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  project     TEXT,
+  date        TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  author      INTEGER NOT NULL REFERENCES actors(id),
+  at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS day_annotations_date ON day_annotations (date);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash  TEXT PRIMARY KEY,
   actor       INTEGER NOT NULL REFERENCES actors(id),
@@ -606,6 +615,8 @@ export const MONTHLY_COST_FIRST = '2026-09';
 
 /** The most a month's cost may be, in dollars. */
 const MONTHLY_COST_MAX = 1_000_000;
+/** The longest a Tasks by Day annotation may be, in characters. */
+const ANNOTATION_MAX = 2000;
 
 /** The Mountain-time calendar month ('YYYY-MM') an instant falls in. */
 function mountainMonth(at) {
@@ -2316,6 +2327,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM topics WHERE project = ?').run(slug);
         // And its saved tags, for the same reason.
         db.prepare('DELETE FROM project_tags WHERE project = ?').run(slug);
+        // And its Tasks by Day annotations, so a project made later under the same slug starts clean.
+        db.prepare('DELETE FROM day_annotations WHERE project = ?').run(slug);
         // And its API usage rows (the API Usage report): they are about this project only.
         db.prepare('DELETE FROM api_usage WHERE project = ?').run(slug);
         const r = db.prepare('DELETE FROM projects WHERE slug = ?').run(slug);
@@ -2959,6 +2972,83 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         if (back?.amount !== kept) throw new StoreError('write-failed', `the cost for ${month} read back as ${back?.amount ?? 'none'}, not ${kept}.`);
       });
       return this.monthlyCosts();
+    },
+
+    /**
+     * Whether an actor may write a Tasks by Day annotation: a person
+     * only (a loop never), with a role that may change tickets. For one
+     * project, a person who may change tickets there; with `project` null
+     * (all projects), a person who sees every project.
+     */
+    canAnnotate(actorId, project = null) {
+      const row = db.prepare('SELECT kind FROM actors WHERE id = ?').get(actorId);
+      if (!row || row.kind !== 'human') return false;
+      if (project != null) return canChangeTickets(actorId, project);
+      return ROLE_PERMISSIONS[roleOf(actorId)]?.includes('ticket.edit') === true && this.seesEveryProject(actorId);
+    },
+
+    /**
+     * Annotations on the Tasks by Day chart, oldest first, each
+     * `{ id, project, date, body, author, authorName, at }` (`project` null
+     * for all projects, `date` 'YYYY-MM-DD'). `project` narrows to one
+     * project's own and, unless `only` limits the reader, the all-projects
+     * ones; null is every one the reader may see. `only` is the reader's
+     * project slugs (a Set), or null to see all: a limited reader never
+     * gets an all-projects annotation, nor one on a project outside it.
+     * `from` and `to` ('YYYY-MM-DD') bound the dates, both ends included.
+     */
+    listDayAnnotations({ project = null, only = null, from = null, to = null } = {}) {
+      const rows = db.prepare(`SELECT a.id, a.project, a.date, a.body, a.author, a.at, COALESCE(p.name, '') AS authorName
+        FROM day_annotations a LEFT JOIN actors p ON p.id = a.author ORDER BY a.at, a.id`).all();
+      return rows.filter((r) => {
+        if (from != null && r.date < from) return false;
+        if (to != null && r.date > to) return false;
+        if (only != null && (r.project == null || !only.has(r.project))) return false;
+        if (project != null && r.project != null && r.project !== project) return false;
+        return true;
+      });
+    },
+
+    /** One annotation as stored, or null. */
+    getDayAnnotation(id) {
+      return db.prepare('SELECT id, project, date, body, author, at FROM day_annotations WHERE id = ?').get(id) ?? null;
+    },
+
+    /**
+     * Save one annotation: `date` 'YYYY-MM-DD', `body` plain text, 1 to
+     * ANNOTATION_MAX characters once trimmed, `project` a slug or null for
+     * all projects. Checked before anything is written; read back, and the
+     * stored row answered.
+     */
+    addDayAnnotation({ project = null, date, body, author }) {
+      if (typeof date !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+        throw new StoreError('bad-date', `the date must be YYYY-MM-DD, not "${date}".`);
+      }
+      const text = typeof body === 'string' ? body.trim() : '';
+      if (!text) throw new StoreError('empty-annotation', 'type the annotation first; it cannot be empty.');
+      if (text.length > ANNOTATION_MAX) {
+        throw new StoreError('annotation-too-long', `an annotation can be at most ${ANNOTATION_MAX.toLocaleString('en-US')} characters; this one is ${text.length.toLocaleString('en-US')}.`);
+      }
+      if (project != null && !this.getProject(project)) throw new StoreError('unknown-project', `no project "${project}".`);
+      return transaction(() => {
+        const { lastInsertRowid } = db.prepare('INSERT INTO day_annotations (project, date, body, author, at) VALUES (?, ?, ?, ?, ?)')
+          .run(project, date, text, author, now());
+        const back = this.getDayAnnotation(Number(lastInsertRowid));
+        if (!back || back.body !== text || back.date !== date || back.project !== project) {
+          throw new StoreError('write-failed', 'the annotation did not read back as saved.');
+        }
+        return this.listDayAnnotations().find((r) => r.id === back.id);
+      });
+    },
+
+    /** Delete one annotation, read back as gone; false when there was none. */
+    deleteDayAnnotation(id) {
+      return transaction(() => {
+        if (!this.getDayAnnotation(id)) return false;
+        db.prepare('DELETE FROM day_annotations WHERE id = ?').run(id);
+        if (this.getDayAnnotation(id)) throw new StoreError('write-failed', `annotation ${id} was still there after it was deleted.`);
+        return true;
+      });
     },
 
     /**

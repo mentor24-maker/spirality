@@ -559,6 +559,9 @@ function conflictsOf(store, projects) {
  * ranges, with both ends included. Without it the answer has no `custom`.
  * `custom.days` (SP-368) splits those two counts by day for the Task
  * Productivity chart (customDaysOf), so the days add up to the totals.
+ * Each day also carries `tasks` (SP-784), `{ started, finished }`, the tasks
+ * behind its two bars, each `{ id, name, type, status, project }`, put there
+ * by the pass that counts them.
  * Beside them `custom` carries every other per-range figure for that one
  * range, counted exactly as a fixed range of the same span is: `flow`,
  * `humanHours` (over the range's days), `timeSplit`, `byType` (per type,
@@ -630,13 +633,13 @@ export function reportsOf(source, { project = null, now = Date.now(), only = nul
   // The same comparison for the picked range: the stretch of its length just before it.
   const customLength = custom && !allTime ? custom.to - custom.from + 1 : null;
   const customGrowth = { started: { current: 0, previous: 0 }, finished: { current: 0, previous: 0 } };
-  const tally = (counts, at, kind) => {
+  const tally = (counts, at, kind, row) => {
     const when = Date.parse(at);
     if (Number.isNaN(when)) return;
     for (const w of windows) {
       if (within(w, when)) counts[w.key] += 1;
     }
-    if (custom && within(windows[windows.length - 1], when)) customTimes[kind].push(when);
+    if (custom && within(windows[windows.length - 1], when)) customTimes[kind].push({ when, row });
     for (const g of GROWTH_PERIODS) {
       const span = g.days * DAY_MS;
       if (when > now - span && when <= now) growthCounts[g.key][kind].current += 1;
@@ -730,11 +733,12 @@ export function reportsOf(source, { project = null, now = Date.now(), only = nul
           }
         }
       }
-      tally(started, ticket.createdAt, 'started');
+      const dayRow = { id: ticket.id, name: ticket.name, type: ofType, status: ticket.status, project: p.slug };
+      tally(started, ticket.createdAt, 'started', dayRow);
       const filed = Date.parse(ticket.createdAt);
       if (!Number.isNaN(filed) && (firstFiled == null || filed < firstFiled)) firstFiled = filed;
       if (done) {
-        tally(finished, done, 'finished');
+        tally(finished, done, 'finished', dayRow);
         inRanges(startedBy[starterKey(ticket)], done);
         const doneAt = Date.parse(done);
         if (!Number.isNaN(doneAt)) {
@@ -763,11 +767,17 @@ export function reportsOf(source, { project = null, now = Date.now(), only = nul
   const range = custom ? (allTime ? { from: Date.parse(allDays.days[0].day), to: now } : { from: custom.from, to: custom.to }) : null;
   const customDays = allTime ? allDays.days : range ? customDaysOf(range) : [];
   const dayIndexOf = (when) => (allTime ? allDays.dateOf(when) ?? 0 : Math.floor((when - range.from) / DAY_MS));
+  // Each day also lists the tasks behind its two bars, put there by the same pass that counts them, so a bar's number is its list's length.
+  for (const day of customDays) day.tasks = { started: [], finished: [] };
   for (const kind of ['started', 'finished']) {
-    for (const when of customTimes[kind]) {
-      const i = dayIndexOf(when);
-      customDays[Math.max(0, Math.min(i, customDays.length - 1))][kind] += 1;
+    for (const { when, row } of customTimes[kind]) {
+      const day = customDays[Math.max(0, Math.min(dayIndexOf(when), customDays.length - 1))];
+      day[kind] += 1;
+      day.tasks[kind].push(row);
     }
+  }
+  for (const day of customDays) {
+    for (const kind of ['started', 'finished']) day.tasks[kind].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   }
   const humanHoursOf = (key, days) => humanHoursFigures(estimates[key], days);
   const efficiencyOf = (key) => {
