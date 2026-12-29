@@ -368,19 +368,26 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     // Whether the dialog was opened from a mark (focus returns there) and whether a save or delete waits on the server.
     let fromMark = false;
     let busy = false;
+    // Which opening of the dialog is showing; a reply that belongs to an earlier one never touches the one on screen.
+    let opening = 0;
+    // A held Escape is stopped on the document, so it is heard even if the focus has left the dialog.
+    const holdEscape = (e) => { if (e.key === 'Escape') e.preventDefault(); };
     // While busy the box is read-only and every button that changes things does nothing, so no reply meets a changed dialog.
+    // The buttons use aria-disabled, not disabled: a disabled button drops the keyboard focus out of the dialog.
     const setBusy = (on) => {
       busy = on;
+      document.removeEventListener('keydown', holdEscape, true);
+      if (on) document.addEventListener('keydown', holdEscape, true);
       const body = dialog.querySelector('.day-details-body');
       const box = body.querySelector('#day-note-text');
       if (box) box.readOnly = on;
-      for (const b of body.querySelectorAll('.day-note-form button[type="submit"], .day-note-delete')) b.disabled = on;
+      for (const b of body.querySelectorAll('.day-note-form button[type="submit"], .day-note-delete')) b.setAttribute('aria-disabled', String(on));
     };
     // A failure is said on the dialog's own line; with no dialog to say it, the page's message strip carries it, with any unsaved text.
-    const say = (text, kept = '') => {
-      const line = dialog.isConnected && dialog.open ? dialog.querySelector('.day-note-result') : null;
+    const say = (text, kept = '', mine = opening) => {
+      const line = mine === opening && dialog.isConnected && dialog.open ? dialog.querySelector('.day-note-result') : null;
       if (line) line.textContent = text;
-      else showMessage(kept ? `${text} Your text was: ${kept}` : text);
+      else showMessage({ kind: 'error', text: kept ? `${text} Your text was: ${kept}` : text });
     };
     /** Draw the dialog's two columns for the bar shown, keeping any typed text. */
     const fill = (typed = '') => {
@@ -400,6 +407,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
           const id = Number(del.closest('li').dataset.annotation);
           if (!(await askFirst({ question: 'Delete this annotation?', button: 'Delete', tone: 'danger' }))) return;
           if (busy) return;
+          const mine = opening;
           setBusy(true);
           let failed = null;
           try {
@@ -407,22 +415,23 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
           } catch (err) {
             failed = err;
           }
-          if (failed instanceof SignedOut) { busy = false; return drawSignIn(); }
+          if (failed instanceof SignedOut) { setBusy(false); return drawSignIn(); }
           if (!failed) {
             annotations = annotations.filter((n) => n.id !== id);
             drawChart();
           }
           const typed = body.querySelector('#day-note-text')?.value ?? '';
-          const open = dialog.isConnected && dialog.open && shown;
-          busy = false;
+          const open = mine === opening && dialog.isConnected && dialog.open && shown;
+          setBusy(false);
           if (open) fill(typed);
-          if (failed) say(`Not deleted: ${failed.message}`);
+          if (failed) say(`Not deleted: ${failed.message}`, '', mine);
         });
       }
       body.querySelector('form.day-note-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (busy) return;
         const text = body.querySelector('#day-note-text').value;
+        const mine = opening;
         setBusy(true);
         say('Saving…');
         let failed = null;
@@ -432,16 +441,12 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
         } catch (err) {
           failed = err;
         }
-        if (failed instanceof SignedOut) { busy = false; return drawSignIn(); }
-        if (failed) {
-          const open = dialog.isConnected && dialog.open;
-          if (open) setBusy(false);
-          busy = false;
-          return say(`Not saved: ${failed.message}`, open ? '' : text);
-        }
-        busy = false;
+        if (failed instanceof SignedOut) { setBusy(false); return drawSignIn(); }
+        const here = mine === opening && dialog.isConnected && dialog.open;
+        setBusy(false);
+        if (failed) return say(`Not saved: ${failed.message}`, here ? '' : text, mine);
         drawChart();
-        if (!shown || !dialog.isConnected || !dialog.open) return;
+        if (!here || !shown) return;
         fill('');
         say('Saved.');
       });
@@ -456,6 +461,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     const openDay = (i, kind, viaMark = false) => {
       if (!f.days[i]) return;
       fromMark = viaMark;
+      opening += 1;
       shown = { i, kind };
       const count = Number(f.days[i][kind]) || 0;
       dialog.querySelector('#day-details-title').textContent = `${dayLabel(dateKey(chartFrom, i))}: ${count} Task${count === 1 ? '' : 's'} ${kind === 'started' ? 'Created' : 'Finished'}`;

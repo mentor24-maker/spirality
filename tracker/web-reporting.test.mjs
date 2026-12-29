@@ -1580,8 +1580,13 @@ test('Tasks by Day: a mark takes the mouse, opens a bar that is on, and a save h
   assert.match(src, /dialog\.addEventListener\('cancel', \(e\) => \{ if \(busy\) e\.preventDefault\(\); \}\);/, 'Escape waits for the save or delete');
   assert.match(src, /dialog\.addEventListener\('keydown', \(e\) => \{ if \(busy && e\.key === 'Escape'\) e\.preventDefault\(\); \}\);/, 'the first Escape is stopped at keydown too');
   assert.match(src, /box\.readOnly = on;/, 'the box is read-only while a request waits');
+  assert.match(src, /setAttribute\('aria-disabled', String\(on\)\)/, 'busy buttons keep the keyboard focus inside the dialog');
+  assert.doesNotMatch(src, /\.day-note-delete'\)\) b\.disabled/, 'a disabled button would drop the focus out of the dialog');
+  assert.match(src, /document\.addEventListener\('keydown', holdEscape, true\)/, 'a held Escape is heard on the document too');
+  assert.match(src, /showMessage\(\{ kind: 'error', text: /, 'the message strip is given words, not a bare string');
+  assert.match(src, /mine === opening && dialog\.isConnected && dialog\.open/, 'a reply for an earlier opening never touches the one showing');
   assert.match(src, /old\?\.setAttribute\('inert', ''\);/, 'the old chart takes no clicks while new figures load');
   assert.match(css, /dialog\.day-details \.table-wrap:has\(> table\.counts\.day-tasks\) \{[^}]*max-height: 60vh;/, 'the list scrolls in the table box, so headings stay put');
-  assert.match(src, /const say = \(text, kept = ''\) =>/, 'with no dialog to say it, a failure goes to the message strip with the unsaved text');
+  assert.match(src, /const say = \(text, kept = '', mine = opening\) =>/, 'with no dialog to say it, a failure goes to the message strip with the unsaved text');
   assert.match(src, /if \(busy\) return;\n\s+const id = /, 'a delete does nothing while a request waits');
 });
