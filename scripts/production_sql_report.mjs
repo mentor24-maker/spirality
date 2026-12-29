@@ -72,9 +72,14 @@ export function reportFor(answer) {
   }
 }
 
+/** The door acts for the project it is told of; without this it would use SPIRALITY_PROJECT or Spirality (SP-845 review). */
+function doorEnv(project) {
+  return project ? { ...process.env, SPIRALITY_PROJECT: project } : process.env;
+}
+
 /** The door's clear for the Production SQL report. Its words go to the log. */
-export function clearThroughDoor({ cwd = resolve(HERE, '..') } = {}) {
-  const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'health-report', '--check', PRODUCTION_SQL_CHECK, '--clear'], { cwd, encoding: 'utf8', timeout: 60_000 });
+export function clearThroughDoor({ cwd = resolve(HERE, '..'), project } = {}) {
+  const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'health-report', '--check', PRODUCTION_SQL_CHECK, '--clear'], { cwd, env: doorEnv(project), encoding: 'utf8', timeout: 60_000 });
   return { code: r.status ?? 1, said: `${r.stdout || ''}${r.stderr || ''}`.trim() };
 }
 
@@ -84,8 +89,8 @@ export function everyMinutes(seconds) {
 }
 
 /** The default way to say it: the door, from the folder this script lives in. Its words go to the log. */
-export function sayThroughDoor(report, { cwd = resolve(HERE, '..') } = {}) {
-  const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'health-report', '--check', PRODUCTION_SQL_CHECK, '--state', report.state, '--every', String(report.every), '--note', report.note], { cwd, encoding: 'utf8', timeout: 60_000 });
+export function sayThroughDoor(report, { cwd = resolve(HERE, '..'), project } = {}) {
+  const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'health-report', '--check', PRODUCTION_SQL_CHECK, '--state', report.state, '--every', String(report.every), '--note', report.note], { cwd, env: doorEnv(project), encoding: 'utf8', timeout: 60_000 });
   return { code: r.status ?? 1, said: `${r.stdout || ''}${r.stderr || ''}`.trim() };
 }
 
@@ -111,7 +116,7 @@ export async function main(argv, deps = {}) {
   const report = reportFor(answer);
   if (!report) {
     if (dry) { log(`production-sql: would clear any old "${PRODUCTION_SQL_CHECK}" report: ${answer.reason}`); return 0; }
-    const { code, said } = (deps.clear ?? clearThroughDoor)();
+    const { code, said } = (deps.clear ?? clearThroughDoor)({ project: root });
     if (code !== 0) {
       log(`production-sql: FAILED — the old "${PRODUCTION_SQL_CHECK}" report was not cleared (the door exited ${code}). ${said}`.trim());
       return 1;
@@ -121,7 +126,7 @@ export async function main(argv, deps = {}) {
   }
   report.every = everyMinutes(seconds);
   if (dry) { log(`production-sql: would report ${report.state} (every ${report.every} min): ${report.note}`); return 0; }
-  const { code, said } = (deps.say ?? sayThroughDoor)(report);
+  const { code, said } = (deps.say ?? sayThroughDoor)(report, { project: root });
   if (code !== 0) {
     log(`production-sql: FAILED — the "${PRODUCTION_SQL_CHECK}" report (${report.state}) was not saved (the door exited ${code}). ${said}`.trim());
     return 1;

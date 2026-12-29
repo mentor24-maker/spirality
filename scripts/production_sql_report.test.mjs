@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmo
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main, reportFor, missingNote, everyMinutes } from './production_sql_report.mjs';
+import { main, reportFor, missingNote, everyMinutes, clearThroughDoor, sayThroughDoor } from './production_sql_report.mjs';
 import { readHealthReport, PRODUCTION_SQL_CHECK, MAX_NOTE } from '../lib/healthReport.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -109,6 +109,24 @@ test('a clear that fails exits 1 with a FAILED line and no success line', async 
   const out = h.lines.join('\n');
   assert.match(out, /production-sql: FAILED/);
   assert.doesNotMatch(out, /cleared and read back/);
+});
+
+test('the door is started for the --project folder, not whatever SPIRALITY_PROJECT names', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'fake-npm-'));
+  const seen = join(bin, 'seen.txt');
+  writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho "$SPIRALITY_PROJECT" >> "${seen}"\necho cleared\n`);
+  chmodSync(join(bin, 'npm'), 0o755);
+  const saved = { PATH: process.env.PATH, SPIRALITY_PROJECT: process.env.SPIRALITY_PROJECT };
+  process.env.PATH = `${bin}:${saved.PATH}`;
+  process.env.SPIRALITY_PROJECT = '/some/other/project';
+  try {
+    assert.equal(clearThroughDoor({ cwd: bin, project: '/the/named/project' }).code, 0);
+    assert.equal(sayThroughDoor({ state: 'ok', every: 5, note: 'n' }, { cwd: bin, project: '/the/named/project' }).code, 0);
+  } finally {
+    process.env.PATH = saved.PATH;
+    if (saved.SPIRALITY_PROJECT === undefined) delete process.env.SPIRALITY_PROJECT; else process.env.SPIRALITY_PROJECT = saved.SPIRALITY_PROJECT;
+  }
+  assert.deepEqual(readFileSync(seen, 'utf8').trim().split('\n'), ['/the/named/project', '/the/named/project']);
 });
 
 test('a dry run for a project with no database folder says what it would clear and clears nothing', async () => {

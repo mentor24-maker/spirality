@@ -13,3 +13,7 @@ to confirm it is gone. The door has `health-report --check "<Name>" --clear`
 for it. A check that simply stops running still keeps its last alarm, and a
 manifest that cannot be read, or a database folder with no reader settings,
 clears nothing.
+
+### Review fix: clear the right project
+
+The report script now tells the ticket door which project folder it was given. Before, a run by hand for one project could remove another project's alarm and still print that it worked. The same fix covers sending a report. A new test checks that the door is started for the named project even when another is set in the environment.
