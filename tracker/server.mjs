@@ -1657,6 +1657,21 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
     }
 
+    // Remove one check's report (`health-report --clear`), named in `?check=`.
+    // A loop sign-in only; it touches that check in that project and nothing else.
+    if (parts[0] === 'health-reports' && parts.length === 2 && method === 'DELETE') {
+      const project = requireProject(parts[1], me);
+      if (me.kind !== 'machine') throw new HttpError(403, 'machines-only', 'only a loop sign-in clears a check\'s report; a person may not.');
+      try {
+        const gone = store.forgetHealthReport({ project: project.slug, check: url.searchParams.get('check'), actor: me.id });
+        log(`health report ${project.slug} "${gone.check}" ${gone.cleared ? 'cleared' : 'had no report'} actor=${me.id}`);
+        return [200, gone];
+      } catch (err) {
+        if (err instanceof StoreError && err.code === 'write-failed') throw new HttpError(500, err.code, err.message);
+        throw err;
+      }
+    }
+
     // Dane's page: the Reporting page's figures, for one project
     // (`?project=<slug>`) or, with none named, every project. Read-only.
     // `from` and `to` (ISO date-times, both or neither) add the Task

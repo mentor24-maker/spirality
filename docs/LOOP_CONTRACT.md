@@ -1380,7 +1380,10 @@ reads production with the reader below and says it through the `health-report`
 door under the relay's own sign-in: `alarm` naming the waiting files (the
 count when they do not all fit in the note's 300 characters), `ok` only after
 a read that found none, `warn` ("could not read production: <reason>") when it
-could not tell. A project with no database folder writes nothing. `--every` is
+could not tell. A project with no database folder has its old report removed
+(`health-report --check "Production SQL" --clear`, read back as gone; no `ok`
+is sent, since production was not read). A manifest that cannot be read, and a
+database folder with no reader settings, clear nothing. `--every` is
 the relay's own wake time, so a stopped relay shows Cannot Tell. The step has
 its own limit (`RELAY_PRODUCTION_SQL_LIMIT_SECONDS`, 90 seconds; in practice
 two key reads and one web call), a failed save is one `production-sql: FAILED`

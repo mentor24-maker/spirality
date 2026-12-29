@@ -31,9 +31,10 @@ function projectWith(extra = {}) {
 }
 
 /** Stubs: the reader's answer and the door, recording what each saw. */
-function harness({ ran = ['1', '2'], files = ['1_a.sql', '2_b.sql'], query, doorCode = 0, doorSaid = '' } = {}) {
+function harness({ ran = ['1', '2'], files = ['1_a.sql', '2_b.sql'], query, doorCode = 0, doorSaid = '', clearCode = 0, clearSaid = 'Production SQL\tcleared' } = {}) {
   const lines = [];
   const sent = [];
+  const cleared = [];
   const deps = {
     log: (l) => lines.push(l),
     err: (l) => lines.push(l),
@@ -43,8 +44,9 @@ function harness({ ran = ['1', '2'], files = ['1_a.sql', '2_b.sql'], query, door
       query: query ?? (async () => ran.map((version) => ({ version }))),
     },
     say: (report) => { sent.push(report); return { code: doorCode, said: doorSaid }; },
+    clear: () => { cleared.push(PRODUCTION_SQL_CHECK); return { code: clearCode, said: clearSaid }; },
   };
-  return { lines, sent, deps };
+  return { lines, sent, cleared, deps };
 }
 const run = (dir, h, extra = []) => main(['--project', dir, '--every-seconds', '600', ...extra], h.deps);
 
@@ -82,12 +84,64 @@ test('a database folder with no reader settings is a warn, not silence and not o
   assert.match(h.sent[0].note, /no reader settings/);
 });
 
-test('a project with no database folder writes nothing', async () => {
+test('a project with no database folder clears its old report and sends no ok', async () => {
   const dir = projectWith();
   const h = harness();
   assert.equal(await run(dir, h), 0);
-  assert.equal(h.sent.length, 0);
-  assert.match(h.lines.join('\n'), /nothing to report/);
+  assert.equal(h.sent.length, 0, 'no ok, no warn: production was not read');
+  assert.deepEqual(h.cleared, [PRODUCTION_SQL_CHECK]);
+  const out = h.lines.join('\n');
+  assert.match(out, /old report was cleared and read back as gone/);
+  assert.doesNotMatch(out, /production was read|saved and read back/);
+});
+
+test('with no old report to clear, the run exits 0 and says so', async () => {
+  const dir = projectWith();
+  const h = harness({ clearSaid: 'Production SQL\tnone' });
+  assert.equal(await run(dir, h), 0);
+  assert.match(h.lines.join('\n'), /no old report to clear/);
+});
+
+test('a clear that fails exits 1 with a FAILED line and no success line', async () => {
+  const dir = projectWith();
+  const h = harness({ clearCode: 1, clearSaid: 'health-report FAILED — still there after the clear' });
+  assert.equal(await run(dir, h), 1);
+  const out = h.lines.join('\n');
+  assert.match(out, /production-sql: FAILED/);
+  assert.doesNotMatch(out, /cleared and read back/);
+});
+
+test('a dry run for a project with no database folder says what it would clear and clears nothing', async () => {
+  const dir = projectWith();
+  const h = harness();
+  assert.equal(await run(dir, h, ['--dry-run']), 0);
+  assert.equal(h.cleared.length, 0);
+  assert.match(h.lines.join('\n'), /would clear any old "Production SQL" report/);
+});
+
+test('a manifest that cannot be read clears nothing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'psql-report-'));
+  writeFileSync(join(dir, 'spirality.project.json'), '{ not json');
+  const h = harness();
+  assert.equal(await run(dir, h), 2);
+  assert.equal(h.cleared.length, 0);
+});
+
+test('"cannot tell" clears nothing: a database folder with no reader settings, or an unreadable production', async () => {
+  for (const extra of [{ sqlPaths: ['db'] }, { sqlPaths: ['db'], productionSql: PSQL }]) {
+    const h = harness({ query: async () => { throw new Error('production answered HTTP 503'); } });
+    await run(projectWith(extra), h);
+    assert.equal(h.cleared.length, 0);
+    assert.equal(h.sent[0].state, 'warn');
+  }
+});
+
+test('a stale alarm with no new run still shows: the reader of reports clears nothing by age', async () => {
+  const { productionSqlWaiting } = await import('../lib/healthReport.mjs');
+  const old = { check: PRODUCTION_SQL_CHECK, state: 'alarm', note: '1 database file not on production: db/x.sql', every: 10, at: 1_000, okAt: null };
+  const w = productionSqlWaiting([old], 1_000 + 30 * 24 * 3600 * 1000);
+  assert.equal(w.stale, true);
+  assert.match(w.note, /not on production/);
 });
 
 test('a report that fails to save says so, never a success line', async () => {

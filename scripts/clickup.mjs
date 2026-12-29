@@ -348,6 +348,8 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   pause switch on the Settings page; read back, one paused.<lane>=<value> line each
   settings                                        read-only: this project's pipeline controls (the Settings page), one
                                                   name=value line each, defaults included. Exit 1 saying why when they cannot be read
+  health-report --check <name> --clear            remove that check's report (a check that found it no longer applies); read back that it
+                                                  is gone. Refused (2) with --state, --every or --note. Exit 0 cleared or none there / 2 refused / 1 not cleared
   health-report --check <name> --state ok|warn|alarm --every <minutes> [--note <line>]
                                                   one of this project's own checks says how it is, shown on the Reporting
                                                   page's Overall Health; read back. Unrenewed for twice --every it shows
@@ -4442,6 +4444,25 @@ if (cmd === 'whoami') {
   // for the Reporting page's Overall Health. The success line is printed only
   // once the tracker reads the same report back.
   const refuse = (why) => { console.error(`health-report: refused — ${why} Nothing was saved.`); reportLimits(); process.exit(2); };
+  if (flag('clear')) {
+    if (['state', 'every', 'note'].some((k) => flag(k))) refuse('--clear takes only --check, not --state, --every or --note.');
+    const name = arg('check');
+    if (!name || !name.trim()) refuse('--clear needs --check <name>.');
+    const gone = await tracker.clearHealth(name.trim());
+    if (gone.unsupported) refuse(gone.json.err);
+    if (!gone.res.ok) die('clear the health report', gone);
+    const back = await tracker.healthReports();
+    if (!back.res.ok) die('read the health reports back', back);
+    if (!Array.isArray(back.json?.reports) || back.json.reports.some((r) => r.check === name.trim())) {
+      console.error(`health-report FAILED — "${name.trim()}" is still there after the clear; treat it as not cleared.`);
+      reportLimits();
+      process.exit(1);
+    }
+    console.log(`${name.trim()}\t${gone.json?.cleared ? 'cleared' : 'none'}`);
+    console.error(gone.json?.cleared ? `health-report: ${project.projectSlug} "${name.trim()}" cleared, read back as gone.` : `health-report: ${project.projectSlug} had no "${name.trim()}" report; nothing to clear.`);
+    reportLimits();
+    process.exit(0);
+  }
   const every = arg('every');
   if (flag('note') && arg('note') == null) refuse('--note needs its line after it.');
   const read = readHealthReport({ check: arg('check'), state: arg('state'), note: arg('note', ''), every: /^[0-9]+$/.test(every ?? '') ? Number(every) : null });
