@@ -351,13 +351,13 @@ td.when, td.status, td.project { white-space: nowrap; }
 .progress-report th:nth-child(1), .progress-report td:nth-child(1) { width: 7rem; }
 .progress-report th:nth-child(3), .progress-report td:nth-child(3), .progress-report th:nth-child(4), .progress-report td:nth-child(4) { width: 9rem; }
 .progress-report td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
-.description { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.5rem 1.25rem; margin-bottom: 2rem; }
+.description { border: 1px solid var(--border-black); border-radius: var(--radius-container); padding: 0.75rem 1.5rem; margin-bottom: 2rem; }
 /* SP-170: the files a ticket made, tinted so they stand out; ink set here so it reads on the tint. */
-.files-made { background: var(--brand-blue-tint); color: var(--ink-primary); border: 2px solid var(--brand-blue); border-radius: var(--radius-input); padding: 0.5rem 1.25rem; margin-bottom: 2rem; }
+.files-made { background: var(--brand-blue-tint); color: var(--ink-primary); border: 2px solid var(--brand-blue); border-radius: var(--radius-container); padding: 0.75rem 1.5rem; margin-bottom: 2rem; }
 .files-made h2 { margin: 0.5rem 0; font-size: var(--text-lg); }
 .files-made ul { margin: 0.25rem 0 0.5rem; padding-left: 1.25rem; }
 .files-made a { color: var(--link-ink); font-weight: 600; word-break: break-all; }
-.comment { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.75rem 1.25rem; margin: 0 0 1rem; }
+.comment { border: 1px solid var(--border-black); border-radius: var(--radius-container); padding: 0.75rem 1.5rem; margin: 0 0 1rem; }
 .comment.machine { background: var(--bg-hover); }
 .comment .by { font-size: var(--text-sm); color: var(--ink-secondary); margin-bottom: 0.25rem; }
 .comment .by .author { font-weight: 600; color: var(--ink-primary); }
@@ -380,13 +380,13 @@ table.projects td.url, table.projects td.repo { overflow-wrap: anywhere; }
 .topics-columns > section > h2:first-child { margin-top: 0; }
 @media (max-width: 800px) { .topics-columns { grid-template-columns: minmax(0, 1fr); } }
 /* An add form folded shut until clicked open (a "colex"). */
-details.colex { border: 1px solid var(--border-black); border-radius: var(--radius-input); margin-bottom: 1rem; }
-details.colex > summary { display: flex; align-items: center; gap: var(--space-3); padding: 0.5rem 0.75rem; cursor: pointer; list-style: none; font-weight: 600; }
+details.colex { border: 1px solid var(--border-black); border-radius: var(--radius-container); margin-bottom: 1rem; }
+details.colex > summary { display: flex; align-items: center; gap: var(--space-3); padding: 0.5rem 1rem; cursor: pointer; list-style: none; font-weight: 600; }
 details.colex > summary::-webkit-details-marker { display: none; }
 details.colex > summary .fold::before { content: '▸'; }
 details.colex[open] > summary .fold::before { content: '▾'; }
 details.colex > summary:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
-details.colex > form { padding: 0 0.75rem 0.75rem; }
+details.colex > form { padding: 0 1rem 0.75rem; }
 table.tag-list td.count, table.tag-list th:last-child { white-space: nowrap; text-align: right; }
 form.create-topic, form.create-tag { max-width: 40rem; }
 /* SP-308: a half-width table with Edit and Delete: the time may wrap so the buttons stay in view. */
@@ -412,7 +412,7 @@ button { font: inherit; padding: 0.4rem 1rem; }
 .btn-steps { background: var(--btn-orange); border-color: var(--btn-orange); color: var(--btn-text); }
 .btn-steps:hover:not(:disabled) { background: var(--btn-orange-hover); border-color: var(--btn-orange-hover); }
 .btn-steps:disabled, .btn-steps[aria-disabled="true"] { background: var(--btn-orange-disabled); border-color: var(--btn-orange-disabled); color: var(--btn-text); }
-.steps-card { padding: 0.6rem 0.8rem; border: 2px solid var(--btn-orange); border-radius: var(--radius-input); }
+.steps-card { padding: var(--space-4) var(--space-5); border: 2px solid var(--btn-orange); border-radius: var(--radius-container); }
 .btn-save:disabled, .btn-save[aria-disabled="true"] { background: var(--btn-green-disabled); border-color: var(--btn-green-disabled); color: var(--btn-text); }
 .btn-danger { background: var(--btn-danger-flat); border-color: var(--btn-danger-flat); color: var(--btn-text); }
 .btn-danger:hover:not(:disabled) { background: var(--btn-danger-flat-hover); border-color: var(--btn-danger-flat-hover); }
@@ -435,7 +435,7 @@ button { font: inherit; padding: 0.4rem 1rem; }
 /* Every filter bar's labels look the same: bold, "Project:" then its dropdown (SP-403). */
 .project-picker, .topic-picker, .type-picker, .class-filters label, form.search label { font-weight: 600; display: flex; align-items: center; gap: var(--space-3); }
 /* The Pipeline Status pod (SP-168): when each loop stage runs next, in the title row beside the view tabs. */
-.title-row .pipeline-pod { display: flex; flex-direction: column; align-items: center; margin: 10px 20px; margin-inline: auto; padding: 0.5rem 1.25rem; border: 1px solid var(--navy); border-radius: var(--radius-input); background: var(--pod-bg); font-size: var(--text-sm); color: var(--ink-primary); white-space: nowrap; cursor: pointer; text-align: center; font-family: inherit; }
+.title-row .pipeline-pod { display: flex; flex-direction: column; align-items: center; margin: 10px 20px; margin-inline: auto; padding: 0.5rem 1.25rem; border: 1px solid var(--navy); border-radius: var(--radius-container); background: var(--pod-bg); font-size: var(--text-sm); color: var(--ink-primary); white-space: nowrap; cursor: pointer; text-align: center; font-family: inherit; }
 .title-row .pipeline-pod:hover { background: var(--pod-bg-hover); }
 .title-row .pipeline-pod:empty { display: none; }
 .title-row .pipeline-pod .heading { font-size: var(--text-2xl); font-weight: 700; margin-bottom: 10px; }
@@ -566,7 +566,7 @@ dialog.section-info-dialog p { margin: 0; font-size: var(--text-sm); }
 .report-card .section-head { margin: 0 0 var(--space-2); }
 .kpi-pod .section-head { margin: 0 0 var(--space-5); justify-content: center; }
 .kpi-pod .section-head > h3 { font-size: var(--text-pod-heading); }
-button.section-info { flex: none; display: inline-flex; padding: 0.1rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-primary); cursor: pointer; }
+button.section-info { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--icon-btn-size-sm); height: var(--icon-btn-size-sm); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); cursor: pointer; }
 button.section-info:hover, button.section-info:focus-visible { background: var(--bg-hover); }
 .kpi dd { margin: 0; font-size: var(--text-4xl); font-weight: 700; }
 .kpi dd { white-space: nowrap; }
@@ -683,10 +683,10 @@ th.count, td.count, th.open, td.open { text-align: right; font-variant-numeric: 
 dl.details { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-6); margin: 0 0 1.5rem; }
 dl.details dt { color: var(--ink-secondary); }
 dl.details dd { margin: 0; }
-details.group { border: 1px solid var(--border-black); border-radius: var(--radius-input); }
+details.group { border: 1px solid var(--border-black); border-radius: var(--radius-container); }
 .group { margin-bottom: 1rem; overflow: hidden; }
 .group h2 { font-size: var(--text-base); margin: 0; }
-.group > summary { padding: 0.5rem 0.75rem; }
+.group > summary { padding: 0.5rem 1rem; }
 /* SP-196: every stage folds. Its heading reads name, then the count right-aligned,
    then one arrow (down open, right folded); the browser's own marker is hidden. */
 .group > summary { display: flex; align-items: center; gap: var(--space-3); cursor: pointer; list-style: none; }
@@ -775,7 +775,7 @@ span.action.answer-in-icon { color: var(--status-ok-ink); }
 /* SP-290: the status, first under the heading; its line behind the "i". SP-486: in bold section-heading type. */
 .quick .status-line { position: relative; margin: -0.5rem 0 1rem; font-size: var(--text-lg); font-weight: 700; line-height: var(--leading-tight); }
 .quick .status-name { font-weight: 700; }
-.quick .status-info { display: inline-flex; vertical-align: middle; margin-left: 0.35rem; padding: 0.15rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--brand-blue); cursor: help; }
+.quick .status-info { display: inline-flex; vertical-align: middle; margin-left: 0.35rem; align-items: center; justify-content: center; width: var(--icon-btn-size-sm); height: var(--icon-btn-size-sm); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--brand-blue); cursor: help; }
 .quick .status-info:hover, .quick .status-info:focus-visible, .quick .status-info[aria-expanded="true"] { background: var(--bg-hover); }
 .quick .status-tip { display: none; position: absolute; z-index: 5; left: 0; top: 100%; margin-top: 0.3rem; max-width: 26rem; font-size: var(--text-base); font-weight: 400; line-height: var(--leading-normal); padding: 0.5rem 0.75rem; border: 1px solid var(--border-black); border-radius: var(--radius-input); background: var(--bg-surface); box-shadow: var(--shadow-pop); }
 .quick .status-info:hover + .status-tip, .quick .status-info:focus-visible + .status-tip, .quick .status-info[aria-expanded="true"] + .status-tip { display: block; }
@@ -867,7 +867,7 @@ button.action:hover { color: var(--ink-error); background: var(--danger-tint); }
 .quick form.delete-action .note { margin-left: 1rem; }
 .quick form.delete-action p { margin: 0.4rem 0 0; font-size: var(--text-base); }
 /* The ticket page's first box on the right: the id, project, status and assignee as its bold heading, then the Change panel (or, for a viewer without one, the description). */
-.ticket-box { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; margin-bottom: 1.5rem; }
+.ticket-box { border: 1px solid var(--border-black); border-radius: var(--radius-container); padding: 1rem 1.5rem; margin-bottom: 1.5rem; }
 .ticket-box > .meta { margin: 0 0 1rem; color: var(--ink-primary); font-weight: 700; overflow-wrap: anywhere; }
 .ticket-box > .description { border: 0; border-radius: 0; padding: 0; margin: 0; }
 /* The ticket page's Change panel (render.mjs renderEditPanel). */
@@ -882,7 +882,7 @@ details.edit p.locked { margin: 0.3rem 0 0; }
 details.edit p.locked + p { margin: 0.2rem 0 0; font-size: var(--text-base); }
 /* The green Add Task button, on the trail's row (SP-732), its words one size up (SP-730); the box it opens sits under the title row. */
 .btn.add-task-open { font-size: var(--text-md); }
-section.add-task { position: relative; border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 0.75rem 1.25rem 1rem; margin-bottom: 1rem; background: var(--brand-blue); color: var(--ink-primary); }
+section.add-task { position: relative; border: 1px solid var(--border-black); border-radius: var(--radius-container); padding: 0.75rem 1.5rem 1rem; margin-bottom: 1rem; background: var(--brand-blue); color: var(--ink-primary); }
 section.add-task form.request :is(input, textarea) { background: var(--bg-surface); }
 section.add-task .note:not(:empty) { background: var(--bg-surface); border-radius: var(--radius-sm); padding: 0.15rem 0.5rem; }
 section.add-task .hint { color: var(--ink-primary); }
@@ -951,7 +951,7 @@ section.add-task .suggest-next .drag-handle:focus-visible { outline: 2px solid v
 section.add-task .suggest-next label.keep { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-weight: 400; }
 section.add-task .suggest-next .suggestion-title { flex: 0 1 auto; font-weight: 600; }
 section.add-task .suggest-next .filed { font-size: var(--text-base); }
-section.add-task .suggest-next button.suggestion-info-open { flex: none; display: inline-flex; margin-right: auto; padding: 0.1rem; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-primary); cursor: pointer; }
+section.add-task .suggest-next button.suggestion-info-open { flex: none; display: inline-flex; margin-right: auto; align-items: center; justify-content: center; width: var(--icon-btn-size-sm); height: var(--icon-btn-size-sm); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); cursor: pointer; }
 section.add-task .suggest-next button.suggestion-info-open:has(+ .whose) { margin-right: 0; }
 section.add-task .suggest-next .whose { margin-right: auto; padding: 0.05rem 0.5rem; border: 1px solid var(--ink-secondary); border-radius: var(--radius-pill); font-size: var(--text-base); color: var(--ink-secondary); }
 section.add-task .suggest-next button.suggestion-info-open svg { width: 1.25em; height: 1.25em; }
@@ -975,7 +975,7 @@ p.filed-note { margin: 0 0 1rem; }
 .tasks-head { position: relative; }
 /* The standard Tasks header (SP-732) draws its title one step larger than other pages (SP-727). */
 .tasks-head:has(> .pipeline-pod) > h1 { font-size: var(--tasks-title-size); }
-.filed-pod { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; max-width: 90%; padding: 0.5rem 1.25rem; border: 2px solid var(--brand-blue); border-radius: var(--radius-btn); background: var(--brand-blue-tint); color: var(--ink-primary); font-size: var(--text-xl); font-weight: 600; text-align: center; box-shadow: var(--shadow-float); animation: filed-pod-fade 4s linear forwards; }
+.filed-pod { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; max-width: 90%; padding: 0.5rem 1.5rem; border: 2px solid var(--brand-blue); border-radius: var(--radius-container); background: var(--brand-blue-tint); color: var(--ink-primary); font-size: var(--text-xl); font-weight: 600; text-align: center; box-shadow: var(--shadow-float); animation: filed-pod-fade 4s linear forwards; }
 @keyframes filed-pod-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
 section.attachments ul { list-style: none; padding: 0; }
 section.attachments li { margin: 0.5rem 0; }
@@ -1039,7 +1039,7 @@ ol.setup-steps .your-step.waiting .step-name { text-decoration: underline; }
 ol.setup-steps .handoff { margin-left: 0.4rem; font-size: var(--text-sm); }
 .your-step .command { display: flex; gap: var(--space-3); align-items: flex-start; margin-bottom: 0.5rem; }
 .your-step .command pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; }
-.setup-next { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--border-light); border-radius: var(--radius-input); }
+.setup-next { margin-top: 1.5rem; padding: 1rem 1.25rem; border: 1px solid var(--border-light); border-radius: var(--radius-container); }
 .setup-next h2 { margin-top: 0; }
 .setup-next .command { display: flex; gap: var(--space-3); align-items: flex-start; margin-bottom: 0.5rem; }
 .setup-next .command pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; }

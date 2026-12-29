@@ -158,7 +158,15 @@ Line height: `--leading-tight` 1.25 for headings and one-line controls,
 padding use these steps (checked by eye).
 
 **Corners.** `--radius-btn` 10px for buttons, `--radius-input` 8px for boxes
-and table wraps, `--radius-container` 20px for cards and pods.
+and table wraps, `--radius-container` 20px for cards and pods. Cards and pods
+are the Pipeline Status and "Filed" pods, the Add Task box, the ticket box,
+the files-made box, each comment, the steps card, the document box, the
+project setup boxes and the folding boxes (`details.colex`, `details.group`).
+Text boxes, table wraps, filter bars, code blocks and banners stay 8px.
+Dialogs, pop-ups, the "saved" card, the Lanes grid and the Console map keep
+their own corners. The round "i" buttons are 24px squares
+(`--icon-btn-size-sm`) with `--radius-sm` corners (rule 3.8). `cssTokens.test.mjs`
+names the corner each card uses (SP-783).
 
 **The tracker's own tokens.** A few parts of the page have no StarCaster
 counterpart, so they have tokens of their own, in a separate group at the end of
@@ -568,6 +576,7 @@ own words.
 | 2.4 Text readable on its ground | Met: the four darkened pairs are checked at 4.5:1. The grey bell on the black header uses the header's quiet ink (`--header-ink-quiet`, about 8:1), not the page's muted grey. White on the Save green stays as Dane chose it (2026-08-30). | `cssTokens.test.mjs` |
 | 2.5 The font | Met: the system font, with antialiasing; `body` sets its background. | The walk |
 | 2.6 An app's own tokens come after the shared ones | Met: the own group follows the shared group and repeats none of its names. | `cssTokens.test.mjs` |
+| 2.7 A card or pod has the container corner | Met (SP-783): the cards and pods named in section 2's "Corners" use `--radius-container`, and the three "i" buttons are 24px squares with `--radius-sm`. | `cssTokens.test.mjs`, the walk |
 | 3.1 and 3.2 Every button is `btn` plus a kind | Met, apart from the listed exceptions: the sort button, the dialog's corner ×, the message strip's ×, the black link and the icon buttons. | `buttonKinds.test.mjs` |
 | 3.2 The orange answer button | Exception: a card with steps to run draws an orange answer button and border (RS-101). Every other card is Save green (SP-415). | `buttonKinds.test.mjs` |
 | 3.3 and 3.4 Two heights, one shape | Met: 32px and 24px, never wrapping. | `buttonKinds.test.mjs` |
@@ -580,7 +589,7 @@ own words.
 | 4.2 and 4.3 A plain title, one line under it | Met: the trail shows where a page nests; the title is the bare name. | The walk |
 | 4.4 Three heading levels, none bigger than the title | Exception: the pods' headings (the Pipeline Stages pod's 24px, SP-727) are bigger than the sections under them, and at 28px the Tasks title is above them. Everything else is met. | `titleRow.test.mjs` |
 | 4.5 No spaced capitals, no pill as a heading | Met. | The walk |
-| 4.6 A toolbar under the title is one row | Gap, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console and Search are one row at 1024, 1100, 1280 and 1440 through the Filters button (SP-771). | The walk |
+| 4.6 A toolbar under the title is one row | Met, counted across each whole bar: List and Lanes are one row at 1440 and two at 1024; Waiting on You and Reporting are one row at 1440 and two at 1024 (SP-769); the Console and Search are one row at 1024, 1100, 1280 and 1440 through the Filters button (SP-771). | The walk |
 | 5.1 and 5.2 The tab bar and the tab | Exception: Console / List / Lanes sit at the right of the Tasks title row, their line as wide as the tabs (SP-326, SP-362), drawn bold, one size up and logo blue, darker on hover (SP-752); the Settings tabs have a row of their own and the shared look. | `titleRow.test.mjs` |
 | 5.3 Tabs reachable from the keyboard | Met: the tabs are links with `aria-current`. | `titleRow.test.mjs` |
 | 6.1 A permanent label on every box | Met: a visible label, or an `aria-label`. | `forms.test.mjs` |
