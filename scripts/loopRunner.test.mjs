@@ -17,6 +17,10 @@ import scratchGit from '../lib/scratchGit.js';
 
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const RUNNER = readFileSync(join(REPO, 'scripts/loop_runner.sh'), 'utf8');
+// The sign-in functions moved out of the runner into a shared file (SP-850); the
+// text these tests run is that file plus the runner's own hold_for_model.
+const SIGNIN = readFileSync(join(REPO, 'scripts/lib/lane_signin.sh'), 'utf8');
+const HOLD = RUNNER.slice(RUNNER.indexOf('hold_for_model() {'), RUNNER.indexOf('\n}\n', RUNNER.indexOf('hold_for_model() {')) + 3);
 const LOCK_HOLDER = join(REPO, 'scripts/lib/lock_holder.sh');
 
 /** The runner's lock functions, from the shared file the runner sources, so the test runs the shipped code (SP-456). */
@@ -199,6 +203,7 @@ function scratchRunner() {
   copyFileSync(join(REPO, 'scripts/loop_runner.sh'), join(scratch, 'scripts/loop_runner.sh'));
   mkdirSync(join(scratch, 'scripts/lib'));
   copyFileSync(LOCK_HOLDER, join(scratch, 'scripts/lib/lock_holder.sh'));
+  copyFileSync(join(REPO, 'scripts/lib/lane_signin.sh'), join(scratch, 'scripts/lib/lane_signin.sh'));
   writeFileSync(join(scratch, 'scripts/pause_check.sh'), '#!/bin/bash\necho "running"\n', { mode: 0o755 });
   for (const f of ['project_config.mjs', 'run_with_time_limit.sh']) symlinkSync(join(REPO, 'scripts', f), join(scratch, 'scripts', f));
   const spirality = JSON.parse(readFileSync(join(REPO, 'spirality.project.json'), 'utf8'));
@@ -464,7 +469,7 @@ function renameScratch() {
   assert.match(installer, /LAUNCHD_PATH="\$HOME\/\.local\/bin:\/usr\/bin/, 'the scratch copy took the narrow PATH');
   writeFileSync(join(sp, 'scripts/install_loop_runner.sh'), installer);
   for (const f of ['project_config.mjs', 'plist_drift.mjs']) symlinkSync(join(REPO, 'scripts', f), join(sp, 'scripts', f));
-  for (const f of ['launchd_reload.sh', 'gh_auth.sh', 'lock_holder.sh', 'loopSchedule.mjs', 'releaseCheckout.mjs', 'claudeTrust.mjs', 'plistDrift.mjs']) symlinkSync(join(REPO, 'scripts/lib', f), join(sp, 'scripts/lib', f));
+  for (const f of ['launchd_reload.sh', 'gh_auth.sh', 'lock_holder.sh', 'lane_signin.sh', 'loopSchedule.mjs', 'releaseCheckout.mjs', 'claudeTrust.mjs', 'plistDrift.mjs']) symlinkSync(join(REPO, 'scripts/lib', f), join(sp, 'scripts/lib', f));
   for (const d of ['lib']) symlinkSync(join(REPO, d), join(sp, d));
   for (const f of ['loop_runner.sh', 'run_relay.sh', 'run_with_time_limit.sh']) writeFileSync(join(sp, 'scripts', f), '#!/bin/bash\n', { mode: 0o755 });
   symlinkSync(process.execPath, join(home, '.local/bin/node'));
@@ -786,7 +791,7 @@ function tokenLine(dopplerBody, after = '') {
     mkdirSync(join(dir, 'home'));
     mkdirSync(join(dir, 'project'));
     writeFileSync(doppler, `#!/bin/bash\n${dopplerBody}\n`, { mode: 0o755 });
-    const cut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf("# The pass's own Doppler access"));
+    const cut = SIGNIN.slice(SIGNIN.indexOf('doppler_reason() {')) + HOLD;
     const lib = join(REPO, 'scripts/lib/claude_account.sh');
     const script = `source "${lib}"; CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; REPO="${dir}/home"; DOPPLER_BIN="${doppler}"\n${cut}\nread_claude_token\nprintf '%s\\n' "$TOKEN_LINE"\n${after}`;
     return spawnSync('bash', ['-c', script], { cwd: join(dir, 'project'), encoding: 'utf8', env: { ...process.env, TMPDIR: dir } }).stdout;
@@ -1016,7 +1021,7 @@ function policyBeat(switchValue, pause) {
     if (pause) writeFileSync(join(logs, 'scratch-standdown'), JSON.stringify({ until: new Date(Date.now() + 3600_000).toISOString(), setBy: 'scratch/loop-build', account: pause }));
     const doppler = join(dir, 'doppler');
     writeFileSync(doppler, `#!/bin/bash\n${STAND_IN_BEAT(switchValue)}\n`, { mode: 0o755 });
-    const cut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf('read_claude_token() {'));
+    const cut = SIGNIN.slice(SIGNIN.indexOf('doppler_reason() {'), SIGNIN.indexOf('read_claude_token() {')) + HOLD;
     const beatStart = RUNNER.indexOf('  read_usage_limit_sleep\n');
     const beat = RUNNER.slice(beatStart, RUNNER.indexOf('  # This pass reads the queue afresh'));
     const lib = join(REPO, 'scripts/lib/claude_account.sh');
@@ -1093,7 +1098,7 @@ if [ "$2" = "--project" ]; then
 fi
 case "$3" in ${gets} *) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac
 `, { mode: 0o755 });
-    const readCut = RUNNER.slice(RUNNER.indexOf('doppler_reason() {'), RUNNER.indexOf("# The pass's own Doppler access"));
+    const readCut = SIGNIN.slice(SIGNIN.indexOf('doppler_reason() {')) + HOLD;
     const limitStart = RUNNER.indexOf('  if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ]; then');
     const limitCut = RUNNER.slice(limitStart, RUNNER.indexOf('  # A pass that exited non-zero: one ALARM'));
     const lib = join(REPO, 'scripts/lib/claude_account.sh');
