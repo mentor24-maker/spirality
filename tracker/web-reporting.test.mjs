@@ -1214,7 +1214,7 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawReporting'), app.indexOf('/**\n * The Settings page'));
   assert.ok(draw.length > 0);
-  assert.match(draw, /api\('GET', reportsPath\(slug, range, type\)\)/);
+  assert.match(draw, /await read\(reportsPath\(slug, range, type\)\)/);
   assert.match(draw, /const f = r\.custom \?\? null;/, 'one timeframe: the server\'s custom figures');
   assert.match(draw, /if \(slug\) query\.set\('project', slug\);/);
   assert.doesNotMatch(draw, /r\.ranges/, 'no fixed-range column is drawn');
@@ -1237,7 +1237,7 @@ test('the Reporting page draws only the server\'s figures: ranges and stages fro
   assert.match(draw, /const noneFinished = none\('none finished in this timeframe'\);/);
   assert.match(draw, /r\.waitingNow/);
   assert.match(app, /markNav\(reporting \? 'reporting' :/);
-  assert.match(app, /if \(reporting\) \{\s*await drawReporting\(\);/);
+  assert.match(app, /if \(reporting\) \{(?:\s*\/\/[^\n]*)?\s*if \(began\.seq !== drawSeq\) return false;\s*reportingDraw = true;\s*await drawReporting\(\);/);
 });
 
 test('Reporting: arriving or reloading asks for every project and shows All Projects, whatever project is remembered (SP-573)', async () => {
@@ -1249,10 +1249,10 @@ test('Reporting: arriving or reloading asks for every project and shows All Proj
   const ask = async (chosen) => {
     const asked = [];
     const api = async (method, path) => { asked.push(path); return path === '/projects' ? { projects } : {}; };
-    const run = new Function('api', 'savedProject', 'timeframeOf', 'reportsPath', 'keptFilters', 'keptReportChoices', 'SignedOut',
+    const run = new Function('api', 'savedProject', 'timeframeOf', 'reportsPath', 'keptFilters', 'keptReportChoices', 'onReporting', 'LeftReporting', 'SignedOut',
       `let drawn = 0;\nlet weeklyPick = null;\nlet reportChosen = null;\nconst REPORT_FILTERS_KEY = 'k';\n${head}return slug;\n}\nreturn drawReporting;`)(
       api, () => 'beta', () => ({ preset: 'month' }), (slug) => (slug ? `/reports?project=${slug}` : '/reports'),
-      () => ({}), () => ({ range: { preset: 'month' }, type: '' }), class SignedOut extends Error {});
+      () => ({}), () => ({ range: { preset: 'month' }, type: '' }), () => true, class LeftReporting extends Error {}, class SignedOut extends Error {});
     await run(chosen);
     return asked.at(-1);
   };
@@ -1539,14 +1539,14 @@ test('Reporting: one report reads each ticket\'s comments and events from the da
   } finally { r.done(); }
 });
 
-/** The page script's own readWithin, api and onReporting, run with a stand-in fetch; `page.at` is the address he is on. */
-function readsWith(fetch, page = { at: '/reporting' }) {
+/** The page script's own readWithin and api, run with a stand-in fetch; `read` is a read with Reporting's time limit. */
+function readsWith(fetch) {
   const app = pageScript();
   const take = (name) => new RegExp(`\\n(?:async )?function ${name}\\([\\s\\S]*?\\n\\}\\n`).exec(app)[0];
-  const parts = [/\nconst onReporting = [^\n]*\n/, /\nclass LeftReporting [^\n]*\n/, /\nclass SignedOut [^\n]*\n/, /\nclass Refused [\s\S]*?\n\}\n/].map((p) => p.exec(app)[0]);
-  const location = { get pathname() { return page.at; } };
-  return new Function('fetch', 'location', `const READ_TIMEOUT_MS = 20; let recording = null; let writing = 0; const giveUpIfAsking = () => {};
-    ${parts.join('')} ${take('readWithin')} ${take('api')} return { api, LeftReporting };`)(fetch, location);
+  const parts = [/\nclass SignedOut [^\n]*\n/, /\nclass Refused [\s\S]*?\n\}\n/].map((p) => p.exec(app)[0]);
+  const { api } = new Function('fetch', `const READ_TIMEOUT_MS = 20; let recording = null; let writing = 0; const giveUpIfAsking = () => {};
+    ${parts.join('')} ${take('readWithin')} ${take('api')} return { api };`)(fetch);
+  return { api, read: (path) => api('GET', path, undefined, { limited: true }) };
 }
 
 /** A fetch that never answers, only stopping when it is given up. */
@@ -1557,54 +1557,80 @@ const stalled = (path, { signal }) => new Promise((ok, no) => {
 
 test('Reporting: a read that stalls is asked once more, then says the tracker did not answer', async () => {
   let asked = 0;
-  await assert.rejects(readsWith((...a) => { asked += 1; return stalled(...a); }).api('GET', '/reports'), /The tracker did not answer\. Reload the page to try again\./);
+  await assert.rejects(readsWith((...a) => { asked += 1; return stalled(...a); }).read('/reports'), /The tracker did not answer\. Reload the page to try again\./);
   assert.equal(asked, 2);
   asked = 0;
-  const { api } = readsWith((...a) => { asked += 1; return asked === 1 ? stalled(...a) : Promise.resolve(Response.json({ ok: 1 })); });
-  assert.deepEqual(await api('GET', '/reports'), { ok: 1 });
+  const { read } = readsWith((...a) => { asked += 1; return asked === 1 ? stalled(...a) : Promise.resolve(Response.json({ ok: 1 })); });
+  assert.deepEqual(await read('/reports'), { ok: 1 });
 });
 
 test('Reporting: a read refused at once is not asked again, and a refusal or an answer that is not JSON reads as before', async () => {
   let asked = 0;
-  await assert.rejects(readsWith(() => { asked += 1; return Promise.reject(new TypeError('Failed to fetch')); }).api('GET', '/reports'), /Failed to fetch/);
+  await assert.rejects(readsWith(() => { asked += 1; return Promise.reject(new TypeError('Failed to fetch')); }).read('/reports'), /Failed to fetch/);
   assert.equal(asked, 1);
-  await assert.rejects(readsWith(async () => new Response('<p>')).api('GET', '/reports'), /not JSON/);
-  await assert.rejects(readsWith(async () => Response.json({ message: 'no such type' }, { status: 400 })).api('GET', '/reports'), (e) => e.status === 400 && e.message === 'no such type');
+  await assert.rejects(readsWith(async () => new Response('<p>')).read('/reports'), /not JSON/);
+  await assert.rejects(readsWith(async () => Response.json({ message: 'no such type' }, { status: 400 })).read('/reports'), (e) => e.status === 400 && e.message === 'no such type');
 });
 
-test('Only Reporting\'s reads have the time limit: another page\'s read, and any write, is one plain fetch', async () => {
-  for (const [at, method] of [['/docs', 'GET'], ['/reporting/usage', 'GET'], ['/tasks', 'GET'], ['/reporting', 'PUT']]) {
+test('Only the reads that draw Reporting have the time limit: every other read, the Pipeline Status pod\'s included, and any write is one plain fetch', async () => {
+  for (const [method, opts] of [['GET', undefined], ['GET', { unrecorded: true }], ['PUT', { limited: true }]]) {
     const seen = [];
-    await readsWith(async (path, options) => { seen.push(options); return Response.json({}); }, { at }).api(method, '/x');
-    assert.equal(seen.length, 1, at);
-    assert.ok(!('signal' in seen[0]), `${method} on ${at} has no limit`);
+    await readsWith(async (path, options) => { seen.push(options); return Response.json({}); }).api(method, '/pipeline', undefined, opts);
+    assert.equal(seen.length, 1);
+    assert.ok(!('signal' in seen[0]), `${method} ${JSON.stringify(opts)} has no limit`);
   }
-});
-
-test('Reporting: a stalled read he has moved on from is dropped, whether it fails, answers late or is signed out', async () => {
-  for (const second of [stalled, async () => Response.json({ ok: 1 }), async () => new Response('{}', { status: 401 })]) {
-    const page = { at: '/reporting' };
-    let asked = 0;
-    const { api, LeftReporting } = readsWith((...a) => { asked += 1; if (asked === 2) page.at = '/tasks'; return asked === 1 ? stalled(...a) : second(...a); }, page);
-    await assert.rejects(api('GET', '/reports'), LeftReporting);
-  }
-  const page = { at: '/reporting' };
-  let asked = 0;
-  const { api, LeftReporting } = readsWith((...a) => { asked += 1; page.at = '/tasks'; return stalled(...a); }, page);
-  await assert.rejects(api('GET', '/reports'), LeftReporting);
-  assert.equal(asked, 1, 'and not asked again once he has left');
-});
-
-test('Reporting: route() and a filter pick stay silent once a newer draw or another page took their place', () => {
   const app = pageScript();
-  assert.match(app, /if \(began\.reporting && \(began\.seq !== drawSeq \|\| began\.address !== here\(\)\)\) return false;/);
+  assert.deepEqual(app.match(/\{ limited: [^}]*\}/g).sort(), ['{ limited: reportingDraw }', '{ limited: true }'], 'asked for by route()\'s sign-in check on Reporting and by drawReporting\'s reads, nowhere else');
+});
+
+/** drawReporting up to where it draws, run for real: `answer(path)` answers each read, and it resolves to 'drew'. */
+function reportingDraws(answer, page = { on: true }) {
+  const draw = pageScript().slice(pageScript().indexOf('async function drawReporting('));
+  const head = draw.slice(0, draw.indexOf("setTitle('Reporting · Tracker');"));
+  class LeftReporting extends Error {}
+  class SignedOut extends Error {}
+  class Refused extends Error {}
+  const run = new Function('api', 'timeframeOf', 'reportsPath', 'keptFilters', 'keepFilters', 'keptReportChoices', 'keepHeld', 'onReporting', 'LeftReporting', 'SignedOut', 'Refused',
+    `let drawn = 0; let weeklyPick = null; let reportChosen = null; const REPORT_FILTERS_KEY = 'k';\n${head}return 'drew';\n}\nreturn drawReporting;`)(
+    (method, path) => answer(path), () => ({ preset: 'month' }), (slug, range, type) => `/reports?type=${type}`, () => ({}), () => {},
+    () => ({ range: { preset: 'month' }, type: '' }), () => {}, () => page.on, LeftReporting, SignedOut, Refused);
+  return { run, page, LeftReporting, SignedOut };
+}
+
+test('Reporting: a draw whose place a newer pick or another page took ends without a word, whether its read fails, answers late or is signed out', async () => {
+  for (const held of ['/projects', '/reports?type=', '/monthly-costs', '/day-annotations']) {
+    for (const how of ['fail', 'answer', 'signed out']) {
+      for (const by of ['a newer pick', 'another page']) {
+        let first = true;
+        let settleHeld;
+        const d = reportingDraws((path) => {
+          if (path !== held || !first) return Promise.resolve({ projects: [], annotations: [] });
+          first = false;
+          return new Promise((ok, no) => { settleHeld = () => (how === 'answer' ? ok({ projects: [], annotations: [] }) : no(how === 'fail' ? new Error('The tracker did not answer.') : new d.SignedOut())); });
+        });
+        const old = d.run();
+        await settle();
+        if (by === 'another page') d.page.on = false;
+        else assert.equal(await d.run('', { preset: 'month' }, 'feature'), 'drew');
+        settleHeld();
+        await assert.rejects(old, d.LeftReporting, `${held}, ${how}, ${by}`);
+      }
+    }
+  }
+  const alone = reportingDraws(async (path) => { if (path.startsWith('/reports')) throw new Error('The tracker did not answer.'); return { projects: [] }; });
+  await assert.rejects(alone.run(), /The tracker did not answer\./, 'with nothing newer it is told');
+});
+
+test('Reporting: route() and a filter pick say nothing for a draw that was left, and an older draw never draws Reporting', () => {
+  const app = pageScript();
+  assert.match(app, /if \(err instanceof LeftReporting\) return false;\s*if \(reportingDraw && \(began\.seq !== drawSeq \|\| began\.address !== here\(\)\)\) return false;/);
+  assert.match(app, /if \(reportingDraw && !signedIn && reportingAsks\(\) !== asksBefore\) return false;/, 'a pick made while the sign-in check waited stays');
   assert.match(app, /await drawReporting\(\);\s*\/\/[^\n]*\n\s*if \(began\.address !== here\(\)\) return false;/);
-  assert.equal((app.match(/if \(mine !== drawn\) return;\n(?:\s*\/\/[^\n]*\n)?\s*if \(!onReporting\(\)\) return;/g) ?? []).length, 3, 'after each read, before anything is drawn or kept');
-  assert.match(app, /const mine = drawn \+ 1;\s*\/\/[^\n]*\n\s*drawReporting\(project, picked, kind\)\.catch\(\(err\) => \{ if \(mine !== drawn \|\| !onReporting\(\)\) return undefined; old\?\.removeAttribute\('inert'\);/);
+  assert.match(app, /drawReporting\(project, picked, kind\)\.catch\(\(err\) => \{ if \(err instanceof LeftReporting\) return undefined;/);
 });
 
 /** boot.js run on a stand-in page; `kept` is the tab's session storage, `answers(n)` whether the tracker answers try n, waits pass at once. */
-function bootOn({ kept = new Map(), answers = () => true } = {}) {
+function bootOn({ kept = new Map(), answers = () => true, loaded = [] } = {}) {
   const page = { reloads: 0, said: null, tries: 0, timers: [], started: {} };
   class HTMLScriptElement {}
   const window = { addEventListener: (type, run, capture) => { assert.deepEqual([type, capture], ['error', true]); page.scriptFails = () => run({ target: new HTMLScriptElement() }); } };
@@ -1620,8 +1646,8 @@ function bootOn({ kept = new Map(), answers = () => true } = {}) {
     return { ok: true };
   };
   const setTimeout = (run, ms) => { if (ms === 30_000) page.timers.push(run); else setImmediate(run); };
-  new Function('window', 'document', 'sessionStorage', 'location', 'setTimeout', 'HTMLScriptElement', 'fetch', readFileSync(WEB('boot.js'), 'utf8'))(
-    window, document, sessionStorage, { reload: () => { page.reloads += 1; } }, setTimeout, HTMLScriptElement, fetch,
+  new Function('window', 'document', 'sessionStorage', 'location', 'setTimeout', 'HTMLScriptElement', 'fetch', 'performance', readFileSync(WEB('boot.js'), 'utf8'))(
+    window, document, sessionStorage, { origin: 'http://mini', reload: () => { page.reloads += 1; } }, setTimeout, HTMLScriptElement, fetch, { getEntriesByType: () => loaded },
   );
   return page;
 }
@@ -1654,6 +1680,16 @@ test('The page: it reloads only once the tracker answers, and says so when the t
   assert.deepEqual([down.tries, down.reloads, down.said], [12, 0, NOT_LOADED]);
 });
 
+test('The page: boot.js never holds the page up, and notices a page file that failed before it ran', async () => {
+  assert.match(readFileSync(WEB('index.html'), 'utf8'), /<script async src="\/web\/boot\.js"><\/script>/);
+  const file = (name, responseStatus) => ({ name: `http://mini/web/${name}`, responseStatus });
+  for (const [loaded, reloads] of [[[file('page-docs.mjs', 0)], 1], [[file('page-docs.mjs', 502)], 1], [[file('app.mjs', 200), file('page-docs.mjs', 304), file('page-tasks.mjs', undefined), file('icon.png', 404)], 0]]) {
+    const page = bootOn({ loaded });
+    await settle();
+    assert.equal(page.reloads, reloads, JSON.stringify(loaded));
+  }
+});
+
 test('The page: one that starts late, while boot.js waits, is not reloaded', async () => {
   const page = bootOn({ answers: (n, p) => { p.started.started = 'yes'; return true; } });
   page.timers[0]();
@@ -1665,14 +1701,14 @@ test('Reporting: only a refused Type falls back to Any; a read with no answer ke
   assert.match(pageScript(), /if \(!\(err instanceof Refused && err\.status === 400\) \|\| chosen !== undefined \|\| !type\) throw err;\s*type = '';/);
 });
 
-test('The page: once app.mjs has started, boot.js leaves the page alone; index.html loads it first and the server serves it', async () => {
+test('The page: once app.mjs has started, boot.js leaves the page alone; index.html loads it and the server serves it', async () => {
   const page = bootOn();
   page.started.started = 'yes';
   for (const run of page.timers) run();
   assert.deepEqual([page.reloads, page.said], [0, null]);
   assert.match(pageScript(), /document\.documentElement\.dataset\.started = 'yes';\nroute\(\);/);
   const html = readFileSync(WEB('index.html'), 'utf8');
-  assert.ok(html.indexOf('/web/boot.js') > 0 && html.indexOf('/web/boot.js') < html.indexOf('/web/app.mjs'));
+  assert.ok(html.indexOf('/web/boot.js') > 0 && html.indexOf('/web/boot.js') < html.indexOf('/web/app.mjs'), 'asked for first');
   const f = await fixture();
   try {
     const res = await fetch(`${f.url}/web/boot.js`);

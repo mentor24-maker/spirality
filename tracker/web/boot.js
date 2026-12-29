@@ -2,7 +2,8 @@
  * Watches the page start. app.mjs and the files it imports draw everything,
  * errors included, so when one of them does not load (the tracker restarts
  * after every merge) nothing was left to replace "Loading…". This file is a
- * plain script of its own, loaded first, so it still runs then: it waits for
+ * plain script of its own, so it still runs then (`async`, so the page never
+ * waits for it): it waits for
  * the tracker to answer and reloads the page once by itself. If the tracker
  * does not come back, or the reload does not help, it says so. It never
  * reloads while the tracker is down: the browser would then show its own
@@ -61,7 +62,12 @@
     tell();
   };
 
+  /** Did a page script fail before this file ran? A browser that does not say (no `responseStatus`) leaves it to the timer below. */
+  const failedAlready = () => performance.getEntriesByType('resource')
+    .some((r) => r.name.startsWith(`${location.origin}/web/`) && r.name.endsWith('.mjs') && (r.responseStatus === 0 || r.responseStatus >= 400));
+
   // A script's load error does not bubble, so it is caught on the way down.
   window.addEventListener('error', (e) => { if (e.target instanceof HTMLScriptElement) fail(); }, true);
   setTimeout(fail, START_WITHIN_MS);
+  if (failedAlready()) fail();
 })();
