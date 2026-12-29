@@ -95,7 +95,9 @@ Fewer findings than the cap is a good result. Never pad a report to reach it.
   this is the first audit, the scope is the whole project whatever the level,
   and the report says so.
 - **Already known**: every open ticket, every ticket tagged `audit`
-  (open or closed), and any of those that ended `wont-do`. A finding that
+  (open or closed), any of those that ended `wont-do`, and every
+  `Turned down:` line on an earlier report ticket's `## Picks` section (a
+  finding Dane declined, which the Close card promises is not raised again). A finding that
   matches one is dropped, or, if its fix merged and the problem is still
   there, kept and named as a fix that did not hold.
 - **Work in flight**: list the project's tickets in `Building`, `In review`,

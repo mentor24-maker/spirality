@@ -97,19 +97,34 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
     const { card, answer } = P.readReply(comments);
     if (!card) { say(`audit-picks: ${id} has no findings card yet; left alone.`); continue; }
 
+    // The failure note is written once per reply: an identical one anywhere after his answer (or the card, before one) is enough.
+    const since = Date.parse((answer || card).at) || 0;
     const fail = (what) => {
       failures.push(`${id}: ${what}`);
       complain(`audit-picks FAILED: ${id}: ${what}`);
       if (dryRun) return;
       const note = `Audit picks FAILED: ${what}. Nothing further was changed this pass; the next relay pass tries again.`;
-      const newest = comments[comments.length - 1];
-      if (newest && newest.author?.kind === 'machine' && String(newest.text).trim() === note) return;
+      if (comments.some((c) => c.author?.kind === 'machine' && String(c.text).trim() === note && (Date.parse(c.at) || 0) >= since)) return;
       const c = door(['comment', '--task', id, '--body-file', '-'], { input: note });
       if (c.status !== 0) complain(`audit-picks: the failure note on ${id} did not land (${reason(c)}).`);
     };
 
-    const handBack = (cardText, what) => {
+    // A reply he wrote while this pass ran is read again before every write that would bury it; the next pass acts on it.
+    const stale = () => {
+      const again = door(['comments', '--task', id, '--json']);
+      const now = parseJson(again);
+      if (!Array.isArray(now)) { fail(`the comments could not be read again before acting (${reason(again)})`); return true; }
+      const newest = P.readReply(now).answer;
+      if ((newest ? newest.id : null) === (answer ? answer.id : null)) return false;
+      say(`audit-picks: ${id}: a newer reply (comment ${newest ? newest.id : '?'}) arrived while this pass ran; left for the next pass.`);
+      return true;
+    };
+    // Cards of one kind posted after a time. Finishing a half-done hand-back posts the card once more, never a third time.
+    const cardsSince = (mark, at) => comments.filter((c) => c.author?.kind === 'machine' && String(c.text).includes(mark) && (Date.parse(c.at) || 0) > at).length;
+    const handBack = (cardText, what, mark, at) => {
       if (dryRun) { say(`audit-picks: ${id}: would finish handing it back (${what}).`); return; }
+      if (cardsSince(mark, at) >= 2) { fail(`the ${what} is already posted twice and the ticket still did not move, so no more are posted`); return; }
+      if (stale()) return;
       const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: cardText });
       if (asked.status !== 0) fail(`the ${what} was refused or failed (${reason(asked)})`);
       else say(`audit-picks: ${id}: finished handing it back (${what}).`);
@@ -124,14 +139,14 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
       if (card.text.includes(REREAD_MARK)) {
         const before = [...comments].reverse().find((c) => c.author?.kind !== 'machine' && (Date.parse(c.at) || 0) < (Date.parse(card.at) || 0));
         const why = before ? P.parseAnswer(before.text, { count: blocks.length, recommended: P.recommendedSet(text) }) : null;
-        if (why && !why.ok) { handBack(P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: why.why, earlier: !!earlierPicks }), 'ask-again card'); continue; }
+        if (why && !why.ok) { handBack(P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: why.why, earlier: !!earlierPicks }), 'ask-again card', REREAD_MARK, Date.parse(before.at) || 0); continue; }
       }
       say(`audit-picks: ${id} is in Queued but no reply to its card has been written; left alone.`);
       continue;
     }
     if (earlierPicks && closeAfter(Date.parse(answer.at))) {
       // The picks are filed and the Close card is posted, yet the ticket is still in Queued: the move failed.
-      handBack(closeCardNow(earlierPicks), 'Close card');
+      handBack(closeCardNow(earlierPicks), 'Close card', CLOSE_MARK, Date.parse(answer.at) || 0);
       continue;
     }
     if (!checked.ok) {
@@ -145,6 +160,8 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
     if (!parsed.ok) {
       say(`audit-picks: ${id}: his reply (comment ${answer.id}) could not be read: ${parsed.why}. ${dryRun ? 'Would ask once more.' : 'Asking once more.'}`);
       if (dryRun) continue;
+      if (cardsSince(REREAD_MARK, Date.parse(answer.at) || 0) >= 2) { fail('the ask-again card is already posted twice and the ticket still did not move, so no more are posted'); continue; }
+      if (stale()) continue;
       const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: parsed.why, earlier: !!earlierPicks }) });
       if (asked.status !== 0) fail(`the card asking again was refused or failed (${reason(asked)})`);
       else say(`audit-picks: ${id}: asked once more.`);
@@ -171,7 +188,20 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
         for (const b of blocks) if (P.hasFindingMarker(g.stdout, id, b.number)) filed.set(b.number, t.id);
       }
       if (unreadable) { fail(`ticket ${unreadable} could not be read, so it is not known whether a finding was filed; nothing was filed`); continue; }
+      // Trust the Filed lines already on the report too: a ticket moved to another project or stripped of its tag is still filed.
+      const seen = new Set(filed.values());
+      for (const line of P.filedLines(text)) {
+        if (seen.has(line.id)) continue;
+        const g = door(['get', '--task', line.id]);
+        if (g.status !== 0) { unreadable = line.id; break; }
+        const byMarker = blocks.find((b) => P.hasFindingMarker(g.stdout, id, b.number));
+        const byTitle = blocks.filter((b) => b.title.replace(/\s+/g, ' ').trim() === line.title);
+        const hit = byMarker || (byTitle.length === 1 ? byTitle[0] : null);
+        if (hit && !filed.has(hit.number)) filed.set(hit.number, line.id);
+      }
+      if (unreadable) { fail(`ticket ${unreadable}, noted as filed on the report, could not be read; nothing was filed`); continue; }
     }
+    if (stale()) continue;
 
     // 4. File the rest, in order, each read back. A finding an earlier reply filed is a file-mate too.
     const planned = P.planPicks({ blocks, picked: parsed.numbers, filedNumbers: [...filed.keys()] });
@@ -210,6 +240,7 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
     }
 
     // 6. Hand the report back to him, his move Close.
+    if (stale()) continue;
     const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.closeCard({ level, project, link: link(id), filed: recorded.length, turnedDown: turnedDown.length }) });
     if (asked.status !== 0) { fail(`the Close card was refused or failed (${reason(asked)})`); continue; }
     say(`audit-picks: ${id}: handed back to him with a Close card.`);

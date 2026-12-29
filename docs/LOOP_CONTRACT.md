@@ -609,7 +609,13 @@ the relay step) acts on it, on every pass, with no AI:
 - **A reply it cannot read** (free text, or a number not on the report) files
   nothing and posts one more card naming what it could not read; the card is
   newer than his reply, so nothing happens until he answers it. A card that
-  was posted while its move to him failed is finished on the next pass.
+  was posted while its move to him failed is finished on the next pass, by
+  posting that card once more and never a third time; each failure is noted
+  once per reply. When the report names no recommended set and a finding's
+  Total cannot be read, "A" files nothing and asks for numbers. A reply he
+  writes while the step runs is read before every write and left for the next
+  pass. The `Filed:` lines already on the report count as filed even when the
+  ticket was moved or lost its tag.
 - **A failure** is said on the report ticket (once, never repeated each pass),
   raises the failed-job alarm and returns exit 1; it never changes the relay's
   own result, and the next pass tries again. Security details stay in the

@@ -22,7 +22,7 @@ const REPORT = [
 const getText = (o) => `id:       ${o.id}\nname:     ${o.name}\nstatus:   ${o.status}\ntags:     ${o.tags}\nurl:      x\n---\n${o.body}\n`;
 
 /** A fake tracker door. `st` holds the world; `fail` names commands to fail. */
-function world({ comments, fail = [], body = REPORT, extra = [], askHalf = false } = {}) {
+function world({ comments, fail = [], body = REPORT, extra = [], askHalf = false, onTask = null } = {}) {
   const st = {
     calls: [], tickets: new Map(), next: 100,
     report: { id: 'SP-50', name: 'Read the December 2026 standard audit report for Demo', status: 'queued', tags: 'audit-report', body },
@@ -47,6 +47,7 @@ function world({ comments, fail = [], body = REPORT, extra = [], askHalf = false
     if (cmd === 'comments') return out(JSON.stringify(st.comments));
     if (cmd === 'tickets') return out(JSON.stringify([{ id: 'SP-50', created: '2026-12-29T09:00:00Z', tags: ['audit-report'] }, ...[...st.tickets.values()].map((t) => ({ id: t.id, created: t.created || '2026-12-29T12:00:00Z', tags: t.tags.split(', ') }))]));
     if (cmd === 'task') {
+      if (onTask) onTask(st);
       const id = `SP-${st.next++}`;
       const name = args[args.indexOf('--name') + 1];
       st.tickets.set(id, { id, name, status: args[args.indexOf('--status') + 1].toLowerCase(), tags: args[args.indexOf('--tags') + 1], body: input, created: '2026-12-29T12:00:00Z' });
@@ -273,4 +274,77 @@ test('nothing queued prints one line', () => {
   w.st.report.name = 'Not a report';
   assert.equal(w.go().code, 0);
   assert.equal(w.count('get'), 0);
+});
+
+const CARD = { id: '1', author: { kind: 'machine' }, at: '2026-12-29T10:00:00Z', text: 'File the recommended findings' };
+const reply = (text, id = '2', at = '2026-12-29T11:00:00Z') => ({ id, author: { kind: 'human' }, at, text });
+
+test('A on a report with no Recommended line and Totals on one scores line files the findings scoring 5 or more', () => {
+  const scores = (n) => `- **Urgency** ${n}, **Importance** ${n}, **Total** ${n}`;
+  const body = REPORT.replace('Recommended: 1, 2\n\n', '').replace('- **Total**: 7', scores(7)).replace('- **Total**: 6', scores(6)).replace('- **Total**: 2', scores(2));
+  const w = world({ body, comments: [CARD, reply('A')] });
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.deepEqual([...w.st.tickets.values()].map((t) => t.name), ['Fix the first thing', 'Fix the second thing']);
+});
+
+test('A when no Total can be read and no Recommended line files nothing, turns nothing down and asks for numbers', () => {
+  const body = REPORT.replace('Recommended: 1, 2\n\n', '').replace('- **Total**: 7', '- scores: high');
+  const w = world({ body, comments: [CARD, reply('A')] });
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.equal(w.st.tickets.size, 0);
+  assert.equal(w.count('describe'), 0);
+  assert.match(w.st.calls.find((c) => c.args[0] === 'ask').input, /letter A has nothing to file/);
+});
+
+test('a hand-back whose move keeps failing posts at most two cards and one note per failure', () => {
+  const w = world({ askHalf: true });
+  for (let i = 0; i < 5; i++) w.go();
+  assert.equal(w.st.comments.filter((c) => c.text.includes(P.CLOSE_MARK)).length, 2, 'the card is posted once more, never a third time');
+  const notes = w.st.comments.filter((c) => /Audit picks FAILED/.test(c.text)).map((c) => c.text);
+  assert.equal(new Set(notes).size, notes.length, 'no failure note twice, even when it is not the newest comment');
+  assert.equal(w.st.tickets.size, 2);
+});
+
+test('a reply written while the step runs is left for the next pass, not buried under the Close card', () => {
+  let injected = false;
+  const w = world({ onTask: (st) => { if (!injected) { injected = true; st.comments.push(reply('3', '9', '2026-12-29T12:30:00Z')); } } });
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.equal(w.count('ask'), 0, 'no Close card over his newer reply');
+  assert.match(w.lines.join('\n'), /a newer reply \(comment 9\) arrived/);
+  w.st.calls.length = 0;
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.equal(w.st.tickets.size, 3, 'the next pass acts on the new reply');
+  assert.equal(w.count('ask'), 1);
+});
+
+test('a filed finding whose ticket lost its audit tag is still trusted from the report, never filed twice or turned down', () => {
+  const w = world();
+  w.go();
+  for (const t of w.st.tickets.values()) t.tags = 'moved';
+  w.st.report.status = 'queued';
+  w.st.comments.push({ id: '9', author: { kind: 'machine' }, at: '2026-12-29T14:00:00Z', text: 'Your picks are filed and noted on the report.' });
+  w.st.comments.push(reply('3', '10', '2026-12-29T15:00:00Z'));
+  w.st.calls.length = 0;
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.equal(w.st.tickets.size, 3, 'only finding 3 was filed');
+  assert.equal((w.st.report.body.match(/^Filed: /gm) || []).length, 3);
+  assert.equal((w.st.report.body.match(/^Turned down: /gm) || []).length, 0);
+});
+
+test('a ticket noted as filed that cannot be read files nothing and says so', () => {
+  const w = world();
+  w.go();
+  w.st.tickets.delete('SP-100');
+  w.st.report.status = 'queued';
+  w.st.comments.push({ id: '9', author: { kind: 'machine' }, at: '2026-12-29T14:00:00Z', text: 'Your picks are filed and noted on the report.' });
+  w.st.comments.push(reply('3', '10', '2026-12-29T15:00:00Z'));
+  w.st.calls.length = 0;
+  assert.equal(w.go().code, 1);
+  assert.equal(w.count('task'), 0);
+});
+
+test('"A" then "thanks" is still the answer A', () => {
+  const w = world({ comments: [CARD, reply('A'), reply('Thanks!', '3', '2026-12-29T12:00:00Z')] });
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.equal(w.st.tickets.size, 2);
 });
