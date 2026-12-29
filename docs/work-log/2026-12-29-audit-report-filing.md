@@ -10,3 +10,7 @@ Nothing project-specific is written into the code: the project's name and tracke
 ### Review fixes
 
 The first review found the command refused projects whose settings file uses the older `productSlug` name (PressPlay, Normie); it now reads settings through the shared loader. The report check no longer passes a report whose findings are headed in the wrong shape, ignores numbered headings inside code blocks and later sections, and fails a scope line that does not name the commit the next audit starts from. A failed filing only says "nothing was filed" when the door refused before writing, and a relative `--project` is read from the folder the person typed it in.
+
+### Round 3 of review
+
+The report check now reads headings the way a person would: a numbered heading of the wrong shape (`## 2. B`, `### 1: A`, `### Finding 1. A`, bold numbers) is reported and never hides the findings after it. Code fences follow the usual rules, and a fence that is never closed is a problem. A report with no text under its marker lines no longer passes as a clean audit. The follow-up ticket for the background run, lock and limits is filed (SP-862), and SP-855 now waits on it.
