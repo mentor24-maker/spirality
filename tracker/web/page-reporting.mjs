@@ -10,7 +10,7 @@
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
 import { askFirst, keepHeld } from './page-dialog.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, me, SignedOut, drawSignIn, showError, showMessage, putTrail, when, statusName } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, me, Refused, onReporting, LeftReporting, SignedOut, drawSignIn, showError, showMessage, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -70,6 +70,8 @@ export function spanOf(ms) {
  * starters and endings, with their labels, come from the server's answer.
  */
 let drawn = 0;
+/** How many times the page has been asked for, by route() or a filter pick. */
+export const reportingAsks = () => drawn;
 /** What the Weekly Reports panel's picker says, kept while the page redraws itself; null until it is first drawn. */
 let weeklyPick = null;
 /** Which Task Productivity switches Dane turned off (`started`, `finished`), kept so a filter change or a trip to another page does not turn them back on; a reload starts afresh. */
@@ -136,29 +138,35 @@ export function dayDialogBody({ tasks, notes, types, names, everyProject, may, c
 
 export async function drawReporting(chosen, range = timeframeOf('month'), type = '') {
   const mine = ++drawn;
+  // Each read has a time limit. Once a newer ask or another page has taken this one's place, it ends without a word, however late its answer.
+  const stillMine = () => mine === drawn && onReporting();
+  const read = (path) => api('GET', path, undefined, { limited: true }).then(
+    (answer) => { if (!stillMine()) throw new LeftReporting(); return answer; },
+    (err) => { throw stillMine() ? err : new LeftReporting(); },
+  );
   // Arriving on the page (no project handed in) starts the Weekly Reports panel afresh, with the Type and timeframe last kept.
   if (chosen === undefined) {
     weeklyPick = null;
     ({ range, type } = keptReportChoices(reportChosen ?? keptFilters(REPORT_FILTERS_KEY)));
   }
-  const { projects, canEditMembers = false } = await api('GET', '/projects');
+  const { projects, canEditMembers = false } = await read('/projects');
   // Arriving or reloading is always All Projects, whatever the other pages remember (SP-573).
   const slug = chosen ?? '';
-  // A kept Type the server no longer knows falls back to Any instead of failing the page.
-  const r = await api('GET', reportsPath(slug, range, type)).catch((err) => {
-    if (err instanceof SignedOut || chosen !== undefined || !type) throw err;
+  // A kept Type the server no longer knows (it refuses it, 400) falls back to Any instead of failing the page. No answer is not a refusal: it keeps the Type and is told.
+  const r = await read(reportsPath(slug, range, type)).catch((err) => {
+    if (!(err instanceof Refused && err.status === 400) || chosen !== undefined || !type) throw err;
     type = '';
-    return api('GET', reportsPath(slug, range, type));
+    return read(reportsPath(slug, range, type));
   });
   if (mine !== drawn) return;
   reportChosen = { type: r.type ?? '', preset: range.preset, from: range.from, to: range.to };
   keepFilters(REPORT_FILTERS_KEY, reportChosen);
   // What the system costs each month; null when it cannot be read, and the tiles then use the old $100.
-  const costs = await api('GET', '/monthly-costs').catch((err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; });
+  const costs = await read('/monthly-costs').catch((err) => { keepHeld(err); if (err instanceof SignedOut || err instanceof LeftReporting) throw err; return null; });
   if (mine !== drawn) return;
   // The Tasks by Day annotations for this project (every one the reader may see on All Projects); null when they could not be read.
-  const annotationRead = await api('GET', `/day-annotations${slug ? `?project=${encodeURIComponent(slug)}` : ''}`)
-    .then((x) => ({ list: x.annotations, may: x.canAnnotate === true }), (err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; });
+  const annotationRead = await read(`/day-annotations${slug ? `?project=${encodeURIComponent(slug)}` : ''}`)
+    .then((x) => ({ list: x.annotations, may: x.canAnnotate === true }), (err) => { keepHeld(err); if (err instanceof SignedOut || err instanceof LeftReporting) throw err; return null; });
   if (mine !== drawn) return;
   setTitle('Reporting · Tracker');
   // The one timeframe's figures; null on a range that could not be asked for, so every cell is left empty.
@@ -319,7 +327,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     // The old chart takes no clicks while the new figures load: a dialog opened on it would be wiped by the redraw.
     const old = main.querySelector('.productivity-chart');
     old?.setAttribute('inert', '');
-    drawReporting(project, picked, kind).catch((err) => { old?.removeAttribute('inert'); return err instanceof SignedOut ? drawSignIn() : showError(err); });
+    drawReporting(project, picked, kind).catch((err) => { if (err instanceof LeftReporting) return undefined; old?.removeAttribute('inert'); return err instanceof SignedOut ? drawSignIn() : showError(err); });
   };
   const picked = () => ({ preset: timeframePicker.value, from: fromPicker.value, to: toPicker.value });
   timeframePicker.addEventListener('change', () => {
