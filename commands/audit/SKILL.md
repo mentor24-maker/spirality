@@ -265,7 +265,11 @@ run. The description is, in this order:
    would claim the ticket; the second is what the step that files Dane's
    picks looks for.
 3. A line `Findings: <N>`, N being the number of findings the report holds
-   (`Findings: 0` for none).
+   (`Findings: 0` for none). When the report has findings, add a line
+   `Recommended: <numbers>` (such as `Recommended: 1, 3, 4`, or
+   `Recommended: none`) naming the set the card's first option files; the step
+   that files his picks reads it, and without it falls back to every finding
+   whose Total is 5 or more.
 4. The report, in the order above. Each finding is headed exactly
    `### N. Title` (three `#`, the number, a full stop, the title), numbered 1,
    2, 3 in order, and the count must equal N. **Use a `### N.` heading for a
