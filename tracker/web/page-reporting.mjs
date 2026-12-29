@@ -10,7 +10,7 @@
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
 import { askFirst, keepHeld } from './page-dialog.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, me, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, me, SignedOut, drawSignIn, showError, showMessage, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -316,7 +316,10 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const fromPicker = main.querySelector('#report-from');
   const toPicker = main.querySelector('#report-to');
   const redraw = (project, picked, kind) => {
-    drawReporting(project, picked, kind).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+    // The old chart takes no clicks while the new figures load: a dialog opened on it would be wiped by the redraw.
+    const old = main.querySelector('.productivity-chart');
+    old?.setAttribute('inert', '');
+    drawReporting(project, picked, kind).catch((err) => { old?.removeAttribute('inert'); return err instanceof SignedOut ? drawSignIn() : showError(err); });
   };
   const picked = () => ({ preset: timeframePicker.value, from: fromPicker.value, to: toPicker.value });
   timeframePicker.addEventListener('change', () => {
@@ -362,9 +365,23 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     // The server says whether this reader may annotate the picked project; a failed read shows no form.
     const canWrite = me?.kind === 'human' && annotationRead?.may === true;
     let shown = null;
-    // Whether the dialog was opened from a mark (focus returns there) and whether a save is waiting on the server.
+    // Whether the dialog was opened from a mark (focus returns there) and whether a save or delete waits on the server.
     let fromMark = false;
-    let saving = false;
+    let busy = false;
+    // While busy the box is read-only and every button that changes things does nothing, so no reply meets a changed dialog.
+    const setBusy = (on) => {
+      busy = on;
+      const body = dialog.querySelector('.day-details-body');
+      const box = body.querySelector('#day-note-text');
+      if (box) box.readOnly = on;
+      for (const b of body.querySelectorAll('.day-note-form button[type="submit"], .day-note-delete')) b.disabled = on;
+    };
+    // A failure is said on the dialog's own line; with no dialog to say it, the page's message strip carries it, with any unsaved text.
+    const say = (text, kept = '') => {
+      const line = dialog.isConnected && dialog.open ? dialog.querySelector('.day-note-result') : null;
+      if (line) line.textContent = text;
+      else showMessage(kept ? `${text} Your text was: ${kept}` : text);
+    };
     /** Draw the dialog's two columns for the bar shown, keeping any typed text. */
     const fill = (typed = '') => {
       const { i, kind } = shown;
@@ -379,50 +396,54 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
       if (box) box.value = typed;
       for (const del of body.querySelectorAll('.day-note-delete')) {
         del.addEventListener('click', async () => {
+          if (busy) return;
           const id = Number(del.closest('li').dataset.annotation);
           if (!(await askFirst({ question: 'Delete this annotation?', button: 'Delete', tone: 'danger' }))) return;
+          if (busy) return;
+          setBusy(true);
+          let failed = null;
           try {
             await api('DELETE', `/day-annotations/${id}`);
           } catch (err) {
-            if (err instanceof SignedOut) return drawSignIn();
-            const result = body.querySelector('.day-note-result');
-            if (result) result.textContent = `Not deleted: ${err.message}`;
-            return;
+            failed = err;
           }
-          annotations = annotations.filter((n) => n.id !== id);
-          drawChart();
-          // The dialog may have moved on to another day while the delete ran.
-          if (shown && dateKey(chartFrom, shown.i) === date) fill(body.querySelector('#day-note-text')?.value ?? '');
+          if (failed instanceof SignedOut) { busy = false; return drawSignIn(); }
+          if (!failed) {
+            annotations = annotations.filter((n) => n.id !== id);
+            drawChart();
+          }
+          const typed = body.querySelector('#day-note-text')?.value ?? '';
+          const open = dialog.isConnected && dialog.open && shown;
+          busy = false;
+          if (open) fill(typed);
+          if (failed) say(`Not deleted: ${failed.message}`);
         });
       }
       body.querySelector('form.day-note-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (busy) return;
         const text = body.querySelector('#day-note-text').value;
-        const result = body.querySelector('.day-note-result');
-        const add = body.querySelector('.day-note-form button[type="submit"]');
-        // This submit belongs to the day it was made on, whatever the dialog shows when the reply comes.
-        const drawnFor = shown;
-        add.disabled = true;
-        result.textContent = 'Saving…';
-        // The dialog stays open until the server answers, so a failure is always said where the typed text still is.
-        saving = true;
+        setBusy(true);
+        say('Saving…');
+        let failed = null;
         try {
           const saved = await api('POST', '/day-annotations', { project: slug || null, date, body: text });
           annotations = [...annotations, saved.annotation];
         } catch (err) {
-          saving = false;
-          if (err instanceof SignedOut) return drawSignIn();
-          result.textContent = `Not saved: ${err.message}`;
-          add.disabled = false;
-          return;
+          failed = err;
         }
-        saving = false;
+        if (failed instanceof SignedOut) { busy = false; return drawSignIn(); }
+        if (failed) {
+          const open = dialog.isConnected && dialog.open;
+          if (open) setBusy(false);
+          busy = false;
+          return say(`Not saved: ${failed.message}`, open ? '' : text);
+        }
+        busy = false;
         drawChart();
-        // Another opening of the dialog is not this one: refresh its list but keep what is typed there.
-        if (!shown || !dialog.open) return;
-        if (shown !== drawnFor) return fill(body.querySelector('#day-note-text')?.value ?? '');
+        if (!shown || !dialog.isConnected || !dialog.open) return;
         fill('');
-        body.querySelector('.day-note-result').textContent = 'Saved.';
+        say('Saved.');
       });
     };
     // A mark opens its day on whichever bar is showing, so it works when the Type or series buttons hide the other.
@@ -441,8 +462,10 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
       fill();
       dialog.showModal();
     };
-    dialog.querySelector('button.close').addEventListener('click', () => { if (!saving) dialog.close(); });
-    dialog.addEventListener('cancel', (e) => { if (saving) e.preventDefault(); });
+    dialog.querySelector('button.close').addEventListener('click', () => { if (!busy) dialog.close(); });
+    // Chrome lets a page stop only the first Escape's cancel, so Escape is stopped at keydown too.
+    dialog.addEventListener('keydown', (e) => { if (busy && e.key === 'Escape') e.preventDefault(); });
+    dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });
     dialog.addEventListener('close', () => {
       // Nothing typed is kept in a closed dialog: it would hold the page's timed refresh and be lost on reopening anyway.
       dialog.querySelector('.day-details-body').innerHTML = '';

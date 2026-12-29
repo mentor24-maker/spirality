@@ -1577,6 +1577,11 @@ test('Tasks by Day: a mark takes the mouse, opens a bar that is on, and a save h
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.productivity-chart \.day-mark \{[^}]*pointer-events: all;[^}]*cursor: pointer;/);
   assert.match(src, /const on = \['started', 'finished'\]\.filter\(\(k\) => !off\[k\]\);/, 'a mark picks a series that is switched on');
-  assert.match(src, /dialog\.addEventListener\('cancel', \(e\) => \{ if \(saving\) e\.preventDefault\(\); \}\);/, 'Escape waits for the save');
-  assert.match(src, /if \(shown !== drawnFor\) return fill\(/, 'a later opening keeps its own typed text');
+  assert.match(src, /dialog\.addEventListener\('cancel', \(e\) => \{ if \(busy\) e\.preventDefault\(\); \}\);/, 'Escape waits for the save or delete');
+  assert.match(src, /dialog\.addEventListener\('keydown', \(e\) => \{ if \(busy && e\.key === 'Escape'\) e\.preventDefault\(\); \}\);/, 'the first Escape is stopped at keydown too');
+  assert.match(src, /box\.readOnly = on;/, 'the box is read-only while a request waits');
+  assert.match(src, /old\?\.setAttribute\('inert', ''\);/, 'the old chart takes no clicks while new figures load');
+  assert.match(css, /dialog\.day-details \.table-wrap:has\(> table\.counts\.day-tasks\) \{[^}]*max-height: 60vh;/, 'the list scrolls in the table box, so headings stay put');
+  assert.match(src, /const say = \(text, kept = ''\) =>/, 'with no dialog to say it, a failure goes to the message strip with the unsaved text');
+  assert.match(src, /if \(busy\) return;\n\s+const id = /, 'a delete does nothing while a request waits');
 });

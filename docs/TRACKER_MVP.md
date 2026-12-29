@@ -769,8 +769,7 @@ form to add one, with every annotation made on that day listed under it,
 oldest first. A small mark on the chart opens its day too, so an annotation
 is reachable when the Type picker or series buttons hide the day's bars; it
 opens the bar that is switched on and has tasks that day, and the mouse reaches
-it as the keyboard does. The dialog stays open until a save answers, so a
-failed save is always said beside the text typed. When the Type picked has no
+it as the keyboard does. While a save or delete waits the dialog is busy: the box is read-only, Add, Delete and the close button do nothing and Escape is stopped, so the reply always meets the dialog it was sent from and a failure is said beside the text typed (in the page's message strip, with the text, if the dialog is somehow gone). The old chart takes no clicks while new figures load after a picker changes. The task list scrolls in its own box under fixed headings. When the Type picked has no
 tasks in the range the chart is one line of text and carries no marks.
 
 An annotation belongs to a calendar date (the one the chart names for that

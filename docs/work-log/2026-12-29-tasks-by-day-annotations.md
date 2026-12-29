@@ -10,3 +10,5 @@ day instead of sometimes an empty one. While a save is waiting on the server,
 the dialog cannot be closed, so a failed save is always said next to the text
 typed, and a second annotation typed in a reopened dialog is never wiped. The
 "Saved." and error line moved out of the form, so a failed delete is heard too.
+
+**Second send-back.** Saving or deleting an annotation now locks the dialog until the server answers: the box can't be typed in, Escape and the close button wait, and a failure is always said beside your text (or in the page's message strip, with the text, if the dialog is gone). The old chart ignores clicks while new figures load, so a redraw can't wipe a half-typed note. The task list's column headings now stay at the top while the rows scroll.
