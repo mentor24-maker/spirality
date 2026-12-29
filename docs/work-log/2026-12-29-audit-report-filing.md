@@ -14,3 +14,7 @@ The first review found the command refused projects whose settings file uses the
 ### Round 3 of review
 
 The report check now reads headings the way a person would: a numbered heading of the wrong shape (`## 2. B`, `### 1: A`, `### Finding 1. A`, bold numbers) is reported and never hides the findings after it. Code fences follow the usual rules, and a fence that is never closed is a problem. A report with no text under its marker lines no longer passes as a clean audit. The follow-up ticket for the background run, lock and limits is filed (SP-862), and SP-855 now waits on it.
+
+### Round 4 of review
+
+Guessing at heading shapes kept missing one, so a finished report now states its own count on a fixed line, `Findings: <N>` (0 for none), beside the two marker lines. The check fails the report when that number differs from the findings it can read, says both numbers, and names any numbered heading of another shape as the likely cause. Findings grouped under their own headings, findings with no number, and Windows line endings (now read as plain ones) are all covered; a report numbered the way the audit command lists its sections passes.
