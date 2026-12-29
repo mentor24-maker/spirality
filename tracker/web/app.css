@@ -910,7 +910,7 @@ section.add-task form.request textarea { min-height: 8rem; }
 section.add-task .own-title > label { display: block; margin-bottom: var(--space-3); }
 /* The title toggle and the suggested titles (SP-248): radio buttons sit beside their words, not as full-width fields. */
 section.add-task [hidden] { display: none; }
-section.add-task .title-mode { display: inline-flex; margin-top: 0.75rem; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); overflow: hidden; background: var(--bg-surface); }
+section.add-task .title-mode { display: inline-flex; border: 1px solid var(--ink-primary); border-radius: var(--radius-input); overflow: hidden; background: var(--bg-surface); }
 section.add-task .title-mode label { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: 0.35rem 0.85rem; cursor: pointer; font-size: var(--text-base); }
 section.add-task .title-mode label + label { border-left: 1px solid var(--ink-primary); }
 section.add-task .title-mode label:has(input:checked) { background: var(--ink-primary); color: var(--btn-text); }
@@ -946,6 +946,9 @@ section.add-task .closest .reason { display: block; font-size: var(--text-sm); f
 /* A label with its "i" button beside it (SP-719). */
 section.add-task .label-info { display: flex; align-items: center; gap: var(--space-2); }
 section.add-task .pane-head { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
+section.add-task .pane-switch { margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; justify-content: space-between; }
+section.add-task .pane-switch .suggest-switch { margin-left: auto; }
+section.add-task:has(.suggest-switch[aria-pressed="true"]) :is(.title-mode, .pane-priority) { display: none; }
 section.add-task .suggest-next > .hint { margin-top: 0.75rem; }
 section.add-task .suggest-next .row:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
 section.add-task .suggest-next .file-row button.suggest-run { margin-left: auto; }
