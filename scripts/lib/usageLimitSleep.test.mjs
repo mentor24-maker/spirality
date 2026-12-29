@@ -46,7 +46,7 @@ function scratch({ sleep = true, say = limitMessage(), exit = 1, env: extraEnv =
   mkdirSync(join(dir, 'bin'));
   mkdirSync(logs);
   for (const f of ['loop_runner.sh', 'run_with_time_limit.sh', 'loop_runner_delay.mjs', 'loop_policy.mjs']) copyFileSync(join(SCRIPTS, f), join(repo, 'scripts', f));
-  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'claude_account.sh', 'model_wait.sh', 'modelFamily.mjs', 'laneModels.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
+  for (const f of ['back_to_main.sh', 'lock_holder.sh', 'lane_signin.sh', 'tracker_restart.sh', 'laneFiles.mjs', 'claude_account.sh', 'model_wait.sh', 'modelFamily.mjs', 'laneModels.mjs']) copyFileSync(join(SCRIPTS, 'lib', f), join(repo, 'scripts', 'lib', f));
   for (const f of ['loopRunnerGuard.js', 'loopPolicy.js', 'passClaim.js', 'pipelinePause.js', 'projectConfig.mjs', 'package.json']) copyFileSync(join(ROOT, 'lib', f), join(repo, 'lib', f));
   writeFileSync(join(repo, 'scripts', 'project_config.mjs'),
     `const v = { projectSlug: 'proj', laneName: 'proj', logDir: ${JSON.stringify(logs)}, launchdPrefix: 'com.example', trackerPort: '', dopplerProject: 'proj', dopplerConfig: 'cfg', usageLimitSleep: ${sleep} };\n`
