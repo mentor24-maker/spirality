@@ -327,7 +327,7 @@ function showPopup(anchor) {
 /** Wire hover, focus and Escape on every tile and "+N More" list entry on the map. */
 export function wireTilePopups() {
   hidePopup();
-  const targets = main.querySelectorAll('.console-map a.tile, .console-map .more-list li, .lanes a.tile');
+  const targets = main.querySelectorAll('.console-map a.tile, .console-map .more-list li, .lanes a.tile, .group .hangup-mark');
   for (const el of targets) {
     el.addEventListener('mouseenter', () => {
       clearTimeout(popupTimer);

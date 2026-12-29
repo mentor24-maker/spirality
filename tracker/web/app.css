@@ -167,6 +167,8 @@
   --hangup-dot-border: var(--border-black);
   --hangup-dot-share: 25%;
   --hangup-dot-min: 8px;
+  /* A hung-up List row's background (SP-817): every word in it keeps 4.5 to 1. */
+  --hangup-row-bg: #fff0f1;
   /* A Console tile's feature colour (SP-234), in render.mjs FEATURE_PALETTE's order. */
   --feature-0: #ffd6d6;
   --feature-1: #ffe2c2;
@@ -692,6 +694,12 @@ details.group { border: 1px solid var(--border-black); border-radius: var(--radi
 /* A stage's table sits inside the stage's own box, so its wrap draws only the line under the heading. */
 .group > .table-wrap { border: 0; border-top: 1px solid var(--border-black); border-radius: 0; }
 .group tbody tr:hover { background: var(--bg-hover); }
+/* SP-817: a hung-up ticket's row is pink in every cell, and stays pink under the mouse. */
+.group tbody tr.hung, .group tbody tr.hung:hover { background: var(--hangup-row-bg); }
+.group td.id .id-stack { display: inline-flex; flex-direction: column; align-items: center; gap: var(--space-1); }
+.group td.id .hangup-mark { display: inline-flex; padding: 0.15rem; border-radius: var(--radius-pill); }
+.group td.id .hangup-mark:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
+.group .hangup-mark .hangup-dot { display: block; box-sizing: border-box; width: var(--hangup-dot-min); height: var(--hangup-dot-min); border: 1px solid var(--hangup-dot-border); border-radius: var(--radius-pill); background: var(--hangup-dot-fill); }
 .group td.name a { color: var(--ink-primary); text-decoration: none; font-weight: 500; }
 .group td.name a:hover { text-decoration: underline; }
 .group .tag { margin-left: 0; margin-right: 0.3rem; }

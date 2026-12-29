@@ -267,6 +267,19 @@ export function renderSearchResults({ query, filters = [], results = [] }) {
 export const PRIORITY_ORDER = Object.freeze(['urgent', 'high', 'normal', 'low']);
 
 /**
+ * The List's hung-up mark (SP-817): under the Ticket number, the same red dot
+ * the Console and Lanes draw, as a focusable mark that says why on hover or
+ * focus (the page's one shared popup) and to a screen reader. '' for a ticket
+ * that is not hung up.
+ */
+export function renderListHangup(t) {
+  const hung = hangupOf(t);
+  if (!hung) return '';
+  const label = `Hung up: ${hung.reason.replace(/\.$/, '')}`;
+  return `<span class="hangup-mark" tabindex="0" role="img" aria-label="${escapeHtml(label)}">${renderHangupDot(t)}<span class="tile-popup-text" hidden>${renderTilePopup(t)}</span></span>`;
+}
+
+/**
  * SP-208: a List view row's Priority cell, a dropdown that saves on change
  * (app.mjs wireListPriorities). The same choices and rule as the Change
  * panel's picker: Urgent, High, Normal, Low, the ticket's own selected; a
