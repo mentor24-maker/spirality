@@ -145,6 +145,9 @@
   --pod-bg: #cceeff;
   --pod-bg-hover: #b8e4ff;
   --pod-divider: rgba(0, 51, 119, 0.2);
+  /* SP-781: the Tasks by Day pod's top number (2pt over small text) and the width of the box that centres it under the heading. */
+  --chart-top-size: calc(var(--text-sm) + 2pt);
+  --chart-title-width: 7rem;
   /* SP-743: the six small Reporting tiles' pale backgrounds, one each, dark ink on all. */
   --report-tile-type: #e3f0ff;
   --report-tile-efficiency: #e4f7e1;
@@ -571,35 +574,37 @@ button.section-info:hover, button.section-info:focus-visible { background: var(-
 /* Reporting's long lists, shut: everything marked as more is hidden. */
 .report-fold.collapsed .fold-more { display: none; }
 table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 600; }
-.productivity-chart { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--bg-surface); }
+.productivity-chart { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--navy); border-radius: var(--radius-input); background: linear-gradient(to bottom, var(--pod-bg), var(--brand-blue)); color: var(--ink-primary); }
 .productivity-chart[hidden] { display: none; }
 .productivity-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); font-size: var(--text-sm); }
-.productivity-chart .chart-title { font-weight: 700; }
-.productivity-chart .chart-key { display: flex; gap: var(--space-4); color: var(--ink-secondary); }
+.productivity-chart .chart-title { display: inline-block; width: var(--chart-title-width); text-align: center; font-weight: 700; }
+.productivity-chart .chart-key { display: flex; gap: var(--space-4); color: var(--ink-primary); }
 .productivity-chart .key { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
-.productivity-chart .key.off { color: var(--ink-secondary); }
+.productivity-chart .key.off { color: var(--ink-primary); }
 .productivity-chart .key.off::before { background: var(--border-strong); }
 .productivity-chart .key::before { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-right: var(--space-1); border-radius: var(--radius-sm); vertical-align: baseline; }
-.productivity-chart .key.started::before { background: var(--brand-blue); }
+.productivity-chart .key.started::before { background: var(--navy); }
 .productivity-chart .key.finished::before { background: var(--status-ok); }
 .productivity-chart .key.off::before { background: var(--border-strong); }
-.productivity-chart .chart-body { flex: 1 1 auto; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; column-gap: var(--space-2); min-height: 9rem; padding-top: var(--space-4); }
+.productivity-chart .chart-body { flex: 1 1 auto; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; column-gap: var(--space-2); min-height: 9rem; padding-top: calc(var(--chart-top-size) + var(--space-2)); position: relative; }
 .productivity-chart svg.chart { display: block; width: 100%; }
 .productivity-chart svg.chart-plot { grid-area: 1 / 2; height: 100%; min-height: 7rem; }
 .productivity-chart svg.chart-dates { grid-column: 2; height: auto; }
-.productivity-chart .chart-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; line-height: 1; }
-.productivity-chart rect.bar.started { fill: var(--brand-blue); }
+.productivity-chart .chart-scale { display: flex; flex-direction: column; justify-content: flex-end; text-align: right; line-height: 1; }
+.productivity-chart .chart-scale .chart-label:first-child { position: absolute; top: 0; left: 0; width: var(--chart-title-width); text-align: center; font-size: var(--chart-top-size); font-weight: 700; }
+.productivity-chart rect.bar { stroke: var(--bg-surface); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.productivity-chart rect.bar.started { fill: var(--navy); }
 .productivity-chart rect.bar.finished { fill: var(--status-ok); }
 .productivity-chart svg.chart-counts { grid-area: 1 / 2; height: 100%; overflow: visible; pointer-events: none; }
 .productivity-chart .chart-counts .hit { fill: transparent; pointer-events: all; }
 .productivity-chart .chart-counts .glow { visibility: hidden; }
-.productivity-chart .bar-hit.started .glow { fill: var(--brand-blue); }
+.productivity-chart .bar-hit.started .glow { fill: var(--navy); }
 .productivity-chart .bar-hit.finished .glow { fill: var(--status-ok); }
 .productivity-chart .bar-count { visibility: hidden; font-size: var(--text-sm); font-weight: 700; fill: var(--ink-primary); }
 .productivity-chart .bar-hit:hover .bar-count, .productivity-chart .bar-hit:hover .glow { visibility: visible; }
-.productivity-chart .bar-hit.started:hover .glow { filter: drop-shadow(0 0 5px var(--brand-blue)); }
+.productivity-chart .bar-hit.started:hover .glow { filter: drop-shadow(0 0 5px var(--navy)); }
 .productivity-chart .bar-hit.finished:hover .glow { filter: drop-shadow(0 0 5px var(--status-ok)); }
-.productivity-chart .chart-label { font-size: var(--text-sm); fill: var(--ink-secondary); }
+.productivity-chart .chart-label { font-size: var(--text-sm); fill: var(--ink-primary); }
 .productivity-chart .chart-axis { stroke: var(--ink-secondary); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .productivity-chart .chart-empty { margin: var(--space-5) 0; text-align: center; }

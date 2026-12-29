@@ -554,9 +554,24 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   assert.match(svg, /<text class="bar-count" x="[\d.]+%" y="[\d.]+%" dy="-4" text-anchor="middle">3<\/text>/, 'a count sits just above its bar, placed by percentage');
   assert.match(css, /\.productivity-chart \.bar-count \{ visibility: hidden;/, 'a count is hidden until its bar is hovered');
   assert.match(css, /\.bar-hit:hover \.bar-count, [^{]*\.bar-hit:hover \.glow \{ visibility: visible; \}/, 'and shown on hover');
-  assert.match(css, /\.bar-hit\.started:hover \.glow \{ filter: drop-shadow\([^)]*var\(--brand-blue\)\)/, 'the hovered bar glows in its own colour');
+  assert.match(css, /\.bar-hit\.started:hover \.glow \{ filter: drop-shadow\([^)]*var\(--navy\)\)/, 'the hovered bar glows in its own colour');
   assert.match(css, /\.bar-hit\.finished:hover \.glow \{ filter: drop-shadow\([^)]*var\(--status-ok\)\)/);
   assert.doesNotMatch(svg, /style=/, 'no inline style: the page CSP drops it');
+  // SP-781: blue gradient pod, navy border, navy created bars, a bold centred top number, black ink readable at both ends.
+  assert.match(css, /\.productivity-chart \{[^}]*border: 1px solid var\(--navy\)[^}]*background: linear-gradient\(to bottom, var\(--pod-bg\), var\(--brand-blue\)\)/);
+  assert.match(css, /\.productivity-chart rect\.bar\.started \{ fill: var\(--navy\); \}/);
+  assert.match(css, /\.productivity-chart rect\.bar \{ stroke: var\(--bg-surface\); stroke-width: 1;/, 'both kinds of bar have a white outline');
+  assert.match(css, /--chart-top-size: calc\(var\(--text-sm\) \+ 2pt\);/);
+  assert.match(css, /\.chart-scale \.chart-label:first-child \{[^}]*width: var\(--chart-title-width\); text-align: center; font-size: var\(--chart-top-size\); font-weight: 700;/);
+  assert.match(css, /\.productivity-chart \.chart-title \{ display: inline-block; width: var\(--chart-title-width\); text-align: center;/, 'heading and top number share one centre');
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const token = (name) => css.match(new RegExp(`--${name}: (#[0-9a-fA-F]{6});`))[1];
+  const ink = token('ink-primary');
+  for (const bg of [token('pod-bg'), token('brand-blue')]) {
+    const [hi, lo] = [lum(ink), lum(bg)].sort((a, b) => b - a);
+    assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5, `ink on ${bg} is at least 4.5 to 1`);
+  }
+  for (const rule of ['chart-key', 'key\\.off', 'chart-label']) assert.doesNotMatch(css.match(new RegExp(`\\.productivity-chart \\.${rule} \\{[^}]*\\}`))[0], /ink-secondary/, `${rule} is black`);
   const empty = productivityChart([{ day: 'x', started: 0, finished: 0 }], '2026-11-14');
   assert.match(empty, /<p class="quiet chart-empty">No tasks created or finished in this range\.<\/p>/);
   assert.match(empty, /Tasks Created/, 'the frame and key stay');
