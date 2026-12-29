@@ -31,6 +31,9 @@ function world(t, claudeBody, { limit = '30' } = {}) {
   mkdirSync(logs);
   const project = join(root, 'project');
   mkdirSync(project);
+  // The run reads the project's name from its manifest (its folder's name can differ).
+  const real = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'spirality.project.json'), 'utf8'));
+  writeFileSync(join(project, 'spirality.project.json'), JSON.stringify({ ...real, projectSlug: 'demo', trackerUrl: 'http://tracker.test:1/' }));
   const codeDir = join(root, 'release');
   mkdirSync(join(codeDir, 'commands', 'audit'), { recursive: true });
   writeFileSync(join(codeDir, 'commands', 'audit', 'SKILL.md'), '# audit\n');

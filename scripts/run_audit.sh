@@ -77,12 +77,24 @@ source "$REPO/scripts/lib/lock_holder.sh" || { echo "run_audit: could not load l
 # shellcheck source=lib/pass_tmp.sh
 source "$REPO/scripts/lib/pass_tmp.sh" || { echo "run_audit: could not load pass_tmp.sh" >&2; exit 1; }
 
+# The project's own name (its folder's name can differ: the phoebe folder is cassidy).
+PROJECT_SLUG="$(SPIRALITY_PROJECT="$PROJECT" node "$REPO/scripts/project_config.mjs" projectSlug 2>/dev/null)"
+if [ -z "$PROJECT_SLUG" ]; then echo "run_audit: could not read the project's name from $PROJECT" >&2; exit 2; fi
+
 STARTED="$(date +%s)"
 say "audit of $PROJECT, level $LEVEL, ticket $TICKET, time limit ${LIMIT}s, command read from $CODE_DIR"
 
 # The run script holds the lock from here, so a restart that kills it is found
 # by the next start or relay pass.
 node "$REPO/scripts/lib/auditRun.mjs" adopt --pid "$$" >> "$LOG" 2>&1 || say "could not adopt the audit lock (the run goes on)"
+
+# A project's run reads its command and plugin from a Spirality release: mark the
+# release in use by THIS script (npm run audit has gone by now), so the relay's
+# release clean-up never removes it under the run. Cleared at the end.
+RELEASE_MARKED=""
+if [ "$(cd "$CODE_DIR" && pwd -P)" != "$(cd "$REPO" && pwd -P)" ]; then
+  if node "$REPO/scripts/lib/releaseCheckout.mjs" prepare --root "$REPO" --project "$PROJECT_SLUG" --pid "$$" --dry-run >> "$LOG" 2>&1; then RELEASE_MARKED=yes; else say "could not mark the release $CODE_DIR in use (the run goes on)"; fi
+fi
 
 PASS_TMP=""
 pass_tmp_make "$LANE" audit >> "$LOG" 2>&1 || PASS_TMP=""
@@ -107,7 +119,7 @@ read_lane_doppler_token
 [ -n "$LANE_DOPPLER_LINE" ] && say "$LANE_DOPPLER_LINE"
 
 PROMPT="$(cd "$REPO" && node -e 'const A=require("./lib/auditReport.js");process.stdout.write(A.auditPrompt({commandFile:process.argv[1],folder:process.argv[2],slug:process.argv[3],level:process.argv[4],ticket:process.argv[5],tmp:process.argv[6]}))' \
-  "$CODE_DIR/commands/audit/SKILL.md" "$PROJECT" "$(basename "$PROJECT")" "$LEVEL" "$TICKET" "$PASS_TMP")"
+  "$CODE_DIR/commands/audit/SKILL.md" "$PROJECT" "$PROJECT_SLUG" "$LEVEL" "$TICKET" "$PASS_TMP")"
 
 # A project's run is handed Spirality's plugin (skills and hooks) from the
 # release it is on, as its lanes are; Spirality's own run finds them in .claude/.
@@ -155,11 +167,12 @@ fi
 FINISH_FAILED=""
 finish_run
 if [ -n "$PASS_TMP" ]; then pass_tmp_remove "$PASS_TMP" >> "$LOG" 2>&1 || true; fi
+if [ -n "$RELEASE_MARKED" ]; then node "$REPO/scripts/lib/releaseCheckout.mjs" finish --root "$REPO" --pid "$$" >> "$LOG" 2>&1 || true; fi
 say "run ended${FINISH_FAILED:+ (the ticket could not be marked)}"
 # Last of all, the one-off job removes itself.
 if [ -n "$LABEL" ]; then
   rm -f "$LOG_DIR/$LABEL.plist"
   "${LAUNCHCTL_BIN:-launchctl}" remove "$LABEL" >> "$LOG" 2>&1
 fi
-[ -n "$FINISH_FAILED" ] && exit 1
+[ -n "$FINISH_FAILED" ] && exit 4
 exit 0

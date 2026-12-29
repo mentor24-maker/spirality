@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 import * as R from './auditRun.mjs';
 import { parseCard, validateCard } from './operatorCard.mjs';
 
-const A = createRequire(import.meta.url)('../../lib/auditReport.js');
+const require = createRequire(import.meta.url);
+const A = require('../../lib/auditReport.js');
 const START = Date.parse('2026-12-29T11:50:00Z');
 const NOW = START + 125 * 60_000;
 
@@ -35,7 +36,7 @@ const finished = (level = 'standard', n = 2) => A.reportDescription({
 
 /** A stand-in door holding one ticket. `body` is what the pass left in its description. */
 function fakeDoor(body, { failAsk = false, failDescribe = false, unreadable = false, stuckStatus = false } = {}) {
-  const st = { body, status: 'queued', cards: [], calls: [] };
+  const st = { body, status: 'queued', cards: [], calls: [], failAsk };
   const door = (args) => {
     st.calls.push(args[0]);
     const flag = (n) => args[args.indexOf(`--${n}`) + 1];
@@ -49,7 +50,7 @@ function fakeDoor(body, { failAsk = false, failDescribe = false, unreadable = fa
       return { status: 0, stdout: '', stderr: '' };
     }
     if (args[0] === 'ask') {
-      if (failAsk) return { status: 2, stdout: '', stderr: 'refused' };
+      if (st.failAsk) return { status: 2, stdout: '', stderr: 'refused' };
       const card = readFileSync(flag('body-file'), 'utf8');
       st.cards.push(card);
       if (!stuckStatus) st.status = 'needs your input';
@@ -277,4 +278,67 @@ test('the longest reason the report check can give still makes a card the ask va
   const worst = A.checkReport('AUDIT RUNNING: x\nnothing', 'standard');
   assert.ok(worst.problems.length >= 4);
   assert.deepEqual(cardProblems(A.failureCard({ level: 'deep', project: 'a-project-with-a-long-name', reason: worst.problems.join('; '), link: 'http://mac-mini.local:4180/t/SP-1234' })), []);
+});
+
+test('a report with a --- rule inside it is kept whole when the run ends', () => {
+  const body = finished('standard', 2).replace('### 1. Fix thing 1', '---\n\n### 1. Fix thing 1').replace('### 2. Fix thing 2', '---\n### 2. Fix thing 2\nafter the rule');
+  assert.equal(R.bodyOf(`id: DM-7\nstatus: queued\n---\n${body}\n  tracker: 3 request(s) this run\n`).trim(), body.trim());
+  const { door, st } = fakeDoor(body);
+  const r = R.endRun({ door, info: info(), outcome: { kind: 'exited', code: 0, usageLimit: false }, alarm: () => {}, now: NOW });
+  assert.equal(r.failed, false, r.say.join('\n'));
+  assert.ok(st.body.includes('after the rule'), 'the text after the rule is still there');
+  assert.ok(st.body.includes('### 2. Fix thing 2'));
+  assert.equal(st.status, 'needs your input');
+});
+
+test('a retry after a failed card leaves the kept report and the first line alone', (t) => {
+  const bad = finished('standard', 2).replace(/^Findings: 2$/m, 'Findings: 5');
+  const { door, st } = fakeDoor(bad, { failAsk: true });
+  const dir = tmp(t);
+  R.acquire(dir, info({ pid: 999999 }));
+  const first = R.endRun({ door, info: info(), outcome: { kind: 'exited', code: 0, usageLimit: false }, alarm: () => {}, now: NOW });
+  assert.equal(first.ok, false);
+  const kept = st.body;
+  assert.match(kept.split('\n')[0], /^AUDIT FAILED: .*incomplete report/);
+  st.failAsk = false;
+  const r = R.sweep({ logDir: dir, door: () => door, alarm: () => {}, alive: () => false, now: NOW, run: () => ({}) });
+  assert.equal(r.ok, true, r.say.join('\n'));
+  assert.equal(st.body, kept, 'the description was not rewritten');
+  assert.ok(st.body.includes('### 2. Fix thing 2'));
+  assert.equal(st.status, 'needs your input');
+  assert.match(st.cards[0], /incomplete report/, 'the card gives the real reason, not "cut off"');
+  assert.equal(R.readLock(dir), null);
+});
+
+test('a ticket already handed over frees the lock, and a clean-up that throws never keeps it', (t) => {
+  const { door, st } = fakeDoor(finished('standard', 2), { stuckStatus: true });
+  // The card was posted but its read-back failed: the ticket is in Needs your input, a second card is refused.
+  st.status = 'needs your input';
+  const dir = tmp(t);
+  const folder = tmp(t);
+  R.acquire(dir, info({ pid: 999999, folder }));
+  const r = R.sweep({ logDir: dir, door: () => door, alarm: () => {}, alive: () => false, now: NOW, run: () => { throw new Error('EACCES: cannot delete'); } });
+  assert.equal(r.ok, true, r.say.join('\n'));
+  assert.equal(st.cards.length, 0, 'no second card');
+  assert.equal(R.readLock(dir), null, 'the lock is free');
+  assert.ok(r.say.some((l) => /could not be cleaned up .*EACCES/.test(l)));
+  // Closed counts as handed over too.
+  st.status = 'closed';
+  R.acquire(dir, info({ pid: 999999 }));
+  assert.equal(R.sweep({ logDir: dir, door: () => door, alarm: () => {}, alive: () => false, now: NOW, run: () => ({}) }).ok, true);
+  assert.equal(R.readLock(dir), null);
+});
+
+test('a lock with no record yet is left alone for a minute, then cleared; records are written whole', (t) => {
+  const dir = tmp(t);
+  mkdirSync(R.lockPath(dir));
+  const now = Date.now();
+  assert.deepEqual(R.sweep({ logDir: dir, door: () => assert.fail('no door'), alarm: () => {}, alive: () => false, now }), { found: false });
+  const later = R.sweep({ logDir: dir, door: () => assert.fail('no door'), alarm: () => {}, alive: () => false, now: now + R.EMPTY_LOCK_GRACE_MS + 5000 });
+  assert.equal(later.found, true);
+  assert.equal(existsSync(R.lockPath(dir)), false);
+  R.acquire(dir, info());
+  R.update(dir, { adopted: false });
+  assert.equal(R.readLock(dir).adopted, false);
+  assert.deepEqual(require('node:fs').readdirSync(R.lockPath(dir)), ['info.json'], 'no temporary file is left behind');
 });

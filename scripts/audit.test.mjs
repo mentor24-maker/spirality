@@ -124,12 +124,16 @@ test('a failed write says so and exits 1; no success line', () => {
 
 test('a ticket that reads back wrong exits 1 and names the ticket', () => {
   const dir = scratchProject();
-  const r = run(['--project', dir], { door: fakeDoor({ mangle: (t) => t.replace('AUDIT RUNNING', 'Something else').replace('audit-report', 'x') }).door });
+  const f = fakeDoor({ mangle: (t) => t.replace('AUDIT RUNNING', 'Something else').replace('audit-report', 'x') });
+  const r = run(['--project', dir], { door: f.door });
   assert.equal(r.code, 1);
   assert.match(r.err, /DM-7 was filed but read back wrong/);
   assert.match(r.err, /lacks the audit-report tag/);
   assert.match(r.err, /does not say the audit is running/);
   assert.equal(r.out, '');
+  // The ticket did land: it is marked failed and the lock is freed, so it never keeps saying AUDIT RUNNING.
+  assert.match(f.ticket().body.split('\n')[0], /^AUDIT FAILED: .*read back wrong/);
+  assert.equal(existsSync(join(r.logDir, 'audit.lock')), false);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -201,9 +205,13 @@ test('npm eating --project and --level (no bare --) is refused with exit 2 and n
   assert.match(r.err, /npm run audit -- --project/);
   assert.equal(calls.length, 0);
   assert.equal(r.launched.length, 0);
-  // With arguments given, an npm_config variable is not in the way.
+  // One option eaten by npm is one lost, even when the other arrived.
   const dir = scratchProject();
-  assert.equal(run(['--project', dir], { door: fakeDoor().door, env: { npm_config_level: 'deep' } }).code, 0);
+  const half = run(['--level', 'deep'], { door: fakeDoor().door, env: { npm_config_project: dir } });
+  assert.equal(half.code, 2, 'the project npm took must not become an audit of Spirality');
+  assert.match(half.err, /npm took --project\/--level for itself/);
+  assert.equal(run(['--project', dir], { door: fakeDoor().door, env: { npm_config_level: 'deep' } }).code, 2);
+  assert.equal(run(['--project', dir, '--level', 'deep'], { door: fakeDoor().door, env: { npm_config_project: dir, npm_config_level: 'deep' } }).code, 0);
 });
 
 test('a second start while one runs, for any project, is refused and files nothing', () => {
@@ -306,4 +314,26 @@ test('the job file is not kept alive and carries the environment as values', () 
   assert.match(p, /<key>KeepAlive<\/key>\s*<false\/>/);
   assert.match(p, /<key>HOME<\/key>\s*<string>\/h<\/string>/);
   assert.match(p, /a&amp;b\.sh/);
+});
+
+test('--foreground: a run whose hand-over failed is left to the sweep, never marked failed here', () => {
+  const dir = scratchProject();
+  const f = fakeDoor();
+  const r = run(['--project', dir, '--foreground'], { door: f.door, launch: () => ({ ok: true, handoverFailed: true }) });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /handing DM-7 over failed/);
+  assert.equal(f.calls.some((c) => c[0] === 'describe' || c[0] === 'ask'), false, 'the ticket is not touched');
+  assert.equal(f.ticket().body.split('\n')[0].startsWith('AUDIT RUNNING'), true);
+  assert.notEqual(existsSync(join(r.logDir, 'audit.lock')), false, 'the lock stays for the sweep');
+});
+
+test('realLaunch attached: exit 4 from the run script is a failed hand-over, any other non-zero is a failed start', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'audit-test-'));
+  try {
+    const mk = (code) => { const f = join(dir, `s${code}.sh`); writeFileSync(f, `exit ${code}\n`); return f; };
+    const base = { foreground: true, folder: dir, level: 'light', ticket: 'DM-7', codeDir: dir, log: join(dir, 'x.log'), logDir: dir };
+    assert.deepEqual(realLaunch({ ...base, script: mk(0) }), { ok: true });
+    assert.deepEqual(realLaunch({ ...base, script: mk(4) }), { ok: true, handoverFailed: true });
+    assert.equal(realLaunch({ ...base, script: mk(1) }).ok, false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

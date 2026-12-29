@@ -136,7 +136,27 @@ export function realRelease({ folder, slug, logDir }) {
   return { ok: true, dir: first };
 }
 
-/** Is the pipeline or the project paused, or a usage limit in force? Returns null, or the reason. */
+/** The project's lane environment as `NAME=value` words, as the lanes hand it to its pause command. */
+function laneEnvPairs(env) {
+  const r = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'lib', 'laneSettings.mjs'), 'env'], { encoding: 'utf8', env, timeout: 60_000 });
+  if (r.status !== 0) return { error: (r.stderr || '').trim().split('\n')[0] || `exit ${r.status}` };
+  return { pairs: (r.stdout || '').split('\0').filter(Boolean) };
+}
+
+/** A usage limit or quiet window recorded for a lane name in a log folder: the reason, or null. */
+function policyHold({ laneName, logDir, env }) {
+  const policy = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'loop_policy.mjs'), 'check', '--lane', `${laneName}/audit`, '--dir', logDir, '--slug', laneName], { encoding: 'utf8', env, timeout: 60_000 });
+  const [action, seconds, ...rest] = (policy.stdout || '').trim().split(/\s+/);
+  if ((action === 'stand-down' || action === 'quiet') && Number(seconds) > 0) return `a usage limit or quiet window is in force: ${rest.join(' ').split(' — not starting')[0]}`;
+  return null;
+}
+
+/**
+ * Is the pipeline or the project paused, or a usage limit in force? Returns
+ * null, or the reason. The run signs in with Spirality's own Claude account and
+ * records its limits in Spirality's log folder (as every project's lanes do), so
+ * both the project's own record and Spirality's are read.
+ */
 export function realPaused({ folder, project }) {
   const env = { ...process.env, SPIRALITY_PROJECT: folder };
   const door = spawnSync(join(SPIRALITY_ROOT, 'scripts', 'pause_check.sh'), ['loop-build'], { encoding: 'utf8', env, timeout: 120_000 });
@@ -145,14 +165,22 @@ export function realPaused({ folder, project }) {
   if (cmd.status !== 0) return `the project's pause command could not be read (${(cmd.stderr || '').trim().split('\n')[0]})`;
   const argv = (cmd.stdout || '').split('\0').filter(Boolean);
   if (argv.length) {
-    const ran = spawnSync(argv[0], argv.slice(1), { encoding: 'utf8', cwd: folder, env, timeout: 120_000 });
-    if (ran.status !== 0) return `${project.slug} is paused (its pause command exited ${ran.status}${ran.stdout.trim() ? `: ${ran.stdout.trim().split('\n')[0]}` : ''})`;
+    const laneEnv = laneEnvPairs(env);
+    if (laneEnv.error) return `the project's lane environment could not be read (${laneEnv.error})`;
+    const ran = spawnSync('env', [...laneEnv.pairs, ...argv], { encoding: 'utf8', cwd: folder, env, timeout: 120_000 });
+    if (ran.status !== 0) {
+      const said = String(ran.stdout || '').trim().split('\n')[0];
+      const how = ran.status === null ? `could not be run${ran.error ? `: ${ran.error.message}` : ''}` : `exited ${ran.status}${said ? `: ${said}` : ''}`;
+      return `${project.slug} is treated as paused (its pause command ${how})`;
+    }
   }
-  const policy = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'loop_policy.mjs'), 'check', '--lane', `${project.laneName}/audit`, '--dir', project.logDir, '--slug', project.laneName], { encoding: 'utf8', env, timeout: 60_000 });
-  const [action, seconds, ...rest] = (policy.stdout || '').trim().split(/\s+/);
-  if ((action === 'stand-down' || action === 'quiet') && Number(seconds) > 0) return `a usage limit or quiet window is in force: ${rest.join(' ').split(' — not starting')[0]}`;
-  return null;
+  const own = loadProjectConfig({ project: SPIRALITY_ROOT, env: {} });
+  return policyHold({ laneName: project.laneName, logDir: project.logDir, env })
+    || policyHold({ laneName: own.laneName, logDir: own.logDir, env: { ...process.env, SPIRALITY_PROJECT: SPIRALITY_ROOT } });
 }
+
+/** run_audit.sh's exit code for a run whose hand-over (the report check, the card) failed. */
+export const HANDOVER_FAILED = 4;
 
 /** The label of the one-off launchd job for a report ticket. */
 const jobLabel = (ticket) => `com.spirality.audit.${String(ticket).toLowerCase().replace(/[^a-z0-9]/g, '')}`;
@@ -193,6 +221,8 @@ export function realLaunch({ foreground, folder, level, ticket, codeDir, log, lo
   const args = ['--project', folder, '--level', level, '--ticket', ticket, '--code-dir', codeDir, '--log', log];
   if (foreground) {
     const r = spawnSync('/bin/bash', [script, ...args], { stdio: 'inherit', env: process.env });
+    // 4 is "the run happened but its ticket could not be marked": the ticket is not ours to call failed, the next sweep ends it.
+    if (r.status === HANDOVER_FAILED) return { ok: true, handoverFailed: true };
     return r.status === 0 ? { ok: true } : { ok: false, why: `run_audit.sh exited ${r.status === null ? `on ${r.signal}` : r.status}` };
   }
   const label = given || jobLabel(ticket);
@@ -212,7 +242,7 @@ export function main(argv, deps = {}) {
   const parsed = parseArgs(argv);
   if (parsed.error) { err(`audit: ${parsed.error}. Nothing was filed.`); return 2; }
   // `npm run audit --project=<folder>` without the bare `--` is eaten by npm, which would audit Spirality at standard.
-  if (!argv.length && (env.npm_config_project || env.npm_config_level)) {
+  if ((env.npm_config_project && !parsed.flags.project) || (env.npm_config_level && !parsed.flags.level)) {
     err('audit: npm took --project/--level for itself, so they never reached the command. Write npm run audit -- --project <folder> --level <level> (note the bare --). Nothing was filed.');
     return 2;
   }
@@ -243,7 +273,16 @@ export function main(argv, deps = {}) {
   const taken = lock.acquire(logDir, { pid: process.pid, adopted: false, startedAt, folder, slug: project.slug, level: lvl.level, ticket: 'not yet filed', link: '', log: '' });
   if (!taken.ok) { err(`audit: ${lock.heldSentence(taken.held)}. One audit runs at a time. Nothing was filed.`); return 3; }
   const done = fileReport({ project, level: lvl.level, when, door: theDoor });
-  if (!done.ok) { lock.release(logDir); err(`audit: ${done.why}`); return 1; }
+  if (!done.ok) {
+    // A ticket that landed but read back wrong is marked failed (the lock keeps its id, so a failed marking is retried by a sweep).
+    if (!done.id) { lock.release(logDir); err(`audit: ${done.why}`); return 1; }
+    lock.update(logDir, { ticket: done.id, link: `${project.trackerUrl}/t/${done.id}` });
+    const info = lock.readLock(logDir);
+    const ended = info ? lock.endRun({ door: theDoor, info, outcome: { kind: 'not-started', why: done.why }, alarm }) : { ok: false };
+    if (ended.ok) lock.release(logDir);
+    err(`audit: ${done.why} ${done.id} says so${ended.ok ? '' : ' (and could not be marked; the next audit or relay pass tries again)'}.`);
+    return 1;
+  }
   const log = join(logDir, `audit-${done.id.toLowerCase()}.log`);
   lock.update(logDir, { ticket: done.id, link: done.link, log });
   out(`Filed ${done.id}: "${done.name}"`);
@@ -256,6 +295,10 @@ export function main(argv, deps = {}) {
     const ended = info ? lock.endRun({ door: theDoor, info, outcome: { kind: 'not-started', why: started.why }, alarm }) : { ok: false };
     if (ended.ok) lock.release(logDir);
     err(`audit: the audit could not be started: ${started.why}. ${done.id} says so${ended.ok ? '' : ' (and could not be marked; look at it by hand)'}.`);
+    return 1;
+  }
+  if (started.handoverFailed) {
+    err(`audit: the audit ran, but handing ${done.id} over failed (the run's own log says why); the ticket and the lock are left for the next audit or relay pass to end.`);
     return 1;
   }
   if (parsed.flags.foreground) out('  (The audit ran attached; the ticket says how it ended.)');

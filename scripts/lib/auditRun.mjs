@@ -25,7 +25,7 @@
  * Exit: 0 done (or nothing to do), 1 a write or read-back failed, 2 asked wrongly.
  */
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -39,6 +39,9 @@ export const SPIRALITY_ROOT = resolve(HERE, '..', '..');
 
 /** How long `npm run audit` may hold the lock before the run script adopts it. */
 export const LAUNCH_GRACE_MS = 5 * 60_000;
+
+/** How long a lock with no record is left alone, in case it is being taken right now. */
+export const EMPTY_LOCK_GRACE_MS = 60_000;
 
 export const lockPath = (logDir) => join(logDir, 'audit.lock');
 const infoPath = (logDir) => join(lockPath(logDir), 'info.json');
@@ -68,15 +71,22 @@ export function acquire(logDir, info) {
     if (e.code !== 'EEXIST') throw e;
     return { ok: false, held: readLock(logDir) || { unreadable: true } };
   }
-  writeFileSync(infoPath(logDir), JSON.stringify(info));
+  writeRecord(logDir, info);
   return { ok: true };
+}
+
+/** Write the record whole or not at all: a sweep reading it at that moment sees the old one or the new one, never half. */
+function writeRecord(logDir, info) {
+  const tmp = `${infoPath(logDir)}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(info));
+  renameSync(tmp, infoPath(logDir));
 }
 
 /** Change fields of the held lock's record. */
 export function update(logDir, fields) {
   const now = readLock(logDir);
   if (!now) return false;
-  writeFileSync(infoPath(logDir), JSON.stringify({ ...now, ...fields }));
+  writeRecord(logDir, { ...now, ...fields });
   return true;
 }
 
@@ -99,8 +109,11 @@ export function heldSentence(info) {
 
 /** The text after the `---` line of a door `get`, or ''. */
 export function bodyOf(getOutput) {
-  const parts = String(getOutput || '').split(/^---$/m);
-  return (parts[1] || '').replace(/^\n/, '').replace(/\n+[ \t]*tracker: \d+ request[^\n]*\s*$/, '');
+  // Only the FIRST `---` line ends the header: a report may hold rules of its own.
+  const text = String(getOutput || '');
+  const m = /^---$/m.exec(text);
+  if (!m) return '';
+  return text.slice(m.index + m[0].length).replace(/^\n/, '').replace(/\n+[ \t]*tracker: \d+ request[^\n]*\s*$/, '');
 }
 
 /** The status line of a door `get`, lowercase, or ''. */
@@ -108,6 +121,9 @@ export function statusOf(getOutput) {
   const m = /^status:\s*(.+?)\s*$/m.exec(String(getOutput || ''));
   return m ? m[1].toLowerCase() : '';
 }
+
+/** Statuses in which a report ticket is already handed over (or finished): nothing more to end. */
+const HANDED_OVER = new Set(['needs your input', 'ready to launch', 'live', 'closed', 'done']);
 
 /** Does the door's output show the usage limit message Claude prints? */
 export function sawUsageLimit(text) {
@@ -176,6 +192,13 @@ export function endRun({ door, info, outcome, alarm, now = Date.now() }) {
     return { ok: false, failed: true, say };
   }
   const text = bodyOf(got.stdout);
+  // Already handed to Dane (or closed): a card posted whose read-back failed, or a
+  // ticket he has dealt with. A second card is refused, so the lock would never go.
+  if (HANDED_OVER.has(statusOf(got.stdout))) {
+    say.push(`${info.ticket} is already ${statusOf(got.stdout)}, so there is nothing left to hand over`);
+    return { ok: true, failed: false, say };
+  }
+  const alreadyFailed = A.firstLine(text).startsWith(A.FAILED_PREFIX);
   let reason = '';
   if (outcome.kind === 'not-started') reason = `it could not be started: ${outcome.why}`;
   else if (outcome.kind === 'cut-off') reason = 'the run was cut off before it finished (the Mini restarted or the process was stopped)';
@@ -193,6 +216,16 @@ export function endRun({ door, info, outcome, alarm, now = Date.now() }) {
   if (!reason && !report) {
     const check = A.checkReport(text, level);
     if (check.ok) report = check; else reason = `it filed an incomplete report: ${check.problems.join('; ')}`;
+  }
+  if (reason && alreadyFailed) {
+    // The first line already says why it failed, and the text below it is the report kept: leave both, retry only the card.
+    const said = /did not finish: (.*?)\. It ran for /.exec(A.firstLine(text));
+    const shown = said ? said[1] : reason;
+    const problem = askBack(door, info.ticket, A.failureCard({ level, project: info.slug, reason: shown, link }));
+    try { alarm(`audit ${level} of ${info.slug} (${info.ticket}): ${shown}`); } catch (e) { say.push(`the failed-job alarm could not be raised (${e.message})`); }
+    say.push(`FAILED: ${shown}`);
+    if (problem) { say.push(`and the ticket could not be marked: ${problem}`); return { ok: false, failed: true, say }; }
+    return { ok: true, failed: true, say };
   }
   if (reason) {
     const p = A.mountainParts(new Date(Number(info.startedAt)));
@@ -217,6 +250,11 @@ export function cleanUp(info, { run = spawnSync } = {}) {
   if (info.folder && existsSync(info.folder)) run('git', ['-C', info.folder, 'worktree', 'prune'], { encoding: 'utf8' });
 }
 
+/** cleanUp that never throws: a folder that cannot be deleted is a line to say, not a reason to keep the lock. */
+function cleanUpSaying(info, say, run) {
+  try { cleanUp(info, { run }); } catch (e) { say.push(`the run's leftovers could not be cleaned up (${e.message}); remove ${info.tmp || 'its temporary folder'} by hand`); }
+}
+
 /**
  * Find a run whose process is gone and end it as cut off. Returns
  * { found: false } when there is none to end. The lock is freed only once the
@@ -225,16 +263,30 @@ export function cleanUp(info, { run = spawnSync } = {}) {
 export function sweep({ logDir, door, alarm, alive = realAlive, now = Date.now(), run = spawnSync }) {
   const info = readLock(logDir);
   if (!info || info.unreadable) {
-    if (existsSync(lockPath(logDir)) && !info) { release(logDir); return { found: true, ok: true, say: ['an audit lock with no readable record was cleared'] }; }
+    if (existsSync(lockPath(logDir)) && !info) {
+      // A lock being taken has no record for a moment: only an old one with none is cleared.
+      let age = Infinity;
+      try { age = now - statSync(lockPath(logDir)).mtimeMs; } catch { /* gone already */ }
+      if (age < EMPTY_LOCK_GRACE_MS) return { found: false };
+      release(logDir);
+      return { found: true, ok: true, say: ['an audit lock with no readable record was cleared'] };
+    }
     return { found: false };
   }
   if (holderLive(info, { now, alive })) return { found: false };
   // `npm run audit` stopped between taking the lock and filing the ticket: nothing to mark, so the lock goes.
-  if (!/^[A-Za-z][A-Za-z0-9]*-\d+$/.test(String(info.ticket || ''))) { release(logDir); cleanUp(info, { run }); return { found: true, ok: true, say: [`the lock of a ${info.level} audit of ${info.slug} that filed no ticket was cleared`] }; }
+  if (!/^[A-Za-z][A-Za-z0-9]*-\d+$/.test(String(info.ticket || ''))) {
+    release(logDir);
+    const said = [`the lock of a ${info.level} audit of ${info.slug} that filed no ticket was cleared`];
+    cleanUpSaying(info, said, run);
+    return { found: true, ok: true, say: said };
+  }
   const r = endRun({ door: door(info.folder), info, outcome: { kind: 'cut-off' }, alarm, now });
-  cleanUp(info, { run });
+  // The lock is freed first: a clean-up that fails must never keep every later audit out.
   if (r.ok) release(logDir);
-  return { found: true, ...r, say: [`the ${info.level} audit of ${info.slug} (${info.ticket}) had no process any more`, ...r.say] };
+  const said = [`the ${info.level} audit of ${info.slug} (${info.ticket}) had no process any more`, ...r.say];
+  cleanUpSaying(info, said, run);
+  return { found: true, ...r, say: said };
 }
 
 // ---- command line ----
@@ -300,9 +352,9 @@ async function cli(argv) {
   const outFile = arg(argv, 'out');
   const usageLimit = argv.includes('--usage-limit') || (outFile && existsSync(outFile) ? sawUsageLimit(readFileSync(outFile, 'utf8')) : false);
   const r = endRun({ door: doorFor(info.folder), info, outcome: { kind: 'exited', code, usageLimit: code !== 0 && usageLimit }, alarm: realAlarm(info.log) });
-  for (const l of r.say) console.log(`[audit] ${l}`);
-  cleanUp(info);
   if (r.ok) release(logDir);
+  cleanUpSaying(info, r.say, spawnSync);
+  for (const l of r.say) console.log(`[audit] ${l}`);
   return r.ok ? 0 : 1;
 }
 
