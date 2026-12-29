@@ -16,7 +16,7 @@
  *   3. takes the one lock, files the report ticket in THAT project's queue
  *      through the door (named, typed, tagged, marked hand-run only, first line
  *      saying the audit is running), and reads it back;
- *   4. starts the audit as a one-off launchd job that removes itself when done
+ *   4. starts the audit as a one-off launchd job (not kept alive) that removes itself when done
  *      (scripts/run_audit.sh), prints the ticket's link and returns. With
  *      `--foreground` it runs the same script attached instead, for tests and
  *      for watching.
@@ -157,23 +157,52 @@ export function realPaused({ folder, project }) {
 /** The label of the one-off launchd job for a report ticket. */
 const jobLabel = (ticket) => `com.spirality.audit.${String(ticket).toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 
+const xml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The one-off job's property list: it runs once at load and is NOT kept alive,
+ * so a script that exits early (a bad level, a file that will not load) or is
+ * killed is never started again (`launchctl submit` restarts a job every ten
+ * seconds, and its `-e` is the error-log path, not an environment value).
+ */
+export function jobPlist({ label, argv, out, env }) {
+  const strings = (list) => list.map((v) => `    <string>${xml(v)}</string>`).join('\n');
+  const pairs = Object.entries(env).map(([k, v]) => `    <key>${xml(k)}</key>\n    <string>${xml(v)}</string>`).join('\n');
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">', '<dict>',
+    `  <key>Label</key>\n  <string>${xml(label)}</string>`,
+    `  <key>ProgramArguments</key>\n  <array>\n${strings(argv)}\n  </array>`,
+    `  <key>EnvironmentVariables</key>\n  <dict>\n${pairs}\n  </dict>`,
+    `  <key>StandardOutPath</key>\n  <string>${xml(out)}</string>`,
+    `  <key>StandardErrorPath</key>\n  <string>${xml(out)}</string>`,
+    '  <key>RunAtLoad</key>\n  <true/>',
+    '  <key>KeepAlive</key>\n  <false/>',
+    '</dict>', '</plist>', '',
+  ].join('\n');
+}
+
 /**
  * Start run_audit.sh: attached when `foreground`, otherwise as a one-off
- * launchd job (`launchctl submit`), which the script removes when it ends.
+ * launchd job (a property list loaded into the user's domain, not kept alive),
+ * which the script removes when it ends. `script` is a test's stand-in.
  * Returns { ok } or { ok: false, why }.
  */
-export function realLaunch({ foreground, folder, level, ticket, codeDir, log, logDir }) {
-  const script = join(SPIRALITY_ROOT, 'scripts', 'run_audit.sh');
+export function realLaunch({ foreground, folder, level, ticket, codeDir, log, logDir, script = join(SPIRALITY_ROOT, 'scripts', 'run_audit.sh'), label: given }) {
   const args = ['--project', folder, '--level', level, '--ticket', ticket, '--code-dir', codeDir, '--log', log];
   if (foreground) {
     const r = spawnSync('/bin/bash', [script, ...args], { stdio: 'inherit', env: process.env });
     return r.status === 0 ? { ok: true } : { ok: false, why: `run_audit.sh exited ${r.status === null ? `on ${r.signal}` : r.status}` };
   }
-  const label = jobLabel(ticket);
+  const label = given || jobLabel(ticket);
   const out = join(logDir, `audit-${String(ticket).toLowerCase()}.launchd.log`);
-  const env = ['PATH', 'HOME', 'DOPPLER_BIN', 'CLAUDE_BIN'].filter((k) => process.env[k]).flatMap((k) => ['-e', `${k}=${process.env[k]}`]);
-  const r = spawnSync(process.env.LAUNCHCTL_BIN || 'launchctl', ['submit', '-l', label, '-o', out, '-e', out, ...env, '--', '/bin/bash', script, ...args, '--label', label], { encoding: 'utf8', timeout: 60_000 });
-  if (r.status !== 0) return { ok: false, why: `launchctl submit failed (exit ${r.status}): ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
+  const plist = join(logDir, `${label}.plist`);
+  const env = Object.fromEntries(['PATH', 'HOME', 'DOPPLER_BIN', 'CLAUDE_BIN', 'AUDIT_LOG_DIR'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
+  writeFileSync(plist, jobPlist({ label, argv: ['/bin/bash', script, ...args, '--label', label], out, env }));
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 501;
+  const r = spawnSync(process.env.LAUNCHCTL_BIN || 'launchctl', ['bootstrap', `gui/${uid}`, plist], { encoding: 'utf8', timeout: 60_000 });
+  if (r.status !== 0) { rmSync(plist, { force: true }); return { ok: false, why: `launchctl bootstrap failed (exit ${r.status}): ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` }; }
   return { ok: true, label };
 }
 

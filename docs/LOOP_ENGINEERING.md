@@ -763,7 +763,7 @@ In order, `scripts/audit.mjs`: ends any run a restart cut off; refuses (exit
 `<logDir>/audit.lock`), the pipeline or the project is paused, a usage limit is
 in force, or the project's Spirality release has no `commands/audit/SKILL.md`;
 files the report ticket (`lib/auditReport.js`); and starts `scripts/run_audit.sh`
-as a one-off launchd job (`launchctl submit`) that removes itself when done.
+as a one-off launchd job (a property list that is not kept alive) that removes itself when done.
 Nothing new is installed, so nobody reruns the installer.
 
 `run_audit.sh` signs in as the lanes do (`scripts/lib/lane_signin.sh`), makes

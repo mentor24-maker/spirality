@@ -142,6 +142,13 @@ if [ "$CODE" -ne 0 ] && [ -f "$REPO/scripts/loop_runner_delay.mjs" ]; then
     USAGE_LIMITED=yes
     case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
     mark_account_out "$GUARD_SECONDS" "$GUARD_WHY"
+  elif [ "$GUARD_KIND" = "model-limit" ]; then
+    # A limit on ONE model is that model's, never the account's: recorded the
+    # way the lanes record it (loop_runner.sh), and still a usage limit here.
+    USAGE_LIMITED=yes
+    case "$GUARD_SECONDS" in ""|*[!0-9]*) GUARD_SECONDS=0 ;; esac
+    case "$GUARD_WHY" in ""|*[!a-z]*) GUARD_WHY="" ;; esac
+    if [ -n "$GUARD_WHY" ] && [ "$GUARD_SECONDS" -gt 0 ]; then mark_model_out "$GUARD_SECONDS" "$GUARD_WHY"; fi
   fi
 fi
 
@@ -150,6 +157,9 @@ finish_run
 if [ -n "$PASS_TMP" ]; then pass_tmp_remove "$PASS_TMP" >> "$LOG" 2>&1 || true; fi
 say "run ended${FINISH_FAILED:+ (the ticket could not be marked)}"
 # Last of all, the one-off job removes itself.
-if [ -n "$LABEL" ]; then "${LAUNCHCTL_BIN:-launchctl}" remove "$LABEL" >> "$LOG" 2>&1; fi
+if [ -n "$LABEL" ]; then
+  rm -f "$LOG_DIR/$LABEL.plist"
+  "${LAUNCHCTL_BIN:-launchctl}" remove "$LABEL" >> "$LOG" 2>&1
+fi
 [ -n "$FINISH_FAILED" ] && exit 1
 exit 0

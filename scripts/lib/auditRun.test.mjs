@@ -231,3 +231,50 @@ test('the command line: adopt records the process, sweep with no lock prints not
   assert.equal(s.status, 0);
   assert.equal(s.stdout, '');
 });
+
+test('a good report left on the ticket by a run swept as cut off is handed over, not wiped', (t) => {
+  const { door, st } = fakeDoor(finished('standard', 2));
+  const dir = tmp(t);
+  R.acquire(dir, info({ pid: 999999 }));
+  const al = alarms();
+  const r = R.sweep({ logDir: dir, door: () => door, alarm: al.alarm, alive: () => false, now: NOW, run: () => ({}) });
+  assert.equal(r.ok, true);
+  assert.match(st.body.split('\n')[0], /^Scope:/);
+  assert.equal(st.status, 'needs your input');
+  assert.equal(al.said.length, 0);
+  assert.equal(R.readLock(dir), null);
+  assert.deepEqual(cardProblems(st.cards[0]), []);
+});
+
+test('a report that fails only the shape check keeps its text below the failure line', () => {
+  const bad = finished('standard', 2).replace(/^Findings: 2$/m, 'Findings: 5');
+  const { door, st } = fakeDoor(bad);
+  const r = R.endRun({ door, info: info(), outcome: { kind: 'exited', code: 0, usageLimit: false }, alarm: () => {}, now: NOW });
+  assert.equal(r.failed, true);
+  const lines = st.body.split('\n');
+  assert.match(lines[0], /^AUDIT FAILED: .*incomplete report/);
+  assert.ok(st.body.includes('### 2. Fix thing 2'), 'the report text is kept');
+  assert.ok(st.body.includes('Fix thing 1'));
+});
+
+test('a lock whose ticket was never filed is cleared by the next sweep', (t) => {
+  const { door } = fakeDoor('x', { unreadable: true });
+  const dir = tmp(t);
+  R.acquire(dir, info({ pid: 999999, adopted: false, startedAt: START, ticket: 'not yet filed', link: '' }));
+  const r = R.sweep({ logDir: dir, door: () => door, alarm: () => {}, alive: () => false, now: NOW, run: () => ({}) });
+  assert.equal(r.found, true);
+  assert.equal(r.ok, true);
+  assert.match(r.say[0], /filed no ticket/);
+  assert.equal(R.readLock(dir), null);
+});
+
+test('the longest reason the report check can give still makes a card the ask validator accepts', () => {
+  const none = 'Bottom line only.';
+  const reason = `it filed an incomplete report: ${A.checkReport(none, 'standard').problems.join('; ')}; ${'a code fence is never closed, so findings after it cannot be read; '.repeat(2)}and more`;
+  assert.ok(reason.split(/\s+/).length > 60, 'the reason under test is long');
+  const card = A.failureCard({ level: 'standard', project: 'a-project', reason, link: 'http://mac-mini.local:4180/t/SP-123' });
+  assert.deepEqual(cardProblems(card), []);
+  const worst = A.checkReport('AUDIT RUNNING: x\nnothing', 'standard');
+  assert.ok(worst.problems.length >= 4);
+  assert.deepEqual(cardProblems(A.failureCard({ level: 'deep', project: 'a-project-with-a-long-name', reason: worst.problems.join('; '), link: 'http://mac-mini.local:4180/t/SP-1234' })), []);
+});

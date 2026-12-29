@@ -120,7 +120,7 @@ test('a pass that wrote no report is an incomplete run', (t) => {
 test('a usage limit is named as such in the first line', (t) => {
   const w = world(t, 'echo "Claude usage limit reached. Your limit will reset at 3pm."; exit 1');
   assert.equal(w.go().status, 0);
-  assert.match(w.ticket().body.split('\n')[0], /^AUDIT FAILED: .*(met a Claude usage limit|the Claude pass exited with code 1)/);
+  assert.match(w.ticket().body.split('\n')[0], /^AUDIT FAILED: .*met a Claude usage limit/);
 });
 
 test('a short level name that is not one is refused at once', (t) => {

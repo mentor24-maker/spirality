@@ -182,15 +182,22 @@ export function endRun({ door, info, outcome, alarm, now = Date.now() }) {
   else if (outcome.code === 124) reason = `it was stopped at its ${A.LEVELS[level].timeLimitHours}-hour time limit`;
   else if (outcome.usageLimit) reason = 'it met a Claude usage limit';
   else if (outcome.code !== 0) reason = `the Claude pass exited with code ${outcome.code}`;
+  // A report that is on the ticket and passes the check is handed over even when
+  // the run could not say so (the tracker was down once, then the run was swept
+  // as cut off): the hours it took are never wiped for a late failure.
   let report = null;
-  if (!reason) {
+  if (outcome.kind === 'cut-off' && !A.isUnfinished(text)) {
+    const check = A.checkReport(text, level);
+    if (check.ok) { report = check; reason = ''; }
+  }
+  if (!reason && !report) {
     const check = A.checkReport(text, level);
     if (check.ok) report = check; else reason = `it filed an incomplete report: ${check.problems.join('; ')}`;
   }
   if (reason) {
     const p = A.mountainParts(new Date(Number(info.startedAt)));
     const startedText = info.startedAt ? `${p.year}-${String(p.month).padStart(2, '0')}-${p.day} at ${p.time} ${p.zone}` : '';
-    const problem = describeBack(door, info.ticket, A.failedDescription({ level, reason, startedText, took }))
+    const problem = describeBack(door, info.ticket, A.failedDescription({ level, reason, startedText, took, keep: A.isUnfinished(text) ? '' : text }))
       || askBack(door, info.ticket, A.failureCard({ level, project: info.slug, reason, link }));
     try { alarm(`audit ${level} of ${info.slug} (${info.ticket}): ${reason}`); } catch (e) { say.push(`the failed-job alarm could not be raised (${e.message})`); }
     say.push(`FAILED: ${reason}`);
@@ -222,6 +229,8 @@ export function sweep({ logDir, door, alarm, alive = realAlive, now = Date.now()
     return { found: false };
   }
   if (holderLive(info, { now, alive })) return { found: false };
+  // `npm run audit` stopped between taking the lock and filing the ticket: nothing to mark, so the lock goes.
+  if (!/^[A-Za-z][A-Za-z0-9]*-\d+$/.test(String(info.ticket || ''))) { release(logDir); cleanUp(info, { run }); return { found: true, ok: true, say: [`the lock of a ${info.level} audit of ${info.slug} that filed no ticket was cleared`] }; }
   const r = endRun({ door: door(info.folder), info, outcome: { kind: 'cut-off' }, alarm, now });
   cleanUp(info, { run });
   if (r.ok) release(logDir);

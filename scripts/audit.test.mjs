@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { main, parseArgs, readProject } from './audit.mjs';
+import { jobPlist, main, parseArgs, readProject, realLaunch } from './audit.mjs';
 
 const WHEN = new Date('2026-12-29T11:50:00Z');
 const SCRIPT = fileURLToPath(new URL('./audit.mjs', import.meta.url));
@@ -278,4 +278,32 @@ test('a launch that fails says so on the ticket, frees the lock and exits 1', ()
   assert.equal(f.ticket().status, 'needs your input');
   assert.match(f.ticket().card, /Your move: Close/);
   assert.equal(existsSync(join(r.logDir, 'audit.lock')), false);
+});
+
+test('the one-off job really starts under launchd, with its environment, and is never started twice', { skip: process.platform !== 'darwin' }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'audit-test-'));
+  const label = `com.spirality.audit.test${process.pid}${Date.now()}`;
+  t.after(() => {
+    spawnSync('launchctl', ['remove', label]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  // A stand-in for run_audit.sh: notes each start and the environment it was given, then exits 2 (a failure launchd must not retry).
+  const script = join(dir, 'stand-in.sh');
+  writeFileSync(script, `#!/bin/bash\necho "start HOME=$HOME PATH_SET=\${PATH:+yes} args=$*" >> "${dir}/starts.txt"\nexit 2\n`);
+  spawnSync('chmod', ['755', script]);
+  const r = realLaunch({ foreground: false, folder: dir, level: 'light', ticket: 'DM-7', codeDir: dir, log: join(dir, 'x.log'), logDir: dir, script, label });
+  assert.deepEqual(r, { ok: true, label });
+  for (let i = 0; i < 50 && !existsSync(join(dir, 'starts.txt')); i += 1) await new Promise((res) => setTimeout(res, 200));
+  assert.ok(existsSync(join(dir, 'starts.txt')), 'the job never ran the script');
+  await new Promise((res) => setTimeout(res, 13_000)); // longer than launchd's ten-second restart of a kept-alive job
+  const starts = readFileSync(join(dir, 'starts.txt'), 'utf8').trim().split('\n');
+  assert.equal(starts.length, 1, `the script was started ${starts.length} times`);
+  assert.match(starts[0], new RegExp(`HOME=${process.env.HOME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} PATH_SET=yes args=--project .* --level light --ticket DM-7 .* --label ${label}$`));
+});
+
+test('the job file is not kept alive and carries the environment as values', () => {
+  const p = jobPlist({ label: 'com.x.y', argv: ['/bin/bash', 'a&b.sh'], out: '/tmp/o.log', env: { HOME: '/h', PATH: '/p' } });
+  assert.match(p, /<key>KeepAlive<\/key>\s*<false\/>/);
+  assert.match(p, /<key>HOME<\/key>\s*<string>\/h<\/string>/);
+  assert.match(p, /a&amp;b\.sh/);
 });
