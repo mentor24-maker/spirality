@@ -248,3 +248,34 @@ test('--btn-flat-ink is gone from the tracker, and no rule still writes a size t
     || (d.selector === 'th, td' && d.property === 'padding' && d.value === '0.5rem 0.85rem'));
   assert.deepEqual(same, []);
 });
+
+/** The cards and pods UI_DOCTRINE section 2's "Corners" gives the 20px corner (SP-783). */
+const CARD_SELECTORS = [
+  '.title-row .pipeline-pod', '.filed-pod', 'section.add-task', '.ticket-box', '.files-made', '.comment',
+  '.steps-card', '.description', '.setup-next', 'details.colex', 'details.group',
+];
+/** The round "i" buttons: 24px squares with the small corner (rulebook 3.8). */
+const INFO_BUTTONS = ['button.section-info', '.quick .status-info', 'section.add-task .suggest-next button.suggestion-info-open'];
+
+test('each card and pod outside Reporting uses the container corner (SP-783)', () => {
+  const wrong = CARD_SELECTORS.map((sel) => {
+    const found = outsideRoot.filter((d) => d.selector === sel && d.property === 'border-radius').map((d) => d.value.trim());
+    return found.length === 1 && found[0] === 'var(--radius-container)' ? null : `${sel}: ${found.join(' | ') || '(no corner)'}`;
+  }).filter(Boolean);
+  assert.deepEqual(wrong, []);
+});
+
+test('a description inside the ticket box draws no corner of its own (SP-783)', () => {
+  const inner = outsideRoot.filter((d) => d.selector === '.ticket-box > .description' && d.property === 'border-radius');
+  assert.deepEqual(inner.map((d) => d.value.trim()), ['0']);
+});
+
+test('the three "i" buttons are 24px squares with the small corner (SP-783)', () => {
+  const wrong = [];
+  for (const sel of INFO_BUTTONS) {
+    const get = (p) => outsideRoot.filter((d) => d.selector === sel && d.property === p).map((d) => d.value.trim()).join('');
+    if (get('border-radius') !== 'var(--radius-sm)') wrong.push(`${sel}: corner ${get('border-radius') || '(none)'}`);
+    if (get('width') !== 'var(--icon-btn-size-sm)' || get('height') !== 'var(--icon-btn-size-sm)') wrong.push(`${sel}: not a ${'--icon-btn-size-sm'} square`);
+  }
+  assert.deepEqual(wrong, []);
+});
