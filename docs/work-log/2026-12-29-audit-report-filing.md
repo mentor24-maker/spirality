@@ -1,0 +1,8 @@
+## 2026-12-29 — Add the npm run audit command that runs an audit on the Mini
+
+First part of "run an audit on the Mini". An audit ends with one report ticket, and several later pieces (the background run, and the step that files the findings Dane picks) must agree on what that ticket looks like. This change writes that shape down once and adds the command that files the ticket.
+
+- `lib/auditReport.js` holds the three levels (light, standard, deep) with how many findings each report may hold and how long a run may take, the ticket's name, tag and type, the two fixed marker lines, the text a ticket carries while the audit is running, the scope line that heads a finished report, and a check that a finished report has its scope line and its findings under numbered headings.
+- `npm run audit -- --project <folder> --level light|standard|deep` files that ticket in the named project's queue (Spirality's own by default), reads it back and prints its link. It starts no audit yet; the background run, one-at-a-time lock, time limits and failure handling come in the next ticket.
+
+Nothing project-specific is written into the code: the project's name and tracker address come from its own manifest.

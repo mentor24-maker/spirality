@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "clickup": "node scripts/with_doppler.mjs node scripts/clickup.mjs",
+    "audit": "node scripts/audit.mjs",
     "tracker:account": "node scripts/with_doppler.mjs node --no-warnings tracker/account.mjs",
     "tracker:import": "node scripts/with_doppler.mjs node tracker/import.mjs",
     "tracker:snapshot": "node scripts/with_doppler.mjs node tracker/clickupSnapshot.mjs",
