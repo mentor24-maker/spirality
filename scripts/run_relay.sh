@@ -495,7 +495,7 @@ fi
 # health report itself: alarm while database files wait, ok only after a read
 # that found none, warn when it could not read. `--every` is this relay's own
 # wake time, so a stopped relay shows Cannot Tell. A project with no database
-# folder writes nothing. Its own time limit (a few seconds in practice: two
+# folder has its old report removed (never replaced by an ok). Its own time limit (a few seconds in practice: two
 # key reads and one web call, so the 480-second pass is not squeezed, and it
 # runs on every pass); it never changes this pass's verdict or stops it. A dry
 # run prints and writes nothing.

@@ -15,10 +15,14 @@
  *   ok          ok, only when production was read and nothing is missing
  *   cannot-tell warn, "could not read production: <reason>"; a warn keeps
  *               the banner, as the contract says
- *   none        nothing is written (the project has no database folder)
+ *   none        the project names no database folder: its old report is
+ *               removed (`health-report --clear`, SP-845), never replaced by an
+ *               `ok`, since production was not read. A manifest that cannot be
+ *               read, and a database folder with no reader settings, clear
+ *               nothing.
  *
  * `--every` is the relay's own gap, so a relay that stopped shows Cannot Tell.
- * Exit 0 written and read back (or nothing to write), 1 the report did not
+ * Exit 0 written and read back, or cleared (or nothing there to clear), 1 the report did not
  * save, 2 bad usage or a bad manifest. A secret value is never in a note: the
  * reader scrubs every reason of the values it fetched.
  */
@@ -68,14 +72,25 @@ export function reportFor(answer) {
   }
 }
 
+/** The door acts for the project it is told of; without this it would use SPIRALITY_PROJECT or Spirality (SP-845 review). */
+function doorEnv(project) {
+  return project ? { ...process.env, SPIRALITY_PROJECT: project } : process.env;
+}
+
+/** The door's clear for the Production SQL report. Its words go to the log. */
+export function clearThroughDoor({ cwd = resolve(HERE, '..'), project } = {}) {
+  const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'health-report', '--check', PRODUCTION_SQL_CHECK, '--clear'], { cwd, env: doorEnv(project), encoding: 'utf8', timeout: 60_000 });
+  return { code: r.status ?? 1, said: `${r.stdout || ''}${r.stderr || ''}`.trim() };
+}
+
 /** Whole minutes for a gap in seconds, never less than 1, never past the door's limit. */
 export function everyMinutes(seconds) {
   return Math.min(MAX_EVERY, Math.max(1, Math.ceil(seconds / 60)));
 }
 
 /** The default way to say it: the door, from the folder this script lives in. Its words go to the log. */
-export function sayThroughDoor(report, { cwd = resolve(HERE, '..') } = {}) {
-  const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'health-report', '--check', PRODUCTION_SQL_CHECK, '--state', report.state, '--every', String(report.every), '--note', report.note], { cwd, encoding: 'utf8', timeout: 60_000 });
+export function sayThroughDoor(report, { cwd = resolve(HERE, '..'), project } = {}) {
+  const r = spawnSync('npm', ['run', '--silent', 'clickup', '--', 'health-report', '--check', PRODUCTION_SQL_CHECK, '--state', report.state, '--every', String(report.every), '--note', report.note], { cwd, env: doorEnv(project), encoding: 'utf8', timeout: 60_000 });
   return { code: r.status ?? 1, said: `${r.stdout || ''}${r.stderr || ''}`.trim() };
 }
 
@@ -99,10 +114,19 @@ export async function main(argv, deps = {}) {
   }
   const answer = await checkProductionSql({ root, sqlPaths: config.sqlPaths, productionSql: config.productionSql }, deps.reader ?? {});
   const report = reportFor(answer);
-  if (!report) { log(`production-sql: nothing to report: ${answer.reason}`); return 0; }
+  if (!report) {
+    if (dry) { log(`production-sql: would clear any old "${PRODUCTION_SQL_CHECK}" report: ${answer.reason}`); return 0; }
+    const { code, said } = (deps.clear ?? clearThroughDoor)({ project: root });
+    if (code !== 0) {
+      log(`production-sql: FAILED — the old "${PRODUCTION_SQL_CHECK}" report was not cleared (the door exited ${code}). ${said}`.trim());
+      return 1;
+    }
+    log(`production-sql: ${answer.reason}; ${/\bcleared\b/.test(said) ? 'the old report was cleared and read back as gone' : 'there was no old report to clear'}`);
+    return 0;
+  }
   report.every = everyMinutes(seconds);
   if (dry) { log(`production-sql: would report ${report.state} (every ${report.every} min): ${report.note}`); return 0; }
-  const { code, said } = (deps.say ?? sayThroughDoor)(report);
+  const { code, said } = (deps.say ?? sayThroughDoor)(report, { project: root });
   if (code !== 0) {
     log(`production-sql: FAILED — the "${PRODUCTION_SQL_CHECK}" report (${report.state}) was not saved (the door exited ${code}). ${said}`.trim());
     return 1;

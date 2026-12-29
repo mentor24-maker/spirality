@@ -183,6 +183,7 @@ export function createClickupTracker({ token, apiBase, timeoutMs, log = console.
     allPipelineControls: async () => unsupported('the pipeline controls are kept only in the tracker; this project\'s tickets are on ClickUp, where there are none to read.'),
     // Spirality's releases are a record in the tracker (SP-265); ClickUp keeps none.
     healthReports: async () => unsupported('health reports are kept only in the tracker; this project\'s tickets are on ClickUp.'),
+    clearHealth: async () => unsupported('health reports are kept only in the tracker; this project\'s tickets are on ClickUp.'),
     reportHealth: async () => unsupported('health reports are kept only in the tracker; this project\'s tickets are on ClickUp.'),
     releases: async () => unsupported('which Spirality release each project runs is kept only in the tracker; this project\'s tickets are on ClickUp.'),
     projectRelease: async () => unsupported('which Spirality release each project runs is kept only in the tracker; this project\'s tickets are on ClickUp.'),

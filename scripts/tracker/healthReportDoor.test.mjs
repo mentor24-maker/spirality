@@ -149,3 +149,78 @@ test('health-reports exits 1 and prints nothing when the reports cannot be read'
     assert.match(r.err, /health reports/);
   } finally { await f.cleanup(); }
 });
+
+// ── --clear (SP-845) ────────────────────────────────────────────────────────
+
+test('health-report --clear removes only that check in that project, reads it back and exits 0', async () => {
+  const f = await fixture();
+  try {
+    await f.door(REPORT);
+    await f.door(['health-report', '--check', 'Other', '--state', 'ok', '--every', '5']);
+    f.store.recordHealthReport({ project: 'beta', check: 'Drive Sign-In', state: 'alarm', note: '', every: 60, actor: f.machine.id });
+    const r = await f.door(['health-report', '--check', 'Drive Sign-In', '--clear']);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^Drive Sign-In\tcleared/);
+    assert.match(r.err, /cleared, read back as gone/);
+    assert.deepEqual(f.store.healthReports('alpha').map((x) => x.check), ['Other']);
+    assert.deepEqual(f.store.healthReports('beta').map((x) => x.check), ['Drive Sign-In']);
+  } finally { await f.cleanup(); }
+});
+
+test('health-report --clear with nothing there exits 0 and says so, every time', async () => {
+  const f = await fixture();
+  try {
+    for (let i = 0; i < 2; i++) {
+      const r = await f.door(['health-report', '--check', 'Production SQL', '--clear']);
+      assert.equal(r.code, 0, r.err);
+      assert.match(r.out, /^Production SQL\tnone/);
+      assert.match(r.err, /nothing to clear/);
+    }
+  } finally { await f.cleanup(); }
+});
+
+test('health-report --clear is refused (exit 2) with --state, --every or --note, or with no --check, and removes nothing', async () => {
+  const f = await fixture();
+  try {
+    await f.door(REPORT);
+    for (const extra of [['--state', 'ok'], ['--every', '5'], ['--note', 'x']]) {
+      const r = await f.door(['health-report', '--check', 'Drive Sign-In', '--clear', ...extra]);
+      assert.equal(r.code, 2, extra.join(' '));
+      assert.equal(r.out, '');
+    }
+    assert.equal((await f.door(['health-report', '--clear'])).code, 2);
+    assert.equal(f.store.healthReports('alpha').length, 1);
+  } finally { await f.cleanup(); }
+});
+
+for (const [what, method, broken] of [
+  ['the delete fails', 'forgetHealthReport', () => { throw new Error('disk is full'); }],
+  ['the report is still there on read-back', 'forgetHealthReport', () => ({ project: 'alpha', check: 'Drive Sign-In', cleared: true })],
+]) {
+  test(`health-report --clear exits non-zero with no success line when ${what}`, async () => {
+    const f = await fixture({
+      wrap: (store) => new Proxy(store, { get: (s, key) => (key === method ? broken : typeof s[key] === 'function' ? s[key].bind(s) : s[key]) }),
+    });
+    try {
+      await f.door(REPORT);
+      const r = await f.door(['health-report', '--check', 'Drive Sign-In', '--clear']);
+      assert.equal(r.code, 1, r.err);
+      assert.equal(r.out, '');
+      assert.doesNotMatch(r.err, /read back as gone/);
+    } finally { await f.cleanup(); }
+  });
+}
+
+test('the clear endpoint refuses a person (403) and a loop sign-in for a project it cannot see', async () => {
+  const f = await fixture();
+  try {
+    await f.door(REPORT);
+    const res = await fetch(`${f.url}/health-reports/alpha?check=${encodeURIComponent('Drive Sign-In')}`, {
+      method: 'DELETE', headers: { authorization: `Bearer ${f.store.issueToken(f.human.id)}` },
+    });
+    assert.equal(res.status, 403);
+    assert.equal(f.store.healthReports('alpha').length, 1);
+    const none = await fetch(`${f.url}/health-reports/nowhere?check=X`, { method: 'DELETE', headers: { authorization: `Bearer ${f.machineToken}` } });
+    assert.ok([403, 404].includes(none.status), String(none.status));
+  } finally { await f.cleanup(); }
+});

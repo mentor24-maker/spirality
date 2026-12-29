@@ -3100,6 +3100,26 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       });
     },
 
+    /**
+     * Remove one check's health report from a project: only that
+     * check's row, never another check's or another project's. Only a loop
+     * sign-in may (`not-allowed`). Read back that the row is gone; removing a
+     * report that was not there succeeds with `cleared: false`.
+     */
+    forgetHealthReport({ project, check, actor }) {
+      const name = typeof check === 'string' ? check.trim() : '';
+      if (!name) throw new StoreError('bad-field', 'name the check to clear. Nothing was removed.');
+      return transaction(() => {
+        const p = this.getProject(project);
+        if (!p) throw new StoreError('unknown-project', `no project "${project}".`);
+        requireActor(actor, 'the reporter');
+        if (this.getActor(actor)?.kind !== 'machine') throw new StoreError('not-allowed', 'only a loop sign-in clears a check\'s report; a person may not.');
+        const r = db.prepare('DELETE FROM health_reports WHERE project = ? AND check_name = ?').run(p.slug, name);
+        if (this.healthReports(p.slug).some((x) => x.check === name)) throw new StoreError('write-failed', `the "${name}" report for ${p.slug} is still kept.`);
+        return { project: p.slug, check: name, cleared: num(r.changes) > 0 };
+      });
+    },
+
     /** The 'YYYY-MM-DD' (Mountain time) a project's morning production-SQL text last went, or null. */
     productionSqlTextDay(project) {
       return db.prepare('SELECT day FROM production_sql_texts WHERE project = ?').get(String(project))?.day ?? null;

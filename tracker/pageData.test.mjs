@@ -313,3 +313,21 @@ test('a project\'s overview carries the Details page\'s stage counts and the Rep
     } finally { done(); }
   });
 }
+
+test('forgetHealthReport removes only that check in that project, and a person may not (SP-845)', async () => {
+  const { openStore } = await import('./store.mjs');
+  const store = openStore(':memory:');
+  const human = store.createActor({ kind: 'human', name: 'Dana' });
+  const machine = store.createActor({ kind: 'machine', name: 'Loop' });
+  store.createProject({ slug: 'a', name: 'A', prefix: 'AA', operator: human.id });
+  store.createProject({ slug: 'b', name: 'B', prefix: 'BB', operator: human.id });
+  for (const [project, check] of [['a', 'Production SQL'], ['a', 'Other'], ['b', 'Production SQL']]) {
+    store.recordHealthReport({ project, check, state: 'alarm', note: 'x', every: 10, actor: machine.id });
+  }
+  assert.throws(() => store.forgetHealthReport({ project: 'a', check: 'Production SQL', actor: human.id }), (e) => e.code === 'not-allowed');
+  assert.deepEqual(store.forgetHealthReport({ project: 'a', check: 'Production SQL', actor: machine.id }), { project: 'a', check: 'Production SQL', cleared: true });
+  assert.deepEqual(store.healthReports('a').map((r) => r.check), ['Other']);
+  assert.deepEqual(store.healthReports('b').map((r) => r.check), ['Production SQL']);
+  assert.equal(store.forgetHealthReport({ project: 'a', check: 'Production SQL', actor: machine.id }).cleared, false);
+  store.close();
+});
