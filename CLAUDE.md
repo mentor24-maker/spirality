@@ -105,10 +105,16 @@ in that project's queue, substrate work goes here, never mixed.
    features, so the loop runs on any Mac and could run elsewhere.
 9. **Spirality's own work stays near 25 percent of the weekly quota.**
    Substrate work is reactive: a fix for something that actually broke, with
-   the alarm that would have caught it. No further review-style bug hunts or
-   speculative hardening; the rest of the quota goes to the projects, which
-   also surface the next real platform bugs. Dane set this on SP-530,
+   the alarm that would have caught it. One exception: one audit of Spirality
+   a month is allowed ("audit" is the newer name for a bug hunt). It reads
+   only what changed since the last audit, counts inside the cap below, and
+   Dane picks which findings become tickets. A deep audit of Spirality runs
+   only when Dane asks for one. Speculative hardening and any other
+   review-style hunt stay barred; the rest of the quota goes to the projects,
+   which also surface the next real platform bugs. Dane set this on SP-530,
    "Spirality's own work has no quota limit: add a rule capping it at about 10
    to 15 percent of the weekly quota, for fixes to real incidents only"
    (2026-12-06). Dane raised the cap to about 25 percent on SP-543
-   (2026-12-07). The percentage is an estimate, not a measurement.
+   (2026-12-07). Dane allowed the monthly audit on SP-848, "Allow a monthly
+   audit of Spirality in engineering rule 9" (2026-12-28); the cap did not
+   change. The percentage is an estimate, not a measurement.
