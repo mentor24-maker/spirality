@@ -512,6 +512,12 @@ dialog.
   Move:", "Holds Up:") and its spoken label ends "; hung up:" and the reason.
   When the check has not run for 15 minutes, both pages say so in one line, so
   no dots never wrongly means no hangups.
+- **On the List, a hung-up ticket's whole row is pink and its red dot sits
+  under the Ticket number** (SP-817). The pink is the `--hangup-row-bg` token,
+  it stays pink under the mouse, and every word in the row keeps 4.5 to 1
+  contrast on it (`cssTokens.test.mjs`). The dot is a focusable mark: rest the
+  mouse on it or tab to it and the shared popup gives the same reason lines as
+  the tile popup.
 - **A style written for a container must not reach the user's text inside
   it** (StarCaster DOCTRINE §5.36): ticket descriptions and comments keep their
   own formatting.
