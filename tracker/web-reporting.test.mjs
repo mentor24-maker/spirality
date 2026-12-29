@@ -18,7 +18,6 @@ import { pageScript } from './pageScripts.mjs';
 import { mountainDate, addDays } from './progressReport.mjs';
 import { renderProjectPicker } from './web/render.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
-import * as dialog from './web/page-dialog.mjs';
 
 // ── Reporting ────────────────────────────────────────────────────────────────
 
@@ -1540,10 +1539,14 @@ test('Reporting: one report reads each ticket\'s comments and events from the da
   } finally { r.done(); }
 });
 
-/** readWithin out of the page script, run with a stand-in fetch. */
-function readWithinWith(fetch) {
-  const source = /\nasync function readWithin\([\s\S]*?\n\}\n/.exec(pageScript())[0];
-  return new Function('fetch', 'READ_TIMEOUT_MS', `${source}; return readWithin;`)(fetch, 20);
+/** The page script's own readWithin, api and onReporting, run with a stand-in fetch; `page.at` is the address he is on. */
+function readsWith(fetch, page = { at: '/reporting' }) {
+  const app = pageScript();
+  const take = (name) => new RegExp(`\\n(?:async )?function ${name}\\([\\s\\S]*?\\n\\}\\n`).exec(app)[0];
+  const parts = [/\nconst onReporting = [^\n]*\n/, /\nclass LeftReporting [^\n]*\n/, /\nclass SignedOut [^\n]*\n/, /\nclass Refused [\s\S]*?\n\}\n/].map((p) => p.exec(app)[0]);
+  const location = { get pathname() { return page.at; } };
+  return new Function('fetch', 'location', `const READ_TIMEOUT_MS = 20; let recording = null; let writing = 0; const giveUpIfAsking = () => {};
+    ${parts.join('')} ${take('readWithin')} ${take('api')} return { api, LeftReporting };`)(fetch, location);
 }
 
 /** A fetch that never answers, only stopping when it is given up. */
@@ -1552,20 +1555,52 @@ const stalled = (path, { signal }) => new Promise((ok, no) => {
   signal.addEventListener('abort', () => { clearTimeout(alive); no(signal.reason); });
 });
 
-test('The page: a read that stalls is asked once more, then says the tracker did not answer', async () => {
+test('Reporting: a read that stalls is asked once more, then says the tracker did not answer', async () => {
   let asked = 0;
-  await assert.rejects(readWithinWith((...a) => { asked += 1; return stalled(...a); })('/reports', {}), /The tracker did not answer\. Reload the page to try again\./);
+  await assert.rejects(readsWith((...a) => { asked += 1; return stalled(...a); }).api('GET', '/reports'), /The tracker did not answer\. Reload the page to try again\./);
   assert.equal(asked, 2);
   asked = 0;
-  const { json } = await readWithinWith((...a) => { asked += 1; return asked === 1 ? stalled(...a) : Promise.resolve(Response.json({ ok: 1 })); })('/reports', {});
-  assert.deepEqual(json, { ok: 1 });
+  const { api } = readsWith((...a) => { asked += 1; return asked === 1 ? stalled(...a) : Promise.resolve(Response.json({ ok: 1 })); });
+  assert.deepEqual(await api('GET', '/reports'), { ok: 1 });
 });
 
-test('The page: a read refused at once is not asked again, and an answer that is not JSON is null', async () => {
+test('Reporting: a read refused at once is not asked again, and a refusal or an answer that is not JSON reads as before', async () => {
   let asked = 0;
-  await assert.rejects(readWithinWith(() => { asked += 1; return Promise.reject(new TypeError('Failed to fetch')); })('/reports', {}), /Failed to fetch/);
+  await assert.rejects(readsWith(() => { asked += 1; return Promise.reject(new TypeError('Failed to fetch')); }).api('GET', '/reports'), /Failed to fetch/);
   assert.equal(asked, 1);
-  assert.equal((await readWithinWith(() => Promise.resolve(new Response('<p>')))('/reports', {})).json, null);
+  await assert.rejects(readsWith(async () => new Response('<p>')).api('GET', '/reports'), /not JSON/);
+  await assert.rejects(readsWith(async () => Response.json({ message: 'no such type' }, { status: 400 })).api('GET', '/reports'), (e) => e.status === 400 && e.message === 'no such type');
+});
+
+test('Only Reporting\'s reads have the time limit: another page\'s read, and any write, is one plain fetch', async () => {
+  for (const [at, method] of [['/docs', 'GET'], ['/reporting/usage', 'GET'], ['/tasks', 'GET'], ['/reporting', 'PUT']]) {
+    const seen = [];
+    await readsWith(async (path, options) => { seen.push(options); return Response.json({}); }, { at }).api(method, '/x');
+    assert.equal(seen.length, 1, at);
+    assert.ok(!('signal' in seen[0]), `${method} on ${at} has no limit`);
+  }
+});
+
+test('Reporting: a stalled read he has moved on from is dropped, whether it fails, answers late or is signed out', async () => {
+  for (const second of [stalled, async () => Response.json({ ok: 1 }), async () => new Response('{}', { status: 401 })]) {
+    const page = { at: '/reporting' };
+    let asked = 0;
+    const { api, LeftReporting } = readsWith((...a) => { asked += 1; if (asked === 2) page.at = '/tasks'; return asked === 1 ? stalled(...a) : second(...a); }, page);
+    await assert.rejects(api('GET', '/reports'), LeftReporting);
+  }
+  const page = { at: '/reporting' };
+  let asked = 0;
+  const { api, LeftReporting } = readsWith((...a) => { asked += 1; page.at = '/tasks'; return stalled(...a); }, page);
+  await assert.rejects(api('GET', '/reports'), LeftReporting);
+  assert.equal(asked, 1, 'and not asked again once he has left');
+});
+
+test('Reporting: route() and a filter pick stay silent once a newer draw or another page took their place', () => {
+  const app = pageScript();
+  assert.match(app, /if \(began\.reporting && \(began\.seq !== drawSeq \|\| began\.address !== here\(\)\)\) return false;/);
+  assert.match(app, /await drawReporting\(\);\s*\/\/[^\n]*\n\s*if \(began\.address !== here\(\)\) return false;/);
+  assert.equal((app.match(/if \(mine !== drawn\) return;\n(?:\s*\/\/[^\n]*\n)?\s*if \(!onReporting\(\)\) return;/g) ?? []).length, 3, 'after each read, before anything is drawn or kept');
+  assert.match(app, /const mine = drawn \+ 1;\s*\/\/[^\n]*\n\s*drawReporting\(project, picked, kind\)\.catch\(\(err\) => \{ if \(mine !== drawn \|\| !onReporting\(\)\) return undefined; old\?\.removeAttribute\('inert'\);/);
 });
 
 /** boot.js run on a stand-in page; `kept` is the tab's session storage, `answers(n)` whether the tracker answers try n, waits pass at once. */
@@ -1630,20 +1665,6 @@ test('Reporting: only a refused Type falls back to Any; a read with no answer ke
   assert.match(pageScript(), /if \(!\(err instanceof Refused && err\.status === 400\) \|\| chosen !== undefined \|\| !type\) throw err;\s*type = '';/);
 });
 
-test('Settings: a save that went through but could not be read back is never told as "Not saved"', () => {
-  const app = pageScript();
-  const source = /\nfunction unreadBack\([\s\S]*?\n\}\n/.exec(app)[0];
-  class SignedOut extends Error {}
-  class NotReadBack extends Error {}
-  const unreadBack = new Function('SignedOut', 'NotReadBack', `${source}; return unreadBack;`)(SignedOut, NotReadBack);
-  assert.throws(() => unreadBack(new Error('The tracker did not answer.')), (e) => e instanceof NotReadBack && /^Sent to the tracker, but it could not be read back\./.test(e.message));
-  assert.throws(() => unreadBack(new SignedOut()), SignedOut);
-  assert.match(app, /err instanceof NotReadBack \? err\.message : `Not saved: /, 'the stage colours');
-  const move = app.slice(app.indexOf('const moveRelease'), app.indexOf('const save = async', app.indexOf('const moveRelease')));
-  assert.match(move, /\.catch\(unreadBack\);/);
-  assert.ok(move.indexOf('err instanceof NotReadBack') > 0 && move.indexOf('err instanceof NotReadBack') < move.indexOf('`Not saved: '), 'a release move');
-});
-
 test('The page: once app.mjs has started, boot.js leaves the page alone; index.html loads it first and the server serves it', async () => {
   const page = bootOn();
   page.started.started = 'yes';
@@ -1658,67 +1679,6 @@ test('The page: once app.mjs has started, boot.js leaves the page alone; index.h
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type'), /^text\/javascript/);
   } finally { await f.cleanup(); }
-});
-
-/** route()'s api, drawAgain and drawPicked out of the page script; `ask(path)` answers each read. */
-function drawsWith(ask) {
-  const app = pageScript();
-  const take = (name) => new RegExp(`\\n(?:async )?function ${name}\\([\\s\\S]*?\\n\\}\\n`).exec(app)[0];
-  const page = { shown: 'Reporting' };
-  class SignedOut extends Error {}
-  const make = new Function('dialog', 'readWithin', 'SignedOut', 'Refused', 'showError', 'drawSignIn', 'here', `
-    const { HeldByQuestion, giveUpIfAsking, giveUpIfLeft, drawBegins, drawEnds, leaveDraws } = dialog;
-    let recording = null; let writing = 0; let drawing = 0; let lastDrawn = null;
-    ${take('api')} ${take('drawAgain')} ${take('drawPicked')}
-    return { api, drawPicked, leaveDraws };`);
-  const made = make(dialog, async (path) => ({ res: { ok: true, status: 200 }, json: await ask(path) }), SignedOut, class extends Error {},
-    (err) => { page.shown = err.message; }, () => { page.shown = 'sign in'; }, () => '/reporting');
-  return { page, SignedOut, ...made, pick: (path) => made.drawPicked(async () => { page.shown = await made.api('GET', path); }) };
-}
-
-/** A read answered by hand. */
-const byHand = () => { const h = {}; h.answer = new Promise((ok, no) => { h.ok = ok; h.no = no; }); return h; };
-
-test('The page: a stalled read left behind by a move to another page never replaces that page, failing or answering late', async () => {
-  for (const end of [(h) => h.no(new Error('The tracker did not answer.')), (h) => h.ok('old figures')]) {
-    const held = byHand();
-    const d = drawsWith(() => held.answer);
-    const old = d.pick('/reports');
-    d.leaveDraws(); // what route() does first
-    d.page.shown = 'Tasks, with a title typed';
-    end(held);
-    await old;
-    assert.equal(d.page.shown, 'Tasks, with a title typed');
-  }
-  const app = pageScript();
-  assert.match(app, /const began = [^\n]*\n\s*leaveDraws\(\);\n\s*drawBegins\(reads\);/, 'route() leaves the older draws behind');
-  assert.match(app, /if \(isLeft\(reads\) && !\(err instanceof SignedOut\)\) return false;/, 'and says nothing for one that was');
-});
-
-test('The page: a filter pick that stalls never replaces a newer pick; with no newer one it is told, and a sign-out always is', async () => {
-  const reads = { feature: byHand(), any: byHand() };
-  const d = drawsWith((path) => reads[path].answer);
-  const first = d.pick('feature');
-  const second = d.pick('any');
-  reads.any.ok('Any figures');
-  await second;
-  reads.feature.no(new Error('The tracker did not answer.'));
-  await first;
-  assert.equal(d.page.shown, 'Any figures');
-  const alone = drawsWith(async () => { throw new Error('The tracker did not answer.'); });
-  await alone.pick('any');
-  assert.equal(alone.page.shown, 'The tracker did not answer.');
-  const out = drawsWith(async () => { throw new out.SignedOut(); });
-  await out.pick('any');
-  assert.equal(out.page.shown, 'sign in');
-});
-
-test('The page: every filter pick on Reporting, Tasks and the Console draws through drawPicked', () => {
-  for (const file of ['page-reporting.mjs', 'page-tasks.mjs', 'page-console.mjs']) {
-    const source = readFileSync(WEB(file), 'utf8');
-    assert.match(source, /drawPicked\(\(\) => draw/, file);
-    assert.doesNotMatch(source, /drawSignIn\(\) : showError\(err\)/, file);
-  }
 });
 
 test('Tasks by Day: each bar\'s list is as long as its number, with a Type picked, one project, All Projects and all time (SP-784)', () => {

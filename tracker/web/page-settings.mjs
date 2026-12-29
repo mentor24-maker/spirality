@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { escapeHtml, renderPipelineControls, renderSqlHandoffs, drainLine, refusalMemory } from './render.mjs';
-import { api, setTitle, main, showMessage, onMessageClosed, SignedOut, NotReadBack, unreadBack, drawSignIn, action } from './app.mjs';
+import { api, setTitle, main, showMessage, onMessageClosed, SignedOut, drawSignIn, action } from './app.mjs';
 import { drawAiAccount } from './page-account.mjs';
 import { copyText } from './page-tasks.mjs';
 import { askFirst } from './page-dialog.mjs';
@@ -108,13 +108,13 @@ export async function drawSettings() {
     try {
       await api('PUT', '/stage-colours', { colours: chosen });
       // Read back before saying it worked.
-      const back = await api('GET', '/stage-colours').catch(unreadBack);
+      const back = await api('GET', '/stage-colours');
       const wrong = back.stages.filter((s) => s.colour !== (chosen[s.status] ?? null));
       if (wrong.length) throw new Error(`the tracker read back different colours for ${wrong.map((s) => s.status).join(', ')}.`);
       showMessage({ kind: 'success', text: 'Saved: the colours are stored on the tracker.' }, { afterSave: true });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; the colours were not saved.');
-      showMessage({ kind: 'error', text: err instanceof NotReadBack ? err.message : `Not saved: ${err.message}` });
+      showMessage({ kind: 'error', text: `Not saved: ${err.message}` });
     }
     button.disabled = false;
   });
@@ -329,7 +329,7 @@ function drawPipelineControls(box, views) {
       const answer = await api('POST', `/releases/${encodeURIComponent(slug)}/${action}`, {});
       const to = answer.saved?.to;
       // Read back before saying it worked.
-      const back = await api('GET', `/pipeline-controls/${encodeURIComponent(slug)}`).catch(unreadBack);
+      const back = await api('GET', `/pipeline-controls/${encodeURIComponent(slug)}`);
       const now = back.release?.current?.release ?? null;
       if (!to || now !== to) throw new Error(`the tracker read it back as ${now ?? 'no release'}, not ${to ?? 'the one asked for'}.`);
       views = views.map((v) => (v.project.slug === slug ? back : v));
@@ -340,8 +340,6 @@ function drawPipelineControls(box, views) {
       if (err instanceof SignedOut) { memory.succeed(id); return drawSignIn('You were signed out; the release was not changed.'); }
       // Nothing is redrawn: the page stays as it was, the buttons come back and the refusal is written beside them now.
       buttonsNow().forEach((b, i) => { b.disabled = wasOff[i] ?? false; });
-      // The move was made and only the read-back failed, so it is not a refusal to keep beside the row.
-      if (err instanceof NotReadBack) { memory.succeed(id); showMessage({ kind: 'error', text: err.message, id }, { inPlace: true }); return; }
       memory.refuse(id, '', `Not saved: ${err.message}`);
       markRefused(memory.refusals().find((r) => r.id === id));
       showMessage({ kind: 'error', text: `Not saved: ${err.message}`, id }, { inPlace: true });

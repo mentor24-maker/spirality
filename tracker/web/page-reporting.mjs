@@ -10,7 +10,7 @@
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
 import { askFirst, keepHeld } from './page-dialog.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, me, Refused, SignedOut, drawSignIn, showError, drawPicked, showMessage, putTrail, when, statusName } from './app.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, me, Refused, onReporting, SignedOut, drawSignIn, showError, showMessage, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -151,15 +151,19 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     return api('GET', reportsPath(slug, range, type));
   });
   if (mine !== drawn) return;
+  // Nor over another page, when he has left this one.
+  if (!onReporting()) return;
   reportChosen = { type: r.type ?? '', preset: range.preset, from: range.from, to: range.to };
   keepFilters(REPORT_FILTERS_KEY, reportChosen);
   // What the system costs each month; null when it cannot be read, and the tiles then use the old $100.
   const costs = await api('GET', '/monthly-costs').catch((err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; });
   if (mine !== drawn) return;
+  if (!onReporting()) return;
   // The Tasks by Day annotations for this project (every one the reader may see on All Projects); null when they could not be read.
   const annotationRead = await api('GET', `/day-annotations${slug ? `?project=${encodeURIComponent(slug)}` : ''}`)
     .then((x) => ({ list: x.annotations, may: x.canAnnotate === true }), (err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; });
   if (mine !== drawn) return;
+  if (!onReporting()) return;
   setTitle('Reporting · Tracker');
   // The one timeframe's figures; null on a range that could not be asked for, so every cell is left empty.
   const f = r.custom ?? null;
@@ -319,7 +323,9 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     // The old chart takes no clicks while the new figures load: a dialog opened on it would be wiped by the redraw.
     const old = main.querySelector('.productivity-chart');
     old?.setAttribute('inert', '');
-    drawPicked(() => drawReporting(project, picked, kind));
+    const mine = drawn + 1;
+    // A pick that fails after a newer one, or on a page he has left, says nothing and leaves the chart to the newer.
+    drawReporting(project, picked, kind).catch((err) => { if (mine !== drawn || !onReporting()) return undefined; old?.removeAttribute('inert'); return err instanceof SignedOut ? drawSignIn() : showError(err); });
   };
   const picked = () => ({ preset: timeframePicker.value, from: fromPicker.value, to: toPicker.value });
   timeframePicker.addEventListener('change', () => {

@@ -11,7 +11,7 @@ import { noProjectsLine, escapeHtml, renderListHeadings, renderListSearch, listC
 import { keptFilters, keepFilters, api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
-import { askFirst, keepHeld } from './page-dialog.mjs';
+import { askFirst } from './page-dialog.mjs';
 
 /** What a redraw was asked to say (`done` or `problem`) goes on the message strip, once, after the page is drawn. */
 export function report(done, problem) {
@@ -96,7 +96,7 @@ export async function drawProjects(done = '', problem = '') {
   const [{ projects, canEditMembers = false, yourProjectsOnly = false }, setups] = await Promise.all([
     api('GET', '/projects'),
     // Projects mid-setup; a tracker that cannot read setups (or a loop's sign-in) shows none.
-    me?.kind === 'human' ? api('GET', '/setup').catch((err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return { setups: [] }; }) : { setups: [] },
+    me?.kind === 'human' ? api('GET', '/setup').catch((err) => { if (err instanceof SignedOut) throw err; return { setups: [] }; }) : { setups: [] },
   ]);
   setTitle('Projects · Tracker');
   const selected = savedProject();
@@ -703,7 +703,7 @@ export async function drawSetup(slug) {
   const name = setupName(setup);
   // The finished box links its first ticket: the lowest-numbered on its board.
   const firstTicketId = setup.finished
-    ? await api('GET', `/projects/${encodeURIComponent(setup.project)}/board`).then(firstTicket, (err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; })
+    ? await api('GET', `/projects/${encodeURIComponent(setup.project)}/board`).then(firstTicket, (err) => { if (err instanceof SignedOut) throw err; return null; })
     : null;
   setTitle(`Set Up ${name} · Tracker`);
   main.innerHTML = `

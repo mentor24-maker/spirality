@@ -25,7 +25,7 @@ test('the Settings page is in the header after Reporting and Users, lists the st
   assert.doesNotMatch(draw, /'Queued'|'Requested'|'Live'/);
   assert.match(draw, /type="color"/);
   assert.match(draw, /chosen\[tr\.dataset\.status\] = null;/, 'Clear sets no colour');
-  assert.match(draw, /await api\('PUT', '\/stage-colours', \{ colours: chosen \}\);\s*\/\/ Read back before saying it worked\.\s*const back = await api\('GET', '\/stage-colours'\)\.catch\(unreadBack\);/);
+  assert.match(draw, /await api\('PUT', '\/stage-colours', \{ colours: chosen \}\);\s*\/\/ Read back before saying it worked\.\s*const back = await api\('GET', '\/stage-colours'\);/);
   assert.match(draw, /showMessage\(\{ kind: 'error', text: `Not saved: \$\{err\.message\}`, id \}, \{ inPlace: true \}\);/, 'a refused Save is said in the message strip (SP-323)');
   assert.match(draw, /escapeHtml\(s\.status\)/);
   assert.match(app, /markNav\(reporting \? 'reporting' : settings \? 'settings' :/);
