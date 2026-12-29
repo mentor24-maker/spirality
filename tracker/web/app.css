@@ -946,6 +946,9 @@ section.add-task .closest .reason { display: block; font-size: var(--text-sm); f
 /* A label with its "i" button beside it (SP-719). */
 section.add-task .label-info { display: flex; align-items: center; gap: var(--space-2); }
 section.add-task .pane-head { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
+section.add-task .pane-switch { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; justify-content: space-between; }
+section.add-task .pane-switch .suggest-switch { margin-left: auto; }
+section.add-task:has(.suggest-switch[aria-pressed="true"]) :is(.title-mode, .pane-priority) { display: none; }
 section.add-task .suggest-next > .hint { margin-top: 0.75rem; }
 section.add-task .suggest-next .row:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
 section.add-task .suggest-next .file-row button.suggest-run { margin-left: auto; }

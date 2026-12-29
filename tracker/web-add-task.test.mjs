@@ -45,7 +45,7 @@ test('a request filed from the page lands in Requested, unassigned, under Dane, 
 test('the Add Task box on the Tasks page files into the project shown, in Requested as typed, keeps the text when refused or signed out, and is gone from the header', () => {
   const app = pageScript();
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
-  assert.match(wire, /api\('POST', `\/projects\/\$\{encodeURIComponent\(into\)\}\/tickets`, \{\s*name: picked, description: description\.value, status: 'Requested',\s*\}\)/);
+  assert.match(wire, /api\('POST', `\/projects\/\$\{encodeURIComponent\(into\)\}\/tickets`, \{\s*name: picked, description: description\.value, status: 'Requested', \.\.\.\(priority\.value \? \{ priority: priority\.value \} : \{\}\),\s*\}\)/);
   assert.ok(!/assignee/.test(wire), 'a request is filed unassigned');
   assert.match(wire, /say\(`Not filed: \$\{err\.message\}`, 'error'\);/);
   assert.match(wire, /localStorage\.setItem\(DRAFT_KEY,/);
@@ -189,7 +189,7 @@ test('the Add Task box has a Suggest a Title / Write My Own Title toggle: Sugges
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
   // The toggle, first in the form, in Title Case (docs/UI_DOCTRINE.md).
-  assert.match(draw, /<form class="request fields"\$\{suggesting \? ' hidden' : ''\}>\s*<div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">\s*<label><input type="radio" name="title-mode" value="suggest"> Suggest a Title<\/label>\s*<label><input type="radio" name="title-mode" value="own"> Write My Own Title<\/label>\s*<\/div>/);
+  assert.match(draw, /<div class="pane-switch">\s*<div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">\s*<label><input type="radio" name="title-mode" value="suggest"> Suggest a Title<\/label>\s*<label><input type="radio" name="title-mode" value="own"> Write My Own Title<\/label>\s*<\/div>\s*<button type="button" class="btn btn-save suggest-switch"/);
   // The Title field sits in its own wrapper, required only while it shows.
   assert.match(draw, /<div class="own-title">\s*<label for="title">Title<\/label>\s*<input id="title" type="text" class="field-long">\s*<\/div>/);
   assert.doesNotMatch(draw, /<input id="title" type="text" required>/, 'never required while hidden: the browser would refuse the submit');
@@ -217,7 +217,7 @@ test('SP-303, SP-730: the open Add Task box has a green Suggest button after the
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText')) + addTaskBox(app);
   // One box: the button sits in its head row, after the picker when there is one.
   assert.equal((draw.match(/<section class="add-task"/g) || []).length, 1, 'one Add Task box');
-  assert.match(draw, /<div class="pane-head">\s*<div class="pane-project fields">[\s\S]*?<\/div><\/div>\s*<button type="button" class="btn btn-save suggest-switch" aria-pressed="\$\{suggesting\}">\$\{suggestSwitchWord\(suggesting\)\}<\/button>\s*<\/div>/, 'the picker is on every page, a project\'s too (SP-723, SP-748)');
+  assert.match(draw, /<div class="pane-head">\s*<div class="pane-project fields">[\s\S]*?<\/div><\/div>\s*<div class="pane-priority fields"><div class="beside"><label for="add-priority">Priority<\/label>[\s\S]*?<\/div><\/div>\s*<\/div>\s*<div class="pane-switch">[\s\S]*?<button type="button" class="btn btn-save suggest-switch" aria-pressed="\$\{suggesting\}">\$\{suggestSwitchWord\(suggesting\)\}<\/button>\s*<\/div>/, 'the picker is on every page, a project\'s too (SP-723, SP-748)');
   assert.doesNotMatch(addTaskBox(app), /\$\{all \?/, 'no page is drawn without the picker');
   assert.doesNotMatch(draw, /suggest-switch[^>]*><input|<label class="suggest-switch"/, 'no checkbox left');
 
@@ -246,8 +246,22 @@ test('SP-303, SP-730: the open Add Task box has a green Suggest button after the
   assert.equal(parts['.suggest-switch'].textContent, 'Add Single Task', 'while Suggest Next Tasks shows, the button says how to get the form back (SP-822)');
   parts['.suggest-switch'].press();
   assert.deepEqual(state(), ['false', false, true, '0']);
-  assert.equal(parts['.suggest-switch'].textContent, 'Suggest', 'while the form shows, it says Suggest');
+  assert.equal(parts['.suggest-switch'].textContent, 'Suggest Tasks', 'while the form shows, it says Suggest Tasks');
   assert.doesNotMatch(show + wire, /innerHTML|\.value = /, 'switching wipes nothing');
+});
+
+test('SP-802: the Add Task box has a Priority dropdown beside Project, kept with the draft and filed with the task; Suggest sits right-aligned on the toggle row', () => {
+  const app = pageScript();
+  const wire = app.slice(app.indexOf('function wireAddTask'), app.indexOf('/**', app.indexOf('function wireAddTask')));
+  assert.match(app, /<select id="add-priority"><option value="">None<\/option>\$\{PRIORITY_ORDER\.map/, 'None first, then the shared order');
+  assert.match(app, /priority: PRIORITY_ORDER\.includes\(d\.priority\) \? d\.priority : ''/, 'a kept draft reads back only a known priority');
+  assert.match(wire, /priority\.value = draft\.priority;/);
+  assert.match(wire, /JSON\.stringify\(\{ title: title\.value, description: description\.value, priority: priority\.value \}\)/);
+  assert.match(wire, /priority\.addEventListener\('change', keep\);/);
+  assert.match(wire, /status: 'Requested', \.\.\.\(priority\.value \? \{ priority: priority\.value \} : \{\}\),/, 'None sends no priority');
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /section\.add-task \.pane-switch \.suggest-switch \{ margin-left: auto; \}/, 'right aligned');
+  assert.match(css, /section\.add-task:has\(\.suggest-switch\[aria-pressed="true"\]\) :is\(\.title-mode, \.pane-priority\) \{ display: none; \}/, 'Priority and the toggle hide on the Suggest Next Tasks side, the button stays');
 });
 
 test('the title toggle is kept in this browser beside the draft and outlives a filing; anything but "own" reads as Suggest a Title', () => {

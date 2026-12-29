@@ -10,6 +10,7 @@
 import { boardTasks, closestToLaunching, renderClosest, renderRelated, NEAREST_LINE, INFO_ICON, renderSuggestMap, mapTicket, suggestGuidancePlaceholder, escapeHtml, renderTitleChoices, titleModeOf, SUGGEST_POLL_MS, moveSuggestion, suggestState, filingPlan, orderPlan, ownRows, checklistTicket, andList, suggestRunLine, suggestGuidanceOver, suggestGuidedLine, renderSuggestRows, renderSuggestionInfo, renderSuggestShapeOptions, renderSuggestTypeOptions, setBoxPick, clearBoxPick, boxPickFor } from './render.mjs';
 import { main, drawWaiting, DRAFT_KEY, TITLE_MODE_KEY, SUGGEST_SWITCH_KEY, SUGGEST_SHAPE_KEY, showMessage, clearMessageIf, api, SignedOut, drawSignIn, Refused, MAX_FILE, uploadFile, drawAgain, SUGGEST_STATE_KEY, SUGGEST_TYPE_KEY, SUGGEST_GUIDANCE_KEY, SUGGEST_LEAVE_KEY, PROJECT_KEY } from './app.mjs';
 import { drawProject } from './page-tasks.mjs';
+import { PRIORITY_ORDER } from './render-tasks.mjs';
 import { drawConsole } from './page-console.mjs';
 
 /** The green button that opens the Add Task box: on the trail's row in the standard Tasks header (app.mjs tasksHeader, SP-732). */
@@ -38,13 +39,17 @@ export function renderAddTask({ projects, project, projectName }) {
       <div class="pane-head">
       <div class="pane-project fields"><div class="beside"><label for="add-project">Project</label>
       <select id="add-project"><option value=""${suggestFor == null ? ' selected' : ''}>Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}"${p.slug === suggestFor ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div></div>
-      <button type="button" class="btn btn-save suggest-switch" aria-pressed="${suggesting}">${suggestSwitchWord(suggesting)}</button>
+      <div class="pane-priority fields"><div class="beside"><label for="add-priority">Priority</label>
+      <select id="add-priority"><option value="">None</option>${PRIORITY_ORDER.map((p) => `<option value="${p}">${p[0].toUpperCase()}${p.slice(1)}</option>`).join('')}</select></div></div>
       </div>
-      <form class="request fields"${suggesting ? ' hidden' : ''}>
+      <div class="pane-switch">
         <div class="title-mode" role="radiogroup" aria-label="How the Title Is Chosen">
           <label><input type="radio" name="title-mode" value="suggest"> Suggest a Title</label>
           <label><input type="radio" name="title-mode" value="own"> Write My Own Title</label>
         </div>
+        <button type="button" class="btn btn-save suggest-switch" aria-pressed="${suggesting}">${suggestSwitchWord(suggesting)}</button>
+      </div>
+      <form class="request fields"${suggesting ? ' hidden' : ''}>
         <div class="own-title">
           <label for="title">Title</label>
           <input id="title" type="text" class="field-long">
@@ -170,8 +175,8 @@ export const UNCHECKED_NOTE = 'The project check could not run, so it went into 
 function savedDraft() {
   try {
     const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}');
-    return { title: String(d.title ?? ''), description: String(d.description ?? '') };
-  } catch { return { title: '', description: '' }; }
+    return { title: String(d.title ?? ''), description: String(d.description ?? ''), priority: PRIORITY_ORDER.includes(d.priority) ? d.priority : '' };
+  } catch { return { title: '', description: '', priority: '' }; }
 }
 
 /** The Add Task box's kept title mode (titleModeOf): Suggest a Title unless Write My Own Title was left picked. */
@@ -229,7 +234,8 @@ export function wireAddTask(shown, view, adding, tasks = null, ticketId = null) 
   const description = form.querySelector('#description');
   const files = form.querySelector('#files');
   const ownTitle = form.querySelector('.own-title');
-  const modes = [...form.querySelectorAll('input[name="title-mode"]')];
+  const modes = [...box.querySelectorAll('input[name="title-mode"]')];
+  const priority = box.querySelector('#add-priority');
   const choices = form.querySelector('fieldset.title-choices');
   const choiceList = choices.querySelector('.choices');
   const button = form.querySelector('button.submit-task');
@@ -248,6 +254,7 @@ export function wireAddTask(shown, view, adding, tasks = null, ticketId = null) 
   // A restored draft is what the fields were drawn with, so the page's beat does not read it as typing (SP-669).
   title.defaultValue = draft.title;
   description.defaultValue = draft.description;
+  priority.value = draft.priority;
   let mode = savedTitleMode();
   // 'ask': the next submit asks for titles; 'pick': the choice list is up;
   // 'type': the suggester failed, so he types the title himself.
@@ -291,9 +298,10 @@ export function wireAddTask(shown, view, adding, tasks = null, ticketId = null) 
   if (adding) openAddTask();
   const keep = () => {
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title.value, description: description.value }));
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title.value, description: description.value, priority: priority.value }));
     } catch { /* the form still works; a sign-out would lose the text */ }
   };
+  priority.addEventListener('change', keep);
   form.addEventListener('input', (e) => {
     keep();
     // New words make the list stale: ask again. A failed suggestion's typed title stays.
@@ -401,7 +409,7 @@ export function wireAddTask(shown, view, adding, tasks = null, ticketId = null) 
     try {
       // Exactly as typed: no trimming, no formatting, the same rule as the reply box.
       ticket = await api('POST', `/projects/${encodeURIComponent(into)}/tickets`, {
-        name: picked, description: description.value, status: 'Requested',
+        name: picked, description: description.value, status: 'Requested', ...(priority.value ? { priority: priority.value } : {}),
       });
     } catch (err) {
       if (err instanceof SignedOut) return drawSignIn('You were signed out; your request was not filed. What you typed is kept: it will be back in the form once you sign in.');
@@ -559,7 +567,7 @@ function showSuggestSide(box, on) {
 
 /** The Suggest button names the side a press shows (SP-748): Add Single Task while Suggest Next Tasks shows (SP-822: "Write" did not say it brings the form back), Suggest while the form does. */
 function suggestSwitchWord(suggesting) {
-  return suggesting ? 'Add Single Task' : 'Suggest';
+  return suggesting ? 'Add Single Task' : 'Suggest Tasks';
 }
 
 /** The Suggest button: each press shows the other side. */
