@@ -290,10 +290,10 @@ export function renderSqlHandoffs(view, open = new Set()) {
     const handled = p.handled ?? [];
     const all = p.canMark && p.files.length ? ` <button type="button" class="btn btn-sm" data-mark-all data-project="${escapeHtml(p.slug)}" data-name="${escapeHtml(p.name)}">Mark All as Run</button>` : '';
     const outstanding = p.files.length
-      ? `<div class="table-wrap"><table class="projects"><thead><tr><th>File</th><th>Ticket</th><th>Last Asked For</th><th class="actions">Actions</th></tr></thead><tbody>${p.files.map((f) => row(p, f)).join('')}</tbody></table></div>`
+      ? `<div class="table-wrap"><table class="projects"><thead><tr><th class="label">File</th><th>Ticket</th><th>Last Asked For</th><th class="actions">Actions</th></tr></thead><tbody>${p.files.map((f) => row(p, f)).join('')}</tbody></table></div>`
       : '<p class="quiet">Nothing is outstanding: every file has been marked.</p>';
     const done = handled.length
-      ? `<details class="sql-handled"><summary>Already Handled (${handled.length})</summary><div class="table-wrap"><table class="projects"><thead><tr><th>File</th><th>Ticket</th><th>Marked</th><th class="actions">Actions</th></tr></thead><tbody>${handled.map((f) => handledRow(p, f)).join('')}</tbody></table></div></details>` : '';
+      ? `<details class="sql-handled"><summary>Already Handled (${handled.length})</summary><div class="table-wrap"><table class="projects"><thead><tr><th class="label">File</th><th>Ticket</th><th>Marked</th><th class="actions">Actions</th></tr></thead><tbody>${handled.map((f) => handledRow(p, f)).join('')}</tbody></table></div></details>` : '';
     return `<details class="pipeline-controls sql-handoffs" data-project="${escapeHtml(p.slug)}"${open.has(p.slug) ? ' open' : ''}>
       <summary>${escapeHtml(p.name)} (${p.files.length} ${filesWord(p.files.length)})</summary>
       <div class="project-body">
