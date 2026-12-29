@@ -796,7 +796,8 @@ Each write is read back before the page says "Saved."
 The green Add Task button, at the right of the trail's row, opens the Add
 Task box above the filter bar and shuts it again, as the box's own × and Close
 do (SP-722, SP-730). With All Projects,
-its one Project picker and the Suggest button share the top row.
+its one Project picker and the Priority picker share the top row; the Suggest Tasks
+button sits right aligned on the row below, beside the title toggle.
 
 The Add Task box opens with a toggle (SP-248): **Suggest a Title** shows only
 the Description; **Write My Own Title** shows the Title too. In Suggest a
