@@ -1,0 +1,3 @@
+## 2026-12-28 — Make all radii consistent on Reporting page
+
+The Reporting page had two corner sizes: the Key Performance Indicators and Weekly Reports boxes were softly rounded (20px), while the Tasks by Day chart and the six colored report cards were tighter (8px). All of them now use the same 20px corner, the size the Alphire look gives a card. Their inner padding went up one step (8px to 12px) so headings and tables don't crowd the bigger curve. A new test checks that all four kinds of box use the shared corner, so one slipping back to 8px fails the build. The filter bar, table frames and dialogs are unchanged.
