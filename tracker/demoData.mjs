@@ -325,6 +325,9 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
       say(id, loop.id, estimate == null ? pr : `${pr}\n${humanHours.humanHoursLine(estimate)}`);
     });
     clock.moveTo(start);
+    // One annotation on the day the newest of those finished, so the Tasks by Day chart shows its mark.
+    const markedDay = new Date(start - FINISHED_DAYS_AGO[0] * 24 * HOUR).toLocaleDateString('en-CA', { timeZone: 'America/Denver' });
+    store.addDayAnnotation({ project: null, date: markedDay, body: 'A short week: two people were away, so fewer tasks were finished.', author: op.id });
   }
 
   // SP-816: a ticket that can never start, filed last so no other ticket's number moves. The hang-up check marks it, and the Console and Lanes draw their red dot on it.

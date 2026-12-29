@@ -9,7 +9,8 @@
  */
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, me, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
+import { askFirst, keepHeld } from './page-dialog.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, me, SignedOut, drawSignIn, showError, showMessage, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -95,6 +96,44 @@ function keptReportChoices(kept, today = new Date()) {
   return { range: timeframeOf(preset, today), type };
 }
 
+/** How many annotations each date has, `Map` of 'YYYY-MM-DD' to a count, from the server's list (null when unread). */
+function marksOf(list) {
+  const marks = new Map();
+  for (const n of list ?? []) marks.set(n.date, (marks.get(n.date) ?? 0) + 1);
+  return marks;
+}
+
+/** A time in Mountain time, with the zone named: "Dec 14, 3:05 PM MST". */
+const mountainTime = (iso) => new Date(iso).toLocaleString('en-US', {
+  timeZone: 'America/Denver', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+});
+
+/**
+ * The Tasks by Day dialog's two columns for one bar: the day's annotations
+ * and the form on the left, the tasks the bar counts on the right.
+ * `tasks` are the day's `{ id, name, type, status, project }`, `notes` the
+ * annotations on that date (`{ id, project, projectName, body, author,
+ * authorName, at }`), `types` the Reporting types (`{ key, label }`),
+ * `names` a project slug's name, `everyProject` true when the chart is All
+ * Projects, `may(note)` whether the reader may delete one, `canWrite`
+ * whether the form shows. Every typed or stored word is escaped.
+ */
+export function dayDialogBody({ tasks, notes, types, names, everyProject, may, canWrite, notesRead = true }) {
+  const typeName = (k) => types.find((t) => t.key === k)?.label ?? String(k ?? '');
+  const rows = tasks.map((t) => `<tr><td class="name"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a></td><td class="name">${escapeHtml(t.name)}</td><td>${escapeHtml(typeName(t.type))}</td><td>${escapeHtml(statusName(t.status))}</td>${everyProject ? `<td>${escapeHtml(names.get(t.project) ?? t.project)}</td>` : ''}</tr>`).join('');
+  const list = tasks.length
+    ? `<div class="day-task-list"><div class="table-wrap"><table class="counts day-tasks"><thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Status</th>${everyProject ? '<th>Project</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div></div>`
+    : '<p class="quiet">No tasks in this bar.</p>';
+  const done = notes.map((n) => `<li data-annotation="${Number(n.id)}"><p class="day-note-text">${escapeHtml(n.body)}</p><p class="quiet day-note-by">${escapeHtml(n.authorName || 'Someone')}, ${escapeHtml(mountainTime(n.at))}${everyProject ? ` · ${escapeHtml(n.project == null ? 'All Projects' : (n.projectName ?? n.project))}` : ''}${may(n) ? ' <button type="button" class="btn btn-sm day-note-delete">Delete</button>' : ''}</p></li>`).join('');
+  const saved = !notesRead
+    ? '<p class="quiet">The annotations could not be read.</p>'
+    : notes.length ? `<ul class="day-notes">${done}</ul>` : '<p class="quiet">No annotations on this day yet.</p>';
+  const form = canWrite
+    ? `<form class="day-note-form"><label for="day-note-text">Annotation</label><textarea id="day-note-text" name="annotation" rows="4" maxlength="2000" required></textarea><div class="row"><button type="submit" class="btn">Add Annotation</button></div></form>`
+    : '';
+  return `<div class="day-columns"><section class="day-left"><h3>Annotations</h3>${form}<p class="day-note-result" role="status"></p>${saved}</section><section class="day-right"><h3>Tasks</h3>${list}</section></div>`;
+}
+
 export async function drawReporting(chosen, range = timeframeOf('month'), type = '') {
   const mine = ++drawn;
   // Arriving on the page (no project handed in) starts the Weekly Reports panel afresh, with the Type and timeframe last kept.
@@ -115,7 +154,11 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   reportChosen = { type: r.type ?? '', preset: range.preset, from: range.from, to: range.to };
   keepFilters(REPORT_FILTERS_KEY, reportChosen);
   // What the system costs each month; null when it cannot be read, and the tiles then use the old $100.
-  const costs = await api('GET', '/monthly-costs').catch((err) => { if (err instanceof SignedOut) throw err; return null; });
+  const costs = await api('GET', '/monthly-costs').catch((err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; });
+  if (mine !== drawn) return;
+  // The Tasks by Day annotations for this project (every one the reader may see on All Projects); null when they could not be read.
+  const annotationRead = await api('GET', `/day-annotations${slug ? `?project=${encodeURIComponent(slug)}` : ''}`)
+    .then((x) => ({ list: x.annotations, may: x.canAnnotate === true }), (err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; });
   if (mine !== drawn) return;
   setTitle('Reporting · Tracker');
   // The one timeframe's figures; null on a range that could not be asked for, so every cell is left empty.
@@ -217,8 +260,9 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     <h2>Task Productivity</h2>
     <div class="productivity-row">
       ${kpiPod}
-      <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom, chartOff) : ''}</figure>
+      <figure class="productivity-chart"${f ? '' : ' hidden'}>${f ? productivityChart(f.days, chartFrom, chartOff, marksOf(annotationRead?.list)) : ''}</figure>
     </div>
+    <dialog class="kpi-details day-details" aria-labelledby="day-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="day-details-title"></h2><div class="day-details-body"></div></dialog>
     <div class="reporting-columns">
     <div class="reporting-main">
     <div class="report-cards">
@@ -272,7 +316,10 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const fromPicker = main.querySelector('#report-from');
   const toPicker = main.querySelector('#report-to');
   const redraw = (project, picked, kind) => {
-    drawReporting(project, picked, kind).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+    // The old chart takes no clicks while the new figures load: a dialog opened on it would be wiped by the redraw.
+    const old = main.querySelector('.productivity-chart');
+    old?.setAttribute('inert', '');
+    drawReporting(project, picked, kind).catch((err) => { old?.removeAttribute('inert'); return err instanceof SignedOut ? drawSignIn() : showError(err); });
   };
   const picked = () => ({ preset: timeframePicker.value, from: fromPicker.value, to: toPicker.value });
   timeframePicker.addEventListener('change', () => {
@@ -288,13 +335,149 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const chart = main.querySelector('.productivity-chart');
   if (f && chart) {
     const off = chartOff;
+    let annotations = annotationRead?.list ?? [];
+    const drawChart = () => { chart.innerHTML = productivityChart(f.days, chartFrom, off, marksOf(annotations)); };
     chart.addEventListener('click', (e) => {
       const button = e.target.closest?.('button[data-series]');
-      if (!button) return;
-      const kind = button.dataset.series === 'created' ? 'started' : button.dataset.series;
-      off[kind] = !off[kind];
-      chart.innerHTML = productivityChart(f.days, chartFrom, off);
-      chart.querySelector(`button[data-series="${kind === 'started' ? 'created' : kind}"]`)?.focus();
+      if (button) {
+        const kind = button.dataset.series === 'created' ? 'started' : button.dataset.series;
+        off[kind] = !off[kind];
+        drawChart();
+        chart.querySelector(`button[data-series="${kind === 'started' ? 'created' : kind}"]`)?.focus();
+        return;
+      }
+      const mark = e.target.closest?.('.day-mark');
+      if (mark) return openMark(Number(mark.dataset.day));
+      const bar = e.target.closest?.('.bar-hit');
+      if (bar) openDay(Number(bar.dataset.day), bar.dataset.series === 'created' ? 'started' : bar.dataset.series);
+    });
+    chart.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const mark = e.target.closest?.('.day-mark');
+      if (mark) { e.preventDefault(); return openMark(Number(mark.dataset.day)); }
+      const bar = e.target.closest?.('.bar-hit');
+      if (!bar) return;
+      e.preventDefault();
+      openDay(Number(bar.dataset.day), bar.dataset.series === 'created' ? 'started' : bar.dataset.series);
+    });
+    const dialog = main.querySelector('dialog.day-details');
+    const names = new Map(projects.map((p) => [p.slug, p.name]));
+    // The server says whether this reader may annotate the picked project; a failed read shows no form.
+    const canWrite = me?.kind === 'human' && annotationRead?.may === true;
+    let shown = null;
+    // Whether the dialog was opened from a mark (focus returns there) and whether a save or delete waits on the server.
+    let fromMark = false;
+    let busy = false;
+    // Which opening of the dialog is showing; a reply that belongs to an earlier one never touches the one on screen.
+    let opening = 0;
+    // A held Escape is stopped on the document, so it is heard even if the focus has left the dialog.
+    const holdEscape = (e) => { if (e.key === 'Escape') e.preventDefault(); };
+    // While busy the box is read-only and every button that changes things does nothing, so no reply meets a changed dialog.
+    // The buttons use aria-disabled, not disabled: a disabled button drops the keyboard focus out of the dialog.
+    const setBusy = (on) => {
+      busy = on;
+      document.removeEventListener('keydown', holdEscape, true);
+      if (on) document.addEventListener('keydown', holdEscape, true);
+      const body = dialog.querySelector('.day-details-body');
+      const box = body.querySelector('#day-note-text');
+      if (box) box.readOnly = on;
+      for (const b of body.querySelectorAll('.day-note-form button[type="submit"], .day-note-delete')) b.setAttribute('aria-disabled', String(on));
+    };
+    // A failure is said on the dialog's own line; with no dialog to say it, the page's message strip carries it, with any unsaved text.
+    const say = (text, kept = '', mine = opening) => {
+      const line = mine === opening && dialog.isConnected && dialog.open ? dialog.querySelector('.day-note-result') : null;
+      if (line) line.textContent = text;
+      else showMessage({ kind: 'error', text: kept ? `${text} Your text was: ${kept}` : text });
+    };
+    /** Draw the dialog's two columns for the bar shown, keeping any typed text. */
+    const fill = (typed = '') => {
+      const { i, kind } = shown;
+      const date = dateKey(chartFrom, i);
+      const notes = annotations.filter((n) => n.date === date);
+      const body = dialog.querySelector('.day-details-body');
+      body.innerHTML = dayDialogBody({
+        tasks: f.days[i].tasks?.[kind] ?? [], notes, types: r.types, names, everyProject: !slug,
+        may: (n) => me?.kind === 'human' && (n.author === me.id || canEditMembers === true), canWrite, notesRead: annotationRead !== null,
+      });
+      const box = body.querySelector('#day-note-text');
+      if (box) box.value = typed;
+      for (const del of body.querySelectorAll('.day-note-delete')) {
+        del.addEventListener('click', async () => {
+          if (busy) return;
+          const id = Number(del.closest('li').dataset.annotation);
+          if (!(await askFirst({ question: 'Delete this annotation?', button: 'Delete', tone: 'danger' }))) return;
+          if (busy) return;
+          const mine = opening;
+          setBusy(true);
+          let failed = null;
+          try {
+            await api('DELETE', `/day-annotations/${id}`);
+          } catch (err) {
+            failed = err;
+          }
+          if (failed instanceof SignedOut) { setBusy(false); return drawSignIn(); }
+          if (!failed) {
+            annotations = annotations.filter((n) => n.id !== id);
+            drawChart();
+          }
+          const typed = body.querySelector('#day-note-text')?.value ?? '';
+          const open = mine === opening && dialog.isConnected && dialog.open && shown;
+          setBusy(false);
+          if (open) fill(typed);
+          if (failed) say(`Not deleted: ${failed.message}`, '', mine);
+        });
+      }
+      body.querySelector('form.day-note-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const text = body.querySelector('#day-note-text').value;
+        const mine = opening;
+        setBusy(true);
+        say('Saving…');
+        let failed = null;
+        try {
+          const saved = await api('POST', '/day-annotations', { project: slug || null, date, body: text });
+          annotations = [...annotations, saved.annotation];
+        } catch (err) {
+          failed = err;
+        }
+        if (failed instanceof SignedOut) { setBusy(false); return drawSignIn(); }
+        const here = mine === opening && dialog.isConnected && dialog.open;
+        setBusy(false);
+        if (failed) return say(`Not saved: ${failed.message}`, here ? '' : text, mine);
+        drawChart();
+        if (!here || !shown) return;
+        fill('');
+        say('Saved.');
+      });
+    };
+    // A mark opens its day on whichever bar is showing, so it works when the Type or series buttons hide the other.
+    const openMark = (i) => {
+      const day = f.days[i] ?? {};
+      const on = ['started', 'finished'].filter((k) => !off[k]);
+      const kind = on.find((k) => Number(day[k]) > 0) ?? on[0] ?? (Number(day.started) > 0 || !Number(day.finished) ? 'started' : 'finished');
+      openDay(i, kind, true);
+    };
+    const openDay = (i, kind, viaMark = false) => {
+      if (!f.days[i]) return;
+      fromMark = viaMark;
+      opening += 1;
+      shown = { i, kind };
+      const count = Number(f.days[i][kind]) || 0;
+      dialog.querySelector('#day-details-title').textContent = `${dayLabel(dateKey(chartFrom, i))}: ${count} Task${count === 1 ? '' : 's'} ${kind === 'started' ? 'Created' : 'Finished'}`;
+      fill();
+      dialog.showModal();
+    };
+    dialog.querySelector('button.close').addEventListener('click', () => { if (!busy) dialog.close(); });
+    // Chrome lets a page stop only the first Escape's cancel, so Escape is stopped at keydown too.
+    dialog.addEventListener('keydown', (e) => { if (busy && e.key === 'Escape') e.preventDefault(); });
+    dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      // Nothing typed is kept in a closed dialog: it would hold the page's timed refresh and be lost on reopening anyway.
+      dialog.querySelector('.day-details-body').innerHTML = '';
+      if (!shown) return;
+      const back = fromMark ? `.day-mark[data-day="${shown.i}"]` : `.bar-hit[data-day="${shown.i}"][data-series="${shown.kind === 'started' ? 'created' : shown.kind}"]`;
+      (chart.querySelector(back) ?? chart.querySelector(`.day-mark[data-day="${shown.i}"], .bar-hit[data-day="${shown.i}"]`))?.focus();
     });
   }
   for (const button of main.querySelectorAll('.fold-toggle')) {
@@ -589,7 +772,7 @@ function healthSection(h) {
  * clock change never shifts a label. A range with nothing in it keeps the
  * frame and says so.
  */
-function productivityChart(days, from, off = {}) {
+function productivityChart(days, from, off = {}, marks = new Map()) {
   const list = Array.isArray(days) ? days : [];
   const keyButton = (kind, name) => `<button type="button" class="key ${kind}${off[kind] ? ' off' : ''}" data-series="${kind === 'started' ? 'created' : kind}" aria-pressed="${off[kind] ? 'false' : 'true'}">${name}</button>`;
   const head = `<figcaption><span class="chart-title">Tasks by Day</span>
@@ -627,7 +810,8 @@ function productivityChart(days, from, off = {}) {
       // The count lives in a layer over the plot that is not stretched (see below),
       // placed by percentage of the plot, so it keeps its own size and shape.
       const px = (n, of) => `${fix((n / of) * 100)}%`;
-      counts += `<g class="bar-hit ${kind}"><rect class="hit" x="${px(at, W)}" y="0" width="${px(bar, W)}" height="100%"><title>${title}</title></rect>`
+      const spoken = `${label(i)}: ${count} ${kind === 'started' ? 'created' : kind}, open details`;
+      counts += `<g class="bar-hit ${kind}" tabindex="0" role="button" data-day="${i}" data-series="${kind === 'started' ? 'created' : kind}" aria-label="${escapeHtml(spoken)}" aria-haspopup="dialog"><rect class="hit" x="${px(at, W)}" y="0" width="${px(bar, W)}" height="100%"><title>${title}</title></rect>`
         + `<rect class="glow" x="${px(at, W)}" y="${px(H - h, H)}" width="${px(bar, W)}" height="${px(h, H)}"></rect>`
         + `<text class="bar-count" x="${px(at + bar / 2, W)}" y="${px(H - h, H)}" dy="-4" text-anchor="middle">${count}</text></g>`;
       return `<rect class="bar ${kind}" x="${fix(at)}" y="${fix(H - h)}" width="${fix(bar)}" height="${fix(h)}"><title>${title}</title></rect>`;
@@ -648,8 +832,14 @@ function productivityChart(days, from, off = {}) {
   const plot = `<svg class="chart chart-plot${list.length > 90 ? ' dense' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tasks created and finished each day, ${list.length} day${list.length === 1 ? '' : 's'}">`
     + `<line class="chart-grid" x1="0" y1="0" x2="${W - right}" y2="0"></line>`
     + `<line class="chart-axis" x1="0" y1="${H}" x2="${W - right}" y2="${H}"></line>${bars}</svg>`;
+  // A day with an annotation carries a small mark at the top of the plot, by its date position.
+  const marked = list.map((_, i) => {
+    const n = marks.get(dateKey(from, i)) ?? 0;
+    if (!n) return '';
+    return `<circle class="day-mark" data-day="${i}" tabindex="0" role="button" cx="${fix(((left + (i + 0.5) * slot) / W) * 100)}%" cy="7" r="3.5" aria-label="${escapeHtml(`${label(i)}: ${n} annotation${n === 1 ? '' : 's'}`)}"><title>${escapeHtml(`${label(i)}: ${n} annotation${n === 1 ? '' : 's'}`)}</title></circle>`;
+  }).join('');
   // Over the plot, one unstretched layer: each bar's count (above it, shown on hover) and glow.
-  const layer = `<svg class="chart chart-counts">${counts}</svg>`;
+  const layer = `<svg class="chart chart-counts">${counts}${marked}</svg>`;
   return `${head}<div class="chart-body"><div class="chart-scale"><span class="chart-label">${top}</span><span class="chart-label">0</span></div>${plot}${layer}<svg class="chart chart-dates" viewBox="0 0 ${W} ${D}" aria-hidden="true">${dates}</svg></div>`;
 }
 
@@ -803,6 +993,14 @@ function timeframeOf(preset, today = new Date()) {
 function localDay(value, ...time) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), ...time) : null;
+}
+
+/** The calendar date ('YYYY-MM-DD') of the chart's `i`th day, counting from the Start Date's value, the date the chart's label names. */
+function dateKey(from, i) {
+  const start = localDay(from, 12, 0, 0, 0);
+  if (!start) return '';
+  const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /** "Oct 14, 2026" for a picker's value. */
