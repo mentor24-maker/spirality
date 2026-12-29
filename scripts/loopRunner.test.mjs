@@ -1262,10 +1262,10 @@ test('a usage check that reports nothing runs the pass as before (SP-647)', () =
 // manifest line takes effect with no restart. These run the runner's own
 // function in a scratch project, calling it once per "pass".
 
-/** The runner's own read_lane_doppler_token, cut from the shipped script, run against a scratch manifest. */
+/** The lanes' read_lane_doppler_token, cut from the shipped scripts/lib/lane_signin.sh, run against a scratch manifest. */
 function laneDopplerBench() {
-  const m = RUNNER.match(/^read_lane_doppler_token\(\) \{\n[\s\S]*?\n\}\n/m);
-  assert.ok(m, 'the runner defines read_lane_doppler_token');
+  const m = SIGNIN.match(/^read_lane_doppler_token\(\) \{\n[\s\S]*?\n\}\n/m);
+  assert.ok(m, 'the shared sign-in file defines read_lane_doppler_token');
   const dir = mkdtempSync(join(tmpdir(), 'sp654-'));
   mkdirSync(join(dir, 'scripts'));
   symlinkSync(join(REPO, 'scripts/project_config.mjs'), join(dir, 'scripts/project_config.mjs'));
