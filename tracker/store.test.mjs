@@ -890,6 +890,17 @@ test('a database with the old one-row next_suggestions table opens with that row
   }
 });
 
+test('deleteProject takes the project\'s Tasks by Day annotations with it, and leaves the all-projects ones', () => {
+  const { store, human, cleanup } = fixture();
+  try {
+    store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE' });
+    store.addDayAnnotation({ project: 'beta', date: '2026-12-14', body: 'beta day', author: human.id });
+    store.addDayAnnotation({ project: null, date: '2026-12-14', body: 'every project', author: human.id });
+    store.deleteProject('beta');
+    assert.deepEqual(store.listDayAnnotations().map((n) => n.body), ['every project']);
+  } finally { cleanup(); }
+});
+
 test('deleteProject removes a project with no tickets, and refuses one with tickets, naming how many, removing nothing', () => {
   const { store, human, cleanup } = fixture();
   try {
@@ -2882,6 +2893,7 @@ test('day annotations: saved and read back with author and time, scoped by proje
     assert.throws(() => store.addDayAnnotation({ project: 'alpha', date: '2026-12-14', body: ' ', author: human.id }), { code: 'empty-annotation' });
     assert.throws(() => store.addDayAnnotation({ project: 'alpha', date: '2026-12-14', body: 'x'.repeat(2001), author: human.id }), { code: 'annotation-too-long' });
     assert.throws(() => store.addDayAnnotation({ project: 'alpha', date: '2026-13-40', body: 'x', author: human.id }), { code: 'bad-date' });
+    assert.throws(() => store.addDayAnnotation({ project: 'alpha', date: '2026-02-30', body: 'x', author: human.id }), { code: 'bad-date' }, 'a day that does not exist is refused');
     assert.throws(() => store.addDayAnnotation({ project: 'nope', date: '2026-12-14', body: 'x', author: human.id }), { code: 'unknown-project' });
     assert.equal(store.listDayAnnotations().length, 3, 'a refused save stores nothing');
     assert.equal(store.canAnnotate(machine.id, 'alpha'), false, 'a loop never writes one');

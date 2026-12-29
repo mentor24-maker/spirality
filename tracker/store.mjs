@@ -2327,6 +2327,8 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         db.prepare('DELETE FROM topics WHERE project = ?').run(slug);
         // And its saved tags, for the same reason.
         db.prepare('DELETE FROM project_tags WHERE project = ?').run(slug);
+        // And its Tasks by Day annotations, so a project made later under the same slug starts clean.
+        db.prepare('DELETE FROM day_annotations WHERE project = ?').run(slug);
         // And its API usage rows (the API Usage report): they are about this project only.
         db.prepare('DELETE FROM api_usage WHERE project = ?').run(slug);
         const r = db.prepare('DELETE FROM projects WHERE slug = ?').run(slug);
@@ -3019,7 +3021,7 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
      * stored row answered.
      */
     addDayAnnotation({ project = null, date, body, author }) {
-      if (typeof date !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      if (typeof date !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
         throw new StoreError('bad-date', `the date must be YYYY-MM-DD, not "${date}".`);
       }
       const text = typeof body === 'string' ? body.trim() : '';

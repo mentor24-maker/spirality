@@ -2479,6 +2479,8 @@ test('day annotations: a person who may change tickets writes and reads them, sc
     assert.equal((await names('')).length, 3, 'All Projects shows every one');
     assert.deepEqual(await names('?from=2026-10-11&to=2026-10-11'), ['beta only']);
     assert.equal((await f.call('GET', '/day-annotations?project=nope')).status, 404);
+    assert.equal((await f.call('GET', '/day-annotations?project=alpha', { token: f.humanToken })).body.canAnnotate, true, 'the server says whether this reader may annotate the picked project');
+    assert.equal((await f.call('GET', '/day-annotations?project=alpha', { token: f.machineToken })).body.canAnnotate, false, 'a loop never may');
     // Empty and too-long text are refused with a sentence, and nothing is stored.
     for (const body of [{ project: 'alpha', date: '2026-10-10', body: '   ' }, { project: 'alpha', date: '2026-10-10', body: 'x'.repeat(2001) }, { project: 'alpha', date: '10/10', body: 'x' }, { project: 'alpha', date: '2026-10-10', body: 'x', extra: 1 }]) {
       const bad = await post(body);

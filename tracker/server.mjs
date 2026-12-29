@@ -1461,7 +1461,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       };
       const names = new Map(store.listProjects().map((p) => [p.slug, p.name]));
       const rows = store.listDayAnnotations({ project: slug, only: scope, from: dateOf('from'), to: dateOf('to') });
-      return [200, { annotations: rows.map((r) => ({ ...r, projectName: r.project == null ? null : names.get(r.project) ?? r.project })) }];
+      return [200, { canAnnotate: store.canAnnotate(me.id, slug), annotations: rows.map((r) => ({ ...r, projectName: r.project == null ? null : names.get(r.project) ?? r.project })) }];
     }
     if (parts[0] === 'day-annotations' && parts.length === 1 && method === 'POST') {
       if (me.kind !== 'human') {

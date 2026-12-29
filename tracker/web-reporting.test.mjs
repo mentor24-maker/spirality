@@ -508,7 +508,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><\/div>\s*<form class="report-scope">/);
   assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
   assert.match(fn, /<\/figure>\s*<\/div>\s*<dialog class="kpi-details day-details"[^\n]*<\/dialog>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card tile-type">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
-  assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom, chartOff, marksOf\(annotationRead\)\) : ''\}<\/figure>\s*<\/div>/);
+  assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom, chartOff, marksOf\(annotationRead\?\.list\)\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.productivity-row \{ display: flex; align-items: stretch;/);
@@ -1482,7 +1482,7 @@ test('Reporting: the Task Productivity switches live outside drawReporting, so a
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
   assert.match(app, /^const chartOff = \{\};$/m, 'the on/off record is made once, at the top of the file');
   assert.doesNotMatch(fn, /const off = \{\};/, 'a redraw no longer makes a fresh record');
-  assert.match(fn, /productivityChart\(f\.days, chartFrom, chartOff, marksOf\(annotationRead\)\)/, 'the first draw of a redraw uses the kept record');
+  assert.match(fn, /productivityChart\(f\.days, chartFrom, chartOff, marksOf\(annotationRead\?\.list\)\)/, 'the first draw of a redraw uses the kept record');
   assert.match(fn, /const off = chartOff;/, 'a click flips the kept record');
 });
 
@@ -1562,6 +1562,7 @@ test('Tasks by Day: the dialog\'s columns show each task, its annotations as pla
   assert.match(html, /Dane, Dec 14, 3:05 PM MST · All Projects/, 'who and when, in Mountain time');
   assert.match(html, /<label for="day-note-text">Annotation<\/label>[^]*Add Annotation/);
   assert.match(html, /day-note-delete">Delete</);
+  assert.ok(html.indexOf('<form') < html.indexOf('<ul class="day-notes">'), 'the form comes first, the saved annotations under it');
   const readOnly = draw({ tasks: [], notes: [], types, names, everyProject: false, may: () => false, canWrite: false });
   assert.doesNotMatch(readOnly, /<form|day-note-delete|<th>Project/);
   assert.match(readOnly, /No tasks in this bar\./);
