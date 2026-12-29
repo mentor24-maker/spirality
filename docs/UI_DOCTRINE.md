@@ -585,7 +585,7 @@ own words.
 | 2.5 The font | Met: the system font, with antialiasing; `body` sets its background. | The walk |
 | 2.6 An app's own tokens come after the shared ones | Met: the own group follows the shared group and repeats none of its names. | `cssTokens.test.mjs` |
 | 2.7 A card or pod has the container corner | Met (SP-783): the cards and pods named in section 2's "Corners" use `--radius-container`, and the three "i" buttons are 24px squares with `--radius-sm`. | `cssTokens.test.mjs`, the walk |
-| 2.7 A border is dark enough to see | Met (SP-868): `--border-strong` is `#475569`, over 4.5:1 on every background, and every ordinary border and dividing line uses it; `--border-light` is removed. The chart's grid and off-bullet use it too. | `cssTokens.test.mjs`, the walk |
+| 2.7 A border is dark enough to see | Met (SP-868): `--border-strong` is `#475569`, over 4.5:1 on every background, and every ordinary border and dividing line uses it; `--border-light` is removed. The chart grid uses it too; the switched-off chart key keeps its own pale fill, `--key-off-fill`, because it is a fill, not a border. | `cssTokens.test.mjs`, the walk |
 | 3.1 and 3.2 Every button is `btn` plus a kind | Met, apart from the listed exceptions: the sort button, the dialog's corner ×, the message strip's ×, the black link and the icon buttons. | `buttonKinds.test.mjs` |
 | 3.2 The orange answer button | Exception: a card with steps to run draws an orange answer button and border (RS-101). Every other card is Save green (SP-415). | `buttonKinds.test.mjs` |
 | 3.3 and 3.4 Two heights, one shape | Met: 32px and 24px, never wrapping. | `buttonKinds.test.mjs` |

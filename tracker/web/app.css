@@ -126,6 +126,7 @@
   --tile-fact-size: clamp(0.66rem, 11cqw, var(--text-xs)); /* cqw: a share of the ribbon's own width */
   --tile-prefix-size: 3.4rem;
   --tile-prefix-ink: #e2e8f0;
+  --key-off-fill: #cbd5e1;
   --header-bg: #000000;
   --header-ink: #ffffff;
   --header-ink-quiet: #b8b8be;
@@ -342,7 +343,7 @@ td.when, td.status, td.project { white-space: nowrap; }
 .description th, .docs-main th { font-weight: 700; }
 .top-five { margin-bottom: 1.5rem; }
 .top-five-list { list-style: none; padding: 0; margin: 0; }
-.top-five-item { padding: 0.75rem 0; border-bottom: 1px solid var(--pod-divider); }
+.top-five-item { padding: 0.75rem 0; border-bottom: 1px solid var(--border-strong); }
 .top-five-item:last-child { border-bottom: 0; }
 .top-five-item h3 { margin: 0 0 0.25rem; }
 /* SP-622: a weekly report's tables are one line a row; the Title column takes the spare width and ends in an ellipsis. */
@@ -596,11 +597,11 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .chart-key { display: flex; gap: var(--space-4); color: var(--ink-primary); }
 .productivity-chart .key { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .productivity-chart .key.off { color: var(--ink-primary); }
-.productivity-chart .key.off::before { background: var(--border-strong); }
+.productivity-chart .key.off::before { background: var(--key-off-fill); }
 .productivity-chart .key::before { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-right: var(--space-1); border-radius: var(--radius-sm); vertical-align: baseline; }
 .productivity-chart .key.started::before { background: var(--navy); }
 .productivity-chart .key.finished::before { background: var(--status-ok); }
-.productivity-chart .key.off::before { background: var(--border-strong); }
+.productivity-chart .key.off::before { background: var(--key-off-fill); }
 .productivity-chart .chart-body { flex: 1 1 auto; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; column-gap: var(--space-2); min-height: 9rem; padding-top: calc(var(--chart-top-size) + var(--text-sm) + var(--space-3)); position: relative; }
 .productivity-chart svg.chart { display: block; width: 100%; }
 .productivity-chart svg.chart-plot { grid-area: 1 / 2; height: 100%; min-height: 7rem; }
@@ -1115,17 +1116,17 @@ table.anatomy a.anatomy-box:focus-visible { outline: 2px solid var(--focus-ring-
 section.reports-pod { background: var(--pod-bg); border: 1px solid var(--navy-soft); border-radius: var(--radius-container); padding: 1rem 1.25rem; box-sizing: border-box; }
 section.reports-pod h2 { margin-top: 0; }
 ul.report-list { list-style: none; padding: 0; margin: 0; }
-ul.report-list li { border-bottom: 1px solid var(--pod-divider); }
+ul.report-list li { border-bottom: 1px solid var(--border-strong); }
 ul.report-list li:last-child { border-bottom: 0; }
 ul.report-list a { display: block; padding: 0.5rem 0; overflow-wrap: anywhere; }
-#more-reports { border-top: 1px solid var(--pod-divider); }
+#more-reports { border-top: 1px solid var(--border-strong); }
 section.reports-pod button.link { background: none; border: none; padding: 0; margin-top: var(--space-2); color: var(--link-ink); text-decoration: underline; cursor: pointer; font: inherit; }
 section.commands-pod { background: var(--pod-bg); border: 1px solid var(--navy-soft); border-radius: var(--radius-container); padding: 1rem 1.25rem; box-sizing: border-box; }
 section.commands-pod h2 { margin-top: 0; }
 section.commands-pod label[for="command-search"] { display: block; margin-bottom: var(--space-2); }
 #command-search { margin: 0 0 0.5rem; background: var(--bg-surface); }
 ul.command-list { list-style: none; padding: 0; margin: 0; }
-ul.command-list li { border-bottom: 1px solid var(--pod-divider); }
+ul.command-list li { border-bottom: 1px solid var(--border-strong); }
 ul.command-list li:last-child { border-bottom: 0; }
 ul.command-list a.command-open { display: block; padding: 0.5rem 0; color: inherit; text-decoration: none; }
 ul.command-list a.command-open:hover .command-summary, ul.command-list a.command-open:focus .command-summary { text-decoration: underline; }
