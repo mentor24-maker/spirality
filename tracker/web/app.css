@@ -558,6 +558,20 @@ dialog.kpi-details button.close { float: right; border: 0; background: transpare
 dialog.kpi-details .kpi-details-body { max-height: 60vh; overflow: auto; margin-bottom: 1rem; }
 dialog.kpi-details .row { display: flex; justify-content: flex-end; }
 dialog.kpi-details h3 { margin: 1rem 0 0.5rem; font-size: var(--text-base); }
+dialog.day-details { min-width: min(1100px, 100%); }
+dialog.day-details .day-details-body { max-height: none; overflow: visible; margin-bottom: 0; }
+dialog.day-details .day-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-5); align-items: start; }
+dialog.day-details .table-wrap:has(> table.counts.day-tasks) { max-width: none; max-height: 60vh; }
+dialog.day-details table.day-tasks :is(th, td) { white-space: nowrap; }
+dialog.day-details table.day-tasks td.name:nth-child(2) { white-space: normal; min-width: 10rem; }
+dialog.day-details .day-notes { list-style: none; margin: 0 0 var(--space-4); padding: 0; max-height: 30vh; overflow: auto; }
+dialog.day-details .day-notes li { margin-bottom: var(--space-3); }
+dialog.day-details .day-note-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog.day-details .day-note-by { margin: 0; }
+dialog.day-details .day-note-form { display: flex; flex-direction: column; gap: var(--space-3); }
+dialog.day-details .day-note-form textarea { width: var(--field-w-long); max-width: 100%; box-sizing: border-box; font: inherit; }
+dialog.day-details .day-note-result { margin: 0; color: var(--ink-secondary); min-height: 1.2em; }
+@media (max-width: 800px) { dialog.day-details .day-columns { grid-template-columns: minmax(0, 1fr); } dialog.day-details .table-wrap:has(> table.counts.day-tasks) { max-height: 40vh; } }
 dialog.kpi-details input.cost-amount { width: 8rem; text-align: right; }
 dialog.kpi-details td.cost-result { color: var(--ink-secondary); white-space: nowrap; }
 dialog.section-info-dialog p { margin: 0; font-size: var(--text-sm); }
@@ -606,6 +620,10 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .bar-hit:hover .bar-count, .productivity-chart .bar-hit:hover .glow { visibility: visible; }
 .productivity-chart .bar-hit.started:hover .glow { filter: drop-shadow(0 0 5px var(--navy)); }
 .productivity-chart .bar-hit.finished:hover .glow { filter: drop-shadow(0 0 5px var(--status-ok)); }
+.productivity-chart .bar-hit { cursor: pointer; outline: none; }
+.productivity-chart .bar-hit:focus-visible .bar-count, .productivity-chart .bar-hit:focus-visible .glow { visibility: visible; }
+.productivity-chart .bar-hit:focus-visible .hit { stroke: var(--ink-primary); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.productivity-chart .day-mark { pointer-events: all; cursor: pointer; fill: var(--status-warn); stroke: var(--bg-surface); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .productivity-chart .chart-label { font-size: var(--text-sm); fill: var(--ink-primary); }
 .productivity-chart .chart-axis { stroke: var(--ink-secondary); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .productivity-chart .chart-grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
