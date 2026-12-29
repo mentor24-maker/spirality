@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, renderHangupDot, renderHangupStale, setLanesCheck, syncHangupStale, renderLaneTile, HANGUP_STALE_MS, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
+import { areaGrid, contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, renderHangupDot, renderHangupStale, setLanesCheck, syncHangupStale, renderLaneTile, HANGUP_STALE_MS, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 
@@ -1025,6 +1025,19 @@ test('every green arrowhead stands at least 1 unit from every section border and
       const near = grown(0.999);
       assert.ok(other.right < near.left || other.left > near.right || other.bottom < near.top || other.top > near.bottom, `${d.from} -> ${d.to}'s head is by the head of the red ${r.from} -> ${r.to}`);
     }
+  }
+});
+
+test('the Rework → Building arrow lines up with the center of Building\'s first column of tasks, for one to four tasks (SP-805)', () => {
+  const building = MAP_AREAS.find((a) => a.status === 'Building');
+  const arrow = MAP_DETOURS.find((d) => d.from === 'Rework' && d.to === 'Building');
+  const [[x0], [x1]] = arrow.path;
+  assert.equal(x0, x1, 'the arrow is straight up');
+  for (const n of [1, 2, 3, 4]) {
+    const grid = areaGrid(building, n);
+    const slot = slotShare(building, grid, { col: 0, row: 0 });
+    const centre = building.x + (slot.x + slot.size / 2) * building.w;
+    assert.ok(Math.abs(centre - x0) < 0.1, `with ${n} in Building the first column's center is ${centre}, the arrow stands at ${x0}`);
   }
 });
 
