@@ -2340,16 +2340,16 @@ if (cmd === 'whoami') {
     console.log(JSON.stringify(comments.map((c) => ticketsJson.commentJson(c, { operatorId: OPERATOR_ID })), null, 2));
     console.error(`${comments.length} comment(s) on task ${task}`);
     reportLimits();
-    process.exit(0);
+  } else {
+    for (const c of comments) {
+      const who = isMachineAuthored(c) ? `${c.user?.username ?? '?'} [machine]` : (c.user?.username ?? '?');
+      console.log(`[${clock(c.date)} MT] ${who} (${c.user?.id ?? '?'}, comment ${c.id}):`);
+      console.log(stripMachineMarker(c.comment_text) || '(empty)');
+      console.log('---');
+    }
+    console.error(`${comments.length} comment(s) on task ${task}`);
+    reportLimits();
   }
-  for (const c of comments) {
-    const who = isMachineAuthored(c) ? `${c.user?.username ?? '?'} [machine]` : (c.user?.username ?? '?');
-    console.log(`[${clock(c.date)} MT] ${who} (${c.user?.id ?? '?'}, comment ${c.id}):`);
-    console.log(stripMachineMarker(c.comment_text) || '(empty)');
-    console.log('---');
-  }
-  console.error(`${comments.length} comment(s) on task ${task}`);
-  reportLimits();
 
 } else if (cmd === 'waiting') {
   // The verdict is waitingOnOperator's, the same module the tracker page

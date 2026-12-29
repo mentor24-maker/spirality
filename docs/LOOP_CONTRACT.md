@@ -596,10 +596,11 @@ the relay step) acts on it, on every pass, with no AI:
   the finding's whole section; a line in that text that reads like one of the
   loop's own (`Waits on:`, `Likely files:`, `PR opened:`, `Hand-run session
   only`) is quoted so it cannot act. Two picked findings whose `Where` lines
-  name one file are chained: the later one gets `Waits on: <the earlier
-  ticket>`. None goes to `Queued`: intake specs it and his "go" starts it.
+  name one file are chained: the later one gets `Waits on:` every earlier
+  ticket that shares a file with it (picked now or filed by an earlier reply). None goes to `Queued`: intake specs it and his "go" starts it.
 - **The report** gains a `## Picks` section: `Filed: <title> - <link>` per
-  ticket and `Turned down: <title>` per finding he did not pick, read back.
+  ticket and `Turned down: <title>` per finding not filed, read back. A later
+  reply rebuilds the section, so it always lists everything filed so far.
   Then it goes to him with a Close card (`--after-his-answer`, because his
   reply is still the newest comment).
 - **Safe to repeat.** Before filing, the step reads every `audit` ticket made
@@ -607,7 +608,8 @@ the relay step) acts on it, on every pass, with no AI:
   never filed again, and a pass that stopped halfway finishes the rest.
 - **A reply it cannot read** (free text, or a number not on the report) files
   nothing and posts one more card naming what it could not read; the card is
-  newer than his reply, so nothing happens until he answers it.
+  newer than his reply, so nothing happens until he answers it. A card that
+  was posted while its move to him failed is finished on the next pass.
 - **A failure** is said on the report ticket (once, never repeated each pass),
   raises the failed-job alarm and returns exit 1; it never changes the relay's
   own result, and the next pass tries again. Security details stay in the

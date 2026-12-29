@@ -51,8 +51,7 @@ const P = require('../lib/auditPicks.js');
 
 /** A report ticket's name (the command's step 9). */
 const REPORT_NAME_RE = /^Read the .+ audit report for .+$/;
-/** The Close card's own words: a newer one than his reply means the picks are already handed back. */
-const CLOSE_MARK = 'Your picks are filed and noted on the report';
+const { CLOSE_MARK, REREAD_MARK } = P;
 
 const reason = (r) => `exit ${r && r.status != null ? r.status : '?'}`;
 
@@ -88,7 +87,6 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
     if (A.isUnfinished(text)) { say(`audit-picks: ${id}: its audit has not finished (or failed); nothing to file.`); continue; }
     const level = (/^Scope:.*?\blevel (\w+);/.exec(text.split('\n')[0]) || [])[1] || '';
     const checked = A.checkReport(text, level);
-    if (!checked.ok) { say(`audit-picks: ${id}: its report does not pass the report check (${checked.problems.length} problem${checked.problems.length === 1 ? '' : 's'}); left alone.`); continue; }
     const blocks = A.findingBlocks(text);
     if (!blocks.length) { say(`audit-picks: ${id}: the report holds no findings; nothing to file.`); continue; }
     const project = (/;\s*project ([^;]+);/.exec(text.split('\n')[0]) || [])[1] || 'the project';
@@ -98,12 +96,6 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
     if (!Array.isArray(comments)) { complain(`audit-picks FAILED: the comments on ${id} could not be read (${reason(read)}).`); failures.push(id); continue; }
     const { card, answer } = P.readReply(comments);
     if (!card) { say(`audit-picks: ${id} has no findings card yet; left alone.`); continue; }
-    if (!answer) { say(`audit-picks: ${id} is in Queued but no reply to its card has been written; left alone.`); continue; }
-    const handedBack = [...comments].reverse().find((c) => c.author?.kind === 'machine' && String(c.text).includes(CLOSE_MARK));
-    if (handedBack && Date.parse(handedBack.at) > Date.parse(answer.at) && text.split('\n').some((l) => l.trim() === P.SECTION_HEAD)) {
-      say(`audit-picks: ${id} was already acted on and handed back; left alone.`);
-      continue;
-    }
 
     const fail = (what) => {
       failures.push(`${id}: ${what}`);
@@ -116,24 +108,56 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
       if (c.status !== 0) complain(`audit-picks: the failure note on ${id} did not land (${reason(c)}).`);
     };
 
+    const handBack = (cardText, what) => {
+      if (dryRun) { say(`audit-picks: ${id}: would finish handing it back (${what}).`); return; }
+      const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: cardText });
+      if (asked.status !== 0) fail(`the ${what} was refused or failed (${reason(asked)})`);
+      else say(`audit-picks: ${id}: finished handing it back (${what}).`);
+    };
+    const earlierPicks = P.picksCounts(text);
+    const closeCardNow = (counts) => P.closeCard({ level, project, link: link(id), filed: counts.filed, turnedDown: counts.turnedDown });
+    const closeAfter = (at) => [...comments].reverse().find((c) => c.author?.kind === 'machine' && String(c.text).includes(CLOSE_MARK) && Date.parse(c.at) > at);
+
+    if (!answer) {
+      // The ticket is in Queued with no reply after the newest card. An ask-again card that
+      // landed while its status move failed is finished here; the audit's own card is waited on.
+      if (card.text.includes(REREAD_MARK)) {
+        const before = [...comments].reverse().find((c) => c.author?.kind !== 'machine' && (Date.parse(c.at) || 0) < (Date.parse(card.at) || 0));
+        const why = before ? P.parseAnswer(before.text, { count: blocks.length, recommended: P.recommendedSet(text) }) : null;
+        if (why && !why.ok) { handBack(P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: why.why, earlier: !!earlierPicks }), 'ask-again card'); continue; }
+      }
+      say(`audit-picks: ${id} is in Queued but no reply to its card has been written; left alone.`);
+      continue;
+    }
+    if (earlierPicks && closeAfter(Date.parse(answer.at))) {
+      // The picks are filed and the Close card is posted, yet the ticket is still in Queued: the move failed.
+      handBack(closeCardNow(earlierPicks), 'Close card');
+      continue;
+    }
+    if (!checked.ok) {
+      fail(`its report no longer passes the report check (${checked.problems.length} problem${checked.problems.length === 1 ? '' : 's'}), so his reply was not acted on`);
+      continue;
+    }
+
     // 2. His reply.
     const recommended = P.recommendedSet(text);
     const parsed = P.parseAnswer(answer.text, { count: blocks.length, recommended });
     if (!parsed.ok) {
       say(`audit-picks: ${id}: his reply (comment ${answer.id}) could not be read: ${parsed.why}. ${dryRun ? 'Would ask once more.' : 'Asking once more.'}`);
       if (dryRun) continue;
-      const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: parsed.why }) });
+      const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: parsed.why, earlier: !!earlierPicks }) });
       if (asked.status !== 0) fail(`the card asking again was refused or failed (${reason(asked)})`);
       else say(`audit-picks: ${id}: asked once more.`);
       continue;
     }
     const plan = P.planPicks({ blocks, picked: parsed.numbers });
+    // (planned again below, once the findings an earlier pass filed are known, so a new pick waits on them too)
     say(`audit-picks: ${id}: answer ${parsed.choice}; ${plan.file.length} to file (findings ${plan.file.map((f) => f.number).join(', ') || 'none'}), ${plan.turnedDown.length} turned down.`);
     if (dryRun) { say(`audit-picks: ${id}: dry run, nothing written.`); continue; }
 
     // 3. Findings already filed from this report (an earlier pass may have stopped halfway).
     const filed = new Map();
-    if (plan.file.length) {
+    {
       if (!all) {
         const listed = door(['tickets', '--json', '--include-closed']);
         all = parseJson(listed);
@@ -144,19 +168,19 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
       for (const t of all.filter((x) => (x.tags || []).includes(P.FINDING_TAG) && (Date.parse(x.created) || 0) >= made && x.id !== id)) {
         const g = door(['get', '--task', t.id]);
         if (g.status !== 0) { unreadable = t.id; break; }
-        for (const f of plan.file) if (P.hasFindingMarker(g.stdout, id, f.number)) filed.set(f.number, t.id);
+        for (const b of blocks) if (P.hasFindingMarker(g.stdout, id, b.number)) filed.set(b.number, t.id);
       }
       if (unreadable) { fail(`ticket ${unreadable} could not be read, so it is not known whether a finding was filed; nothing was filed`); continue; }
     }
 
-    // 4. File the rest, in order, each read back.
-    const recorded = [];
+    // 4. File the rest, in order, each read back. A finding an earlier reply filed is a file-mate too.
+    const planned = P.planPicks({ blocks, picked: parsed.numbers, filedNumbers: [...filed.keys()] });
     let stopped = false;
-    for (const f of plan.file) {
+    for (const f of planned.file) {
       let tid = filed.get(f.number);
       if (!tid) {
         const block = blocks.find((b) => b.number === f.number);
-        const body = P.findingTicketBody({ reportId: id, reportLink: link(id), block, waitsOnId: f.waitsOn ? (filed.get(f.waitsOn) || null) : null });
+        const body = P.findingTicketBody({ reportId: id, reportLink: link(id), block, waitsOnIds: f.waitsOn.map((n) => filed.get(n)).filter(Boolean) });
         const made = door(['task', '--name', f.title, '--body-file', '-', '--status', P.FINDING_STATUS, '--tags', P.FINDING_TAG, '--started-by', 'agent'], { input: body });
         tid = /Created task (\S+)/.exec(String(made.stdout || ''))?.[1];
         if (made.status !== 0 || !tid) { fail(`finding ${f.number} was not filed cleanly (${reason(made)}); the next pass finds or files it`); stopped = true; break; }
@@ -166,12 +190,14 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
         filed.set(f.number, tid);
         say(`audit-picks: ${id}: finding ${f.number} filed as ${tid} (read back).`);
       } else say(`audit-picks: ${id}: finding ${f.number} is already ${tid}; not filed again.`);
-      recorded.push({ number: f.number, title: f.title, id: tid, link: link(tid) });
     }
     if (stopped) continue;
+    // Everything the report has filed so far, this reply's picks and any earlier one's, in number order.
+    const recorded = blocks.filter((b) => filed.has(b.number)).map((b) => ({ number: b.number, title: b.title, id: filed.get(b.number), link: link(filed.get(b.number)) }));
+    const turnedDown = blocks.filter((b) => !filed.has(b.number)).map((b) => ({ number: b.number, title: b.title }));
 
     // 5. The links and the turned-down lines on the report, read back.
-    const section = P.picksSection({ answer: parsed, filed: recorded, turnedDown: plan.turnedDown });
+    const section = P.picksSection({ answer: parsed, filed: recorded, turnedDown });
     const fresh = door(['get', '--task', id]);
     if (fresh.status !== 0) { fail(`the report could not be read again before noting the picks (${reason(fresh)})`); continue; }
     const current = descriptionOf(fresh.stdout);
@@ -180,11 +206,11 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
       const wrote = door(['describe', '--task', id, '--body-file', '-'], { input: next });
       const back = door(['get', '--task', id]);
       if (wrote.status !== 0 || back.status !== 0 || !P.picksRecorded(descriptionOf(back.stdout), section)) { fail(`the picks did not read back from the report's description (${reason(wrote)})`); continue; }
-      say(`audit-picks: ${id}: the report now lists ${recorded.length} filed and ${plan.turnedDown.length} turned down (read back).`);
+      say(`audit-picks: ${id}: the report now lists ${recorded.length} filed and ${turnedDown.length} turned down (read back).`);
     }
 
     // 6. Hand the report back to him, his move Close.
-    const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.closeCard({ level, project, link: link(id), filed: recorded.length, turnedDown: plan.turnedDown.length }) });
+    const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.closeCard({ level, project, link: link(id), filed: recorded.length, turnedDown: turnedDown.length }) });
     if (asked.status !== 0) { fail(`the Close card was refused or failed (${reason(asked)})`); continue; }
     say(`audit-picks: ${id}: handed back to him with a Close card.`);
   }
