@@ -18,6 +18,7 @@ import { pageScript } from './pageScripts.mjs';
 import { mountainDate, addDays } from './progressReport.mjs';
 import { renderProjectPicker } from './web/render.mjs';
 import { WEB, fixture } from './webTestKit.mjs';
+import * as dialog from './web/page-dialog.mjs';
 
 // ── Reporting ────────────────────────────────────────────────────────────────
 
@@ -1649,4 +1650,65 @@ test('The page: once app.mjs has started, boot.js leaves the page alone; index.h
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type'), /^text\/javascript/);
   } finally { await f.cleanup(); }
+});
+
+/** route()'s api, drawAgain and drawPicked out of the page script; `ask(path)` answers each read. */
+function drawsWith(ask) {
+  const app = pageScript();
+  const take = (name) => new RegExp(`\\n(?:async )?function ${name}\\([\\s\\S]*?\\n\\}\\n`).exec(app)[0];
+  const page = { shown: 'Reporting' };
+  class SignedOut extends Error {}
+  const make = new Function('dialog', 'readWithin', 'SignedOut', 'Refused', 'showError', 'drawSignIn', 'here', `
+    const { HeldByQuestion, giveUpIfAsking, giveUpIfLeft, drawBegins, drawEnds, leaveDraws } = dialog;
+    let recording = null; let writing = 0; let drawing = 0; let lastDrawn = null;
+    ${take('api')} ${take('drawAgain')} ${take('drawPicked')}
+    return { api, drawPicked, leaveDraws };`);
+  const made = make(dialog, async (path) => ({ res: { ok: true, status: 200 }, json: await ask(path) }), SignedOut, class extends Error {},
+    (err) => { page.shown = err.message; }, () => { page.shown = 'sign in'; }, () => '/reporting');
+  return { page, SignedOut, ...made, pick: (path) => made.drawPicked(async () => { page.shown = await made.api('GET', path); }) };
+}
+
+/** A read answered by hand. */
+const byHand = () => { const h = {}; h.answer = new Promise((ok, no) => { h.ok = ok; h.no = no; }); return h; };
+
+test('The page: a stalled read left behind by a move to another page never replaces that page, failing or answering late', async () => {
+  for (const end of [(h) => h.no(new Error('The tracker did not answer.')), (h) => h.ok('old figures')]) {
+    const held = byHand();
+    const d = drawsWith(() => held.answer);
+    const old = d.pick('/reports');
+    d.leaveDraws(); // what route() does first
+    d.page.shown = 'Tasks, with a title typed';
+    end(held);
+    await old;
+    assert.equal(d.page.shown, 'Tasks, with a title typed');
+  }
+  const app = pageScript();
+  assert.match(app, /const began = [^\n]*\n\s*leaveDraws\(\);\n\s*drawBegins\(reads\);/, 'route() leaves the older draws behind');
+  assert.match(app, /if \(isLeft\(reads\) && !\(err instanceof SignedOut\)\) return false;/, 'and says nothing for one that was');
+});
+
+test('The page: a filter pick that stalls never replaces a newer pick; with no newer one it is told, and a sign-out always is', async () => {
+  const reads = { feature: byHand(), any: byHand() };
+  const d = drawsWith((path) => reads[path].answer);
+  const first = d.pick('feature');
+  const second = d.pick('any');
+  reads.any.ok('Any figures');
+  await second;
+  reads.feature.no(new Error('The tracker did not answer.'));
+  await first;
+  assert.equal(d.page.shown, 'Any figures');
+  const alone = drawsWith(async () => { throw new Error('The tracker did not answer.'); });
+  await alone.pick('any');
+  assert.equal(alone.page.shown, 'The tracker did not answer.');
+  const out = drawsWith(async () => { throw new out.SignedOut(); });
+  await out.pick('any');
+  assert.equal(out.page.shown, 'sign in');
+});
+
+test('The page: every filter pick on Reporting, Tasks and the Console draws through drawPicked', () => {
+  for (const file of ['page-reporting.mjs', 'page-tasks.mjs', 'page-console.mjs']) {
+    const source = readFileSync(WEB(file), 'utf8');
+    assert.match(source, /drawPicked\(\(\) => draw/, file);
+    assert.doesNotMatch(source, /drawSignIn\(\) : showError\(err\)/, file);
+  }
 });

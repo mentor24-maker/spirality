@@ -41,7 +41,7 @@ import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage }
 import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
-import { isAsking, closeAsk, markTimed, giveUpIfAsking, leavingPage, HeldByQuestion } from './page-dialog.mjs';
+import { isAsking, closeAsk, markTimed, giveUpIfAsking, leavingPage, HeldByQuestion, drawBegins, drawEnds, leaveDraws, isLeft, giveUpIfLeft } from './page-dialog.mjs';
 import { drawReporting } from './page-reporting.mjs';
 import { drawUsage } from './page-usage.mjs';
 import { drawSettings } from './page-settings.mjs';
@@ -489,10 +489,15 @@ export async function api(method, path, body, { unrecorded = false } = {}) {
     };
     if (write) res = await fetch(path, options);
     else ({ res, json } = await readWithin(path, options));
+  } catch (err) {
+    if (!write) giveUpIfLeft(reads);
+    throw err;
   } finally {
     if (write) writing -= 1;
   }
   if (res.status === 401) throw new SignedOut();
+  // Before a refusal too: a late "no such project" is not drawn over the page he moved on to.
+  if (!write) giveUpIfLeft(reads);
   if (write) {
     try { json = await res.json(); } catch { /* reported below */ }
   }
@@ -1044,6 +1049,8 @@ export async function route({ place = null } = {}) {
   forgetBoxPick();
   // A draw that fails late speaks only if it is still the newest draw on the address it began on.
   const began = { seq: ++drawSeq, address: here() };
+  leaveDraws();
+  drawBegins(reads);
   // Before anything is drawn, the sign-in form too: a phone opening /mlist signed out gets it at the phone's width.
   phoneLayout(location.pathname === '/mlist');
   try {
@@ -1052,6 +1059,7 @@ export async function route({ place = null } = {}) {
       return false;
     }
     me = await api('GET', '/me');
+    giveUpIfLeft(reads);
     // Only the page's own reads are kept: who is signed in and the count are not what it shows.
     recording = reads;
     who.textContent = `Signed in as ${me.name}`;
@@ -1166,6 +1174,8 @@ export async function route({ place = null } = {}) {
     return true;
   } catch (err) {
     if (err instanceof HeldByQuestion) return false;
+    // He moved on while this waited: the page he is on now, and whatever is typed there, stays.
+    if (isLeft(reads) && !(err instanceof SignedOut)) return false;
     if (place && !(err instanceof SignedOut)) {
       if (began.seq === drawSeq && began.address === here()) showStale([`the page itself (${err.message})`]);
       return false;
@@ -1178,6 +1188,7 @@ export async function route({ place = null } = {}) {
     return false;
   } finally {
     if (recording === reads) recording = null;
+    drawEnds(reads);
     if (leaving) leavingPage(false);
     drawing -= 1;
   }
@@ -1203,13 +1214,29 @@ export async function drawAgain(draw, { moved = false } = {}) {
   const reads = new Map();
   drawing += 1;
   recording = reads;
+  drawBegins(reads);
   try {
     await draw();
     if (recording === reads && lastDrawn && (moved || lastDrawn.address === here())) lastDrawn = { address: here(), reads, ...(lastDrawn.ticking ? { ticking: true } : {}) };
   } finally {
     if (recording === reads) recording = null;
+    drawEnds(reads);
     drawing -= 1;
   }
+}
+
+/**
+ * Draw the page again for a filter just picked. A newer pick, or a move to
+ * another page, leaves this one behind: it then neither draws nor shows an
+ * error, however late its answer comes.
+ */
+export function drawPicked(draw) {
+  leaveDraws();
+  return drawAgain(draw).catch((err) => {
+    if (err instanceof HeldByQuestion) return;
+    if (err instanceof SignedOut) drawSignIn();
+    else showError(err);
+  });
 }
 
 /** Why this beat must leave the page alone, or null. */
@@ -1383,6 +1410,8 @@ export async function redrawAfter(draw, said = null, { inPlace = false, moved = 
     if (said && messagesShown === before) showMessage(said, { inPlace });
   } catch (err) {
     if (err instanceof SignedOut) return drawSignIn();
+    // Another view took this page's place: only the step's own result is still owed.
+    if (err instanceof HeldByQuestion) { if (said) showMessage(said, { inPlace }); return; }
     showError(err);
     const trouble = `The page could not be read again: ${err.message}`;
     showMessage({ kind: 'error', text: said ? `${said.text} ${trouble}` : trouble }, { inPlace });

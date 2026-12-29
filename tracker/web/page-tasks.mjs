@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { noProjectsLine, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, hangupOf, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
-import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
+import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, wirePipeline, refreshPipeline, route, drawAgain, drawPicked, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
 import { wireAddTask, wireSuggestSide, wireFiledPod } from './page-add-task.mjs';
@@ -328,7 +328,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     select.addEventListener('change', () => {
       pickedClass[select.name] = select.value;
       keepPickedFilters();
-      drawProject(board.project, view).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+      drawPicked(() => drawProject(board.project, view));
     });
   }
   // The Tasks page's own controls; a list drawn into another page has none of them.

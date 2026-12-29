@@ -9,7 +9,8 @@
  */
 import { escapeHtml, stageLooks, renderProjectPicker, renderFilterBar, INFO_ICON } from './render.mjs';
 import { REPORTS_SHOWN, reportHref } from './render-docs.mjs';
-import { keptFilters, keepFilters, api, setTitle, main, me, Refused, SignedOut, drawSignIn, showError, putTrail, when, statusName } from './app.mjs';
+import { keepHeld } from './page-dialog.mjs';
+import { keptFilters, keepFilters, api, setTitle, main, me, Refused, SignedOut, drawSignIn, showError, drawPicked, putTrail, when, statusName } from './app.mjs';
 
 /**
  * A duration in ms in plain words: under an hour, whole hours up to two
@@ -115,7 +116,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   reportChosen = { type: r.type ?? '', preset: range.preset, from: range.from, to: range.to };
   keepFilters(REPORT_FILTERS_KEY, reportChosen);
   // What the system costs each month; null when it cannot be read, and the tiles then use the old $100.
-  const costs = await api('GET', '/monthly-costs').catch((err) => { if (err instanceof SignedOut) throw err; return null; });
+  const costs = await api('GET', '/monthly-costs').catch((err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; });
   if (mine !== drawn) return;
   setTitle('Reporting · Tracker');
   // The one timeframe's figures; null on a range that could not be asked for, so every cell is left empty.
@@ -272,7 +273,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const fromPicker = main.querySelector('#report-from');
   const toPicker = main.querySelector('#report-to');
   const redraw = (project, picked, kind) => {
-    drawReporting(project, picked, kind).catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+    drawPicked(() => drawReporting(project, picked, kind));
   };
   const picked = () => ({ preset: timeframePicker.value, from: fromPicker.value, to: toPicker.value });
   timeframePicker.addEventListener('change', () => {

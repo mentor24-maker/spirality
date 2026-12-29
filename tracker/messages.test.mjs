@@ -4,6 +4,7 @@
 // (List, Lanes, Console, Search), Waiting on You, Task Details and the Add
 // Task box are on it, and so are Projects, Users, Docs, Topics, Settings and API Usage (SP-758).
 // The last tests here stop a note being added beside a button, apart from named exceptions.
+import { HeldByQuestion, LeftBehind } from './web/page-dialog.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -270,12 +271,20 @@ function redrawHarness() {
   const log = { shown: [], scrolls: [], errors: [], signIns: 0, drawn: 0 };
   class SignedOut extends Error {}
   // showMessage counts what is shown, as app.mjs's does: redrawAfter reads the count to tell whether the draw said anything.
-  const make = (drawAgain) => new Function('drawAgain', 'drawSignIn', 'showError', 'record', 'SignedOut', 'window', `let messagesShown = 0; const showMessage = (said, opts) => { messagesShown += 1; record(said, opts); }; ${body}; return { redrawAfter, resultSaid, drawSays: () => { messagesShown += 1; } };`)(
-    drawAgain, () => { log.signIns += 1; }, (err) => log.errors.push(err.message), (said, opts) => log.shown.push({ said, opts }), SignedOut,
+  const make = (drawAgain) => new Function('drawAgain', 'drawSignIn', 'showError', 'record', 'SignedOut', 'HeldByQuestion', 'window', `let messagesShown = 0; const showMessage = (said, opts) => { messagesShown += 1; record(said, opts); }; ${body}; return { redrawAfter, resultSaid, drawSays: () => { messagesShown += 1; } };`)(
+    drawAgain, () => { log.signIns += 1; }, (err) => log.errors.push(err.message), (said, opts) => log.shown.push({ said, opts }), SignedOut, HeldByQuestion,
     { scrollY: 237, scrollTo: (o) => log.scrolls.push(o.top) },
   );
   return { log, make, SignedOut };
 }
+
+test('SP-863: a redraw left behind by a newer view shows no error over it, and still says what was done', async () => {
+  const { log, make } = redrawHarness();
+  const { redrawAfter, resultSaid } = make(async () => { throw new LeftBehind(); });
+  await redrawAfter(() => {}, resultSaid('Saved.'), { inPlace: true });
+  assert.deepEqual(log.errors, []);
+  assert.deepEqual(log.shown.map((x) => x.said.text), ['Saved.']);
+});
 
 test('SP-758: a save that worked whose redraw then fails says so, with its own words, in place of "Saving…"', async () => {
   const { log, make } = redrawHarness();

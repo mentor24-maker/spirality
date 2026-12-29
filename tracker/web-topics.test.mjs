@@ -130,7 +130,7 @@ test('the Topics page reads the project\'s tags from its tags route, and unread 
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawTopics'), app.length);
   assert.match(draw, /const tagsPath = `\/projects\/\$\{encodeURIComponent\(project\.slug\)\}\/tags`;/);
-  assert.match(draw, /api\('GET', tagsPath\)\.then\(\(r\) => \(Array\.isArray\(r\?\.tags\) \? r\.tags : null\), \(err\) => \{ if \(err instanceof SignedOut\) throw err; return null; \}\)/);
+  assert.match(draw, /api\('GET', tagsPath\)\.then\(\(r\) => \(Array\.isArray\(r\?\.tags\) \? r\.tags : null\), \(err\) => \{ keepHeld\(err\); if \(err instanceof SignedOut\) throw err; return null; \}\)/);
   assert.match(draw, /renderTopics\(\{ projects, project, topics, tags \}/);
 });
 

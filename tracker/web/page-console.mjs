@@ -10,7 +10,7 @@
 import { stageLooks, renderConsole, consoleForProject, helpOf, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, renderHangupStale, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick, placeLinkIcon, linkIconSize } from './render.mjs';
 import { keepHeld } from './page-dialog.mjs';
 import { wireFilterFit } from './page-filter-fit.mjs';
-import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
+import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawPicked, wirePipeline, refreshPipeline, route } from './app.mjs';
 import { pickedClass, searchForm, wireSearch, applyKeptFilters, heldTopic, wireKeptTopic, keepPickedFilters } from './page-tasks.mjs';
 import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
 
@@ -440,7 +440,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
     select.addEventListener('change', () => {
       pickedClass[select.name] = select.value;
       keepPickedFilters();
-      drawConsole().catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+      drawPicked(() => drawConsole());
     });
   }
   wireKeptTopic();
@@ -462,7 +462,7 @@ export async function drawConsole({ adding = false, filed = null, unchecked = fa
         project.value = '';
         project.dispatchEvent(new Event('change'));
       } else {
-        drawConsole().catch((err) => (err instanceof SignedOut ? drawSignIn() : showError(err)));
+        drawPicked(() => drawConsole());
       }
     },
   });

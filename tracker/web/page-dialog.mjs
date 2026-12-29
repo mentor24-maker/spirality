@@ -47,7 +47,24 @@ export const markTimed = (reads) => { timedReads.add(reads); };
 /** Called as each read of a redraw is answered, before anything is drawn from it: a timed redraw that finds a question open stops, so the page is never replaced behind it. */
 export function giveUpIfAsking(reads) { if (open && reads && timedReads.has(reads)) throw new HeldByQuestion(); }
 
-/** For a read a page may do without: the one answer it must not swallow is a question opening during a timed redraw, which stops the whole redraw. */
+/** A draw's read that came back after the reader moved on to another page or picked again: that draw ends without a word, whatever the read said. */
+export class LeftBehind extends HeldByQuestion {
+  constructor() { super('another view took its place.'); }
+}
+const liveReads = new Set();
+const leftReads = new WeakSet();
+/** Note the read record of a draw that begins, until drawEnds. */
+export const drawBegins = (reads) => { liveReads.add(reads); };
+export const drawEnds = (reads) => { liveReads.delete(reads); };
+/** A newer view begins: every draw still waiting for an answer is left behind, so it can no longer replace what is on screen. */
+export function leaveDraws() {
+  for (const reads of liveReads) leftReads.add(reads);
+  liveReads.clear();
+}
+export const isLeft = (reads) => Boolean(reads) && leftReads.has(reads);
+export function giveUpIfLeft(reads) { if (isLeft(reads)) throw new LeftBehind(); }
+
+/** For a read a page may do without: it must not swallow the whole redraw being stopped, by a question opening during a timed one or by a newer view taking its place. */
 export function keepHeld(err) { if (err instanceof HeldByQuestion) throw err; }
 
 // While an ordinary route() (a link, Back, a save's redraw) is drawing, the old page is on its way out: a question

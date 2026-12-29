@@ -10,7 +10,7 @@
 import { escapeHtml, noProjectsLine, matchesSearch, wireList, TOPIC_COLUMNS, TAG_COLUMNS, topicWords, tagWords, renderTopicRows, renderTagRows, restoreEdits, renderTopics, topicDeleteQuestion, tagDeleteQuestion, tagAddressable } from './render.mjs';
 import { keptFilters, keepFilters, api, setTitle, putTrail, main, projectToDraw, SignedOut, when, redrawAfter, resultSaid, drawSignIn, PROJECT_KEY, PROJECT_NAME_KEY, showProject, showMessage } from './app.mjs';
 import { report } from './page-projects.mjs';
-import { askFirst } from './page-dialog.mjs';
+import { askFirst, keepHeld } from './page-dialog.mjs';
 
 /** Where each search is kept in the browser, and the search and sort held now (a redraw keeps both). SP-770. */
 const TOPICS_SEARCH_KEY = 'tracker-topics-search';
@@ -56,7 +56,7 @@ export async function drawTopics(done = '', problem = '', problemIn = 'topic') {
   const tagsPath = `/projects/${encodeURIComponent(project.slug)}/tags`;
   const [{ topics }, tags] = await Promise.all([
     api('GET', topicsPath),
-    api('GET', tagsPath).then((r) => (Array.isArray(r?.tags) ? r.tags : null), (err) => { if (err instanceof SignedOut) throw err; return null; }),
+    api('GET', tagsPath).then((r) => (Array.isArray(r?.tags) ? r.tags : null), (err) => { keepHeld(err); if (err instanceof SignedOut) throw err; return null; }),
   ]);
   main.innerHTML = renderTopics({ projects, project, topics, tags }, { timeOf: when, done, problem, problemIn });
   report(done, problem);
