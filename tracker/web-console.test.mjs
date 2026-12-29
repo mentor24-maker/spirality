@@ -777,7 +777,11 @@ test('the Building area carries "running" only while GET /pipeline says Build is
   // The pulse, the glide, and neither under reduced motion or on a phone's stacked areas.
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.map-area\.running\[data-area="Building"\] \{ animation: area-pulse /);
-  assert.match(css, /@keyframes area-pulse \{ from \{ background: color-mix\(in srgb, var\(--area\) 20%, var\(--bg-surface\)\); \} to \{ background: color-mix\(in srgb, var\(--area\) 30%, var\(--bg-surface\)\); \} \}/);
+  assert.match(css, /@keyframes area-pulse \{ from \{ background: color-mix\(in srgb, var\(--area\) 10%, var\(--bg-surface\)\); \} to \{ background: color-mix\(in srgb, var\(--area\) 35%, var\(--bg-surface\)\); \} \}/);
+  // PULSE_MS is two of the stylesheet's halves, or the pulse jumps at each redraw (SP-801).
+  const half = css.match(/\.map-area\.running\[data-area="Building"\] \{ animation: area-pulse ([\d.]+)s /);
+  assert.ok(half, 'the area-pulse duration is in the stylesheet');
+  assert.equal(Number(app.match(/const PULSE_MS = (\d+);/)?.[1]), Number(half[1]) * 2 * 1000, 'PULSE_MS is twice the area-pulse duration');
   assert.match(css, /\.map-area\.running \.tile\[data-glide-ms\] \{ animation: tile-glide var\(--glide-ms\) linear forwards; \}/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.map-area\.running\[data-area="Building"\], \.map-area\.running \.tile\[data-glide-ms\] \{ animation: none; \}/);
 });

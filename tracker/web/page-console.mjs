@@ -68,8 +68,8 @@ function placeOnMap() {
   }
 }
 
-/** One pulse of the Building area, lighter to darker and back, in app.css's area-pulse (two 4s halves). */
-const PULSE_MS = 8000;
+/** One pulse of the Building area, lighter to darker and back, in app.css's area-pulse (two 2s halves). */
+const PULSE_MS = 4000;
 
 /**
  * Keep each glide area's `running` class in step with the last GET
