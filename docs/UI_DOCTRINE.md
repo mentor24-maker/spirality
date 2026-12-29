@@ -164,7 +164,7 @@ and table wraps, `--radius-container` 20px for cards and pods.
 counterpart, so they have tokens of their own, in a separate group at the end of
 `:root`: the black header and its colours (`--header-*`), the logo blue of the
 Add Task box (`--brand-blue`, `--brand-blue-tint`), the light-blue pods and
-their navy (`--pod-*`, `--navy`, `--navy-soft`), link blue (`--link-ink`),
+their navy (`--pod-*`, `--navy`, `--navy-soft`), the Tasks by Day pod's top-number size and heading width (`--chart-top-size`, `--chart-title-width`, SP-781), link blue (`--link-ink`),
 error red (`--ink-error`, StarCaster's `--btn-danger-flat`), the message strip's
 three colours (`--message-success`, `--message-error`, `--message-info`,
 section 7; its white text is `--btn-text`), the table
