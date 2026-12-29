@@ -24,7 +24,7 @@ const DOCTRINE_TOKENS = {
   '--page-title-size': 'var(--text-2xl)', '--tasks-title-size': '1.75rem', '--page-desc-size': 'var(--text-sm)',
   '--leading-tight': '1.25', '--leading-normal': '1.5',
   '--ink-primary': '#000000', '--ink-secondary': '#475569', '--ink-muted': '#5f6e85', '--ink-warning': '#b45309',
-  '--border-light': '#e2e8f0', '--border-strong': '#cbd5e1', '--border-black': '#000000',
+  '--border-strong': '#475569', '--border-black': '#000000',
   '--bg-page': '#ffffff', '--bg-surface': '#ffffff', '--bg-input': '#f7f9fc', '--bg-hover': '#f1f5f9',
   '--status-ok': '#16a34a', '--status-ok-bg': '#dcfce7', '--status-ok-ink': '#15803d',
   '--status-warn': '#d97706', '--status-warn-bg': '#fef3c7', '--status-warn-ink': 'var(--ink-warning)',
@@ -108,8 +108,8 @@ test('every icon is drawn at stroke 1 (UI_DOCTRINE section 10)', () => {
 // public). The fingerprint is a SHA-256 of the sorted "name: value" lines; it
 // and the commit below are updated together, in the pull request that brings
 // Spirality to a new shared commit.
-const SHARED_FROM_COMMIT = '648c593cd33138be1b38d6eaa78cfc1c0d451b41';
-const SHARED_FINGERPRINT = '9d1abace1e38c115658e42d1b83492d2990e5e395035e68455dcfcbf54cb3f67';
+const SHARED_FROM_COMMIT = '645b647abfc026788b9220ad39cb2d42da56ae8b';
+const SHARED_FINGERPRINT = '15a4425f10b3829626f18d1b7640b56c04acd2923140727fd5a5f55f16550ca9';
 const SHARED = {
   '--font-sans': '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
   '--font-mono': 'ui-monospace, Menlo, monospace',
@@ -133,8 +133,7 @@ const SHARED = {
   '--ink-warning': '#b45309',
   '--ink-error': 'var(--btn-danger-flat)',
   '--link-ink': '#0066cc',
-  '--border-light': '#e2e8f0',
-  '--border-strong': '#cbd5e1',
+  '--border-strong': '#475569',
   '--border-black': '#000000',
   '--bg-page': '#ffffff',
   '--bg-surface': '#ffffff',
@@ -163,9 +162,9 @@ const SHARED = {
   '--btn-secondary-ink': 'var(--ink-primary)',
   '--btn-secondary-border': 'var(--border-strong)',
   '--btn-secondary-hover-bg': 'var(--bg-hover)',
-  '--btn-secondary-hover-border': 'var(--ink-secondary)',
+  '--btn-secondary-hover-border': 'var(--ink-primary)',
   '--btn-secondary-disabled-ink': '#94a3b8',
-  '--btn-secondary-disabled-border': 'var(--border-light)',
+  '--btn-secondary-disabled-border': 'var(--border-strong)',
   '--message-success': '#2f855a',
   '--message-error': '#c53030',
   '--message-info': '#1a73e8',
@@ -239,6 +238,18 @@ test('the colours the shared values darkened can be read on the grounds they are
     // SP-817: the words a hung-up List row holds, on its pink.
     ['--ink-primary', '--hangup-row-bg', 4.5], ['--ink-secondary', '--hangup-row-bg', 4.5], ['--link-ink', '--hangup-row-bg', 4.5], ['--ink-muted', '--hangup-row-bg', 4.5],
   ]) assert.ok(contrast(colour(ink), colour(ground)) >= least, `${ink} on ${ground}`);
+});
+
+test('every border value reads at 4.5 to 1 on the grounds it sits on, and --border-light stays gone (SP-868, rulebook 2.7)', () => {
+  const colour = (name) => resolveColour(CSS, `var(${name})`);
+  for (const border of ['--border-strong', '--btn-secondary-border', '--btn-secondary-disabled-border', '--btn-secondary-hover-border']) {
+    for (const ground of ['--bg-page', '--bg-surface', '--bg-input', '--bg-hover']) {
+      assert.ok(contrast(colour(border), colour(ground)) >= 4.5, `${border} on ${ground}`);
+    }
+  }
+  assert.ok(!rootTokens(CSS).has('--border-light'), '--border-light is removed from :root');
+  assert.ok(!CSS.includes('--border-light'), 'no rule in app.css uses --border-light');
+  assert.ok(!read('./web/phone.css').includes('--border-light'), 'no rule in phone.css uses --border-light');
 });
 
 test('--btn-flat-ink is gone from the tracker, and no rule still writes a size the shared tokens name', () => {

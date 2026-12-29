@@ -1157,7 +1157,7 @@ test('the Project dropdown wears a 3px green border exactly while it reads Pick 
   assert.ok(rule, 'only while the empty choice is the one chosen');
   assert.match(rule, /border: 3px solid var\(--btn-green\);/);
   assert.match(rule, /padding: calc\(var\(--field-pad-y\) - 2px\) calc\(var\(--field-pad-x\) - 2px\);/, 'the padding gives back what the border takes');
-  assert.match(css, /border: 1px solid var\(--border-light\); border-radius: var\(--radius-input\); background: var\(--bg-input\)/, 'the ordinary border is 1px, so 2px is the difference');
+  assert.match(css, /border: 1px solid var\(--border-strong\); border-radius: var\(--radius-input\); background: var\(--bg-input\)/, 'the ordinary border is 1px, so 2px is the difference');
   assert.equal(css.match(/add-project/g).length, 1, 'no other rule draws this dropdown');
   // The one empty choice is Pick a Project, chosen when the box has no project and not when it has one.
   const draw = pageScript();
