@@ -45,6 +45,15 @@ test('the small buttons and links are a finger tall, and the Database Setup file
   has(/details\.colex > summary \{ min-height: var\(--tap-target\)/);
 });
 
+test('a long pinned name is capped and breaks, so it never covers the row buttons', () => {
+  has(/table\.projects:not\([^)]*\) :is\(th, td\)\.name \{ position: sticky;[^}]*max-width: 8rem[^}]*overflow-wrap: anywhere/);
+});
+
+test('both Database Setup tables draw File as a pinned label heading', () => {
+  const src = readFileSync(new URL('./web/render-settings.mjs', import.meta.url), 'utf8');
+  assert.equal((src.match(/<th class="label">File<\/th>/g) || []).length, 2);
+});
+
 test('Key Metrics and the other label-and-value lists stack, each label over its value', () => {
   has(/main dl\.details \{ grid-template-columns: minmax\(0, 1fr\); gap: 0; \}/);
   has(/main dl\.details dd \{ min-width: 0; overflow-wrap: anywhere; \}/);
