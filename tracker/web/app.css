@@ -274,6 +274,7 @@ nav.tabs a[aria-current] { color: var(--tab-selected); font-weight: 700; border-
 .title-row > nav.tabs a:hover { color: var(--tab-selected); }
 .title-row > nav.tabs a:focus-visible { color: var(--tab-selected); }
 .quiet { color: var(--ink-secondary); }
+p.live-pick { padding: 0 1rem; }
 .error { color: var(--ink-error); font-weight: 600; }
 /* Forms (UI_DOCTRINE 6, SP-325): one box style everywhere, each box sized by a width token and never wider than its container.
    A short setting (a list, a switch, a number, a colour) keeps its label beside it; a text box takes its label above. */
@@ -380,7 +381,7 @@ table.projects td.url, table.projects td.repo { overflow-wrap: anywhere; }
 .topics-columns > section > h2:first-child { margin-top: 0; }
 @media (max-width: 800px) { .topics-columns { grid-template-columns: minmax(0, 1fr); } }
 /* An add form folded shut until clicked open (a "colex"). */
-details.colex { border: 1px solid var(--border-black); border-radius: var(--radius-container); margin-bottom: 1rem; }
+details.colex { border: 1px solid var(--border-black); border-radius: var(--radius-container); margin-bottom: 1rem; overflow: hidden; }
 details.colex > summary { display: flex; align-items: center; gap: var(--space-3); padding: 0.5rem 1rem; cursor: pointer; list-style: none; font-weight: 600; }
 details.colex > summary::-webkit-details-marker { display: none; }
 details.colex > summary .fold::before { content: '▸'; }
