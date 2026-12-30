@@ -184,7 +184,8 @@ export async function drawProjects(done = '', problem = '') {
     // SP-804: arriving by a count link, the Tasks page's other filters are Any, so none can make the list disagree with the number clicked.
     const clearKept = (e) => { if (e.target.closest('a.count-link')) clearKeptFilters(); };
     table.tBodies[0].addEventListener('click', clearKept);
-    table.tBodies[0].addEventListener('auxclick', clearKept);
+    // Only the middle button opens a new tab; a right-click opens the menu and leaves the page where it is.
+    table.tBodies[0].addEventListener('auxclick', (e) => { if (e.button === 1) clearKept(e); });
     table.tBodies[0].addEventListener('click', async (e) => {
       const remover = e.target.closest('button.remove-member');
       if (editing && remover) {

@@ -354,6 +354,27 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     wireFiledPod();
     wirePipeline();
     refreshPipeline();
+    // SP-804: Show made the bar wider than 1024 pixels, so when it cannot fit one row the pickers fold into the Filters panel (Alphire UX 8.10).
+    wireFilterFit({
+      key: 'tasks',
+      fold: ['.project-picker', '.topic-picker', '.show-picker', '.class-filters'],
+      clear: () => {
+        for (const name of Object.keys(pickedClass)) delete pickedClass[name];
+        const topic = main.querySelector('.topic-picker select');
+        if (topic) topic.value = '';
+        keepPickedFilters();
+        const search = main.querySelector('form.search input');
+        if (search) search.value = '';
+        const project = main.querySelector('.project-picker select');
+        if (project && project.value !== '') {
+          project.value = '';
+          project.dispatchEvent(new Event('change'));
+        } else {
+          history.pushState(null, '', at(view, board.project));
+          route();
+        }
+      },
+    });
     // Picking a project opens it in this same view, as a link would: Back returns here.
     main.querySelector('.project-picker select').addEventListener('change', (e) => {
       history.pushState(null, '', at(view, e.target.value));
