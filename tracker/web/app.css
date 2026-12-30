@@ -1239,7 +1239,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 .map-detours .detour-back { --detour: var(--map-arrow-back); }
 .map-detours .detour-line { fill: none; stroke: var(--detour); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .map-detours .detour-head { fill: var(--detour); stroke: none; }
-.map-detours-key { margin: 0.5rem 0 0; font-size: var(--text-sm); }
+.map-detours-key { margin: 0 0 0.5rem; font-size: var(--text-sm); }
 .tile-compact .tile-facts, .tile-tiny .tile-facts { display: none; }
 .tile-compact .tile-number, .tile-tiny .tile-number { top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: var(--text-sm); }
 .tile-compact .tile-prefix { display: none; }
