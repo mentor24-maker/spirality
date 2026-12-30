@@ -34,6 +34,7 @@
   "autoMergeLanes": ["A"],
   "rebuildableIgnored": ["*.log", "sites/tracker-page/.vercel"],
   "usageLimitSleep": true,
+  "audit": { "changesOnly": true },
   "operatorName": "Dane",
   "projectSlug": "spirality",
   "legacyMachinePrefixes": [],
