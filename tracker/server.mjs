@@ -977,7 +977,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
 
   /**
    * The Users page's data: each person with their email, role, projects and
-   * whether they see every project (an admin), the open
+   * whether they see every project (an admin), their open ticket count
+   * (in the projects the caller may see), last activity and joining date, the open
    * invites, the roles with their permissions, and whether the caller may
    * change roles (an admin).
    */
@@ -985,8 +986,11 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // Each person's projects, narrowed to the ones the caller may see.
     const scope = scopeOf(me);
     const seen = (list) => (scope == null ? list : list.filter((x) => scope.has(x.slug)));
+    const facts = store.peopleFacts();
+    // Open tickets count only in the projects the caller may see, as the project lists do.
+    const openFor = (id) => Object.entries(facts.get(id)?.open ?? {}).reduce((sum, [slug, n]) => sum + (scope == null || scope.has(slug) ? n : 0), 0);
     return {
-      people: store.listPeople().map((p) => ({ ...p, email: store.emailOf(p.id), role: store.roleOf(p.id), seesEveryProject: store.seesEveryProject(p.id), projects: seen(store.projectsOf(p.id)) })),
+      people: store.listPeople().map((p) => ({ ...p, email: store.emailOf(p.id), role: store.roleOf(p.id), seesEveryProject: store.seesEveryProject(p.id), projects: seen(store.projectsOf(p.id)), openTasks: openFor(p.id), lastActive: facts.get(p.id)?.lastActive ?? null, joined: facts.get(p.id)?.joined ?? null })),
       // Delegate sign-ins, each with the person it acts for; no token.
       delegates: store.listDelegates().map((d) => ({ id: d.id, name: d.name, actsFor: { id: d.actsFor, name: store.getActor(d.actsFor)?.name ?? `actor ${d.actsFor}` } })),
       invites: store.listInvites(),

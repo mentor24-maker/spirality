@@ -1035,7 +1035,6 @@ p.pr-state.quiet { color: var(--ink-secondary); }
 form.invite { max-width: 36rem; margin-bottom: 1.5rem; }
 form.add-file { max-width: 48rem; margin-bottom: 1.5rem; }
 table.task-files td.actions { white-space: nowrap; }
-table.people, table.invites { max-width: 48rem; }
 /* A project's members (Projects page) or a user's projects (Users page): one per line, an admin's Remove beside each, the Add picker under them. */
 table.projects td .member { display: block; white-space: nowrap; }
 /* An admin's Projects cell says first that they see every project. */

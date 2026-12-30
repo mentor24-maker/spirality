@@ -68,6 +68,31 @@ test('the Users page escapes every name and email, offers the form and Cancel to
   assert.match(draw, /<h2>Users with an Account<\/h2>/);
 });
 
+test('the Users page has eight columns, Project Roles after Role, with the Owner and Operator tags out of Projects, and sorts the new ones (SP-790)', () => {
+  const app = pageScript();
+  const draw = app.slice(app.indexOf('async function drawUsers'), app.length);
+  const keys = [...app.slice(app.indexOf('const USER_COLUMNS'), app.indexOf('const USERS_SEARCH_KEY')).matchAll(/key: '([a-z-]+)'/g)].map((m) => m[1]);
+  assert.deepEqual(keys, ['name', 'email', 'role', 'project-roles', 'projects', 'open-tasks', 'last-active', 'joined']);
+  assert.match(app, /\{ key: 'project-roles', cls: 'project-roles', label: 'Project Roles' \}/);
+  assert.match(app, /key: 'open-tasks'[^\n]*type: 'number'/);
+  assert.match(app, /key: 'last-active'[^\n]*type: 'time'[^\n]*Reading pages does not count/);
+  assert.match(app, /key: 'joined'[^\n]*type: 'time'/);
+  assert.doesNotMatch(draw, /<span class="tag">/, 'no Owner or Operator tag is left in the Projects cell');
+  assert.match(draw, /\$\{escapeHtml\(x\.role\)\}: \$\{escapeHtml\(x\.projects\.join\(', '\)\)\}/);
+  assert.match(draw, /<span class="quiet">never<\/span>/);
+  assert.match(draw, /<span class="quiet">not recorded<\/span>/);
+  // A delegate: none in Project Roles and Open Tasks, blank dates.
+  assert.match(draw, /<td class="open-tasks"><span class="quiet">none<\/span><\/td><td class="last-active"><\/td><td class="joined"><\/td>/);
+  // The search finds "owner" and "operator"; an owner or operator still gets no Remove button.
+  assert.match(app, /\.\.\.\(r\.who\.projectRoles \?\? \[\]\)\.flatMap\(\(x\) => \[x\.role, \.\.\.x\.projects\]\)/);
+  assert.match(draw, /fixedAs\(p, x\)\.length\s*\? ''/);
+});
+
+test('the People and Invites tables are no longer capped at 48rem', () => {
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /table\.people, table\.invites \{ max-width/);
+});
+
 test('the Users page shows each role, gives an admin a picker that reads back, shows a refusal\'s reason, and lists which role has which permission', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawUsers'), app.length);

@@ -179,6 +179,31 @@ test('every change leaves one event per changed field, with actor, from, to and 
   } finally { cleanup(); }
 });
 
+test('peopleFacts: last activity, joining date and open tickets per person, from what is stored, with nothing for a person who has none (SP-790)', () => {
+  const { store, human, machine, cleanup } = fixture();
+  try {
+    const quiet = store.createActor({ kind: 'human', name: 'Quiet' });
+    store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: human.id });
+    const a = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'a', status: 'queued', assignee: human.id });
+    const b = store.fileTicket({ project: 'beta', actor: machine.id, name: 'b', status: 'queued', assignee: human.id });
+    const done = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'c', status: 'queued', assignee: human.id });
+    store.changeTicket(done.id, { actor: machine.id, status: 'live' });
+    store.postComment({ ticket: a.id, author: human.id, body: 'mine' });
+    const facts = store.peopleFacts();
+    assert.deepEqual(facts.get(human.id).open, { alpha: 1, beta: 1 }, 'a Live ticket is not open');
+    assert.equal(facts.get(human.id).lastActive, store.listComments(a.id)[0].createdAt);
+    assert.equal(facts.get(human.id).joined, null, 'no link was used, so nothing is guessed');
+    assert.equal(facts.get(quiet.id), undefined, 'a person with no activity has no facts at all');
+    assert.ok(facts.get(machine.id).lastActive, 'machines are read too; the page never lists them');
+    const link = store.makeLink({ purpose: 'invite', email: 'new@example.com', madeBy: human.id });
+    const { actor } = store.useLink({ token: link.token, password: 'a long password', name: 'New' });
+    const joined = store.peopleFacts().get(actor.id);
+    assert.equal(typeof joined.joined, 'string');
+    assert.equal(joined.lastActive, null);
+    assert.deepEqual(joined.open, {});
+  } finally { cleanup(); }
+});
+
 test('comments come back oldest first, replies linked to their parent, and a parent from another ticket is refused', () => {
   const { store, human, machine, cleanup } = fixture();
   try {
