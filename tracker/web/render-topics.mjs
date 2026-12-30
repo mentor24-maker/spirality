@@ -15,7 +15,7 @@ import { renderProjectPicker } from './render-tasks.mjs';
  */
 export function renderTopicEditRow(t) {
   const id = escapeHtml(t.id);
-  return `<td colspan="5" class="edit-topic-cell"><form class="edit-topic fields" data-topic="${id}">
+  return `<td colspan="${t.projectName ? 6 : 5}" class="edit-topic-cell"><form class="edit-topic fields" data-topic="${id}">
       <label for="topic-name-${id}">Name</label>
       <input id="topic-name-${id}" name="name" maxlength="200" autocomplete="off" value="${escapeHtml(t.name)}">
       <label for="topic-description-${id}">Description</label>
@@ -28,7 +28,7 @@ export function renderTopicEditRow(t) {
 export function topicDeleteQuestion(t) {
   const n = Number.isInteger(t?.tickets) && t.tickets > 0 ? t.tickets : 0;
   const carried = n === 0 ? 'No task carries it.' : `It comes off the ${n === 1 ? '1 task' : `${n} tasks`} that ${n === 1 ? 'carries' : 'carry'} it.`;
-  return `Delete the topic ${t?.name ?? ''}? ${carried}`;
+  return `Delete the topic ${t?.name ?? ''}${t?.projectName ? ` from ${t.projectName}` : ''}? ${carried}`;
 }
 
 /**
@@ -39,7 +39,7 @@ export function topicDeleteQuestion(t) {
  */
 export function renderTagEditRow(t, index = 0) {
   const n = Number.isInteger(index) && index >= 0 ? index : 0;
-  return `<td colspan="4" class="edit-tag-cell"><form class="edit-tag fields" data-tag="${escapeHtml(t.name)}">
+  return `<td colspan="${t.projectName ? 5 : 4}" class="edit-tag-cell"><form class="edit-tag fields" data-tag="${escapeHtml(tagKey(t))}">
       <label for="tag-name-${n}">Name</label>
       <input id="tag-name-${n}" name="name" maxlength="100" autocomplete="off" value="${escapeHtml(t.name)}">
       <label for="tag-description-${n}">Description</label>
@@ -52,7 +52,7 @@ export function renderTagEditRow(t, index = 0) {
 export function tagDeleteQuestion(t) {
   const n = Number.isInteger(t?.count) && t.count > 0 ? t.count : 0;
   const carried = n === 0 ? 'No task carries it.' : `It comes off the ${n === 1 ? '1 task' : `${n} tasks`} that ${n === 1 ? 'carries' : 'carry'} it.`;
-  return `Delete the tag ${t?.name ?? ''}? ${carried}`;
+  return `Delete the tag ${t?.name ?? ''}${t?.projectName ? ` from ${t.projectName}` : ''}? ${carried}`;
 }
 
 /**
@@ -64,6 +64,16 @@ export function tagAddressable(name) {
   return typeof name === 'string' && name !== '' && name !== '.' && name !== '..';
 }
 
+/**
+ * What names a tag's row on the page. Tags belong to a project, so in All
+ * Projects (a row carrying its `projectName`) the same name in two projects is
+ * two rows, told apart by the project's slug; with one project it is the name.
+ */
+export const tagKey = (t) => (t.projectName ? `${t.project}\n${t.name}` : t.name);
+
+/** The Project heading All Projects adds, sortable by the project's name. */
+const PROJECT_COLUMN = Object.freeze({ key: 'project', label: 'Project', type: 'text', value: (t) => t.projectName });
+
 /** The Topics table's headings (SP-770): Name, Created By and Created sort; Description and the buttons are plain. */
 export const TOPIC_COLUMNS = Object.freeze([
   { key: 'name', label: 'Name', type: 'text', value: (t) => t.name },
@@ -73,6 +83,9 @@ export const TOPIC_COLUMNS = Object.freeze([
   { key: 'actions', label: '', html: '' },
 ]);
 
+/** The Topics table's headings in All Projects: Project after Name. */
+export const TOPIC_COLUMNS_ALL = Object.freeze([TOPIC_COLUMNS[0], PROJECT_COLUMN, ...TOPIC_COLUMNS.slice(1)]);
+
 /** The Tags table's headings (SP-770): Tag and Tasks sort. */
 export const TAG_COLUMNS = Object.freeze([
   { key: 'name', label: 'Tag', type: 'text', value: (t) => t.name },
@@ -81,26 +94,31 @@ export const TAG_COLUMNS = Object.freeze([
   { key: 'actions', label: '', html: '' },
 ]);
 
-/** The words a Topics search looks in: name, description and who made it. */
-export const topicWords = (t) => [t.name, t.description, t.createdByName];
+/** The Tags table's headings in All Projects: Project after Tag. */
+export const TAG_COLUMNS_ALL = Object.freeze([TAG_COLUMNS[0], PROJECT_COLUMN, ...TAG_COLUMNS.slice(1)]);
 
-/** The words a Tags search looks in: name and description. */
-export const tagWords = (t) => [t.name, t.description];
+/** The words a Topics search looks in: name, description, who made it and (All Projects) the project. */
+export const topicWords = (t) => [t.name, t.description, t.createdByName, t.projectName];
+
+/** The words a Tags search looks in: name, description and (All Projects) the project. */
+export const tagWords = (t) => [t.name, t.description, t.projectName];
+
+const projectCell = (t) => (t.projectName ? `\n      <td class="project">${escapeHtml(t.projectName ?? t.project)}</td>` : '');
 
 const topicRow = (t, timeOf) => `<tr data-topic="${escapeHtml(t.id)}">
-      <td class="name">${escapeHtml(t.name)}</td>
+      <td class="name">${escapeHtml(t.name)}</td>${projectCell(t)}
       <td class="about">${t.description ? escapeHtml(t.description) : '<span class="quiet">none</span>'}</td>
       <td class="by">${t.createdByName ? escapeHtml(t.createdByName) : '<span class="quiet">unknown</span>'}</td>
       <td class="when">${escapeHtml(timeOf(t.createdAt))}</td>
       <td class="actions"><button type="button" class="btn btn-sm edit-topic" data-edit-topic="${escapeHtml(t.id)}" aria-label="Edit ${escapeHtml(t.name)}">Edit</button>
         <button type="button" class="btn btn-danger btn-sm delete-topic" data-delete-topic="${escapeHtml(t.id)}" aria-label="Delete ${escapeHtml(t.name)}">Delete</button></td></tr>`;
 
-const tagRow = ({ name, description, count }) => `<tr data-tag="${escapeHtml(name)}">
-      <td class="name"><span class="tag">${escapeHtml(name)}</span></td>
-      <td class="about">${description ? escapeHtml(description) : '<span class="quiet">none</span>'}</td>
-      <td class="count">${count} ${count === 1 ? 'task' : 'tasks'}</td>
-      <td class="actions"><button type="button" class="btn btn-sm edit-tag" data-edit-tag="${escapeHtml(name)}" aria-label="Edit ${escapeHtml(name)}">Edit</button>
-        <button type="button" class="btn btn-danger btn-sm delete-tag" data-delete-tag="${escapeHtml(name)}" aria-label="Delete ${escapeHtml(name)}">Delete</button></td></tr>`;
+const tagRow = (t) => `<tr data-tag="${escapeHtml(tagKey(t))}">
+      <td class="name"><span class="tag">${escapeHtml(t.name)}</span></td>${projectCell(t)}
+      <td class="about">${t.description ? escapeHtml(t.description) : '<span class="quiet">none</span>'}</td>
+      <td class="count">${t.count} ${t.count === 1 ? 'task' : 'tasks'}</td>
+      <td class="actions"><button type="button" class="btn btn-sm edit-tag" data-edit-tag="${escapeHtml(tagKey(t))}" aria-label="Edit ${escapeHtml(t.name)}">Edit</button>
+        <button type="button" class="btn btn-danger btn-sm delete-tag" data-delete-tag="${escapeHtml(tagKey(t))}" aria-label="Delete ${escapeHtml(t.name)}">Delete</button></td></tr>`;
 
 /**
  * The Topics table's rows (SP-770). A topic whose id is in `editing` (a Map
@@ -121,8 +139,8 @@ export function renderTopicRows(topics, { timeOf, editing = new Map() }) {
  * order read, so a row's edit boxes keep the number they had before a sort.
  */
 export function renderTagRows(tags, { editing = new Map(), all = tags } = {}) {
-  return tags.map((t) => (editing.has(t.name)
-    ? `<tr data-tag="${escapeHtml(t.name)}">${renderTagEditRow(t, all.indexOf(t))}</tr>`
+  return tags.map((t) => (editing.has(tagKey(t))
+    ? `<tr data-tag="${escapeHtml(tagKey(t))}">${renderTagEditRow(t, all.indexOf(t))}</tr>`
     : tagRow(t))).join('');
 }
 
@@ -141,22 +159,31 @@ export function renderTagRows(tags, { editing = new Map(), all = tags } = {}) {
  * time in words. Every name, description and tag is escaped.
  */
 export function renderTopics({ projects, project, topics = [], tags = [] }, { timeOf, done = '', problem = '', problemIn = 'topic' } = {}) {
+  // SP-789: no `project` is All Projects: every row names its project, and each add form asks which.
+  const all = !project;
+  const projectPick = (id) => (all
+    ? `<label for="${id}">Project</label>
+            <select id="${id}" name="project"><option value="">Pick a Project</option>${projects.map((p) => `<option value="${escapeHtml(p.slug)}">${escapeHtml(p.name)}</option>`).join('')}</select>`
+    : '');
   const tagList = tags === null
     ? '<p class="error no-tags">The tags could not be read. Reload the page to try again.</p>'
     : tags.length
       ? `${renderListSearch('tags-search')}
-        <div class="table-wrap"><table class="projects tag-list"><thead>${renderListHeadings(TAG_COLUMNS, null)}</thead>
+        <div class="table-wrap"><table class="projects tag-list"><thead>${renderListHeadings(all ? TAG_COLUMNS_ALL : TAG_COLUMNS, null)}</thead>
         <tbody>${renderTagRows(tags)}</tbody></table></div>
         <p class="quiet list-count tags-count">${listCountLine(tags.length, tags.length, ['tag', 'tags'])}</p>`
       : '<p class="quiet no-tags">No tags yet: the labels on a project’s tasks are listed here once one is created or used.</p>';
   return `<div class="title-row"><h1>Topics</h1>
-    <div class="toolbar">${renderProjectPicker(projects, project.slug)}</div></div>
-    <p class="page-desc">The key aspects of ${escapeHtml(project.name)}: its features, mostly. Each topic belongs to one project. Tags are the labels on its tasks.</p>
+    <div class="toolbar">${renderProjectPicker(projects, project?.slug ?? null, { all: true })}</div></div>
+    <p class="page-desc">${all
+    ? 'The key aspects of every project: their features, mostly. Each topic belongs to one project. Tags are the labels on their tasks.'
+    : `The key aspects of ${escapeHtml(project.name)}: its features, mostly. Each topic belongs to one project. Tags are the labels on its tasks.`}</p>
     <div class="topics-columns">
       <section class="topics-half" aria-labelledby="topics-title">
         <details class="colex add-topic"${problem && problemIn !== 'tag' ? ' open' : ''}>
           <summary><span class="fold" aria-hidden="true"></span>Add Topic</summary>
           <form class="create-topic fields">
+            ${projectPick('topic-project')}
             <label for="topic-name">Name</label>
             <input id="topic-name" name="name" maxlength="200" autocomplete="off">
             <label for="topic-description">Description</label>
@@ -167,15 +194,16 @@ export function renderTopics({ projects, project, topics = [], tags = [] }, { ti
         <h2 id="topics-title">Topics</h2>
         ${topics.length
     ? `${renderListSearch('topics-search')}
-        <div class="table-wrap"><table class="projects topic-list"><thead>${renderListHeadings(TOPIC_COLUMNS, null)}</thead>
+        <div class="table-wrap"><table class="projects topic-list"><thead>${renderListHeadings(all ? TOPIC_COLUMNS_ALL : TOPIC_COLUMNS, null)}</thead>
         <tbody>${renderTopicRows(topics, { timeOf })}</tbody></table></div>
         <p class="quiet list-count topics-count">${listCountLine(topics.length, topics.length, ['topic', 'topics'])}</p>`
-    : '<p class="quiet no-topics">No topics yet: the key features of this project are listed here once one is created.</p>'}
+    : `<p class="quiet no-topics">No topics yet: the key features of ${all ? 'each project' : 'this project'} are listed here once one is created.</p>`}
       </section>
       <section class="tags-half" aria-labelledby="tags-title">
         <details class="colex add-tag"${problem && problemIn === 'tag' ? ' open' : ''}>
           <summary><span class="fold" aria-hidden="true"></span>Add Tag</summary>
           <form class="create-tag fields">
+            ${projectPick('tag-project')}
             <label for="tag-name">Name</label>
             <input id="tag-name" name="name" maxlength="100" autocomplete="off">
             <label for="tag-description">Description</label>
