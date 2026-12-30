@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { check } from './audit_cards.mjs';
-import { parseCard, validateCard } from './lib/operatorCard.mjs';
+import { parseCard, validateCard, buildCard } from './lib/operatorCard.mjs';
 
 const require = createRequire(import.meta.url);
 const C = require('../lib/auditCards.js');
@@ -48,7 +48,7 @@ function world({ place = 2, tickets = [], merged = 20, failGh = false, failDoor 
       const t = find(flag('task'));
       w.writes.push(['ask', t.id, input]);
       t.status = 'needs your input';
-      t.comments.push({ id: 900 + t.comments.length, author: { kind: 'machine' }, text: input, at: DUE.toISOString() });
+      t.comments.push({ id: 900 + t.comments.length, author: { kind: 'machine' }, text: buildCard(input, 'Needs your input').rendered, at: DUE.toISOString() });
       return out();
     }
     if (cmd === 'comment') { const t = find(flag('task')); t.comments.push({ id: 800 + t.comments.length, author: { kind: 'machine' }, text: input, at: DUE.toISOString() }); w.writes.push(['comment', t.id, input]); return out(); }
@@ -69,7 +69,7 @@ function answered(reply, { rec = C.recommend({ merged: 20 }), changesOnly = fals
   return {
     id: 'DM-9', status: 'queued', tags: [C.CARD_TAG], created: '2027-02-03T19:05:00Z', body: `${A.HAND_RUN_LINE}\n`,
     comments: [
-      { id: 1, author: { kind: 'machine' }, text, at: '2027-02-03T19:06:00Z' },
+      { id: 1, author: { kind: 'machine' }, text: buildCard(text, 'Needs your input').rendered, at: '2027-02-03T19:06:00Z' },
       { id: 2, author: { kind: 'human' }, text: reply, at: '2027-02-04T15:00:00Z' },
       ...extra,
     ],
@@ -314,5 +314,18 @@ test('no project\'s name, id or path is written into the code', async () => {
   for (const f of ['audit_cards.mjs', '../lib/auditCards.js']) {
     const src = readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
     assert.doesNotMatch(src, /pressplay|starcaster|wavecenter|spirality'|\bSP-\d|901\d{9}/i, f);
+  }
+});
+
+test('a card moved to Live whose outcome did not land gets its outcome on the next pass', () => {
+  for (const [mark, outcome] of [[C.STARTED_MARK, 'done'], [C.SKIP_MARK, 'wont-do']]) {
+    const t = answered('A');
+    t.status = 'live';
+    t.comments.push({ id: 3, author: { kind: 'machine' }, text: `${mark} x.`, at: '2027-02-04T16:00:00Z' });
+    const w = world({ tickets: [t] });
+    const r = run_(w);
+    assert.equal(r.code, 0, r.complained.join('\n'));
+    assert.deepEqual(writes(w, 'classify'), [['classify', 'DM-9', outcome]]);
+    assert.equal(writes(run_(w).w, 'classify').length, 1, 'once set, not set again');
   }
 });

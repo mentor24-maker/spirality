@@ -132,7 +132,22 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
 
   // 2. Cards already filed.
   for (const c of cards) {
-    if (c.status === 'live') continue;
+    if (c.status === 'live') {
+      // Moved to Live but the outcome did not land last pass: set it now, from the note the card carries.
+      if (!c.outcome) {
+        const com = door(['comments', '--task', c.id, '--json']);
+        const comments = parseJson(com);
+        if (!Array.isArray(comments)) { fail(`card ${c.id} is Live with no outcome and could not be read (${why(com)}); the next pass tries again.`); continue; }
+        const said = (mark) => comments.some((x) => x.author?.kind === 'machine' && String(x.text).includes(mark));
+        const outcome = said(C.STARTED_MARK) ? 'done' : said(C.SKIP_MARK) ? 'wont-do' : null;
+        if (!outcome) continue;
+        if (dryRun) { out(`would set card ${c.id}'s outcome to ${outcome}.`); continue; }
+        const cls = door(['classify', '--task', c.id, '--outcome', outcome]);
+        if (cls.status !== 0) fail(`card ${c.id}: its outcome (${outcome}) did not land (${why(cls)}); the next pass tries again.`);
+        else out(`card ${c.id}: its outcome was missing; set to ${outcome}.`);
+      }
+      continue;
+    }
     if (c.status !== 'queued') { out(`card ${c.id} is in ${c.status}; it is not this step's to move.`); continue; }
     const got = door(['get', '--task', c.id]);
     const com = door(['comments', '--task', c.id, '--json']);
