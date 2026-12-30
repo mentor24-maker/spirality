@@ -35,7 +35,7 @@ function world({ newest = NEW, compares = {}, sheets = {}, byPath = {}, tickets 
     const [cmd] = args;
     const out = (stdout = '', status = 0, stderr = '') => ({ status, stdout, stderr });
     if (cmd === 'tickets') return failTickets ? out('', 1, 'tracker down') : out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, status: t.status, outcome: t.outcome ?? null, tags: t.tags || ['rulebook'] }))));
-    if (cmd === 'get') { const t = w.tickets.find((x) => x.id === args[2]); return out(`Task ${t.id}\n${t.text}`); }
+    if (cmd === 'get') { const t = w.tickets.find((x) => x.id === args[2]); return out(`Task ${t.id}\n${t.text}\n${t.unfiled ? '' : 'Filed by: rulebook check'}`); }
     if (cmd === 'comments') { const t = w.tickets.find((x) => x.id === args[2]); return out(t.comments || ''); }
     if (cmd === 'task') {
       if (failCreate) return out('', 1, 'create refused');
@@ -347,6 +347,39 @@ test('closed as done, but the project\'s main already records a newer commit: no
   assert.ok(w.said.some((l) => /no alarm/.test(l)));
   const still = run(world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'live', outcome: 'done', text: `Rulebook commit: ${NEW}\n`, comments: '' }] }), { recordedNow: () => OLD });
   assert.equal(still.code, 1);
+});
+
+test('a ticket closed with no outcome (a normal merge) alarms; a duplicate is not filed behind it', () => {
+  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'live', outcome: null, text: `Rulebook commit: ${NEW}\n`, comments: '' }] });
+  const r = run(w);
+  assert.equal(r.code, 1);
+  assert.equal(w.writes.length, 0);
+});
+
+test('filing asks the project\'s current main first: a different commit there files nothing', () => {
+  const w = world(BEHIND);
+  const r = run(w, { recordedNow: () => NEW });
+  assert.equal(r.code, 0);
+  assert.equal(w.writes.length, 0);
+  assert.ok(w.said.some((l) => /nothing filed/.test(l)));
+  const same = world(BEHIND);
+  run(same, { recordedNow: () => OLD });
+  assert.equal(same.writes.filter((x) => x[0] === 'task').length, 1);
+});
+
+test('a commit named by a middle comment: the next ticket is filed, no alarm', () => {
+  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'live', outcome: 'done', text: `Rulebook commit: ${'e'.repeat(40)}\n`, comments: `Rulebook commit: ${OLD}\nRulebook commit: ${NEW}\n` }],
+    compares: { ...BEHIND.compares } });
+  const r = run(w);
+  assert.equal(r.code, 0);
+  assert.equal(w.writes.filter((x) => x[0] === 'task').length, 1);
+});
+
+test('a ticket merely tagged rulebook, without the filing line, is not a catch-up ticket', () => {
+  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'queued', unfiled: true, text: 'Some other work', comments: '' }] });
+  assert.equal(run(w).code, 0);
+  assert.equal(w.writes.filter((x) => x[0] === 'task').length, 1);
+  assert.equal(w.writes.filter((x) => x[0] === 'comment').length, 0);
 });
 
 test('an open ticket with no readable commit line gets one comment from the recorded commit, never "covered"', () => {

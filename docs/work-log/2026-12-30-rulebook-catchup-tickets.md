@@ -16,3 +16,12 @@ The first review sent this back with ten points, all now fixed:
 - Only tickets closed as done or won't do count; a Duplicate or Test close is passed over. A change that landed while the ticket was being built files the next ticket instead of alarming.
 - A good real run clears the six-hour alarm reminder.
 - Only the open ticket and the newest decided closed one are read, GitHub's 300-file limit is a failure rather than "up to date", renamed rulebook files are matched under both names, and a commit subject naming a `.sql` file is hidden.
+
+The second review sent it back with six more points, all now fixed:
+
+- A ticket that closed through a normal merge has no recorded outcome. The check now counts that as "done", so a finished catch-up that left the project behind raises the alarm instead of filing a duplicate. Won't do stays quiet.
+- Before filing a new ticket, the check also asks the project's current `main` what it records, so work that merged earlier in the same pass cannot cause a stray ticket.
+- A project that follows no rulebook can now finish its "record the version" ticket: that ticket's finish line accepts `"none"`.
+- If a ticket carries several update comments, the check compares the project's recorded commit with all of them, so a middle one no longer triggers a false alarm.
+- A commit subject holding a web address is hidden, since the ticket door refuses branch links and would have failed on every pass.
+- A catch-up ticket now carries a `Filed by: rulebook check` line, and only tickets with it count, so an ordinary ticket someone tags `rulebook` cannot absorb the comments.

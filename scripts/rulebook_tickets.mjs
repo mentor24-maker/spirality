@@ -120,20 +120,22 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
     // Every open ticket, and only the newest closed one that was decided (done or won't do): an old closed ticket
     // naming a commit GitHub no longer knows must not block every later check.
     const tagged = list.filter((x) => (x.tags || []).includes(rt.TAG)).sort((x, y) => rt.numberOf(y.id) - rt.numberOf(x.id));
-    const newestClosed = tagged.find((x) => x.status === 'live' && (x.outcome === 'done' || x.outcome === 'wont-do'));
+    const newestClosed = tagged.find((x) => x.status === 'live' && rt.isDecided(x));
     for (const t of tagged.filter((x) => x.status !== 'live' || x === newestClosed)) {
       const got = door(['get', '--task', t.id]);
       const com = door(['comments', '--task', t.id]);
       if (got.status !== 0 || com.status !== 0) { fail(`ticket ${t.id} could not be read (${why(got.status !== 0 ? got : com)}). Nothing was filed or commented.`); return done(); }
+      // The tag alone does not make it ours: only a ticket carrying the filing line is a catch-up ticket.
+      if (!new RegExp(`^${rt.FILED_BY_LINE}\\s*$`, 'm').test(String(got.stdout))) continue;
       const covered = rt.coveredCommit(`${got.stdout}\n${com.stdout}`);
-      const described = rt.coveredCommit(got.stdout);
+      const all = rt.allCoveredCommits(`${got.stdout}\n${com.stdout}`);
       let changedSince = false;
       if (covered && covered !== newest) {
         const c = compare(covered, newest);
         if (!c) return done();
         changedSince = rt.changedNamed(c.files, rulebook.files).length > 0;
       }
-      rows.push({ id: t.id, status: t.status, outcome: t.outcome ?? null, covered, described, changedSince });
+      rows.push({ id: t.id, status: t.status, outcome: t.outcome ?? null, covered, all, changedSince });
     }
   }
 
@@ -206,6 +208,14 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
         }
       }
     }
+  } else if (decision.action === 'file' && (() => {
+    // The checkout may predate a merge made earlier in this relay pass: ask the project's current main before filing.
+    let fresh = null;
+    try { fresh = recordedNow(); } catch { fresh = null; }
+    if (fresh !== null && fresh !== recorded) { say(`rulebook-tickets: the project's rulebookCommit on main is now ${String(fresh).slice(0, 7)}, not what this checkout records; nothing filed, the next check decides.`); return true; }
+    return false;
+  })()) {
+    // nothing filed
   } else if (decision.action === 'file') {
     const kind = decision.kind;
     const info = kind === 'behind' ? changesSince(recorded) : { diff: null, commits: [], files: [] };
