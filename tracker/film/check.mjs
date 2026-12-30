@@ -5,10 +5,9 @@
  * the drawing ended on and with Reporting's figures. The video itself is
  * joined and looked over with ffprobe and ffmpeg.
  */
-import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import loopNoticeboards from '../../lib/loopNoticeboards.js';
-import { ffmpegPath, ffprobePath } from './render.mjs';
+import { ffmpegPath, ffprobePath, start } from './render.mjs';
 
 /** A Mountain-time calendar date for a moment, by its own formatter. */
 const denverDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -74,10 +73,10 @@ export function compareNumbers({ stat, rows, reported }) {
   return bad;
 }
 
-/** Run a program to the end: `{ code, out }` with its output and error text together. */
+/** Run a program to the end: `{ code, out }` with its output and error text together. Started through render.mjs's tracked helper, so a stop can stop it. */
 function run(program, args) {
   return new Promise((resolve) => {
-    const child = spawn(program, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = start(program, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (c) => { out += c; });
     child.stderr.on('data', (c) => { out += c; });

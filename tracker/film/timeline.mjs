@@ -147,10 +147,15 @@ function importedMoves(ticket, comments, recorded) {
   return [...moves, ...recorded];
 }
 
-/** A ticket's recorded moves as `[status, ms]`, from its filing and status events. */
-function recordedMoves(events) {
+/**
+ * A ticket's recorded moves as `[status, ms]`, from its filing and status
+ * events. An imported ticket's filing event already names the status it ended
+ * in (881 of 981 say "live" at their filing time), so for those only the
+ * status events count and the comments rebuild the rest.
+ */
+function recordedMoves(events, imported) {
   return events
-    .filter((e) => (e.field === 'status' || e.field === 'created') && e.to)
+    .filter((e) => (e.field === 'status' || (e.field === 'created' && !imported)) && e.to)
     .map((e) => [String(e.to).toLowerCase(), Date.parse(e.at)])
     .filter(([, at]) => !Number.isNaN(at));
 }
@@ -190,13 +195,14 @@ export function buildTimeline({ store, importedIds = new Set(), filters, now }) 
   for (const p of picked) {
     for (const ticket of loopNoticeboards.workTickets(store.listTickets(p.slug))) {
       const events = store.listEvents(ticket.id);
-      const recorded = recordedMoves(events);
-      const comments = importedIds.has(ticket.id) ? store.listComments(ticket.id) : [];
-      const moves = importedIds.has(ticket.id) ? importedMoves(ticket, comments, recorded) : recorded;
+      const imported = importedIds.has(ticket.id);
+      const recorded = recordedMoves(events, imported);
+      const comments = imported ? store.listComments(ticket.id) : [];
+      const moves = imported ? importedMoves(ticket, comments, recorded) : recorded;
       const want = String(ticket.status).toLowerCase();
       if (!moves.length) moves.push([want, Date.parse(ticket.createdAt)]);
       if (moves[moves.length - 1][0] !== want) moves.push([want, moves[moves.length - 1][1] + 1]);
-      rows.push({ p, ticket, events, moves: tidy(moves) });
+      rows.push({ p, ticket, events, imported, moves: tidy(moves) });
     }
   }
   // The earliest recorded status move of a project is where its exact history begins.
@@ -226,7 +232,8 @@ export function buildTimeline({ store, importedIds = new Set(), filters, now }) 
     const before = moves.filter(([, at]) => at <= edges.from).at(-1);
     if (before) s = [[before[0], edges.from], ...s];
     if (!s.length) continue;
-    if (before && before[0] === 'live' && !doneIn) continue;
+    // Live before the range and not finished in it: out, unless it was reopened and moved inside the range.
+    if (before && before[0] === 'live' && !doneIn && s.length === 1) continue;
     let d = null;
     if (doneIn) {
       d = s.findLastIndex(([status]) => status === 'live');
@@ -244,7 +251,9 @@ export function buildTimeline({ store, importedIds = new Set(), filters, now }) 
   const days = Math.max(1, Math.round((edges.to - edges.from + 1) / DAY_MS));
   const used = new Set(tickets.map((t) => t.p));
   const shown = picked.filter((p) => used.has(p.slug));
-  const approximate = picked.some((p) => exactFrom[p.slug] != null && edges.from < exactFrom[p.slug]);
+  // Only a project with imported tickets has guessed moves; the others are exact from their first ticket.
+  const guessed = picked.filter((p) => ofType.some((r) => r.p.slug === p.slug && r.imported));
+  const approximate = guessed.some((p) => exactFrom[p.slug] != null && edges.from < exactFrom[p.slug]);
   const named = filters.project == null ? null : projects.find((p) => p.slug === filters.project).name;
   return {
     fromMs: edges.from,
@@ -253,7 +262,7 @@ export function buildTimeline({ store, importedIds = new Set(), filters, now }) 
     seconds: historySeconds(days),
     caption: captionOf({ projectName: named, type: filters.type, fromMs: edges.from, toMs: edges.to, all: filters.all, approximate }),
     approximate,
-    approxUntil: approximate ? Math.max(...picked.map((p) => exactFrom[p.slug] ?? 0)) : null,
+    approxUntil: approximate ? Math.max(...guessed.map((p) => exactFrom[p.slug] ?? 0)) : null,
     exactFrom,
     colours: store.stageColours(),
     projects: shown.map((p) => ({ slug: p.slug, name: p.name, logo: p.logo })),

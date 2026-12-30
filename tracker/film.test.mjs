@@ -14,7 +14,7 @@ import { openStore } from './store.mjs';
 import { mountainMidnight, reportsOf } from './pageData-reporting.mjs';
 import { FilmError, buildTimeline, captionOf, edgesOf, historySeconds, readFilters } from './film/timeline.mjs';
 import { compareNumbers, numbersFromRows } from './film/check.mjs';
-import { KEEP_FILMS, clearDeadWork, dropLock, listFilms, pruneFilms, takeLock } from './film/make.mjs';
+import { KEEP_FILMS, clearDeadWork, dropLock, listFilms, pruneFilms, removeFolder, takeLock } from './film/make.mjs';
 
 const projects = [{ slug: 'starcaster', name: 'Starcaster' }, { slug: 'spirality', name: 'Spirality' }];
 const NOW = Date.parse('2026-12-20T18:00:00Z');
@@ -80,7 +80,8 @@ function fixture() {
   for (const slug of ['alpha', 'beta']) store.createProject({ slug, name: slug === 'alpha' ? 'Starcaster' : 'Beta', prefix: slug === 'alpha' ? 'A' : 'B', operator: me.id, actor: me.id, logo: 'https://example.invalid/logo.png' });
   const file = (project, name, iso, extra = {}) => { when(iso); return store.fileTicket({ project, actor: me.id, name, status: 'queued', ...extra }); };
   const move = (t, iso, fields) => { when(iso); store.changeTicket(t.id, { actor: me.id, ...fields }); };
-  return { dir, path, store, file, move, close: () => { store.close(); rmSync(dir, { recursive: true, force: true }); } };
+  const addComment = (ticket, iso, body) => { when(iso); store.postComment({ ticket, author: me.id, body }); };
+  return { dir, path, store, file, move, addComment, close: () => { store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
 /** The tickets a range holds: fixed history so the numbers below can be counted by hand. */
@@ -174,9 +175,45 @@ test('a range that begins before a project\'s exact history says its early moves
   try {
     history(f);
     const filters = readFilters({ project: 'alpha', from: '2026-11-01', to: '2026-12-14' }, { projects: f.store.listProjects(), now: NOW });
-    const t = buildTimeline({ store: f.store, filters, now: NOW });
+    const none = buildTimeline({ store: f.store, filters, now: NOW });
+    assert.equal(none.approximate, false, 'nothing was imported, so nothing about the early moves is guessed');
+    const ids = new Set(f.store.listTickets('alpha').map((x) => x.id));
+    const t = buildTimeline({ store: f.store, importedIds: ids, filters, now: NOW });
     assert.equal(t.approximate, true);
     assert.match(t.caption, /, early moves are approximate$/);
+  } finally { f.close(); }
+});
+
+test('an imported ticket whose filing event already says live is still rebuilt from its comments', () => {
+  const f = fixture();
+  try {
+    const t0 = f.file('alpha', 'Imported one', '2026-12-01T18:00:00Z', { status: 'live', outcome: 'done' });
+    const filters = readFilters({ project: 'alpha', from: '2026-12-01', to: '2026-12-14' }, { projects: f.store.listProjects(), now: NOW });
+    // Its comments say it was built and reviewed before it shipped.
+    for (const [iso, body] of [['2026-12-02T18:00:00Z', 'Loop note: 🔨 building'], ['2026-12-03T18:00:00Z', 'PR opened: https://example.invalid/pull/1'], ['2026-12-05T18:00:00Z', 'Merged: PR #1']]) {
+      f.addComment(t0.id, iso, body);
+    }
+    const t = buildTimeline({ store: f.store, importedIds: new Set([t0.id]), filters, now: NOW });
+    const row = t.tickets.find((x) => x.id === t0.id);
+    const stages = row.s.map(([status]) => status);
+    assert.ok(stages.includes('building') && stages.includes('in review'), `rebuilt from comments, got ${stages.join(', ')}`);
+    assert.equal(stages.at(-1), 'live');
+    assert.equal(t.expected.finished, 1, 'the closing count is still Reporting\'s');
+  } finally { f.close(); }
+});
+
+test('a ticket that was live before the range and reopened inside it stays in the film', () => {
+  const f = fixture();
+  try {
+    const x = f.file('alpha', 'Came back', '2026-11-21T18:00:00Z');
+    f.move(x, '2026-11-22T18:00:00Z', { status: 'live', outcome: 'done' });
+    f.move(x, '2026-12-03T18:00:00Z', { status: 'rework' });
+    const filters = readFilters({ project: 'alpha', ...edges }, { projects: f.store.listProjects(), now: NOW });
+    const t = buildTimeline({ store: f.store, filters, now: NOW });
+    const row = t.tickets.find((r) => r.id === x.id);
+    assert.ok(row, 'reopened inside the range, so it is drawn');
+    assert.equal(row.s.at(-1)[0], 'rework');
+    assert.equal(t.expected.finished, 0);
   } finally { f.close(); }
 });
 
@@ -197,18 +234,37 @@ test('a second run is refused while the first holds the lock, and a lock left by
   try {
     takeLock(dir, 111, () => true);
     assert.throws(() => takeLock(dir, 222, (pid) => pid === 111), (err) => err instanceof FilmError && /^STOPPED: a film is already being made \(process 111\)/.test(err.message));
-    assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '111', 'the first run\'s lock is untouched');
+    assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '111', 'the first run\'s lock is untouched (no start time to record in this test)');
     dropLock(dir, 222);
     assert.ok(existsSync(join(dir, '.lock')), 'a run never drops a lock that is not its own');
     takeLock(dir, 333, () => false);
     assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '333', 'a dead run\'s lock does not block');
     dropLock(dir, 333);
     assert.ok(!existsSync(join(dir, '.lock')));
+    // The lock names the run's start time: a different program that was given the same id after a restart does not block.
+    takeLock(dir, 444, () => true, 'Tue Dec 29 23:15:00 2026', () => '');
+    assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '444 Tue Dec 29 23:15:00 2026');
+    takeLock(dir, 555, () => true, '', (pid) => (pid === 444 ? 'Wed Dec 30 08:00:00 2026' : ''));
+    assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '555', 'process 444 is now another program');
+    dropLock(dir, 555);
+    takeLock(dir, 444, () => true, 'Tue Dec 29 23:15:00 2026');
+    assert.throws(() => takeLock(dir, 666, () => true, '', () => 'Tue Dec 29 23:15:00 2026'), /already being made \(process 444\)/);
+    dropLock(dir, 444);
+    assert.ok(!existsSync(join(dir, '.lock')));
     // Working folders left by a dead run go; a live run's stay.
     mkdirSync(join(dir, '.work-1'));
     mkdirSync(join(dir, '.work-2'));
     clearDeadWork(dir, (pid) => pid === 2);
     assert.deepEqual(readdirSync(dir), ['.work-2']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a working folder that is removed gives the lock back, and a missing one is no trouble', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'film-lock-'));
+  try {
+    mkdirSync(join(dir, 'w', 'chrome1'), { recursive: true });
+    assert.equal(await removeFolder(join(dir, 'w'), 2, 1), true);
+    assert.equal(await removeFolder(join(dir, 'never'), 2, 1), true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -25,3 +25,18 @@ What it does differently from the old scripts:
 The Python steps became plain Node. Nothing about a person's computer, a ticket
 or a project is typed into the code. `docs/PIPELINE_VIDEO.md` explains it. The
 button on Reporting is the next ticket.
+
+### Send-back fixes (2026-12-30)
+
+Review found seven faults and all are fixed. All Time films no longer lose the
+early history: an imported ticket's filing note already says "live", so only
+its recorded moves and loop comments are used now. A browser that dies, or an
+ffmpeg that stops, now ends the run with a plain reason instead of hanging it
+and holding the lock. Stopping during the final check now stops the ffmpeg
+programs it started. The "early moves are approximate" note appears only when
+a project with imported tickets is in the range. A working folder that will not
+delete is retried and the lock is always given back, so a saved film is never
+reported as failed. A ticket reopened inside the range stays in the film. The
+lock records when its run started, so an unrelated program that later gets the
+same process number cannot block every film. The three films were made again on
+the Mini; their timings are updated in docs/PIPELINE_VIDEO.md.

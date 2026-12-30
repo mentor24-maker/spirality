@@ -50,8 +50,9 @@ files this command made (the JSON says so).
 
 `films/status.json` is the progress file the Reporting button reads: `state`
 (`making`, `done` or `failed`), `percent`, and on failure the `reason` in plain
-words. `films/.lock` holds the running film's process id; a lock left by a dead
-run does not block the next.
+words. `films/.lock` holds the running film's process id and the time that process
+started, so a lock left by a dead run, or an unrelated program given the same
+id after a restart, does not block the next.
 
 ## How it stays safe on the Mini
 
@@ -91,5 +92,5 @@ a little faster than 3 on the busiest machine.
 | Film | Browsers | Time to make | File size | Closing count |
 | --- | --- | --- | --- | --- |
 | Spirality, one week | 2 / 3 / 4 | 474 s / 304 to 329 s / 261 s | 23 MB | 123 |
-| All projects, Fixes, 30 days | 3 | 570 s | 43 MB | 283 |
-| All Time, no filters | 3 | 1201 s | 307 MB | 3148 |
+| All projects, Fixes, 30 days | 3 | 578 s | 43 MB | 283 |
+| All Time, no filters | 3 | 1214 s | 330 MB | 3154 |

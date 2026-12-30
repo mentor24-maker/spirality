@@ -13,6 +13,7 @@
  * for a film that passed its check; any other end exits non-zero with a
  * plain sentence and leaves no film in the films folder.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setPriority } from 'node:os';
@@ -41,21 +42,36 @@ export function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
 }
 
+/** When a process started, as the system prints it ('' when it cannot be told): what tells this run from a later program that reuses its id. */
+export function startOf(pid) {
+  try { return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+}
+
+/** The lock file's text: the process id, then (when it can be told) when that process started. */
+function readLock(file) {
+  const [pid, ...rest] = readFileSync(file, 'utf8').trim().split(' ');
+  return { pid: Number.parseInt(pid, 10), started: rest.join(' ') };
+}
+
 /**
  * Take the films folder's lock for `pid`. A lock held by a live run refuses
- * with a plain sentence; one left by a dead run is replaced.
+ * with a plain sentence; one left by a dead run is replaced. The lock names
+ * the run's start time as well as its id, so after a restart an unrelated
+ * program that was given the same id does not block every film.
  */
-export function takeLock(dir, pid = process.pid, isAlive = alive) {
+export function takeLock(dir, pid = process.pid, isAlive = alive, started = startOf(pid), startedOf = startOf) {
   const file = join(dir, LOCK);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(file, String(pid), { flag: 'wx' });
+      writeFileSync(file, started ? `${pid} ${started}` : String(pid), { flag: 'wx' });
       return;
     } catch (err) {
       if (err.code !== 'EEXIST') throw err;
-      const holder = Number.parseInt(readFileSync(file, 'utf8'), 10);
-      if (Number.isInteger(holder) && isAlive(holder)) {
-        throw new FilmError(`STOPPED: a film is already being made (process ${holder}). Wait for it to finish, then try again.`);
+      let holder = { pid: NaN, started: '' };
+      try { holder = readLock(file); } catch { /* gone or unreadable: stale */ }
+      const same = !holder.started || startedOf(holder.pid) === holder.started;
+      if (Number.isInteger(holder.pid) && isAlive(holder.pid) && same) {
+        throw new FilmError(`STOPPED: a film is already being made (process ${holder.pid}). Wait for it to finish, then try again.`);
       }
       rmSync(file, { force: true });
     }
@@ -67,8 +83,17 @@ export function takeLock(dir, pid = process.pid, isAlive = alive) {
 export function dropLock(dir, pid = process.pid) {
   const file = join(dir, LOCK);
   try {
-    if (Number.parseInt(readFileSync(file, 'utf8'), 10) === pid) rmSync(file, { force: true });
+    if (readLock(file).pid === pid) rmSync(file, { force: true });
   } catch { /* none */ }
+}
+
+/** Remove a folder, trying again when a helper is still writing into it; answers whether it is gone. */
+export async function removeFolder(dir, tries = 6, wait = 500) {
+  for (let i = 0; i < tries; i++) {
+    try { rmSync(dir, { recursive: true, force: true }); return true; } catch { /* still being written */ }
+    await new Promise((r) => setTimeout(r, wait));
+  }
+  return !existsSync(dir);
 }
 
 /** The progress file SP-878 reads: state (making, done or failed), percent, and on failure the reason. */
@@ -152,12 +177,16 @@ export async function makeFilm({ options, env = process.env, say = console.log }
   let cleaning = null;
   const cleanup = () => {
     cleaning ??= (async () => {
-      await stopChildren();
-      rmSync(work, { recursive: true, force: true });
-      if (!finished) {
-        try { writeStatus(films, { state: 'failed', percent: 0, reason: 'The run was stopped before it finished.', filters }); } catch { /* nothing to tell */ }
+      // Whatever goes wrong here, the lock is always given back and a saved film is never reported as failed.
+      try {
+        await stopChildren();
+        await removeFolder(work); // a folder that will not go is cleared by the next run (clearDeadWork)
+        if (!finished) {
+          try { writeStatus(films, { state: 'failed', percent: 0, reason: 'The run was stopped before it finished.', filters }); } catch { /* nothing to tell */ }
+        }
+      } catch { /* the lock below matters most */ } finally {
+        dropLock(films);
       }
-      dropLock(films);
     })();
     return cleaning;
   };

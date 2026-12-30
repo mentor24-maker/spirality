@@ -33,7 +33,7 @@ export const ffmpegPath = () => findProgram('FILM_FFMPEG', ['/opt/homebrew/bin/f
 export const ffprobePath = () => findProgram('FILM_FFPROBE', ['/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe', '/usr/bin/ffprobe']);
 
 /** Start a child in its own process group so its helpers go with it, and remember it. */
-function start(command, args, options) {
+export function start(command, args, options) {
   const child = spawn(command, args, { detached: true, ...options });
   children.add(child);
   child.once('close', () => children.delete(child));
@@ -106,6 +106,14 @@ async function openPage(workDir, index, url) {
   let id = 0;
   const waiting = new Map();
   let pageError = null;
+  // A browser that dies (or whose connection closes) ends every wait at once, so the run fails, cleans up and says why.
+  const lost = () => {
+    pageError ??= new Error('Chrome closed before the drawing was done');
+    for (const [, no] of waiting.values()) no(pageError);
+    waiting.clear();
+  };
+  ws.onclose = lost;
+  child.once('close', lost);
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id) {
@@ -170,16 +178,19 @@ export async function renderFrames({ workDir, workers, onProgress = () => {} }) 
       const out = start(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '60', '-c:v', 'mjpeg', '-i', '-',
         '-vf', 'scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16',
         '-threads', '2', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', part], { stdio: ['pipe', 'inherit', 'inherit'] });
+      let gone = false;
       const ended = new Promise((resolve, reject) => {
-        out.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg stopped with code ${code} making part ${i}`))));
-        out.once('error', reject);
+        out.once('close', (code) => { gone = true; if (code === 0) resolve(); else reject(new Error(`ffmpeg stopped with code ${code} making part ${i}`)); });
+        out.once('error', (err) => { gone = true; reject(err); });
         out.stdin.on('error', () => {});
       });
       ended.catch(() => {});
       for (let f = from; f < to; f++) {
         await page.ev(`film.to(${f})`);
         const jpeg = await page.shot();
-        if (!out.stdin.write(jpeg)) await new Promise((r) => out.stdin.once('drain', r));
+        // ffmpeg dying (a full disk, say) ends the run here, never a wait for a `drain` that cannot come.
+        if (gone) await ended.then(() => { throw new Error(`ffmpeg stopped early making part ${i}`); });
+        if (!out.stdin.write(jpeg)) await Promise.race([new Promise((r) => out.stdin.once('drain', r)), ended.then(() => { throw new Error(`ffmpeg stopped early making part ${i}`); })]);
         drawn += 1;
         if (drawn % 60 === 0) onProgress(drawn / total);
       }
