@@ -62,8 +62,8 @@ export function spanOf(ms) {
  *
  * By type (SP-347): a Type picker beside the project (`type`, '' for every
  * type) asks the server again for that type's figures; By Type,
- * Efficiency (operational tasks per feature finished, and the share of task
- * time on operational ones) and the merge conflicts are always over every
+ * Efficiency (Live Within a Day, Never Needed Your Answer, Tasks Sent Back and
+ * the Sent Back table, SP-828) and the merge conflicts are always over every
  * type; the type-scope line says so when one is picked. Who Started counts the finished tasks by who started
  * them, and Closed Without Finishing the ones that ended Won't Do,
  * Duplicate or Test, which no other figure counts as finished. The types,
@@ -202,22 +202,29 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const typedTotal = f ? r.types.reduce((n, k) => n + Number(f.byType[k.key].finished), 0) : 0;
   const share = (n) => (typedTotal ? `${Math.round((n / typedTotal) * 100)}%` : noneFinished);
   const typeRows = r.types.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x.byType[k.key].finished))}${cell((x) => share(Number(x.byType[k.key].finished)))}</tr>`).join('');
-  const perFeature = (x) => {
-    const e = x.efficiency;
-    return e.operationalPerFeature == null ? none('no feature finished in this timeframe') : `${escapeHtml(Number(e.operationalPerFeature).toFixed(2))} (${Number(e.operational)} to ${Number(e.features)})`;
+  // Efficiency (SP-828): every percent has one decimal; the figure in brackets compares with the stretch of the same length just before, and is left out when there is none.
+  const percent = (share) => (Math.round(Number(share) * 1000) / 10).toFixed(1);
+  const against = (fig) => {
+    if (fig.previous == null) return '';
+    const now = Number(percent(fig.share));
+    const before = Number(percent(fig.previous));
+    return ` (${now === before ? 'same as before' : `${now > before ? 'up' : 'down'} from ${percent(fig.previous)}%`})`;
   };
-  const opTime = (x) => {
-    const t = x.efficiency.operationalTime;
-    return t.share == null ? none('none in this timeframe') : `${escapeHtml(bucketSpan(t.ms))} (${Math.round(Number(t.share) * 100)}%)`;
+  const liveInDay = (x) => {
+    const fig = x.efficiency.liveWithinDay;
+    if (!x.efficiency.tasksFinished) return noneFinished;
+    return fig.share == null ? none('none were queued in this timeframe') : `${percent(fig.share)}%${against(fig)}`;
   };
-  const sentBackPer = (x) => {
-    const e = x.efficiency;
-    return e.sentBackPerTask == null ? noneFinished : escapeHtml(Number(e.sentBackPerTask).toFixed(1));
+  const noAnswer = (x) => {
+    const fig = x.efficiency.noAnswer;
+    return fig.share == null ? noneFinished : `${percent(fig.share)}%${against(fig)}`;
   };
-  const firstPass = (x) => {
-    const e = x.efficiency;
-    return e.firstPassShare == null ? noneFinished : `${Math.round(Number(e.firstPassShare) * 100)}%`;
+  const sentBackShare = (x) => {
+    const fig = x.efficiency.sentBack;
+    return fig.share == null ? noneFinished : `${percent(fig.share)}% (${commas(fig.count)} of ${commas(fig.of)})`;
   };
+  const sentBackRows = f && f.efficiency.tasksFinished ? f.efficiency.sentBackTimes.map((row) => `<tr><td class="name">${escapeHtml(row.label)}</td><td class="count">${commas(row.tasks)}</td><td class="count">${percent(row.share)}%</td></tr>`).join('') : '';
+  const sentBackTable = sentBackRows ? table('sent-back-times named', ['Sent Back', 'Tasks', 'Percent'], sentBackRows) : '';
   const countRows = (rows, key) => rows.map((k) => `<tr><td class="name">${escapeHtml(k.label)}</td>${cell((x) => Number(x[key][k.key]))}</tr>`).join('');
   const hoursFigures = [
     ['Total', (x) => (x.humanHours.estimated ? escapeHtml(hoursOf(x.humanHours.hours)) : none('no estimates yet in this timeframe'))],
@@ -280,7 +287,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
     </section>
     <section class="report-card tile-efficiency">
     ${sectionHead(2, 'Efficiency')}
-    ${figures('efficiency', [['Ops per Feature', perFeature], ['Ops Time', opTime], ['Sent Back per Task', sentBackPer], ['First-Pass Rate', firstPass]])}
+    ${figures('efficiency', [['Live Within a Day', liveInDay], ['Never Needed Your Answer', noAnswer], ['Tasks Sent Back', sentBackShare]])}
+    ${sentBackTable}
     </section>
     <section class="report-card tile-started">
     ${sectionHead(2, 'Who Started')}
@@ -663,14 +671,14 @@ function costTiles(f, costs, type) {
 /** What each section's "i" popup says, by the section's name (SP-557); the words are the old How It's Counted popup's, moved. */
 const SECTION_INFO = {
   'By Type': 'Every type, whichever type is picked above, counted the same way as Task Productivity. Percent is the share each type has of all the tasks finished in the timeframe, as a whole number, so the column adds up to about 100%. A task not given a type yet is counted as No Type Yet, never guessed.',
-  'Efficiency': 'Every type. Operational tasks keep things running and add nothing new (merge-conflict fix-ups, unsticking a task, setting up a machine). Ops per Feature is operational tasks finished for each feature finished. Ops Time is their share of all task time, counted as in Where the Time Goes. Sent Back per Task is review send-backs divided by tasks finished. First-Pass Rate is the percent of finished tasks never sent back. All four are for the timeframe picked.',
+  'Efficiency': 'Every type, whichever type is picked above, for the finished tasks in the timeframe picked. Live Within a Day is the percent that went Live within 24 hours of first entering Queued; tasks never Queued are left out. Never Needed Your Answer is the percent that never entered Needs your input before going Live; that counts planned approvals (a spec waiting for "go") as well as real questions, and waiting in Ready to launch does not count against it. Tasks Sent Back is the percent that review sent back at least once (a move from In review to Rework), with its counts; it counts tasks, not send-backs. The table splits the same tasks by how many times review sent each back. The figure in brackets compares with the stretch of the same length just before the timeframe; All Time, or a stretch that began before the first task was filed, shows the percent alone.',
   'Who Started': 'Of the tasks finished in the timeframe picked, how many you, a client or an agent session started. Not Recorded: tasks that do not say.',
   'Key Performance Indicators': 'The second row works out three figures from the four above, for the timeframe picked: % Features is Features Completed divided by Tasks Completed; Human Hours / Feature is Human Hours divided by Features Completed, so it counts only the estimates there are; Weekly Hours / FT Coder is always 40, the work week (8 hours a day, 5 days) that FT Coders assumes, and is not worked out from the tasks. The third row is the cost: Monthly Cost is what the AI costs, set for each month in the Monthly Cost popup (each day costs the amount for its month divided by the days in that month), and Cost / Hour is the cost of the timeframe divided by the Human Hours done in it.',
   'Human Hours': "The build loop's estimate, recorded on each pull request, of the hours an experienced programmer new to the code would take to do the same work, for tasks finished in the timeframe picked. An estimate, not a measurement; tasks with none are left out of the total, and counted here.",
   'Where the Time Goes': "Every task's time in the timeframe picked, open ones too, Live left out. Working: in Building; Waiting on You: in Needs your input or Ready to launch with your reply not yet the newest comment, and no merge word of yours still standing; Broken: from a loop's failure note on the task until its next move or your next comment. Waiting for a Lane: everything else, including all of In review, since nothing marks when a review starts, and a loop that failed without writing on the task shows as waiting, not broken.",
   'Weekly Reports': "The weekly Dev Progress Reports the Docs page lists, written each Monday. With a project picked, its 10 newest, newest first; with All Projects, the newest report of each project you can see. Show More Reports adds the rest in a box that scrolls. This panel follows only its own Project picker.",
   'Open Now': 'Tasks in each stage that is not Live, as of right now; the timeframe does not apply.',
-  'Outcomes': 'Every task finished in the timeframe picked, and every task closed without finishing in it (Won\'t Do, Duplicate or Test), one row each, newest first; Not Finished is how the task ended, counted in the totals. Sent Back is the times review sent the task to Rework, added up in the totals; Waiting is time in Needs your input or Ready to launch before going Live. To Finish runs from first entering Queued to entering Live, leaving out tasks never Queued; the totals show the middle (median) task for both times.',
+  'Outcomes': 'Every task finished in the timeframe picked, and every task closed without finishing in it (Won\'t Do, Duplicate or Test), one row each, newest first; Not Finished is how the task ended, counted in the totals. Sent Back is the times review sent the task back (a move from In review to Rework), added up in the totals; Waiting is time in Needs your input or Ready to launch before going Live. To Finish runs from first entering Queued to entering Live, leaving out tasks never Queued; the totals show the middle (median) task for both times.',
   'Merge Conflicts': "All time. A conflict is a pull request that stopped merging into main, from the loops' notes (a merge that left it conflicting, a merge word refused for a conflict, or a catch-up ticket filed), counted once until it merges cleanly again; all time, per pull request, so the Type picker does not apply. Conflicts and merges are both counted under the wake times and work-in-progress cap in force at the time, so Per Merge compares settings fairly. Open Pull Requests counts the project's tickets with a pull request opened and not yet merged at that moment; Caused By says \"probably\" where no note named the merge and it is the newest one before; Siblings is whether the two tickets were split from one request.",
   'Suggestions': "The Suggest Next Tasks runs finished in the timeframe picked, whatever type is picked above. Shown is the suggestions those runs listed, Filed how many of them became tickets, and the columns after it how those tickets stand now; a ticket filed for several suggestions counts once for each. Run Type is the type the run was asked for, and Guidance whether a line was typed with it. Map runs are not counted. Only runs the tracker kept are here (the newest 50 per project), and runs from before it began keeping them were never saved.",
   // The longest list under Where the Time Goes: the same counting.
