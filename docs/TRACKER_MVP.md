@@ -483,7 +483,18 @@ board marks each Live ticket `finished`). The pick is in the address
 (`/list/<slug>?show=open`, `?show=completed`), so a link, a reload and Back keep
 it; an unknown value reads as Any. The Projects table's Open Tickets and
 Completed Tasks numbers link there (a count of 0 stays plain text), and
-arriving by one sets the other filters to Any. A person signed in sees a **New project** button above the table: it opens
+arriving by one sets the other filters to Any.
+On the List, in one project or All Projects, a checkbox at the left of each row
+ticks that ticket, and **Check All** at the left of the filter bar ticks every
+ticket in the stages that are open and passes the filters, so a folded Live is
+left alone (SP-854). While any is ticked the bar sets Topic (added to the ones
+a ticket has), Type, Priority and Assigned To; **Edit All** changes only the
+fields set, one ticket at a time through `PATCH /tickets/<id>` with the version
+drawn. A ticket refused, or moved by a loop meanwhile, is named with the reason
+and stays ticked; the rest are saved. Topic and Assigned To are off while the
+ticked tickets are in more than one project. Ticks last through the page's own
+redraw, a sort and a fold, and are gone after a reload or on leaving the List.
+A person signed in sees a **New project** button above the table: it opens
 `/projects/new`, the Create Project form, which files the project and opens
 its details page; a refused save shows the server's reason and keeps what
 was typed. Each row also gives a person an **Edit** icon, opening

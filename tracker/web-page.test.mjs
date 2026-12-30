@@ -200,7 +200,7 @@ test('a chooser picked and left (Copy to another project) holds the beat; one as
   assert.equal(redrawHold({ fields: [{ focused: false, value: 'wavecenter', initial: drawnChoice(copyTo) }] }), 'typing');
   assert.equal(redrawHold({ fields: [{ focused: false, value: 'normie', initial: drawnChoice(copyTo) }] }), null);
   const app = pageScript();
-  assert.match(/const fieldsOf = [\s\S]*?\n\}\)\);/.exec(app)[0], /initial: el\.tagName === 'SELECT' \? drawnChoice\(el\.options\) : el\.defaultValue,/);
+  assert.match(/const fieldsOf = [\s\S]*?\n\}\)\);/.exec(app)[0], /initial: el\.matches\('\[data-bulk-field\]'\) \? el\.value : el\.tagName === 'SELECT' \? drawnChoice\(el\.options\) : el\.defaultValue,/);
 });
 
 test('an open page reads again once a minute and on coming back to the tab, never while hidden, and keeps his place', () => {
@@ -223,7 +223,7 @@ test('an open page reads again once a minute and on coming back to the tab, neve
   // A save's own redraw keeps what the beat compares against, so the next beat does not undo its "Saved" note.
   assert.match(/async function drawAgain\(draw, \{ moved = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(app)[0], /await draw\(\);\s*if \(recording === reads && lastDrawn && \(moved \|\| lastDrawn\.address === here\(\)\)\) lastDrawn = \{ address: here\(\), reads, \.\.\.\(lastDrawn\.ticking \? \{ ticking: true \} : \{\}\) \};/);
   assert.equal(app.match(/await drawTicket\(t\.id/g), null, 'every in-page ticket redraw goes through drawAgain');
-  assert.equal((app.match(/await drawAgain\(\(\) => (draw(Ticket|Project|View)|again)\(/g) ?? []).length, 12, 'SP-208 added the List view priority save; SP-251 the Suggest Next Tasks filing; SP-287 the bug report buttons; SP-291 the Add Comment box; SP-373 the Change panel Upload; SP-423 the Your Answer dropdown; SP-561 File as One Ticket; SP-563 File My Steps as One Checklist; SP-613 took the reply box away; SP-626 the answer buttons; SP-722 made the three Suggest filings one call, redrawFiled; SP-775 the title star rename');
+  assert.equal((app.match(/await drawAgain\(\(\) => (draw(Ticket|Project|View)|again)\(/g) ?? []).length, 13, 'SP-208 added the List view priority save; SP-251 the Suggest Next Tasks filing; SP-287 the bug report buttons; SP-291 the Add Comment box; SP-373 the Change panel Upload; SP-423 the Your Answer dropdown; SP-561 File as One Ticket; SP-563 File My Steps as One Checklist; SP-613 took the reply box away; SP-626 the answer buttons; SP-722 made the three Suggest filings one call, redrawFiled; SP-775 the title star rename; SP-854 the List\'s Edit All');
   assert.match(route, /if \(place && !\(err instanceof SignedOut\)\) \{\s*if \(began\.seq === drawSeq && began\.address === here\(\)\) showStale\(/, "a beat's failed draw does not replace the page with an error, and says so beside it");
   assert.match(/function keepPlace\(\) \{[\s\S]*?\n\}/.exec(app)[0], /main\.querySelectorAll\('details'\)[\s\S]*window\.scrollTo\(0, y\);/);
   // Every GET of a draw is kept; a write counts as a save under way until it answers.
