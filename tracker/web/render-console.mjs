@@ -934,7 +934,7 @@ export function renderDetours() {
   return `<svg class="map-detours" viewBox="0 0 ${MAP_UNITS.width} ${MAP_UNITS.height}" role="group" aria-label="${escapeHtml(`Routes: ${said}`)}">${arrows.join('')}</svg>`;
 }
 
-/** The line under the map saying what the arrows are. */
+/** The line above the map, under the filter bar, saying what the arrows are. */
 export const DETOURS_KEY = 'Green arrows move a ticket forward; red arrows send it back, to wait on your answer or to be built again. Click an arrow to read when a ticket takes it, or the empty part of a stage to read what the stage is for.';
 
 /**
@@ -958,7 +958,7 @@ export function consoleForProject(answer, slug) {
  * map's areas come in the loop's own order, so a narrow screen, which stacks
  * them, reads the same path. Live shows the launches /in-flight sends (the last day's, on the server's clock), each
  * fading with age. The routes' arrows (renderDetours, SP-334) lie over the
- * areas, with a line under the map saying what green and red mean. A ticket whose
+ * areas, with a line above the map saying what green and red mean. A ticket whose
  * status is not on the map is listed under it ("Other Statuses"), so no
  * ticket is ever left off. `running` lists the glide areas whose lane is
  * running a pass (runningAreas): each carries `running`, and its tiles glide
@@ -1002,8 +1002,8 @@ export function renderConsole(answer, now = Date.now(), { running = [] } = {}) {
   const other = others.length
     ? `<section class="console-other"><h2>Other Statuses</h2><div class="tiles">${others.map((t) => tile(t)).join('')}</div></section>`
     : '';
-  return `<div class="console"><div class="console-map" role="group" aria-label="The loop">${MAP_AREAS.map(areaHtml).join('')}${renderDetours()}</div>`
-    + `<p class="map-detours-key quiet">${escapeHtml(DETOURS_KEY)}</p>${other}</div>`;
+  return `<div class="console"><p class="map-detours-key quiet">${escapeHtml(DETOURS_KEY)}</p>`
+    + `<div class="console-map" role="group" aria-label="The loop">${MAP_AREAS.map(areaHtml).join('')}${renderDetours()}</div>${other}</div>`;
 }
 
 // ── Suggest Next Tasks (SP-251) ──────────────────────────────────────────────
