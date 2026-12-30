@@ -101,7 +101,9 @@ node "$REPO/scripts/lib/auditRun.mjs" adopt --pid "$$" >> "$LOG" 2>&1 || say "co
 # release in use by THIS script (npm run audit has gone by now), so the relay's
 # release clean-up never removes it under the run. Cleared at the end.
 RELEASE_MARKED=""
-if [ "$(cd "$CODE_DIR" && pwd -P)" != "$(cd "$REPO" && pwd -P)" ]; then
+# A run for another project always reads a release, even when this script is itself in that release
+# (an audit started from a project's monthly card, SP-851), so both folders are compared.
+if [ "$(cd "$CODE_DIR" && pwd -P)" != "$(cd "$REPO" && pwd -P)" ] || [ "$(cd "$PROJECT" && pwd -P)" != "$(cd "$REPO" && pwd -P)" ]; then
   if node "$REPO/scripts/lib/releaseCheckout.mjs" prepare --root "$REPO" --project "$PROJECT_SLUG" --pid "$$" --dry-run >> "$LOG" 2>&1; then RELEASE_MARKED=yes; else say "could not mark the release $CODE_DIR in use (the run goes on)"; fi
 fi
 

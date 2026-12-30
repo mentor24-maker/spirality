@@ -101,46 +101,102 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
   const rows = parseJson(all);
   if (!Array.isArray(rows)) { fail(`the tracker's tickets could not be read (${why(all)}). Nothing was filed or started.`); return { code: 1, failures }; }
   const tagged = (tag) => rows.filter((t) => (t.tags || []).includes(tag));
-  const cards = tagged(C.CARD_TAG).map((t) => ({ id: t.id, status: String(t.status || '').toLowerCase(), created: t.created, outcome: t.outcome ?? null }));
+  const cards = tagged(C.CARD_TAG).map((t) => ({ id: t.id, status: String(t.status || '').toLowerCase(), created: t.created, closed: t.statusSince, outcome: t.outcome ?? null }));
 
-  // The facts a card reports, read once and only when needed.
+  // The last finished audit and whether one is running, read once: only the tracker is asked.
+  let audit = null;
+  const readAudit = () => {
+    if (audit) return audit.ok ? audit : null;
+    audit = { ok: false };
+    // The newest FINISHED audit: its report's first line is a scope line. A running or failed one is never counted.
+    const reports = tagged(A.REPORT_TAG).sort((a, b) => (Date.parse(b.created) || 0) - (Date.parse(a.created) || 0));
+    let lastAudit = null;
+    let running = null;
+    for (const t of reports) {
+      const got = door(['get', '--task', t.id]);
+      if (got.status !== 0) { fail(`the report ${t.id} could not be read (${why(got)}), so the last audit is not known. Nothing was filed or started.`); return null; }
+      const first = A.firstLine(descriptionOf(got.stdout));
+      if (A.isRunning(first)) { running = running || t.id; continue; }
+      if (A.isUnfinished(first)) continue;
+      const scope = C.parseScope(first);
+      if (scope) { lastAudit = scope; break; }
+      // A report that says Scope: but cannot be read is a fault to report, never "never audited".
+      if (first.startsWith(A.SCOPE_PREFIX)) { fail(`the scope line of report ${t.id} could not be read ("${first.slice(0, 80)}"), so the last audit is not known. Nothing was filed or started.`); return null; }
+    }
+    audit = { ok: true, lastAudit, running };
+    return audit;
+  };
+
+  // The facts a card reports: the audit, and the merged pull request count (GitHub, read only when a card is due or handed over).
   let facts = null;
   const readFacts = () => {
     if (facts) return facts.ok ? facts : null;
     facts = { ok: false };
-    // The newest FINISHED audit: its report's first line is a scope line. A running or failed one is never counted.
-    const reports = tagged(A.REPORT_TAG).sort((a, b) => (Date.parse(b.created) || 0) - (Date.parse(a.created) || 0));
-    let lastAudit = null;
-    for (const t of reports) {
-      const got = door(['get', '--task', t.id]);
-      if (got.status !== 0) { fail(`the report ${t.id} could not be read (${why(got)}), so the last audit is not known. Nothing was filed or started.`); return null; }
-      const scope = C.parseScope(A.firstLine(descriptionOf(got.stdout)));
-      if (scope) { lastAudit = scope; break; }
-    }
+    const au = readAudit();
+    if (!au) return null;
+    const { lastAudit } = au;
     const search = lastAudit ? ['--search', `merged:>=${lastAudit.date}`] : [];
     const merged = gh(['pr', 'list', '--repo', settings.repo, '--state', 'merged', ...search, '--limit', String(MERGED_LIMIT), '--json', 'number']);
     let list;
     try { list = merged.ok ? JSON.parse(merged.stdout) : null; } catch { list = null; }
     if (!Array.isArray(list)) { fail(`GitHub's merged pull requests for ${settings.repo} could not be read (${why(merged)}). Nothing was filed or started.`); return null; }
     const count = list.length;
+    const capped = count >= MERGED_LIMIT;
     const rec = C.recommend({ merged: count, never: !lastAudit, changesOnly: settings.changesOnly });
-    facts = { ok: true, lastAudit, merged: count, rec };
+    facts = { ok: true, lastAudit, running: au.running, merged: count, capped, rec };
     return facts;
   };
+  const cardText = (id, f) => C.card({ project, lastAudit: f.lastAudit, merged: f.merged, capped: f.capped, rec: f.rec, changesOnly: settings.changesOnly, link: link(id) });
+  // How a report ticket stands: 'running' or 'finished' (the audit ran), 'failed' (it did not), null when unreadable.
+  const reportState = (id) => {
+    const got = door(['get', '--task', id]);
+    if (got.status !== 0) return null;
+    const first = A.firstLine(descriptionOf(got.stdout));
+    if (A.isRunning(first)) return { state: 'running', first };
+    if (A.isUnfinished(first)) return { state: 'failed', first };
+    return { state: 'finished', first };
+  };
+  let startedNow = false;
 
   const pausedWhy = paused();
 
   // 2. Cards already filed.
+  const answerOf = (comments, sent) => {
+    const mine = comments.filter((x) => ['human', 'delegate'].includes(x.author?.kind) && (Date.parse(x.at) || 0) > (Date.parse(sent.at) || 0));
+    const real = mine.filter((x) => !isAcknowledgment(x.text));
+    return (real.length ? real : mine).slice(-1)[0] || null;
+  };
+  // Close the card as Live with its outcome, after its note: every step read back, a failed one retried next pass.
+  const finish = (c, outcome) => {
+    const moved = door(['status', '--task', c.id, '--status', 'Live', '--if-status', 'Queued']);
+    if (moved.status === 3) { out(`card ${c.id} moved meanwhile; left alone.`); return; }
+    if (moved.status !== 0) { fail(`card ${c.id}: moving it to Live failed (${why(moved)}); the next pass tries again.`); return; }
+    const cls = door(['classify', '--task', c.id, '--outcome', outcome]);
+    if (cls.status !== 0) { fail(`card ${c.id}: moved to Live, but its outcome did not land (${why(cls)}); the next pass tries again.`); return; }
+    c.status = 'live';
+    c.closed = now.toISOString();
+  };
   for (const c of cards) {
     if (c.status === 'live') {
-      // Moved to Live but the outcome did not land last pass: set it now, from the note the card carries.
+      // Moved to Live but the outcome did not land last pass, or the relay closed it on a close phrase: set it now.
       if (!c.outcome) {
         const com = door(['comments', '--task', c.id, '--json']);
         const comments = parseJson(com);
         if (!Array.isArray(comments)) { fail(`card ${c.id} is Live with no outcome and could not be read (${why(com)}); the next pass tries again.`); continue; }
         const said = (mark) => comments.some((x) => x.author?.kind === 'machine' && String(x.text).includes(mark));
-        const outcome = said(C.STARTED_MARK) ? 'done' : said(C.SKIP_MARK) ? 'wont-do' : null;
-        if (!outcome) continue;
+        let outcome = said(C.STARTED_MARK) ? 'done' : said(C.SKIP_MARK) || said(C.FAILED_MARK) ? 'wont-do' : null;
+        if (!outcome) {
+          // A close phrase: the relay moves the card to Live itself, so no note or outcome was written. It counts as a skip.
+          const sent = [...comments].reverse().find((x) => x.author?.kind === 'machine' && String(x.text).includes(C.CARD_MARK));
+          const answer = sent ? answerOf(comments, sent) : null;
+          if (!answer || !C.parseAnswer(answer.text, { aLevel: 'standard', recommended: 'A' }).ok || C.parseAnswer(answer.text, { aLevel: 'standard', recommended: 'A' }).action !== 'skip') continue;
+          const answeredAt = new Date(Date.parse(answer.at) || now.getTime());
+          const nextAt = C.nextCardAfter({ answeredAt, cardCreated: c.created, place: me.place });
+          if (dryRun) { out(`would close card ${c.id} as a skip (his close phrase), with the note saying when the next card is due.`); continue; }
+          const note = door(['comment', '--task', c.id, '--body-file', '-'], { input: C.skipNote({ answeredAt, nextAt }) });
+          if (note.status !== 0) { fail(`card ${c.id}: the note did not land (${why(note)}); the next pass tries again.`); continue; }
+          outcome = 'wont-do';
+        }
         if (dryRun) { out(`would set card ${c.id}'s outcome to ${outcome}.`); continue; }
         const cls = door(['classify', '--task', c.id, '--outcome', outcome]);
         if (cls.status !== 0) fail(`card ${c.id}: its outcome (${outcome}) did not land (${why(cls)}); the next pass tries again.`);
@@ -160,7 +216,7 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
     if (!sent) {
       const f = readFacts();
       if (!f) continue;
-      const text = C.card({ project, lastAudit: f.lastAudit, merged: f.merged, rec: f.rec, changesOnly: settings.changesOnly, link: link(c.id) });
+      const text = cardText(c.id, f);
       if (dryRun) { out(`would hand over card ${c.id} (filed but not yet asked).`); continue; }
       const asked = door(['ask', '--task', c.id, '--status', 'Needs your input', '--body-file', '-'], { input: text });
       if (asked.status !== 0) fail(`card ${c.id} could not be handed over (${why(asked)}); the next pass tries again.`);
@@ -169,12 +225,18 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
     }
 
     // 2b. Handed over and answered: his newest answer after the card.
-    const answer = (() => {
-      const mine = comments.filter((x) => ['human', 'delegate'].includes(x.author?.kind) && (Date.parse(x.at) || 0) > (Date.parse(sent.at) || 0));
-      const real = mine.filter((x) => !isAcknowledgment(x.text));
-      return (real.length ? real : mine).slice(-1)[0] || null;
-    })();
-    if (!answer) { out(`card ${c.id} is in Queued but no answer to its card has been written; left alone.`); continue; }
+    const answer = answerOf(comments, sent);
+    if (!answer) {
+      // The card is posted but the ticket is still in Queued with no word from him: the move after the card failed. Finish it.
+      if (machine(C.CARD_MARK).length >= 3) { fail(`card ${c.id}: the card is posted ${machine(C.CARD_MARK).length} times and the ticket still did not move; no more are posted.`); continue; }
+      const f = readFacts();
+      if (!f) continue;
+      if (dryRun) { out(`would finish handing over card ${c.id} (its card is posted but the ticket did not move).`); continue; }
+      const asked = door(['ask', '--task', c.id, '--status', 'Needs your input', '--body-file', '-'], { input: cardText(c.id, f) });
+      if (asked.status !== 0) fail(`card ${c.id}: finishing the hand-over failed (${why(asked)}); the next pass tries again.`);
+      else out(`card ${c.id}: its card was posted but the ticket had not moved; handed over now.`);
+      continue;
+    }
     const opts = C.readCardOptions(sent.text);
     if (!opts) { fail(`card ${c.id}: its card could not be read back for its options, so his answer was not acted on.`); continue; }
     const read = C.parseAnswer(answer.text, opts);
@@ -182,27 +244,23 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
       out(`card ${c.id}: his answer (comment ${answer.id}) could not be read: ${read.why}. ${dryRun ? 'Would ask once more.' : 'Asking once more.'}`);
       if (dryRun) continue;
       const askedAfter = machine(C.REREAD_MARK).filter((x) => (Date.parse(x.at) || 0) > (Date.parse(answer.at) || 0));
-      if (askedAfter.length) { out(`card ${c.id}: the ask-again card is already posted after that answer; left for his reply.`); continue; }
-      const asked = door(['ask', '--task', c.id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: C.rereadCard({ project, why: read.why, link: link(c.id), recommendedLetter: opts.recommended }) });
+      // An ask-again card posted after the answer with the ticket still in Queued: its move failed, so it is finished here.
+      if (askedAfter.length >= 3) { fail(`card ${c.id}: the ask-again card is posted ${askedAfter.length} times and the ticket still did not move; no more are posted.`); continue; }
+      const asked = door(['ask', '--task', c.id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: C.rereadCard({ project, why: read.why, link: link(c.id), recommendedLetter: opts.recommended, aLevel: opts.aLevel }) });
       if (asked.status !== 0) fail(`card ${c.id}: the card asking again was refused or failed (${why(asked)})`);
       continue;
     }
     const answeredAt = new Date(Date.parse(answer.at) || now.getTime());
 
     if (read.action === 'skip') {
-      const nextAt = C.nextCardAfter({ now, place: me.place });
+      const nextAt = C.nextCardAfter({ answeredAt, cardCreated: c.created, place: me.place });
       out(`card ${c.id}: skip; ${dryRun ? 'would close' : 'closing'} it as won't do, the next card due no earlier than ${C.dateWords(nextAt)}.`);
-      if (dryRun) { c.status = 'live'; continue; }
+      if (dryRun) { c.status = 'live'; c.closed = now.toISOString(); continue; }
       if (!machine(C.SKIP_MARK).length) {
         const note = door(['comment', '--task', c.id, '--body-file', '-'], { input: C.skipNote({ answeredAt, nextAt }) });
         if (note.status !== 0) { fail(`card ${c.id}: the note did not land (${why(note)}); the next pass tries again.`); continue; }
       }
-      const moved = door(['status', '--task', c.id, '--status', 'Live', '--if-status', 'Queued']);
-      if (moved.status === 3) { out(`card ${c.id} moved meanwhile; left alone.`); continue; }
-      if (moved.status !== 0) { fail(`card ${c.id}: moving it to Live failed (${why(moved)}); the next pass tries again.`); continue; }
-      const cls = door(['classify', '--task', c.id, '--outcome', 'wont-do']);
-      if (cls.status !== 0) { fail(`card ${c.id}: moved to Live, but its outcome did not land (${why(cls)}); the next pass tries again.`); continue; }
-      c.status = 'live';
+      finish(c, 'wont-do');
       continue;
     }
 
@@ -232,41 +290,51 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
       if (ran.status !== 0) out(`card ${c.id}: the audit command exited ${ran.status} after filing ${filedId}; that report says what happened.`);
       reportId = filedId;
       if (!reportId) { fail(`card ${c.id}: the audit started but its report ticket could not be named from the command's lines; the next pass looks for one filed since the answer.`); continue; }
+      startedNow = true;
       out(`card ${c.id}: ${level} audit started; report ticket ${reportId}.`);
     } else out(`card ${c.id}: a report ticket (${reportId}) was already filed since his answer; no second audit is started.`);
 
+    // What really happened to the report: an audit that could not run says so, never "running".
+    const state = reportState(reportId);
+    if (!state) { fail(`card ${c.id}: the report ticket ${reportId} could not be read, so what happened to the audit is not known; the next pass tries again.`); continue; }
+    if (state.state === 'failed') {
+      const nextAt = C.nextCardAfter({ answeredAt, cardCreated: c.created, place: me.place });
+      if (!machine(C.FAILED_MARK).length) {
+        const note = door(['comment', '--task', c.id, '--body-file', '-'], { input: C.failedNote({ why: state.first.replace(/^[A-Z ]+:\s*/, ''), id: reportId, link: link(reportId), nextAt }) });
+        if (note.status !== 0) { fail(`card ${c.id}: the audit did not run (${reportId}) and the note saying so did not land (${why(note)}); the next pass tries again.`); continue; }
+      }
+      finish(c, 'wont-do');
+      continue;
+    }
     if (!machine(C.STARTED_MARK).length) {
       const note = door(['comment', '--task', c.id, '--body-file', '-'], { input: C.startedNote({ level, id: reportId, link: link(reportId), changesOnly }) });
       if (note.status !== 0) { fail(`card ${c.id}: the audit started (${reportId}) but the note naming it did not land (${why(note)}); the next pass tries again.`); continue; }
     }
-    const moved = door(['status', '--task', c.id, '--status', 'Live', '--if-status', 'Queued']);
-    if (moved.status === 3) { out(`card ${c.id} moved meanwhile; left alone.`); continue; }
-    if (moved.status !== 0) { fail(`card ${c.id}: moving it to Live failed (${why(moved)}); the next pass tries again.`); continue; }
-    const cls = door(['classify', '--task', c.id, '--outcome', 'done']);
-    if (cls.status !== 0) { fail(`card ${c.id}: moved to Live, but its outcome did not land (${why(cls)}); the next pass tries again.`); continue; }
-    c.status = 'live';
+    finish(c, 'done');
   }
   if (failures.length) { complain(`audit-cards FAILED: ${failures.length} step(s) did not complete; the next relay pass tries again.`); return { code: 1, failures }; }
 
-  // 3. This month's card.
-  const f = readFacts();
-  if (!f) { if (failures.length) complain(`audit-cards FAILED: ${failures.length} step(s) did not complete; the next relay pass tries again.`); return { code: 1, failures }; }
-  const plan = C.dueNow({ now, place: me.place, cards, lastAudit: f.lastAudit, paused: pausedWhy });
+  // 3. This month's card. Only the tracker is read to tell whether one is due; GitHub is read only when it is.
+  const au = readAudit();
+  if (!au) { if (failures.length) complain(`audit-cards FAILED: ${failures.length} step(s) did not complete; the next relay pass tries again.`); return { code: 1, failures }; }
+  const heldBy = startedNow ? 'an audit was started just now' : au.running ? `an audit of this project is running (${au.running})` : null;
+  const plan = heldBy ? { due: false, why: heldBy, day: C.dueDay(me.place) } : C.dueNow({ now, place: me.place, cards, lastAudit: au.lastAudit, paused: pausedWhy });
+  const f = plan.due || dryRun ? readFacts() : null;
+  if ((plan.due || dryRun) && !f) { if (failures.length) complain(`audit-cards FAILED: ${failures.length} step(s) did not complete; the next relay pass tries again.`); return { code: 1, failures }; }
   if (dryRun) {
-    out(`${project}: day ${plan.day} of the month (place ${me.place}); last audit ${f.lastAudit ? `${f.lastAudit.date} (${f.lastAudit.level})` : 'none'}; ${f.merged} pull request${f.merged === 1 ? '' : 's'} merged since; recommended: ${f.rec.level}.`);
+    out(`${project}: day ${plan.day} of the month (place ${me.place}); last audit ${f.lastAudit ? `${f.lastAudit.date} (${f.lastAudit.level})` : 'none'}; ${f.merged}${f.capped ? ' or more' : ''} pull request${f.merged === 1 ? '' : 's'} merged since; recommended: ${f.rec.level}.`);
   }
   if (!plan.due) { out(`no card is due: ${plan.why}.`); } else if (dryRun) {
     out(`would file "${C.cardName({ now, project })}" in Queued and hand it to him with the card (recommended ${f.rec.level}).`);
   } else {
     const name = C.cardName({ now, project });
-    const made = door(['task', '--name', name, '--body-file', '-', '--status', C.CARD_STATUS, '--tags', C.CARD_TAG, '--type', C.CARD_TYPE, '--started-by', 'agent', '--priority', 'normal'], { input: C.ticketBody({ now, project, lastAudit: f.lastAudit, merged: f.merged, rec: f.rec, changesOnly: settings.changesOnly }) });
+    const made = door(['task', '--name', name, '--body-file', '-', '--status', C.CARD_STATUS, '--tags', C.CARD_TAG, '--type', C.CARD_TYPE, '--started-by', 'agent', '--priority', 'normal'], { input: C.ticketBody({ now, project, lastAudit: f.lastAudit, merged: f.merged, capped: f.capped, rec: f.rec, changesOnly: settings.changesOnly }) });
     const id = /Created task (\S+)/.exec(String(made.stdout || ''))?.[1];
     if (made.status !== 0 || !id) { fail(`the card was not filed cleanly (${why(made)}); the next pass finds or files it.`); } else {
       const back = door(['get', '--task', id]);
       const okBack = back.status === 0 && /^status:\s*queued\b/mi.test(back.stdout) && /^tags:.*\baudit-card\b/m.test(back.stdout) && back.stdout.includes(A.HAND_RUN_LINE);
       if (!okBack) fail(`card ${id} was filed but did not read back whole; the next pass hands it over or reports it.`); else {
-        const text = C.card({ project, lastAudit: f.lastAudit, merged: f.merged, rec: f.rec, changesOnly: settings.changesOnly, link: link(id) });
-        const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--body-file', '-'], { input: text });
+        const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--body-file', '-'], { input: cardText(id, f) });
         if (asked.status !== 0) fail(`card ${id} was filed but could not be handed over (${why(asked)}); the next pass hands it over.`);
         else out(`filed ${id} "${name}" and handed it to him (recommended ${f.rec.level}).`);
       }

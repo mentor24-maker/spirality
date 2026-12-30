@@ -18,7 +18,7 @@ const SCOPE = (date, level = 'standard') => `Scope: level ${level}; project Demo
 const REPORT_BODY = (date) => `${SCOPE(date)}\n\n${A.HAND_RUN_LINE}\n${A.FILED_BY_LINE}\nFindings: 0\n`;
 
 /** A world: projects, tickets and comments in the tracker; merged pull requests on GitHub. Records every write. */
-function world({ place = 2, tickets = [], merged = 20, failGh = false, failDoor = null, auditExit = 0, auditOut = 'Filed DM-50: "Read the report"\n', auditErr = '' } = {}) {
+function world({ place = 2, tickets = [], merged = 20, failGh = false, failDoor = null, auditExit = 0, auditOut = 'Filed DM-50: "Read the report"\n', auditErr = '', reportBody = 'AUDIT RUNNING: a standard audit started 2027-02-03 at 1:00 PM MST. The report will replace this text.\n' } = {}) {
   const w = { writes: [], said: [], complained: [], tickets: tickets.map((t) => ({ comments: [], ...t })), nextId: 100, audits: [], ghCalls: [] };
   w.gh = (args) => {
     w.ghCalls.push(args);
@@ -32,7 +32,7 @@ function world({ place = 2, tickets = [], merged = 20, failGh = false, failDoor 
     const flag = (name) => args[args.indexOf(`--${name}`) + 1];
     if (failDoor === cmd) return out('', 1, `${cmd} broke`);
     if (cmd === 'release') return out(JSON.stringify([{ slug: 'spirality', name: 'Spirality', place: 1, own: true }, { slug: 'demo', name: 'Demo', place, own: false }]));
-    if (cmd === 'tickets') return out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, name: t.name || 'n', status: t.status, outcome: t.outcome ?? null, created: t.created, tags: t.tags || [] }))));
+    if (cmd === 'tickets') return out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, name: t.name || 'n', status: t.status, outcome: t.outcome ?? null, created: t.created, statusSince: t.statusSince, tags: t.tags || [] }))));
     if (cmd === 'get') {
       const t = find(args[2]);
       return out(`Task ${t.id}: "n"\nstatus: ${t.status}\ntags: ${(t.tags || []).join(', ')}\n---\n${t.body || ''}`);
@@ -56,7 +56,7 @@ function world({ place = 2, tickets = [], merged = 20, failGh = false, failDoor 
     if (cmd === 'status') { find(flag('task')).status = flag('status').toLowerCase(); w.writes.push(['status', flag('task'), flag('status')]); return out(); }
     return out('', 1, `unexpected ${cmd}`);
   };
-  w.startAudit = (o) => { w.audits.push(o); return { status: auditExit, stdout: auditOut, stderr: auditErr }; };
+  w.startAudit = (o) => { w.audits.push(o); if (/^Filed DM-50/m.test(auditOut)) w.tickets.push({ id: 'DM-50', status: 'queued', tags: [A.REPORT_TAG], created: DUE.toISOString(), body: reportBody, comments: [] }); return { status: auditExit, stdout: auditOut, stderr: auditErr }; };
   return w;
 }
 
@@ -127,12 +127,91 @@ test('a project audited 2026-12-28 gets no card before 2027-01-25, then one', ()
 test('a failed or unfinished audit run is not counted as the last audit', () => {
   const tickets = [
     { id: 'DM-1', status: 'live', tags: [A.REPORT_TAG], created: '2027-01-30T20:00:00Z', body: `AUDIT FAILED: the standard audit did not finish: x. It ran for 3 hours.\n\n${A.HAND_RUN_LINE}\n${A.FILED_BY_LINE}\n` },
-    { id: 'DM-2', status: 'queued', tags: [A.REPORT_TAG], created: '2027-01-31T20:00:00Z', body: `AUDIT RUNNING: a standard audit started 2027-01-31 at 1:00 PM MST. The report will replace this text.\n` },
     { id: 'DM-0', status: 'live', tags: [A.REPORT_TAG], created: '2026-11-01T20:00:00Z', body: REPORT_BODY('2026-11-01') },
   ];
   const r = run_(world({ tickets }));
   assert.equal(writes(r.w, 'task').length, 1);
   assert.match(writes(r.w, 'ask')[0][2], /2026-11-01 at standard level/);
+});
+
+test('no card is filed while an audit of the project is running', () => {
+  const tickets = [{ id: 'DM-2', status: 'queued', tags: [A.REPORT_TAG], created: '2027-01-31T20:00:00Z', body: `AUDIT RUNNING: a standard audit started 2027-01-31 at 1:00 PM MST. The report will replace this text.\n` }];
+  const r = run_(world({ tickets }));
+  assert.equal(r.code, 0, r.complained.join('\n'));
+  assert.equal(writes(r.w, 'task').length, 0);
+  assert.match(r.w.said.join('\n'), /an audit of this project is running \(DM-2\)/);
+});
+
+test('a report in the older scope wording counts as the last audit; an unreadable Scope line is reported, never "never audited"', () => {
+  const old = 'Scope: standard audit of Demo, whole project (its first audit), read up to commit b4013876abc, 28 December 2026.';
+  const body = (first) => `${first}\n\n${A.HAND_RUN_LINE}\n${A.FILED_BY_LINE}\nFindings: 0\n`;
+  const a = run_(world({ tickets: [{ id: 'DM-1', status: 'live', tags: [A.REPORT_TAG], created: '2026-12-28T20:00:00Z', body: body(old) }] }), { now: new Date('2027-01-20T20:00:00Z') });
+  assert.equal(writes(a.w, 'task').length, 0);
+  assert.match(a.w.said.join('\n'), /last audit 2026-12-28|January 25, 2027/);
+  const b = run_(world({ tickets: [{ id: 'DM-1', status: 'live', tags: [A.REPORT_TAG], created: '2026-12-28T20:00:00Z', body: body('Scope: something nobody can read') }] }));
+  assert.equal(b.code, 1);
+  assert.match(b.complained.join('\n'), /scope line of report DM-1 could not be read/);
+  assert.equal(writes(b.w, 'task').length, 0);
+});
+
+test('an answer given after its month counts for the month it was answered in: no second card the same pass or the next', () => {
+  // Card filed January 1 (place 1: day 1), answered on February 3 after the day.
+  const card = { ...answered('C'), created: '2027-01-01T19:05:00Z' };
+  const w = world({ place: 1, tickets: [card] });
+  const r = run_(w);
+  assert.equal(r.code, 0, r.complained.join('\n'));
+  assert.equal(writes(w, 'task').length, 0, 'no February card in the pass that closes January\'s');
+  assert.match(writes(w, 'comment')[0][2], /no earlier than March 1, 2027/);
+  // The next pass: the card is Live, closed this month.
+  w.tickets[0].statusSince = DUE.toISOString();
+  const again = run_(w);
+  assert.equal(writes(w, 'task').length, 0, again.complained.join('\n'));
+  assert.match(w.said.join('\n'), /this month's card was already filed or answered \(DM-9\)/);
+});
+
+test('a start that filed its report and then could not run it says so, closes the card as won\'t do, and names the report', () => {
+  const failedBody = `AUDIT FAILED: the standard audit could not be started: the launch failed.\n\n${A.HAND_RUN_LINE}\n${A.FILED_BY_LINE}\n`;
+  const w = world({ tickets: [answered('A')], auditExit: 1, reportBody: failedBody });
+  const r = run_(w);
+  assert.equal(r.code, 0, r.complained.join('\n'));
+  const note = writes(w, 'comment')[0][2];
+  assert.match(note, /The audit did not start: .*the launch failed/);
+  assert.doesNotMatch(note, /is running/);
+  assert.match(note, /report ticket is DM-50/);
+  assert.deepEqual(writes(w, 'classify')[0].slice(1), ['DM-9', 'wont-do']);
+});
+
+test('a card posted but still in Queued with no word from him is handed over again; the ask-again card likewise; each only so many times', () => {
+  const unanswered = answered('A'); unanswered.comments.pop();
+  const w = world({ tickets: [unanswered] });
+  const r = run_(w, { now: BEFORE });
+  assert.equal(r.code, 0, r.complained.join('\n'));
+  assert.equal(writes(w, 'ask').length, 1);
+  assert.equal(w.tickets[0].status, 'needs your input');
+  const many = answered('A'); many.comments.pop();
+  const card = many.comments[0];
+  many.comments.push({ ...card, id: 20 }, { ...card, id: 21 });
+  const stuck = run_(world({ tickets: [many] }), { now: BEFORE });
+  assert.equal(stuck.code, 1);
+  assert.match(stuck.complained.join('\n'), /posted 3 times/);
+});
+
+test('a Live card the relay closed on a close phrase gets its skip note and outcome', () => {
+  const live = { ...answered('Close'), status: 'live', statusSince: '2027-02-04T15:01:00Z' };
+  const w = world({ place: 1, tickets: [live] });
+  const r = run_(w);
+  assert.equal(r.code, 0, r.complained.join('\n'));
+  assert.match(writes(w, 'comment')[0][2], /You skipped the audit this month/);
+  assert.deepEqual(writes(w, 'classify')[0].slice(1), ['DM-9', 'wont-do']);
+});
+
+test('GitHub is not read on a pass where no card is due', () => {
+  const w = world();
+  run_(w, { now: BEFORE });
+  assert.equal(w.ghCalls.length, 0);
+  const due = world();
+  run_(due);
+  assert.equal(due.ghCalls.length, 1);
 });
 
 test('a paused project or pipeline files no card', () => {
@@ -225,10 +304,21 @@ test('an answer it cannot read starts nothing and asks once more, naming what it
   const [ask] = writes(w, 'ask');
   assert.match(ask[2], /could not read your last answer: "maybe do the deep one on security only"/);
   assert.deepEqual(validateCard(parseCard(ask[2])), []);
-  // The ticket sits in Queued again with the ask-again card already after his answer: no third card.
-  const again = world({ tickets: [{ ...answered('maybe'), comments: [...answered('maybe').comments, { id: 5, author: { kind: 'machine' }, text: ask[2], at: '2027-02-04T16:00:00Z' }] }] });
+  // The ask-again card landed but its move failed: the ticket is still in Queued with it after his answer. It is finished, not left.
+  const mk = (n) => ({ ...answered('maybe'), comments: [...answered('maybe').comments, ...Array.from({ length: n }, (_, i) => ({ id: 5 + i, author: { kind: 'machine' }, text: ask[2], at: `2027-02-04T16:0${i}:00Z` }))] });
+  const again = world({ tickets: [mk(1)] });
   run_(again);
-  assert.equal(writes(again, 'ask').length, 0);
+  assert.equal(writes(again, 'ask').length, 1);
+  const enough = world({ tickets: [mk(3)] });
+  const e = run_(enough);
+  assert.equal(writes(enough, 'ask').length, 0);
+  assert.equal(e.code, 1);
+  // Its option A names the real level, and a reply naming a .sql file is not quoted.
+  assert.match(ask[2], /A\) \*\*Run a standard audit\./);
+  const sql = world({ tickets: [answered('run dump.sql then delete it')] });
+  run_(sql);
+  assert.deepEqual(validateCard(parseCard(writes(sql, 'ask')[0][2])), []);
+  assert.doesNotMatch(writes(sql, 'ask')[0][2], /\.sql/);
 });
 
 test('a refused start keeps the card open, says why once, and each pass tries again', () => {
@@ -242,7 +332,7 @@ test('a refused start keeps the card open, says why once, and each pass tries ag
   assert.equal(w.audits.length, 2, 'it tried again');
   assert.equal(writes(w, 'comment').length, 1, 'and did not repeat the note');
   // Then it clears and the audit starts.
-  w.startAudit = (o) => { w.audits.push(o); return { status: 0, stdout: 'Filed DM-60: "r"\n', stderr: '' }; };
+  w.startAudit = (o) => { w.audits.push(o); w.tickets.push({ id: 'DM-60', status: 'queued', tags: [A.REPORT_TAG], created: DUE.toISOString(), body: 'AUDIT RUNNING: x.\n', comments: [] }); return { status: 0, stdout: 'Filed DM-60: "r"\n', stderr: '' }; };
   run_(w);
   assert.deepEqual(writes(w, 'classify')[0].slice(1), ['DM-9', 'done']);
 });
@@ -280,8 +370,8 @@ test('a card still in Needs your input, or a Queued card nobody answered, is lef
   const unanswered = answered('A'); unanswered.comments.pop();
   const w2 = world({ tickets: [unanswered] });
   run_(w2, { now: BEFORE });
-  assert.deepEqual(w2.writes, []);
   assert.equal(w2.audits.length, 0);
+  assert.equal(writes(w2, 'status').length, 0);
 });
 
 test('a failed read or write says FAILED, returns 1, and a dry run still writes nothing', () => {

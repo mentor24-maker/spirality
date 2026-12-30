@@ -17,7 +17,8 @@
 # It NEVER fails the relay: whatever the check does, this returns 0. A failed
 # check prints FAILED lines, is NOT marked done (the next pass tries again) and
 # raises the existing failed-job alarm (scripts/report_job_failure.mjs, at most
-# once every 6 hours); a dry run raises no alarm.
+# once every 6 hours); a good pass clears that reminder so the next failure is said
+# at once; a dry run raises no alarm and clears nothing.
 run_relay_audit_cards() {
   local repo="$1" limit="$2" dry="${3:-}" status log
   local args=()
@@ -41,6 +42,10 @@ run_relay_audit_cards() {
       node "$repo/scripts/report_job_failure.mjs" --job audit-cards --status "$status" ${log:+--log "$log"} || \
         echo "[relay] the audit-cards failure report did NOT reach the bus (its line above says why)."
     fi
+  elif [ -z "$dry" ] && [ -f "$repo/scripts/report_job_failure.mjs" ]; then
+    # A good pass clears the 6-hour reminder, so a new failure soon after a fixed one is said at once.
+    node "$repo/scripts/report_job_failure.mjs" --job audit-cards --clear || \
+      echo "[relay] the audit-cards failure reminder could not be cleared (its line above says why)."
   fi
   [ -n "$log" ] && rm -f "$log"
   return 0
