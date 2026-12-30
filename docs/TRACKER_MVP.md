@@ -442,6 +442,7 @@ The page is served by `tracker/server.mjs` at `/` (a ticket at `/t/<id>`)
 from `tracker/web/`. `/projects` is a table of every project: the View icon in its Actions column
 opens `/projects/<slug>`, that project's details (prefix, operator, open
 count, a count per status) with a link to its list. The details page shows each project's logo, web address, GitHub repository (a link to it on GitHub) and owner. The table has no Web Address column: a project's logo, name and a Visit Website icon open its web address in a new tab, and its Open Tickets and Completed Tasks numbers each select the project and open its Tasks page (Completed Tasks equals the Overview page's Tasks Completed, All Time).
+On a wide window the details page has two columns (SP-791), the Overview page's own `.overview-columns` layout: the basic details on the left, Tickets by Status on the right; at 800 pixels and under they stack, and Members stays full width below.
 Each row's **Project Overview** icon, and an **Overview** link in the
 details page's toolbar, open `/projects/<slug>/overview` (SP-438), the
 project's Overview page: on the left its **overview**, then its **Key

@@ -754,6 +754,17 @@ test('the Overview page has its links on the left and Key Metrics on the right, 
   assert.match(css, /@media \(max-width: 800px\) \{ \.overview-columns \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
 });
 
+test('a project\'s details page puts the basic details and Tickets by Status in two columns, with Members full width below (SP-791)', () => {
+  const app = pageScript();
+  const draw = app.slice(app.indexOf('async function drawProjectDetails'), app.indexOf('/** One labelled text box'));
+  assert.match(draw, /<div class="overview-columns details-columns">\s*<section class="details-basics">\s*<dl class="details">[\s\S]*?<dt>Open tickets<\/dt><dd>\$\{p\.open\}<\/dd>\s*<\/dl>\s*<\/section>\s*<section class="details-statuses">\s*<h2>Tickets by Status<\/h2>[\s\S]*?<table class="counts">[\s\S]*?<\/section>\s*<\/div>\s*<h2>Members<\/h2>/);
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /\.details-columns dl\.details dd \{ min-width: 0; overflow-wrap: anywhere; \}/, 'a long address wraps inside its column');
+  // The layout is the Overview page's, shared, not copied.
+  assert.equal(css.split('.details-columns { margin-top: 0; }').length - 1, 1);
+  assert.doesNotMatch(css, /\.details-columns \{ display: grid/);
+});
+
 test('a project\'s overview is saved on Edit Project, read back by the details and the Overview page, and cleared; a loop may not change it', async () => {
   const f = await fixture();
   try {
