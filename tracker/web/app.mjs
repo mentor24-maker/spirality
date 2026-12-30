@@ -248,6 +248,7 @@ let stageOverlay = null;
 /** Set by wirePipeline: puts a pop-up opened by hovering back inside the window after it changes size (SP-785). */
 let keepHoverInWindow = null;
 let movedAfterResize = null;
+let leftWindow = null;
 let stageOrigin = null;
 
 /** When a failing stage's failures began, in the page's own time: "9:00 PM" today, "Nov 10, 9:00 PM" before. */
@@ -333,6 +334,7 @@ export function wirePipeline() {
   // has no hover, so a tap still opens it as a click.
   pod.removeAttribute('title');
   let openTimer = null;
+  let hoverLeft = null;
   let closeTimer = null;
   const settle = () => { clearTimeout(openTimer); clearTimeout(closeTimer); };
   const hoverOpen = () => {
@@ -344,6 +346,7 @@ export function wirePipeline() {
       fillPipelineDialog(dialog);
       const box = pod.getBoundingClientRect();
       dialog.classList.add('hover');
+      hoverLeft = null;
       dialog.style.top = `${box.bottom + 4}px`;
       dialog.style.left = `${box.left}px`;
       dialog.style.maxWidth = 'calc(100vw - 16px)';
@@ -355,9 +358,11 @@ export function wirePipeline() {
   };
   // Keep the whole pop-up inside the window: it is wider than the pod, and fixed, so the page cannot scroll to a cut-off part.
   // Its left edge is the pod's, whatever the size, so it does not jump when a stage panel narrows it or Back widens it (SP-785).
+  // The left edge is set when it opens and kept through every stage, swap and Back; it moves only if the box would run off the window.
   keepHoverInWindow = () => {
     if (!dialog.open || !dialog.classList.contains('hover')) return;
-    dialog.style.left = `${Math.max(8, Math.min(pod.getBoundingClientRect().left, window.innerWidth - dialog.offsetWidth - 8))}px`;
+    hoverLeft = Math.max(8, Math.min(hoverLeft ?? pod.getBoundingClientRect().left, window.innerWidth - dialog.offsetWidth - 8));
+    dialog.style.left = `${hoverLeft}px`;
   };
   // A stage panel changes the box's size under a resting pointer, and the browser may then say the pointer left it. That alone
   // must not start the close timer: it starts only once the pointer itself moves, and is then outside both (SP-785).
@@ -369,6 +374,14 @@ export function wirePipeline() {
     if (!event.target.closest?.('.pipeline-pod, dialog.pipeline-status')) hoverClose();
   };
   document.addEventListener('pointermove', movedAfterResize);
+  // A pointer that goes straight out of the browser window sends no further move: that is a leave, whatever the box did (SP-785).
+  document.removeEventListener('pointerout', leftWindow);
+  leftWindow = (event) => {
+    if (event.relatedTarget || event.pointerType === 'touch') return;
+    sizeChanged = false;
+    hoverClose();
+  };
+  document.addEventListener('pointerout', leftWindow);
   const hoverClose = () => {
     clearTimeout(openTimer);
     if (!dialog.classList.contains('hover')) return;

@@ -1026,10 +1026,10 @@ test('a stage panel has a header band with its icon, name and live line, in the 
   const icons = new Set();
   for (const stage of LOOP_QUEUE_STAGES) {
     const html = renderStageOverlay(stage.id, 'Every 30 minutes');
-    assert.match(html, /<header class="stage-head"><svg class="stage-icon"[^>]*stroke-width="1"[^>]*aria-hidden="true"/, 'icon in the band');
+    assert.match(html, /<div class="stage-head"><svg class="stage-icon"[^>]*stroke-width="1"[^>]*aria-hidden="true"/, 'icon in the band');
     assert.match(html, /<p class="stage-live">Every 30 minutes<\/p>/);
     assert.equal([...html.matchAll(/<svg class="stage-icon"/g)].length, 4, 'one icon for the band and one per other stage row');
-    icons.add(html.match(/<header class="stage-head"><svg[^>]*>(.*?)<\/svg>/)[1]);
+    icons.add(html.match(/<div class="stage-head"><svg[^>]*>(.*?)<\/svg>/)[1]);
   }
   assert.equal(icons.size, 4, 'each stage has its own icon');
   assert.doesNotMatch(renderStageOverlay('build'), /stage-live/, 'no live line without facts');
@@ -1048,7 +1048,7 @@ test('a stage panel has a header band with its icon, name and live line, in the 
   const table = renderPipelineDetails({ stages }, at);
   assert.ok(table.includes('Running now, since @t1') && table.includes('<td>@t2</td>'), 'the table says the same');
   const css = drawnCss();
-  assert.match(css, /\.pipeline-details\.stage-open > \.table-wrap \{ display: none; \}/, 'the table takes no room behind a panel');
+  assert.match(css, /\.pipeline-details\.stage-open > :not\(\.stage-overlay\) \{ display: none; \}/, 'the table takes no room behind a panel');
   assert.match(css, /\.stage-head \{[^}]*background: #cceeff/, 'the band is the Pipeline Stages box blue');
   const app = pageScript();
   assert.match(app, /if \(event\.pointerType !== 'touch' && !sizeChanged\) hoverClose\(\);/, 'a resize alone does not start the close timer');
@@ -1064,7 +1064,7 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.match(draw, /<h2 id="pipeline-status-title">Pipeline Status<\/h2>/);
   assert.match(draw, /<button type="submit" class="btn">Close<\/button>/);
   assert.match(draw, /wirePipeline\(\);/);
-  const wire = app.slice(app.indexOf('function wirePipeline'), app.indexOf('function wirePipeline') + 5200);
+  const wire = app.slice(app.indexOf('function wirePipeline'), app.indexOf('function wirePipeline') + 6200);
   assert.match(wire, /pod\.addEventListener\('click'/);
   assert.match(wire, /fillPipelineDialog\(dialog\);\n\s+dialog\.showModal\(\)/);
   assert.match(wire, /dialog\.showModal\(\)/);
@@ -1083,7 +1083,8 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.match(css, /dialog\.pipeline-status\.hover \{ position: fixed;/);
   // Rework: the pop-up is wider than the pod, so its left edge is clamped to keep it inside the window.
   assert.match(wire, /dialog\.show\(\);\n\s+keepHoverInWindow\(\);/, 'left is clamped inside the window after it opens');
-  assert.match(wire, /dialog\.style\.left = `\$\{Math\.max\(8, Math\.min\(pod\.getBoundingClientRect\(\)\.left, window\.innerWidth - dialog\.offsetWidth - 8\)\)\}px`;/, 'the left edge is the pod\'s, clamped, whatever the size');
+  assert.match(wire, /hoverLeft = Math\.max\(8, Math\.min\(hoverLeft \?\? pod\.getBoundingClientRect\(\)\.left, window\.innerWidth - dialog\.offsetWidth - 8\)\);\n\s+dialog\.style\.left = `\$\{hoverLeft\}px`;/, 'the left edge is set once at opening and kept, moving only to stay in the window');
+  assert.match(wire, /pointerout[\s\S]*?event\.relatedTarget[\s\S]*?hoverClose\(\)/, 'leaving the window closes it even with no move after');
   assert.match(wire, /dialog\.style\.maxWidth = 'calc\(100vw - 16px\)';[\s\S]*?dialog\.show\(\)/, 'and capped to the window width (set from script: a dialog rule may not carry a max-width)');
   // Rework 2: show() puts no dialog in the top layer, so it is lifted above the page's stacked parts and below the banner (z-index 100), and put back on close.
   assert.match(wire, /dialog\.style\.zIndex = '60';\n\s+dialog\.show\(\)/, 'hover-opened pop-up sits above the List header and Console map');

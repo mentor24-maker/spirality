@@ -471,7 +471,7 @@ dialog.pipeline-status .row { display: flex; justify-content: flex-end; }
 dialog.pipeline-status .pipeline-details { display: grid; }
 dialog.pipeline-status .pipeline-details > * { grid-area: 1 / 1; }
 dialog.pipeline-status .pipeline-details.stage-open { display: block; }
-dialog.pipeline-status .pipeline-details.stage-open > .table-wrap { display: none; }
+dialog.pipeline-status .pipeline-details.stage-open > :not(.stage-overlay) { display: none; }
 /* SP-785: with a stage open the table takes no room, so the box is as wide as the panel's text; Back floats left and Close sits beside it on one row. */
 dialog.pipeline-status.stage-open .stage-overlay .row { float: left; margin-inline-end: var(--space-3); }
 dialog.pipeline-status.stage-open > form > .row { justify-content: flex-start; }

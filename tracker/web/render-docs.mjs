@@ -544,7 +544,7 @@ export function renderStageOverlay(id, live = '') {
   if (!stage) return '';
   const lines = LOOP_QUEUE_STAGES.filter((o) => o.id !== id).map((o) => `<li>${stageIcon(o.id)}<span><button type="button" class="link" data-stage-open="${escapeHtml(o.id)}">${escapeHtml(o.name)}</button>: ${escapeHtml(STAGE_RELATIONS[id]?.[o.id] ?? '')}</span></li>`).join('');
   return `<section class="stage-overlay" aria-labelledby="stage-overlay-title">
-    <header class="stage-head">${stageIcon(id)}<div><h3 id="stage-overlay-title">${escapeHtml(stage.name)}</h3>${live ? `<p class="stage-live">${escapeHtml(live)}</p>` : ''}</div></header>
+    <div class="stage-head">${stageIcon(id)}<div><h3 id="stage-overlay-title">${escapeHtml(stage.name)}</h3>${live ? `<p class="stage-live">${escapeHtml(live)}</p>` : ''}</div></div>
     <p>${escapeHtml(stage.copy)}</p>
     <h4>How ${escapeHtml(stage.name)} Relates to the Other Stages</h4>
     <ul class="stage-relations">${lines}</ul>
