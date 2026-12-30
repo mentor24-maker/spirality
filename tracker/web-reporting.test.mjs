@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
-import { reportsOf, REPORT_RANGES, GROWTH_PERIODS, timeSplitOf, isFailureNote, TIME_BUCKETS, REPORT_TYPES, REPORT_STARTERS } from './pageData.mjs';
+import { reportsOf, projectOverviewOf, completedCountOf, projectsList, REPORT_RANGES, GROWTH_PERIODS, timeSplitOf, isFailureNote, TIME_BUCKETS, REPORT_TYPES, REPORT_STARTERS } from './pageData.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import loopNoticeboards from '../lib/loopNoticeboards.js';
 import { prOpenedComment } from '../scripts/lib/loopTrail.mjs';
@@ -143,6 +143,21 @@ test('Reporting: a Team chat and a ticket tagged noticeboard, both in Live, coun
       assert.deepEqual(none.started, { week: 0, month: 0, all: 0 });
       assert.equal(none.timeSplit.all.total, 0);
     } finally { alone.done(); }
+  } finally { r.done(); }
+});
+
+test('SP-803: a project\'s Completed Tasks (the Projects table) equals Tasks Completed, All Time, with a Won\'t Do task and a noticeboard beside the work', () => {
+  const r = reportingStore();
+  try {
+    r.clock.moveTo(r.now - 10 * DAY);
+    r.store.fileTicket({ project: 'alpha', actor: r.loop.id, name: 'Team chat', status: 'live' });
+    classedTicket(r, { type: 'feature', liveDaysAgo: 2, outcome: 'done' });
+    classedTicket(r, { type: 'fix', liveDaysAgo: 3, outcome: 'wont-do' });
+    classedTicket(r, { type: 'fix' });
+    const overview = projectOverviewOf(r.store, 'alpha', { now: r.now }).metrics.completed.all;
+    assert.equal(overview, reportsOf(r.store, { project: 'alpha', now: r.now }).finished.all);
+    assert.equal(completedCountOf(r.store, 'alpha'), overview);
+    assert.equal(projectsList(r.store, { withCompleted: true }).find((p) => p.slug === 'alpha').completed, overview);
   } finally { r.done(); }
 });
 

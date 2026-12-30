@@ -1317,7 +1317,7 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // Dane's page: the Projects screen, the project Tasks opens, and the New
     // request form's picker with the project it starts on.
     if (parts.length === 1 && parts[0] === 'projects' && method === 'GET') {
-      const projects = projectsList(store, { only: scopeOf(me) });
+      const projects = projectsList(store, { only: scopeOf(me), withCompleted: url.searchParams.get('completed') === '1' });
       const fallback = projects.some((p) => p.slug === defaultProject) ? defaultProject : null;
       // Whether the caller may change members (the Projects and Users pages): an admin, signed in as a person.
       // yourProjectsOnly: the list is only the projects this caller is on, so an empty one means "you are on none", not "none exists".

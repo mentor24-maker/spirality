@@ -23,12 +23,16 @@ test('the Projects screen lists every project with its open count; an unknown pr
   const f = await fixture();
   try {
     const openIn = (slug) => f.store.listTickets(slug, { open: true }).length;
+    const doneIn = (slug) => f.call('GET', `/projects/${slug}/overview`).then((r) => r.body.metrics.completed.all);
     assert.ok(openIn('alpha') > 0 && openIn('alpha') < f.store.listTickets('alpha').length, 'the demo data has open and Live tickets');
     // Each project's operator and members (the Projects page's Members column) ride with it.
     const dane = { id: f.operator.id, name: 'Dane' };
-    assert.deepEqual((await f.call('GET', '/projects')).body.projects, [
-      { slug: 'alpha', name: 'Alpha', prefix: 'AL', url: null, logo: null, owner: null, repo: null, open: openIn('alpha'), operator: dane, members: [dane] },
-      { slug: 'beta', name: 'Beta', prefix: 'BE', url: null, logo: null, owner: null, repo: null, open: openIn('beta'), operator: dane, members: [dane] },
+    const [doneAlpha, doneBeta] = await Promise.all([doneIn('alpha'), doneIn('beta')]);
+    const withoutCompleted = (await f.call('GET', '/projects')).body.projects;
+    assert.ok(withoutCompleted.every((p) => !('completed' in p)), 'the plain list skips the costly count');
+    assert.deepEqual((await f.call('GET', '/projects?completed=1')).body.projects, [
+      { slug: 'alpha', name: 'Alpha', prefix: 'AL', url: null, logo: null, owner: null, repo: null, open: openIn('alpha'), completed: doneAlpha, operator: dane, members: [dane] },
+      { slug: 'beta', name: 'Beta', prefix: 'BE', url: null, logo: null, owner: null, repo: null, open: openIn('beta'), completed: doneBeta, operator: dane, members: [dane] },
     ]);
     assert.equal((await f.call('GET', '/projects/beta/board')).body.projectName, 'Beta');
     assert.equal((await f.call('GET', '/projects/nope/board')).status, 404);
@@ -92,7 +96,12 @@ test('the Projects screen is a table whose View icon opens the details page; a n
   assert.match(app, /<thead>\$\{renderListHeadings\(PROJECT_COLUMNS, null\)\}<\/thead><tbody>\$\{projects\.map\(row\)/);
   assert.match(app, /action\(`\/projects\/\$\{encodeURIComponent\(p\.slug\)\}`, 'View Project', ICONS\.view\)/);
   // SP-42's behaviour: the name goes to the project's tasks in the last view, and opening it selects it.
-  assert.match(app, /<td class="name"><a href="\/\$\{savedView\(\)\}\/\$\{encodeURIComponent\(p\.slug\)\}"/);
+  // SP-803: the name opens the website; the two counts open the project's tasks and select it.
+  assert.match(app, /<td class="name">\$\{siteLink\(p, escapeHtml\(p\.name\)\)\}/);
+  assert.match(app, /const tasksOf = \(p\) => `\/\$\{savedView\(\)\}\/\$\{encodeURIComponent\(p\.slug\)\}`/);
+  assert.match(app, /<td class="completed"><a href="\$\{tasksOf\(p\)\}">/);
+  assert.doesNotMatch(app, /label: 'Web Address', type/);
+  assert.match(app, /ICONS\.website, true\)/);
   assert.match(app, /localStorage\.setItem\(PROJECT_KEY, board\.project \?\? ALL_PROJECTS\)/);
   // The details page links to the project's list, and says plainly when there is no such project.
   assert.match(app, /Overview<\/a>\s*<a href="\$\{at\('list'\)\}">List<\/a>\s*<\/div><\/div>/, 'the List alone: the Board is retired (SP-729)');

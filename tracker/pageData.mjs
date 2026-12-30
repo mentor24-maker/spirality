@@ -27,7 +27,7 @@ import { OWN_RELEASE_LINE, rollBackTarget } from '../lib/releases.mjs';
 import { STAGES } from './pipeline.mjs';
 import { CLASS_FIELDS } from '../lib/ticketClass.js';
 import { trailComments, visibleProjects } from './pageData-common.mjs';
-import { reportsOf } from './pageData-reporting.mjs';
+import { reportsOf, completedCountOf } from './pageData-reporting.mjs';
 import { waitsForOf } from './consoleLinks.mjs';
 import { productionSqlWaiting } from '../lib/healthReport.mjs';
 
@@ -423,11 +423,11 @@ function namedActor(store, id) {
 /**
  * Every project, for the Projects screen: slug, name, ticket-id prefix, web
  * address, logo, owner by name and GitHub repository (each null when it has none), and how many
- * of its tickets are open (any status but Live), its operator by name
+ * of its tickets are open (any status but Live), how many are completed (the Overview page's Tasks Completed, All Time; only with `withCompleted`), its operator by name
  * (null when it has none) and its members `{ id, name }`, in the store's order.
  * `only` narrows it to the projects the reader may see (visibleProjects).
  */
-export function projectsList(store, { only = null } = {}) {
+export function projectsList(store, { only = null, withCompleted = false } = {}) {
   return visibleProjects(store, only).map((p) => ({
     slug: p.slug,
     name: p.name,
@@ -437,6 +437,8 @@ export function projectsList(store, { only = null } = {}) {
     owner: namedActor(store, p.owner),
     repo: p.repo,
     open: store.listTickets(p.slug, { open: true }).length,
+    // Only when asked for: the count reads every finished ticket's history, and every page reads this list.
+    ...(withCompleted ? { completed: completedCountOf(store, p.slug) } : {}),
     // The Projects page's Members column: who is on it, and who may not be taken off.
     operator: namedActor(store, p.operator),
     members: (store.listMembers(p.slug) ?? []).map(({ id, name }) => ({ id, name })),
