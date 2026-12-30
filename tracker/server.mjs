@@ -1037,10 +1037,11 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
    * release, history }`. `release` is the one it runs (null when none is
    * named); the tracker's home project has none, and `own` true.
    */
-  function releasesOf(project) {
+  function releasesOf(project, places = store.projectPlaces()) {
     const history = store.projectReleases(project.slug);
     const own = ownProject != null && project.slug === ownProject;
-    return { slug: project.slug, name: project.name, own, release: own ? null : history[0]?.release ?? null, history };
+    // `place` is the project's number in the whole list, oldest first, whatever the caller may see (the monthly audit card's day comes from it).
+    return { slug: project.slug, name: project.name, own, place: places.get(project.slug) ?? null, release: own ? null : history[0]?.release ?? null, history };
   }
 
   /** A project the caller may see, or 404 (notFound). */
@@ -1638,7 +1639,8 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
     // Every answer to a write is the record as stored, read back.
     if (parts[0] === 'releases' && parts.length === 1 && method === 'GET') {
       const scope = scopeOf(me);
-      const projects = store.listProjects().filter((p) => scope == null || scope.has(p.slug)).map((p) => releasesOf(p));
+      const places = store.projectPlaces();
+      const projects = store.listProjects().filter((p) => scope == null || scope.has(p.slug)).map((p) => releasesOf(p, places));
       return [200, { ownProject, ownRelease: OWN_PROJECT_RELEASE, projects }];
     }
     // POST .../newest (the Settings page's Move to Newest) names the

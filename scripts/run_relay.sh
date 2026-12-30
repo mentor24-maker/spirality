@@ -121,6 +121,9 @@ source "$REPO/scripts/lib/relay_watchdogs.sh"
 # request. A copy of this runner without the file runs on without it.
 # shellcheck source=lib/relay_dependabot_tickets.sh
 [ -f "$REPO/scripts/lib/relay_dependabot_tickets.sh" ] && source "$REPO/scripts/lib/relay_dependabot_tickets.sh"
+# The monthly audit card (SP-851). A copy of this runner without the file runs on without it.
+# shellcheck source=lib/relay_audit_cards.sh
+[ -f "$REPO/scripts/lib/relay_audit_cards.sh" ] && source "$REPO/scripts/lib/relay_audit_cards.sh"
 # shellcheck source=lib/relay_audit_picks.sh
 [ -f "$REPO/scripts/lib/relay_audit_picks.sh" ] && source "$REPO/scripts/lib/relay_audit_picks.sh"
 # And the throughput and checkout-currency watchdogs (SP-268). A copy of this
@@ -478,6 +481,15 @@ fi
 # A dry run prints what it would file and writes nothing.
 if declare -F run_relay_dependabot_tickets >/dev/null; then
   run_relay_dependabot_tickets "$RUN_DIR" "${RELAY_DEPENDABOT_LIMIT_SECONDS:-300}" ${DRY_RUN:+--dry-run}
+fi
+
+# Then the monthly audit card (SP-851): a card asking Dane whether to audit this
+# project, filed on the project's day of the month, and an answered card starts
+# the audit or closes (`node scripts/audit_cards.mjs`). It runs on every wake,
+# under its own time limit, and never changes this pass's verdict or stops it: a
+# failure is FAILED lines, one failed-job alarm and a retry next pass.
+if declare -F run_relay_audit_cards >/dev/null; then
+  run_relay_audit_cards "$RUN_DIR" "${RELAY_AUDIT_CARDS_LIMIT_SECONDS:-600}" ${DRY_RUN:+--dry-run}
 fi
 
 # Then the audit picks (SP-855): a report ticket `npm run audit` filed that

@@ -174,6 +174,13 @@ Every `npm run clickup` command below, and the `ask` card, is in [Ticket access]
    times in one night, each time with a near-identical comment. The re-check
    below reads the ticket (`get`, `comments`); it never claims it.
 
+   **A monthly audit card is never re-checked here (SP-851).** A `skipped <id>:
+   hand-run session only` ticket whose tags include `audit-card` is Dane's
+   answered audit card, left in `Queued` because the audit could not start yet
+   (another audit running, a pause, a usage limit). The relay's audit-cards step
+   tries it again on its own next pass. Never `ask` about it, never comment on
+   it, and take the next ticket.
+
    **A listed ticket that says it in other words is never built either.** The
    queue knows only two wordings. A ticket the queue DID list, whose
    description says in other words that only a hand-run session may build it

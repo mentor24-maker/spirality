@@ -261,3 +261,12 @@ test('loop-build: a running audit report is never counted as hand-run work, a fi
   assert.equal(vt.code, WORK);
   assert.match(vt.line, /^work: PP-3 is hand-run only/);
 });
+
+// SP-851: an answered audit card left in Queued after a refused start is the relay's to retry, not a build pass's.
+test('loop-build: an audit-card ticket is never counted as hand-run work', () => {
+  const get = (tags) => ({ stdout: `id: PP-9\nstatus: queued\ntags:     ${tags}\n---\nHand-run session only\n`, stderr: '' });
+  const answers = (tags) => ({ 'pass-reconcile': { status: 0 }, 'wip-check': { status: 0 }, 'queue --claimable': { stdout: '', stderr: 'skipped PP-9: hand-run session only\n' }, 'get --task PP-9': get(tags) });
+  assert.equal(workVerdict('loop-build', { door: door(answers('audit-card')).fn }).code, NO_WORK);
+  assert.equal(workVerdict('loop-build', { door: door(answers('bug, audit-card')).fn }).code, NO_WORK);
+  assert.equal(workVerdict('loop-build', { door: door(answers('bug')).fn }).code, WORK);
+});

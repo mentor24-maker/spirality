@@ -2428,6 +2428,11 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
       return db.prepare('SELECT * FROM projects ORDER BY slug').all().map(projectFromRow);
     },
 
+    /** Each project's place in the list, oldest first (1 is the first project made): a Map of slug to place. */
+    projectPlaces() {
+      return new Map(db.prepare('SELECT slug FROM projects ORDER BY rowid').all().map((r, i) => [r.slug, i + 1]));
+    },
+
     /** File a ticket. Its id is the project's prefix and next number. */
     fileTicket(fields) {
       const checked = checkNewTicket(fields);

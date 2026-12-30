@@ -55,6 +55,8 @@ What each version added:
     `lanePauseCommand` and `laneEnv`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-396, 2026-11-19):
     `usageLimitSleep`. A version 2 manifest needs no change.
+  - Added to version 2 later, optional (SP-851, 2026-12-29):
+    `audit`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-397, 2026-11-19):
     `laneHeartbeatCommand`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-442, 2026-11-30): `server`. A
@@ -797,6 +799,21 @@ value is one line of text. A wrong entry is refused, naming it.
 - **Example**: `{ "EXAMPLE_CALLER": "scheduled" }` (a project whose own
   scripts leave a shared reserve to the sessions a person is talking to when
   they run in the background; Spirality has none)
+
+### `audit`
+
+Settings for the monthly audit (SP-851, `docs/LOOP_CONTRACT.md` "A monthly
+audit card").
+
+- **Required**: no
+- **Default**: `{ "changesOnly": false }`
+- **Field `changesOnly`**: `true` or `false`. With it `true` a light or
+  standard audit is told to read only what changed since the last audit (the
+  last 30 days of changes when there is none), and the monthly card never
+  recommends deep. Spirality's own manifest turns it on, because engineering
+  rule 9 allows a deep audit of Spirality only when Dane asks for one; he can
+  still choose it on the card.
+- **Example**: `{ "changesOnly": true }`
 
 ### `usageLimitSleep`
 
