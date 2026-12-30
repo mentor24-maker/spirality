@@ -347,7 +347,8 @@ test('a plan pass and its usage check are handed no ANTHROPIC_API_KEY, though th
 test('every plan account out, key on, spend open: a paid pass gets the key and no plan token, is recorded, and the stand-down file stays', { timeout: 90_000 }, async () => {
   const s = fullRunner({ standDown: true, secrets: { CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'alpha-value', CLAUDE_PAID_API: 'on', CLAUDE_PAID_API_KEY: KEY } });
   try {
-    await runFull(s, () => existsSync(join(s.dir, 'records')));
+    // The runner clears the note just after the recording: wait for its turn to end, not for the record alone.
+    await runFull(s, () => existsSync(join(s.dir, 'records')) && /sleeping [0-9]+s before the next/.test(s.log()));
     assert.ok(existsSync(join(s.dir, 'seen')), `no paid pass started: ${s.log().slice(-2000)}`);
     const lines = readFileSync(join(s.dir, 'seen'), 'utf8').trim().split('\n');
     assert.deepEqual(lines, [`ANTHROPIC_API_KEY=[${KEY}] OAUTH=[unset]`], 'one pass, no usage check, the key and no plan token');
