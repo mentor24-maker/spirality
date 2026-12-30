@@ -93,6 +93,10 @@ function firstHandRunWork(stderr, door) {
     if (!got.error && got.status === 0) {
       const body = String(got.stdout ?? '').split(/^---$/m)[1] ?? '';
       if (audit.isRunning(body)) continue;
+      // A monthly audit card whose answer could not start the audit yet is the
+      // relay's to retry on its next pass, never a build pass's (SP-851).
+      const tagLine = /^tags:[ \t]*(.*)$/m.exec(String(got.stdout ?? ''));
+      if (tagLine && audit.hasCardTag(tagLine[1].split(',').map((x) => x.trim()))) continue;
     }
     return m[1];
   }

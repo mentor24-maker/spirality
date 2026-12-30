@@ -119,7 +119,7 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
       if (A.isRunning(first)) { running = running || t.id; continue; }
       if (A.isUnfinished(first)) continue;
       const scope = C.parseScope(first);
-      if (scope) { lastAudit = scope; break; }
+      if (scope) { lastAudit = { ...scope, commit: A.scopeCommit(first) }; break; }
       // A report that says Scope: but cannot be read is a fault to report, never "never audited".
       if (first.startsWith(A.SCOPE_PREFIX)) { fail(`the scope line of report ${t.id} could not be read ("${first.slice(0, 80)}"), so the last audit is not known. Nothing was filed or started.`); return null; }
     }
@@ -136,9 +136,15 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
     if (!au) return null;
     const { lastAudit } = au;
     const search = lastAudit ? ['--search', `merged:>=${lastAudit.date}`] : [];
-    const merged = gh(['pr', 'list', '--repo', settings.repo, '--state', 'merged', ...search, '--limit', String(MERGED_LIMIT), '--json', 'number']);
+    const merged = gh(['pr', 'list', '--repo', settings.repo, '--state', 'merged', ...search, '--limit', String(MERGED_LIMIT), '--json', 'number,mergedAt']);
     let list;
     try { list = merged.ok ? JSON.parse(merged.stdout) : null; } catch { list = null; }
+    // The search is by day, so pull requests merged earlier on the audit's own day were already read: count only those merged after the commit the audit read up to.
+    if (Array.isArray(list) && lastAudit?.commit) {
+      const got = gh(['api', `repos/${settings.repo}/commits/${lastAudit.commit}`, '--jq', '.commit.committer.date']);
+      const readUpTo = got.ok ? Date.parse(String(got.stdout).trim()) : NaN;
+      if (Number.isFinite(readUpTo)) list = list.filter((x) => !x.mergedAt || Date.parse(x.mergedAt) > readUpTo);
+    }
     if (!Array.isArray(list)) { fail(`GitHub's merged pull requests for ${settings.repo} could not be read (${why(merged)}). Nothing was filed or started.`); return null; }
     const count = list.length;
     const capped = count >= MERGED_LIMIT;
@@ -167,7 +173,7 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
     return (real.length ? real : mine).slice(-1)[0] || null;
   };
   // Close the card as Live with its outcome, after its note: every step read back, a failed one retried next pass.
-  const finish = (c, outcome) => {
+  const finish = (c, outcome, answeredAt = null) => {
     const moved = door(['status', '--task', c.id, '--status', 'Live', '--if-status', 'Queued']);
     if (moved.status === 3) { out(`card ${c.id} moved meanwhile; left alone.`); return; }
     if (moved.status !== 0) { fail(`card ${c.id}: moving it to Live failed (${why(moved)}); the next pass tries again.`); return; }
@@ -175,7 +181,20 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
     if (cls.status !== 0) { fail(`card ${c.id}: moved to Live, but its outcome did not land (${why(cls)}); the next pass tries again.`); return; }
     c.status = 'live';
     c.closed = now.toISOString();
+    if (answeredAt) c.answered = answeredAt.toISOString();
   };
+  // The newest closed card counts for the month its answer was given in, which can be the month before the relay closed it.
+  const newestLive = cards.filter((c) => c.status === 'live').sort((a, b) => (Date.parse(b.closed) || 0) - (Date.parse(a.closed) || 0))[0];
+  if (newestLive) {
+    const com = door(['comments', '--task', newestLive.id, '--json']);
+    const comments = parseJson(com);
+    if (!Array.isArray(comments)) { fail(`card ${newestLive.id} could not be read for the date of his answer (${why(com)}); the next pass tries again.`); }
+    else {
+      const sent = [...comments].reverse().find((x) => x.author?.kind === 'machine' && String(x.text).includes(C.CARD_MARK));
+      const answer = sent ? answerOf(comments, sent) : null;
+      if (answer && Date.parse(answer.at)) newestLive.answered = new Date(Date.parse(answer.at)).toISOString();
+    }
+  }
   for (const c of cards) {
     if (c.status === 'live') {
       // Moved to Live but the outcome did not land last pass, or the relay closed it on a close phrase: set it now.
@@ -255,12 +274,12 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
     if (read.action === 'skip') {
       const nextAt = C.nextCardAfter({ answeredAt, cardCreated: c.created, place: me.place });
       out(`card ${c.id}: skip; ${dryRun ? 'would close' : 'closing'} it as won't do, the next card due no earlier than ${C.dateWords(nextAt)}.`);
-      if (dryRun) { c.status = 'live'; c.closed = now.toISOString(); continue; }
+      if (dryRun) { c.status = 'live'; c.closed = now.toISOString(); c.answered = answeredAt.toISOString(); continue; }
       if (!machine(C.SKIP_MARK).length) {
         const note = door(['comment', '--task', c.id, '--body-file', '-'], { input: C.skipNote({ answeredAt, nextAt }) });
         if (note.status !== 0) { fail(`card ${c.id}: the note did not land (${why(note)}); the next pass tries again.`); continue; }
       }
-      finish(c, 'wont-do');
+      finish(c, 'wont-do', answeredAt);
       continue;
     }
 
@@ -303,14 +322,14 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
         const note = door(['comment', '--task', c.id, '--body-file', '-'], { input: C.failedNote({ why: state.first.replace(/^[A-Z ]+:\s*/, ''), id: reportId, link: link(reportId), nextAt }) });
         if (note.status !== 0) { fail(`card ${c.id}: the audit did not run (${reportId}) and the note saying so did not land (${why(note)}); the next pass tries again.`); continue; }
       }
-      finish(c, 'wont-do');
+      finish(c, 'wont-do', answeredAt);
       continue;
     }
     if (!machine(C.STARTED_MARK).length) {
       const note = door(['comment', '--task', c.id, '--body-file', '-'], { input: C.startedNote({ level, id: reportId, link: link(reportId), changesOnly }) });
       if (note.status !== 0) { fail(`card ${c.id}: the audit started (${reportId}) but the note naming it did not land (${why(note)}); the next pass tries again.`); continue; }
     }
-    finish(c, 'done');
+    finish(c, 'done', answeredAt);
   }
   if (failures.length) { complain(`audit-cards FAILED: ${failures.length} step(s) did not complete; the next relay pass tries again.`); return { code: 1, failures }; }
 
@@ -360,6 +379,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.error(`audit-cards FAILED: the project config could not be read (${String(err?.message || err)}). Nothing was done.`);
     process.exit(1);
   }
-  const paused = () => realPaused({ folder: settings.folder, project, limits: false });
+  const paused = () => realPaused({ folder: settings.folder, project, limits: false, lane: 'relay' });
   process.exit(check({ dryRun: argv.includes('--dry-run'), settings, paused }).code);
 }

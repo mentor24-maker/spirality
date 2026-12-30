@@ -18,11 +18,13 @@ const SCOPE = (date, level = 'standard') => `Scope: level ${level}; project Demo
 const REPORT_BODY = (date) => `${SCOPE(date)}\n\n${A.HAND_RUN_LINE}\n${A.FILED_BY_LINE}\nFindings: 0\n`;
 
 /** A world: projects, tickets and comments in the tracker; merged pull requests on GitHub. Records every write. */
-function world({ place = 2, tickets = [], merged = 20, failGh = false, failDoor = null, auditExit = 0, auditOut = 'Filed DM-50: "Read the report"\n', auditErr = '', reportBody = 'AUDIT RUNNING: a standard audit started 2027-02-03 at 1:00 PM MST. The report will replace this text.\n' } = {}) {
+function world({ prs = null, commitDate = null, place = 2, tickets = [], merged = 20, failGh = false, failDoor = null, auditExit = 0, auditOut = 'Filed DM-50: "Read the report"\n', auditErr = '', reportBody = 'AUDIT RUNNING: a standard audit started 2027-02-03 at 1:00 PM MST. The report will replace this text.\n' } = {}) {
   const w = { writes: [], said: [], complained: [], tickets: tickets.map((t) => ({ comments: [], ...t })), nextId: 100, audits: [], ghCalls: [] };
   w.gh = (args) => {
     w.ghCalls.push(args);
     if (failGh) return { ok: false, stdout: '', stderr: 'gh: could not reach api.github.com' };
+    if (args[0] === 'api') return commitDate ? { ok: true, stdout: `${commitDate}\n`, stderr: '' } : { ok: false, stdout: '', stderr: 'gh: not found' };
+    if (prs) return { ok: true, stdout: JSON.stringify(prs), stderr: '' };
     return { ok: true, stdout: JSON.stringify(Array.from({ length: merged }, (_, i) => ({ number: i + 1 }))), stderr: '' };
   };
   const find = (id) => w.tickets.find((t) => t.id === id);
@@ -418,4 +420,20 @@ test('a card moved to Live whose outcome did not land gets its outcome on the ne
     assert.deepEqual(writes(w, 'classify'), [['classify', 'DM-9', outcome]]);
     assert.equal(writes(run_(w).w, 'classify').length, 1, 'once set, not set again');
   }
+});
+
+// SP-851: the count starts after the commit the last audit read up to, not at the start of its day.
+test('the merged count leaves out pull requests merged earlier on the audit\'s own day', () => {
+  const prs = [{ number: 1, mergedAt: '2026-12-01T15:00:00Z' }, { number: 2, mergedAt: '2026-12-01T21:00:00Z' }, { number: 3, mergedAt: '2026-12-10T21:00:00Z' }];
+  const tickets = [{ id: 'DM-1', status: 'live', tags: [A.REPORT_TAG], created: '2026-12-01T20:00:00Z', body: REPORT_BODY('2026-12-01') }];
+  const r = run_(world({ tickets, prs, commitDate: '2026-12-01T18:00:00Z' }));
+  assert.match(writes(r.w, 'ask')[0][2], /2 pull requests have merged/);
+  // The commit's date cannot be read: the day-wide count stands.
+  const r2 = run_(world({ tickets, prs, commitDate: null }));
+  assert.match(writes(r2.w, 'ask')[0][2], /3 pull requests have merged/);
+});
+
+test('the pause check asks the relay lane, not the build lane', async () => {
+  const src = await import('node:fs').then((m) => m.readFileSync(new URL('./audit_cards.mjs', import.meta.url), 'utf8'));
+  assert.match(src, /realPaused\(\{[^}]*lane: 'relay'/);
 });

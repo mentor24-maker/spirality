@@ -590,12 +590,18 @@ next month. `scripts/audit_cards.mjs` acts (`lib/auditCards.js` decides,
   `npm run clickup -- release list --json` prints it). The card is filed on the first
   pass after noon Mountain time on that day; a Mini that was off files it at
   the next pass of the same month, once, and a month missed whole is not made
-  up. No card sooner than 28 days after the last **finished** audit (a report
+  up. The one exception is a project's first card: if its own day is missed or
+  paused, it waits for its own day next month, so the projects stay spread out. No card sooner than 28 days after the last **finished** audit (a report
   whose first line is not a scope line, `AUDIT RUNNING:` or `AUDIT FAILED:`,
   is not one) or 21 days after the last card, and none while an earlier card
   is open, whatever its status. A paused project or pipeline gets none (a
   usage limit does not stop the question, only the audit); it is asked at the
-  first pass after the pause ends, if that month's card is still due.
+  first pass after the pause ends, if that month's card is still due (a
+  project's first card is the exception above). The step asks the pipeline's
+  switch and the relay's own, not the build lane's. An answer counts for the
+  month it was given in, even when the relay closes the card after midnight.
+  A report's scope line writes its date as YYYY-MM-DD, which `checkReport`
+  enforces.
 - **The card.** A `Queued` ticket tagged `audit-card` with the `Hand-run
   session only` line, then `ask` with three options: A) run light or standard,
   whichever fits the count, B) run deep, C) skip this month. The recommendation

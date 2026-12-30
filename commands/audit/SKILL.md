@@ -258,6 +258,8 @@ run. The description is, in this order:
 
 1. The scope line, alone on the first line, exactly
    `Scope: level <level>; project <name>; read <from>..<commit>; <date>; took <time>.`
+   with `<date>` written YYYY-MM-DD (such as 2026-12-28), never "December 28, 2026":
+   the monthly cards read it, and a report with another form is refused
    (a first audit: `read whole project up to <commit>`). The commit read up
    to is the one the next audit starts from. When the ticket was filed by
    `npm run audit` (its description starts `AUDIT RUNNING:`), the whole

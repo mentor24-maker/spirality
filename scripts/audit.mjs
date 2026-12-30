@@ -171,11 +171,11 @@ function policyHold({ laneName, logDir, env, account }) {
  * records its limits in Spirality's log folder (as every project's lanes do), so
  * both the project's own record and Spirality's are read.
  */
-export function realPaused({ folder, project, limits = true }) {
+export function realPaused({ folder, project, limits = true, lane = 'loop-build' }) {
   const env = { ...process.env, SPIRALITY_PROJECT: folder };
-  const door = spawnSync(join(SPIRALITY_ROOT, 'scripts', 'pause_check.sh'), ['loop-build'], { encoding: 'utf8', env, timeout: 120_000 });
-  // pause_check.sh answers for ONE lane (loop-build here, as the audit has none of its own): its words name it.
-  if (door.status !== 0) return `the pipeline or its build lane is paused, or the pause could not be read: ${(door.stdout || door.stderr || `exit ${door.status}`).trim().split('\n')[0]}`;
+  const door = spawnSync(join(SPIRALITY_ROOT, 'scripts', 'pause_check.sh'), [lane], { encoding: 'utf8', env, timeout: 120_000 });
+  // pause_check.sh answers for ONE lane (loop-build for the audit, which has none of its own; the relay for the monthly card): its words name it.
+  if (door.status !== 0) return `the pipeline or its ${lane === 'loop-build' ? 'build lane' : `${lane} lane`} is paused, or the pause could not be read: ${(door.stdout || door.stderr || `exit ${door.status}`).trim().split('\n')[0]}`;
   const cmd = spawnSync(process.execPath, [join(SPIRALITY_ROOT, 'scripts', 'lib', 'laneSettings.mjs'), 'pause-command'], { encoding: 'utf8', env, timeout: 60_000 });
   if (cmd.status !== 0) return `the project's pause command could not be read (${(cmd.stderr || '').trim().split('\n')[0]})`;
   const argv = (cmd.stdout || '').split('\0').filter(Boolean);
