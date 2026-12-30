@@ -30,7 +30,7 @@ const PLAN = { CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'alpha-va
  * read_claude_token with the pick forced to `pickKind`, a stand-in secret store and a stand-in npm
  * whose `paid-api-spend` prints `spend` and whose `usage-record` exits `recordExit`.
  */
-function bench({ secrets, spend = 'open', pickKind = 'all-out', mayUse = 'yes', files = {}, recordExit = 0, recordSays = '', lifted = '' }) {
+function bench({ secrets, spend = 'open', pickKind = 'all-out', mayUse = 'yes', files = {}, recordExit = 0, recordSays = '', lifted = '', pickFails = false }) {
   const dir = mkdtempSync(join(tmpdir(), 'paid-api-'));
   try {
     mkdirSync(join(dir, 'bin')); mkdirSync(join(dir, 'home')); mkdirSync(join(dir, 'logs'));
@@ -39,11 +39,11 @@ function bench({ secrets, spend = 'open', pickKind = 'all-out', mayUse = 'yes', 
     for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, 'logs', name), text);
     const lib = join(SCRIPTS, 'lib/claude_account.sh');
     const cut = SIGNIN.slice(SIGNIN.indexOf('doppler_reason() {'));
-    const script = `source "${lib}"; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; SKILL=loop-build; REPO="${dir}/home"; LOG_DIR="${dir}/logs"; DOPPLER_BIN="${dir}/store"
+    const script = `source "${lib}"; source "${join(SCRIPTS, 'lib/lock_holder.sh')}"; TOKEN_PROJECT=proj; TOKEN_CONFIG=cfg; LANE=scratch; SKILL=loop-build; REPO="${dir}/home"; LOG_DIR="${dir}/logs"; DOPPLER_BIN="${dir}/store"
 ${mayUse ? `LANE_MAY_USE_PAID_API=${mayUse}` : ''}
 PAID_STANDDOWN_LIFTED=${lifted}
 ${cut}
-pick_claude_account() { PICK_ACCOUNT="$1"; PICK_KIND=${pickKind}; PICK_SENTENCE="every Claude account is out"; PICK_NO_MODEL_SECONDS=""; }
+pick_claude_account() { PICK_ACCOUNT="$1"; PICK_KIND=${pickFails ? '' : pickKind}; PICK_SENTENCE="every Claude account is out"; PICK_NO_MODEL_SECONDS=""; }
 read_claude_token
 printf '%s\\n' "$TOKEN_LINE"
 printf 'mode=[%s] account=[%s] token=[%s] key=[%s] refused=[%s]\\n' "$PAID_MODE" "$CLAUDE_TOKEN_ACCOUNT" "$CLAUDE_TOKEN" "$PAID_KEY" "$PAID_REFUSED"`;
@@ -116,9 +116,16 @@ test('a paid-failure pause holds paid passes until it ends, and an unrecorded pa
   const two = bench({ secrets: on, files: { ...note('one'), ...note('two') }, recordExit: 1 });
   assert.match(two.line, /session one|session two/);
   // A note whose runner is alive is a pass in flight: not retried, not a reason to wait.
-  const live = bench({ secrets: on, files: note('abc', `loop-build\n${process.pid}\n`), recordExit: 1 });
+  const started = spawnSync('ps', ['-p', String(process.pid), '-o', 'lstart='], { encoding: 'utf8' }).stdout.trim();
+  const live = bench({ secrets: on, files: note('abc', `loop-build\n${process.pid}\n${started}\n`), recordExit: 1 });
   assert.match(live.state, /^mode=\[yes\] /);
   assert.equal(live.records, '', 'a pass in flight is never recorded half written');
+  // After a restart the number can belong to another program: the start time tells them apart.
+  for (const when of ['Thu Nov 26 03:00:00 2026', '']) {
+    const reused = bench({ secrets: on, files: note('abc', `loop-build\n${process.pid}\n${when}\n`), recordExit: 1 });
+    assert.match(reused.state, /^mode=\[\] /, `a reused process number is not a pass in flight (${when || 'no start time'})`);
+    assert.match(reused.records, /--session abc /);
+  }
 });
 
 test('the stand-down was passed only for the key and the key is now refused: no plan token of an out account, nothing starts', () => {
@@ -128,6 +135,48 @@ test('the stand-down was passed only for the key and the key is now refused: no 
   assert.match(r.line, /no pass starts/);
   const plain = bench({ secrets: on, spend: 'closed 52.10 of 50' });
   assert.match(plain.state, /token=\[alpha-value\] key=\[\] refused=\[\]$/, 'a lane that was never lifted behaves as before');
+});
+
+test('let past the stand-down for the key, a lane whose sign-in then cannot be worked out starts nothing; a plan account with quota still starts', () => {
+  const on = { ...PLAN, CLAUDE_PAID_API: 'on' };
+  const refused = /^mode=\[\] account=\[\] token=\[\] key=\[\] refused=\[yes\]$/;
+  const noNames = bench({ secrets: on, lifted: 'yes', pickFails: true });
+  assert.match(noNames.state, refused, 'the account names could not be listed: never the out account');
+  assert.match(noNames.line, /no pass starts$/);
+  const { CLAUDE_ACCOUNT: _gone, ...noSwitch } = on;
+  assert.match(bench({ secrets: { ...noSwitch, CLAUDE_CODE_OAUTH_TOKEN: 'plain-value' }, lifted: 'yes' }).state, refused, 'no switch: never the plain key');
+  assert.match(bench({ secrets: noSwitch, lifted: 'yes' }).state, refused, "no switch and no plain key: never this machine's own sign-in");
+  const { CLAUDE_CODE_OAUTH_TOKEN_ALPHA: _token, ...noToken } = on;
+  assert.match(bench({ secrets: { ...noToken, CLAUDE_CODE_OAUTH_TOKEN: 'plain-value' }, lifted: 'yes', pickKind: 'use' }).state, refused, "the picked account's token is missing: never the plain key");
+  assert.match(bench({ secrets: on, lifted: 'yes', pickKind: 'use' }).state, /^mode=\[\] account=\[alpha\] token=\[alpha-value\] key=\[\] refused=\[\]$/, 'a plan account is back');
+  assert.match(bench({ secrets: noSwitch }).state, /refused=\[\]$/, 'a lane that was never lifted falls back as before');
+});
+
+test('the failures are recognised in the words Claude Code prints, and a network block is not one of them', () => {
+  const kinds = {
+    credit: ['Credit balance too low · Add funds: https://platform.claude.com/spending/billing', "API Error: 402 There's an issue with your billing or payment information."],
+    'spend-limit': [
+      'API Error: 400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.',
+      'You have reached your API usage limits: your organization has crossed its monthly API usage threshold',
+      "You've hit your org's monthly spend limit",
+    ],
+    refused: [
+      'API Error: 403 Your API key does not have permission to use the specified resource.',
+      'Failed to authenticate. API Error: 401 Invalid authentication credentials',
+      'This organization has been disabled',
+      'Your ANTHROPIC_API_KEY belongs to a disabled organization',
+      'Your organization has disabled API key authentication',
+      'Invalid API key · Fix external API key',
+    ],
+    none: [
+      "API Error: Request blocked before it reached Anthropic's API (HTTP 403)",
+      'API Error: 403 Request blocked before it reached Anthropic',
+      'API Error: 529 Overloaded',
+      'API Error: 500 Internal server error',
+      "You've hit your weekly limit · resets 4pm (America/Denver)",
+    ],
+  };
+  for (const [kind, texts] of Object.entries(kinds)) for (const text of texts) assert.equal(classifyPaidFailure(`working\n${text}`).kind, kind, text);
 });
 
 test('out of credit, a spend limit and a refused key each get their own plain line, and nothing else does', () => {
@@ -172,6 +221,15 @@ test('a later stand-down on file keeps its time and gains the every-plan-account
   assert.equal(JSON.parse(marked).until, JSON.parse(later).until, 'the later time stays');
   assert.equal(policy.standDownText({ lane: 'b/x', sleepSeconds: 3600, nowMs: now, existingText: later }), null, 'without the mark a shorter one is still skipped');
   assert.equal(policy.standDownText({ lane: 'b/x', sleepSeconds: 3600, nowMs: now, allOut: true, existingText: marked }), null);
+});
+
+test('a later stand-down that replaces a marked one still in force keeps the every-plan-account-out mark, and one that has ended is not carried', () => {
+  const now = Date.parse('2026-12-30T20:00:00Z');
+  const marked = policy.standDownText({ lane: 'a/loop-build', sleepSeconds: 3600, nowMs: now, account: 'alpha', allOut: true });
+  const longer = (nowMs) => JSON.parse(policy.standDownText({ lane: 'b/loop-review', sleepSeconds: 7200, nowMs, account: 'alpha', existingText: marked }));
+  assert.equal(longer(now + 60_000).allOut, true);
+  assert.equal(longer(now + 60_000).until, new Date(now + 60_000 + 7200_000).toISOString(), 'with its own later time');
+  assert.equal(longer(now + 3600_000).allOut, undefined, 'the marked one has ended');
 });
 
 test('the runner removes ANTHROPIC_API_KEY for everything but a paid pass, and a paid pass never marks a plan account out', () => {
@@ -230,7 +288,7 @@ test('a runner started with ANTHROPIC_API_KEY in its environment hands it to no 
 // The runner with the whole sign-in: a stand-in secret store, a stand-in door, a stand-in claude.
 const STAND_IN_GET = (secrets) => `case "$3" in ${Object.entries(secrets).map(([k, v]) => `${k}) printf '%s' '${v}' ;;`).join(' ')} *) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac`;
 
-function fullRunner({ secrets, spend = 'open', standDown = false }) {
+function fullRunner({ secrets, spend = 'open', standDown = false, says = 'pass report', exits = 0, namesFail = false, switchReads = null }) {
   const dir = mkdtempSync(join(tmpdir(), 'paid-full-'));
   const repo = join(dir, 'repo');
   const logs = join(dir, 'logs');
@@ -250,8 +308,12 @@ if (a[0] === 'usage-record') { appendFileSync(${JSON.stringify(join(dir, 'record
 process.exit(0);
 `);
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'scratch', private: true, scripts: { clickup: 'node door.mjs' } }));
-  executable(join(dir, 'bin', 'store'), `#!/bin/bash\nif [ "$2" = get ]; then ${STAND_IN_GET(secrets)}; else echo '{"CLAUDE_ACCOUNT":{},"CLAUDE_CODE_OAUTH_TOKEN_ALPHA":{}}'; fi\n`);
-  executable(join(dir, 'bin', 'claude'), `#!/bin/bash\necho "ANTHROPIC_API_KEY=[\${ANTHROPIC_API_KEY-unset}] OAUTH=[\${CLAUDE_CODE_OAUTH_TOKEN-unset}]" >> "${dir}/seen"\necho "pass report"\n`);
+  const FAIL = 'echo "Doppler Error: timed out" >&2; exit 1';
+  const names = namesFail ? FAIL : `echo '{"CLAUDE_ACCOUNT":{},"CLAUDE_CODE_OAUTH_TOKEN_ALPHA":{}}'`;
+  // With `switchReads`, the account switch can be read that many times and never again.
+  const counted = switchReads === null ? '' : `if [ "$2 $3" = "get CLAUDE_ACCOUNT" ]; then echo x >> "${dir}/switch-reads"; [ "$(wc -l < "${dir}/switch-reads")" -le ${switchReads} ] || { ${FAIL}; }; fi`;
+  executable(join(dir, 'bin', 'store'), `#!/bin/bash\n${counted}\nif [ "$2" = get ]; then ${STAND_IN_GET(secrets)}; else ${names}; fi\n`);
+  executable(join(dir, 'bin', 'claude'), `#!/bin/bash\necho "ANTHROPIC_API_KEY=[\${ANTHROPIC_API_KEY-unset}] OAUTH=[\${CLAUDE_CODE_OAUTH_TOKEN-unset}]" >> "${dir}/seen"\necho "${says}"\nexit ${exits}\n`);
   const future = new Date(Date.now() + 3 * 3600_000).toISOString();
   if (standDown) {
     writeFileSync(join(logs, 'proj-claude-accounts'), JSON.stringify({ out: { alpha: future }, models: {}, resets: {}, inUse: 'alpha', switchSeen: 'alpha' }));
@@ -304,5 +366,52 @@ test('every plan account out, key on, spend closed: no pass starts, and the log 
     assert.ok(!existsSync(join(s.dir, 'seen')), 'claude never ran');
     assert.match(s.log(), /SKIP \/loop-build \(.*paid API key is switched on but not used: closed 52\.10 of 50/, 'the reason is on the SKIP line');
     assert.ok(!s.log().includes(KEY));
+  } finally { rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+const PAID_ON = { CLAUDE_ACCOUNT: 'alpha', CLAUDE_CODE_OAUTH_TOKEN_ALPHA: 'alpha-value', CLAUDE_PAID_API: 'on', CLAUDE_PAID_API_KEY: KEY };
+
+test('a paid pass that fails on billing pauses paid passes with its own line, is still recorded, and no other sign-in or account mark follows', { timeout: 90_000 }, async () => {
+  const s = fullRunner({ standDown: true, secrets: PAID_ON, says: "API Error: 402 There's an issue with your billing or payment information.", exits: 1 });
+  try {
+    const before = readFileSync(join(s.logs, 'proj-claude-accounts'), 'utf8');
+    // Woken after the failure, the next turn's SKIP proves nothing else was started.
+    await runFull(s, () => {
+      const after = s.log().split('PAID API:')[1] ?? '';
+      if (/sleeping 3600s/.test(after) && !/SKIP|woken/.test(after)) writeFileSync(join(s.logs, 'proj-loop-build.wake'), '');
+      return /SKIP \/loop-build/.test(after);
+    });
+    assert.match(s.log(), /PAID API: Anthropic reports a billing or payment problem/, s.log().slice(-2000));
+    assert.match(s.log().split('PAID API:')[1], /SKIP \/loop-build \(.*the paid API key is not used: Anthropic reports a billing/);
+    assert.deepEqual(readFileSync(join(s.dir, 'seen'), 'utf8').trim().split('\n'), [`ANTHROPIC_API_KEY=[${KEY}] OAUTH=[unset]`], 'one pass, on the key, and none after it');
+    assert.match(readFileSync(join(s.logs, 'proj-paid-pause'), 'utf8'), /^[0-9]+\nAnthropic reports/);
+    assert.match(readFileSync(join(s.dir, 'records'), 'utf8'), /--account paid_api/);
+    assert.deepEqual(JSON.parse(readFileSync(join(s.logs, 'proj-claude-accounts'), 'utf8')).out, JSON.parse(before).out, 'no plan account is marked out by it');
+    assert.ok(!s.log().includes(KEY));
+  } finally { rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+for (const [what, broken] of [['the account names cannot be listed', { namesFail: true }], ['the account switch cannot be read the second time', { switchReads: 1 }]]) {
+  test(`let past the stand-down for the key, then ${what}: the runner starts nothing`, { timeout: 90_000 }, async () => {
+    const s = fullRunner({ standDown: true, secrets: PAID_ON, ...broken });
+    try {
+      await runFull(s, () => existsSync(join(s.dir, 'seen')) || /SKIP \/loop-build/.test(s.log()));
+      assert.match(s.log(), /SKIP \/loop-build \(this lane was let past the every-account-out pause only for the paid API key/, s.log().slice(-2000));
+      assert.ok(!existsSync(join(s.dir, 'seen')), 'claude never ran');
+    } finally { rmSync(s.dir, { recursive: true, force: true }); }
+  });
+}
+
+test('a paid pass whose pending note cannot be written does not start', { timeout: 90_000 }, async () => {
+  const s = fullRunner({ standDown: true, secrets: PAID_ON });
+  try {
+    // A stand-in uuidgen names a session whose note is already a folder, so the write fails.
+    const id = '11111111-2222-4333-8444-555555555555';
+    executable(join(s.dir, 'bin', 'uuidgen'), `#!/bin/bash\necho ${id}\n`);
+    s.env.PATH = `${join(s.dir, 'bin')}:${s.env.PATH ?? process.env.PATH}`;
+    mkdirSync(join(s.logs, `proj-paid-norecord.${id}`));
+    await runFull(s, () => existsSync(join(s.dir, 'seen')) || /SKIP \/loop-build/.test(s.log()));
+    assert.match(s.log(), /SKIP \/loop-build \(the paid pass's pending note could not be written/, s.log().slice(-2000));
+    assert.ok(!existsSync(join(s.dir, 'seen')), 'claude never ran');
   } finally { rmSync(s.dir, { recursive: true, force: true }); }
 });

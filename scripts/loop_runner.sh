@@ -1030,8 +1030,10 @@ while true; do
   esac
   # A paid pass starts only with a session id to record its spend by, and a
   # pending note is written first, so a pass killed by a restart is still
-  # counted (SP-891): the note holds its skill and this runner's pid, and goes
-  # when the spend is recorded.
+  # counted (SP-891): the note holds its skill, this runner's pid and when this
+  # runner started (a pid alone can be reused), and goes when the spend is
+  # recorded. A note that cannot be written means spend nobody would count, so
+  # the pass does not start.
   PAID_NOTE=""
   if [ -n "$PAID_MODE" ]; then
     if [ -z "$PASS_SESSION" ]; then
@@ -1043,7 +1045,16 @@ while true; do
       continue
     fi
     PAID_NOTE="$LOG_DIR/$LANE-paid-norecord.$PASS_SESSION"
-    printf '%s\n%s\n' "$SKILL" "$$" > "$PAID_NOTE"
+    PAID_STARTED="$(process_started "$$")"
+    if [ -z "$PAID_STARTED" ] || ! { printf '%s\n%s\n%s\n' "$SKILL" "$$" "$PAID_STARTED" > "$PAID_NOTE"; } 2>/dev/null; then
+      rm -f "$PAID_NOTE"
+      PAID_KEY=""; CLAUDE_TOKEN=""; LANE_DOPPLER_TOKEN=""
+      LAST_REAL_PASS="$PREV_REAL_PASS"
+      echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL (the paid pass's pending note could not be written, so its spend might never be counted; Claude not started) =====" >> "$LOG"
+      lane_heartbeat --stood-down "a paid pass's pending note could not be written"
+      sleep_until_woken "$LIMIT_BEAT"
+      continue
+    fi
   fi
   # This pass's own temporary folder (SP-810): first this lane's leftovers
   # from a pass that died, then a new one, handed to the pass as TMPDIR and

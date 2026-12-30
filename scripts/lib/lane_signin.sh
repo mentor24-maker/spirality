@@ -190,6 +190,14 @@ paid_record_session() {
   if [ "$rc" -eq 2 ]; then case "$PAID_RECORD_OUT" in *"spent no tokens"*) return 0 ;; esac; fi
   return 1
 }
+# Is a pending note's pass still running? $1 its runner's pid, $2 when that
+# runner started. The pid alone is not enough: after a restart it can belong to
+# another program (lock_holder.sh, SP-407), and that pass's spend would never be
+# counted. This runner asks between its own passes, so its own note is over.
+paid_note_in_flight() {
+  [ "$1" -gt 0 ] && [ "$1" != "$$" ] && [ -n "$2" ] && kill -0 "$1" 2>/dev/null || return 1
+  declare -F process_started >/dev/null && [ "$2" = "$(process_started "$1")" ]
+}
 paid_api_gate() {
   PAID_KEY=""
   PAID_LINE=""
@@ -212,17 +220,18 @@ paid_api_gate() {
     rm -f "$LOG_DIR/$LANE-paid-pause"
   fi
   # Every paid pass leaves a pending note BEFORE it starts (paid-norecord.<session>:
-  # its skill, then the runner's pid, 0 once the pass is over and unrecorded).
-  # A note whose runner is still alive is a pass in flight: neither retried
-  # (its transcript is half written) nor a reason to wait. Any other note is
-  # spend not on the API Usage report, and the paid passes wait until it is.
-  local f skill npid
+  # its skill, the runner's pid, 0 once the pass is over and unrecorded, and
+  # when that runner started). A note whose runner is still alive is a pass in
+  # flight: neither retried (its transcript is half written) nor a reason to
+  # wait. Any other note is spend not on the API Usage report, and the paid
+  # passes wait until it is.
+  local f skill npid nstarted
   for f in "$LOG_DIR/$LANE"-paid-norecord.*; do
     [ -e "$f" ] || continue
     sess="${f##*/$LANE-paid-norecord.}"
-    skill="$(sed -n 1p "$f" 2>/dev/null)"; npid="$(sed -n 2p "$f" 2>/dev/null)"
+    skill="$(sed -n 1p "$f" 2>/dev/null)"; npid="$(sed -n 2p "$f" 2>/dev/null)"; nstarted="$(sed -n 3p "$f" 2>/dev/null)"
     case "$npid" in ""|*[!0-9]*) npid=0 ;; esac
-    if [ "$npid" -gt 0 ] && kill -0 "$npid" 2>/dev/null; then continue; fi
+    if paid_note_in_flight "$npid" "$nstarted"; then continue; fi
     case "$skill" in ""|*[!A-Za-z0-9_-]*) skill=unknown ;; esac
     if paid_record_session "$sess" "$skill"; then rm -f "$f"; continue; fi
     # A session with no transcript at all never will have one; after a day it is dropped.
@@ -251,10 +260,26 @@ paid_api_gate() {
   DOPPLER_GOT=""
   return 0
 }
+# The sign-in, and the paid key's last rule (SP-891). A lane let past the
+# stand-down only because the key could be used (PAID_STANDDOWN_LIFTED) starts
+# on the key, or on a plan account the pick found with quota, and on nothing
+# else: not the account that is out because the names could not be listed, not
+# the plain key or this machine's own sign-in because the switch could not be
+# read. A lane held for its model (PICK_NO_MODEL_SECONDS) is the caller's to hold.
 read_claude_token() {
+  choose_claude_token
+  [ -n "${PAID_STANDDOWN_LIFTED:-}" ] && [ -z "$PAID_MODE" ] && [ -z "$PAID_REFUSED" ] && [ -z "$PICK_NO_MODEL_SECONDS" ] || return 0
+  [ "$PICK_KIND" = "use" ] && [ -n "$CLAUDE_TOKEN_ACCOUNT" ] && return 0
+  PAID_REFUSED=yes
+  CLAUDE_TOKEN=""
+  CLAUDE_TOKEN_ACCOUNT=""
+  TOKEN_LINE="this lane was let past the every-account-out pause only for the paid API key, and no plan account is known to have quota (without this rule: $TOKEN_LINE); no pass starts"
+}
+choose_claude_token() {
   CLAUDE_TOKEN=""
   PAID_MODE=""
   PAID_REFUSED=""
+  PICK_KIND=""
   PAID_KEY=""
   PAID_LINE=""
   PICK_NO_MODEL_SECONDS=""

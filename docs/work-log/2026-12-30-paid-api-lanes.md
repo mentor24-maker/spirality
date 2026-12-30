@@ -28,3 +28,13 @@ non-zero, a stand-down shows why the key is not used, an older stand-down gains
 the "every plan account is out" mark, and a failed paid pass no longer sends a
 healthy heartbeat. Tests now run the real runner with a plan pass, its usage
 check, a paid pass and an audit.
+
+**Third round.** Built by hand, to save a wait for the build lane. More of the
+ways Anthropic says no are recognised, in the words Claude Code really prints:
+a billing problem, a disabled organization, a key without permission, the
+monthly cap, and the short form of "credit balance too low". A lane let past
+the pause for the key now starts on the key or on a plan account with quota,
+and otherwise not at all, whatever could not be read. A paid pass does not
+start when its pending note cannot be written, and a note left from before a
+restart is no longer mistaken for a running pass. A stand-down that replaces
+another keeps the "every plan account is out" mark.

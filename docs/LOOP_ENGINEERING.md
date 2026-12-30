@@ -321,13 +321,20 @@ with `--account paid_api`, and never marks a plan account out. The stand-down
 written because every plan account is out carries `allOut`, which a pass on the
 key looks past (`loop_policy.mjs check --paid`); the file stays, so switching
 the key off brings the pause back, and when a plan account's out time ends the
-next pass uses it with nobody doing anything. Out of credit, a spend limit set
-in the Console and a refused key are each read from the pass's last lines
+next pass uses it with nobody doing anything. A lane let past that pause for the
+key starts on the key or on a plan account with quota, and otherwise not at
+all. Out of credit or a billing problem, a spend limit and a refused key are
+each read from the last lines of a pass that failed
 (`scripts/lib/paidApi.mjs`), logged as `PAID API: ...`, and pause paid passes
-for an hour (`<lane>-paid-pause`) without falling back to another sign-in. A
-paid pass whose spend cannot be recorded writes `<lane>-paid-norecord`; no more
-paid passes start until a recording of that session works. Passes already
-running at the daily limit are not stopped, so a day can end somewhat over it.
+for an hour (`<lane>-paid-pause`) without falling back to another sign-in.
+Before a paid pass starts, its runner writes a note named for the session,
+`<lane>-paid-norecord.<session>` (the skill, the runner's process number and
+when that runner started), and does not start the pass if it cannot. The note
+goes once the spend is recorded, so a pass cut off by a restart is still
+counted. A note whose pass is over holds back every paid pass until recording
+that session works, or for a day when the session left no transcript. Passes
+already running at the daily limit are not stopped, so a day can end somewhat
+over it.
 
 **A limit on one model holds back only the lanes on that model (SP-762).**
 Claude names which limit it was: "You've hit your Fable limit" closes one model,
