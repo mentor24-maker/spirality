@@ -123,6 +123,8 @@
   /* The phone page (/mlist): the smallest a finger can hit (Apple's 44 points). */
   --tap-target: 44px;
   --tile-ribbon-height: 1.5rem;
+  --tile-band-height: 0.4rem;
+  --tile-ribbon-backing: color-mix(in srgb, var(--bg-surface) 75%, transparent);
   --tile-fact-size: clamp(0.66rem, 11cqw, var(--text-xs)); /* cqw: a share of the ribbon's own width */
   --tile-prefix-size: 3.4rem;
   --tile-prefix-ink: #e2e8f0;
@@ -1278,8 +1280,12 @@ table.spirality-docs td.date { white-space: nowrap; }
 .map-detours .detour-line { fill: none; stroke: var(--detour); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .map-detours .detour-head { fill: var(--detour); stroke: none; }
 .map-detours-key { margin: 0 0 0.5rem; font-size: var(--text-sm); }
-.tile-compact .tile-facts, .tile-tiny .tile-facts { display: none; }
-.tile-compact .tile-number, .tile-tiny .tile-number { top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: var(--text-sm); }
+/* SP-792: a ribbon is never hidden by a crowded stage. A medium tile keeps a one-line ribbon with its time in the stage only (the stage word stays in the HTML, hidden: page-console.mjs finds the ribbon through its data-stage); a tiny tile keeps a thin colour band with no words. The number sits clear above either. */
+.tile-compact .tile-facts .stage, .tile-compact .tile-facts .next, .tile-tiny .tile-facts .fact { display: none; }
+.tile-tiny .tile-facts[data-fill] { height: var(--tile-band-height); padding: 0; border-top: 0; }
+.tile-compact .tile-number, .tile-tiny .tile-number { top: 0; display: flex; align-items: center; justify-content: center; font-size: var(--text-sm); }
+.tile-compact .tile-number { bottom: var(--tile-ribbon-height); }
+.tile-tiny .tile-number { bottom: var(--tile-band-height); }
 .tile-compact .tile-prefix { display: none; }
 .tile-tiny .tile-picture { position: absolute; inset: 0; }
 .tile-tiny .tile-logo, .tile-compact .tile-logo { max-width: 90%; max-height: 90%; }
@@ -1335,6 +1341,8 @@ a.tile > .hangup-dot.hand-run { pointer-events: auto; cursor: pointer; }
 .tile-number { position: absolute; top: 2.1rem; left: 0; right: 0; text-align: center; font-size: var(--text-lg); font-weight: 700; text-shadow: 0 0 6px var(--tile-glow, var(--bg-surface)), 0 0 3px var(--tile-glow, var(--bg-surface)), 0 0 1px var(--tile-glow, var(--bg-surface)); }
 /* A ribbon is always exactly one line. The stage floats left and the age right, with the next change between them; whatever does not fit drops to a second line, which the fixed height hides: the next change first, then the age, never the stage. That is why the HTML order is stage, age, next, and why the padding is on the sides only (a hidden line would show in padding below). The tile's popup still says all three. */
 .tile-facts { flex: none; container-type: inline-size; height: var(--tile-ribbon-height); overflow: hidden; padding: 0 0.35rem; border-top: 1px solid var(--border-black); line-height: var(--tile-ribbon-height); text-align: right; }
+/* SP-792: a stage's ribbon lies over the bottom of the tile (the logo shows through it) and takes no height from the picture; its backing is white at 75%, with the stage colour on top (SP-776). A Live tile has no data-fill and stays a strip below the picture. */
+.tile-facts[data-fill] { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; background: var(--tile-ribbon-backing); }
 .tile-facts .fact { font-size: var(--tile-fact-size); white-space: nowrap; }
 .tile-facts .stage { float: left; max-width: 100%; font-weight: 600; }
 .tile-facts .stage.coloured { color: var(--stage-text); }
@@ -1343,7 +1351,7 @@ a.tile > .hangup-dot.hand-run { pointer-events: auto; cursor: pointer; }
 .tile-facts .age { float: right; margin-left: var(--space-1); color: var(--ink-secondary); }
 .tile-facts .next { display: inline-block; vertical-align: top; margin-left: var(--space-1); }
 /* SP-776: the ribbon fills with its stage's colour (page-console.mjs sets --ribbon-colour and --ribbon-fill from data-fill); only the layer behind the words is see-through, and the words go black so they read on it. */
-.tile-facts.filled { position: relative; isolation: isolate; }
+.tile-facts.filled { isolation: isolate; }
 .tile-facts.filled::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ribbon-colour); opacity: var(--ribbon-fill); }
 .tile-facts.filled .stage, .tile-facts.filled .stage.coloured, .tile-facts.filled .stage.feedback-in, .tile-facts.filled .age { color: var(--ink-primary); }
 /* SP-234: a tile's background is its feature's colour (render.mjs FEATURE_PALETTE, same order); the facts strip stays white so the stage colours read. */
@@ -1358,13 +1366,13 @@ a.tile > .hangup-dot.hand-run { pointer-events: auto; cursor: pointer; }
 .feature-8 { --feature: var(--feature-8); }
 .feature-9 { --feature: var(--feature-9); }
 .tile.feature { background: var(--feature); }
-.tile.feature .tile-facts { background: var(--bg-surface); }
+.tile.feature .tile-facts:not([data-fill]) { background: var(--bg-surface); }
 .tile.feature .tile-prefix { color: var(--tile-prefix-on-feature); }
 /* SP-740, SP-766: each time a ticket goes into Rework its tile takes the next, darker true grey (render.mjs SENT_BACK_SHADES), whatever feature colour it has; these rules sit after .tile.feature so the grey wins. The facts strip stays white and the glow behind the number takes the tile's grey. */
 .tile.sent-1 { --tile-glow: var(--tile-sent-1); background: var(--tile-sent-1); }
 .tile.sent-2 { --tile-glow: var(--tile-sent-2); background: var(--tile-sent-2); }
 .tile.sent-3 { --tile-glow: var(--tile-sent-3); background: var(--tile-sent-3); }
-.tile.sent .tile-facts { background: var(--bg-surface); }
+.tile.sent .tile-facts:not([data-fill]) { background: var(--bg-surface); }
 .tile.sent .tile-prefix { color: var(--tile-prefix-on-feature); }
 .tile.dimmed { opacity: 0.25; }
 /* On the map a Live tile's fade (.console-map .tile[data-fade]) is as specific as this and comes earlier, so a pick still dims it. */

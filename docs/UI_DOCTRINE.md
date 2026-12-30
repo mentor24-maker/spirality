@@ -196,7 +196,7 @@ page's green buttons, `--ticket-btn-bg` from SP-76, went with SP-321, when every
 button took a kind.) A new colour goes into `:root` with a name first; reuse a StarCaster
 token wherever one means the same thing.
 
-**Console ribbon fill (SP-776).** A Console tile's ribbon (its facts strip) is filled with its stage's Settings colour, 4% stronger for each whole minute in the stage up to 60% at 15 minutes, with black words; a Live tile's ribbon stays white.
+**Console ribbon fill (SP-776).** A Console tile's ribbon (its facts strip) is filled with its stage's Settings colour, 4% stronger for each whole minute in the stage up to 60% at 15 minutes, with black words; a Live tile's ribbon stays white. **SP-792:** the ribbon is an overlay on the bottom of the tile and is never hidden: a white backing at 75%, the logo showing through, the words solid black. A medium tile shows its time in the stage only; a tiny tile shows a thin colour band with no words; the number sits clear above either.
 
 **Contrast.** Text is always readable on what it sits on; light text on a light
 fill is a release-blocking bug (UI_RULES R1, R9). The one deliberate exception

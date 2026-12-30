@@ -578,7 +578,7 @@ test('every feature colour has its rule in app.css, in palette order, and the ti
   const ink = /--ink-primary: (#[0-9a-f]{6})/.exec(css)[1];
   for (const colour of FEATURE_PALETTE) assert.ok(contrast(ink, colour) >= 4.5, `${ink} reads on ${colour}`);
   // The facts strip stays white, so the stage colours and the quiet age read as before.
-  assert.match(css, /\.tile\.feature \.tile-facts \{ background: #fff(?:fff)?; \}/);
+  assert.match(css, /\.tile\.feature \.tile-facts:not\(\[data-fill\]\) \{ background: #fff(?:fff)?; \}/);
 });
 
 test('the Features key lists each feature on screen with its count, most first, and nothing when there is none', () => {
@@ -1342,7 +1342,7 @@ test('each Rework step is a true grey that wins over the feature colour, darker 
   for (const rule of rules) assert.ok(!rule.includes('--feature'), 'a sent-back rule never uses the feature colour');
   assert.ok(css.indexOf('.tile.feature {') < css.indexOf('.tile.sent-1 {'), 'the grey rules come after the feature rule');
   assert.ok(!css.includes('--tile-shade-ink'));
-  assert.match(css, /\.tile\.sent \.tile-facts \{ background: #ffffff; \}/);
+  assert.match(css, /\.tile\.sent \.tile-facts:not\(\[data-fill\]\) \{ background: #ffffff; \}/);
   assert.match(css, /text-shadow: 0 0 6px var\(--tile-glow, #ffffff\)/);
 });
 
@@ -1647,4 +1647,24 @@ test('a sent-back ticket\'s spoken label ends with the hung-up reason (SP-816)',
   const hangup = { reason: 'Stuck.', move: '', since: '2026-12-01T00:00:00Z', holdsUp: 0 };
   const label = /aria-label="([^"]*)"/.exec(renderConsoleTile(consoleTicket({ hangup, sentBack: 2 }), ALPHA, CONSOLE_NOW))[1];
   assert.match(label, /; hung up: Stuck\.$/);
+});
+
+test('SP-792: no rule hides a stage ribbon on a compact or tiny tile; it is an overlay', () => {
+  const css = drawnCss();
+  for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const one of selector.split(',').map((x) => x.trim())) {
+      if (/tile-(compact|tiny)/.test(one) && /\.tile-facts$/.test(one)) {
+        assert.doesNotMatch(body, /display:\s*none|visibility:\s*hidden/, `${one} must not hide the ribbon`);
+      }
+    }
+  }
+  assert.match(css, /\.tile-facts\[data-fill\] \{ position: absolute; left: 0; right: 0; bottom: 0;/);
+  assert.match(css, /\.tile-compact \.tile-facts \.stage, \.tile-compact \.tile-facts \.next, \.tile-tiny \.tile-facts \.fact \{ display: none; \}/);
+  // The stage word stays in the HTML at every size, so the page can colour the ribbon through it.
+  for (const size of ['tile-compact', 'tile-tiny']) {
+    const html = renderConsoleTile(consoleTicket({ status: 'In review' }), ALPHA, CONSOLE_NOW, { size });
+    assert.match(html, new RegExp(`<a class="tile ${size}"`));
+    assert.match(html, /data-stage="In review"/);
+    assert.match(html, /<span class="tile-facts" data-fill=/);
+  }
 });
