@@ -1690,3 +1690,9 @@ test('SP-792: a held medium tile keeps the Waiting badge, the number and the rib
   const html = renderConsoleTile(consoleTicket({ status: 'Queued', hold: { reasons: ['waits on al-3 (still open)'] } }), ALPHA, CONSOLE_NOW, { size: 'tile-compact' });
   assert.match(html, /<span class="tile-held">Waiting<\/span>/);
 });
+
+test('SP-792: a held medium tile keeps a long ticket number on one line so the ribbon never cuts it', () => {
+  const css = drawnCss();
+  assert.match(css, /\.tile-compact:has\(\.tile-held\) \.tile-number \{ white-space: nowrap; font-size: min\(0\.82rem, max\(0\.65rem, 1\.1vw\)\); \}/);
+  assert.match(css, /\.tile-compact \.tile-held \{ font-size: 0\.65rem; padding: 0 0\.15rem; \}/);
+});
