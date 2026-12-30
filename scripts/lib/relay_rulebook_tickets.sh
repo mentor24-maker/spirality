@@ -40,6 +40,10 @@ run_relay_rulebook_tickets() {
       node "$repo/scripts/report_job_failure.mjs" --job rulebook-tickets --status "$status" ${log:+--log "$log"} || \
         echo "[relay] the rulebook-tickets failure report did NOT reach the bus (its line above says why)."
     fi
+  elif [ -z "$dry" ] && [ -f "$repo/scripts/report_job_failure.mjs" ]; then
+    # A good pass clears the 6-hour reminder, so a new failure soon after a fixed one is said at once.
+    node "$repo/scripts/report_job_failure.mjs" --job rulebook-tickets --clear || \
+      echo "[relay] the rulebook-tickets failure reminder could not be cleared (its line above says why)."
   fi
   [ -n "$log" ] && rm -f "$log"
   return 0

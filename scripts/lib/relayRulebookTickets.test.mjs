@@ -30,7 +30,7 @@ function step(s, args = [], env = {}) {
 test('the step runs the check from the checkout and returns 0', () => {
   const s = scratch();
   const r = step(s);
-  assert.deepEqual(s.calls(), ['check ']);
+  assert.deepEqual(s.calls(), ['check ', 'report --job rulebook-tickets --clear'], 'a good real run clears the failure reminder');
   assert.match(r.stdout, /stand-in said hello/);
   assert.match(r.stdout, /returned 0/);
   assert.doesNotMatch(r.stdout, /FAILED/);
@@ -40,6 +40,12 @@ test('a dry run passes --dry-run', () => {
   const s = scratch();
   step(s, ['--dry-run']);
   assert.deepEqual(s.calls(), ['check --dry-run']);
+});
+
+test('a good dry run clears nothing', () => {
+  const s = scratch();
+  step(s, ['--dry-run']);
+  assert.ok(!s.calls().some((c) => /--clear/.test(c)));
 });
 
 test('a failed check is named, raises the failed-job alarm with its output as the log, and never fails the relay', () => {

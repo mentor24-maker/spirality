@@ -326,3 +326,98 @@ test('the code names no project, repository or rulebook file: all come from sett
     assert.doesNotMatch(src, /alphire-ux|Alphire UX|tokens\.css|RULEBOOK\.md|StarCaster|WaveCenter|mentor24/i, f);
   }
 });
+
+test('an up-to-date check is marked done, so the next pass within the hour reads nothing', () => {
+  const w = world({ compares: { [`${OLD}...${NEW}`]: { status: 'ahead', files: [{ filename: 'README.md', status: 'modified' }], commits: [] } } });
+  assert.equal(run(w).code, 0);
+  assert.ok(w.stamp, 'the done mark is written');
+  const calls = w.ghCalls.length;
+  assert.equal(run(w, { now: new Date(NOW.getTime() + 10 * 60 * 1000) }).code, 0);
+  assert.equal(w.ghCalls.length, calls, 'GitHub is not read again within the hour');
+  const dry = world({ compares: { [`${OLD}...${NEW}`]: { status: 'ahead', files: [], commits: [] } } });
+  run(dry, { dryRun: true });
+  assert.equal(dry.stamp, null, 'a dry run never marks');
+});
+
+test('closed as done, but the project\'s main already records a newer commit: no alarm', () => {
+  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'live', outcome: 'done', text: `Rulebook commit: ${NEW}\n`, comments: '' }] });
+  const r = run(w, { recordedNow: () => NEW });
+  assert.equal(r.code, 0);
+  assert.equal(w.complained.length, 0);
+  assert.ok(w.said.some((l) => /no alarm/.test(l)));
+  const still = run(world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'live', outcome: 'done', text: `Rulebook commit: ${NEW}\n`, comments: '' }] }), { recordedNow: () => OLD });
+  assert.equal(still.code, 1);
+});
+
+test('an open ticket with no readable commit line gets one comment from the recorded commit, never "covered"', () => {
+  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'queued', text: 'Brief with no commit line', comments: '' }] });
+  const r = run(w);
+  assert.equal(r.code, 0);
+  const comments = w.writes.filter((x) => x[0] === 'comment');
+  assert.equal(comments.length, 1);
+  assert.match(comments[0][2], new RegExp(`Rulebook commit: ${NEW}`));
+  assert.equal(w.writes.filter((x) => x[0] === 'task').length, 0);
+  assert.equal(run(world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'queued', text: 'no line', comments: '' }] }), { recorded: null }).code, 1);
+});
+
+test('a ticket closed as Duplicate is passed over: the project gets a new ticket', () => {
+  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'live', outcome: 'duplicate', text: `Rulebook commit: ${NEW}\n`, comments: '' }] });
+  assert.equal(run(w).code, 0);
+  assert.equal(w.writes.filter((x) => x[0] === 'task').length, 1);
+});
+
+test('closed as done where later comments moved the covered commit: the next ticket is filed, no alarm', () => {
+  const LATER = 'd'.repeat(40);
+  const w = world({
+    ...BEHIND, newest: LATER,
+    compares: {
+      [`${OLD}...${LATER}`]: BEHIND.compares[`${OLD}...${NEW}`],
+      [`${NEW}...${LATER}`]: { status: 'ahead', files: [{ filename: 'css/tokens.css', status: 'modified' }], commits: [] },
+    },
+    sheets: { [`${OLD}:css/tokens.css`]: css('1rem', '#aaaaaa'), [`${LATER}:css/tokens.css`]: css('2rem', '#222222') },
+    tickets: [{ id: 'SP-7', status: 'live', outcome: 'done', text: `Rulebook commit: ${OLD}\n`, comments: `Rulebook commit: ${NEW}\n` }],
+  });
+  const r = run(w);
+  assert.equal(r.code, 0);
+  assert.equal(w.writes.filter((x) => x[0] === 'task').length, 1);
+});
+
+test('only the open ticket and the newest decided closed one are read: an old closed one GitHub forgot cannot block', () => {
+  const w = world({
+    ...BEHIND,
+    tickets: [
+      { id: 'SP-3', status: 'live', outcome: 'done', text: `Rulebook commit: ${'e'.repeat(40)}\n`, comments: '' },
+      { id: 'SP-7', status: 'live', outcome: 'wont-do', text: `Rulebook commit: ${NEW}\n`, comments: '' },
+    ],
+  });
+  assert.equal(run(w).code, 0);
+  assert.ok(!w.ghCalls.some((c) => c.includes('e'.repeat(7))));
+});
+
+test('a comparison listing 300 files is FAILED, never "up to date"', () => {
+  const files = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.txt`, status: 'modified' }));
+  const w = world({ compares: { [`${OLD}...${NEW}`]: { status: 'ahead', files, commits: [] } } });
+  const r = run(w);
+  assert.equal(r.code, 1);
+  assert.ok(!w.said.some((l) => /up to date/.test(l)));
+  assert.equal(w.stamp, null);
+});
+
+test('a named file renamed in the rulebook is still seen, read under both names', () => {
+  const w = world({
+    compares: { [`${OLD}...${NEW}`]: { status: 'ahead', files: [{ filename: 'css/new.css', status: 'renamed', previous_filename: 'css/tokens.css' }], commits: [{ sha: NEW, commit: { message: 'Move it' } }] } },
+    sheets: { [`${OLD}:css/tokens.css`]: css('1rem', '#aaaaaa'), [`${NEW}:css/new.css`]: css('2rem', '#aaaaaa') },
+    byPath: { 'css/new.css': [{ sha: NEW, commit: { message: 'Move it' } }] },
+  });
+  assert.equal(run(w).code, 0);
+  const t = w.writes.find((x) => x[0] === 'task');
+  assert.ok(t, 'a ticket is filed');
+  assert.match(t[6], /Changed `--gap`: `1rem` to `2rem`/);
+});
+
+test('a commit subject naming a .sql file is hidden in the ticket', () => {
+  const w = world({ ...BEHIND, byPath: { 'css/tokens.css': [{ sha: NEW, commit: { message: 'Apply tweak.sql now' } }] } });
+  run(w);
+  const t = w.writes.find((x) => x[0] === 'task');
+  assert.ok(!/\.sql/.test(t[6]));
+});

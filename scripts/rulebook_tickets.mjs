@@ -54,10 +54,15 @@ const enc = (path) => path.split('/').map(encodeURIComponent).join('/');
  * The check. Everything outside the process comes in through `deps`, so a
  * test reaches every branch with no GitHub and no tracker.
  */
-export function check({ dryRun = false, force = false, repo, rulebook, recorded = null, stampFile, now = new Date(), gh = realGh, door = realDoor, read = (f) => readFileSync(f, 'utf8'), write = (f, text) => { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, text); }, say = console.log, complain = console.error }) {
+export function check({ dryRun = false, force = false, repo, rulebook, recorded = null, recordedNow = () => null, stampFile, now = new Date(), gh = realGh, door = realDoor, read = (f) => readFileSync(f, 'utf8'), write = (f, text) => { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, text); }, say = console.log, complain = console.error }) {
   const failures = [];
   const fail = (text) => { failures.push(text); complain(`rulebook-tickets FAILED: ${text}`); };
   const done = () => ({ code: failures.length ? 1 : 0, failures });
+  // This hour's check finished cleanly: mark it, so the next ten-minute pass does not read GitHub again. Never on a dry run.
+  const mark = () => {
+    if (dryRun) return null;
+    try { write(stampFile, `${now.toISOString()}\n`); return null; } catch (err) { complain(`rulebook-tickets FAILED: the done mark could not be written (${String(err?.message || err)}); the next pass checks again.`); failures.push('stamp'); return { code: 1, failures }; }
+  };
 
   if (!rulebook) { say('rulebook-tickets: this Spirality copy names no sharedRulebook; nothing to check.'); return done(); }
   const own = String(repo).toLowerCase() === String(rulebook.repo).toLowerCase();
@@ -85,8 +90,9 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
     const j = json(r);
     let out = null;
     if (!j || !Array.isArray(j.files) || !Array.isArray(j.commits)) fail(`the comparison ${from.slice(0, 7)} to ${to.slice(0, 7)} could not be read (${why(r)}); a commit GitHub does not know gives this. Nothing was filed or commented.`);
+    else if (j.files.length >= 300) fail(`the comparison ${from.slice(0, 7)} to ${to.slice(0, 7)} lists ${j.files.length} files, which is GitHub's limit, so the list may be cut short and cannot be trusted. Nothing was filed or commented.`);
     else if (!['identical', 'ahead'].includes(j.status)) fail(`the comparison ${from.slice(0, 7)} to ${to.slice(0, 7)} cannot be worked out: GitHub says it is "${String(j.status).slice(0, 20)}", not a straight line forward. Nothing was filed or commented.`);
-    else out = { files: j.files.map((f) => ({ filename: String(f.filename), status: String(f.status) })), commits: j.commits.map((c) => ({ sha: String(c.sha), message: String(c.commit?.message || '') })) };
+    else out = { files: j.files.map((f) => ({ filename: String(f.filename), status: String(f.status), previous: f.previous_filename ? String(f.previous_filename) : null })), commits: j.commits.map((c) => ({ sha: String(c.sha), message: String(c.commit?.message || '') })) };
     compared.set(key, out);
     return out;
   };
@@ -99,7 +105,10 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
     if (!main) return done();
     behind = rt.changedNamed(main.files, rulebook.files).length > 0;
   }
-  if (recorded && !behind) { say(`rulebook-tickets: ${repo} is up to date with the ${rulebook.name} rulebook (none of its named files changed since ${recorded.slice(0, 7)}).`); }
+  if (recorded && !behind) {
+    say(`rulebook-tickets: ${repo} is up to date with the ${rulebook.name} rulebook (none of its named files changed since ${recorded.slice(0, 7)}).`);
+    return mark() || done();
+  }
 
   // 3. The project's rulebook tickets, closed ones included.
   const rows = [];
@@ -108,23 +117,28 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
     let list;
     try { list = all.status === 0 ? JSON.parse(String(all.stdout || '').trim() || 'null') : null; } catch { list = null; }
     if (!Array.isArray(list)) { fail(`the tracker's tickets could not be read (${why(all)}). Nothing was filed or commented.`); return done(); }
-    for (const t of list.filter((x) => (x.tags || []).includes(rt.TAG))) {
+    // Every open ticket, and only the newest closed one that was decided (done or won't do): an old closed ticket
+    // naming a commit GitHub no longer knows must not block every later check.
+    const tagged = list.filter((x) => (x.tags || []).includes(rt.TAG)).sort((x, y) => rt.numberOf(y.id) - rt.numberOf(x.id));
+    const newestClosed = tagged.find((x) => x.status === 'live' && (x.outcome === 'done' || x.outcome === 'wont-do'));
+    for (const t of tagged.filter((x) => x.status !== 'live' || x === newestClosed)) {
       const got = door(['get', '--task', t.id]);
       const com = door(['comments', '--task', t.id]);
       if (got.status !== 0 || com.status !== 0) { fail(`ticket ${t.id} could not be read (${why(got.status !== 0 ? got : com)}). Nothing was filed or commented.`); return done(); }
       const covered = rt.coveredCommit(`${got.stdout}\n${com.stdout}`);
+      const described = rt.coveredCommit(got.stdout);
       let changedSince = false;
       if (covered && covered !== newest) {
         const c = compare(covered, newest);
         if (!c) return done();
         changedSince = rt.changedNamed(c.files, rulebook.files).length > 0;
       }
-      rows.push({ id: t.id, status: t.status, outcome: t.outcome ?? null, covered, changedSince });
+      rows.push({ id: t.id, status: t.status, outcome: t.outcome ?? null, covered, described, changedSince });
     }
   }
 
   const decision = rt.plan({ recorded, own, newest, behind, tickets: rows });
-  if (decision.action === 'uptodate') return done();
+  if (decision.action === 'uptodate') return mark() || done();
 
   // What changed from `base` to `newest`: the values and the merged changes that touched a named file.
   const changesSince = (base) => {
@@ -136,10 +150,14 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
     let diff = null;
     const sheets = touched.filter((f) => f.endsWith('.css'));
     for (const f of sheets) {
-      const status = c.files.find((x) => x.filename === f)?.status;
-      const rawAt = (ref) => gh(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${R}/contents/${enc(f)}?ref=${ref}`]);
-      const was = status === 'added' ? { ok: true, stdout: '' } : rawAt(base);
-      const is = status === 'removed' ? { ok: true, stdout: '' } : rawAt(newest);
+      // A named file may have been renamed: read it under its old name at `base` and its new name at `newest`.
+      const entry = c.files.find((x) => x.filename === f || x.previous === f);
+      const status = entry?.status;
+      const pathNow = entry ? entry.filename : f;
+      const pathThen = entry && entry.previous ? entry.previous : pathNow;
+      const rawAt = (ref, path) => gh(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${R}/contents/${enc(path)}?ref=${ref}`]);
+      const was = status === 'added' ? { ok: true, stdout: '' } : rawAt(base, pathThen);
+      const is = status === 'removed' ? { ok: true, stdout: '' } : rawAt(newest, pathNow);
       if (!was.ok || !is.ok) { fail(`${f} could not be read from the rulebook (${why(was.ok ? is : was)}). Nothing was filed or commented.`); return null; }
       before = before.concat(rt.parseTokens(was.stdout));
       after = after.concat(rt.parseTokens(is.stdout));
@@ -147,7 +165,9 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
     diff = rt.diffTokens(before, after);
     const inRange = new Set(c.commits.map((x) => x.sha));
     const seen = new Map();
-    for (const f of touched) {
+    // A renamed file's earlier changes are listed under its old name, so both names are asked for.
+    const paths = [...new Set(touched.flatMap((f) => { const e = c.files.find((x) => x.filename === f || x.previous === f); return e ? [e.filename, ...(e.previous ? [e.previous] : [])] : [f]; }))];
+    for (const f of paths) {
       const r = gh(['api', `repos/${R}/commits?path=${enc(f)}&sha=${newest}&per_page=100`]);
       const list = json(r);
       if (!Array.isArray(list)) { fail(`the changes to ${f} could not be listed (${why(r)}). Nothing was filed or commented.`); return null; }
@@ -161,7 +181,31 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
   if (decision.action === 'skip' || decision.action === 'leave') {
     say(decision.ticket ? `rulebook-tickets: ticket ${decision.ticket.id} left as it is: ${decision.why}.` : `rulebook-tickets: skipped: ${decision.why}.`);
   } else if (decision.action === 'alarm') {
-    fail(`${decision.why}. Fix the project's rulebookCommit, or file a new ticket by hand.`);
+    // The checkout this pass runs in may not have the merge that just closed the ticket: ask the project's
+    // current main before alarming.
+    let fresh = null;
+    try { fresh = recordedNow(); } catch { fresh = null; }
+    if (fresh != null && fresh !== recorded) say(`rulebook-tickets: the project's rulebookCommit on main is now ${String(fresh).slice(0, 7)}, newer than this checkout's; no alarm, the next check reads it.`);
+    else fail(`${decision.why}. Fix the project's rulebookCommit, or file a new ticket by hand.`);
+  } else if (decision.action === 'unknown') {
+    // An open ticket whose commit line cannot be read (a filing whose read-back failed): look again from what the project records.
+    if (!recorded) fail(`${decision.why}, and this project records no version to compare from. Fix the ticket's "${rt.COMMIT_LINE}:" line by hand.`);
+    else {
+      const t = decision.ticket;
+      const info = changesSince(recorded);
+      if (!info) return done();
+      if (dryRun) say(`rulebook-tickets: would add one comment to ${t.id} (its covered commit is unreadable): the rulebook is now at ${newest.slice(0, 7)}.`);
+      else {
+        const text = rt.updateComment({ repo: R, covered: recorded, newest, diff: info.diff, commits: info.commits });
+        const r = door(['comment', '--task', t.id, '--body-file', '-'], { input: text });
+        if (r.status !== 0) fail(`ticket ${t.id}: the comment did not land (${why(r)}); the next check tries again.`);
+        else {
+          const back = door(['comments', '--task', t.id]);
+          if (back.status !== 0 || rt.coveredCommit(back.stdout) !== newest) fail(`ticket ${t.id}: the comment did NOT read back; the next check tries again.`);
+          else say(`rulebook-tickets: added one comment to ${t.id} naming ${newest.slice(0, 7)} (read back).`);
+        }
+      }
+    }
   } else if (decision.action === 'file') {
     const kind = decision.kind;
     const info = kind === 'behind' ? changesSince(recorded) : { diff: null, commits: [], files: [] };
@@ -197,9 +241,8 @@ export function check({ dryRun = false, force = false, repo, rulebook, recorded 
   }
 
   if (failures.length) { complain(`rulebook-tickets FAILED: ${failures.length} step(s) did not complete; this hour is NOT marked done and the next pass tries again.`); return done(); }
-  if (!dryRun) {
-    try { write(stampFile, `${now.toISOString()}\n`); } catch (err) { complain(`rulebook-tickets FAILED: the done mark could not be written (${String(err?.message || err)}); the next pass checks again.`); failures.push('stamp'); return { code: 1, failures }; }
-  } else say('rulebook-tickets: dry run, nothing written.');
+  if (dryRun) say('rulebook-tickets: dry run, nothing written.');
+  else { const bad = mark(); if (bad) return bad; }
   return done();
 }
 
@@ -218,6 +261,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     process.exit(1);
   }
   const stampFile = join(posts.stampDir({ logDir: settings.logDir, slug: settings.slug }), 'rulebook-tickets.done');
-  const out = check({ dryRun: argv.includes('--dry-run'), force: argv.includes('--force'), repo: settings.githubRepo, rulebook, recorded, stampFile });
+  const folder = namedProjectFolder(process.env) || process.cwd();
+  // The project's rulebookCommit on its current main, read after a fetch (null when it cannot be read).
+  const recordedNow = () => {
+    const f = spawnSync('git', ['-C', folder, 'fetch', 'origin', 'main', '--quiet'], { encoding: 'utf8', timeout: 60_000 });
+    if (f.error || f.status !== 0) return null;
+    const g = spawnSync('git', ['-C', folder, 'show', 'origin/main:spirality.project.json'], { encoding: 'utf8', timeout: 30_000 });
+    if (g.error || g.status !== 0) return null;
+    try { const v = JSON.parse(g.stdout).rulebookCommit; return typeof v === 'string' ? v : null; } catch { return null; }
+  };
+  const out = check({ dryRun: argv.includes('--dry-run'), force: argv.includes('--force'), repo: settings.githubRepo, rulebook, recorded, recordedNow, stampFile });
   process.exit(out.code);
 }
