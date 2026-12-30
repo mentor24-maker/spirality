@@ -232,12 +232,12 @@ test('the check names every number that does not match, and says nothing when al
 test('a second run is refused while the first holds the lock, and a lock left by a dead run is replaced', () => {
   const dir = mkdtempSync(join(tmpdir(), 'film-lock-'));
   try {
-    takeLock(dir, 111, () => true);
-    assert.throws(() => takeLock(dir, 222, (pid) => pid === 111), (err) => err instanceof FilmError && /^STOPPED: a film is already being made \(process 111\)/.test(err.message));
+    takeLock(dir, 111, () => true, '', () => '');
+    assert.throws(() => takeLock(dir, 222, (pid) => pid === 111, '', () => ''), (err) => err instanceof FilmError && /^STOPPED: a film is already being made \(process 111\)/.test(err.message));
     assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '111', 'the first run\'s lock is untouched (no start time to record in this test)');
     dropLock(dir, 222);
     assert.ok(existsSync(join(dir, '.lock')), 'a run never drops a lock that is not its own');
-    takeLock(dir, 333, () => false);
+    takeLock(dir, 333, () => false, '', () => '');
     assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '333', 'a dead run\'s lock does not block');
     dropLock(dir, 333);
     assert.ok(!existsSync(join(dir, '.lock')));
@@ -247,7 +247,7 @@ test('a second run is refused while the first holds the lock, and a lock left by
     takeLock(dir, 555, () => true, '', (pid) => (pid === 444 ? 'Wed Dec 30 08:00:00 2026' : ''));
     assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '555', 'process 444 is now another program');
     dropLock(dir, 555);
-    takeLock(dir, 444, () => true, 'Tue Dec 29 23:15:00 2026');
+    takeLock(dir, 444, () => true, 'Tue Dec 29 23:15:00 2026', () => '');
     assert.throws(() => takeLock(dir, 666, () => true, '', () => 'Tue Dec 29 23:15:00 2026'), /already being made \(process 444\)/);
     dropLock(dir, 444);
     assert.ok(!existsSync(join(dir, '.lock')));
