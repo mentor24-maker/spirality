@@ -449,7 +449,7 @@ test('a refused start whose reason carries changing numbers posts its note once'
 });
 
 test('the merged count leaves out the pull request whose merge commit is the audited one', () => {
-  const prs = [{ number: 1, mergedAt: '2026-12-01T18:00:01Z', mergeCommit: { oid: 'abc1234567890' } }, { number: 2, mergedAt: '2026-12-10T21:00:00Z', mergeCommit: { oid: 'ffff0000' } }];
+  const prs = [{ number: 1, mergedAt: '2026-12-01T18:00:01Z', mergeCommit: { oid: 'def5678abcdef' } }, { number: 2, mergedAt: '2026-12-10T21:00:00Z', mergeCommit: { oid: 'ffff0000' } }];
   const tickets = [{ id: 'DM-1', status: 'live', tags: [A.REPORT_TAG], created: '2026-12-01T20:00:00Z', body: REPORT_BODY('2026-12-01') }];
   const r = run_(world({ tickets, prs, commitDate: '2026-12-01T18:00:00Z' }));
   assert.match(writes(r.w, 'ask')[0][2], /1 pull request has merged/);
