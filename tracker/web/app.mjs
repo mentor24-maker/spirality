@@ -1003,9 +1003,10 @@ export function savedProject() {
 }
 
 /**
- * The project a page that shows one project at a time draws (Topics, Docs,
- * API Usage): the remembered one, or the first when none is remembered or
- * All Projects is. The header names the project drawn, so with All Projects
+ * The project a page that shows one project at a time draws (Docs, API
+ * Usage): the remembered one, or the first when none is remembered or All
+ * Projects is. Topics does not use it with All Projects remembered: it draws
+ * every project (SP-789). The header names the project drawn, so with All Projects
  * remembered it never reads "All Projects" over one project's page; what is
  * remembered is left as it is, so Tasks still opens All Projects.
  */
