@@ -12,7 +12,7 @@ import { conflictReportOf } from './conflictReport.mjs';
 import { visibleProjects, trailComments, readingOnce } from './pageData-common.mjs';
 import { REPORT_ZONE, mountainDate, addDays } from './progressReport.mjs';
 
-const { STAGE_ORDER, LIVE, QUEUED, BUILDING, REWORK, OPERATOR_HELD_STATUSES, TERMINAL_STATUSES, statusOf } = loopStatuses;
+const { STAGE_ORDER, LIVE, QUEUED, BUILDING, REWORK, IN_REVIEW, NEEDS_YOUR_INPUT, OPERATOR_HELD_STATUSES, TERMINAL_STATUSES, statusOf } = loopStatuses;
 const { isMergeCommand, isReviewVerdict, isReviewPassed } = mergeOnComment;
 const { findHumanHours } = humanHours;
 const { workTickets } = loopNoticeboards;
@@ -111,6 +111,9 @@ export const REPORT_RANGES = Object.freeze([
 ]);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The Sent Back table's rows (SP-828): how many times review sent a finished task back; the last row is that many or more. */
+export const SENT_BACK_ROWS = Object.freeze(['Never', 'Once', 'Twice', '3 Times', '4 or More'].map((label, times) => Object.freeze({ key: String(times), label, times })));
 
 /** The Recent Tasks panel's timeframes (the page's own presets, no custom range); `days: null` is all time. */
 export const RECENT_RANGES = Object.freeze({ week: 7, month: 30, quarter: 90, all: null });
@@ -332,7 +335,12 @@ export function stageMedians(stretchLists) {
  * (ms, when it last entered Live):
  *  - toFinish: ms from first entering Queued to doneAt, or null when it
  *    never entered Queued (an import, or a ticket filed straight past it);
- *  - sentBack: whether it ever entered Rework;
+ *  - sentBack: whether it ever entered Rework, from any status (the project
+ *    page's and the digest's meaning);
+ *  - reviewRounds: how many times review sent it back, the moves from In
+ *    review straight to Rework (SP-828); a move to Rework from Needs your
+ *    input or Building is not one;
+ *  - needed: whether it ever entered Needs your input before doneAt;
  *  - waited: ms spent in the operator's two stages (Needs your input,
  *    Ready to launch) before doneAt.
  */
@@ -347,7 +355,8 @@ function flowOf(steps, doneAt) {
   return {
     toFinish: queued && queued[0] <= doneAt ? doneAt - queued[0] : null,
     sentBack: steps.some(([at, status]) => status === REWORK && at <= doneAt),
-    rounds: steps.filter(([at, status]) => status === REWORK && at <= doneAt).length,
+    reviewRounds: steps.filter(([at, status], i) => status === REWORK && at <= doneAt && i > 0 && steps[i - 1][1] === IN_REVIEW).length,
+    needed: steps.some(([at, status]) => status === NEEDS_YOUR_INPUT && at < doneAt),
     waited,
   };
 }
@@ -624,11 +633,16 @@ function conflictsOf(store, projects) {
  * type. Whatever `type` is, the answer also carries, over every type:
  *  - types: REPORT_TYPES, for the page's picker and rows;
  *  - byType: per type, `{ started, finished }` per range, counted as above;
- *  - efficiency: per range, the operational and feature tickets finished,
- *    `operationalPerFeature` (null when no feature finished) and
- *    `operationalTime`, the ms of the time split (timeSplitOf, every
- *    bucket) spent on operational tickets, the `total` over all tickets and
- *    its `share` (null when the total is 0).
+ *  - efficiency (SP-828): per range, over every type, `tasksFinished` and
+ *    three figures, each `{ count, of, share, previous }`: `liveWithinDay`
+ *    (of those ever Queued, Live within 24 hours of first entering it),
+ *    `noAnswer` (never entered Needs your input) and `sentBack` (at least
+ *    one move from In review to Rework). `share` is null with nothing to
+ *    count; `previous` is the same share for the stretch of the same length
+ *    just before the range, null when there is none (all time, a range that
+ *    began before the first task was filed, or no task to count). And
+ *    `sentBackTimes`, one `{ key, label, tasks, share }` row per
+ *    SENT_BACK_ROWS entry, the tasks finished split by review send-backs.
  * And, for the tickets `type` picks: `startedBy`, per REPORT_STARTERS key
  * (`starters` names them), how many of those finished in each range were
  * started by each.
@@ -688,9 +702,23 @@ export function reportsOf(source, { project = null, now = Date.now(), only = nul
   const byType = Object.fromEntries(REPORT_TYPES.map((k) => [k.key, { started: zero(), finished: zero() }]));
   const startedBy = Object.fromEntries(REPORT_STARTERS.map((k) => [k.key, zero()]));
   const notFinished = Object.fromEntries(REPORT_NOT_FINISHED.map((k) => [k.key, zero()]));
-  const typeTime = perWindow(() => ({ operational: 0, total: 0 }));
-  // Every type, whatever Type is picked: finished tasks, send-backs and tasks never sent back, for Efficiency.
-  const sendBacks = perWindow(() => ({ finished: 0, rounds: 0, clean: 0 }));
+  // Every type, whatever Type is picked, for Efficiency (SP-828): per range, and per earlier stretch of the same length for the fixed ranges and a picked one.
+  const newEfficiency = () => ({ finished: 0, queued: 0, quick: 0, answered: 0, sent: 0, times: SENT_BACK_ROWS.map(() => 0) });
+  const effWindows = windows.filter((w) => w.start != null).map((w) => ({
+    key: w.key, start: w.start - (w.end - w.start), end: w.start, tally: newEfficiency(),
+  }));
+  const efficiency = perWindow(newEfficiency);
+  const addEfficiency = (e, flow) => {
+    e.finished += 1;
+    if (flow.toFinish != null) {
+      e.queued += 1;
+      if (flow.toFinish <= DAY_MS) e.quick += 1;
+    }
+    if (!flow.needed) e.answered += 1;
+    if (flow.reviewRounds > 0) e.sent += 1;
+    e.times[Math.min(flow.reviewRounds, SENT_BACK_ROWS.length - 1)] += 1;
+  };
+  let firstFiledAny = null;
   /** Add one to `counts` for every window `at` (ISO) falls in. */
   const inRanges = (counts, at) => {
     const when = Date.parse(at);
@@ -725,11 +753,11 @@ export function reportsOf(source, { project = null, now = Date.now(), only = nul
       const ofType = typeKey(ticket);
       const picked = type == null || ofType === type;
       const stretches = timeSplitOf(statusSteps(store, ticket), comments, { now });
+      const filedAny = Date.parse(ticket.createdAt);
+      if (!Number.isNaN(filedAny) && (firstFiledAny == null || filedAny < firstFiledAny)) firstFiledAny = filedAny;
       for (const w of windows) {
         const totals = bucketTotals(stretches, w.start, w.end ?? now);
         const total = TIME_BUCKETS.reduce((n, b) => n + totals[b], 0);
-        typeTime[w.key].total += total;
-        if (ofType === 'operational') typeTime[w.key].operational += total;
         if (total > 0 && picked) split[w.key].push({ id: ticket.id, name: ticket.name, project: p.slug, total, ...totals });
       }
       const done = finishedAt(store, ticket);
@@ -744,10 +772,9 @@ export function reportsOf(source, { project = null, now = Date.now(), only = nul
           const flowAll = flowOf(statusSteps(store, ticket), doneAll);
           for (const w of windows) {
             if (!within(w, doneAll)) continue;
-            sendBacks[w.key].finished += 1;
-            sendBacks[w.key].rounds += flowAll.rounds;
-            if (!flowAll.sentBack) sendBacks[w.key].clean += 1;
+            addEfficiency(efficiency[w.key], flowAll);
           }
+          for (const w of effWindows) if (within(w, doneAll)) addEfficiency(w.tally, flowAll);
         }
       }
       if (!picked) continue;
@@ -778,7 +805,7 @@ export function reportsOf(source, { project = null, now = Date.now(), only = nul
           }
           if (customWindow && within(customWindow, doneAt)) {
             doneRows.push({ id: ticket.id, name: ticket.name, type: ofType, at: doneAt, hours });
-            outcomeRows.push({ id: ticket.id, name: ticket.name, project: p.slug, at: doneAt, sentBack: flow.rounds, waited: flow.waited, closed: null, toFinish: flow.toFinish });
+            outcomeRows.push({ id: ticket.id, name: ticket.name, project: p.slug, at: doneAt, sentBack: flow.reviewRounds, waited: flow.waited, closed: null, toFinish: flow.toFinish });
           }
         }
       }
@@ -808,18 +835,22 @@ export function reportsOf(source, { project = null, now = Date.now(), only = nul
   }
   const humanHoursOf = (key, days) => humanHoursFigures(estimates[key], days);
   const efficiencyOf = (key) => {
-    const features = byType.feature.finished[key];
-    const operational = byType.operational.finished[key];
-    const t = typeTime[key];
-    const b = sendBacks[key];
+    const b = efficiency[key];
+    const earlier = effWindows.find((w) => w.key === key);
+    // No earlier stretch to compare with: all time, or one that began before the first task (every type) was filed.
+    const before = earlier && firstFiledAny != null && firstFiledAny <= earlier.start ? earlier.tally : null;
+    const figure = (count, of, previousCount, previousOf) => ({
+      count,
+      of,
+      share: of ? count / of : null,
+      previous: before && previousOf ? previousCount / previousOf : null,
+    });
     return {
-      features,
-      operational,
-      operationalPerFeature: features ? Math.round((operational / features) * 100) / 100 : null,
-      operationalTime: { ms: t.operational, total: t.total, share: t.total > 0 ? t.operational / t.total : null },
-      sentBackPerTask: b.finished ? Math.round((b.rounds / b.finished) * 10) / 10 : null,
-      firstPassShare: b.finished ? b.clean / b.finished : null,
       tasksFinished: b.finished,
+      liveWithinDay: figure(b.quick, b.queued, before?.quick, before?.queued),
+      noAnswer: figure(b.answered, b.finished, before?.answered, before?.finished),
+      sentBack: figure(b.sent, b.finished, before?.sent, before?.finished),
+      sentBackTimes: SENT_BACK_ROWS.map((row) => ({ key: row.key, label: row.label, tasks: b.times[row.times], share: b.finished ? b.times[row.times] / b.finished : null })),
     };
   };
   const timeSplitFor = (key) => {
