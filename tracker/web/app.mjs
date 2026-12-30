@@ -856,6 +856,7 @@ export const ICONS = Object.freeze({
   answerIn: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   waiting: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   overview: '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 16v-3"/><path d="M12 16V8"/><path d="M16 16v-5"/>',
+  website: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>',
   pullRequest: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="M13 3.5L10.5 6 13 8.5"/>',
 });
 
@@ -893,7 +894,7 @@ export function statusIcon(t) {
 }
 
 /** Only an http(s) address is ever drawn as a link or an image; anything else is not drawn. */
-const isWebAddress = (v) => typeof v === 'string' && /^https?:\/\//i.test(v);
+export const isWebAddress = (v) => typeof v === 'string' && /^https?:\/\//i.test(v);
 
 /** A project's logo, drawn small, or nothing when it has none. */
 export const logoOf = (p, cls = 'logo') => (isWebAddress(p.logo)
