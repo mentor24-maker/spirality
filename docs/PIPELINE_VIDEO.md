@@ -56,6 +56,8 @@ id after a restart, does not block the next.
 
 ## How it stays safe on the Mini
 
+- It uses no Claude quota: Chrome draws the film and ffmpeg joins it, with no AI
+  call. A film costs only the Mini's time and disk.
 - It reads a **copy** of the database made with SQLite's `VACUUM INTO` (as the
   nightly backup does), never the live file.
 - One film at a time. A second run stops with a plain sentence and touches
