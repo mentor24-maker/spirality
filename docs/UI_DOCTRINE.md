@@ -30,9 +30,15 @@ section 12 lists those differences as exceptions.
 stands, rule by rule, and which ticket brings each gap into line. Until a gap
 closes, new work follows this file, and does not copy the page's older patterns.
 
-**A change to a shared rule is made in both projects.** If a rule here changes,
-StarCaster's copy changes in a pull request of its own, on its own ticket, and
-the other way round. One look means one set of rules.
+**A change to a shared rule reaches every project by a catch-up ticket
+(SP-870).** Each project records the Alphire UX commit its copy matches
+(`rulebookCommit` in `spirality.project.json`). When Alphire UX changes in a
+file an app needs, the relay files one ticket in each project that is behind,
+naming what changed, and a project with no version recorded gets one asking it
+to record it. Doing that ticket brings the project's copy and its recorded
+commit up together. A project with its own look meets a changed look rule and
+does not copy the value. StarCaster and Spirality no longer copy rule changes
+to each other: both take them from Alphire UX.
 
 ---
 
