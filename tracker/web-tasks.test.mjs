@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { searchTickets, PRIORITIES } from './pageData.mjs';
-import { renderProjectPicker, renderTopicPicker, renderClassFilters, validPicks, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, drawnChoice, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
+import { renderProjectPicker, renderTopicPicker, renderClassFilters, validPicks, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, drawnChoice, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, stageLiveLine, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
@@ -1002,7 +1002,7 @@ test('each stage name in the Pipeline Status table opens a solid panel for that 
     const html = renderStageOverlay(stage.id);
     assert.match(html, new RegExp(`<h3 id="stage-overlay-title">${stage.name}</h3>`));
     assert.ok(html.includes(stage.copy.replace(/'/g, '&#39;')) || html.includes(stage.copy), 'says what the stage is');
-    const links = [...html.matchAll(/data-stage-open="(\w+)">(\w+)<\/button>: ([^<]+)<\/li>/g)];
+    const links = [...html.matchAll(/data-stage-open="(\w+)">(\w+)<\/button>: ([^<]+)<\/span><\/li>/g)];
     assert.deepEqual(links.map((m) => m[1]).sort(), LOOP_QUEUE_STAGES.map((o) => o.id).filter((id) => id !== stage.id).sort(), 'one cross-link per other stage');
     assert.ok(links.every((m) => m[3].length > 20), 'each with a line on how they relate');
     assert.match(html, /<button type="button" class="btn" data-stage-back>Back<\/button>/);
@@ -1013,12 +1013,45 @@ test('each stage name in the Pipeline Status table opens a solid panel for that 
   assert.equal(reach.size, 4);
   const app = pageScript();
   const css = drawnCss();
-  assert.match(app, /details\.innerHTML = renderPipelineDetails\(pipelineState, when\) \+ \(stageOverlay \? renderStageOverlay\(stageOverlay\) : ''\);/, 'the redraw keeps an open panel');
+  assert.match(app, /details\.innerHTML = renderPipelineDetails\(pipelineState, when\) \+ \(stageOverlay \? renderStageOverlay\(stageOverlay, stageLiveLine\(pipelineState, stageOverlay, when\)\) : ''\);/, 'the redraw keeps an open panel');
   assert.match(app, /event\.key !== 'Escape' \|\| !stageOverlay/, 'the first Escape closes the panel only');
   assert.ok(app.includes('.pipeline-details th [data-stage-open="${origin}"]`)?.focus()'), 'focus goes back to the stage button that opened it');
   assert.match(app, /dialog\.addEventListener\('close', \(\) => \{\n\s+settle\(\);\n\s+stageOverlay = null;/, 'closing the pop-up resets the panel');
   assert.match(css, /\.stage-overlay \{ background: #ffffff; opacity: 1;/, 'fully opaque');
   assert.doesNotMatch(renderStageOverlay('build'), /style="/);
+});
+
+test('a stage panel has a header band with its icon, name and live line, in the table\'s words (SP-785)', () => {
+  const at = (iso) => `@${iso}`;
+  const icons = new Set();
+  for (const stage of LOOP_QUEUE_STAGES) {
+    const html = renderStageOverlay(stage.id, 'Every 30 minutes');
+    assert.match(html, /<div class="stage-head"><svg class="stage-icon"[^>]*stroke-width="1"[^>]*aria-hidden="true"/, 'icon in the band');
+    assert.match(html, /<p class="stage-live">Every 30 minutes<\/p>/);
+    assert.equal([...html.matchAll(/<svg class="stage-icon"/g)].length, 4, 'one icon for the band and one per other stage row');
+    icons.add(html.match(/<div class="stage-head"><svg[^>]*>(.*?)<\/svg>/)[1]);
+  }
+  assert.equal(icons.size, 4, 'each stage has its own icon');
+  assert.doesNotMatch(renderStageOverlay('build'), /stage-live/, 'no live line without facts');
+  const stages = [
+    { name: 'Build', logged: true, running: true, lastStart: 't1', interval: 1800 },
+    { name: 'Review', logged: true, nextDue: 't2', interval: 3600 },
+    { name: 'Relay', logged: true, paused: 'Relay', interval: 60 },
+    { name: 'Intake', logged: false, interval: 1800 },
+  ];
+  const live = (id) => stageLiveLine({ stages }, id, at);
+  assert.equal(live('build'), 'Running now, since @t1; wakes every 30 minutes');
+  assert.equal(live('review'), '@t2; wakes every hour');
+  assert.match(live('relay'), /^Paused \(Relay is paused\); wakes every minute$/);
+  assert.equal(live('intake'), 'No passes logged yet; wakes every 30 minutes');
+  for (const bad of [null, {}, { stages: [] }]) assert.equal(stageLiveLine(bad, 'build', at), 'Pipeline Status unavailable');
+  const table = renderPipelineDetails({ stages }, at);
+  assert.ok(table.includes('Running now, since @t1') && table.includes('<td>@t2</td>'), 'the table says the same');
+  const css = drawnCss();
+  assert.match(css, /\.pipeline-details\.stage-open > :not\(\.stage-overlay\) \{ display: none; \}/, 'the table takes no room behind a panel');
+  assert.match(css, /\.stage-head \{[^}]*background: #cceeff/, 'the band is the Pipeline Stages box blue');
+  const app = pageScript();
+  assert.match(app, /if \(event\.pointerType !== 'touch' && !sizeChanged\) hoverClose\(\);/, 'a resize alone does not start the close timer');
 });
 
 test('the pod is a button that opens the Pipeline Status dialog; Escape or Close shut it and focus goes back to the pod (SP-173)', () => {
@@ -1031,7 +1064,7 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.match(draw, /<h2 id="pipeline-status-title">Pipeline Status<\/h2>/);
   assert.match(draw, /<button type="submit" class="btn">Close<\/button>/);
   assert.match(draw, /wirePipeline\(\);/);
-  const wire = app.slice(app.indexOf('function wirePipeline'), app.indexOf('function wirePipeline') + 5200);
+  const wire = app.slice(app.indexOf('function wirePipeline'), app.indexOf('function wirePipeline') + 6200);
   assert.match(wire, /pod\.addEventListener\('click'/);
   assert.match(wire, /fillPipelineDialog\(dialog\);\n\s+dialog\.showModal\(\)/);
   assert.match(wire, /dialog\.showModal\(\)/);
@@ -1040,7 +1073,7 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   // SP-687: resting the pointer on the pod opens it without the backdrop; it closes a moment after the pointer leaves both.
   assert.match(app, /const PIPELINE_HOVER_OPEN_MS = 250;\nconst PIPELINE_HOVER_CLOSE_MS = 500;/);
   assert.match(wire, /part\.addEventListener\('pointerenter'[^\n]*pointerType !== 'touch'\) hoverOpen\(\)/);
-  assert.match(wire, /part\.addEventListener\('pointerleave'[^\n]*pointerType !== 'touch'\) hoverClose\(\)/);
+  assert.match(wire, /part\.addEventListener\('pointerleave'[^\n]*pointerType !== 'touch' && !sizeChanged\) hoverClose\(\)/);
   assert.match(wire, /for \(const part of \[pod, dialog\]\)/, 'the pod and the dialog both hold it open');
   assert.match(wire, /setTimeout\(\(\) => \{\n\s+if \(dialog\.open\) return;\n\s+fillPipelineDialog\(dialog\);[\s\S]*?dialog\.show\(\);[\s\S]*?\n\s+\}, PIPELINE_HOVER_OPEN_MS\)/);
   assert.match(wire, /setTimeout\(\(\) => dialog\.close\(\), PIPELINE_HOVER_CLOSE_MS\)/);
@@ -1049,7 +1082,9 @@ test('the pod is a button that opens the Pipeline Status dialog; Escape or Close
   assert.doesNotMatch(wire, /setAttribute\('style'/, 'no inline style attribute: the page drops it');
   assert.match(css, /dialog\.pipeline-status\.hover \{ position: fixed;/);
   // Rework: the pop-up is wider than the pod, so its left edge is clamped to keep it inside the window.
-  assert.match(wire, /dialog\.show\(\);\n[^\n]*\n\s+dialog\.style\.left = `\$\{Math\.max\(8, Math\.min\(box\.left, window\.innerWidth - dialog\.offsetWidth - 8\)\)\}px`;/, 'left is clamped inside the window');
+  assert.match(wire, /dialog\.show\(\);\n\s+keepHoverInWindow\(\);/, 'left is clamped inside the window after it opens');
+  assert.match(wire, /hoverLeft = Math\.max\(8, Math\.min\(hoverLeft \?\? pod\.getBoundingClientRect\(\)\.left, window\.innerWidth - dialog\.offsetWidth - 8\)\);\n\s+dialog\.style\.left = `\$\{hoverLeft\}px`;/, 'the left edge is set once at opening and kept, moving only to stay in the window');
+  assert.match(wire, /pointerout[\s\S]*?event\.relatedTarget[\s\S]*?hoverClose\(\)/, 'leaving the window closes it even with no move after');
   assert.match(wire, /dialog\.style\.maxWidth = 'calc\(100vw - 16px\)';[\s\S]*?dialog\.show\(\)/, 'and capped to the window width (set from script: a dialog rule may not carry a max-width)');
   // Rework 2: show() puts no dialog in the top layer, so it is lifted above the page's stacked parts and below the banner (z-index 100), and put back on close.
   assert.match(wire, /dialog\.style\.zIndex = '60';\n\s+dialog\.show\(\)/, 'hover-opened pop-up sits above the List header and Console map');

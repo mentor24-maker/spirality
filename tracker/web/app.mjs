@@ -35,7 +35,7 @@
  * an emailed link's own page. The link's token is sent only in a JSON body,
  * never in an address.
  */
-import { forgetBoxPick, PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, renderOfflineStrip, syncHangupStale, filterWaiting, validWaitingChoices, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
+import { forgetBoxPick, PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, stageLiveLine, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, renderOfflineStrip, syncHangupStale, filterWaiting, validWaitingChoices, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
 import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
 import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
@@ -245,6 +245,10 @@ const clockTime = (iso) => lowerMeridiem(new Date(iso).toLocaleTimeString(undefi
 let pipelineState = null;
 /** The stage whose panel is open over the Pipeline Status table (its id), and the table button that first opened it, or null. */
 let stageOverlay = null;
+/** Set by wirePipeline: puts a pop-up opened by hovering back inside the window after it changes size (SP-785). */
+let keepHoverInWindow = null;
+let movedAfterResize = null;
+let leftWindow = null;
 let stageOrigin = null;
 
 /** When a failing stage's failures began, in the page's own time: "9:00 PM" today, "Nov 10, 9:00 PM" before. */
@@ -307,8 +311,10 @@ function fillPipelineDialog(dialog) {
   const held = details.querySelector(':focus');
   const keep = held ? ['data-stage-open', 'data-stage-back'].map((a) => [a, held.getAttribute(a)]).find(([, v]) => v !== null) : null;
   // An open stage panel is drawn over the table, so the once-a-minute redraw keeps it (and the focus in it) as it is.
-  details.innerHTML = renderPipelineDetails(pipelineState, when) + (stageOverlay ? renderStageOverlay(stageOverlay) : '');
+  details.innerHTML = renderPipelineDetails(pipelineState, when) + (stageOverlay ? renderStageOverlay(stageOverlay, stageLiveLine(pipelineState, stageOverlay, when)) : '');
   details.classList.toggle('stage-open', Boolean(stageOverlay));
+  dialog.classList.toggle('stage-open', Boolean(stageOverlay));
+  keepHoverInWindow?.();
   if (keep) details.querySelector(`[${keep[0]}="${keep[1]}"]`)?.focus();
   else if (stageOverlay && !held) details.querySelector('[data-stage-back]')?.focus();
 }
@@ -328,6 +334,7 @@ export function wirePipeline() {
   // has no hover, so a tap still opens it as a click.
   pod.removeAttribute('title');
   let openTimer = null;
+  let hoverLeft = null;
   let closeTimer = null;
   const settle = () => { clearTimeout(openTimer); clearTimeout(closeTimer); };
   const hoverOpen = () => {
@@ -339,16 +346,42 @@ export function wirePipeline() {
       fillPipelineDialog(dialog);
       const box = pod.getBoundingClientRect();
       dialog.classList.add('hover');
+      hoverLeft = null;
       dialog.style.top = `${box.bottom + 4}px`;
       dialog.style.left = `${box.left}px`;
       dialog.style.maxWidth = 'calc(100vw - 16px)';
       // Not in the top layer like showModal(), so lift it above the page's own stacked parts (List header 2, Console map 2+, tile pop-up 40) and below the banner (100).
       dialog.style.zIndex = '60';
       dialog.show();
-      // Keep the whole pop-up inside the window: it is wider than the pod, and fixed, so the page cannot scroll to a cut-off part.
-      dialog.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - dialog.offsetWidth - 8))}px`;
+      keepHoverInWindow();
     }, PIPELINE_HOVER_OPEN_MS);
   };
+  // Keep the whole pop-up inside the window: it is wider than the pod, and fixed, so the page cannot scroll to a cut-off part.
+  // Its left edge is the pod's, whatever the size, so it does not jump when a stage panel narrows it or Back widens it (SP-785).
+  // The left edge is set when it opens and kept through every stage, swap and Back; it moves only if the box would run off the window.
+  keepHoverInWindow = () => {
+    if (!dialog.open || !dialog.classList.contains('hover')) return;
+    hoverLeft = Math.max(8, Math.min(hoverLeft ?? pod.getBoundingClientRect().left, window.innerWidth - dialog.offsetWidth - 8));
+    dialog.style.left = `${hoverLeft}px`;
+  };
+  // A stage panel changes the box's size under a resting pointer, and the browser may then say the pointer left it. That alone
+  // must not start the close timer: it starts only once the pointer itself moves, and is then outside both (SP-785).
+  let sizeChanged = false;
+  document.removeEventListener('pointermove', movedAfterResize);
+  movedAfterResize = (event) => {
+    if (!sizeChanged || event.pointerType === 'touch') return;
+    sizeChanged = false;
+    if (!event.target.closest?.('.pipeline-pod, dialog.pipeline-status')) hoverClose();
+  };
+  document.addEventListener('pointermove', movedAfterResize);
+  // A pointer that goes straight out of the browser window sends no further move: that is a leave, whatever the box did (SP-785).
+  document.removeEventListener('pointerout', leftWindow);
+  leftWindow = (event) => {
+    if (event.relatedTarget || event.pointerType === 'touch') return;
+    sizeChanged = false;
+    hoverClose();
+  };
+  document.addEventListener('pointerout', leftWindow);
   const hoverClose = () => {
     clearTimeout(openTimer);
     if (!dialog.classList.contains('hover')) return;
@@ -357,13 +390,14 @@ export function wirePipeline() {
   };
   for (const part of [pod, dialog]) {
     part.addEventListener('pointerenter', (event) => { if (event.pointerType !== 'touch') hoverOpen(); });
-    part.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch') hoverClose(); });
+    part.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch' && !sizeChanged) hoverClose(); });
   }
   // A stage's name opens its panel over the table; the stage names inside it swap the panel; Back, or the first Escape, returns to the table with focus on the button that opened it.
   const closeStage = (dialog) => {
     const origin = stageOrigin;
     stageOverlay = null;
     stageOrigin = null;
+    sizeChanged = dialog.classList.contains('hover');
     fillPipelineDialog(dialog);
     dialog.querySelector(`.pipeline-details th [data-stage-open="${origin}"]`)?.focus();
   };
@@ -372,6 +406,7 @@ export function wirePipeline() {
     if (open) {
       stageOverlay = open.dataset.stageOpen;
       if (!stageOrigin) stageOrigin = stageOverlay;
+      sizeChanged = dialog.classList.contains('hover');
       fillPipelineDialog(dialog);
       dialog.querySelector('[data-stage-back]')?.focus();
     } else if (event.target.closest?.('[data-stage-back]')) closeStage(dialog);

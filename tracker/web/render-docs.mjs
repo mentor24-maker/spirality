@@ -519,21 +519,35 @@ export const STAGE_RELATIONS = Object.freeze({
   }),
 });
 
+/** Each stage's line icon (SP-785), Lucide at stroke width 1: inbox, hammer, search-check, git-merge. */
+const STAGE_ICONS = Object.freeze({
+  intake: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  build: '<path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>',
+  review: '<path d="m8 11 2 2 4-4"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  relay: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
+});
+
+function stageIcon(id) {
+  return `<svg class="stage-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${STAGE_ICONS[id] ?? ''}</svg>`;
+}
+
 /**
- * One stage's panel in the Pipeline Status pop-up: its name, what it is (the
- * Docs page's copy), then one line per other stage on how they relate, each
- * stage name a button that swaps the panel to that stage, and a Back button.
+ * One stage's panel in the Pipeline Status pop-up: a header band with its icon
+ * and name and, under the name, `live` (the table's own words for its next
+ * pass and how often it wakes, from stageLiveLine; SP-785); what it is (the
+ * Docs page's copy); then one row per other stage, with that stage's icon and
+ * its name as a button that swaps the panel, on how they relate; and Back.
  * Returns '' for a stage id it does not know.
  */
-export function renderStageOverlay(id) {
+export function renderStageOverlay(id, live = '') {
   const stage = LOOP_QUEUE_STAGES.find((s) => s.id === id);
   if (!stage) return '';
-  const lines = LOOP_QUEUE_STAGES.filter((o) => o.id !== id).map((o) => `<li><button type="button" class="link" data-stage-open="${escapeHtml(o.id)}">${escapeHtml(o.name)}</button>: ${escapeHtml(STAGE_RELATIONS[id]?.[o.id] ?? '')}</li>`).join('');
+  const lines = LOOP_QUEUE_STAGES.filter((o) => o.id !== id).map((o) => `<li>${stageIcon(o.id)}<span><button type="button" class="link" data-stage-open="${escapeHtml(o.id)}">${escapeHtml(o.name)}</button>: ${escapeHtml(STAGE_RELATIONS[id]?.[o.id] ?? '')}</span></li>`).join('');
   return `<section class="stage-overlay" aria-labelledby="stage-overlay-title">
-    <h3 id="stage-overlay-title">${escapeHtml(stage.name)}</h3>
+    <div class="stage-head">${stageIcon(id)}<div><h3 id="stage-overlay-title">${escapeHtml(stage.name)}</h3>${live ? `<p class="stage-live">${escapeHtml(live)}</p>` : ''}</div></div>
     <p>${escapeHtml(stage.copy)}</p>
     <h4>How ${escapeHtml(stage.name)} Relates to the Other Stages</h4>
-    <ul>${lines}</ul>
+    <ul class="stage-relations">${lines}</ul>
     <div class="row"><button type="button" class="btn" data-stage-back>Back</button></div>
   </section>`;
 }
