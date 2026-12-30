@@ -166,7 +166,7 @@ test('Quiet Days Before Moving: a number box from 0 to 30 with no not-yet line, 
     assert.match(own, /<h4>Wake Times<\/h4>/, 'the home project keeps its other controls');
   } finally { await f.cleanup(); }
   const app = pageScript();
-  assert.match(app, /const numeric = \['seconds', 'count', 'days', 'gigabytes', 'percent', 'hours'\]\.includes\(tr\.dataset\.kind\);/);
+  assert.match(app, /const numeric = \['seconds', 'count', 'days', 'gigabytes', 'percent', 'hours', 'dollars'\]\.includes\(tr\.dataset\.kind\);/);
 });
 
 test('Disk Space: two GB boxes on the tracker\'s home project only, with no not-yet line (SP-447)', async () => {
@@ -180,6 +180,20 @@ test('Disk Space: two GB boxes on the tracker\'s home project only, with no not-
     assert.doesNotMatch(group, /do not use this yet/, 'the heartbeat uses it already');
     const other = renderPipelineControls({ ...alpha, own: false });
     assert.doesNotMatch(other, /Disk Space|disk\.warn-gb/, 'one machine, one watch: only the home project shows it');
+  } finally { await f.cleanup(); }
+});
+
+test('Paid API Key: one dollar box on the tracker\'s home project only (SP-890)', async () => {
+  const f = await fixture();
+  try {
+    const { body } = await f.call('GET', '/pipeline-controls');
+    const alpha = body.projects.find((p) => p.project.slug === 'alpha');
+    const own = renderPipelineControls({ ...alpha, own: true });
+    assert.match(own, /<h4>Paid API Key<\/h4>\s*<table class="controls"><tbody><tr data-control="paid-api\.daily-limit" data-kind="dollars">[\s\S]*?Daily API Limit \(\$\)[\s\S]*?type="number" min="0" max="1000" step="1" value="50"[\s\S]*?\$50/);
+    assert.doesNotMatch(renderPipelineControls({ ...alpha, own: false }), /Paid API Key|paid-api\.daily-limit/, 'one key, one limit: only the home project shows it');
+    const limit = alpha.controls.find((c) => c.key === 'paid-api.daily-limit');
+    assert.equal(controlValueText({ ...limit, value: '0' }), '$0 (no paid use)');
+    assert.equal(controlValueText({ ...limit, value: '1000' }), '$1,000');
   } finally { await f.cleanup(); }
 });
 
@@ -281,8 +295,8 @@ test('npm run clickup -- settings prints every control as name=value, defaults i
     const lines = r.out.trim().split('\n');
     assert.equal(lines.length, f.store.pipelineSettings('alpha').length);
     assert.ok(lines.every((l) => /^[a-z.-]+=[^\s]+$/.test(l)), r.out);
-    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'disk.clean-gb=50', 'disk.hold-build-gb=20', 'disk.hold-all-gb=10', 'disk.resume-gb=25', 'memory.warn-pct=20', 'memory.alarm-pct=10', 'quiet.hours=2']) assert.ok(lines.includes(l), l);
-    assert.match(r.err, /24 pipeline control\(s\) for alpha, 1 changed from the default/);
+    for (const l of ['wake.loop-build=900', 'wake.relay=600', 'paused=off', 'wip-cap=5', 'model.loop-review=default', 'release.quiet-days=0', 'disk.warn-gb=20', 'disk.alarm-gb=5', 'disk.clean-gb=50', 'disk.hold-build-gb=20', 'disk.hold-all-gb=10', 'disk.resume-gb=25', 'memory.warn-pct=20', 'memory.alarm-pct=10', 'quiet.hours=2', 'paid-api.daily-limit=50']) assert.ok(lines.includes(l), l);
+    assert.match(r.err, /25 pipeline control\(s\) for alpha, 1 changed from the default/);
     const missing = await f.door('nope', 'settings');
     assert.equal(missing.code, 1);
     assert.equal(missing.out, '');

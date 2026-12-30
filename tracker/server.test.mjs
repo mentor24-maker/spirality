@@ -5225,7 +5225,7 @@ test('pipeline controls: anyone signed in reads them, defaults marked; the opera
     assert.equal(read.status, 200);
     assert.deepEqual(control(read.body, 'wake.loop-build'), { ...control(read.body, 'wake.loop-build'), value: '1800', isDefault: true });
     assert.equal(read.body.canChange, false, 'a loop may never change its own controls');
-    assert.deepEqual(read.body.groups.map((g) => g.wiredBy), [null, null, null, null, null, null, null, null, null]);
+    assert.deepEqual(read.body.groups.map((g) => g.wiredBy), [null, null, null, null, null, null, null, null, null, null]);
     // This tracker reads no loop logs, so no wake time claims what its lane used (SP-236).
     assert.deepEqual([control(read.body, 'wake.loop-build').used, control(read.body, 'wake.loop-build').inEffect], [null, null]);
     assert.equal(control(read.body, 'wip-cap').used, undefined, 'only a wake time has a value last used');
@@ -5311,6 +5311,49 @@ test('Disk Space: set on the tracker\'s home project only, refused 409 elsewhere
     assert.equal(other.status, 409, other.text);
     assert.match(other.body.message, /"Disk Space" is set on the tracker's home project only/);
     assert.equal(f.store.pipelineSettingChanges('alpha').length, 0, 'the refusal wrote nothing');
+  } finally { await f.cleanup(); }
+});
+
+test('Paid API spend: every project\'s paid_api rows add up to one figure against the home project\'s limit, which only its operator sets (SP-890)', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'home', name: 'Home', prefix: 'HO', operator: f.human.id });
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    const clock = Date.parse('2026-12-30T22:00:00Z'); // 3 PM Mountain
+    const at = await f.serve(f.store, { ownProject: 'home', now: () => clock });
+    const ask = (more = {}) => f.call('GET', '/paid-api-spend', { at, ...more });
+    const put = (slug, token, value) => f.call('PUT', '/pipeline-controls/' + slug, { at, token, body: { setting: 'paid-api.daily-limit', value } });
+    // 1,000,000 output tokens on Opus 5.6 is $20.
+    const spend = (project, when, over = {}) => f.store.addUsage({ project, at: when, action: '/loop-build', model: 'claude-opus-5-6', output: 1000000, account: 'paid_api', actor: f.machine.id, ...over });
+
+    assert.deepEqual((await ask()).body, { verdict: 'open', today: '0.00', month: '0.00', limit: 50, secondsToMidnight: 9 * 3600, unknownModels: [], pricesReadOn: '2026-12-30' });
+    spend('alpha', '2026-12-30T07:00:00Z'); // midnight Mountain: today
+    spend('beta', '2026-12-30T20:00:00Z', { account: 'PAID_API' });
+    spend('alpha', '2026-12-30T06:59:59Z'); // a second before: yesterday, this month
+    spend('alpha', '2026-12-01T07:00:00Z'); // the month's first second
+    spend('alpha', '2026-12-01T06:59:59Z'); // November
+    spend('alpha', '2026-12-30T20:00:00Z', { account: 'richbenvin' });
+    spend('alpha', '2026-12-30T20:00:00Z', { account: null });
+    const both = (await ask()).body;
+    assert.deepEqual([both.verdict, both.today, both.month], ['open', '40.00', '80.00']);
+    assert.deepEqual(Object.keys(both).sort(), ['limit', 'month', 'pricesReadOn', 'secondsToMidnight', 'today', 'unknownModels', 'verdict'], 'totals only, no project\'s rows');
+
+    // Only the home project's operator, as a person, moves the limit.
+    assert.equal((await put('home', f.machineToken, '40')).status, 403, 'a machine sign-in');
+    const other = await put('alpha', f.humanToken, '40');
+    assert.equal(other.status, 409, other.text);
+    assert.match(other.body.message, /"Paid API Key" is set on the tracker's home project only: every project shares one key and one limit/);
+    assert.equal((await ask()).body.limit, 50, 'a refusal changes nothing');
+    const saved = await put('home', f.humanToken, '40');
+    assert.equal(saved.status, 200, saved.text);
+    assert.deepEqual(saved.body.saved, { setting: 'paid-api.daily-limit', from: '50', to: '40', changed: true });
+    assert.equal((await ask()).body.verdict, 'closed', 'spend equal to the limit');
+
+    spend('beta', '2026-12-30T21:00:00Z', { model: 'claude-next-9' });
+    assert.deepEqual((await ask()).body.unknownModels, ['claude-next-9']);
+
+    const lost = await f.serve(f.store, {});
+    assert.equal((await f.call('GET', '/paid-api-spend', { at: lost })).status, 503, 'a tracker that does not know its home cannot say');
   } finally { await f.cleanup(); }
 });
 

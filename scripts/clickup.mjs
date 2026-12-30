@@ -128,6 +128,7 @@ import passClaim from '../lib/passClaim.js';
 import passTimeout from '../lib/passTimeout.js';
 import { readHealthReport, reportIsStale } from '../lib/healthReport.mjs';
 import { settingsPauseVerdict } from '../lib/pipelinePause.js';
+import paidApiSpend from '../lib/paidApiSpend.js';
 import { capInForce, wipCheckVerdict, unknownVerdict } from '../lib/wipCheck.js';
 import {
   BUILD_SKILL, buildLockPath, lockState, writesMarker, seatGate, handbackDestination, leftoverWorktrees, markerBlocksClaim, handbackNote,
@@ -310,6 +311,10 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
                                                   what one Claude session spent, per model, from its transcript, onto the API
                                                   Usage report (SP-398), read back. Exit 0 recorded (or already was) / 2 no
                                                   transcript or nothing spent / 1 a write failed
+  paid-api-spend                                  read-only: may a lane spend on the paid Claude API key? One line, estimated dollars over every
+                                                  project: "open <today> <month> <limit>", or "closed <seconds to midnight Mountain> <today>
+                                                  <month> <limit>" at or over the Settings page's Daily API Limit ($). Exit 0 answered /
+                                                  1 could not tell, and neither word is printed (SP-890)
   pr-files-refresh [--dry-run]                    the relay's step: re-read each open pull request's files when its branch
                                                   moved, forget merged or closed ones. Exit 1 if any read or write failed
   verdict --task <id> --pass --commit <sha>|--fail --if-status "In review" [--body-file <f|->] [--no-guard] [--fourth-round-anyway]
@@ -2735,6 +2740,27 @@ if (cmd === 'whoami') {
   }
   reportLimits();
   process.exit(failed ? 1 : 0);
+
+} else if (cmd === 'paid-api-spend') {
+  // Asked by a lane's sign-in before a pass on the paid key (SP-890): is
+  // today's spend under the daily limit? The tracker adds it up over every
+  // project (lib/paidApiSpend.js). Anything but a whole answer is exit 1 with
+  // nothing on standard output: money is never spent on a guess.
+  const cannotTell = (why) => {
+    console.error(`paid-api-spend FAILED: ${why}. The key must not be used on this answer.`);
+    reportLimits();
+    process.exit(1);
+  };
+  let out;
+  try { out = await tracker.paidApiSpend(); } catch (err) { cannotTell(`the tracker could not be reached (${err.message})`); }
+  if (out.unsupported) cannotTell(out.json?.err ?? 'this tracker keeps no API usage');
+  if (!out.res.ok) cannotTell(`the tracker did not say (HTTP ${out.res.status}${out.json?.message ? `: ${out.json.message}` : ''})`);
+  const line = paidApiSpend.answerLine(out.json);
+  if (!line) cannotTell('the tracker answered something that is not a spend figure');
+  console.log(line);
+  const unknown = Array.isArray(out.json.unknownModels) ? out.json.unknownModels : [];
+  if (unknown.length) console.error(`paid-api-spend: no list price is known for ${unknown.join(', ')}, so it was priced at the dearest known rate (lib/paidApiSpend.js).`);
+  reportLimits();
 
 } else if (cmd === 'pr-files') {
   // Read-only (SP-349): which files each open pull request changes, as the

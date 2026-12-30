@@ -454,6 +454,13 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, r
     /** Record one API usage row (`{ at, action, model, ticket, input, output, cacheWrite, cacheRead, session, account }`); the answer is the row as stored, 409 when the session already has one for that model. */
     recordUsage: (body) => call('POST', `/projects/${encodeURIComponent(project)}/usage`, body),
 
+    /**
+     * What the paid API key has spent today and this month over every
+     * project, and whether more is allowed (SP-890): `{ verdict, today,
+     * month, limit, secondsToMidnight, unknownModels }`. Read-only.
+     */
+    paidApiSpend: () => call('GET', '/paid-api-spend'),
+
     /** The tracker has no spaces: its one "list" is the configured project. */
     listsInSpace: async () => ({ res: { ok: true, status: 200, headers: { get: () => null } }, json: { lists: [{ id: project, name: `${project} (tracker project)` }] }, text: '' }),
     foldersInSpace: async () => ({ res: { ok: true, status: 200, headers: { get: () => null } }, json: { folders: [] }, text: '' }),
