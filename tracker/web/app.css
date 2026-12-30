@@ -123,7 +123,7 @@
   /* The phone page (/mlist): the smallest a finger can hit (Apple's 44 points). */
   --tap-target: 44px;
   --tile-ribbon-height: 1.5rem;
-  --tile-band-height: 0.4rem;
+  --tile-band-height: 0.25rem;
   --tile-ribbon-backing: color-mix(in srgb, var(--bg-surface) 75%, transparent);
   --tile-fact-size: clamp(0.66rem, 11cqw, var(--text-xs)); /* cqw: a share of the ribbon's own width */
   --tile-prefix-size: 3.4rem;
@@ -1296,7 +1296,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-tiny .tile-picture { position: absolute; inset: 0; }
 .tile-tiny .tile-logo, .tile-compact .tile-logo { max-width: 90%; max-height: 90%; }
 .tile-tiny .tile-prefix { display: none; }
-.tile-tiny .tile-number { font-size: var(--text-xs); line-height: var(--leading-tight); text-align: center; }
+.tile-tiny .tile-number { font-size: var(--text-xs); line-height: 1; text-align: center; }
 .tile.more { overflow: visible; display: block; }
 .tile.more summary { display: flex; align-items: center; justify-content: center; height: 100%; font-size: var(--text-sm); font-weight: 700; cursor: pointer; list-style: none; text-align: center; }
 .tile.more summary::-webkit-details-marker { display: none; }

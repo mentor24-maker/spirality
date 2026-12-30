@@ -1674,7 +1674,7 @@ test('SP-792: a Live tile (no data-fill) shows no ribbon on a compact or tiny ti
   assert.match(css, /\.tile-compact \.tile-facts:not\(\[data-fill\]\), \.tile-tiny \.tile-facts:not\(\[data-fill\]\) \{ display: none; \}/);
   assert.match(css, /\.tile-compact \.tile-number, \.tile-tiny \.tile-number \{ top: 0; bottom: 0;/);
   assert.match(css, /\.tile-compact:has\(\.tile-facts\[data-fill\]\) \.tile-number \{ bottom: 1\.5rem; \}/);
-  assert.match(css, /\.tile-tiny:has\(\.tile-facts\[data-fill\]\) \.tile-number \{ bottom: 0\.4rem; \}/);
+  assert.match(css, /\.tile-tiny:has\(\.tile-facts\[data-fill\]\) \.tile-number \{ bottom: 0\.25rem; \}/);
   for (const size of ['tile-compact', 'tile-tiny']) {
     const html = renderConsoleTile(consoleTicket({ status: 'Live' }), ALPHA, CONSOLE_NOW, { size });
     assert.match(html, /<span class="tile-facts">/);
