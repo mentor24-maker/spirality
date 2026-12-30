@@ -121,6 +121,9 @@ source "$REPO/scripts/lib/relay_watchdogs.sh"
 # request. A copy of this runner without the file runs on without it.
 # shellcheck source=lib/relay_dependabot_tickets.sh
 [ -f "$REPO/scripts/lib/relay_dependabot_tickets.sh" ] && source "$REPO/scripts/lib/relay_dependabot_tickets.sh"
+# The hourly rulebook step (SP-870): a catch-up ticket when the project's copy of the shared UX rulebook is behind.
+# shellcheck source=lib/relay_rulebook_tickets.sh
+[ -f "$REPO/scripts/lib/relay_rulebook_tickets.sh" ] && source "$REPO/scripts/lib/relay_rulebook_tickets.sh"
 # The monthly audit card (SP-851). A copy of this runner without the file runs on without it.
 # shellcheck source=lib/relay_audit_cards.sh
 [ -f "$REPO/scripts/lib/relay_audit_cards.sh" ] && source "$REPO/scripts/lib/relay_audit_cards.sh"
@@ -481,6 +484,16 @@ fi
 # A dry run prints what it would file and writes nothing.
 if declare -F run_relay_dependabot_tickets >/dev/null; then
   run_relay_dependabot_tickets "$RUN_DIR" "${RELAY_DEPENDABOT_LIMIT_SECONDS:-300}" ${DRY_RUN:+--dry-run}
+fi
+
+# Then, at most once an hour, a catch-up ticket when the shared UX rulebook has
+# changed since the commit this project records (SP-870, `node
+# scripts/rulebook_tickets.mjs`). It runs on every wake (the script itself says
+# "already done" in one line inside the hour), under its own time limit, and
+# never changes this pass's verdict or stops it: a failure is FAILED lines, one
+# failed-job alarm and a retry next pass. A dry run writes nothing.
+if declare -F run_relay_rulebook_tickets >/dev/null; then
+  run_relay_rulebook_tickets "$RUN_DIR" "${RELAY_RULEBOOK_LIMIT_SECONDS:-300}" ${DRY_RUN:+--dry-run}
 fi
 
 # Then the monthly audit card (SP-851): a card asking Dane whether to audit this

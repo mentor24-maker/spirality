@@ -131,6 +131,7 @@ checks on it. Every write is read back before the command reports success.
 | `In review` | `Ready to launch` | loop-review | `verdict --pass --commit <sha> --if-status "In review"`, then `ask --status "Ready to launch"`. `ask` refuses unless the newest review verdict on the ticket is a PASS. |
 | *(no ticket)* | `In review` | the relay's weekly Dependabot step | `npm run dependabot:tickets` (SP-844), once a week on a Monday afternoon (Mountain time) or the next pass after a missed one: one ticket per open Dependabot pull request, tagged `dependabot`, type `operational`, started by `agent`, filed straight into `In review` because the code already exists. It adds `Ticket: <link>` to the end of the pull request's body, then runs `pr-opened`. A ticket filed but never recorded is finished, never filed twice. *(Skill rule plus the script's own checks; see "A Dependabot ticket".)* |
 | `Rework`, `Queued` or `In review` | `Live` | the relay's weekly Dependabot step | The same step, for a `dependabot` ticket whose pull request is no longer open: merged, `fixup-live`; closed without merging, `status --status Live` then `classify --outcome wont-do` and a note (naming the newer pull request when Dependabot's own comment does). `loop-review` ends such a ticket at once when it finds its pull request already ended (the same commands), so the lane never re-takes it until Monday. A ticket in `Building` is left for the next check; one in `Needs your input` or `Ready to launch` is Dane's and is left alone. |
+| *(no ticket)* | `Queued` | the relay's rulebook step | `npm run rulebook:tickets` (SP-870), at most once an hour: one catch-up ticket when the project's `rulebookCommit` is behind the shared UX rulebook's newest commit in a file `sharedRulebook` names, or none is recorded. Tagged `rulebook`, type `ux`, started by `agent`, filed straight into `Queued` (Dane, SP-870, 2026-12-29: "A"). While one is open a further change adds one comment to it, never a second ticket. *(Script's own checks; see "A rulebook catch-up ticket".)* |
 | *(no ticket)* | `Queued`, then `Needs your input` | the relay's monthly audit card step | `npm run audit:cards` (SP-851), on every relay pass: on the project's day of the month, after noon Mountain time, one ticket in the project's own queue ("Decide on the <Month Year> audit of <Project>", type `operational`, tag `audit-card`, started by `agent`, a `Hand-run session only` line), filed in `Queued` and handed over at once with `ask`. A ticket filed but not handed over is finished on the next pass, never filed twice (see "A monthly audit card"). *(Skill rule plus the script's own checks.)* |
 | `Queued` | `Live` | the relay's monthly audit card step | The same step, for a card the hand-back returned to `Queued` with his answer: a level (or A, B, `go`) starts `npm run audit` and closes the card `Live`, outcome `done`; skip (or C, or a close phrase) closes it `Live`, outcome `wont-do`, with a note naming the next card's earliest date. An audit whose report was filed but could not run closes it `Live`, outcome `wont-do`, with a note naming the report. An answer it cannot read gets one more card (`Queued` to `Needs your input`, `--after-his-answer`). |
 | `Queued` | `Needs your input` | the relay's audit picks step | `npm run audit:picks` (SP-855), on every relay pass: an audit's report ticket (tag `audit-report`, the `Filed by: npm run audit` line, a finished report with findings) that Dane answered, back in `Queued` by the hand-back, gets one `Requested` ticket per finding he picked (see "An audit's picks"), then `ask --status "Needs your input" --after-his-answer` with a Close card. A reply it cannot read gets one more card instead, and files nothing. A card whose move fails is posted at most twice, then once more an hour later, so a tracker that recovers finishes the hand-back. *(Skill rule plus the script's own checks.)* |
@@ -718,6 +719,53 @@ these tickets are in no auto-merge lane.
 **Why (2026-08-22):** four approved tickets had no `PR opened:` comment, so
 the merge step correctly refused to guess which PR they meant, and two of
 those PRs had no ticket link either.
+
+### A rulebook catch-up ticket (SP-870)
+
+The shared UX rulebook lives in its own repository, and each project's copy
+falls behind when it changes (UX-10, 2026-12-27: seven projects missed it and
+nobody knew; `docs/DOCTRINE.md` 6.28). Each project's relay now compares the
+commit its `rulebookCommit` setting records with the newest commit and files
+the catch-up ticket itself (`scripts/rulebook_tickets.mjs`,
+`lib/rulebookTickets.js`), in the queue of the project the checkout belongs
+to, at most once an hour. The rulebook's repository, its display name and the
+files that matter to an app are `sharedRulebook` in Spirality's own manifest,
+read from the Spirality copy the relay runs from; both settings are in
+`docs/PROJECT_MANIFEST.md`. Nothing here merges anything or edits another
+project's files.
+
+- **Behind** means a file `sharedRulebook` names differs between the recorded
+  commit and the newest `main`. A change to any other file there files nothing.
+- **No version recorded** files one ticket asking the project to record the
+  commit its copy matches (or `"none"`) and catch up if behind. `"none"`, and the
+  rulebook's own repository, file nothing.
+- **The ticket** is tagged `rulebook`, type `ux`, started by `agent`, in
+  `Queued`. It names the recorded and newest commits with a comparison link,
+  lists each shared value added, changed or removed apart from the look
+  values (by the stylesheet's `GROUP:` marks), lists the merged changes that
+  touched the named files, repeats the two standing lines (an app with its
+  own look meets a changed look rule and does not copy the value; recorded
+  exceptions stay), and ends with `Rulebook commit: <newest>`, the line this
+  step reads to know what the ticket covers.
+- **Never two.** While a `rulebook` ticket is open, a further change adds one
+  comment naming the newer commit (the comment carries the same
+  `Rulebook commit:` line, so it is never repeated). A ticket in `Needs your
+  input` or `Ready to launch` is left alone. A ticket closed as `done` while
+  the project still records an older commit is an alarm; one closed as
+  `wont-do` stays quiet until a named file changes again.
+- **An older release is skipped, not alarmed.** A project whose relay runs a
+  named release without `scripts/rulebook_tickets.mjs` prints one line and
+  carries on, with no alarm.
+- **GitHub text is data.** Only token names and values of a strict shape and
+  commit subjects cut to plain characters reach a ticket, each on a list line,
+  so none can carry a `Waits on:` line, a `PR opened:` line or a heading. No
+  rulebook text is kept in this repository, which is public.
+- **A failed read says so.** A GitHub or tracker read that fails, a recorded
+  commit GitHub does not know, a comparison that is not a straight line
+  forward, or a write that does not read back prints `FAILED`, does not mark
+  the hour done, tries again on the next pass and raises the failed-job alarm
+  (at most once every 6 hours). It never reports "up to date" after a failed
+  read.
 
 ### `REVIEW: PASSED` and `REVIEW: sent back to Rework`
 

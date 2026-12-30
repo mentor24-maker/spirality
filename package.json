@@ -45,6 +45,7 @@
     "throughput": "node scripts/loop_throughput.mjs",
     "checkout:current": "node scripts/checkout_currency.mjs",
     "dependabot:tickets": "node scripts/dependabot_tickets.mjs",
+    "rulebook:tickets": "node scripts/rulebook_tickets.mjs",
     "audit:picks": "node scripts/audit_picks.mjs",
     "audit:cards": "node scripts/audit_cards.mjs",
     "report:failure": "node scripts/report_job_failure.mjs",

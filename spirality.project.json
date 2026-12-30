@@ -34,6 +34,8 @@
   "autoMergeLanes": ["A"],
   "rebuildableIgnored": ["*.log", "sites/tracker-page/.vercel"],
   "usageLimitSleep": true,
+  "sharedRulebook": { "name": "Alphire UX", "repo": "Alphire-AI-Agency/alphire-ux", "files": ["css/tokens.css", "docs/RULEBOOK.md"] },
+  "rulebookCommit": "645b647abfc026788b9220ad39cb2d42da56ae8b",
   "audit": { "changesOnly": true },
   "operatorName": "Dane",
   "projectSlug": "spirality",
