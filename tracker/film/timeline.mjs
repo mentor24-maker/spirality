@@ -15,7 +15,13 @@ import { REPORT_TYPES, mountainMidnight, recentTasksOf } from '../pageData-repor
 import { addDays, mountainDate } from '../progressReport.mjs';
 
 /** A refusal with a plain sentence: the command prints it and stops. */
-export class FilmError extends Error {}
+export class FilmError extends Error {
+  /** `code` is the exit code the command ends with: 2 for a refused choice, 3 for another film being made, 4 for a full disk. */
+  constructor(message, code = 2) {
+    super(message);
+    this.code = code;
+  }
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The longest range, the same as GET /reports: two years and the hour a clock change adds. */
@@ -253,7 +259,7 @@ export function buildTimeline({ store, importedIds = new Set(), filters, now }) 
   const shown = picked.filter((p) => used.has(p.slug));
   // Only a project with imported tickets has guessed moves; the others are exact from their first ticket.
   const guessed = picked.filter((p) => ofType.some((r) => r.p.slug === p.slug && r.imported));
-  const approximate = guessed.some((p) => exactFrom[p.slug] != null && edges.from < exactFrom[p.slug]);
+  const approximate = guessed.some((p) => exactFrom[p.slug] == null || edges.from < exactFrom[p.slug]);
   const named = filters.project == null ? null : projects.find((p) => p.slug === filters.project).name;
   return {
     fromMs: edges.from,

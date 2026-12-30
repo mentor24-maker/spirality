@@ -17,7 +17,20 @@ import { join } from 'node:path';
 
 const HERE = import.meta.dirname;
 const WEB = join(HERE, '..', 'web');
-const MIME = { mjs: 'text/javascript', js: 'text/javascript', css: 'text/css', html: 'text/html', json: 'application/json', png: 'image/png' };
+const MIME = { mjs: 'text/javascript', js: 'text/javascript', css: 'text/css', html: 'text/html', json: 'application/json', png: 'image/png', svg: 'image/svg+xml' };
+/** How long one call to Chrome may take before the run fails (a frozen browser must not hold the lock for ever). */
+export const CALL_LIMIT_MS = 120000;
+
+/** A logo's own content type, from its first bytes (logos are saved without a file extension). */
+export function logoType(body) {
+  const head = body.subarray(0, 512).toString('latin1').trimStart();
+  if (body[0] === 0x89 && body[1] === 0x50) return 'image/png';
+  if (body[0] === 0xff && body[1] === 0xd8) return 'image/jpeg';
+  if (head.startsWith('GIF8')) return 'image/gif';
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp';
+  if (/^(<\?xml|<svg|<!--|<!doctype svg)/i.test(head)) return 'image/svg+xml';
+  return 'application/octet-stream';
+}
 
 /** The browsers and ffmpeg processes this run started: [child, name]. */
 const children = new Set();
@@ -32,8 +45,12 @@ export const chromePath = () => findProgram('FILM_CHROME', ['/Applications/Googl
 export const ffmpegPath = () => findProgram('FILM_FFMPEG', ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg']);
 export const ffprobePath = () => findProgram('FILM_FFPROBE', ['/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe', '/usr/bin/ffprobe']);
 
+/** Set once the run is shutting down: nothing new may be started after that. */
+let stopping = false;
+
 /** Start a child in its own process group so its helpers go with it, and remember it. */
 export function start(command, args, options) {
+  if (stopping) throw new Error('the run is stopping');
   const child = spawn(command, args, { detached: true, ...options });
   children.add(child);
   child.once('close', () => children.delete(child));
@@ -55,7 +72,18 @@ export async function stopChildren() {
       try { process.kill(target, 'SIGKILL'); } catch { /* already gone */ }
     }
   }
-  children.clear();
+  for (const child of live) children.delete(child);
+}
+
+/** The end of a run: refuse any new browser, then stop what is left until nothing this run started remains. */
+export async function shutDown() {
+  stopping = true;
+  for (let i = 0; i < 10 && children.size; i++) await stopChildren();
+}
+
+/** Let a new run start things again (a test, or a second run in one process). */
+export function resetStopping() {
+  stopping = false;
 }
 
 /**
@@ -70,10 +98,11 @@ export async function serve(workDir) {
       if (url.includes('..')) throw new Error('no');
       const file = url.startsWith('/web/') ? join(WEB, url.slice(5))
         : url === '/film/film.html' ? join(HERE, 'film.html')
-          : url.startsWith('/film/') ? join(workDir, url.slice(6)) : null;
+          : url === '/film/timeline.json' ? join(workDir, 'timeline.json')
+            : /^\/film\/logos\/[a-z0-9_-]+$/i.test(url) ? join(workDir, url.slice(6)) : null; // never the run's copy of the database
       if (!file) throw new Error('no');
       const body = await readFile(file);
-      res.writeHead(200, { 'content-type': MIME[file.split('.').pop()] ?? 'image/png' });
+      res.writeHead(200, { 'content-type': url.startsWith('/film/logos/') ? logoType(body) : (MIME[file.split('.').pop()] ?? 'application/octet-stream') });
       res.end(body);
     } catch {
       res.writeHead(404);
@@ -117,7 +146,9 @@ async function openPage(workDir, index, url) {
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id) {
-      const [ok, no] = waiting.get(d.id);
+      const call = waiting.get(d.id);
+      if (!call) return; // answered after its time limit
+      const [ok, no] = call;
       waiting.delete(d.id);
       if (d.error) no(new Error(d.error.message)); else ok(d.result);
     } else if (d.method === 'Runtime.exceptionThrown') {
@@ -127,8 +158,10 @@ async function openPage(workDir, index, url) {
   };
   const cdp = (method, params = {}) => new Promise((ok, no) => {
     if (pageError) return no(pageError);
-    waiting.set(++id, [ok, no]);
-    ws.send(JSON.stringify({ id, method, params }));
+    const mine = ++id;
+    const timer = setTimeout(() => { waiting.delete(mine); no(new Error(`Chrome stopped answering (${method} took over ${CALL_LIMIT_MS / 1000} seconds)`)); }, CALL_LIMIT_MS);
+    waiting.set(mine, [(v) => { clearTimeout(timer); ok(v); }, (e) => { clearTimeout(timer); no(e); }]);
+    ws.send(JSON.stringify({ id: mine, method, params }));
   });
   await cdp('Runtime.enable');
   await cdp('Page.enable');

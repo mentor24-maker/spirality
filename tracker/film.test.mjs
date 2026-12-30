@@ -14,6 +14,7 @@ import { openStore } from './store.mjs';
 import { mountainMidnight, reportsOf } from './pageData-reporting.mjs';
 import { FilmError, buildTimeline, captionOf, edgesOf, historySeconds, readFilters } from './film/timeline.mjs';
 import { compareNumbers, numbersFromRows } from './film/check.mjs';
+import { findProgram, logoType, resetStopping, shutDown, start } from './film/render.mjs';
 import { KEEP_FILMS, clearDeadWork, dropLock, listFilms, pruneFilms, removeFolder, takeLock } from './film/make.mjs';
 
 const projects = [{ slug: 'starcaster', name: 'Starcaster' }, { slug: 'spirality', name: 'Spirality' }];
@@ -233,7 +234,7 @@ test('a second run is refused while the first holds the lock, and a lock left by
   const dir = mkdtempSync(join(tmpdir(), 'film-lock-'));
   try {
     takeLock(dir, 111, () => true, '', () => '');
-    assert.throws(() => takeLock(dir, 222, (pid) => pid === 111, '', () => ''), (err) => err instanceof FilmError && /^STOPPED: a film is already being made \(process 111\)/.test(err.message));
+    assert.throws(() => takeLock(dir, 222, (pid) => pid === 111, '', () => ''), (err) => err instanceof FilmError && err.code === 3 && /^STOPPED: a film is already being made \(process 111\)/.test(err.message));
     assert.equal(readFileSync(join(dir, '.lock'), 'utf8'), '111', 'the first run\'s lock is untouched (no start time to record in this test)');
     dropLock(dir, 222);
     assert.ok(existsSync(join(dir, '.lock')), 'a run never drops a lock that is not its own');
@@ -310,4 +311,33 @@ test('nothing in the film code names a personal path', () => {
   assert.match(readFileSync(new URL('./film/render.mjs', import.meta.url), 'utf8'), /--use-mock-keychain/);
   assert.doesNotMatch(readFileSync(new URL('./film/render.mjs', import.meta.url), 'utf8'), /\benv\s*:/, 'Chrome is started with the usual environment, never a changed HOME');
   assert.match(make, /setPriority/);
+});
+
+test('a stop refuses new browsers and leaves none of the ones already started', async () => {
+  resetStopping();
+  const first = start(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  const second = start(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  // A worker that starts another browser while the stop is under way must not escape it.
+  const late = new Promise((resolve) => setTimeout(() => { try { resolve(start(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })); } catch (err) { resolve(err); } }, 50));
+  await shutDown();
+  const outcome = await late;
+  for (const child of [first, second, ...(outcome instanceof Error ? [] : [outcome])]) {
+    assert.ok(child.exitCode !== null || child.signalCode !== null, 'every child this run started is stopped');
+  }
+  assert.throws(() => start(process.execPath, ['-e', '0'], { stdio: 'ignore' }), /the run is stopping/);
+  resetStopping();
+});
+
+test('a logo keeps its own content type, an SVG included', () => {
+  assert.equal(logoType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')), 'image/svg+xml');
+  assert.equal(logoType(Buffer.from('<?xml version="1.0"?><svg/>')), 'image/svg+xml');
+  assert.equal(logoType(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0])), 'image/png');
+  assert.equal(logoType(Buffer.from([0xff, 0xd8, 0xff, 0])), 'image/jpeg');
+  assert.equal(findProgram('FILM_NOT_SET_ANYWHERE', []), null);
+});
+
+test('the drawing sets a project name as text, never as page code', () => {
+  const html = readFileSync(new URL('./film/film.html', import.meta.url), 'utf8');
+  assert.ok(!/\$\{proj\.get\(slug\)\.name\}/.test(html), 'a project name is never put into a template string for innerHTML');
+  assert.match(html, /querySelector\('span'\)\.textContent=proj\.get\(slug\)\.name/);
 });

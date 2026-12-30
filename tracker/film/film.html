@@ -113,7 +113,7 @@ const a_count={}; const els=new Map(), mels={};
 const fmtD=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',month:'long',day:'numeric'}),fmtW=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',weekday:'long'}),fmtH=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',hour:'numeric'});
 const $=i=>document.getElementById(i);
 const pEls=new Map(); const firsts=new Map(); for(const t of order)if(!firsts.has(t.project))firsts.set(t.project,t.s[0][1]);
-for(const [slug] of [...firsts].sort((a,b)=>a[1]-b[1])){const d=document.createElement('div');d.className='pr';d.innerHTML=`<img src="${proj.get(slug).logo}"><span>${proj.get(slug).name}</span><b></b>`;$('proj').append(d);pEls.set(slug,d)}
+for(const [slug] of [...firsts].sort((a,b)=>a[1]-b[1])){const d=document.createElement('div');d.className='pr';d.innerHTML='<img><span></span><b></b>';d.querySelector('img').src=proj.get(slug).logo;d.querySelector('span').textContent=proj.get(slug).name;$('proj').append(d);pEls.set(slug,d)}
 const rowY=new Map();
 // projects ranked by count, highest first; ties keep the order they first appeared
 function simRows(){const v=[...pEls.keys()].filter(s=>now>=firsts.get(s));const ix=new Map(v.map((s,i)=>[s,i]));v.sort((a,b)=>(shipped[b]||0)-(shipped[a]||0)||ix.get(a)-ix.get(b));

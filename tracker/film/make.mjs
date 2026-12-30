@@ -24,7 +24,7 @@ import { openStore } from '../store.mjs';
 import { reportsOf } from '../pageData-reporting.mjs';
 import { FilmError, buildTimeline, readFilters } from './timeline.mjs';
 import { compareNumbers, joinAndCheck, numbersFromRows } from './check.mjs';
-import { renderFrames, stopChildren } from './render.mjs';
+import { renderFrames, shutDown } from './render.mjs';
 
 /** Films kept; older ones go once a new one has passed its check. */
 export const KEEP_FILMS = 5;
@@ -71,12 +71,13 @@ export function takeLock(dir, pid = process.pid, isAlive = alive, started = star
       try { holder = readLock(file); } catch { /* gone or unreadable: stale */ }
       const same = !holder.started || startedOf(holder.pid) === holder.started;
       if (Number.isInteger(holder.pid) && isAlive(holder.pid) && same) {
-        throw new FilmError(`STOPPED: a film is already being made (process ${holder.pid}). Wait for it to finish, then try again.`);
+        throw new FilmError(`STOPPED: a film is already being made (process ${holder.pid}). Wait for it to finish, then try again.`, 3);
       }
-      rmSync(file, { force: true });
+      // Claim the dead lock by renaming it, so two runs started together cannot each delete the other's new lock.
+      try { renameSync(file, `${file}.dead-${pid}`); rmSync(`${file}.dead-${pid}`, { force: true }); } catch { /* the other run got it first: try again */ }
     }
   }
-  throw new FilmError('STOPPED: could not take the lock on the films folder.');
+  throw new FilmError('STOPPED: could not take the lock on the films folder.', 3);
 }
 
 /** Give the lock back, only when it is this run's. */
@@ -168,7 +169,7 @@ export async function makeFilm({ options, env = process.env, say = console.log }
   if (!Number.isInteger(workers) || workers < 1 || workers > 6) throw new FilmError('--workers is a whole number from 1 to 6.');
   mkdirSync(films, { recursive: true });
   const free = statfsSync(films).bavail * statfsSync(films).bsize / 1e9;
-  if (free < MIN_FREE_GB) throw new FilmError(`STOPPED: only ${free.toFixed(1)} GB of disk is free, and a film needs ${MIN_FREE_GB}.`);
+  if (free < MIN_FREE_GB) throw new FilmError(`STOPPED: only ${free.toFixed(1)} GB of disk is free, and a film needs ${MIN_FREE_GB}.`, 4);
 
   takeLock(films);
   const work = join(films, `.work-${process.pid}`);
@@ -179,7 +180,7 @@ export async function makeFilm({ options, env = process.env, say = console.log }
     cleaning ??= (async () => {
       // Whatever goes wrong here, the lock is always given back and a saved film is never reported as failed.
       try {
-        await stopChildren();
+        await shutDown();
         await removeFolder(work); // a folder that will not go is cleared by the next run (clearDeadWork)
         if (!finished) {
           try { writeStatus(films, { state: 'failed', percent: 0, reason: 'The run was stopped before it finished.', filters }); } catch { /* nothing to tell */ }
@@ -195,7 +196,7 @@ export async function makeFilm({ options, env = process.env, say = console.log }
   for (const [sig, fn] of handlers) process.on(sig, fn);
   try {
     clearDeadWork(films);
-    const percent = (p, note) => writeStatus(films, { state: 'making', percent: Math.round(p), filters, note });
+    const percent = (p, note) => !finished && !cleaning && writeStatus(films, { state: 'making', percent: Math.round(p), filters, note });
     percent(1, 'reading a copy of the tracker');
     try { setPriority(10); } catch { /* keep the usual priority */ }
     mkdirSync(work, { recursive: true });
@@ -235,11 +236,18 @@ export async function makeFilm({ options, env = process.env, say = console.log }
       const video = join(films, `${name}.mp4`);
       renameSync(joined, `${video}.partial`);
       renameSync(`${video}.partial`, video);
-      const info = {
-        madeBy: MADE_BY, madeAt: new Date().toISOString(), file: `${name}.mp4`, caption: timeline.caption, project: checked.project, type: checked.type,
-        from: checked.from, to: checked.to, all: checked.all, closingCount: drawn.stat.shippedAll, seconds: timeline.seconds, bytes: statSync(video).size,
-      };
-      writeFileSync(join(films, `${name}.json`), `${JSON.stringify(info, null, 2)}\n`);
+      let info;
+      try {
+        info = {
+          madeBy: MADE_BY, madeAt: new Date().toISOString(), file: `${name}.mp4`, caption: timeline.caption, project: checked.project, type: checked.type,
+          from: checked.from, to: checked.to, all: checked.all, closingCount: drawn.stat.shippedAll, seconds: timeline.seconds, bytes: statSync(video).size,
+        };
+        writeFileSync(join(films, `${name}.json`), `${JSON.stringify(info, null, 2)}\n`);
+      } catch (err) {
+        // A video with no record beside it would sit unlisted and never be removed.
+        rmSync(video, { force: true });
+        throw err;
+      }
       const removed = pruneFilms(films);
       if (removed.length) say(`Removed ${removed.length} older film${removed.length === 1 ? '' : 's'}.`);
       finished = true;
@@ -278,10 +286,9 @@ async function main() {
     const { video } = await makeFilm({ options });
     console.log(`SAVED ${video}`);
   } catch (err) {
-    // A refusal that says STOPPED already starts its own line; any other one is named as a failure.
-    const refusedByLock = err instanceof FilmError && err.message.startsWith('STOPPED');
+    // A refusal is a plain sentence with its own exit code; anything else is named as a failure.
     console.error(err instanceof FilmError ? err.message : `FAILED: ${err.message}`);
-    process.exit(refusedByLock ? 3 : err instanceof FilmError ? 2 : 1);
+    process.exit(err instanceof FilmError ? err.code : 1);
   }
 }
 
