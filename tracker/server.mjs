@@ -106,7 +106,7 @@ import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromD
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { filmDirOf, filmState, startFilm, findFilm, filmReply, pipeFilm, describeFilters } from './films.mjs';
+import { filmDirOf, filmState, noteEnded, watchFilms, startFilm, findFilm, filmReply, pipeFilm, describeFilters } from './films.mjs';
 import { boardOf, everyProjectBoardOf, everyProjectTopicsOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { createHangups } from './hangups.mjs';
@@ -1769,7 +1769,7 @@ export function createHandler(store, { films = null, log = () => {}, notifier = 
       if (me.kind !== 'human') throw new HttpError(403, 'admin-only', 'only an admin, signed in as a person, can make or watch pipeline videos.');
       requireAdmin(me, 'make or watch pipeline videos');
       if (!films) throw new HttpError(503, 'films-off', 'this tracker is not set up to make videos.');
-      if (parts.length === 1 && method === 'GET') return [200, filmState(films.dir, { now })];
+      if (parts.length === 1 && method === 'GET') { noteEnded(films.dir, { log, now }); return [200, filmState(films.dir, { now })]; }
       if (parts.length === 1 && method === 'POST') {
         const body = await readJson(req);
         try {
@@ -3022,6 +3022,8 @@ export function startServer({ films, store, port, host = '127.0.0.1', log, notif
   const handle = createHandler(store, { films, running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, readSqlFile, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts });
   if (hangupsOn) handle.hangups.start();
   const server = createServer(keepServing(handle, log));
+  // A film made by a run that outlived an earlier server still gets its end in this server's log.
+  if (films) { const watching = watchFilms(films.dir, { log, now }); server.once('close', () => watching.stop()); }
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {

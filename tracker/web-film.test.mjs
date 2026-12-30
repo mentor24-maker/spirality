@@ -74,7 +74,28 @@ test('the page follows a film without redrawing itself, stops when it is left, a
   assert.match(wire, /unrecorded: true/, 'the check is not one of the reads that redraw the page');
   assert.doesNotMatch(wire, /drawReporting\(/, 'it never redraws the page');
   assert.match(wire, /if \(!isCurrent\(\)\) return;/, 'the checking stops when the page is left');
-  assert.match(wire, /state\?\.making\) filmTimer = setTimeout/, 'it checks again only while a film is being made');
+  assert.match(wire, /\(state === null \|\| state\.making\)\) filmTimer = setTimeout/, 'it checks again while a film is being made, and while the first answer has not come');
   assert.match(wire, /video\.pause\(\); video\.removeAttribute\('src'\); video\.load\(\);/);
   assert.match(SRC, /const canFilm = me\?\.kind === 'human' && canEditMembers === true;/, 'the button is drawn only for an admin');
+});
+
+test('each failure is shown once, however often the page loads, and a signed-out click shows the sign-in screen', () => {
+  const wire = between('function wireFilm(', 'function wireSectionInfo(');
+  assert.match(wire, /if \(!failureSeen\(next\.failed\)\) \{ markFailureSeen\(next\.failed\); note\(next\.failed\.reason\); \}/);
+  assert.equal((wire.match(/err instanceof SignedOut\) \{ drawSignIn\(\); return; \}/g) || []).length, 2, 'the start and the check both show the sign-in screen');
+  const seen = new Function('sessionStorage', `${between('const FILM_SEEN_KEY', 'let filmTimer') || ''}${SRC.slice(SRC.indexOf('const FILM_SEEN_KEY'), SRC.indexOf('/**\n * The video button and player.'))}return { failureSeen, markFailureSeen };`);
+  const kept = new Map();
+  const store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const one = seen(store);
+  const failure = { at: '2026-12-30T10:00:00Z', reason: 'No disk.' };
+  assert.equal(one.failureSeen(failure), false);
+  one.markFailureSeen(failure);
+  assert.equal(one.failureSeen(failure), true);
+  assert.equal(one.failureSeen({ at: '2026-12-30T11:00:00Z', reason: 'No disk.' }), false, 'a second failure is a new one');
+  assert.equal(seen(store).failureSeen(failure), true, 'a reload of the page does not say it again');
+});
+
+test('the page-wide link handler leaves a link with a download attribute to the browser', () => {
+  const app = readFileSync(fileURLToPath(new URL('./web/app.mjs', import.meta.url)), 'utf8');
+  assert.match(app, /a\.target === '_blank' \|\| a\.hasAttribute\('download'\) \|\| a\.origin !== location\.origin/);
 });

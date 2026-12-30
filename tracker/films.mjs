@@ -9,7 +9,7 @@
  * merges, and a film in the making must go on and still be found afterwards.
  */
 import { spawn } from 'node:child_process';
-import { closeSync, createReadStream, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, createReadStream, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { alive, listFilms, startOf, writeStatus } from './film/make.mjs';
@@ -21,6 +21,10 @@ export const START_GRACE_MS = 30_000;
 /** The kept films listed on the page: make.mjs keeps five. */
 export const SHOWN_FILMS = 5;
 const RUN_LOG = 'last-run.log';
+/** What the run said on its error stream: only a real refusal or failure ever lands here, never a progress line. */
+const ERROR_LOG = 'last-error.log';
+const LOGGED = '.logged';
+const STOPPED = 'The film run stopped before it finished.';
 /** Where `brew` puts Chrome's and ffmpeg's neighbours: a launchd job gets no terminal PATH. */
 const PATH_EXTRAS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
@@ -33,11 +37,15 @@ function readJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
 }
 
-/** The last line of the run's log, for a run that stopped before it could write its own reason. */
-function lastLineOf(dir) {
+/**
+ * The reason a run that stopped before it could write its own gave on its
+ * error stream (its first line), or null. A progress line from the ordinary
+ * log is never taken for a reason.
+ */
+function reasonOf(dir) {
   try {
-    const lines = readFileSync(join(dir, RUN_LOG), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
-    return lines.at(-1) ?? null;
+    const lines = readFileSync(join(dir, ERROR_LOG), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+    return lines[0]?.replace(/^FAILED:\s*/, '') ?? null;
   } catch { return null; }
 }
 
@@ -70,7 +78,7 @@ export function filmState(dir, { now = Date.now, isAlive = alive, startedOf = st
   if (status?.state === 'making') {
     const recent = now() - Date.parse(status.at) < START_GRACE_MS;
     if (lockHeld(dir, isAlive, startedOf) || recent) making = { percent: Math.max(0, Math.min(100, Number(status.percent) || 0)), filters: status.filters ?? null, note: status.note ?? null };
-    else failed = { reason: lastLineOf(dir) ?? 'The film run stopped before it finished.', filters: status.filters ?? null, at: status.at ?? null };
+    else failed = { reason: reasonOf(dir) ?? STOPPED, filters: status.filters ?? null, at: status.at ?? null };
   } else if (status?.state === 'failed') {
     failed = { reason: String(status.reason ?? 'The film could not be made.'), filters: status.filters ?? null, at: status.at ?? null };
   }
@@ -91,10 +99,11 @@ export function startFilm(dir, { filters, db, projects, now = Date.now, log = ()
   }
   mkdirSync(dir, { recursive: true });
   const state = filmState(dir, { now, isAlive, startedOf });
-  if (state.making) {
-    const err = new FilmError(`A film is already being made${state.making.filters ? ` (${describeFilters(state.making.filters)}), ${state.making.percent}% done` : ''}. Wait for it to finish, then try again.`);
+  // The last run writes "done" or "failed" before it cleans up and lets go of its lock: until it has, it is still a run.
+  if (state.making || lockHeld(dir, isAlive, startedOf)) {
+    const err = new FilmError(`A film is already being made${state.making?.filters ? ` (${describeFilters(state.making.filters)}), ${state.making.percent}% done` : ''}. Wait for it to finish, then try again.`);
     err.status = 409;
-    err.making = state.making;
+    err.making = state.making ?? { percent: 100, filters: null, note: 'finishing' };
     throw err;
   }
   const flags = ['--disable-warning=ExperimentalWarning', script];
@@ -105,12 +114,13 @@ export function startFilm(dir, { filters, db, projects, now = Date.now, log = ()
   // The note the page reads at once: the new run has not taken its lock yet.
   writeStatus(dir, { state: 'making', percent: 0, filters: checked, note: 'starting' });
   const logFd = openSync(join(dir, RUN_LOG), 'w');
+  const errFd = openSync(join(dir, ERROR_LOG), 'w');
   let child;
   try {
     child = spawnIt(process.execPath, flags, {
       env: { ...env, TRACKER_DB: db, FILM_DIR: dir, PATH: [...PATH_EXTRAS, ...String(env.PATH ?? '').split(':').filter(Boolean)].join(':') },
       detached: true,
-      stdio: ['ignore', logFd, logFd],
+      stdio: ['ignore', logFd, errFd],
     });
   } catch (err) {
     writeStatus(dir, { state: 'failed', percent: 0, reason: `The film could not be started: ${err.code || err.message}.`, filters: checked });
@@ -119,24 +129,55 @@ export function startFilm(dir, { filters, db, projects, now = Date.now, log = ()
     throw failure;
   } finally {
     closeSync(logFd);
+    closeSync(errFd);
   }
   child.on?.('error', (err) => {
     log(`film failed to start ${describeFilters(checked)}: ${err.code || err.message}`);
     try { writeStatus(dir, { state: 'failed', percent: 0, reason: `The film could not be started: ${err.code || err.message}.`, filters: checked }); } catch { /* nothing to tell */ }
   });
   child.on?.('exit', (code, signal) => {
-    const after = filmState(dir, { now, isAlive, startedOf });
-    if (code === 0) log(`film finished ${describeFilters(checked)}${after.films[0] ? ` -> ${after.films[0].id}` : ''}`);
-    else {
-      log(`film failed ${describeFilters(checked)}: ${lastLineOf(dir) ?? `exit ${code ?? signal}`}`);
-      // A run that stopped before it could write its own reason leaves "making" behind.
-      const status = readJson(join(dir, 'status.json'));
-      if (status?.state === 'making') { try { writeStatus(dir, { state: 'failed', percent: 0, reason: lastLineOf(dir) ?? 'The film run stopped before it finished.', filters: checked }); } catch { /* nothing to tell */ } }
-    }
+    // A run that stopped before it could write its own reason leaves "making" behind.
+    const status = readJson(join(dir, 'status.json'));
+    if (code !== 0 && status?.state === 'making') { try { writeStatus(dir, { state: 'failed', percent: 0, reason: reasonOf(dir) ?? STOPPED, filters: checked }); } catch { /* nothing to tell */ } }
+    noteEnded(dir, { log, now, isAlive, startedOf });
   });
   child.unref?.();
   log(`film started ${describeFilters(checked)} pid=${child.pid ?? '-'}`);
   return { pid: child.pid ?? null };
+}
+
+/**
+ * Put the end of the newest film run in the log, once: "film finished ..." or
+ * "film failed ...". Whichever server notices first writes it and a marker
+ * file in the films folder, so a server that restarted mid-film still logs the
+ * end, and two servers never log it twice. Called when the run exits, when the
+ * page asks, and on a timer (watchFilms).
+ */
+export function noteEnded(dir, { log = () => {}, now = Date.now, isAlive = alive, startedOf = startOf } = {}) {
+  const status = readJson(join(dir, 'status.json'));
+  if (!status) return false;
+  const seen = filmState(dir, { now, isAlive, startedOf });
+  const died = status.state === 'making' && !seen.making;
+  if (status.state === 'making' && !died) return false;
+  if (status.state === 'making' && lockHeld(dir, isAlive, startedOf)) return false;
+  const key = `${died ? 'died' : status.state}|${status.at}`;
+  let before = null;
+  try { before = readFileSync(join(dir, LOGGED), 'utf8').trim(); } catch { /* nothing logged yet */ }
+  if (before === key) return false;
+  try { writeFileSync(join(dir, LOGGED), `${key}\n`); } catch { return false; }
+  const words = status.filters ? describeFilters(status.filters) : 'unknown filters';
+  if (status.state === 'done') log(`film finished ${words}${status.file ? ` -> ${String(status.file).replace(/\.mp4$/, '')}` : ''}`);
+  else log(`film failed ${words}: ${seen.failed?.reason ?? status.reason ?? STOPPED}`);
+  return true;
+}
+
+/** Check every few seconds that no film's end goes unlogged; stops with `stop()`. */
+export function watchFilms(dir, { log, every = 10_000, ...rest } = {}) {
+  const look = () => { try { noteEnded(dir, { log, ...rest }); } catch { /* the next look tries again */ } };
+  look();
+  const timer = setInterval(look, every);
+  timer.unref?.();
+  return { stop: () => clearInterval(timer) };
 }
 
 /** The filters in a few plain words, for a log line and a refusal. */

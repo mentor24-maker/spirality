@@ -12,3 +12,5 @@ fails shows why and is never offered. The tracker streams films from disk in
 parts, so skipping ahead works and a 300 MB film never sits in memory. The demo
 has a stand-in that makes a tiny test pattern in a few seconds, so the button
 can be tried without Chrome or ffmpeg.
+
+**After review:** the Download button now saves the film instead of taking the page to Waiting on You. Each failed film is reported once, and never again on a reload. A film that finishes after the tracker restarted now gets its end in the log. The button no longer sticks on "Checking" when the first answer is lost. A killed run says it stopped before it finished, never a progress line. A new film cannot start while the last run is still tidying up. An expired sign-in shows the sign-in screen.

@@ -790,8 +790,20 @@ export function filmPlayerBody(film, others, name) {
 }
 
 let filmTimer = null;
-/** The failure already shown, by its time, so a poll never says it twice. */
-let filmFailureShown = null;
+/** Failures already shown, each by its time and reason, so no poll or reload says one twice. */
+const FILM_SEEN_KEY = 'film-failures-seen';
+const filmFailuresShown = new Set();
+function failureKey(f) { return `${f.at ?? ''}|${f.reason ?? ''}`; }
+function failureSeen(f) {
+  const key = failureKey(f);
+  if (filmFailuresShown.has(key)) return true;
+  try { return (JSON.parse(sessionStorage.getItem(FILM_SEEN_KEY) ?? '[]')).includes(key); } catch { return false; }
+}
+function markFailureSeen(f) {
+  const key = failureKey(f);
+  filmFailuresShown.add(key);
+  try { sessionStorage.setItem(FILM_SEEN_KEY, JSON.stringify([...filmFailuresShown].slice(-20))); } catch { /* kept in memory only */ }
+}
 
 /**
  * The video button and player. State comes from the server (never kept in
@@ -822,11 +834,9 @@ function wireFilm(root, { current, problem, name, isCurrent }) {
     const finished = wasMaking && !next.making;
     state = next;
     wasMaking = Boolean(next.making);
-    if (next.failed && next.failed.at !== filmFailureShown && (finished || filmFailureShown === null)) {
-      filmFailureShown = next.failed.at;
-      note(next.failed.reason);
-    } else if (next.failed) filmFailureShown = next.failed.at;
-    else if (finished && next.films[0]) {
+    if (next.failed) {
+      if (!failureSeen(next.failed)) { markFailureSeen(next.failed); note(next.failed.reason); }
+    } else if (finished && next.films[0]) {
       const made = next.films[0];
       if (!filmMatches(made, current)) note(`The pipeline video for ${name(made)} is ready. Change the filters to match it, and the button plays it.`, 'success');
     }
@@ -834,8 +844,12 @@ function wireFilm(root, { current, problem, name, isCurrent }) {
   };
   const tick = async () => {
     if (!isCurrent()) return;
-    try { apply(await readState()); } catch (err) { if (err instanceof SignedOut || !isCurrent()) return; }
-    if (isCurrent() && state?.making) filmTimer = setTimeout(tick, FILM_POLL_MS);
+    try { apply(await readState()); } catch (err) {
+      if (err instanceof SignedOut) { drawSignIn(); return; }
+      if (!isCurrent()) return;
+    }
+    // Keep asking while the first answer has not come, so the button never sticks on "Checking".
+    if (isCurrent() && (state === null || state.making)) filmTimer = setTimeout(tick, FILM_POLL_MS);
   };
   const start = async (filters) => {
     if (busy) return;
@@ -843,7 +857,7 @@ function wireFilm(root, { current, problem, name, isCurrent }) {
     try {
       apply(await api('POST', '/films', filters));
     } catch (err) {
-      if (err instanceof SignedOut) return;
+      if (err instanceof SignedOut) { drawSignIn(); return; }
       note(err instanceof Refused ? err.message : `The film could not be started: ${err.message}`);
       try { apply(await readState()); } catch { /* the button keeps what it showed */ }
     } finally {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { startServer } from './server.mjs';
-import { filmState, findFilm, readRange, startFilm } from './films.mjs';
+import { filmState, findFilm, noteEnded, readRange, startFilm } from './films.mjs';
 
 const DEMO_FILM = fileURLToPath(new URL('./demoFilm.mjs', import.meta.url));
 const NOW = Date.now();
@@ -40,10 +40,15 @@ test('the state: making with a live run, a dead run is failed with the log\'s la
   writeFileSync(join(live.dir, '.lock'), '4242 Wed Dec 30 10:00:00 2026');
   assert.equal(filmState(live.dir, { now: () => NOW, isAlive: () => true, startedOf: () => 'Wed Dec 30 10:00:00 2026' }).making.percent, 42);
   // The same lock, a different program on that id after a restart: dead.
-  writeFileSync(join(live.dir, 'last-run.log'), 'starting\nSTOPPED: only 1.0 GB of disk is free, and a film needs 3.\n');
+  // A progress line in the ordinary log is never the reason; the error stream's first line is.
+  writeFileSync(join(live.dir, 'last-run.log'), 'Drawing Alpha, Dec 1 to Dec 7: 120 tasks, 60 seconds of history, 3 browsers.\n');
+  const killed = filmState(live.dir, { now: () => NOW, isAlive: () => true, startedOf: () => 'Thu Dec 31 10:00:00 2026' });
+  assert.equal(killed.making, null);
+  assert.equal(killed.failed.reason, 'The film run stopped before it finished.');
+  writeFileSync(join(live.dir, 'last-error.log'), 'FAILED: only 1.0 GB of disk is free, and a film needs 3.\n');
   const dead = filmState(live.dir, { now: () => NOW, isAlive: () => true, startedOf: () => 'Thu Dec 31 10:00:00 2026' });
   assert.equal(dead.making, null);
-  assert.match(dead.failed.reason, /only 1\.0 GB of disk/);
+  assert.match(dead.failed.reason, /^only 1\.0 GB of disk/);
   const failed = folder({ status: { state: 'failed', percent: 0, reason: 'The film\'s numbers do not match.' } });
   assert.equal(filmState(failed.dir).failed.reason, 'The film\'s numbers do not match.');
   const done = folder({ status: { state: 'done', percent: 100 } });
@@ -83,6 +88,36 @@ test('starting runs the command with an argument list, All Time as --all, and re
     assert.throws(() => run(bad), (err) => err.status === 400, JSON.stringify(bad));
   }
   assert.equal(calls.length, 2);
+});
+
+test('a start is refused while the last run still holds its lock, even when its status already says done', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'films-'));
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ state: 'done', percent: 100, at: new Date(NOW).toISOString() }));
+  writeFileSync(join(dir, '.lock'), '4242 Wed Dec 30 10:00:00 2026');
+  const calls = [];
+  const spawnIt = (c, a) => { calls.push(a); return { pid: 1, on() {}, unref() {} }; };
+  const run = () => startFilm(dir, { filters: { all: true }, db: '/x/t.db', projects: [], now: () => NOW, spawnIt, isAlive: () => true, startedOf: () => 'Wed Dec 30 10:00:00 2026' });
+  assert.throws(run, (err) => err.status === 409 && /already being made/.test(err.message));
+  assert.equal(calls.length, 0);
+  rmSync(join(dir, '.lock'));
+  run();
+  assert.equal(calls.length, 1);
+});
+
+test('the end of a film is logged once by whichever server notices, even one that did not start the run', () => {
+  const lines = [];
+  const log = (l) => lines.push(l);
+  const done = folder({ status: { state: 'done', percent: 100, file: 'pipeline-one.mp4', filters: { project: 'alpha', from: '2026-12-01', to: '2026-12-07' } } });
+  assert.equal(noteEnded(done.dir, { log, now: () => NOW }), true);
+  assert.equal(noteEnded(done.dir, { log, now: () => NOW }), false, 'a second look says nothing');
+  assert.match(lines[0], /^film finished alpha, any type, 2026-12-01 to 2026-12-07 -> pipeline-one$/);
+  const failed = folder({ status: { state: 'failed', reason: 'No disk.', filters: { all: true } } });
+  noteEnded(failed.dir, { log, now: () => NOW });
+  assert.match(lines[1], /^film failed all projects, any type, All Time: No disk\.$/);
+  const going = folder({ status: { state: 'making', percent: 5, filters: { all: true } } });
+  writeFileSync(join(going.dir, '.lock'), '4242 x');
+  assert.equal(noteEnded(going.dir, { log, now: () => NOW, isAlive: () => true, startedOf: () => 'x' }), false, 'a run still going has no end yet');
+  assert.equal(lines.length, 2);
 });
 
 /** A tracker with an admin, an editor, a loop and a folder holding one kept film. */
