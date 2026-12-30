@@ -73,7 +73,7 @@ export async function drawUsers(done = '', problem = '') {
     .filter((x) => x.projects.length);
   const projectRolesCell = (p) => {
     const lines = p.projectRoles;
-    return lines.length ? lines.map((x) => `<span class="member">${escapeHtml(x.role)}: ${escapeHtml(x.projects.join(', '))}</span>`).join('') : '<span class="quiet">none</span>';
+    return lines.length ? lines.map((x) => `<span class="role-line">${escapeHtml(x.role)}: ${escapeHtml(x.projects.join(', '))}</span>`).join('') : '<span class="quiet">none</span>';
   };
   const projectsCell = (p) => {
     const every = p.seesEveryProject === true;

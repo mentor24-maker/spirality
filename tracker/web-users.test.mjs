@@ -117,3 +117,12 @@ test('the Users page lists each delegate with "acts for <person>" beside its nam
   assert.match(src, /delegates\.map\(\(who\) => \(\{ who, delegate: true \}\)\)/);
   assert.match(src, /r\.delegate \? delegateRow\(r\.who\) : personRow\(r\.who\)/);
 });
+
+test('Project Roles lines wrap, while the Projects column keeps its nowrap (SP-790 rework)', () => {
+  const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
+  const app = pageScript();
+  assert.match(css, /table\.people td \.role-line \{ display: block; white-space: normal; \}/);
+  assert.match(css, /table\.projects td \.member \{ display: block; white-space: nowrap; \}/);
+  assert.match(app, /<span class="role-line">\$\{escapeHtml\(x\.role\)\}/);
+  assert.doesNotMatch(app.slice(app.indexOf('const projectRolesCell'), app.indexOf('const projectsCell')), /class="member"/);
+});

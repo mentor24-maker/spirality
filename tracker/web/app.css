@@ -1037,6 +1037,8 @@ form.add-file { max-width: 48rem; margin-bottom: 1.5rem; }
 table.task-files td.actions { white-space: nowrap; }
 /* A project's members (Projects page) or a user's projects (Users page): one per line, an admin's Remove beside each, the Add picker under them. */
 table.projects td .member { display: block; white-space: nowrap; }
+/* Users page, Project Roles: one block per role, but the project list wraps (a person may operate ten projects). */
+table.people td .role-line { display: block; white-space: normal; }
 /* An admin's Projects cell says first that they see every project. */
 table.people td span.every { display: block; font-weight: 600; margin-bottom: 0.2rem; }
 table.projects td button.remove-member { margin-left: 0.4rem; }
