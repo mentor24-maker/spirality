@@ -137,14 +137,51 @@ export function trackerTokenEnv(env = process.env, seats = TRACKER_SEATS) {
  * project config's `trackerApiUrl` (the address the loops call). `project` is the tracker's project slug and
  * `listId` the configured Loop Queue list it stands for. `timeoutMs`
  * defaults to one minute. `log` takes the one request-count line (stderr in
- * the door).
+ * the door). `refusedWaitMs` (SP-885) is the one allowance, for the whole
+ * command, of time to keep retrying a connection the tracker refused (it is
+ * restarting); 0 or unset never retries. `refusedPauseMs` is the pause between
+ * tries.
  */
-export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, log = console.error } = {}) {
+export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, refusedWaitMs, refusedPauseMs = 1000, log = console.error } = {}) {
   if (!baseUrl) throw new Error('the api tracker needs a trackerApiUrl (or a trackerUrl).');
   if (!project) throw new Error('the api tracker needs a project slug.');
   const BASE = String(baseUrl).replace(/\/+$/, '');
   const HTTP_TIMEOUT_MS = Number(timeoutMs) || 60 * 1000;
   let requests = 0;
+  const REFUSED_ALLOWANCE_MS = Math.max(0, Number(refusedWaitMs) || 0);
+  let refusedLeftMs = REFUSED_ALLOWANCE_MS;
+
+  /**
+   * Run one fetch, retrying only a refused connection (ECONNREFUSED): the
+   * request never reached the server, so sending it again cannot act twice.
+   * A reset or a timeout may have been acted on and is never retried (SP-102).
+   * The allowance is shared by every call in the command, and any HTTP answer
+   * refills it. Returns the fetch's response, or the `unreachable` answer.
+   */
+  async function sendWithRefusedRetry(doFetch) {
+    let waiting = false;
+    let waitedMs = 0;
+    for (;;) {
+      try {
+        const res = await doFetch();
+        refusedLeftMs = REFUSED_ALLOWANCE_MS;
+        if (waiting) log(`tracker: answering again after ${Math.round(waitedMs / 100) / 10}s of refused connections`);
+        return { response: res };
+      } catch (err) {
+        const refusedNow = err?.cause?.code === 'ECONNREFUSED';
+        if (!refusedNow || refusedLeftMs <= 0) {
+          const out = unreachable(err);
+          if (waitedMs > 0) out.text = `${out.text.slice(0, -1)}; kept trying for ${Math.round(waitedMs / 100) / 10}s)`;
+          return { failed: out };
+        }
+        const pause = Math.min(Number(refusedPauseMs) || 0, refusedLeftMs);
+        if (!waiting) { waiting = true; log(`tracker: connection refused, retrying for up to ${Math.round(refusedLeftMs / 100) / 10}s (it may be restarting)`); }
+        refusedLeftMs -= Math.max(pause, 1);
+        waitedMs += Math.max(pause, 1);
+        await new Promise((r) => setTimeout(r, pause));
+      }
+    }
+  }
   /** Actor names, read once per run: the API's answers carry ids only. */
   const names = new Map();
   /** Actor kinds ('human' | 'machine'), read with the names. */
@@ -164,12 +201,17 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
       // was reset, and fetch retries only a GET. On the relay that POST was
       // the merge marker, after every merge. A fresh connection to the Mini
       // costs a millisecond; retrying a write instead could post it twice.
-      res = await fetch(`${BASE}${path}`, {
+      // A refused connection (SP-885) is different: it never reached the
+      // server, so sendWithRefusedRetry sends it again; a reset or a timeout
+      // may have been acted on and is never retried.
+      const sent = await sendWithRefusedRetry(() => fetch(`${BASE}${path}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Connection: 'close' },
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-      });
+      }));
+      if (sent.failed) return sent.failed;
+      res = sent.response;
     } catch (err) {
       return unreachable(err);
     }
@@ -189,11 +231,13 @@ export function createApiTracker({ token, baseUrl, project, listId, timeoutMs, l
     requests += 1;
     let res;
     try {
-      res = await fetch(`${BASE}${path}`, {
+      const sent = await sendWithRefusedRetry(() => fetch(`${BASE}${path}`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}`, Connection: 'close' },
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-      });
+      }));
+      if (sent.failed) return sent.failed;
+      res = sent.response;
     } catch (err) {
       return unreachable(err);
     }
