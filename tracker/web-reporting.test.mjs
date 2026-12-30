@@ -157,7 +157,7 @@ test('SP-803: a project\'s Completed Tasks (the Projects table) equals Tasks Com
     const overview = projectOverviewOf(r.store, 'alpha', { now: r.now }).metrics.completed.all;
     assert.equal(overview, reportsOf(r.store, { project: 'alpha', now: r.now }).finished.all);
     assert.equal(completedCountOf(r.store, 'alpha'), overview);
-    assert.equal(projectsList(r.store).find((p) => p.slug === 'alpha').completed, overview);
+    assert.equal(projectsList(r.store, { withCompleted: true }).find((p) => p.slug === 'alpha').completed, overview);
   } finally { r.done(); }
 });
 

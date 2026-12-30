@@ -113,6 +113,8 @@
   /* Heavier than app.css's sticky-heading rule (z-index 2), so the pinned headings stay above the headings that slide under them. */
   body main .group table thead tr:not(.table-filter-row) :is(th.id, th.name) { z-index: 3; background: var(--table-head-bg); }
   main .group td.name a { display: inline-block; min-height: var(--tap-target); line-height: var(--leading-normal); padding: var(--space-3) 0; }
+  /* The Projects table's logo and count links are tap-sized too, like the name was. */
+  main table :is(td.logo, td.open, td.completed) a { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap-target); min-height: var(--tap-target); }
   main .group td.id a { display: inline-block; min-height: var(--tap-target); line-height: var(--tap-target); }
   main .group thead th button.sort { min-height: var(--tap-target); }
   /* The filters fill the width, two to a row, so the tickets start on the first screen. */

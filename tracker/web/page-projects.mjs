@@ -95,7 +95,7 @@ const projectWords = (p) => [p.name, p.slug, p.prefix, p.url, p.repo, p.owner?.n
  */
 export async function drawProjects(done = '', problem = '') {
   const [{ projects, canEditMembers = false, yourProjectsOnly = false }, setups] = await Promise.all([
-    api('GET', '/projects'),
+    api('GET', '/projects?completed=1'),
     // Projects mid-setup; a tracker that cannot read setups (or a loop's sign-in) shows none.
     me?.kind === 'human' ? api('GET', '/setup').catch((err) => { if (err instanceof SignedOut) throw err; return { setups: [] }; }) : { setups: [] },
   ]);
@@ -125,11 +125,11 @@ export async function drawProjects(done = '', problem = '') {
     showProject();
   }
   // A project's web address opens in a new tab; with none, its logo and name are plain.
-  const siteLink = (p, inner) => (isWebAddress(p.url) && inner ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : inner);
+  const siteLink = (p, inner, label = '') => (isWebAddress(p.url) && inner ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer"${label ? ` aria-label="${escapeHtml(label)}"` : ''}>${inner}</a>` : inner);
   const tasksOf = (p) => `/${savedView()}/${encodeURIComponent(p.slug)}`;
   const row = (p) => `
     <tr${p.slug === selected ? ' class="selected"' : ''}>
-      <td class="logo">${siteLink(p, logoOf(p))}</td>
+      <td class="logo">${siteLink(p, logoOf(p), `Visit ${p.name}'s website`)}</td>
       <td class="name">${siteLink(p, escapeHtml(p.name))}${p.slug === selected ? '<span class="tag">Selected</span>' : ''}</td>
       <td class="slug">${escapeHtml(p.slug)}</td>
       <td class="prefix">${escapeHtml(p.prefix)}</td>

@@ -28,7 +28,9 @@ test('the Projects screen lists every project with its open count; an unknown pr
     // Each project's operator and members (the Projects page's Members column) ride with it.
     const dane = { id: f.operator.id, name: 'Dane' };
     const [doneAlpha, doneBeta] = await Promise.all([doneIn('alpha'), doneIn('beta')]);
-    assert.deepEqual((await f.call('GET', '/projects')).body.projects, [
+    const withoutCompleted = (await f.call('GET', '/projects')).body.projects;
+    assert.ok(withoutCompleted.every((p) => !('completed' in p)), 'the plain list skips the costly count');
+    assert.deepEqual((await f.call('GET', '/projects?completed=1')).body.projects, [
       { slug: 'alpha', name: 'Alpha', prefix: 'AL', url: null, logo: null, owner: null, repo: null, open: openIn('alpha'), completed: doneAlpha, operator: dane, members: [dane] },
       { slug: 'beta', name: 'Beta', prefix: 'BE', url: null, logo: null, owner: null, repo: null, open: openIn('beta'), completed: doneBeta, operator: dane, members: [dane] },
     ]);
@@ -137,7 +139,7 @@ test('a project added from the page shows on the Projects screen and its details
     const row = (await f.call('GET', '/projects')).body.projects.find((p) => p.slug === 'try-me');
     assert.deepEqual(row, {
       slug: 'try-me', name: 'Try me', prefix: 'TRY', url: 'https://try.example', logo: 'https://try.example/logo.png',
-      owner: { id: f.operator.id, name: 'Dane' }, repo: 'my-org/try-me', open: 0, completed: 0,
+      owner: { id: f.operator.id, name: 'Dane' }, repo: 'my-org/try-me', open: 0,
       operator: null, members: [{ id: f.operator.id, name: 'Dane' }],
     });
     const details = (await f.call('GET', '/projects/try-me')).body;
@@ -213,7 +215,7 @@ test('a project edited from the page shows its new name, web address, logo, GitH
     const row = (await f.call('GET', '/projects')).body.projects.find((p) => p.slug === 'try-me');
     assert.deepEqual(row, {
       slug: 'try-me', name: 'Tried', prefix: 'TRY', url: 'https://tried.example', logo: 'https://tried.example/l.png',
-      owner: { id: f.operator.id, name: 'Dane' }, repo: 'my-org/tried', open: 0, completed: 0,
+      owner: { id: f.operator.id, name: 'Dane' }, repo: 'my-org/tried', open: 0,
       operator: null, members: [{ id: f.operator.id, name: 'Dane' }],
     });
     const details = (await f.call('GET', '/projects/try-me')).body;
