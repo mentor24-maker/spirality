@@ -87,7 +87,7 @@ const server = await startServer({ store, port, log: (line) => console.log(line)
   ...demoAiAccounts(store),
   // The Tasks page's Suggest Next Tasks box: a quick stand-in that answers five made-up tasks, never Claude (SP-251).
   suggest: { run: demoSuggest() },
-  // The hang-up check runs at start, so the Console and Lanes show their red dot on the demo's ticket that can never start (SP-816).
+  // The hang-up check runs at start, so the Console and Lanes show their red dot on the demo's ticket that can never start (SP-816), and a green one on the ticket for a hand-run session (SP-884).
   hangupsOn: true });
 accountMail.pageUrl = `http://127.0.0.1:${server.address().port}`;
 

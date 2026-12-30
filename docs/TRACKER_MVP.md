@@ -735,6 +735,12 @@ spoken label ends "; hung up: <reason>". When `hangupsCheckedAt` is missing or
 over 15 minutes old, both pages show "Hangup check has not run." or "Hangup
 check last ran at <Mountain time>.". The demo tracker runs the check at start.
 
+When `move` is "A hand-run session" the dot is green (SP-884). Clicking it
+opens a dialog (`openHandRun` in `tracker/web/page-console.mjs`) with the
+ticket's title, its short description, the reason and a prompt to copy into
+Claude Code (`handRunPrompt`). For such a ticket only, `boardOf` also sends
+`summary`, the short description the Console already gets for every ticket.
+
 ### Kept Runs and Filed Suggestions
 
 Every finished Suggest Next Tasks run is kept (table `next_suggestion_runs`),

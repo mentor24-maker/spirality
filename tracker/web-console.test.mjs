@@ -6,9 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { areaGrid, contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, renderHangupDot, renderHangupStale, setLanesCheck, syncHangupStale, renderLaneTile, HANGUP_STALE_MS, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
+import { areaGrid, contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, renderHangupDot, HAND_RUN_MOVE, handRunPrompt, hangupsHidden, renderHangupStale, setLanesCheck, syncHangupStale, renderLaneTile, HANGUP_STALE_MS, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
+import hangupRules from '../lib/hangup.js';
 
 // ── The Console view (SP-233) ────────────────────────────────────────────────
 
@@ -1572,8 +1573,60 @@ test('a hung-up ticket folded into "+N More" or the Lanes "+N" still shows a dot
   assert.doesNotMatch(renderLaneTile({ ...consoleTicket(), waiting: false }, ALPHA, 'Queued'), /data-hangup/);
   const tasks = readFileSync(WEB('page-tasks.mjs'), 'utf8');
   assert.match(tasks, /tile\.hasAttribute\('data-hangup'\)/);
-  assert.match(tasks, /more\.classList\.toggle\('hung', hungHidden > 0\)/);
+  assert.match(tasks, /more\.classList\.toggle\('hung', hung\.count > 0\)/);
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.lane-more\.hung::after \{[^}]*var\(--hangup-dot-fill\)/);
+});
+
+test('a ticket a hand-run session moves has a green dot that says so in words and holds its dialog; every other hung-up ticket stays red (SP-884)', () => {
+  assert.equal(HAND_RUN_MOVE, hangupRules.MOVES.HAND_RUN, 'the page\'s words are the check\'s');
+  const at = (move) => consoleTicket({ id: 'AL-7', name: 'Fix "x" <b>now</b>', summary: 'Do <i>this</i>.', hangup: { reason: 'Free 3 hours.', move, since: '2026-12-01T00:00:00Z', holdsUp: 0 } });
+  for (const [key, move] of Object.entries(hangupRules.MOVES)) {
+    assert.equal(/hangup-dot hand-run/.test(renderHangupDot(at(move))), key === 'HAND_RUN', move);
+  }
+  const t = at(HAND_RUN_MOVE);
+  const tile = renderConsoleTile(t, ALPHA, CONSOLE_NOW);
+  assert.match(tile, /; needs a hand-run session: Free 3 hours\.">/);
+  assert.doesNotMatch(tile, /hung up|<button/i, 'no button inside the tile\'s link');
+  assert.match(renderTilePopup(t, CONSOLE_NOW), /Needs a Hand-Run Session<\/span> Free 3 hours\./);
+  assert.match(tile, /hand-run-title">AL-7: Fix &quot;x&quot; &lt;b&gt;now&lt;\/b&gt;</);
+  assert.match(tile, /hand-run-summary">Do &lt;i&gt;this&lt;\/i&gt;\.</);
+  assert.match(tile, /hand-run-reason">Free 3 hours\.</);
+  assert.ok(tile.includes(`hand-run-prompt">${escapeHtml(handRunPrompt(t, ALPHA.name))}<`));
+  const lane = renderLaneTile({ ...t, waiting: false }, ALPHA, 'Queued');
+  assert.match(lane, / data-hangup="hand-run" /);
+  assert.match(lane, /hangup-dot hand-run/);
+});
+
+test('the hand-run prompt names the ticket, its project and its title on one line (SP-884)', () => {
+  assert.equal(handRunPrompt({ id: 'AL-7', name: 'Fix\n  "x"' }, 'Alpha'),
+    'Take ticket AL-7 (Alpha), "Fix "x"", as a hand-run session. No loop will pick it up. Read the ticket, its comments and its pull request if it has one, then carry on from where it stands, following the project\'s CLAUDE.md. Work in your own worktree. Stop when it is in review or needs an answer from me, and tell me in plain words which.');
+  assert.match(handRunPrompt({ id: 'AL-7', name: 'x' }), /^Take ticket AL-7, "x", as/);
+});
+
+test('a "+N" dot is green only when every hung-up ticket it hides is a hand-run session\'s (SP-884)', () => {
+  assert.deepEqual(hangupsHidden([]), { count: 0, handRun: false, spoken: '' });
+  assert.deepEqual(hangupsHidden([true]), { count: 1, handRun: true, spoken: '1 needs a hand-run session' });
+  assert.deepEqual(hangupsHidden([true, true]), { count: 2, handRun: true, spoken: '2 need a hand-run session' });
+  assert.deepEqual(hangupsHidden([true, false]), { count: 2, handRun: false, spoken: '2 hung up' });
+  const hangup = (move) => ({ reason: 'Free.', move, since: '2026-12-01T00:00:00Z', holdsUp: 0 });
+  const moreOf = (last) => {
+    const many = Array.from({ length: 150 }, (_, i) => consoleTicket({ id: `AL-${i + 1}`, status: 'Queued', ...(i === 149 ? { hangup: hangup(HAND_RUN_MOVE) } : i === 148 && last ? { hangup: hangup(last) } : {}) }));
+    return /<details class="tile more[\s\S]*?<\/details>/.exec(renderConsole({ tickets: many }, CONSOLE_NOW))[0];
+  };
+  assert.match(moreOf(null), /1 needs a hand-run session">\+\d+ More<span class="hangup-dot hand-run"/);
+  assert.match(moreOf(null), /<button type="button" class="hangup-open" aria-haspopup="dialog" aria-label="AL-150 needs a hand-run session: Free\. Show the prompt">/);
+  assert.match(moreOf('The relay'), /2 hung up">\+\d+ More<span class="hangup-dot" /);
+});
+
+test('a green dot opens its dialog instead of the ticket, and copies the prompt shown from inside the dialog (SP-884)', () => {
+  const page = readFileSync(WEB('page-console.mjs'), 'utf8');
+  assert.match(page, /e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*openHandRun\(from\);\s*\}, true\);/, 'caught before the page follows the tile\'s link');
+  assert.match(page, /copyText\(dialog\.querySelector\('\.hand-run-copy code'\)\.textContent, copy, dialog\)/);
+  assert.match(page, /copied \? 'Prompt copied' : 'Prompt not copied'/);
+  assert.match(page, /main\.append\(dialog\)/, 'inside main, so an open one holds the minute\'s redraw');
+  const css = readFileSync(WEB('app.css'), 'utf8');
+  assert.match(css, /a\.tile > \.hangup-dot\.hand-run \{ pointer-events: auto;/);
+  assert.match(css, /\.lane-more\.hung\.hand-run::after \{ background: var\(--hangup-dot-hand-run\); \}/);
 });
 
 test('a sent-back ticket\'s spoken label ends with the hung-up reason (SP-816)', () => {

@@ -1213,7 +1213,7 @@ test('the pod button is named for what it opens and still reads each stage (SP-1
     assert.match(app, /<tr data-id="\$\{escapeHtml\(t\.id\)\}"\$\{hangupOf\(t\) \? ' class="hung"' : ''\}>/);
     // SP-193: the id is the first cell, a link to the ticket, and the name cell no longer repeats it.
     const row = /const row = \(status\) => \(t\) => `[\s\S]*?<\/tr>`;/.exec(app)[0];
-    assert.match(row, /<tr data-id="[^\n]*>\s*<td class="id"><span class="id-stack"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">\$\{escapeHtml\(t\.id\)\}<\/a>\$\{renderListHangup\(t\)\}<\/span><\/td>\s*<td class="name">/);
+    assert.match(row, /<tr data-id="[^\n]*>\s*<td class="id"><span class="id-stack"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">\$\{escapeHtml\(t\.id\)\}<\/a>\$\{renderListHangup\(t, [^)]*\)\}<\/span><\/td>\s*<td class="name">/);
     const nameCell = /<td class="name">.*<\/td>/.exec(row)[0];
     assert.doesNotMatch(nameCell, /escapeHtml\(t\.id\)/, 'the name cell shows only the name');
     assert.doesNotMatch(nameCell, /ANSWER_IN_NOTE|answer-in/, 'the answer-in words are gone from the name cell (SP-201)');
@@ -1487,10 +1487,19 @@ test('a hung-up ticket\'s List row is pink with the red dot under its number, an
   assert.equal(renderListHangup({ id: 'SP-2', hangup: null }), '');
   const page = readFileSync(WEB('page-tasks.mjs'), 'utf8');
   assert.match(page, /<tr data-id="\$\{escapeHtml\(t\.id\)\}"\$\{hangupOf\(t\) \? ' class="hung"' : ''\}>/);
-  assert.match(page, /<span class="id-stack"><a [^>]*>\$\{escapeHtml\(t\.id\)\}<\/a>\$\{renderListHangup\(t\)\}<\/span>/);
+  assert.match(page, /<span class="id-stack"><a [^>]*>\$\{escapeHtml\(t\.id\)\}<\/a>\$\{renderListHangup\(t, [^)]*\)\}<\/span>/);
   assert.match(readFileSync(WEB('page-console.mjs'), 'utf8'), /\.group \.hangup-mark/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.group tbody tr\.hung, \.group tbody tr\.hung:hover \{ background: var\(--hangup-row-bg\); \}/);
+});
+
+test('on the List a green dot is a button that opens its dialog, by mouse and keyboard (SP-884)', () => {
+  const hangup = { reason: 'Free 3 hours.', move: 'A hand-run session', since: '2026-12-01T00:00:00Z', holdsUp: 0 };
+  const mark = renderListHangup({ id: 'SP-1', name: 'By hand', hangup }, 'Alpha');
+  assert.match(mark, /^<button type="button" class="hangup-mark hangup-open" aria-haspopup="dialog" aria-label="Needs a hand-run session: Free 3 hours\. Show the prompt">/);
+  assert.match(mark, /hangup-dot hand-run/);
+  assert.match(mark, /Take ticket SP-1 \(Alpha\), /);
+  assert.match(readFileSync(WEB('page-tasks.mjs'), 'utf8'), /renderListHangup\(t, t\.projectName \?\? board\.projectName\)/);
 });
 
 // ── The Show filter (SP-804) ─────────────────────────────────────────────────
