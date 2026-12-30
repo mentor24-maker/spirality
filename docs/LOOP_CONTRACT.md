@@ -341,8 +341,14 @@ fast-tracked, three changes do it, each read back:
 2. Set its priority to High (`npm run clickup -- priority --task <id>
    --priority high --operator-asked`). Without this the older tickets are
    claimed first.
-3. Point any ticket that waited on it at the ticket it used to wait on, so
-   that one keeps its place in the chain instead of moving up too.
+3. Fix each ticket that waited on it, by why it waited:
+   - **Only for a shared file:** point it at the ticket the fast-tracked one
+     used to wait on, so it keeps its place in the chain instead of moving up
+     too.
+   - **Because it truly needs the fast-tracked ticket's work:** leave the
+     fast-tracked ticket on its `Waits on:` line, and add the old blocker
+     beside it when the two share a file. Otherwise it could be claimed, and
+     built, before the work it needs exists.
 
 Nothing clashes: the file hold below still keeps two tickets that share a file
 from being built side by side, and the tickets behind build on top of it. A new
