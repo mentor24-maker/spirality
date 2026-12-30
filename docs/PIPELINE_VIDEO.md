@@ -70,6 +70,17 @@ id after a restart, does not block the next.
   the drawing ended on and with Reporting's figures; the video is joined and
   decoded in four quarters, with a frame either side of each join.
 
+## The Reporting button
+
+Reporting has a video icon beside its filter bar for admins (SP-878): it runs
+the command above with the filters showing, as a separate detached process, and
+reads `films/status.json` and `films/.lock` to show progress, so a tracker
+restart does not stop a film. Details: `docs/TRACKER_MVP.md`, "Reporting's
+Video Button". The server finds Chrome and ffmpeg by adding `/opt/homebrew/bin`
+and `/usr/local/bin` to the run's PATH, since a launchd job gets no terminal
+PATH. The run's own output goes to `films/last-run.log`, whose last line is the
+reason shown when a run stops before it can write one.
+
 ## Lessons kept (Dane's words)
 
 - Launch Chrome with `--use-mock-keychain`, and never give it a fake HOME: that
