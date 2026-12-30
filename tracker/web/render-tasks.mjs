@@ -7,7 +7,7 @@
  * ticket text is escaped before it is drawn.
  */
 import { escapeHtml, capital, option, byText, lastIfMissing } from './render-common.mjs';
-import { renderTilePicture, renderTilePopup, renderHangupDot, hangupOf, consoleFeature, featureColourIndex, consoleWaiting } from './render-console.mjs';
+import { renderTilePicture, renderTilePopup, renderHangupDot, hangupOf, hangupSpoken, consoleFeature, featureColourIndex, consoleWaiting } from './render-console.mjs';
 
 /**
  * The words every filter bar's project picker offers for "every project"
@@ -301,13 +301,16 @@ export const PRIORITY_ORDER = Object.freeze(['urgent', 'high', 'normal', 'low'])
  * The List's hung-up mark (SP-817): under the Ticket number, the same red dot
  * the Console and Lanes draw, as a focusable mark that says why on hover or
  * focus (the page's one shared popup) and to a screen reader. '' for a ticket
- * that is not hung up.
+ * that is not hung up. A green one (SP-884) is a button that opens its dialog.
  */
-export function renderListHangup(t) {
+export function renderListHangup(t, projectName = '') {
   const hung = hangupOf(t);
   if (!hung) return '';
-  const label = `Hung up: ${hung.reason.replace(/\.$/, '')}`;
-  return `<span class="hangup-mark" tabindex="0" role="img" aria-label="${escapeHtml(label)}">${renderHangupDot(t)}<span class="tile-popup-text" hidden>${renderTilePopup(t)}</span></span>`;
+  const spoken = hangupSpoken(t);
+  const label = spoken.charAt(0).toUpperCase() + spoken.slice(1);
+  const inside = `${renderHangupDot(t, projectName)}<span class="tile-popup-text" hidden>${renderTilePopup(t)}</span>`;
+  if (hung.handRun) return `<button type="button" class="hangup-mark hangup-open" aria-haspopup="dialog" aria-label="${escapeHtml(`${label}. Show the prompt`)}">${inside}</button>`;
+  return `<span class="hangup-mark" tabindex="0" role="img" aria-label="${escapeHtml(label)}">${inside}</span>`;
 }
 
 /**
@@ -581,11 +584,11 @@ export function renderLaneTile(t, project, status) {
   const waiting = consoleWaiting({ waitingOnOperator: t?.waiting });
   const feature = consoleFeature(t);
   const full = { ...t, status, waitingOnOperator: waiting };
-  const spoken = `${id}: ${t?.name ?? ''}. ${status}${feature ? `; feature ${feature}` : ''}${waiting ? '; waiting on you' : ''}${hangupOf(t) ? `; hung up: ${hangupOf(t).reason.replace(/\.$/, '')}` : ''}.`;
+  const spoken = `${id}: ${t?.name ?? ''}. ${status}${feature ? `; feature ${feature}` : ''}${waiting ? '; waiting on you' : ''}${hangupOf(t) ? `; ${hangupSpoken(t)}${hangupOf(t).handRun ? '; press P for a prompt to copy' : ''}` : ''}.`;
   const classes = `tile lane-tile${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}`;
-  return `<a class="${classes}" href="/t/${encodeURIComponent(id)}"${hangupOf(t) ? ' data-hangup' : ''} aria-label="${escapeHtml(spoken)}">`
+  return `<a class="${classes}" href="/t/${encodeURIComponent(id)}"${hangupOf(t) ? (hangupOf(t).handRun ? ' data-hangup="hand-run"' : ' data-hangup') : ''} aria-label="${escapeHtml(spoken)}">`
     + `<span class="tile-popup-text" hidden>${renderTilePopup(full)}</span>`
-    + `<span class="tile-picture">${renderTilePicture(t, project)}</span>${renderHangupDot(t)}</a>`;
+    + `<span class="tile-picture">${renderTilePicture(t, project)}</span>${renderHangupDot(t, project?.name)}</a>`;
 }
 
 /**

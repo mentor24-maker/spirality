@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { noProjectsLine, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, readShow, renderShowFilter, filterByShow, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, hangupOf, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
+import { noProjectsLine, hangupsHidden, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, readShow, renderShowFilter, filterByShow, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, hangupOf, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
 import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
@@ -270,7 +270,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     : { tags: known, topics: board.topics, operator: board.operator });
   const row = (status) => (t) => `
     <tr data-id="${escapeHtml(t.id)}"${hangupOf(t) ? ' class="hung"' : ''}>
-      <td class="id"><span class="id-stack"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a>${renderListHangup(t)}</span></td>
+      <td class="id"><span class="id-stack"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a>${renderListHangup(t, t.projectName ?? board.projectName)}</span></td>
       <td class="name"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.name)}</a></td>
       ${projectCell(t)}
       <td class="priority">${renderListPriority(t)}</td>
@@ -465,9 +465,10 @@ export function fitLanes(root = main) {
     more.textContent = `+${tiles.length - shown}`;
     more.hidden = shown >= tiles.length;
     // A hung-up ticket folded into the "+N" still shows its dot and says so aloud.
-    const hungHidden = tiles.slice(shown).filter((tile) => tile.hasAttribute('data-hangup')).length;
-    more.classList.toggle('hung', hungHidden > 0);
-    if (hungHidden) more.setAttribute('aria-label', `${tiles.length - shown} more; ${hungHidden} hung up`);
+    const hung = hangupsHidden(tiles.slice(shown).filter((tile) => tile.hasAttribute('data-hangup')).map((tile) => tile.dataset.hangup === 'hand-run'));
+    more.classList.toggle('hung', hung.count > 0);
+    more.classList.toggle('hand-run', hung.handRun);
+    if (hung.count) more.setAttribute('aria-label', `${tiles.length - shown} more; ${hung.spoken}`);
     else more.removeAttribute('aria-label');
   }
 }
@@ -819,9 +820,10 @@ export async function drawSearch(params, { filed = null, unchecked = false, uplo
 /**
  * Put `text` on the clipboard; true when it got there. The page is served
  * over plain http on the Mini, where the browser hides navigator.clipboard,
- * so off a secure page it copies from a hidden text box instead.
+ * so off a secure page it copies from a hidden text box instead, put in
+ * `home` (an open modal dialog, when the button is in one).
  */
-export async function copyText(text, button) {
+export async function copyText(text, button, home = document.body) {
   if (window.isSecureContext && navigator.clipboard) {
     try {
       await navigator.clipboard.writeText(text);
@@ -832,7 +834,7 @@ export async function copyText(text, button) {
   area.value = text;
   area.setAttribute('readonly', '');
   area.className = 'offscreen';
-  document.body.append(area);
+  home.append(area);
   // Safari copies the page's selection, which a text box only holds while focused.
   area.focus();
   area.setSelectionRange(0, area.value.length);

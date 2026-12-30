@@ -169,7 +169,7 @@ export function createHangups({ store, stateOf = null, now = Date.now, log = () 
       const h = out.hangup;
       if (h) hungUp += 1;
       byTicket.set(t.id, {
-        hangup: h ? { reason: h.reason, move: h.move, since: h.since, holdsUp: h.holdsUp } : null,
+        hangup: h ? { rule: h.rule, reason: h.reason, move: h.move, since: h.since, holdsUp: h.holdsUp } : null,
         status: t.status, commentCount: comments.length, lastCommentId: comments.length ? comments[comments.length - 1].id : null,
       });
     }

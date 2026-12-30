@@ -38,6 +38,12 @@
   body main :is(.tasks-bar, form.report-scope, form.usage-filter) select, body main .tasks-bar .search-filters select { width: auto !important; }
   main input[type="checkbox"], main input[type="radio"] { min-width: 1.5rem; min-height: 1.5rem; }
 
+  /* The video button (SP-878) wraps under the filter bar when the row is full, and the player fits the screen. */
+  .report-bar { flex-wrap: wrap; max-width: 100%; }
+  button.film-button { width: var(--tap-target); }
+  dialog.film-player { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  dialog.film-player .row { flex-wrap: wrap; }
+
   /* The Pipeline Stages pod fits: its stages wrap instead of running off the right edge. */
   .title-row { flex-wrap: wrap; }
   .title-row .pipeline-pod { max-width: 100%; box-sizing: border-box; overflow-x: auto; }

@@ -147,6 +147,7 @@ test('rule 5 counts from the status change that finished the blocker, not a late
   await hangups.check();
   const h = hangups.hangupFor(store.getTicket(q.id), commentsOf(store, q.id));
   assert.equal(h.move, 'A hand-run session');
+  assert.equal(h.rule, 'hand-run-free', 'the page needs the rule to word the prompt (SP-884)');
 });
 
 test('a blocker moved to another project is not called missing, and the chain counts it', async () => {
@@ -175,4 +176,20 @@ test('a hand-run-only ticket sharing a file with an open pull request is held, n
   advance(3 * HOUR);
   await hangups.check();
   assert.equal(hangups.hangupFor(store.getTicket(free.id), commentsOf(store, free.id)).move, 'A hand-run session');
+});
+
+test('the boards send the short description of a ticket a hand-run session moves, and of no other (SP-884)', async () => {
+  const { store, human, machine, now, advance } = fixture();
+  const byHand = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'A', status: 'Queued', description: 'Only a hand-run session may build this ticket: it needs a person.\n\n## Brief\nPlug it in.' });
+  const never = store.fileTicket({ project: 'alpha', actor: machine.id, name: 'B', status: 'Queued', description: '## Brief\nNever starts.\n\nWaits on: the design review' });
+  const hangups = createHangups({ store, now });
+  advance(3 * HOUR);
+  await hangups.check();
+  for (const board of [boardOf(store, 'alpha', { viewerId: human.id, hangups }), everyProjectBoardOf(store, { viewerId: human.id, hangups })]) {
+    const tickets = new Map(board.columns.flatMap((c) => c.tickets).map((t) => [t.id, t]));
+    assert.equal(tickets.get(byHand.id).hangup.move, 'A hand-run session');
+    assert.equal(tickets.get(byHand.id).summary, 'Plug it in.');
+    assert.ok(tickets.get(never.id).hangup);
+    assert.ok(!('summary' in tickets.get(never.id)));
+  }
 });
