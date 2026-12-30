@@ -38,11 +38,12 @@ export function renderProjectPicker(projects, current, { all = false } = {}) {
  * A filter bar's controls in the one order every bar uses (SP-403): the
  * project picker first, then the page's other pickers (Topic, Type, Started
  * By, How It Ended), then the search, then
- * anything the page keeps after them (the Console's Features key). Each part
+ * anything the page keeps after them (the Console's Features key). `lead` goes
+ * before all of them: the List's Check All (SP-854). Each part
  * is already-drawn HTML (the Pipeline Status pod is in the title row, SP-650); a part a page does not have is left out.
  */
-export function renderFilterBar({ project = '', pickers = [], search = '', after = '' } = {}) {
-  return [project, ...[].concat(pickers), search, after].filter(Boolean).join('');
+export function renderFilterBar({ project = '', pickers = [], search = '', after = '', lead = '' } = {}) {
+  return [lead, project, ...[].concat(pickers), search, after].filter(Boolean).join('');
 }
 
 /**
@@ -463,16 +464,110 @@ export function sortTickets(tickets, sort) {
  * it, Enter or Space sorts), the sorted one marked with `aria-sort` and an
  * arrow, ▲ ascending, ▼ descending; Actions a plain heading. The Project
  * heading is drawn only with `project` (All Projects, SP-429): one
- * project's table has no Project column.
+ * project's table has no Project column. With `ticks` (the Tasks page's List,
+ * SP-854) a narrow column for the checkboxes comes first, its heading plain
+ * and read only by a screen reader.
  */
-export function renderSortHeadings(sort, { project = false } = {}) {
+export function renderSortHeadings(sort, { project = false, ticks = false } = {}) {
   const heading = ({ key, label }) => {
     const on = sort?.column === key && (sort.direction === 'ascending' || sort.direction === 'descending');
     const arrow = on ? ` <span class="arrow" aria-hidden="true">${sort.direction === 'ascending' ? '▲' : '▼'}</span>` : '';
     return `<th class="${key}"${on ? ` aria-sort="${sort.direction}"` : ''}><button type="button" class="sort" data-sort="${key}">${escapeHtml(label)}${arrow}</button></th>`;
   };
   const columns = project ? SORT_COLUMNS.flatMap((c) => (c.key === 'name' ? [c, PROJECT_COLUMN] : [c])) : SORT_COLUMNS;
-  return `<tr>${columns.map(heading).join('')}<th class="actions">Actions</th></tr>`;
+  return `<tr>${ticks ? '<th class="tick"><span class="hidden">Select</span></th>' : ''}${columns.map(heading).join('')}<th class="actions">Actions</th></tr>`;
+}
+
+// ── Ticking tickets on the List and changing them together (SP-854) ─────────
+
+/** A List row's checkbox. Whether it is ticked is set after drawing (page-tasks.mjs syncTicks), so a row built late is never ticked by mistake. */
+export const renderTick = ({ id }) => `<input type="checkbox" class="tick" data-bulk data-tick="${escapeHtml(id)}" aria-label="Select ${escapeHtml(id)}">`;
+
+/** The left end of the List's filter bar: Check All, then how many are ticked (empty while none is). */
+export const renderCheckAll = () => '<label class="check-all"><input type="checkbox" class="tick" data-bulk data-tick-all> Check All</label><span class="tick-count" role="status"></span>';
+
+/** What an edit field says while it changes nothing. */
+const LEAVE = '—';
+/** Assigned To's value for Nobody: '' already means "leave unchanged". */
+export const BULK_NOBODY = 'nobody';
+/** The fields the edit bar can set, in the order they are drawn. */
+export const BULK_FIELDS = Object.freeze(['topic', 'type', 'priority', 'assignee']);
+
+/**
+ * What the ticked tickets can be given: Type (from the board's `classes`) and
+ * Priority always; Topic and Assigned To belong to one project, so only while
+ * every ticked ticket is in the same one (`projectOf(slug)` gives its topics
+ * and operator). Each field is `{ options: [{ value, label }], why }`; `why`
+ * says why a field is off, '' when it is on.
+ */
+export function bulkChoices(tickets = [], { classes = [], projectOf = () => null } = {}) {
+  const slugs = new Set(tickets.map((t) => t.project ?? null));
+  const one = slugs.size === 1 ? projectOf([...slugs][0]) : null;
+  const mixed = slugs.size > 1 ? 'The checked tickets are in more than one project.' : '';
+  const topics = (one?.topics ?? []).map((t) => ({ value: String(t.id), label: t.name }));
+  return {
+    topic: { options: topics, why: mixed || (topics.length ? '' : 'This project has no topics yet.') },
+    type: { options: (classes.find((c) => c.key === 'type')?.options ?? []).map((o) => ({ value: o.value, label: o.label })), why: '' },
+    priority: { options: PRIORITY_ORDER.map((p) => ({ value: p, label: capital(p) })), why: '' },
+    assignee: { options: mixed ? [] : [...(one?.operator ? [{ value: String(one.operator.id), label: one.operator.name }] : []), { value: BULK_NOBODY, label: 'Nobody' }], why: mixed },
+  };
+}
+
+/** The draft with only what `choices` still offers: a topic of another project is let go. */
+export function keptDraft(draft = {}, choices = {}) {
+  return Object.fromEntries(BULK_FIELDS
+    .filter((f) => draft[f] && !choices[f]?.why && choices[f]?.options.some((o) => o.value === draft[f]))
+    .map((f) => [f, draft[f]]));
+}
+
+/** One edit field's options: "—" (leave unchanged) first, then its choices, `value` chosen. */
+export const renderBulkOptions = (field, value = '') => [option('', LEAVE, !value), ...field.options.map((o) => option(o.value, o.label, o.value === value))].join('');
+
+/**
+ * The edit bar's own controls, drawn in the filter bar and shown in the room
+ * of the filters while a ticket is ticked: the four fields (their choices are
+ * filled in as tickets are ticked), and Edit All and Cancel at the right.
+ */
+export function renderBulkFields() {
+  const field = (key, label, full = label) => `<label class="bulk-field"${full === label ? '' : ` title="${full}"`}>${label}: <select data-bulk data-bulk-field="${key}" aria-label="Set ${full}">${option('', LEAVE, true)}</select></label>`;
+  return `${field('topic', 'Topic')}${field('type', 'Type')}${field('priority', 'Priority')}${field('assignee', 'Assigned', 'Assigned To')}`;
+}
+export const renderBulkButtons = () => '<span class="bulk-buttons"><button type="button" class="btn btn-save btn-sm" data-bulk data-bulk-save disabled>Edit All</button><button type="button" class="btn btn-sm" data-bulk data-bulk-cancel>Cancel</button></span>';
+
+/**
+ * Check All's state: 'all' when every ticket in the open stages (`openIds`)
+ * is ticked, 'some' when any ticket is, 'none' otherwise.
+ */
+export function checkAllState(openIds, ticked) {
+  if (openIds.length && openIds.every((id) => ticked.has(id))) return 'all';
+  return ticked.size ? 'some' : 'none';
+}
+
+/** What Edit All sends for one ticket: only the fields set, a topic added to the ones it has. */
+export function bulkBody(t, draft = {}) {
+  const body = {};
+  if (draft.topic) body.topics = [...new Set([...(t.topics ?? []).map((x) => x.id), Number(draft.topic)])];
+  if (draft.type) body.type = draft.type;
+  if (draft.priority) body.priority = draft.priority;
+  if (draft.assignee) body.assignee = draft.assignee === BULK_NOBODY ? null : Number(draft.assignee);
+  return body;
+}
+
+/** "SP-1", "SP-1 and SP-2", "SP-1, SP-2 and SP-3". */
+const listed = (ids) => (ids.length < 2 ? ids.join('') : `${ids.slice(0, -1).join(', ')} and ${ids[ids.length - 1]}`);
+
+/**
+ * What Edit All says when it is done: how many were changed, then every
+ * ticket that was not, by name, with its reason (`refused`: `{ id, reason }`,
+ * those with one reason together). An error whenever any was refused.
+ */
+export function bulkResult(changed, refused = []) {
+  const done = `${changed === 0 ? 'No tickets were' : changed === 1 ? '1 ticket was' : `${changed} tickets were`} changed.`;
+  if (!refused.length) return { kind: 'success', text: done };
+  const byReason = new Map();
+  for (const { id, reason } of refused) byReason.set(reason, [...(byReason.get(reason) ?? []), id]);
+  const why = [...byReason].map(([reason, ids]) => `Not changed: ${listed(ids)}: ${reason}${/[.!?]$/.test(reason) ? '' : '.'}`);
+  return { kind: 'error', text: [done, ...why].join(' ') };
 }
 
 /** What Waiting on You says when its filters hide every row (not the plain "Nothing is waiting on you."). */

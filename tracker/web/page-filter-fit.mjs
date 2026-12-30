@@ -56,10 +56,13 @@ let focusInPanel = false;
  * panel when the bar cannot fit them (the controls that stay are left out);
  * `key` names the bar for the open panel; `clear` is the page's own way to put
  * every filter back (it redraws the page, so it is the page's to write).
+ * `whole()` answers true while the bar must be left unfolded (the List's edit
+ * bar, SP-854, which fits by sizing). Answers the function that fits the bar
+ * again, for a page that changes what the bar shows.
  */
-export function wireFilterFit({ fold, key, clear }) {
+export function wireFilterFit({ fold, key, clear, whole = () => false }) {
   const bar = document.querySelector('.tasks-bar');
-  if (!bar) return;
+  if (!bar) return () => {};
   // A redraw wires a new bar: let go of the old one's watchers.
   watching?.observer.disconnect();
   if (watching) {
@@ -102,6 +105,7 @@ export function wireFilterFit({ fold, key, clear }) {
     // Moving controls drops focus: keep the one that had it and focus it again after.
     const focused = bar.contains(document.activeElement) ? document.activeElement : null;
     unfold();
+    if (whole()) { openFor = null; refocus(focused); return; }
     // Search's pickers sit in a box drawn as `display: contents`, so it is their own items that wrap, not the box.
     const items = [...bar.children].flatMap((c) => (getComputedStyle(c).display === 'contents' ? [...c.children] : [c]));
     const shown = items.filter((c) => c.getClientRects().length > 0);
@@ -147,4 +151,5 @@ export function wireFilterFit({ fold, key, clear }) {
   const observer = new ResizeObserver(fit);
   observer.observe(bar);
   watching = { observer, outside, escape, track };
+  return fit;
 }
