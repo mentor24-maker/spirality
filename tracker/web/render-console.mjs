@@ -211,6 +211,9 @@ export const HANGUP_STALE_MS = 15 * 60 * 1000;
 /** Whose move it is when only a live session can: `MOVES.HAND_RUN` in lib/hangup.js, which the page cannot load (a test holds the two together). */
 export const HAND_RUN_MOVE = 'A hand-run session';
 
+/** The rule in lib/hangup.js for a ticket free but for hand-run sessions only (a test holds the two together). */
+export const HAND_RUN_FREE_RULE = 'hand-run-free';
+
 /**
  * A ticket's hang-up answer as `{ reason, move, holdsUp, handRun }`, or null
  * when the ticket has none (pageData.mjs gives each ticket `hangup`, SP-815).
@@ -220,7 +223,7 @@ export const HAND_RUN_MOVE = 'A hand-run session';
 export function hangupOf(t) {
   const h = t?.hangup;
   if (!h || typeof h !== 'object' || !String(h.reason ?? '').trim()) return null;
-  return { reason: String(h.reason).trim(), move: String(h.move ?? '').trim(), holdsUp: Number(h.holdsUp) || 0, handRun: String(h.move ?? '').trim() === HAND_RUN_MOVE };
+  return { rule: String(h.rule ?? '').trim(), reason: String(h.reason).trim(), move: String(h.move ?? '').trim(), holdsUp: Number(h.holdsUp) || 0, handRun: String(h.move ?? '').trim() === HAND_RUN_MOVE };
 }
 
 /** What a hung-up ticket's spoken label says, no full stop at its end: '' for a ticket that is not hung up. */
@@ -232,7 +235,12 @@ export function hangupSpoken(t) {
 /** The prompt a green dot's dialog offers to copy into a Claude Code session (SP-884). Plain text: the caller escapes it. */
 export function handRunPrompt(t, projectName = '') {
   const flat = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
-  return `Take ticket ${flat(t?.id)}${flat(projectName) ? ` (${flat(projectName)})` : ''}, "${flat(t?.name)}", as a hand-run session. No loop will pick it up. `
+  // Only a ticket free "for a hand-run session only" is one no loop claims. Any other rule that names a hand-run session
+  // (a quiet Rework, a Building ticket whose first session may still be working) may have someone on it already.
+  const alone = hangupOf(t)?.rule === HAND_RUN_FREE_RULE
+    ? 'No loop will pick it up. '
+    : 'First check that nobody else, session or loop, is working on it. ';
+  return `Take ticket ${flat(t?.id)}${flat(projectName) ? ` (${flat(projectName)})` : ''}, "${flat(t?.name)}", as a hand-run session. ${alone}`
     + 'Read the ticket, its comments and its pull request if it has one, then carry on from where it stands, following the project\'s CLAUDE.md. '
     + 'Work in your own worktree. Stop when it is in review or needs an answer from me, and tell me in plain words which.';
 }
@@ -325,7 +333,7 @@ export function renderTilePopup(t, now = Date.now()) {
   const pr = /\/pull\/(\d+)/.exec(String(t?.pullRequest ?? ''))?.[1];
   const lines = [];
   const hung = hangupOf(t);
-  if (hung) { lines.push([hung.handRun ? 'Needs a Hand-Run Session' : 'Hung Up', hung.reason]); if (hung.move) lines.push(['Whose Move', hung.move]); if (hung.holdsUp > 0) lines.push(['Holds Up', `${hung.holdsUp} ticket${hung.holdsUp === 1 ? '' : 's'}`]); if (hung.handRun) lines.push([null, 'Click the green dot for a prompt to copy']); }
+  if (hung) { lines.push([hung.handRun ? 'Needs a Hand-Run Session' : 'Hung Up', hung.reason]); if (hung.move) lines.push(['Whose Move', hung.move]); if (hung.holdsUp > 0) lines.push(['Holds Up', `${hung.holdsUp} ticket${hung.holdsUp === 1 ? '' : 's'}`]); if (hung.handRun) lines.push([null, 'Click the green dot, or press P on the tile, for a prompt to copy']); }
   // A value the Console cannot read is left out, never drawn as its dash (SP-686).
   const age = consoleAge(t?.stageSince, now);
   if (status) lines.push(['Stage', age === CONSOLE_UNKNOWN ? status : `${status} for ${age}`]);
@@ -377,7 +385,7 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   const round = consoleRound(t);
   const stageWord = ready ? (merging ? 'Merging' : 'Ready') : asking ? (answered ? 'Feedback Received' : 'Needs Input') : round ? `Round ${round}` : status;
   const stageTitle = ready ? `${status}${merging ? ', merging' : ''}` : asking ? `${status}${answered ? ', answer is in' : ''}` : round ? `${status}, round ${round}` : '';
-  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}${hangupOf(t) ? `; ${hangupSpoken(t)}` : ''}.`;
+  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}${hangupOf(t) ? `; ${hangupSpoken(t)}${hangupOf(t).handRun ? '; press P for a prompt to copy' : ''}` : ''}.`;
   const sent = done ? 0 : consoleSentBack(t);
   const classes = `tile${size ? ` ${size}` : ''}${sent ? ` sent sent-${Math.min(sent, SENT_BACK_SHADES.length - 1)}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { areaGrid, contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, renderHangupDot, HAND_RUN_MOVE, handRunPrompt, hangupsHidden, renderHangupStale, setLanesCheck, syncHangupStale, renderLaneTile, HANGUP_STALE_MS, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
+import { areaGrid, contrast, escapeHtml, placePopup, renderConsole, renderDetours, detourPathData, MAP_DETOURS, DETOURS_KEY, routeName, routeHelpHtml, STAGE_HELP, helpOf, LOOP_QUEUE_STAGES, renderConsoleTile, renderTilePopup, renderHangupDot, HAND_RUN_MOVE, HAND_RUN_FREE_RULE, handRunPrompt, hangupsHidden, renderHangupStale, setLanesCheck, syncHangupStale, renderLaneTile, HANGUP_STALE_MS, consoleHeld, MAP_AREAS, MAP_UNITS, placeArea, driftOf, liveFade, slotShare, moreOpens, moreFeatures, tileSizeClass, TILE_MAX, TILE_MIN, TILE_COMPACT, TILE_TINY, LIVE_FADE_FLOOR, consoleNextChange, consoleAge, consoleWaiting, CONSOLE_UNKNOWN, consoleFeature, featureColourIndex, renderFeatureKey, consoleForProject, renderProjectPicker, FEATURE_PALETTE, SENT_BACK_SHADES, consoleSentBack, consoleRound, sentBackText, capInFlightText, glidesOf, buildRunning, laneRunning, runningAreas, GLIDE_AREA, GLIDE_AREAS, DRIFT_FULL_MS, tileMoves, MOVE_MIN, ribbonFill, RIBBON_FILL_PER_MINUTE, RIBBON_FILL_CEILING, linkIconsOf, renderLinkIcon, linkWhyHtml, linkIconLabel, linkIconSize, placeLinkIcon, LINK_ICON_MIN, LINK_NO_REASON } from './web/render.mjs';
 import { pageScript, renderScript } from './pageScripts.mjs';
 import { WEB, drawnCss, tasksHeaderSource } from './webTestKit.mjs';
 import hangupRules from '../lib/hangup.js';
@@ -1577,15 +1577,18 @@ test('a hung-up ticket folded into "+N More" or the Lanes "+N" still shows a dot
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.lane-more\.hung::after \{[^}]*var\(--hangup-dot-fill\)/);
 });
 
-test('a ticket a hand-run session moves has a green dot that says so in words and holds its dialog; every other hung-up ticket stays red (SP-884)', () => {
+test('a ticket a hand-run session moves has a green dot that says so in words and holds its dialog; every other hung-up ticket stays red (SP-884)', async () => {
   assert.equal(HAND_RUN_MOVE, hangupRules.MOVES.HAND_RUN, 'the page\'s words are the check\'s');
-  const at = (move) => consoleTicket({ id: 'AL-7', name: 'Fix "x" <b>now</b>', summary: 'Do <i>this</i>.', hangup: { reason: 'Free 3 hours.', move, since: '2026-12-01T00:00:00Z', holdsUp: 0 } });
+  assert.ok((await import('node:fs')).readFileSync(new URL('../lib/hangup.js', import.meta.url), 'utf8').includes(`flag('${HAND_RUN_FREE_RULE}'`), 'the rule\'s name is the check\'s');
+  const at = (move) => consoleTicket({ id: 'AL-7', name: 'Fix "x" <b>now</b>', summary: 'Do <i>this</i>.', hangup: { rule: 'hand-run-free', reason: 'Free 3 hours.', move, since: '2026-12-01T00:00:00Z', holdsUp: 0 } });
   for (const [key, move] of Object.entries(hangupRules.MOVES)) {
     assert.equal(/hangup-dot hand-run/.test(renderHangupDot(at(move))), key === 'HAND_RUN', move);
   }
   const t = at(HAND_RUN_MOVE);
   const tile = renderConsoleTile(t, ALPHA, CONSOLE_NOW);
-  assert.match(tile, /; needs a hand-run session: Free 3 hours\.">/);
+  assert.match(tile, /; needs a hand-run session: Free 3 hours\.?; press P for a prompt to copy\.">/);
+  assert.match(renderTilePopup(t, CONSOLE_NOW), /Click the green dot, or press P on the tile, for a prompt to copy/);
+  assert.match(renderLaneTile({ ...t, waiting: false }, ALPHA, 'Queued'), /press P for a prompt to copy\.">/);
   assert.doesNotMatch(tile, /hung up|<button/i, 'no button inside the tile\'s link');
   assert.match(renderTilePopup(t, CONSOLE_NOW), /Needs a Hand-Run Session<\/span> Free 3 hours\./);
   assert.match(tile, /hand-run-title">AL-7: Fix &quot;x&quot; &lt;b&gt;now&lt;\/b&gt;</);
@@ -1597,8 +1600,19 @@ test('a ticket a hand-run session moves has a green dot that says so in words an
   assert.match(lane, /hangup-dot hand-run/);
 });
 
+test('the hand-run prompt says no loop will pick it up only for a ticket free for hand-run sessions, else tells the session to check first (SP-884)', () => {
+  const free = handRunPrompt({ id: 'AL-7', name: 'x', hangup: { rule: 'hand-run-free', reason: 'Free.', move: HAND_RUN_MOVE } });
+  assert.match(free, /No loop will pick it up\./);
+  for (const rule of ['quiet', 'pr-open-building', '']) {
+    const other = handRunPrompt({ id: 'AL-7', name: 'x', hangup: { rule, reason: 'Quiet.', move: HAND_RUN_MOVE } });
+    assert.doesNotMatch(other, /No loop will pick it up/, rule);
+    assert.match(other, /First check that nobody else, session or loop, is working on it\./, rule);
+  }
+  assert.doesNotMatch(handRunPrompt({ id: 'AL-7', name: 'x' }), /No loop will pick it up/, 'no answer, no promise');
+});
+
 test('the hand-run prompt names the ticket, its project and its title on one line (SP-884)', () => {
-  assert.equal(handRunPrompt({ id: 'AL-7', name: 'Fix\n  "x"' }, 'Alpha'),
+  assert.equal(handRunPrompt({ id: 'AL-7', name: 'Fix\n  "x"', hangup: { rule: 'hand-run-free', reason: 'Free.', move: HAND_RUN_MOVE } }, 'Alpha'),
     'Take ticket AL-7 (Alpha), "Fix "x"", as a hand-run session. No loop will pick it up. Read the ticket, its comments and its pull request if it has one, then carry on from where it stands, following the project\'s CLAUDE.md. Work in your own worktree. Stop when it is in review or needs an answer from me, and tell me in plain words which.');
   assert.match(handRunPrompt({ id: 'AL-7', name: 'x' }), /^Take ticket AL-7, "x", as/);
 });

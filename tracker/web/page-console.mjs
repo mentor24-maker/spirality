@@ -395,6 +395,15 @@ document.addEventListener('click', (e) => {
   openHandRun(from);
 }, true);
 
+// The keyboard's way to the same dialog, on a tile whose dot cannot be a button (a button cannot sit inside a link): P on the focused tile. The tile's popup and spoken label name it.
+document.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'p' || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
+  const from = e.target.matches('a.tile') ? e.target.querySelector('.hangup-dot.hand-run > .hand-run-text') : null;
+  if (!from) return;
+  e.preventDefault();
+  openHandRun(from);
+});
+
 /** The filing warnings the Console last showed: the beat redraws it every minute, so they stay until he leaves (SP-223, SP-669). */
 let lastWarning = { unchecked: false, notUploaded: [] };
 

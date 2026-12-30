@@ -147,6 +147,7 @@ test('rule 5 counts from the status change that finished the blocker, not a late
   await hangups.check();
   const h = hangups.hangupFor(store.getTicket(q.id), commentsOf(store, q.id));
   assert.equal(h.move, 'A hand-run session');
+  assert.equal(h.rule, 'hand-run-free', 'the page needs the rule to word the prompt (SP-884)');
 });
 
 test('a blocker moved to another project is not called missing, and the chain counts it', async () => {

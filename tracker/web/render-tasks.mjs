@@ -584,7 +584,7 @@ export function renderLaneTile(t, project, status) {
   const waiting = consoleWaiting({ waitingOnOperator: t?.waiting });
   const feature = consoleFeature(t);
   const full = { ...t, status, waitingOnOperator: waiting };
-  const spoken = `${id}: ${t?.name ?? ''}. ${status}${feature ? `; feature ${feature}` : ''}${waiting ? '; waiting on you' : ''}${hangupOf(t) ? `; ${hangupSpoken(t)}` : ''}.`;
+  const spoken = `${id}: ${t?.name ?? ''}. ${status}${feature ? `; feature ${feature}` : ''}${waiting ? '; waiting on you' : ''}${hangupOf(t) ? `; ${hangupSpoken(t)}${hangupOf(t).handRun ? '; press P for a prompt to copy' : ''}` : ''}.`;
   const classes = `tile lane-tile${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}`;
   return `<a class="${classes}" href="/t/${encodeURIComponent(id)}"${hangupOf(t) ? (hangupOf(t).handRun ? ' data-hangup="hand-run"' : ' data-hangup') : ''} aria-label="${escapeHtml(spoken)}">`
     + `<span class="tile-popup-text" hidden>${renderTilePopup(full)}</span>`
