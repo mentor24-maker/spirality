@@ -1283,9 +1283,10 @@ table.spirality-docs td.date { white-space: nowrap; }
 /* SP-792: a ribbon is never hidden by a crowded stage. A medium tile keeps a one-line ribbon with its time in the stage only (the stage word stays in the HTML, hidden: page-console.mjs finds the ribbon through its data-stage); a tiny tile keeps a thin colour band with no words. The number sits clear above either. */
 .tile-compact .tile-facts .stage, .tile-compact .tile-facts .next, .tile-tiny .tile-facts .fact { display: none; }
 .tile-tiny .tile-facts[data-fill] { height: var(--tile-band-height); padding: 0; border-top: 0; }
-.tile-compact .tile-number, .tile-tiny .tile-number { top: 0; display: flex; align-items: center; justify-content: center; font-size: var(--text-sm); }
-.tile-compact .tile-number { bottom: var(--tile-ribbon-height); }
-.tile-tiny .tile-number { bottom: var(--tile-band-height); }
+.tile-compact .tile-facts:not([data-fill]), .tile-tiny .tile-facts:not([data-fill]) { display: none; }
+.tile-compact .tile-number, .tile-tiny .tile-number { top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: var(--text-sm); }
+.tile-compact:has(.tile-facts[data-fill]) .tile-number { bottom: var(--tile-ribbon-height); }
+.tile-tiny:has(.tile-facts[data-fill]) .tile-number { bottom: var(--tile-band-height); }
 .tile-compact .tile-prefix { display: none; }
 .tile-tiny .tile-picture { position: absolute; inset: 0; }
 .tile-tiny .tile-logo, .tile-compact .tile-logo { max-width: 90%; max-height: 90%; }
@@ -1341,7 +1342,7 @@ a.tile > .hangup-dot.hand-run { pointer-events: auto; cursor: pointer; }
 .tile-number { position: absolute; top: 2.1rem; left: 0; right: 0; text-align: center; font-size: var(--text-lg); font-weight: 700; text-shadow: 0 0 6px var(--tile-glow, var(--bg-surface)), 0 0 3px var(--tile-glow, var(--bg-surface)), 0 0 1px var(--tile-glow, var(--bg-surface)); }
 /* A ribbon is always exactly one line. The stage floats left and the age right, with the next change between them; whatever does not fit drops to a second line, which the fixed height hides: the next change first, then the age, never the stage. That is why the HTML order is stage, age, next, and why the padding is on the sides only (a hidden line would show in padding below). The tile's popup still says all three. */
 .tile-facts { flex: none; container-type: inline-size; height: var(--tile-ribbon-height); overflow: hidden; padding: 0 0.35rem; border-top: 1px solid var(--border-black); line-height: var(--tile-ribbon-height); text-align: right; }
-/* SP-792: a stage's ribbon lies over the bottom of the tile (the logo shows through it) and takes no height from the picture; its backing is white at 75%, with the stage colour on top (SP-776). A Live tile has no data-fill and stays a strip below the picture. */
+/* SP-792: a stage's ribbon lies over the bottom of the tile (the logo shows through it) and takes no height from the picture; its backing is white at 75%, with the stage colour on top (SP-776). A Live tile has no data-fill: on a full-size tile it stays a strip below the picture, and on the map's medium and tiny tiles it shows no ribbon at all. */
 .tile-facts[data-fill] { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; background: var(--tile-ribbon-backing); }
 .tile-facts .fact { font-size: var(--tile-fact-size); white-space: nowrap; }
 .tile-facts .stage { float: left; max-width: 100%; font-weight: 600; }
