@@ -295,3 +295,14 @@ test('All Projects on the Topics page: the picker offers it first, each row and 
   assert.ok(draw.indexOf("pick a project for the topic first") < draw.indexOf("api('POST', topicsPath"));
   assert.ok(draw.indexOf("pick a project for the tag first") < draw.indexOf("api('POST', tagsPath"));
 });
+
+test("with one project picked, a topic that carries its project slug (as the store returns it) draws no Project cell and a 5-column edit row (SP-789)", () => {
+  const projects = [{ slug: "alpha", name: "Alpha" }];
+  const topic = { id: 3, project: "alpha", name: "Notifications", description: "d", createdByName: "Dane", createdAt: "x", tickets: 0 };
+  const html = renderTopics({ projects, project: projects[0], topics: [topic], tags: [] }, { timeOf: String });
+  const headings = [...html.match(/<table class="projects topic-list"><thead>(.*?)<\/thead>/s)[1].matchAll(/<th[ >]/g)].length;
+  const row = html.match(/<tr[^>]*>(?:(?!<\/tr>).)*Notifications.*?<\/tr>/s)[0];
+  assert.equal([...row.matchAll(/<td[ >]/g)].length, headings, "a row has as many cells as there are headings");
+  assert.doesNotMatch(row, /class="project"/);
+  assert.match(renderTopicEditRow(topic), /colspan="5"/);
+});

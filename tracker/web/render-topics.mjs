@@ -15,7 +15,7 @@ import { renderProjectPicker } from './render-tasks.mjs';
  */
 export function renderTopicEditRow(t) {
   const id = escapeHtml(t.id);
-  return `<td colspan="${t.project ? 6 : 5}" class="edit-topic-cell"><form class="edit-topic fields" data-topic="${id}">
+  return `<td colspan="${t.projectName ? 6 : 5}" class="edit-topic-cell"><form class="edit-topic fields" data-topic="${id}">
       <label for="topic-name-${id}">Name</label>
       <input id="topic-name-${id}" name="name" maxlength="200" autocomplete="off" value="${escapeHtml(t.name)}">
       <label for="topic-description-${id}">Description</label>
@@ -39,7 +39,7 @@ export function topicDeleteQuestion(t) {
  */
 export function renderTagEditRow(t, index = 0) {
   const n = Number.isInteger(index) && index >= 0 ? index : 0;
-  return `<td colspan="${t.project ? 5 : 4}" class="edit-tag-cell"><form class="edit-tag fields" data-tag="${escapeHtml(tagKey(t))}">
+  return `<td colspan="${t.projectName ? 5 : 4}" class="edit-tag-cell"><form class="edit-tag fields" data-tag="${escapeHtml(tagKey(t))}">
       <label for="tag-name-${n}">Name</label>
       <input id="tag-name-${n}" name="name" maxlength="100" autocomplete="off" value="${escapeHtml(t.name)}">
       <label for="tag-description-${n}">Description</label>
@@ -66,10 +66,10 @@ export function tagAddressable(name) {
 
 /**
  * What names a tag's row on the page. Tags belong to a project, so in All
- * Projects (a row carrying its `project`) the same name in two projects is
+ * Projects (a row carrying its `projectName`) the same name in two projects is
  * two rows, told apart by the project's slug; with one project it is the name.
  */
-export const tagKey = (t) => (t.project ? `${t.project}\n${t.name}` : t.name);
+export const tagKey = (t) => (t.projectName ? `${t.project}\n${t.name}` : t.name);
 
 /** The Project heading All Projects adds, sortable by the project's name. */
 const PROJECT_COLUMN = Object.freeze({ key: 'project', label: 'Project', type: 'text', value: (t) => t.projectName });
@@ -103,7 +103,7 @@ export const topicWords = (t) => [t.name, t.description, t.createdByName, t.proj
 /** The words a Tags search looks in: name, description and (All Projects) the project. */
 export const tagWords = (t) => [t.name, t.description, t.projectName];
 
-const projectCell = (t) => (t.project ? `\n      <td class="project">${escapeHtml(t.projectName ?? t.project)}</td>` : '');
+const projectCell = (t) => (t.projectName ? `\n      <td class="project">${escapeHtml(t.projectName ?? t.project)}</td>` : '');
 
 const topicRow = (t, timeOf) => `<tr data-topic="${escapeHtml(t.id)}">
       <td class="name">${escapeHtml(t.name)}</td>${projectCell(t)}
