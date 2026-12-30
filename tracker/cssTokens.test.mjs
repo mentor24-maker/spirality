@@ -108,7 +108,8 @@ test('every icon is drawn at stroke 1 (UI_DOCTRINE section 10)', () => {
 // public). The fingerprint is a SHA-256 of the sorted "name: value" lines; it
 // and the commit below are updated together, in the pull request that brings
 // Spirality to a new shared commit.
-const SHARED_FROM_COMMIT = '645b647abfc026788b9220ad39cb2d42da56ae8b';
+// The commit comes from `rulebookCommit` in spirality.project.json (SP-870), the one place a project records it.
+const SHARED_FROM_COMMIT = JSON.parse(readFileSync(new URL('../spirality.project.json', import.meta.url), 'utf8')).rulebookCommit;
 const SHARED_FINGERPRINT = '15a4425f10b3829626f18d1b7640b56c04acd2923140727fd5a5f55f16550ca9';
 const SHARED = {
   '--font-sans': '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
