@@ -139,6 +139,7 @@
   main .table-wrap > table :is(th, td).actions { white-space: nowrap; }
   /* The row's icon links are as tall as its buttons, and the Settings tabs are tap-sized. */
   main .table-wrap > table td.actions a.action { box-sizing: border-box; min-width: var(--tap-target); min-height: var(--tap-target); align-items: center; justify-content: center; }
+  main .table-wrap > table td.actions span.action.status-icon.empty { display: inline-flex; box-sizing: border-box; min-width: var(--tap-target); min-height: var(--tap-target); }
   main nav.settings-tabs a { box-sizing: border-box; display: inline-flex; align-items: center; min-height: var(--tap-target); }
   /* Database Setup: the file's name (the cell is a .label) stays in view, kept narrow so it never covers the buttons, and a long name breaks. */
   main .table-wrap > table.projects > :is(thead, tbody) > tr > :is(th, td).label { position: sticky; left: 0; z-index: 1; background: var(--bg-surface); box-shadow: 1px 0 0 var(--border-strong); max-width: 8rem; min-width: 6rem; white-space: normal; overflow-wrap: anywhere; }
