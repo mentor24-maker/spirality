@@ -3,7 +3,11 @@
  * audit.mjs — `npm run audit`: file the report ticket of an audit (SP-858,
  * the second slice of SP-850).
  *
- *   npm run audit -- [--project <checkout folder>] [--level light|standard|deep]
+ *   npm run audit -- [--project <checkout folder>] [--level light|standard|deep] [--changes-only]
+ *
+ * `--changes-only` (SP-851, for a project whose manifest sets audit.changesOnly) tells a
+ * light or standard run to read only what changed since the last audit (the last 30 days
+ * when there is none). A deep audit reads the whole project, so the two together are refused.
  *
  * What it does, in order:
  *
@@ -47,7 +51,7 @@ const A = require('../lib/auditReport.js');
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const SPIRALITY_ROOT = resolve(HERE, '..');
 const KNOWN_FLAGS = new Set(['project', 'level']);
-const BARE_FLAGS = new Set(['foreground']);
+const BARE_FLAGS = new Set(['foreground', 'changes-only']);
 
 /** `--name value` / `--name=value` pairs. Returns { flags } or { error }. */
 export function parseArgs(argv) {
@@ -55,7 +59,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const m = /^--([a-z-]+)(?:=(.*))?$/.exec(argv[i]);
     if (m && BARE_FLAGS.has(m[1]) && m[2] === undefined) { flags[m[1]] = true; continue; }
-    if (!m || !KNOWN_FLAGS.has(m[1])) return { error: `unknown argument "${argv[i]}"; use --project <folder>, --level light|standard|deep and --foreground` };
+    if (!m || !KNOWN_FLAGS.has(m[1])) return { error: `unknown argument "${argv[i]}"; use --project <folder>, --level light|standard|deep, --changes-only and --foreground` };
     const value = m[2] !== undefined ? m[2] : argv[i + 1];
     if (m[2] === undefined) i += 1;
     if (value === undefined || value === '' || String(value).startsWith('--')) return { error: `--${m[1]} needs a value` };
@@ -167,7 +171,7 @@ function policyHold({ laneName, logDir, env, account }) {
  * records its limits in Spirality's log folder (as every project's lanes do), so
  * both the project's own record and Spirality's are read.
  */
-export function realPaused({ folder, project }) {
+export function realPaused({ folder, project, limits = true }) {
   const env = { ...process.env, SPIRALITY_PROJECT: folder };
   const door = spawnSync(join(SPIRALITY_ROOT, 'scripts', 'pause_check.sh'), ['loop-build'], { encoding: 'utf8', env, timeout: 120_000 });
   // pause_check.sh answers for ONE lane (loop-build here, as the audit has none of its own): its words name it.
@@ -185,6 +189,8 @@ export function realPaused({ folder, project }) {
       return `${project.slug} is treated as paused (its pause command ${how})`;
     }
   }
+  // The monthly card (SP-851) asks only whether the project or pipeline is paused: a usage limit holds the audit, not the question.
+  if (!limits) return null;
   const own = loadProjectConfig({ project: SPIRALITY_ROOT, env: {} });
   // The account the switch names now, so a limit written on another account is lifted, as the lanes do. Read only while a stand-down is on file.
   const standFile = (c) => join(expandLogDir(c.logDir), `${c.laneName}-standdown`);
@@ -231,8 +237,8 @@ export function jobPlist({ label, argv, out, env }) {
  * which the script removes when it ends. `script` is a test's stand-in.
  * Returns { ok } or { ok: false, why }.
  */
-export function realLaunch({ foreground, folder, level, ticket, codeDir, log, logDir, script = join(SPIRALITY_ROOT, 'scripts', 'run_audit.sh'), label: given }) {
-  const args = ['--project', folder, '--level', level, '--ticket', ticket, '--code-dir', codeDir, '--log', log];
+export function realLaunch({ foreground, folder, level, ticket, codeDir, log, logDir, changesOnly = false, script = join(SPIRALITY_ROOT, 'scripts', 'run_audit.sh'), label: given }) {
+  const args = ['--project', folder, '--level', level, '--ticket', ticket, '--code-dir', codeDir, '--log', log, ...(changesOnly ? ['--changes-only'] : [])];
   if (foreground) {
     const r = spawnSync('/bin/bash', [script, ...args], { stdio: 'inherit', env: process.env });
     // 4 is "the run happened but its ticket could not be marked": the ticket is not ours to call failed, the next sweep ends it.
@@ -262,6 +268,7 @@ export function main(argv, deps = {}) {
   }
   const lvl = A.parseLevel(parsed.flags.level);
   if (!lvl.ok) { err(`audit: ${lvl.why}. Nothing was filed.`); return 2; }
+  if (parsed.flags['changes-only'] && lvl.level === 'deep') { err('audit: --changes-only cannot go with a deep audit, which reads the whole project. Nothing was filed.'); return 2; }
   // npm runs this from Spirality's folder; a relative path means the one the person typed it in.
   const folder = resolve(base || process.env.INIT_CWD || process.cwd(), parsed.flags.project || SPIRALITY_ROOT);
   const project = readProject(folder);
@@ -303,7 +310,7 @@ export function main(argv, deps = {}) {
   out(`Filed ${done.id}: "${done.name}"`);
   out(`  ${done.link}`);
 
-  const started = (deps.launch || realLaunch)({ foreground: Boolean(parsed.flags.foreground), folder, level: lvl.level, ticket: done.id, codeDir: release.dir, log, logDir });
+  const started = (deps.launch || realLaunch)({ foreground: Boolean(parsed.flags.foreground), folder, level: lvl.level, ticket: done.id, codeDir: release.dir, log, logDir, changesOnly: Boolean(parsed.flags['changes-only']) });
   if (!started.ok) {
     // The ticket landed but nothing runs: say so on it, free the lock.
     const info = lock.readLock(logDir);

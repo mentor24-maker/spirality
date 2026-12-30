@@ -4,7 +4,7 @@
 # takes the one lock and starts this as a one-off launchd job (or attached, with
 # --foreground).
 #
-#   run_audit.sh --project <folder> --level <level> --ticket <id> --code-dir <dir> --log <file> [--label <launchd label>]
+#   run_audit.sh --project <folder> --level <level> --ticket <id> --code-dir <dir> --log <file> [--label <launchd label>] [--changes-only]
 #
 # What it does:
 #   1. signs in to Claude the way the lanes do (scripts/lib/lane_signin.sh:
@@ -25,7 +25,7 @@ PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 export PATH
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROJECT=""; LEVEL=""; TICKET=""; CODE_DIR=""; LOG=""; LABEL=""
+PROJECT=""; LEVEL=""; TICKET=""; CODE_DIR=""; LOG=""; LABEL=""; CHANGES_ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) PROJECT="$2"; shift 2 ;;
@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
     --code-dir) CODE_DIR="$2"; shift 2 ;;
     --log) LOG="$2"; shift 2 ;;
     --label) LABEL="$2"; shift 2 ;;
+    --changes-only) CHANGES_ONLY=yes; shift ;;
     *) echo "run_audit: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -159,8 +160,8 @@ case "$PASS_SESSION" in
   *) PASS_SESSION=""; PASS_SESSION_ARGS=() ;;
 esac
 
-PROMPT="$(cd "$REPO" && node -e 'const A=require("./lib/auditReport.js");process.stdout.write(A.auditPrompt({commandFile:process.argv[1],folder:process.argv[2],slug:process.argv[3],level:process.argv[4],ticket:process.argv[5],tmp:process.argv[6]}))' \
-  "$CODE_DIR/commands/audit/SKILL.md" "$PROJECT" "$PROJECT_SLUG" "$LEVEL" "$TICKET" "$PASS_TMP")"
+PROMPT="$(cd "$REPO" && node -e 'const A=require("./lib/auditReport.js");process.stdout.write(A.auditPrompt({commandFile:process.argv[1],folder:process.argv[2],slug:process.argv[3],level:process.argv[4],ticket:process.argv[5],tmp:process.argv[6],changesOnly:process.argv[7]==="yes"}))' \
+  "$CODE_DIR/commands/audit/SKILL.md" "$PROJECT" "$PROJECT_SLUG" "$LEVEL" "$TICKET" "$PASS_TMP" "$CHANGES_ONLY")"
 
 # A project's run is handed Spirality's plugin (skills and hooks) from the
 # release it is on, as its lanes are; Spirality's own run finds them in .claude/.
