@@ -1,0 +1,3 @@
+## 2026-12-29 — Add Completed Tasks and website links to the Projects table
+
+The Projects table lost its wide Web Address column. A project's logo and name now open its website in a new tab, and a globe icon under Actions does the same (a project with no web address shows plain text and no icon). A new Completed Tasks column sits after Open Tickets and is sortable. Its number is the same one the project's Overview page shows as Tasks Completed, All Time, because both come from the Reporting page's own rule for "finished". Both numbers now link to the project's Tasks page, which is how you reach a project's tasks now that the name goes to the website. The next ticket points each number at its own filter.

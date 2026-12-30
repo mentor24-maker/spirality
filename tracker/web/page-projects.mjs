@@ -8,7 +8,7 @@
  * same file as a ticket that changes another.
  */
 import { noProjectsLine, escapeHtml, renderListHeadings, renderListSearch, listCountLine, wireList, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
-import { keptFilters, keepFilters, api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
+import { keptFilters, keepFilters, api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, isWebAddress, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
 import { wireCopyButtons, drawProject } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
 import { askFirst } from './page-dialog.mjs';
@@ -60,11 +60,11 @@ const PROJECT_COLUMNS = Object.freeze([
   { key: 'name', label: 'Name', type: 'text', value: (p) => p.name },
   { key: 'slug', label: 'Slug', type: 'text', value: (p) => p.slug },
   { key: 'prefix', label: 'Ticket Prefix', type: 'text', value: (p) => p.prefix },
-  { key: 'url', label: 'Web Address', type: 'text', value: (p) => p.url },
   { key: 'repo', label: 'GitHub Repository', type: 'text', value: (p) => p.repo },
   { key: 'owner', label: 'Owner', type: 'text', value: (p) => p.owner?.name },
   { key: 'members', cls: 'members', label: 'Members' },
   { key: 'open', label: 'Open Tickets', type: 'number', value: (p) => p.open },
+  { key: 'completed', label: 'Completed Tasks', type: 'number', value: (p) => p.completed },
   { key: 'actions', cls: 'actions', label: 'Actions' },
 ]);
 
@@ -76,11 +76,12 @@ const projectsList = { text: null, sort: null };
 const projectWords = (p) => [p.name, p.slug, p.prefix, p.url, p.repo, p.owner?.name, ...(p.members ?? []).map((m) => m.name)];
 
 /**
- * Every project, one row each: its logo, name, slug, ticket ids, web
- * address, GitHub repository, owner, how many tickets are open, and an Actions column whose
- * View icon opens its details page. Choosing a name selects the project and
- * opens its tasks; the selected one is marked, and "Tasks" in the header
- * goes back to it. A person signed in gets a Set up a project button (its
+ * Every project, one row each: its logo, name, slug, ticket ids, GitHub
+ * repository, owner, how many tickets are open and how many are completed,
+ * and an Actions column whose View icon opens its details page. The logo,
+ * name and a Visit Website icon open its web address in a new tab (none when
+ * it has none); the two counts open its tasks and select it, the selected one
+ * is marked, and "Tasks" in the header goes back to it. A person signed in gets a Set up a project button (its
  * page links the bare New project form), the projects being set up, and, on
  * each row, Edit and Delete icons; a loop's sign-in gets none of them, and
  * the server refuses it anyway. Delete asks first, then draws the table
@@ -123,18 +124,21 @@ export async function drawProjects(done = '', problem = '') {
     try { localStorage.setItem(PROJECT_NAME_KEY, chosen.name); } catch { /* not remembered */ }
     showProject();
   }
+  // A project's web address opens in a new tab; with none, its logo and name are plain.
+  const siteLink = (p, inner) => (isWebAddress(p.url) && inner ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : inner);
+  const tasksOf = (p) => `/${savedView()}/${encodeURIComponent(p.slug)}`;
   const row = (p) => `
     <tr${p.slug === selected ? ' class="selected"' : ''}>
-      <td class="logo">${logoOf(p)}</td>
-      <td class="name"><a href="/${savedView()}/${encodeURIComponent(p.slug)}"${p.slug === selected ? ' aria-current="true"' : ''}>${escapeHtml(p.name)}</a>${p.slug === selected ? '<span class="tag">Selected</span>' : ''}</td>
+      <td class="logo">${siteLink(p, logoOf(p))}</td>
+      <td class="name">${siteLink(p, escapeHtml(p.name))}${p.slug === selected ? '<span class="tag">Selected</span>' : ''}</td>
       <td class="slug">${escapeHtml(p.slug)}</td>
       <td class="prefix">${escapeHtml(p.prefix)}</td>
-      <td class="url">${addressOf(p)}</td>
       <td class="repo">${repoOf(p)}</td>
       <td class="owner">${p.owner ? escapeHtml(p.owner.name) : '<span class="quiet">nobody</span>'}</td>
       <td class="members">${membersCell(p)}</td>
-      <td class="open">${p.open}</td>
-      <td class="actions">${action(`/projects/${encodeURIComponent(p.slug)}/overview`, 'Project Overview', ICONS.overview)}${action(`/projects/${encodeURIComponent(p.slug)}`, 'View Project', ICONS.view)}${people
+      <td class="open"><a href="${tasksOf(p)}"${p.slug === selected ? ' aria-current="true"' : ''}>${p.open}</a></td>
+      <td class="completed"><a href="${tasksOf(p)}">${p.completed ?? 0}</a></td>
+      <td class="actions">${isWebAddress(p.url) ? action(p.url, 'Visit Website', ICONS.website, true) : '<span class="action status-icon empty" aria-hidden="true"></span>'}${action(`/projects/${encodeURIComponent(p.slug)}/overview`, 'Project Overview', ICONS.overview)}${action(`/projects/${encodeURIComponent(p.slug)}`, 'View Project', ICONS.view)}${people
     ? action(`/projects/${encodeURIComponent(p.slug)}/edit`, 'Edit Project', ICONS.edit)
       + actionButton('Delete Project', ICONS.delete, { delete: p.slug, name: p.name })
     : ''}</td>
@@ -144,7 +148,7 @@ export async function drawProjects(done = '', problem = '') {
     ${me?.kind === 'human' ? '<div class="toolbar"><a class="btn btn-primary" href="/setup/new">Set Up a Project</a></div>' : ''}</div>
     ${renderSetupList(setups)}
     ${projects.length
-    ? `<p class="quiet">Choose a project's name to see its tasks.</p>
+    ? `<p class="quiet">Choose a project's name to visit its website, or a number to see its tasks.</p>
       ${renderListSearch('projects-search')}
       <div class="table-wrap"><table class="projects project-list"><thead>${renderListHeadings(PROJECT_COLUMNS, null)}</thead><tbody>${projects.map(row).join('')}</tbody></table></div>
       <p class="quiet list-count projects-count">${listCountLine(projects.length, projects.length, ['project', 'projects'])}</p>`

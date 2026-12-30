@@ -249,6 +249,21 @@ function finishedAt(store, ticket) {
 }
 
 /**
+ * How many of a project's tickets are finished, All Time: the Reporting
+ * page's own rule (reportedTickets, finishedAt) without the rest of its
+ * answer, so the Projects table is cheap and equals the Overview page's
+ * Tasks Completed.
+ */
+export function completedCountOf(store, slug) {
+  let n = 0;
+  for (const ticket of reportedTickets(store, slug)) {
+    const at = finishedAt(store, ticket);
+    if (at != null && !Number.isNaN(Date.parse(at))) n += 1;
+  }
+  return n;
+}
+
+/**
  * A ticket's status history as [time in ms, status] steps, oldest first: its
  * filing, then every status change. Steps whose time cannot be read are
  * left out.
