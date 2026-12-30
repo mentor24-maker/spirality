@@ -528,6 +528,9 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .report-card .table-wrap:has(> table.counts) { max-width: none; max-height: none; }
 .report-card table.counts { width: 100%; font-size: var(--text-sm); }
 .report-card table.counts :is(th, td) { padding: var(--space-1); white-space: nowrap; overflow-wrap: normal; }
+/* Efficiency card (SP-828): the figure in brackets may wrap under its percent so the rows fit at any width, and the Sent Back table sits apart from the rows above it. */
+.report-card table.counts.efficiency td.count { white-space: normal; overflow-wrap: anywhere; }
+.report-card table.counts.efficiency + table.counts.sent-back-times, .report-card .table-wrap:has(> table.counts.efficiency) + .table-wrap { margin-top: var(--space-3); }
 @media (max-width: 800px) { .report-cards { grid-template-columns: minmax(0, 1fr); } }
 /* Reporting's top: the title on the left and its pickers on the right of one row; on a narrow window the pickers wrap below the title. */
 .report-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-7); margin-bottom: var(--space-4); }

@@ -133,7 +133,7 @@ test('Reporting: a Team chat and a ticket tagged noticeboard, both in Live, coun
     assert.deepEqual(rep.started, { week: 1, month: 1, all: 1 });
     assert.equal(rep.byType.none.started.all, 1);
     assert.ok(rep.timeSplit.all.tickets.every((t) => t.id !== chat.id && t.id !== board.id), 'no board in the time split');
-    assert.equal(rep.efficiency.all.operationalTime.total, rep.timeSplit.all.total);
+    assert.equal(rep.efficiency.all.tasksFinished, 1, 'only the work ticket is a finished task');
     const alone = reportingStore();
     try {
       alone.clock.moveTo(alone.now - 10 * DAY);
@@ -255,56 +255,46 @@ test('Reporting by type: started and finished per type, a ticket with no type co
   } finally { r.done(); }
 });
 
-test('Reporting by type: operational tickets per feature finished, and the share of ticket time on operational tickets', () => {
+test('Reporting efficiency: only a move from In review to Rework is a send-back; Needs your input and Building ones are not (SP-828)', () => {
   const r = reportingStore();
   try {
-    classedTicket(r, { type: 'feature', liveDaysAgo: 2 });
-    classedTicket(r, { type: 'feature', liveDaysAgo: 2 });
-    classedTicket(r, { type: 'operational', liveDaysAgo: 2 });
-    classedTicket(r, { type: 'operational', filedDaysAgo: 40, liveDaysAgo: 39 });
-    const rep = reportsOf(r.store, { now: r.now });
-    assert.deepEqual(
-      { features: rep.efficiency.week.features, operational: rep.efficiency.week.operational, per: rep.efficiency.week.operationalPerFeature },
-      { features: 2, operational: 1, per: 0.5 },
-    );
-    assert.equal(rep.efficiency.all.operationalPerFeature, 1);
-    const t = rep.efficiency.all.operationalTime;
-    assert.equal(t.total, rep.timeSplit.all.total, 'the same time the split counts');
-    assert.ok(t.ms > 0 && t.ms < t.total);
-    assert.equal(t.share, t.ms / t.total);
+    // Moved to Rework from Needs your input, and from Building: neither is sent back (the first did need an answer).
+    r.ticket('alpha', 6, [5, 'needs your input'], [4, 'rework'], [3, 'building'], [2, 'live']);
+    r.ticket('alpha', 6, [5, 'building'], [4, 'rework'], [3, 'building'], [2, 'live']);
+    // Sent back by review twice: one task in Tasks Sent Back, in the Twice row.
+    r.ticket('alpha', 6, [5, 'building'], [4.5, 'in review'], [4, 'rework'], [3, 'building'], [2.5, 'in review'], [2, 'rework'], [1.5, 'building'], [1, 'live']);
+    // Only waited in Ready to launch: counts as never needing an answer.
+    r.ticket('alpha', 6, [5, 'ready to launch'], [1, 'live']);
+    for (const type of [undefined, 'feature', 'fix']) {
+      const week = reportsOf(r.store, { now: r.now, ...(type ? { type } : {}) }).efficiency.week;
+      assert.equal(week.tasksFinished, 4, `type ${type}: every type`);
+      assert.deepEqual([week.sentBack.count, week.sentBack.of, week.sentBack.share], [1, 4, 0.25], `type ${type}: one task sent back by review`);
+      assert.deepEqual([week.noAnswer.count, week.noAnswer.share], [3, 0.75], `type ${type}: three never entered Needs your input`);
+      assert.deepEqual(week.sentBackTimes.map((x) => [x.label, x.tasks]), [['Never', 3], ['Once', 0], ['Twice', 1], ['3 Times', 0], ['4 or More', 0]]);
+    }
     const empty = reportingStore();
     try {
-      classedTicket(empty, { type: 'operational', filedDaysAgo: 40, liveDaysAgo: 39 });
       const none = reportsOf(empty.store, { now: empty.now }).efficiency.week;
-      assert.equal(none.operationalPerFeature, null, 'no feature finished: no ratio, never a division by zero');
-      assert.deepEqual(none.operationalTime, { ms: 0, total: 0, share: null });
+      assert.equal(none.tasksFinished, 0);
+      for (const key of ['liveWithinDay', 'noAnswer', 'sentBack']) assert.deepEqual([none[key].share, none[key].previous], [null, null], `${key}: nothing finished is null, never NaN or Infinity`);
+      assert.ok(none.sentBackTimes.every((x) => x.tasks === 0 && x.share === null));
     } finally { empty.done(); }
   } finally { r.done(); }
 });
 
-test('Reporting efficiency: sent back per task and the first-pass rate count every type, whatever Type is picked, and nothing finished is null (SP-744)', () => {
+test('Reporting efficiency: the Sent Back table has five rows, 4 and 5 send-backs both in 4 or More, and adds up (SP-828)', () => {
   const r = reportingStore();
   try {
-    // Sent back twice, once, and never: three tasks finished this week, three send-backs, one clean.
-    r.ticket('alpha', 6, [5, 'building'], [4, 'rework'], [3, 'building'], [2.5, 'rework'], [2, 'building'], [1, 'live']);
-    r.ticket('alpha', 6, [5, 'building'], [4, 'rework'], [3, 'building'], [1, 'live']);
-    r.ticket('beta', 6, [5, 'building'], [1, 'live']);
-    // Finished long ago, so only the month and all time count it; sent back once.
-    r.ticket('alpha', 70, [69, 'building'], [68, 'rework'], [67, 'building'], [60, 'live']);
-    for (const type of [undefined, 'feature', 'fix']) {
-      const week = reportsOf(r.store, { now: r.now, ...(type ? { type } : {}) }).efficiency.week;
-      assert.equal(week.tasksFinished, 3, `type ${type}: every type`);
-      assert.equal(week.sentBackPerTask, 1, `type ${type}: three send-backs over three tasks`);
-      assert.equal(week.firstPassShare, 1 / 3, `type ${type}: one of three never sent back`);
-    }
-    const all = reportsOf(r.store, { now: r.now }).efficiency.all;
-    assert.equal(all.sentBackPerTask, 1, 'four send-backs over four tasks');
-    assert.equal(all.firstPassShare, 1 / 4);
-    const empty = reportingStore();
-    try {
-      const none = reportsOf(empty.store, { now: empty.now }).efficiency.week;
-      assert.deepEqual([none.sentBackPerTask, none.firstPassShare, none.tasksFinished], [null, null, 0], 'nothing finished: null, never NaN or Infinity');
-    } finally { empty.done(); }
+    const sendBack = (times) => {
+      const moves = [];
+      for (let i = 0; i < times; i += 1) moves.push([5 - i * 0.4, 'in review'], [4.8 - i * 0.4, 'rework'], [4.7 - i * 0.4, 'building']);
+      r.ticket('alpha', 6, ...moves, [1, 'live']);
+    };
+    for (const times of [0, 0, 1, 2, 3, 4, 5]) sendBack(times);
+    const week = reportsOf(r.store, { now: r.now }).efficiency.week;
+    assert.deepEqual(week.sentBackTimes.map((x) => x.tasks), [2, 1, 1, 1, 2]);
+    assert.equal(week.sentBackTimes.reduce((n, x) => n + x.tasks, 0), week.tasksFinished, 'the rows add up to the tasks finished');
+    assert.equal(week.sentBackTimes.slice(1).reduce((n, x) => n + x.tasks, 0), week.sentBack.count, 'Once and up add up to Tasks Sent Back');
   } finally { r.done(); }
 });
 
@@ -322,6 +312,57 @@ test('Reporting by type: who started what finished, the operator, a client or an
     assert.deepEqual(Object.fromEntries(Object.entries(rep.startedBy).map(([k, v]) => [k, v.week])), { operator: 2, client: 1, agent: 1, none: 0 });
     const features = reportsOf(r.store, { now: r.now, type: 'feature' });
     assert.deepEqual(Object.fromEntries(Object.entries(features.startedBy).map(([k, v]) => [k, v.week])), { operator: 2, client: 0, agent: 0, none: 0 });
+  } finally { r.done(); }
+});
+
+test('Reporting efficiency: Live Within a Day just inside and just past 24 hours, and a task never Queued (SP-828)', () => {
+  const r = reportingStore();
+  try {
+    const at = (hoursAgo) => hoursAgo / 24;
+    // Queued at filing, Live 23h59m and 24h01m later; an imported ticket filed straight into Live was never Queued.
+    r.filedAs('queued', 'alpha', at(30), [at(30 - 23.98), 'live']);
+    r.filedAs('queued', 'alpha', at(30), [at(30 - 24.02), 'live']);
+    r.filedAs('live', 'alpha', 3);
+    const week = reportsOf(r.store, { now: r.now }).efficiency.week;
+    assert.equal(week.tasksFinished, 3);
+    assert.deepEqual([week.liveWithinDay.count, week.liveWithinDay.of, week.liveWithinDay.share], [1, 2, 0.5], 'never-Queued is left out of both sides');
+  } finally { r.done(); }
+});
+
+test('Reporting efficiency: the figure compares with the stretch just before, and stands alone for All Time and a too-young project (SP-828)', () => {
+  const r = reportingStore();
+  try {
+    // Previous week (8 to 14 days ago): two finished, one needing an answer. This week: two finished, neither needing one.
+    r.ticket('alpha', 40, [13, 'needs your input'], [12, 'live']);
+    r.ticket('alpha', 40, [11, 'building'], [10, 'live']);
+    r.ticket('alpha', 40, [3, 'building'], [2, 'live']);
+    r.ticket('alpha', 40, [3, 'building'], [1.5, 'live']);
+    const rep = reportsOf(r.store, { now: r.now });
+    assert.equal(rep.efficiency.week.noAnswer.share, 1);
+    assert.equal(rep.efficiency.week.noAnswer.previous, 0.5, 'up: 100% against 50%');
+    assert.equal(rep.efficiency.all.noAnswer.previous, null, 'All Time has no earlier period');
+    assert.equal(rep.efficiency.week.sentBack.previous, 0, 'none sent back before: down or same, never missing');
+    const down = reportingStore();
+    try {
+      down.ticket('alpha', 40, [3, 'building'], [2, 'live']);
+      down.ticket('alpha', 40, [11, 'building'], [10, 'live']);
+      down.ticket('alpha', 40, [12, 'building'], [9, 'live']);
+      down.ticket('alpha', 40, [9.5, 'needs your input'], [9, 'live']);
+      down.ticket('alpha', 40, [4, 'needs your input'], [2, 'live']);
+      const e = reportsOf(down.store, { now: down.now }).efficiency.week;
+      assert.deepEqual([e.noAnswer.share, e.noAnswer.previous], [0.5, 2 / 3], 'down: 50% against 66.7%');
+      const same = reportsOf(down.store, { now: down.now }).efficiency.week.sentBack;
+      assert.deepEqual([same.share, same.previous], [0, 0], 'same');
+    } finally { down.done(); }
+    const young = reportingStore();
+    try {
+      young.ticket('alpha', 9, [3, 'building'], [2, 'live']);
+      const e = reportsOf(young.store, { now: young.now }).efficiency.week;
+      assert.equal(e.noAnswer.share, 1);
+      assert.equal(e.noAnswer.previous, null, 'the earlier week began before the first task was filed');
+    } finally { young.done(); }
+    const custom = reportsOf(r.store, { now: r.now, custom: { from: r.now - 6 * DAY, to: r.now } }).custom.efficiency;
+    assert.equal(custom.noAnswer.previous, 0.5, 'a picked range compares with the stretch of its length before it');
   } finally { r.done(); }
 });
 
@@ -1212,12 +1253,11 @@ test('the Reporting page draws the by-type sections from the server: a Type pick
   assert.match(draw, /table\('by-type named', \['Type', 'Finished', 'Percent'\]/, 'a row per type: how many finished, and their share');
   assert.match(draw, /const typedTotal = f \? r\.types\.reduce\(/, 'the share is of every type\'s finished, whatever type is picked');
   assert.match(draw, /typedTotal \? `\$\{Math\.round\(\(n \/ typedTotal\) \* 100\)\}%` : noneFinished/, 'nothing finished is a dash, never a division by zero');
-  assert.match(draw, /Ops per Feature/);
-  assert.match(draw, /no feature finished in this timeframe/, 'no feature is a dash, never a division by zero');
-  assert.match(draw, /Ops Time/);
+  assert.doesNotMatch(draw, /Ops per Feature|Ops Time|Sent Back per Task|First-Pass Rate/, 'the Ops and old send-back rows are gone');
   assert.match(draw, /countRows\(r\.starters, 'startedBy'\)/);
   assert.match(draw, /\['Started By', 'Tasks'\]/);
-  assert.match(draw, /figures\('efficiency', \[\['Ops per Feature', perFeature\], \['Ops Time', opTime\], \['Sent Back per Task', sentBackPer\], \['First-Pass Rate', firstPass\]\]\)/);
+  assert.match(draw, /figures\('efficiency', \[\['Live Within a Day', liveInDay\], \['Never Needed Your Answer', noAnswer\], \['Tasks Sent Back', sentBackShare\]\]\)/);
+  assert.match(draw, /table\('sent-back-times named', \['Sent Back', 'Tasks', 'Percent'\]/, 'the table sits under the three rows');
   assert.match(draw, /Showing \$\{escapeHtml\(typePicked\.label\)\} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type\./);
   assert.doesNotMatch(draw, /'Feature'|'Operational'|'Agent Session'|"Won't Do"/, 'the types, starters and endings come from the server, never typed out');
   assert.doesNotMatch(draw, /style="/, 'no inline style: the page\'s rules drop them');
@@ -1541,7 +1581,7 @@ test('Reporting starts from the Type and timeframe kept in the browser, working 
 test('Reporting tiles: the Metric and Value tables use short labels so they fit a 267 pixel tile on one line (SP-743)', () => {
   const draw = readFileSync(new URL('./web/page-reporting.mjs', import.meta.url), 'utf8');
   const css = readFileSync(new URL('./web/app.css', import.meta.url), 'utf8');
-  for (const label of ['Ops per Feature', 'Ops Time', 'Sent Back per Task', 'First-Pass Rate', 'Estimated', 'Per Task', 'Working', 'Waiting for a Lane']) assert.ok(draw.includes(`'${label}'`), label);
+  for (const label of ['Live Within a Day', 'Never Needed Your Answer', 'Tasks Sent Back', 'Estimated', 'Per Task', 'Working', 'Waiting for a Lane']) assert.ok(draw.includes(`'${label}'`), label);
   assert.doesNotMatch(draw, /estimated`/, 'the value says "5 of 7", not "5 of 7 estimated"');
   assert.match(css, /\.report-card table\.counts :is\(th, td\) \{[^}]*white-space: nowrap/, 'cells stay on one line, so the labels must be short');
 });
@@ -1821,4 +1861,16 @@ test('Tasks by Day: a mark takes the mouse, opens a bar that is on, and a save h
   assert.match(css, /dialog\.day-details \.table-wrap:has\(> table\.counts\.day-tasks\) \{[^}]*max-height: 60vh;/, 'the list scrolls in the table box, so headings stay put');
   assert.match(src, /const say = \(text, kept = '', mine = opening\) =>/, 'with no dialog to say it, a failure goes to the message strip with the unsaved text');
   assert.match(src, /if \(busy\) return;\n\s+const id = /, 'a delete does nothing while a request waits');
+});
+
+test('Reporting outcomes: the Sent Back column counts only moves from In review to Rework, and the project page figure is unchanged (SP-828)', () => {
+  const r = reportingStore();
+  try {
+    r.ticket('alpha', 6, [5, 'building'], [4, 'rework'], [3, 'building'], [2, 'live']);
+    r.ticket('alpha', 6, [5, 'in review'], [4, 'rework'], [3, 'building'], [2.5, 'in review'], [2.2, 'rework'], [2, 'live']);
+    const rep = reportsOf(r.store, { now: r.now, custom: { from: r.now - 7 * DAY, to: r.now } });
+    assert.equal(rep.custom.outcomes.sentBack, 2, 'two review send-backs; the move from Building is not one');
+    assert.deepEqual(rep.custom.outcomes.tasks.map((t) => t.sentBack).sort(), [0, 2]);
+    assert.equal(rep.flow.week.sentBack.count, 2, 'the project page still counts every task that entered Rework');
+  } finally { r.done(); }
 });
