@@ -39,7 +39,7 @@ own to keep. A rule about the loop lives only here (CLAUDE.md, "Loop code lives
 only in Spirality"), and StarCaster's doctrine points to it.
 
 **Adding a rule.** Number it after the last section of its part (the next one
-in part 6 is 6.28), so a number is never reused for a different rule in
+in part 6 is 6.29), so a number is never reused for a different rule in
 either repository. Write the incident, then **Do this**.
 
 
@@ -2305,3 +2305,40 @@ with no `-o`, before the command runs. It is registered twice:
 `plugin/hooks/hooks.json` (every project's lanes). It reads the command's
 text, so a script that runs plutil gets round it, and so does a `sed -i` or a
 `>` onto the file being read: the rule above still has to be followed.
+
+### 6.28 A shared standard has not changed until every project that copies it has a ticket
+
+**2026-12-27 to 2026-12-29, UX-10, "Banish light grey borders from our UI".**
+Dane banned light grey borders. The ticket changed the Alphire UX rulebook and
+its base values, and said each app would take them "in their own projects'
+tickets". It went Live, and nothing filed those tickets. PressPlay got one
+because a session happened to raise it (PP-91). Seven projects got none:
+Spirality, StarCaster, Normie, Upwork Blaster, Phoebe, Reel Spinner and Spiral
+Pictures. Every one of their checks passed, because each checks its screens
+against its own copy, and the copy was old. Two days later Dane saw the pale
+lines on Spirality's Reporting page and asked which task should have fixed
+them. Reel Spinner had also missed a change from 2026-12-21, four colors made
+dark enough to read.
+
+"Each app picks this up on its own ticket" is a plan only if the ticket
+exists. A green check against a copy says the app matches the copy, not the
+standard.
+
+**Do this:**
+
+- When a change to Alphire UX's rules or base values merges, file a catch-up
+  ticket in every project that follows it, the same day, and list their ids on
+  the Alphire UX ticket. SP-870, "File catch-up tickets in each project when
+  Alphire UX changes", is to do this by itself; until it is Live, the session
+  that ships the change does it.
+- Find who is behind by comparing values, not by reading ticket titles: each
+  project's copy on its `origin/main` (§6.26) against Alphire UX's
+  `css/tokens.css`. A project's own note can be wrong: StarCaster's said its
+  borders were already dark, and its recorded values were the pale ones.
+- Leave out a project only for a recorded exception, and name it. WaveCenter
+  keeps its gold borders by Dane's word (WC-410).
+- A project with its own look (Normie, PressPlay, Spiral Pictures, WaveCenter)
+  meets the rule with a color from its own palette; it does not copy the value.
+- In a ticket or a reply, say **Alphire UX**, not "the rulebook" alone.
+  Alphire UX is the whole standard: the rulebook (the written rules) and the
+  base values each app copies.
