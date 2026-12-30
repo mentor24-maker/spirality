@@ -23,6 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { CLOSE_PHRASE, GO_PHRASE, startServer } from './server.mjs';
 import { DEMO_OWN_PROJECT, DEMO_TOPICS, demoAiAccounts, demoCodeSize, demoSqlFile, demoNewestRelease, demoPrState, demoSuggest, seedDemo, tickingClock, writeDemoLogs } from './demoData.mjs';
@@ -87,8 +88,10 @@ const server = await startServer({ store, port, log: (line) => console.log(line)
   ...demoAiAccounts(store),
   // The Tasks page's Suggest Next Tasks box: a quick stand-in that answers five made-up tasks, never Claude (SP-251).
   suggest: { run: demoSuggest() },
-  // The hang-up check runs at start, so the Console and Lanes show their red dot on the demo's ticket that can never start (SP-816).
-  hangupsOn: true });
+  // The hang-up check runs at start, so the Console and Lanes show their red dot on the demo's ticket that can never start (SP-816), and a green one on the ticket for a hand-run session (SP-884).
+  hangupsOn: true,
+  // The Reporting page's video button: a stand-in that climbs to 100 percent in a few seconds and saves a tiny made-up test pattern, never Chrome or ffmpeg (SP-878).
+  films: { dir: join(dir, 'films'), db: join(dir, 'tracker.db'), script: fileURLToPath(new URL('./demoFilm.mjs', import.meta.url)) } });
 accountMail.pageUrl = `http://127.0.0.1:${server.address().port}`;
 
 console.log(`\nDemo tracker (test data only) at http://127.0.0.1:${server.address().port}/`);

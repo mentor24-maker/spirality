@@ -332,6 +332,13 @@ export function seedDemo(store, { operatorName = substrateConfig.operatorName(),
 
   // SP-816: a ticket that can never start, filed last so no other ticket's number moves. The hang-up check marks it, and the Console and Lanes draw their red dot on it.
   file('alpha', 'A ticket waiting on something that is not a ticket', 'queued', { priority: 'normal', description: '## Order\nWaits on: the design review' }, 'machine');
+  // SP-884: a ticket free for three hours that only a hand-run session may build: its dot is green, and its dialog has a prompt.
+  if (clock) {
+    const start = clock.time();
+    clock.moveTo(start - 3 * 3_600_000);
+    file('alpha', 'Move the "nightly" backup to the new drive', 'queued', { priority: 'normal', description: 'Only a hand-run session may build this ticket: it needs a person at the machine.\n\n## Brief\nPoint the nightly backup at the new drive, with someone at the desk to plug it in.' }, 'machine');
+    clock.moveTo(start);
+  }
   return { operator: op, loop, token, expect };
 }
 
