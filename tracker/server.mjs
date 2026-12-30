@@ -70,6 +70,8 @@
  * and removed by `DELETE /projects/<slug>/usage/<n>`, behind the same
  * project check; recording, changing and removing one also need the right
  * to change the project's tickets (403 `cannot-edit` otherwise).
+ * What the paid Claude API key has spent over every project, and whether the
+ * home project's daily limit allows more, is `GET /paid-api-spend`.
  * A refused write writes nothing. A token never appears in an answer or a
  * log line: the log names the actor id, never the header.
  *
@@ -107,7 +109,7 @@ import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
 import { filmDirOf, filmState, noteEnded, watchFilms, startFilm, findFilm, filmReply, pipeFilm, describeFilters } from './films.mjs';
-import { boardOf, everyProjectBoardOf, everyProjectTopicsOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
+import { boardOf, everyProjectBoardOf, everyProjectTopicsOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf, paidApiSpendOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { createHangups } from './hangups.mjs';
 import { ghMainRuns, mainRunsCache } from './ciState.mjs';
@@ -1616,9 +1618,9 @@ export function createHandler(store, { films = null, log = () => {}, notifier = 
         if (group?.notOnOwnProject && ownProject != null && project.slug === ownProject) {
           throw new HttpError(409, 'own-project', `${project.name} is the tracker's home project: its lanes always run main, so "${group.title}" is not set for it.`);
         }
-        // The disk is watched once per machine, by the home project's relay.
+        // The disk is watched once per machine, by the home project's relay; the paid key has one limit for every project.
         if (group?.onlyOnOwnProject && (ownProject == null || project.slug !== ownProject)) {
-          throw new HttpError(409, 'not-own-project', `"${group.title}" is set on the tracker's home project only: one machine, one watch${ownProject == null ? ', and this tracker cannot tell which project is its home' : ''}.`);
+          throw new HttpError(409, 'not-own-project', `"${group.title}" is set on the tracker's home project only: ${group.ownOnlyWhy ?? 'one machine, one watch'}${ownProject == null ? ', and this tracker cannot tell which project is its home' : ''}.`);
         }
         let saved;
         try {
@@ -2145,6 +2147,17 @@ export function createHandler(store, { films = null, log = () => {}, notifier = 
         if (err instanceof SwitchError) throw new HttpError(err.status, err.code, err.message);
         throw err;
       }
+    }
+
+    // What the paid Claude API key has spent today and this month, over
+    // every project, against the home project's daily limit, for
+    // `npm run clickup -- paid-api-spend`. Any lane may ask, whichever
+    // project it is on, because they share the key; a person needs to see
+    // the home project. The answer is totals only.
+    if (parts[0] === 'paid-api-spend' && parts.length === 1 && method === 'GET') {
+      if (!ownProject || !store.getProject(ownProject)) throw new HttpError(503, 'no-own-project', 'this tracker cannot tell which project is its home, so it cannot read the daily API limit.');
+      if (me.kind === 'human') requireProject(ownProject, me);
+      return [200, paidApiSpendOf(store, { ownProject, at: now() })];
     }
 
     // A project's API usage rows (the API Usage report): what each action that used the

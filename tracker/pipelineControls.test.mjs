@@ -15,8 +15,8 @@ test('the defaults are today\'s behaviour, read from where it lives now (SP-224)
 });
 
 test('every group the lanes do not use yet names the ticket that wires it in (the wake times, SP-236, the pause switches, SP-237, the cap, SP-238, the models, SP-239, and Quiet Days Before Moving, SP-277, are all wired), and every control is in a group', () => {
-  assert.deepEqual(GROUPS.map((g) => [g.key, g.wiredBy]), [['wake', null], ['pause', null], ['cap', null], ['model', null], ['disk', null], ['memory', null], ['quiet', null], ['usage', null], ['release-move', null]]);
-  assert.deepEqual(GROUPS.filter((g) => g.onlyOnOwnProject).map((g) => g.key), ['disk', 'memory'], 'one machine, one disk and memory watch: only the home project sets them (SP-447, SP-525)');
+  assert.deepEqual(GROUPS.map((g) => [g.key, g.wiredBy]), [['wake', null], ['pause', null], ['cap', null], ['model', null], ['disk', null], ['memory', null], ['quiet', null], ['usage', null], ['paid-api', null], ['release-move', null]]);
+  assert.deepEqual(GROUPS.filter((g) => g.onlyOnOwnProject).map((g) => g.key), ['disk', 'memory', 'paid-api'], 'one machine, one disk and memory watch, and one paid key: only the home project sets them (SP-447, SP-525, SP-890)');
   assert.deepEqual(GROUPS.filter((g) => g.notOnOwnProject).map((g) => g.key), ['release-move'], 'only the release group is left out for the home project (SP-277)');
   assert.ok(CONTROLS.every((c) => GROUPS.some((g) => g.key === c.group)));
   assert.deepEqual(RELEASE_GROUP, { key: 'release', title: 'Spirality Release', wiredBy: 'SP-276' }, 'the release group is not a control, and SP-276 wires it in (SP-275)');
@@ -131,6 +131,16 @@ test('Claude Usage holds the usage cutoff: 95 by default, 50 to 100, every proje
     [['usage.stop-at', 'percent', '95', 'Stop at Usage (%)', 50, 100]]);
   assert.equal(GROUPS.find((g) => g.key === 'usage').title, 'Claude Usage');
   assert.equal(GROUPS.find((g) => g.key === 'usage').onlyOnOwnProject, undefined);
+});
+
+test('Paid API Key holds the daily limit: whole dollars, 50 by default, 0 to 1,000 (SP-890)', () => {
+  assert.deepEqual(CONTROLS.filter((c) => c.group === 'paid-api').map((c) => [c.key, c.kind, c.default, c.title, c.min, c.max]),
+    [['paid-api.daily-limit', 'dollars', '50', 'Daily API Limit ($)', 0, 1000]]);
+  assert.equal(checkControl('paid-api.daily-limit', ' 0 '), '0');
+  assert.equal(checkControl('paid-api.daily-limit', 1000), '1000');
+  for (const value of ['1001', '-1', '49.50', '$50', '']) {
+    assert.throws(() => checkControl('paid-api.daily-limit', value), { code: 'bad-setting', message: /daily API limit must be a whole number from 0 to 1,000 dollars/ }, String(value));
+  }
 });
 
 test('the disk hold limits stay in order: stop-everything below stop-builds below start-again (SP-811)', () => {

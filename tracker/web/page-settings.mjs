@@ -349,7 +349,7 @@ function drawPipelineControls(box, views) {
     const key = tr.dataset.control;
     const id = `${slug}|${key}`;
     const raw = tr.querySelector('input, select').value.trim();
-    const numeric = ['seconds', 'count', 'days', 'gigabytes', 'percent', 'hours'].includes(tr.dataset.kind);
+    const numeric = ['seconds', 'count', 'days', 'gigabytes', 'percent', 'hours', 'dollars'].includes(tr.dataset.kind);
     const sent = numeric && /^-?[0-9]+$/.test(raw) ? String(Number(raw)) : raw;
     const label = tr.querySelector('label')?.textContent ?? key;
     button.disabled = true;
