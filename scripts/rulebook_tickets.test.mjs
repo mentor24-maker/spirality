@@ -17,7 +17,7 @@ const css = (a, b) => `:root {\n  /* GROUP: shared. Sizes. */\n  --gap: ${a};\n 
  * `compares` maps "from...to" to { status, files, commits }; anything else is unknown to GitHub.
  */
 function world({ newest = NEW, compares = {}, sheets = {}, byPath = {}, tickets = [], failHead = false, failTickets = false, failCreate = false, failComment = false, lost = false } = {}) {
-  const w = { writes: [], said: [], complained: [], stamp: null, tickets: tickets.map((t) => ({ ...t })), nextId: 100, ghCalls: [] };
+  const w = { writes: [], said: [], complained: [], stamp: null, tickets: tickets.map((t) => ({ name: 'Catch this project up with Made Up UX changes', ...t, text: t.unfiled ? t.text : `${t.text}\nFiled by: rulebook check` })), nextId: 100, ghCalls: [] };
   w.gh = (args) => {
     w.ghCalls.push(args.join(' '));
     const path = args.find((a) => a.startsWith('repos/')) || '';
@@ -34,14 +34,14 @@ function world({ newest = NEW, compares = {}, sheets = {}, byPath = {}, tickets 
   w.door = (args, { input } = {}) => {
     const [cmd] = args;
     const out = (stdout = '', status = 0, stderr = '') => ({ status, stdout, stderr });
-    if (cmd === 'tickets') return failTickets ? out('', 1, 'tracker down') : out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, status: t.status, outcome: t.outcome ?? null, tags: t.tags || ['rulebook'] }))));
-    if (cmd === 'get') { const t = w.tickets.find((x) => x.id === args[2]); return out(`Task ${t.id}\n${t.text}\n${t.unfiled ? '' : 'Filed by: rulebook check'}`); }
+    if (cmd === 'tickets') return failTickets ? out('', 1, 'tracker down') : out(JSON.stringify(w.tickets.map((t) => ({ id: t.id, status: t.status, outcome: t.outcome ?? null, name: t.name, tags: t.tags || ['rulebook'] }))));
+    if (cmd === 'get') { const t = w.tickets.find((x) => x.id === args[2]); return out(`Task ${t.id}\n${t.text}`); }
     if (cmd === 'comments') { const t = w.tickets.find((x) => x.id === args[2]); return out(t.comments || ''); }
     if (cmd === 'task') {
       if (failCreate) return out('', 1, 'create refused');
       const id = `SP-${w.nextId++}`;
       w.writes.push(['task', args[args.indexOf('--name') + 1], args[args.indexOf('--status') + 1], args[args.indexOf('--tags') + 1], args[args.indexOf('--type') + 1], args[args.indexOf('--started-by') + 1], input]);
-      w.tickets.push({ id, status: 'queued', text: lost ? 'empty' : input, comments: '' });
+      w.tickets.push({ id, name: args[args.indexOf('--name') + 1], status: 'queued', text: lost ? 'empty' : input, comments: '' });
       return out(`\nCreated task ${id}\n`);
     }
     if (cmd === 'comment') {
@@ -375,11 +375,48 @@ test('a commit named by a middle comment: the next ticket is filed, no alarm', (
   assert.equal(w.writes.filter((x) => x[0] === 'task').length, 1);
 });
 
-test('a ticket merely tagged rulebook, without the filing line, is not a catch-up ticket', () => {
-  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'queued', unfiled: true, text: 'Some other work', comments: '' }] });
+test('an open ticket merely tagged rulebook, not ours by name: left alone, nothing filed, nothing commented', () => {
+  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', name: 'Some other work', status: 'queued', unfiled: true, text: 'Some other work', comments: '' }] });
   assert.equal(run(w).code, 0);
-  assert.equal(w.writes.filter((x) => x[0] === 'task').length, 1);
-  assert.equal(w.writes.filter((x) => x[0] === 'comment').length, 0);
+  assert.equal(w.writes.length, 0);
+  assert.ok(w.said.some((l) => /SP-7/.test(l) && /rulebook/.test(l) && /nothing is filed/.test(l)));
+});
+
+test('a filing that saved with no text (so no filing line) blocks a second one: four passes, one ticket', () => {
+  const w = world({ ...BEHIND, lost: true });
+  for (let i = 0; i < 4; i += 1) { w.stamp = null; run(w); }
+  assert.equal(w.tickets.length, 1, 'one ticket, not four');
+});
+
+test('a stranger\'s newer closed ticket does not hide our closed won\'t-do one', () => {
+  const w = world({ ...BEHIND, tickets: [
+    { id: 'SP-7', status: 'live', outcome: 'wont-do', text: `Rulebook commit: ${NEW}\n`, comments: '' },
+    { id: 'SP-9', status: 'live', outcome: 'done', unfiled: true, text: 'Unrelated', comments: '' },
+  ] });
+  const r = run(w);
+  assert.equal(r.code, 0);
+  assert.equal(w.writes.length, 0, 'quiet until the rulebook changes again');
+});
+
+test('a failed read of the project\'s main files nothing and says FAILED; no commit recorded there is a different case', () => {
+  const w = world(BEHIND);
+  const r = run(w, { recordedNow: () => { throw new Error('git fetch failed'); } });
+  assert.equal(r.code, 1);
+  assert.equal(w.writes.length, 0);
+  assert.ok(w.complained.some((l) => /FAILED/.test(l) && /could not be read/.test(l)));
+  const al = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'live', outcome: 'done', text: `Rulebook commit: ${NEW}\n`, comments: '' }] });
+  const r2 = run(al, { recordedNow: () => { throw new Error('git show failed'); } });
+  assert.equal(r2.code, 1);
+  assert.ok(al.complained.some((l) => /could not be read/.test(l)));
+  const none = world(BEHIND);
+  run(none, { recordedNow: () => null });
+  assert.equal(none.writes.filter((x) => x[0] === 'task').length, 0, 'main records nothing while the checkout records a commit: nothing filed');
+});
+
+test('the alarm names the rulebook tag', () => {
+  const w = world({ ...BEHIND, tickets: [{ id: 'SP-7', status: 'live', outcome: 'done', text: `Rulebook commit: ${NEW}\n`, comments: '' }] });
+  run(w);
+  assert.ok(w.complained.some((l) => /tagged `rulebook`/.test(l)));
 });
 
 test('an open ticket with no readable commit line gets one comment from the recorded commit, never "covered"', () => {

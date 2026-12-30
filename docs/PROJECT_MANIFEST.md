@@ -897,6 +897,11 @@ named files differ. A project with none recorded is asked, by one ticket, to
 record it. The project's own test reads it from here instead of keeping a
 second copy.
 
+A project must run a Spirality release that knows this setting before it
+writes it: an older release's `lib/projectConfig.mjs` refuses an unknown key
+and that project's lanes stop. Name a release that has this change first
+(`npm run clickup -- release name`), then write `rulebookCommit`.
+
 - **Kind**: 40 lower-case hex characters, or `"none"`
 - **Required**: no
 - **Default**: none (the project is asked to record one)

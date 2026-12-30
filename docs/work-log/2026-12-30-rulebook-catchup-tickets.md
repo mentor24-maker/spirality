@@ -25,3 +25,5 @@ The second review sent it back with six more points, all now fixed:
 - If a ticket carries several update comments, the check compares the project's recorded commit with all of them, so a middle one no longer triggers a false alarm.
 - A commit subject holding a web address is hidden, since the ticket door refuses branch links and would have failed on every pass.
 - A catch-up ticket now carries a `Filed by: rulebook check` line, and only tickets with it count, so an ordinary ticket someone tags `rulebook` cannot absorb the comments.
+
+Round four of review: an open ticket tagged `rulebook` now always stops a second one being filed (even if its text was lost), a stranger's closed ticket no longer hides ours, a failed read of the project's main is reported instead of ignored, and the update comment and manifest note say what a project with no version should do.
