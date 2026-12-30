@@ -116,7 +116,11 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
       const got = door(['get', '--task', t.id]);
       if (got.status !== 0) { fail(`the report ${t.id} could not be read (${why(got)}), so the last audit is not known. Nothing was filed or started.`); return null; }
       const first = A.firstLine(descriptionOf(got.stdout));
-      if (A.isRunning(first)) { running = running || t.id; continue; }
+      if (A.isRunning(first)) {
+        // A report already closed (Live) that still says running is a leftover, not a run in progress.
+        if (String(t.status || '').toLowerCase() !== 'live') running = running || t.id;
+        continue;
+      }
       if (A.isUnfinished(first)) continue;
       const scope = C.parseScope(first);
       if (scope) { lastAudit = { ...scope, commit: A.scopeCommit(first) }; break; }
@@ -136,7 +140,7 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
     if (!au) return null;
     const { lastAudit } = au;
     const search = lastAudit ? ['--search', `merged:>=${lastAudit.date}`] : [];
-    const merged = gh(['pr', 'list', '--repo', settings.repo, '--state', 'merged', ...search, '--limit', String(MERGED_LIMIT), '--json', 'number,mergedAt']);
+    const merged = gh(['pr', 'list', '--repo', settings.repo, '--state', 'merged', ...search, '--limit', String(MERGED_LIMIT), '--json', 'number,mergedAt,mergeCommit']);
     let list;
     try { list = merged.ok ? JSON.parse(merged.stdout) : null; } catch { list = null; }
     // The search is by day, so pull requests merged earlier on the audit's own day were already read: count only those merged after the commit the audit read up to.
@@ -144,6 +148,9 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
       const got = gh(['api', `repos/${settings.repo}/commits/${lastAudit.commit}`, '--jq', '.commit.committer.date']);
       const readUpTo = got.ok ? Date.parse(String(got.stdout).trim()) : NaN;
       if (Number.isFinite(readUpTo)) list = list.filter((x) => !x.mergedAt || Date.parse(x.mergedAt) > readUpTo);
+      // GitHub can stamp a merge a second after its commit: the pull request whose merge commit is the audited one was read already.
+      const audited = String(lastAudit.commit);
+      list = list.filter((x) => { const oid = String(x.mergeCommit?.oid || ''); return !oid || !(oid.startsWith(audited) || audited.startsWith(oid)); });
     }
     if (!Array.isArray(list)) { fail(`GitHub's merged pull requests for ${settings.repo} could not be read (${why(merged)}). Nothing was filed or started.`); return null; }
     const count = list.length;
@@ -298,7 +305,9 @@ export function check({ dryRun = false, settings, now = new Date(), gh = realGh,
         // Refused for a reason that may pass: say why once, keep the card open, try again next pass.
         const reason = why(ran).replace(/^audit: /, '').replace(/\s*Nothing was filed\.?$/, '');
         const note = C.waitingNote({ why: reason });
-        if (!machine(C.WAITING_MARK).some((x) => String(x.text).trim() === note)) {
+        // Compare with the numbers taken out: a disk-space hold names the free space, which changes every pass.
+        const bare = (t) => String(t).trim().replace(/[0-9][0-9.,]*/g, '#');
+        if (!machine(C.WAITING_MARK).some((x) => bare(x.text) === bare(note))) {
           const posted = door(['comment', '--task', c.id, '--body-file', '-'], { input: note });
           if (posted.status !== 0) fail(`card ${c.id}: the audit was refused (${reason}) and the note saying so did not land (${why(posted)}).`);
         }

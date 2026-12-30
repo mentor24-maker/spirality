@@ -437,3 +437,26 @@ test('the pause check asks the relay lane, not the build lane', async () => {
   const src = await import('node:fs').then((m) => m.readFileSync(new URL('./audit_cards.mjs', import.meta.url), 'utf8'));
   assert.match(src, /realPaused\(\{[^}]*lane: 'relay'/);
 });
+
+// SP-851 round 4: a hold that names the free disk space changes its words each pass; the note is still posted once.
+test('a refused start whose reason carries changing numbers posts its note once', () => {
+  const w = world({ tickets: [answered('A')], auditExit: 3, auditErr: 'audit: not starting: only 18.4 GB free. Nothing was filed.\n' });
+  run_(w);
+  w.startAudit = (o) => { w.audits.push(o); return { status: 3, stdout: '', stderr: 'audit: not starting: only 18.3 GB free. Nothing was filed.\n' }; };
+  run_(w);
+  run_(w);
+  assert.equal(writes(w, 'comment').length, 1);
+});
+
+test('the merged count leaves out the pull request whose merge commit is the audited one', () => {
+  const prs = [{ number: 1, mergedAt: '2026-12-01T18:00:01Z', mergeCommit: { oid: 'abc1234567890' } }, { number: 2, mergedAt: '2026-12-10T21:00:00Z', mergeCommit: { oid: 'ffff0000' } }];
+  const tickets = [{ id: 'DM-1', status: 'live', tags: [A.REPORT_TAG], created: '2026-12-01T20:00:00Z', body: REPORT_BODY('2026-12-01') }];
+  const r = run_(world({ tickets, prs, commitDate: '2026-12-01T18:00:00Z' }));
+  assert.match(writes(r.w, 'ask')[0][2], /1 pull request has merged/);
+});
+
+test('a closed report that still says running does not stop the cards', () => {
+  const tickets = [{ id: 'DM-1', status: 'live', tags: [A.REPORT_TAG], created: '2026-12-01T20:00:00Z', body: 'AUDIT RUNNING: a standard audit started 2026-12-01.\n' }];
+  const r = run_(world({ tickets }));
+  assert.equal(writes(r.w, 'ask').length, 1);
+});
