@@ -3927,6 +3927,17 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
         .map((r) => ({ account: r.account, actions: num(r.actions), total: num(r.total) }));
     },
 
+    /**
+     * Every project's recorded runs since `from` under one account (its case
+     * aside), the four token counts added up per model: `[{ model, input,
+     * output, cacheWrite, cacheRead }]`. Totals only, never a row.
+     */
+    usageTokensByModel({ account, from }) {
+      return db.prepare(`SELECT model, SUM(input) AS input, SUM(output) AS output, SUM(cache_write) AS cache_write, SUM(cache_read) AS cache_read
+        FROM api_usage WHERE LOWER(account) = LOWER(?) AND at >= ? GROUP BY model ORDER BY model`).all(String(account), String(from))
+        .map((r) => ({ model: r.model, input: num(r.input), output: num(r.output), cacheWrite: num(r.cache_write), cacheRead: num(r.cache_read) }));
+    },
+
     /** A project's topics, newest first, each with its maker's name and how many tickets carry it. */
     listTopics(project) {
       return db.prepare(`SELECT t.*, ac.name AS created_by_name,

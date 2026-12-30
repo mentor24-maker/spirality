@@ -18,14 +18,14 @@ import { startServer } from '../../tracker/server.mjs';
 const DOOR = fileURLToPath(new URL('../clickup.mjs', import.meta.url));
 const SESSION = '7085b85a-e384-48c1-96c1-860579f70a33';
 
-async function fixture() {
+async function fixture({ ownProject = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'usage-door-'));
   const store = openStore(join(dir, 'tracker.db'));
   const human = store.createActor({ kind: 'human', name: 'Dana' });
   const machine = store.createActor({ kind: 'machine', name: 'Loop' });
   const machineToken = store.issueToken(machine.id);
   store.createProject({ slug: 'alpha', name: 'Alpha', prefix: 'AL', operator: human.id });
-  const server = await startServer({ store, port: 0 });
+  const server = await startServer({ store, port: 0, ownProject });
   const url = `http://127.0.0.1:${server.address().port}`;
   const project = join(dir, 'project');
   mkdirSync(project);
@@ -48,7 +48,7 @@ async function fixture() {
   ].join('\n'));
   writeFileSync(join(transcripts, '-Users-x-alpha', SESSION, 'subagents', 'agent-a.jsonl'), line('s1', 'claude-haiku-5-5', [50, 5, 0, 0]));
   return {
-    store, transcripts,
+    store, transcripts, human, machine,
     door(args) {
       return new Promise((resolve) => {
         const env = { PATH: process.env.PATH, HOME: process.env.HOME, TRACKER_TOKEN_HAND_RUN: machineToken };
@@ -104,4 +104,27 @@ test('usage-record says so and records nothing when the session has no transcrip
     assert.equal((await f.door(['usage-record', '--session', '../etc', '--action', 'x'])).code, 2, 'not a session id');
     assert.deepEqual(f.store.listUsage('alpha'), []);
   } finally { await f.cleanup(); }
+});
+
+test('paid-api-spend prints one line, open under the limit and closed at it, and nothing on standard output when the tracker cannot say (SP-890)', async () => {
+  const f = await fixture({ ownProject: 'alpha' });
+  try {
+    const none = await f.door(['paid-api-spend']);
+    assert.equal(none.code, 0, none.err);
+    assert.equal(none.out, 'open 0.00 0.00 50\n');
+    // $50 of an unknown model's output, at the dearest known rate.
+    f.store.addUsage({ project: 'alpha', at: new Date().toISOString(), action: '/loop-build', model: 'claude-next-9', output: 1000000, account: 'paid_api', actor: f.machine.id });
+    const full = await f.door(['paid-api-spend']);
+    assert.equal(full.code, 0, full.err);
+    assert.match(full.out, /^closed [1-9][0-9]* 50\.00 50\.00 50\n$/);
+    assert.match(full.err, /no list price is known for claude-next-9/);
+  } finally { await f.cleanup(); }
+
+  const lost = await fixture();
+  try {
+    const r = await lost.door(['paid-api-spend']);
+    assert.equal(r.code, 1);
+    assert.equal(r.out, '');
+    assert.match(r.err, /paid-api-spend FAILED: the tracker did not say \(HTTP 503/);
+  } finally { await lost.cleanup(); }
 });

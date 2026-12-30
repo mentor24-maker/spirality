@@ -2004,6 +2004,34 @@ counts half the queue as the whole of it. The shape lives in
 `lib/ticketsJson.js`, with its tests. Moving StarCaster's checks onto it is
 StarCaster's own pull request.
 
+## What the paid API key has spent
+
+`npm run clickup -- paid-api-spend` (SP-890) answers one question for a lane's
+sign-in: may it spend on the pay-per-use Claude API key? It prints one line:
+
+| Line | Meaning |
+|---|---|
+| `open <today> <month> <limit>` | today's spend is under the limit |
+| `closed <seconds> <today> <month> <limit>` | at or over it; `<seconds>` is how long until midnight Mountain time |
+
+The figures are dollars, added up over **every** project, because the projects
+share one key. When the tracker cannot say, the command exits 1 and prints
+nothing on standard output, and the key must not be used.
+
+They are estimates, not Anthropic's bill. A pass on the key is recorded on the
+API Usage report under the reserved account name `paid_api`, and
+`lib/paidApiSpend.js` prices its tokens from a table of Anthropic's list prices
+that carries the date it was read. Where a row leaves a doubt the dearer rate
+is used, and a model missing from the table is priced at the dearest one in it
+and named. A row is written after its pass ends and counts on the day the pass
+started, so passes already running can end a day over the limit. The spend
+limit set in the Claude Console is the real backstop.
+
+The limit is **Daily API Limit ($)** under Settings > Pipeline Controls > Paid
+API Key: whole dollars from 0 to 1,000, 50 by default, 0 for no paid use. Only
+the tracker's home project has it, and only its operator can change it. The
+route behind the command is `GET /paid-api-spend`, which answers totals only.
+
 ## Stage counts (StarCaster's weekly report)
 
 StarCaster's Monday report (`scripts/weekly_report.mjs`) draws the pipeline
