@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
 import { searchTickets, PRIORITIES } from './pageData.mjs';
-import { renderProjectPicker, renderTopicPicker, renderClassFilters, validPicks, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, drawnChoice, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, stageLiveLine, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem } from './web/render.mjs';
+import { renderProjectPicker, renderTopicPicker, renderClassFilters, validPicks, canDelete, renderEditPanel, stageLook, stageLooks, contrast, boldMatches, searchPattern, renderSearchResults, renderSearchFilters, renderTicketLookup, renderLanes, laneFit, LANE_TILE_SIZES, lookupTicket, activeFilters, redrawHold, drawnChoice, renderPipelinePod, PIPELINE_UNAVAILABLE, renderPipelineDetails, renderStageOverlay, stageLiveLine, LOOP_QUEUE_STAGES, pipelinePodLabel, PRIORITY_ORDER, SORT_COLUMNS, sortTickets, nextSort, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, PIPELINE_SOON_MS, lowerMeridiem, renderTick, renderBulkOptions, bulkChoices, keptDraft, checkAllState, bulkBody, bulkResult, BULK_NOBODY } from './web/render.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import mergeOnComment from '../lib/mergeOnComment.js';
 import { pageScript } from './pageScripts.mjs';
@@ -415,7 +415,7 @@ test('picking a priority or assignee sends only that field with the board\'s ver
   assert.match(wire, /api\('PATCH', `\/tickets\/\$\{encodeURIComponent\(id\)\}`, \{ \[field\]: value, ifVersion: t\.version \}\)/);
   assert.match(wire, /save\(t\.id, field, picker\.value\(select\), \(\) => \{ select\.value = before; \}\);/, 'a dropdown sends its value and puts the old one back on a refusal');
   assert.match(wire, /const selectsIn = \(root\) => \[\.\.\.root\.querySelectorAll\(fields\.map/, 'one save at a time across both kinds of dropdown');
-  assert.match(wire, /const controls = \(\) => \[\.\.\.selectsIn\(main\), \.\.\.main\.querySelectorAll\('select\[data-tags-of\], button\[data-untag-of\], input\[data-new-tag-of\], select\[data-topics-of\], button\[data-untopic-of\]'\)\];/, 'the tag and topic controls are held with the dropdowns');
+  assert.match(wire, /const controls = \(\) => \[\.\.\.selectsIn\(main\), \.\.\.main\.querySelectorAll\('select\[data-tags-of\], button\[data-untag-of\], input\[data-new-tag-of\], select\[data-topics-of\], button\[data-untopic-of\], \[data-bulk\]'\)\];/, 'the tag and topic controls are held with the dropdowns');
   assert.match(wire, /const held = controls\(\)\.filter/);
   assert.match(wire, /for \(const c of held\) c\.disabled = true;\s*const progress = `Saving \$\{calls\(field, id\)\}…`;\s*showMessage\(\{ kind: 'info', text: progress \}, \{ inPlace: true \}\);/);
   assert.match(wire, /after = \{ id, field, text: 'Saved' \};/);
@@ -591,7 +591,7 @@ test('the List view draws a Topics cell after Tags from the board\'s topics; pic
   const row = /const row = \(status\) => \(t\) => `[\s\S]*?<\/tr>`;/.exec(app)[0];
   assert.match(row, /<td class="tags">[^\n]*<\/td>\s*<td class="topics">\$\{renderListTopics\(t, choicesOf\(t\)\.topics\)\}<\/td>/);
   assert.match(app, /wireListTopics\(root, tickets, save\);/);
-  assert.match(app, /select\[data-topics-of\], button\[data-untopic-of\]'\)\]/, 'held while a save is in flight');
+  assert.match(app, /select\[data-topics-of\], button\[data-untopic-of\], \[data-bulk\]'\)\]/, 'held while a save is in flight');
   const wire = /function wireListTopics\(root, tickets, save\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
   assert.ok(wire, 'the topic controls are wired');
   assert.match(wire, /save\(t\.id, 'topics', \[\.\.\.idsOf\(t\), topic\], \(\) => \{ select\.value = ''; \}\);/);
@@ -664,7 +664,7 @@ test('the Tasks toolbar picks a project from a dropdown, "Project: ", the one in
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
   assert.match(draw, /api\('GET', '\/projects'\),\n  \]\);/);
-  assert.match(draw, /tabs: viewSwitch\(board\.project, view\),\s*projects,\s*project: board\.project,\s*projectName: board\.projectName,\s*filters: renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderShowFilter\(show, \{ completedOffered \}\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\),/, 'the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
+  assert.match(draw, /tabs: viewSwitch\(board\.project, view\),\s*projects,\s*project: board\.project,\s*projectName: board\.projectName,\s*filters: renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderShowFilter\(show, \{ completedOffered \}\), renderClassFilters\(board\.classes, pickedClass\), \.\.\.\(ticks \? \[renderBulkFields\(\)\] : \[\]\)\],\s*search: searchForm\(''\),\s*lead: ticks \? renderCheckAll\(\) : '',\s*after: ticks \? renderBulkButtons\(\) : '',\s*\}\),/, 'the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
   assert.doesNotMatch(app, /Change project/);
   assert.match(draw, /querySelector\('\.project-picker select'\)\.addEventListener\('change', \(e\) => \{\s*history\.pushState\(null, '', at\(view, e\.target\.value\)\);\s*route\(\);/);
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
@@ -724,7 +724,7 @@ test('the search finds the demo\'s tickets in every project and names its status
 
 test('the Tasks page\'s toolbar holds the Search field, and Enter opens the results page', () => {
   const app = pageScript();
-  assert.match(app, /pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderShowFilter\(show, \{ completedOffered \}\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),/);
+  assert.match(app, /pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderShowFilter\(show, \{ completedOffered \}\), renderClassFilters\(board\.classes, pickedClass\), \.\.\.\(ticks \? \[renderBulkFields\(\)\] : \[\]\)\],\s*search: searchForm\(''\),/);
   assert.match(app, /history\.pushState\(null, '', searchAddress\(form\.elements\.q\.value\.trim\(\)\)\)/);
   assert.match(app, /renderSearchResults\(answer\)/);
 });
@@ -1209,11 +1209,11 @@ test('the pod button is named for what it opens and still reads each stage (SP-1
 
   test('the List view\'s tables use the sortable headings, in a table wrap with every table\'s heading look', () => {
     const app = pageScript();
-    assert.match(app, /<div class="table-wrap"><table class="sortable\$\{all \? ' with-project' : ''\}"><thead>\$\{renderSortHeadings\(null, \{ project: all \}\)\}<\/thead>/);
+    assert.match(app, /<div class="table-wrap"><table class="sortable\$\{all \? ' with-project' : ''\}\$\{ticks \? ' with-ticks' : ''\}"><thead>\$\{renderSortHeadings\(null, \{ project: all, ticks \}\)\}<\/thead>/);
     assert.match(app, /<tr data-id="\$\{escapeHtml\(t\.id\)\}"\$\{hangupOf\(t\) \? ' class="hung"' : ''\}>/);
     // SP-193: the id is the first cell, a link to the ticket, and the name cell no longer repeats it.
     const row = /const row = \(status\) => \(t\) => `[\s\S]*?<\/tr>`;/.exec(app)[0];
-    assert.match(row, /<tr data-id="[^\n]*>\s*<td class="id"><span class="id-stack"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">\$\{escapeHtml\(t\.id\)\}<\/a>\$\{renderListHangup\(t, [^)]*\)\}<\/span><\/td>\s*<td class="name">/);
+    assert.match(row, /<tr data-id="[^\n]*>\s*\$\{tickCell\(t\)\}\s*<td class="id"><span class="id-stack"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">\$\{escapeHtml\(t\.id\)\}<\/a>\$\{renderListHangup\(t, [^)]*\)\}<\/span><\/td>\s*<td class="name">/);
     const nameCell = /<td class="name">.*<\/td>/.exec(row)[0];
     assert.doesNotMatch(nameCell, /escapeHtml\(t\.id\)/, 'the name cell shows only the name');
     assert.doesNotMatch(nameCell, /ANSWER_IN_NOTE|answer-in/, 'the answer-in words are gone from the name cell (SP-201)');
@@ -1528,4 +1528,91 @@ test('Show is read from the address, so a link, reload, Back and the minute\'s r
   assert.match(draw, /readShow\(new URLSearchParams\(location\.search\)\.get\('show'\), \{ completedOffered \}\)/);
   assert.match(draw, /const completedOffered = !all && view === 'list';/);
   assert.match(draw, /history\.pushState\(null, '', `\$\{at\(view, board\.project\)\}\$\{e\.target\.value \?/);
+});
+
+// ── Ticking tickets on the List and changing them together (SP-854) ─────────
+
+test('a List row\'s checkbox names its ticket, and the headings gain a plain first column only when asked (SP-854)', () => {
+  assert.equal(renderTick({ id: 'SP-12' }), '<input type="checkbox" class="tick" data-bulk data-tick="SP-12" aria-label="Select SP-12">');
+  assert.match(renderTick({ id: '<b>' }), /data-tick="&lt;b&gt;" aria-label="Select &lt;b&gt;"/);
+  const heads = renderSortHeadings(null, { ticks: true });
+  assert.match(heads, /^<tr><th class="tick"><span class="hidden">Select<\/span><\/th><th class="id">/, 'no sort button in it');
+  assert.doesNotMatch(renderSortHeadings(null), /class="tick"/);
+  const app = pageScript();
+  assert.match(app, /const ticks = view === 'list' && !into;/, 'the Tasks page\'s List only: not Lanes, not a project\'s Overview');
+});
+
+test('Check All is full when every open-stage ticket is ticked, half when any is, and never full with nothing to tick (SP-854)', () => {
+  assert.equal(checkAllState(['a', 'b'], new Set()), 'none');
+  assert.equal(checkAllState(['a', 'b'], new Set(['a'])), 'some');
+  assert.equal(checkAllState(['a', 'b'], new Set(['a', 'b'])), 'all');
+  assert.equal(checkAllState(['a'], new Set(['a', 'folded'])), 'all', 'a ticked ticket in a folded stage does not matter');
+  assert.equal(checkAllState([], new Set(['folded'])), 'some');
+  assert.equal(checkAllState([], new Set()), 'none');
+});
+
+test('the edit fields offer the ticked tickets\' project; across projects Topic and Assigned To are off and let go of what was set (SP-854)', () => {
+  const of = { alpha: { operator: { id: 1, name: 'Dane' }, topics: [{ id: 3, name: 'Docs' }] }, beta: { operator: null, topics: [] } };
+  const ask = (...slugs) => bulkChoices(slugs.map((project) => ({ project })), { classes: [{ key: 'type', options: [{ value: 'fix', label: 'Fix' }] }], projectOf: (s) => of[s] });
+  const one = ask('alpha', 'alpha');
+  assert.deepEqual(one.topic, { options: [{ value: '3', label: 'Docs' }], why: '' });
+  assert.deepEqual(one.assignee.options, [{ value: '1', label: 'Dane' }, { value: BULK_NOBODY, label: 'Nobody' }]);
+  assert.deepEqual(one.priority.options.map((o) => o.value), PRIORITY_ORDER);
+  assert.match(ask('beta').topic.why, /no topics yet/);
+  assert.deepEqual(ask('beta').assignee.options.map((o) => o.label), ['Nobody']);
+  const two = ask('alpha', 'beta');
+  assert.match(two.topic.why, /more than one project/);
+  assert.match(two.assignee.why, /more than one project/);
+  assert.equal(two.type.why + two.priority.why, '');
+  const draft = { topic: '3', type: 'fix', priority: 'low', assignee: '1' };
+  assert.deepEqual(keptDraft(draft, one), draft);
+  assert.deepEqual(keptDraft(draft, two), { type: 'fix', priority: 'low' });
+  assert.equal(renderBulkOptions(one.topic, '3'), '<option value="">—</option><option value="3" selected>Docs</option>');
+  assert.match(renderBulkOptions(one.type), /^<option value="" selected>—<\/option>/);
+});
+
+test('Edit All sends only the fields set, and adds a topic to the ones the ticket has (SP-854)', () => {
+  const t = { id: 'SP-1', topics: [{ id: 5 }], priority: 'high', type: 'fix' };
+  assert.deepEqual(bulkBody(t, { priority: 'low' }), { priority: 'low' });
+  assert.deepEqual(bulkBody(t, { topic: '3' }), { topics: [5, 3] });
+  assert.deepEqual(bulkBody(t, { topic: '5' }), { topics: [5] }, 'one it already has is not doubled');
+  assert.deepEqual(bulkBody(t, { type: 'feature', assignee: '1' }), { type: 'feature', assignee: 1 });
+  assert.deepEqual(bulkBody(t, { assignee: BULK_NOBODY }), { assignee: null });
+  assert.deepEqual(bulkBody(t, {}), {});
+});
+
+test('the result counts what was changed and names every refusal with its reason; any refusal makes it an error (SP-854)', () => {
+  assert.deepEqual(bulkResult(2), { kind: 'success', text: '2 tickets were changed.' });
+  assert.deepEqual(bulkResult(1), { kind: 'success', text: '1 ticket was changed.' });
+  assert.deepEqual(bulkResult(1, [{ id: 'SP-2', reason: 'it moved' }]), { kind: 'error', text: '1 ticket was changed. Not changed: SP-2: it moved.' });
+  assert.deepEqual(bulkResult(0, [{ id: 'SP-2', reason: 'it moved' }, { id: 'SP-3', reason: 'No.' }, { id: 'SP-4', reason: 'it moved' }]),
+    { kind: 'error', text: 'No tickets were changed. Not changed: SP-2 and SP-4: it moved. Not changed: SP-3: No.' });
+});
+
+test('Edit All saves one at a time with the version drawn, carries on past a refusal, keeps the refused ticked, and holds the redraw; a page opened anew has no ticks (SP-854)', () => {
+  const app = pageScript();
+  const wire = /function wireBulkEdit\(\{[^)]*\}\) \{([\s\S]*?)\n\}/.exec(app)?.[1];
+  assert.ok(wire);
+  assert.match(wire, /await api\('PATCH', `\/tickets\/\$\{encodeURIComponent\(t\.id\)\}`, \{ \.\.\.bulkBody\(t, draft\), ifVersion: t\.version \}\);/);
+  assert.match(wire, /bar\.setAttribute\('data-holds-beat', ''\);/);
+  assert.match(wire, /for \(const \{ id \} of refused\) tickedIds\.add\(id\);/);
+  assert.match(wire, /if \(!bar\.isConnected\) return say\(\);/, 'a page opened meanwhile is left alone');
+  assert.match(app, /if \(!timed\) clearTicks\(\);/);
+  assert.match(app, /const fieldsOf = \(root\) => \[\.\.\.root\.querySelectorAll\('input:not\(\.tick\), textarea, select'\)\]/, 'a focused checkbox never stops the minute\'s redraw');
+});
+
+test('one version of a ticket changed underneath is refused and the others are saved, through the same address Edit All uses (SP-854)', async () => {
+  const f = await fixture();
+  try {
+    const rows = async () => (await f.call('GET', '/projects/alpha/board')).body.columns.flatMap((c) => c.tickets);
+    const [a, b] = await rows();
+    await f.call('PATCH', `/tickets/${a.id}`, { body: { name: 'Moved underneath' } });
+    const draft = { priority: 'low' };
+    const answers = [];
+    for (const t of [a, b]) answers.push((await f.call('PATCH', `/tickets/${t.id}`, { body: { ...bulkBody(t, draft), ifVersion: t.version } })).status);
+    assert.deepEqual(answers, [409, 200]);
+    const after = await rows();
+    assert.equal(after.find((t) => t.id === a.id).priority, a.priority);
+    assert.equal(after.find((t) => t.id === b.id).priority, 'low');
+  } finally { await f.cleanup(); }
 });

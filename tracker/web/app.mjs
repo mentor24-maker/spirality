@@ -37,7 +37,7 @@
  */
 import { forgetBoxPick, PIPELINE_READ, escapeHtml, renderTrail, tabTitle, bellColour, bellCount, faviconBadge, busLink, linkProblem, passwordProblem, renderPasswordSet, renderSetPassword, renderSignIn, renderForgot, redrawHold, drawnChoice, renderPipelinePod, renderPipelineDetails, renderStageOverlay, stageLiveLine, pipelinePodLabel, renderHealth, healthLines, lowerMeridiem, renderMessage, waitingTotal, renderProductionSqlBanner, renderOfflineStrip, syncHangupStale, filterWaiting, validWaitingChoices, renderWaitingFilters, renderWaitingNoMatch, renderSavedCard, MESSAGE_CLOSES_MS, SAVED_CARD_MS } from './render.mjs';
 import { field, drawSetupNew, drawSetup, drawProjects, drawCreateProject, drawEditProject, drawProjectDetails, drawProjectOverview } from './page-projects.mjs';
-import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage } from './page-tasks.mjs';
+import { drawSearch, drawTasks, drawProject, sortableTables, sorted, fillStage, clearTicks } from './page-tasks.mjs';
 import { openAddTask, ADD_TASK_BUTTON, renderAddTask, wireAddTask, wireSuggestSide, filedPod, filedNote, wireFiledPod } from './page-add-task.mjs';
 import { drawConsole } from './page-console.mjs';
 import { drawTicket } from './page-ticket.mjs';
@@ -1070,6 +1070,8 @@ export async function route({ place = null } = {}) {
     leaving = true;
     recording = null;
   } else markTimed(reads);
+  // Ticks on the List last through its own redraws, never a page opened anew (SP-854).
+  if (!timed) clearTicks();
   // A pick made in the Add Task box lasts only while the address it was made on stays (SP-748).
   forgetBoxPick();
   // A draw that fails late speaks only if it is still the newest draw on the address it began on.
@@ -1228,13 +1230,17 @@ export async function route({ place = null } = {}) {
   }
 }
 
-/** The page's text boxes and choosers as redrawHold reads them. */
-const fieldsOf = (root) => [...root.querySelectorAll('input, textarea, select')].map((el) => ({
+/**
+ * The page's text boxes and choosers as redrawHold reads them. The List's
+ * checkboxes and edit fields (SP-854) are kept by the page itself, so a tick
+ * or a field set never holds the beat; an edit field in use still does.
+ */
+const fieldsOf = (root) => [...root.querySelectorAll('input:not(.tick), textarea, select')].map((el) => ({
   focused: el === document.activeElement,
   value: el.value,
   // A chooser is compared with the choice it was drawn with: "Copy to
   // another project" holds his pick until Copy is pressed.
-  initial: el.tagName === 'SELECT' ? drawnChoice(el.options) : el.defaultValue,
+  initial: el.matches('[data-bulk-field]') ? el.value : el.tagName === 'SELECT' ? drawnChoice(el.options) : el.defaultValue,
 }));
 
 /**
@@ -1283,6 +1289,8 @@ function keepPlace() {
   // How far across each sideways-scrolling area is (the Console's stage
   // columns, SP-233), so his own columns at the right stay in view.
   const across = [...main.querySelectorAll(SIDEWAYS)].map((el) => el.scrollLeft);
+  // The List checkbox he is on (SP-854), by its ticket, or Check All: the keyboard goes back to it. The ticks are the page's own (page-tasks.mjs).
+  const at = document.activeElement?.closest?.('input.tick')?.dataset;
   return {
     restore() {
       // A folded stage he had opened is built again before its sort goes back (SP-405).
@@ -1290,6 +1298,7 @@ function keepPlace() {
       for (const d of main.querySelectorAll('details')) if (open.has(key(d))) { d.open = open.get(key(d)); if (d.open) fillStage(d); }
       for (const { table, stage } of sortableTables()) if (sorts.has(stage)) sorted.get(table)?.apply(sorts.get(stage));
       [...main.querySelectorAll(SIDEWAYS)].forEach((el, i) => { if (i < across.length) el.scrollLeft = across[i]; });
+      if (at) [...main.querySelectorAll('input.tick')].find((el) => el.dataset.tick === at.tick)?.focus({ preventScroll: true });
       window.scrollTo(0, y);
     },
   };

@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { noProjectsLine, hangupsHidden, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, readShow, renderShowFilter, filterByShow, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, hangupOf, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
+import { noProjectsLine, hangupsHidden, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, readShow, renderShowFilter, filterByShow, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, hangupOf, setLanesCheck, laneFit, LANE_TILE_SIZES, renderTick, renderCheckAll, renderBulkFields, renderBulkButtons, renderBulkOptions, BULK_FIELDS, bulkChoices, keptDraft, checkAllState, bulkBody, bulkResult } from './render.mjs';
 import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
@@ -62,7 +62,7 @@ function wireSortHeadings(stages, root = main) {
     const tickets = ticketsOf.get(stage);
     if (!tickets) continue;
     const apply = (sort) => {
-      table.tHead.innerHTML = renderSortHeadings(sort, { project: table.classList.contains('with-project') });
+      table.tHead.innerHTML = renderSortHeadings(sort, { project: table.classList.contains('with-project'), ticks: table.classList.contains('with-ticks') });
       const rows = new Map([...table.tBodies[0].rows].map((tr) => [tr.dataset.id, tr]));
       for (const t of sortTickets(tickets, sort)) {
         const tr = rows.get(t.id);
@@ -182,6 +182,19 @@ export function wireKeptTopic() {
 }
 
 /**
+ * SP-854: the tickets ticked on the List, by id, and what the edit bar's
+ * fields are set to (field -> value, only those set). Held here, not on the
+ * page, so the minute's redraw, a save and a sort keep them; a page opened
+ * anew starts with none (app.mjs route calls clearTicks).
+ */
+const tickedIds = new Set();
+let bulkDraft = {};
+export function clearTicks() {
+  tickedIds.clear();
+  bulkDraft = {};
+}
+
+/**
  * SP-402: with no `slug`, All Projects: the server's every-project board
  * (pageData.mjs everyProjectBoardOf), drawn the same way. Each List row has a Project column, and each List row's
  * dropdowns offer that row's own project's operator, tags and topics. Live
@@ -268,8 +281,12 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const choicesOf = (t) => (all
     ? { tags: knownOf.get(t.project) ?? [], topics: projectOf.get(t.project)?.topics ?? [], operator: projectOf.get(t.project)?.operator ?? null }
     : { tags: known, topics: board.topics, operator: board.operator });
+  // SP-854: the Tasks page's List has a checkbox in every row; a list drawn into another page has no bar to edit from, so none.
+  const ticks = view === 'list' && !into;
+  const tickCell = (t) => (ticks ? `<td class="tick">${renderTick(t)}</td>` : '');
   const row = (status) => (t) => `
     <tr data-id="${escapeHtml(t.id)}"${hangupOf(t) ? ' class="hung"' : ''}>
+      ${tickCell(t)}
       <td class="id"><span class="id-stack"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.id)}</a>${renderListHangup(t, t.projectName ?? board.projectName)}</span></td>
       <td class="name"><a href="/t/${encodeURIComponent(t.id)}">${escapeHtml(t.name)}</a></td>
       ${projectCell(t)}
@@ -283,7 +300,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   const group = (c) => block(c, 'group', liveOnlyCounted(c)
     ? `<p class="quiet live-pick">Pick a single project to see its Live tasks.${filtering ? ' The count is every Live task, before the Type, Started By and How It Ended filters.' : ''}</p>`
     : c.tickets.length
-      ? `<div class="table-wrap"><table class="sortable${all ? ' with-project' : ''}"><thead>${renderSortHeadings(null, { project: all })}</thead><tbody>${c.tickets.map(row(c.status)).join('')}</tbody></table></div>`
+      ? `<div class="table-wrap"><table class="sortable${all ? ' with-project' : ''}${ticks ? ' with-ticks' : ''}"><thead>${renderSortHeadings(null, { project: all, ticks })}</thead><tbody>${c.tickets.map(row(c.status)).join('')}</tbody></table></div>`
       : '');
 
   // SP-737: the choices kept in the browser fill the filters first (not on a list drawn into another page).
@@ -310,8 +327,10 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     projectName: board.projectName,
     filters: renderFilterBar({
       project: renderProjectPicker(projects, board.project, { all: true }),
-      pickers: [renderTopicPicker(board.topics ?? [], heldTopic()), renderShowFilter(show, { completedOffered }), renderClassFilters(board.classes, pickedClass)],
+      pickers: [renderTopicPicker(board.topics ?? [], heldTopic()), renderShowFilter(show, { completedOffered }), renderClassFilters(board.classes, pickedClass), ...(ticks ? [renderBulkFields()] : [])],
       search: searchForm(''),
+      lead: ticks ? renderCheckAll() : '',
+      after: ticks ? renderBulkButtons() : '',
     }),
     filed,
     uploaded,
@@ -347,6 +366,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     });
   }
   // The Tasks page's own controls; a list drawn into another page has none of them.
+  let refit = () => {};
   if (!into) {
     wireSearch();
     wireAddTask(board.project, view, adding, boardTasks(board));
@@ -355,9 +375,10 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     wirePipeline();
     refreshPipeline();
     // SP-804: Show made the bar wider than 1024 pixels, so when it cannot fit one row the pickers fold into the Filters panel (Alphire UX 8.10).
-    wireFilterFit({
+    refit = wireFilterFit({
       key: 'tasks',
       fold: ['.project-picker', '.topic-picker', '.show-picker', '.class-filters'],
+      whole: () => ticks && tickedIds.size > 0,
       clear: () => {
         for (const name of Object.keys(pickedClass)) delete pickedClass[name];
         const topic = main.querySelector('.topic-picker select');
@@ -382,6 +403,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     });
   }
   const wireRows = wireListPickers(board, said, again);
+  const wireTicks = ticks ? wireBulkEdit({ board, columns, projectOf, again, refit }) : () => {};
   // Delete: ask first, naming the ticket; then redraw from the server. A
   // refusal is said in the message strip and nothing leaves the list until a redraw.
   const names = new Map(board.columns.flatMap((c) => c.tickets).map((t) => [t.id, t.name]));
@@ -399,6 +421,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
       wireSortHeadings(columns.filter((c) => c.status === el.dataset.stage), el);
       wireRows(el);
       wireDeletes(el);
+      wireTicks();
     };
     fillers.set(el, fill);
     el.addEventListener('toggle', () => { if (el.open) fill(); });
@@ -511,7 +534,7 @@ function wireListPickers(board, said, again) {
   const fields = Object.keys(LIST_PICKERS);
   const selectsIn = (root) => [...root.querySelectorAll(fields.map((f) => `select[data-${f}-of]`).join(', '))];
   // Read when a save starts, so a folded stage opened since (SP-405) is held too.
-  const controls = () => [...selectsIn(main), ...main.querySelectorAll('select[data-tags-of], button[data-untag-of], input[data-new-tag-of], select[data-topics-of], button[data-untopic-of]')];
+  const controls = () => [...selectsIn(main), ...main.querySelectorAll('select[data-tags-of], button[data-untag-of], input[data-new-tag-of], select[data-topics-of], button[data-untopic-of], [data-bulk]')];
   const fieldOf = (select) => fields.find((f) => select.hasAttribute(`data-${f}-of`));
   /** What a save of `field` on `id` is called in a message: "SP-12 priority". */
   const calls = (field, id) => `${id} ${field}`;
@@ -581,6 +604,131 @@ function wireListPickers(board, said, again) {
   };
   wire(main);
   return wire;
+}
+
+/**
+ * SP-854: ticking tickets on the List, and changing the ticked ones together.
+ * While any is ticked the filter bar is the edit bar (`editing` on it; the
+ * stylesheet swaps what shows): the filters keep their choices, unseen, and
+ * Project and Search are held. Check All covers the stages that are open
+ * (`columns`, as the filters leave them), so a folded Live is never ticked
+ * by it. Edit All saves one ticket at a time through the same PATCH the row's
+ * dropdowns use, with the version drawn; one refused does not stop the rest,
+ * is named with its reason, and stays ticked with the fields still set.
+ * Answers the function that puts the ticks on rows built later (a folded
+ * stage opening).
+ */
+function wireBulkEdit({ board, columns, projectOf, again, refit }) {
+  const bar = main.querySelector('.tasks-bar');
+  const list = main.querySelector('.list');
+  const checkAll = bar.querySelector('[data-tick-all]');
+  const saveButton = bar.querySelector('[data-bulk-save]');
+  const fields = new Map([...bar.querySelectorAll('[data-bulk-field]')].map((el) => [el.dataset.bulkField, el]));
+  const tickets = new Map(columns.flatMap((c) => c.tickets).map((t) => [t.id, t]));
+  // A ticket no longer on the list, as filtered, is no longer ticked.
+  for (const id of [...tickedIds]) if (!tickets.has(id)) tickedIds.delete(id);
+  if (!tickedIds.size) bulkDraft = {};
+  const openIds = () => {
+    const open = new Set([...list.querySelectorAll('details[data-stage][open]')].map((d) => d.dataset.stage));
+    return columns.filter((c) => open.has(c.status)).flatMap((c) => c.tickets).map((t) => t.id);
+  };
+  const setSave = () => { saveButton.disabled = !BULK_FIELDS.some((f) => bulkDraft[f]); };
+
+  /** Draw the ticks, Check All and the bar from what is held. */
+  const sync = () => {
+    // Edit All is running: everything stays held until its redraw.
+    if (bar.hasAttribute('data-holds-beat')) return;
+    for (const box of list.querySelectorAll('input[data-tick]')) box.checked = tickedIds.has(box.dataset.tick);
+    const ids = openIds();
+    const state = checkAllState(ids, tickedIds);
+    checkAll.checked = state === 'all';
+    checkAll.indeterminate = state === 'some';
+    checkAll.disabled = !ids.length && !tickedIds.size;
+    const editing = tickedIds.size > 0;
+    bar.querySelector('.tick-count').textContent = editing ? `${tickedIds.size} checked` : '';
+    bar.querySelector('.project-picker select').disabled = editing;
+    bar.querySelector('form.search input').disabled = editing;
+    const choices = bulkChoices([...tickedIds].map((id) => tickets.get(id)), {
+      classes: board.classes,
+      projectOf: (slug) => (slug == null ? board : projectOf.get(slug)),
+    });
+    bulkDraft = keptDraft(bulkDraft, choices);
+    for (const [key, el] of fields) {
+      el.innerHTML = renderBulkOptions(choices[key], bulkDraft[key]);
+      el.disabled = Boolean(choices[key].why);
+      el.closest('label').title = choices[key].why || (key === 'assignee' ? 'Assigned To' : '');
+    }
+    setSave();
+    if (bar.classList.contains('editing') !== editing) {
+      bar.classList.toggle('editing', editing);
+      refit();
+    }
+  };
+
+  list.addEventListener('change', (e) => {
+    const id = e.target.dataset?.tick;
+    if (!id) return;
+    if (e.target.checked) tickedIds.add(id);
+    else tickedIds.delete(id);
+    sync();
+  });
+  checkAll.addEventListener('change', () => {
+    const ids = openIds();
+    // Pressed while full it unticks everything; otherwise it ticks the open stages. With every stage folded there is nothing to tick, so it unticks.
+    if (!ids.length || checkAllState(ids, tickedIds) === 'all') tickedIds.clear();
+    else for (const id of ids) tickedIds.add(id);
+    sync();
+  });
+  // Folding or opening a stage changes what Check All covers (toggle does not bubble).
+  list.addEventListener('toggle', sync, true);
+  for (const [key, el] of fields) {
+    el.addEventListener('change', () => {
+      bulkDraft = { ...bulkDraft, [key]: el.value };
+      setSave();
+    });
+  }
+  bar.querySelector('[data-bulk-cancel]').addEventListener('click', () => {
+    clearTicks();
+    sync();
+    checkAll.focus();
+  });
+  saveButton.addEventListener('click', async () => {
+    const chosen = [...tickedIds].map((id) => tickets.get(id));
+    const draft = { ...bulkDraft };
+    // Held until the end: the controls, and the minute's redraw between two saves.
+    for (const el of main.querySelectorAll('.list :is(select, input, button), .tasks-bar :is(select, input, button)')) el.disabled = true;
+    bar.setAttribute('data-holds-beat', '');
+    const refused = [];
+    let changed = 0;
+    for (const [i, t] of chosen.entries()) {
+      showMessage({ kind: 'info', text: `Saving ${i + 1} of ${chosen.length}: ${t.id}…` }, { inPlace: true });
+      try {
+        await api('PATCH', `/tickets/${encodeURIComponent(t.id)}`, { ...bulkBody(t, draft), ifVersion: t.version });
+        changed += 1;
+      } catch (err) {
+        if (err instanceof SignedOut) return drawSignIn(`You were signed out: ${changed} of ${chosen.length} tickets were changed.`);
+        refused.push({ id: t.id, reason: err instanceof Refused && err.status === 409 ? 'it changed while you were looking at it (a loop moved it, or another page saved first), so nothing was overwritten' : err.message });
+      }
+    }
+    const result = bulkResult(changed, refused);
+    const say = () => showMessage(result, { afterSave: true, inPlace: true });
+    // He opened another page meanwhile: say how it went there, and leave that page and its ticks alone.
+    if (!bar.isConnected) return say();
+    tickedIds.clear();
+    for (const { id } of refused) tickedIds.add(id);
+    if (!refused.length) bulkDraft = {};
+    try {
+      await drawAgain(() => again());
+    } catch (err) {
+      if (err instanceof SignedOut) return drawSignIn(`You were signed out. ${result.text} The page could not show it.`);
+      showMessage({ kind: 'error', text: `${result.text} The page could not refresh (${err.message}). Reload to see the list as stored.` }, { inPlace: true });
+      return;
+    }
+    say();
+    main.querySelector('[data-tick-all]')?.focus({ preventScroll: true });
+  });
+  sync();
+  return sync;
 }
 
 /**

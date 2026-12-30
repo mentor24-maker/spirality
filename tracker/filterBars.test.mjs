@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, ALL_PROJECTS_CHOICE } from './web/render.mjs';
+import { renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, renderCheckAll, renderBulkFields, renderBulkButtons, ALL_PROJECTS_CHOICE } from './web/render.mjs';
 import { WEB } from './webTestKit.mjs';
 import { filtersLabel, filterCount, wrapped, clearSelects } from './web/page-filter-fit.mjs';
 import { PAGE_SCRIPTS, RENDER_SCRIPTS } from './pageScripts.mjs';
@@ -351,4 +351,19 @@ test('the Projects, Users, Topics and Tags tables each draw one search box, sort
   const css = source('app.css');
   assert.match(css, /form\.list-filter \{ font-size: var\(--text-xs\); gap: var\(--space-2\); flex-wrap: nowrap; \}/, 'the bar stays on one row');
   assert.match(css, /\.tasks-bar, form\.report-scope, form\.usage-filter, form\.list-filter,/, 'it wears the filter colour');
+});
+
+test('the List\'s bar starts with Check All, and while editing it swaps the filters for four fields that change nothing until set, with Edit All and Cancel at the end (SP-854)', () => {
+  const html = renderFilterBar({ lead: renderCheckAll(), project: 'P', pickers: [renderBulkFields()], search: 'S', after: renderBulkButtons() });
+  assert.match(html, /^<label class="check-all"><input type="checkbox"[^>]*data-tick-all> Check All<\/label><span class="tick-count" role="status"><\/span>P/);
+  assert.deepEqual([...html.matchAll(/data-bulk-field="(\w+)" aria-label="([^"]*)"><option value="" selected>—<\/option><\/select>/g)].map((m) => [m[1], m[2]]),
+    [['topic', 'Set Topic'], ['type', 'Set Type'], ['priority', 'Set Priority'], ['assignee', 'Set Assigned To']]);
+  assert.match(html, /data-bulk-save disabled>Edit All<\/button>[\s\S]*data-bulk-cancel>Cancel<\/button><\/span>$/);
+  const css = source('app.css');
+  assert.match(css, /\.tasks-bar:not\(\.editing\) :is\(\.bulk-field, \.bulk-buttons\) \{ display: none; \}/);
+  assert.match(css, /\.tasks-bar\.editing > :is\(\.topic-picker, \.show-picker, \.class-filters\) \{ display: none; \}/);
+  // It never folds: page-filter-fit leaves it whole, and it fits from 1024 pixels by sizing.
+  assert.match(source('page-filter-fit.mjs'), /if \(whole\(\)\) \{ openFor = null; refocus\(focused\); return; \}/);
+  assert.match(source('page-tasks.mjs'), /whole: \(\) => ticks && tickedIds\.size > 0,/);
+  assert.match(css, /@media \(min-width: 1024px\) and \(max-width: 1279px\) \{\n  \.tasks-bar\.editing \{ gap: var\(--space-1\); \}/);
 });
