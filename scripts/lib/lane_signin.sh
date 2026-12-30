@@ -65,6 +65,7 @@ pick_claude_account() {
   PICK_ACCOUNT="$1"
   PICK_SENTENCE=""
   PICK_NO_MODEL_SECONDS=""
+  PICK_KIND=""
   [ -n "$LOG_DIR" ] && [ -n "$LANE" ] && [ -f "$REPO/scripts/loop_policy.mjs" ] || return 0
   local said kind who rest
   local names nerr
@@ -79,6 +80,7 @@ pick_claude_account() {
   rm -f "$nerr"
   said="$(printf '%s' "$names" | (cd "$REPO" && node "$REPO/scripts/loop_policy.mjs" account-pick --switch "$1" --dir "$LOG_DIR" --slug "$LANE" ${USAGE_LIMIT_SLEEP:+${PASS_FAMILY:+--model "$PASS_FAMILY"}}) 2>>"${LOG:-/dev/null}")"
   read -r kind who rest <<< "$said"
+  PICK_KIND="$kind"
   case "$kind" in
     use|all-out) if claude_account_valid "$who"; then PICK_ACCOUNT="$who"; PICK_SENTENCE="$rest"; fi ;;
     # No account has this pass's model (SP-762): $who is the seconds until the
@@ -98,6 +100,7 @@ mark_account_out() {
   local out_nerr out_names out_said out_kind out_seconds out_rest
   ACCOUNT_OUT_KIND=stood-down
   ACCOUNT_OUT_SECONDS="$seconds"
+  local every_out=""
   stand_account="${CLAUDE_SWITCH_ACCOUNT:-$CLAUDE_TOKEN_ACCOUNT}"
   if [ -n "$CLAUDE_TOKEN_ACCOUNT" ] && [ -n "$DOPPLER_BIN" ] && [ -x "$DOPPLER_BIN" ] && [ -n "$TOKEN_PROJECT" ] && [ -n "$TOKEN_CONFIG" ]; then
     out_nerr="$(mktemp "${TMPDIR:-/tmp}/$LANE-names-err.XXXXXX")"
@@ -113,13 +116,14 @@ mark_account_out() {
         ACCOUNT_OUT_KIND=rolled
         ACCOUNT_OUT_SECONDS=0 ;;
       all-out)
+        every_out=yes
         case "$out_seconds" in ""|*[!0-9]*) ;; *) ACCOUNT_OUT_SECONDS="$out_seconds" ;; esac
         echo "[loop-runner] $(date "+%H:%M:%S") $out_rest" >> "$LOG" ;;
     esac
   fi
   if [ -n "$write_stand_down" ]; then
     node "$REPO/scripts/loop_policy.mjs" stand-down --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" \
-      --seconds "$ACCOUNT_OUT_SECONDS" --reason "$reason" ${stand_account:+--account "$stand_account"} >> "$LOG" 2>&1 < /dev/null || true
+      --seconds "$ACCOUNT_OUT_SECONDS" --reason "$reason" ${stand_account:+--account "$stand_account"} ${every_out:+--all-out} >> "$LOG" 2>&1 < /dev/null || true
   fi
 }
 # A usage limit named ONE model ($2, a family) and closed a pass on the account
@@ -164,8 +168,75 @@ mark_model_out() {
        echo "[loop-runner] $(date "+%H:%M:%S") the Claude account record gave no answer for account $CLAUDE_TOKEN_ACCOUNT; this lane holds for the $family limit and asks again in 15 minutes" >> "$LOG" ;;
   esac
 }
+# The paid API key (SP-891). Only the lanes' own runner may use it
+# (LANE_MAY_USE_PAID_API=yes, set in scripts/loop_runner.sh); an audit, the
+# tracker's suggestions and every other job never do, so they never ask.
+# paid_api_gate returns 0 when THIS pass may sign in with the key, and then
+# PAID_KEY holds it (never printed, never in a command line). Otherwise it
+# returns 1 with PAID_LINE (one plain sentence, empty when the key is simply not
+# switched on, so a lane without the switch logs nothing new). The key is
+# used only when: CLAUDE_PAID_API is `on`; no paid failure pause or unrecorded
+# paid pass is on file; `paid-api-spend` answers `open` (anything else, a
+# failure or a missing command means no); and the key is one stored word.
+paid_api_gate() {
+  PAID_KEY=""
+  PAID_LINE=""
+  [ "${LANE_MAY_USE_PAID_API:-}" = yes ] || return 1
+  # An older checkout may not carry the names (claude_account.sh): no key then.
+  [ -n "${CLAUDE_PAID_API_SWITCH_KEY:-}" ] && [ -n "${CLAUDE_PAID_API_KEY_NAME:-}" ] || return 1
+  [ -n "${LOG_DIR:-}" ] && [ -n "${LANE:-}" ] || return 1
+  local rc where="$TOKEN_PROJECT/$TOKEN_CONFIG" until_epoch now_epoch sess answer word
+  doppler_read "$CLAUDE_PAID_API_SWITCH_KEY"; rc=$?
+  if [ "$rc" -ne 0 ] || [ "$DOPPLER_GOT" != "on" ]; then DOPPLER_GOT=""; return 1; fi
+  DOPPLER_GOT=""
+  now_epoch="$(date +%s)"
+  if [ -f "$LOG_DIR/$LANE-paid-pause" ]; then
+    until_epoch="$(sed -n 1p "$LOG_DIR/$LANE-paid-pause" 2>/dev/null)"
+    case "$until_epoch" in ""|*[!0-9]*) until_epoch=0 ;; esac
+    if [ "$until_epoch" -gt "$now_epoch" ]; then
+      PAID_LINE="the paid API key is not used: $(sed -n 2p "$LOG_DIR/$LANE-paid-pause" 2>/dev/null)"
+      return 1
+    fi
+    rm -f "$LOG_DIR/$LANE-paid-pause"
+  fi
+  if [ -f "$LOG_DIR/$LANE-paid-norecord" ]; then
+    sess="$(sed -n 1p "$LOG_DIR/$LANE-paid-norecord" 2>/dev/null)"
+    # Starts no paid pass until a recording works: try the one that failed.
+    # Exit 2 is "nothing there to record", which is no reason to wait.
+    (cd "${RUN_DIR:-$REPO}" && npm run --silent clickup -- usage-record --session "$sess" --action "/$SKILL" --account "$CLAUDE_PAID_API_ACCOUNT") >/dev/null 2>&1 < /dev/null
+    rc=$?
+    if [ "$rc" -eq 1 ]; then
+      PAID_LINE="the paid API key is not used: the last paid pass's spend could not be recorded on the API Usage report, and the paid passes wait until a recording works"
+      return 1
+    fi
+    rm -f "$LOG_DIR/$LANE-paid-norecord"
+  fi
+  answer="$(cd "${RUN_DIR:-$REPO}" && npm run --silent clickup -- paid-api-spend 2>/dev/null < /dev/null | tail -1)"
+  read -r word _ <<< "$answer"
+  if [ "$word" != "open" ]; then
+    PAID_LINE="the paid API key is switched on but not used: ${answer:-the spend check gave no answer (the command may be missing)}; the lanes stay paused until a plan account resets or the daily limit has room"
+    return 1
+  fi
+  doppler_read "$CLAUDE_PAID_API_KEY_NAME"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    PAID_LINE="the paid API key is switched on but not used: $DOPPLER_WHY"
+    DOPPLER_GOT=""
+    return 1
+  fi
+  if [ -z "$DOPPLER_GOT" ] || [[ "$DOPPLER_GOT" =~ [[:space:]] ]]; then
+    PAID_LINE="the paid API key is switched on but not used: $CLAUDE_PAID_API_KEY_NAME in Doppler $where is empty or not a single word"
+    DOPPLER_GOT=""
+    return 1
+  fi
+  PAID_KEY="$DOPPLER_GOT"
+  DOPPLER_GOT=""
+  return 0
+}
 read_claude_token() {
   CLAUDE_TOKEN=""
+  PAID_MODE=""
+  PAID_KEY=""
+  PAID_LINE=""
   PICK_NO_MODEL_SECONDS=""
   CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
   CLAUDE_TOKEN_ACCOUNT=""
@@ -195,6 +266,14 @@ read_claude_token() {
       CLAUDE_SWITCH_ACCOUNT="$account"
       pick_claude_account "$account"
       if [ "$PICK_ACCOUNT" != "$account" ]; then account="$PICK_ACCOUNT"; acct_key="$(claude_account_key "$account")"; fi
+      # Every plan account is out (SP-891): the paid key, only if the gate says so.
+      if [ "$PICK_KIND" = "all-out" ] && paid_api_gate; then
+        CLAUDE_TOKEN_KEY="$CLAUDE_PAID_API_KEY_NAME"
+        CLAUDE_TOKEN_ACCOUNT="$CLAUDE_PAID_API_ACCOUNT"
+        PAID_MODE=yes
+        TOKEN_LINE="this pass signs in to Claude with the paid API key $CLAUDE_PAID_API_KEY_NAME (account $CLAUDE_PAID_API_ACCOUNT) from Doppler $where: ${PICK_SENTENCE:-every plan account is out}, and the daily spend limit has room"
+        return 0
+      fi
       doppler_read "$acct_key"; rc=$?
       got="$DOPPLER_GOT"
       if [ "$rc" -ne 0 ]; then
@@ -207,7 +286,7 @@ read_claude_token() {
         CLAUDE_TOKEN="$got"
         CLAUDE_TOKEN_KEY="$acct_key"
         CLAUDE_TOKEN_ACCOUNT="$account"
-        TOKEN_LINE="this pass signs in to Claude with $acct_key (account $account) from Doppler $where${PICK_SENTENCE:+: $PICK_SENTENCE}"
+        TOKEN_LINE="this pass signs in to Claude with $acct_key (account $account) from Doppler $where${PICK_SENTENCE:+: $PICK_SENTENCE}${PAID_LINE:+; $PAID_LINE}"
         got=""
         DOPPLER_GOT=""
         return 0

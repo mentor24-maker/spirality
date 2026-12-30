@@ -29,7 +29,7 @@
  * has `tracker` `"api"` and ClickUp ids `"0"`, and is never asked for it.
  */
 import { ProjectConfigError } from '../../lib/projectConfig.mjs';
-import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_PLAIN_TOKEN_KEY, CLAUDE_TOKEN_KEY_PREFIX, claudeSignIn } from './claudeAccount.mjs';
+import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_PAID_API_KEY_NAME, CLAUDE_PAID_API_SWITCH_KEY, CLAUDE_PLAIN_TOKEN_KEY, CLAUDE_TOKEN_KEY_PREFIX, claudeSignIn } from './claudeAccount.mjs';
 
 export { claudeSignIn };
 
@@ -100,6 +100,8 @@ export const EXPECTED_SECRETS = [
   // token, picked by the switch, stands in for it (claudeSignIn, doctorReport).
   { name: CLAUDE_PLAIN_TOKEN_KEY, lanesHome: true, plainClaudeToken: true, what: "the lanes' long-lived Claude sign-in (claude setup-token), stored by scripts/claude_token_to_doppler.sh" },
   { name: CLAUDE_ACCOUNT_SWITCH_KEY, lanesHome: true, optional: true, what: `the account the lanes sign in as; its token is ${CLAUDE_TOKEN_KEY_PREFIX}<ACCOUNT> (scripts/claude_account_switch.sh)` },
+  { name: CLAUDE_PAID_API_KEY_NAME, lanesHome: true, optional: true, what: 'the paid Anthropic API key the lanes use when every plan account is out and the switch below is on (SP-891); never stored as ANTHROPIC_API_KEY' },
+  { name: CLAUDE_PAID_API_SWITCH_KEY, lanesHome: true, optional: true, what: 'set to on to let the lanes use the paid API key; absent means never' },
 ];
 
 /**

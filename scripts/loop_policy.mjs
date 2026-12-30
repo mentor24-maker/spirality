@@ -73,6 +73,10 @@ function arg(name) {
   return i === -1 ? '' : String(process.argv[i + 1] || '');
 }
 
+function flag(name) {
+  return process.argv.includes(`--${name}`);
+}
+
 /** The policy file's name after the slug: `<projectSlug>-loops.policy`. */
 const POLICY = 'loops.policy';
 /** The account record's name after the slug (SP-641). */
@@ -116,7 +120,7 @@ const cmd = process.argv[2] || '';
 try {
   const { dir: DIR, policyFile: POLICY_FILE, markerFile: MARKER_FILE, accountsFile: ACCOUNTS_FILE } = lanePaths();
   if (cmd === 'check') {
-    const v = policy.policyVerdict({ policyText: readOrNull(POLICY_FILE), markerText: readOrNull(MARKER_FILE), nowMs: nowMs(), account: arg('account') });
+    const v = policy.policyVerdict({ policyText: readOrNull(POLICY_FILE), markerText: readOrNull(MARKER_FILE), nowMs: nowMs(), account: arg('account'), paid: flag('paid') });
     for (const n of v.notes) console.error(`[loop-policy] ${n}`);
     if (v.lift) {
       // Rename away first, then delete: of two lanes that see it at once, one
@@ -134,7 +138,7 @@ try {
   } else if (cmd === 'stand-down') {
     const lane = arg('lane') || 'an unnamed lane';
     const text = policy.standDownText({
-      lane, sleepSeconds: Number(arg('seconds')), reason: arg('reason'), account: arg('account'),
+      lane, sleepSeconds: Number(arg('seconds')), reason: arg('reason'), account: arg('account'), allOut: flag('all-out'),
       existingText: readOrNull(MARKER_FILE), nowMs: nowMs(),
     });
     if (!text) {
