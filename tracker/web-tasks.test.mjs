@@ -122,7 +122,7 @@ test('every stage on the list folds, Live starts folded and the rest open, and e
   // SP-405: a stage that starts open is drawn whole; one that starts folded is drawn as its heading only, its rows kept to be built when it opens.
   assert.match(draw, /if \(startsOpen\(c\)\) return `<details class="\$\{cls\}" data-stage="\$\{escapeHtml\(c\.status\)\}" open><summary>\$\{head\(c\)\}<\/summary>\$\{body\}<\/details>`;/);
   assert.match(draw, /folded\.set\(c\.status, body\);\s*return `<details class="\$\{cls\}" data-stage="\$\{escapeHtml\(c\.status\)\}"><summary>\$\{head\(c\)\}<\/summary><\/details>`;/);
-  assert.match(draw, /const startsOpen = \(c\) => c\.status !== 'Live';/, 'every stage but Live starts open');
+  assert.match(draw, /const startsOpen = \(c\) => c\.status !== 'Live' \|\| show === 'completed';/, 'every stage but Live starts open, and Live too when Show is Completed (SP-804)');
   assert.doesNotMatch(draw, /<section class="\$\{cls\}"/, 'no stage is a plain section any more');
   assert.match(draw, /block\(c, 'group',/);
   assert.match(app, /<td class="name"><a href="\/t\/\$\{encodeURIComponent\(t\.id\)\}">/);
@@ -197,7 +197,7 @@ test('no view draws the Board any more: the List draws every stage as rows, Live
   const draw = /async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2];
   // SP-345: the columns as the class filters leave them; with none chosen, the board's own.
   // Drawn into another page (the Overview, SP-440), none apply: that page shows no filters.
-  assert.match(draw, /const columns = filterByClass\(board\.columns, into \? \{\} : pickedClass\);/);
+  assert.match(draw, /const columns = filterByShow\(filterByClass\(board\.columns, into \? \{\} : pickedClass\), show\);/);
   assert.match(draw, /const working = columns\.filter\(\(c\) => c\.status !== 'Live'\);/);
   assert.match(draw, /<div class="list">\$\{columns\.map\(group\)\.join\(''\)\}<\/div>/, 'the List draws every stage');
   assert.doesNotMatch(app, /'board'|\bBoard</, 'no Board view, tab or link');
@@ -664,7 +664,7 @@ test('the Tasks toolbar picks a project from a dropdown, "Project: ", the one in
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawProject'), app.indexOf('async function copyText'));
   assert.match(draw, /api\('GET', '\/projects'\),\n  \]\);/);
-  assert.match(draw, /tabs: viewSwitch\(board\.project, view\),\s*projects,\s*project: board\.project,\s*projectName: board\.projectName,\s*filters: renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\),/, 'the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
+  assert.match(draw, /tabs: viewSwitch\(board\.project, view\),\s*projects,\s*project: board\.project,\s*projectName: board\.projectName,\s*filters: renderFilterBar\(\{\s*project: renderProjectPicker\(projects, board\.project, \{ all: true \}\),\s*pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderShowFilter\(show, \{ completedOffered \}\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),\s*\}\),/, 'the one filter bar: Project, Topic and the class filters, search (SP-362, SP-403, SP-650)');
   assert.doesNotMatch(app, /Change project/);
   assert.match(draw, /querySelector\('\.project-picker select'\)\.addEventListener\('change', \(e\) => \{\s*history\.pushState\(null, '', at\(view, e\.target\.value\)\);\s*route\(\);/);
   assert.match(readFileSync(WEB('app.css'), 'utf8'), /\.project-picker, \.topic-picker, \.type-picker, \.class-filters label(, form\.search label)? \{[^}]*display: flex;/);
@@ -724,7 +724,7 @@ test('the search finds the demo\'s tickets in every project and names its status
 
 test('the Tasks page\'s toolbar holds the Search field, and Enter opens the results page', () => {
   const app = pageScript();
-  assert.match(app, /pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),/);
+  assert.match(app, /pickers: \[renderTopicPicker\(board\.topics \?\? \[\], heldTopic\(\)\), renderShowFilter\(show, \{ completedOffered \}\), renderClassFilters\(board\.classes, pickedClass\)\],\s*search: searchForm\(''\),/);
   assert.match(app, /history\.pushState\(null, '', searchAddress\(form\.elements\.q\.value\.trim\(\)\)\)/);
   assert.match(app, /renderSearchResults\(answer\)/);
 });
@@ -1467,7 +1467,7 @@ test('List, Lanes and Console all fill their filters from the kept choices befor
   const tasks = readFileSync(WEB('page-tasks.mjs'), 'utf8');
   const consolePage = readFileSync(WEB('page-console.mjs'), 'utf8');
   const app = readFileSync(WEB('app.mjs'), 'utf8');
-  assert.match(tasks, /if \(!into\) applyKeptFilters\(board\.classes, board\.topics \?\? \[\]\);\n  \/\/ SP-345[^\n]*\n  const columns = filterByClass/);
+  assert.match(tasks, /if \(!into\) applyKeptFilters\(board\.classes, board\.topics \?\? \[\]\);\n  \/\/ SP-345[^\n]*\n  const columns = filterByShow\(filterByClass/);
   assert.match(tasks, /pickedClass\[select\.name\] = select\.value;\s*keepPickedFilters\(\);/);
   assert.match(consolePage, /applyKeptFilters\(answer\.classes, topics\);/);
   assert.match(consolePage, /pickedClass\[select\.name\] = select\.value;\s*keepPickedFilters\(\);/);
@@ -1491,4 +1491,32 @@ test('a hung-up ticket\'s List row is pink with the red dot under its number, an
   assert.match(readFileSync(WEB('page-console.mjs'), 'utf8'), /\.group \.hangup-mark/);
   const css = readFileSync(WEB('app.css'), 'utf8');
   assert.match(css, /\.group tbody tr\.hung, \.group tbody tr\.hung:hover \{ background: var\(--hangup-row-bg\); \}/);
+});
+
+// ── The Show filter (SP-804) ─────────────────────────────────────────────────
+
+test('Show: Open leaves out Live, Completed keeps only the finished Live tickets, Any changes nothing; Completed is offered on a project\'s List only (SP-804)', async () => {
+  const { filterByShow, readShow, renderShowFilter } = await import('./web/render.mjs');
+  const columns = [
+    { status: 'Queued', tickets: [{ id: 'A-1' }] },
+    { status: 'Live', tickets: [{ id: 'A-2', finished: true }, { id: 'A-3', finished: false }, { id: 'A-4' }] },
+  ];
+  assert.deepEqual(filterByShow(columns, 'open').map((c) => c.status), ['Queued']);
+  const completed = filterByShow(columns, 'completed');
+  assert.deepEqual(completed.map((c) => c.status), ['Live']);
+  assert.deepEqual(completed[0].tickets.map((t) => t.id), ['A-2']);
+  assert.equal(filterByShow(columns, ''), columns);
+  assert.equal(readShow('open'), 'open');
+  assert.equal(readShow('completed'), '', 'Lanes and All Projects read Completed as Any');
+  assert.equal(readShow('completed', { completedOffered: true }), 'completed');
+  assert.equal(readShow('nonsense', { completedOffered: true }), '', 'an unknown value reads as Any');
+  assert.doesNotMatch(renderShowFilter('', {}), /Completed/);
+  assert.match(renderShowFilter('completed', { completedOffered: true }), /<option value="completed" selected>Completed<\/option>/);
+});
+
+test('Show is read from the address, so a link, reload, Back and the minute\'s redraw keep it, and a change is a new history step (SP-804)', () => {
+  const draw = /async function drawProject\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(pageScript())[2];
+  assert.match(draw, /readShow\(new URLSearchParams\(location\.search\)\.get\('show'\), \{ completedOffered \}\)/);
+  assert.match(draw, /const completedOffered = !all && view === 'list';/);
+  assert.match(draw, /history\.pushState\(null, '', `\$\{at\(view, board\.project\)\}\$\{e\.target\.value \?/);
 });

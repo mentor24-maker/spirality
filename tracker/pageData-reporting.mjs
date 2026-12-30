@@ -264,6 +264,18 @@ export function completedCountOf(store, slug) {
 }
 
 /**
+ * Whether one ticket is one of the finished tasks completedCountOf counts: a
+ * work ticket (never a noticeboard) that finished, by the same rule. The
+ * board marks each Live ticket with it, so the Tasks page's Completed filter
+ * and the Projects table's count cannot disagree (SP-804).
+ */
+export function isFinishedTicket(store, ticket) {
+  if (workTickets([ticket]).length === 0) return false;
+  const at = finishedAt(store, ticket);
+  return at != null && !Number.isNaN(Date.parse(at));
+}
+
+/**
  * A ticket's status history as [time in ms, status] steps, oldest first: its
  * filing, then every status change. Steps whose time cannot be read are
  * left out.

@@ -8,8 +8,8 @@
  * same file as a ticket that changes another.
  */
 import { noProjectsLine, escapeHtml, renderListHeadings, renderListSearch, listCountLine, wireList, codeSizeText, renderMarkdown, renderSetupSteps, renderYourSteps, renderSetupNext, renderLastRun, renderSetupList, renderSetupForm, setupBody, setupSlug, setupSlugProblem, setupName, setupFollows, firstTicket } from './render.mjs';
-import { keptFilters, keepFilters, api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, savedView, isWebAddress, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
-import { wireCopyButtons, drawProject } from './page-tasks.mjs';
+import { keptFilters, keepFilters, api, SignedOut, drawSignIn, me, setTitle, savedProject, PROJECT_NAME_KEY, showProject, logoOf, isWebAddress, addressOf, repoOf, action, ICONS, actionButton, main, putTrail, showError, PROJECT_KEY, notOnProject, drawNotOnProject, Refused, when, route, showMessage, showResultAfterRoute, redrawAfter, resultSaid } from './app.mjs';
+import { wireCopyButtons, drawProject, clearKeptFilters } from './page-tasks.mjs';
 import { spanOf } from './page-reporting.mjs';
 import { askFirst } from './page-dialog.mjs';
 
@@ -126,7 +126,10 @@ export async function drawProjects(done = '', problem = '') {
   }
   // A project's web address opens in a new tab; with none, its logo and name are plain.
   const siteLink = (p, inner, label = '') => (isWebAddress(p.url) && inner ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer"${label ? ` aria-label="${escapeHtml(label)}"` : ''}>${inner}</a>` : inner);
-  const tasksOf = (p) => `/${savedView()}/${encodeURIComponent(p.slug)}`;
+  // SP-804: a count links to the project's List showing exactly the tasks it counted; a count of 0 stays plain text.
+  const countOf = (p, n, show, noun) => (n > 0
+    ? `<a class="count-link" href="/list/${encodeURIComponent(p.slug)}?show=${show}" aria-label="${escapeHtml(`${n} ${noun} in ${p.name}`)}"${show === 'open' && p.slug === selected ? ' aria-current="true"' : ''}>${n}</a>`
+    : String(n));
   const row = (p) => `
     <tr${p.slug === selected ? ' class="selected"' : ''}>
       <td class="logo">${siteLink(p, logoOf(p), `Visit ${p.name}'s website`)}</td>
@@ -136,8 +139,8 @@ export async function drawProjects(done = '', problem = '') {
       <td class="repo">${repoOf(p)}</td>
       <td class="owner">${p.owner ? escapeHtml(p.owner.name) : '<span class="quiet">nobody</span>'}</td>
       <td class="members">${membersCell(p)}</td>
-      <td class="open"><a href="${tasksOf(p)}"${p.slug === selected ? ' aria-current="true"' : ''}>${p.open}</a></td>
-      <td class="completed"><a href="${tasksOf(p)}">${p.completed ?? 0}</a></td>
+      <td class="open">${countOf(p, p.open ?? 0, 'open', 'open tickets')}</td>
+      <td class="completed">${countOf(p, p.completed ?? 0, 'completed', 'completed tasks')}</td>
       <td class="actions">${isWebAddress(p.url) ? action(p.url, 'Visit Website', ICONS.website, true) : '<span class="action status-icon empty" aria-hidden="true"></span>'}${action(`/projects/${encodeURIComponent(p.slug)}/overview`, 'Project Overview', ICONS.overview)}${action(`/projects/${encodeURIComponent(p.slug)}`, 'View Project', ICONS.view)}${people
     ? action(`/projects/${encodeURIComponent(p.slug)}/edit`, 'Edit Project', ICONS.edit)
       + actionButton('Delete Project', ICONS.delete, { delete: p.slug, name: p.name })
@@ -178,6 +181,10 @@ export async function drawProjects(done = '', problem = '') {
       const name = select.selectedOptions[0]?.textContent ?? 'them';
       changeMember({ control: select, slug, person: select.value, name, projectName: project, verb: 'add', listedNow: listedNow(slug, select.value), again });
     });
+    // SP-804: arriving by a count link, the Tasks page's other filters are Any, so none can make the list disagree with the number clicked.
+    const clearKept = (e) => { if (e.target.closest('a.count-link')) clearKeptFilters(); };
+    table.tBodies[0].addEventListener('click', clearKept);
+    table.tBodies[0].addEventListener('auxclick', clearKept);
     table.tBodies[0].addEventListener('click', async (e) => {
       const remover = e.target.closest('button.remove-member');
       if (editing && remover) {
