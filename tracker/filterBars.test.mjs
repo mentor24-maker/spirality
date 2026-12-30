@@ -192,6 +192,9 @@ test('the Console and Search fold their pickers into the one shared Filters pane
   // The Console folds the Project, Topic and class pickers and the Features key; Search folds all its filters (Ticket Number is inside them).
   assert.match(source('page-console.mjs'), /wireFilterFit\(\{\s*key: 'console',\s*fold: \['\.project-picker', '\.topic-picker', '\.class-filters', '\.feature-key'\]/);
   assert.match(source('page-tasks.mjs'), /wireFilterFit\(\{\s*key: 'search',\s*fold: \['\.search-filters'\]/);
+  // SP-804: the Tasks bar folds too, so the Show picker never pushes Search to a second row at 1024 pixels.
+  assert.match(source('page-tasks.mjs'), /wireFilterFit\(\{\s*key: 'tasks',\s*fold: \['\.project-picker', '\.topic-picker', '\.show-picker', '\.class-filters'\]/);
+  assert.match(source('page-projects.mjs'), /addEventListener\('auxclick', \(e\) => \{ if \(e\.button === 1\) clearKept\(e\); \}\)/, 'a right-click leaves the kept filters alone');
   const css = source('app.css');
   assert.match(css, /\.filters-panel\[hidden\] \{ display: none; \}/);
   assert.match(css, /\.tasks-bar \.search-filters select\[name\] \{ width: auto; \}/, 'Search\'s Project picker keeps the width of its choices');

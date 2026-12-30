@@ -121,6 +121,7 @@
   main .tasks-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); width: 100%; max-width: 100%; box-sizing: border-box; }
   main .tasks-bar .class-filters { display: contents; }
   main .tasks-bar > *, main .tasks-bar .class-filters > * { min-width: 0; }
+  main .tasks-bar .show-picker { flex-direction: column; align-items: stretch; gap: var(--space-1); }
   main .tasks-bar :is(.project-picker, .topic-picker, .type-picker, .class-filters label, form.search label) { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); }
   main .tasks-bar form.search, main .tasks-bar .feature-key { grid-column: 1 / -1; }
   body main .tasks-bar :is(select, input) { width: 100% !important; max-width: 100%; }

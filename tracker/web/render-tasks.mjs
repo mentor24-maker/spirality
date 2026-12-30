@@ -88,6 +88,37 @@ export function renderClassFilters(classes = [], chosen = {}) {
 /** The shorter words the filter bar shows for a class filter, so the bar stays one row (SP-769). */
 const SHORT_CLASS_LABELS = Object.freeze({ startedBy: 'Started', outcome: 'Ended' });
 
+/** SP-804: the Tasks page's Show picker values: Any (''), the open tasks, the completed ones. */
+export const SHOW_VALUES = Object.freeze(['open', 'completed']);
+
+/**
+ * SP-804: the Show value an address's `show` names for this page: 'open' or
+ * 'completed', or '' (Any) for anything else. Completed is offered on a single
+ * project's List only (`completedOffered`), so it reads as Any elsewhere.
+ */
+export function readShow(value, { completedOffered = false } = {}) {
+  if (value === 'open') return 'open';
+  return value === 'completed' && completedOffered ? 'completed' : '';
+}
+
+/** SP-804: the Show picker, beside the class filters: Any, Open, and Completed where offered. */
+export function renderShowFilter(chosen = '', { completedOffered = false } = {}) {
+  const choices = [option('', 'Any', chosen === ''), option('open', 'Open', chosen === 'open'),
+    ...(completedOffered ? [option('completed', 'Completed', chosen === 'completed')] : [])].join('');
+  return `<label class="show-picker">Show: <select name="show">${choices}</select></label>`;
+}
+
+/**
+ * SP-804: the board's columns narrowed by Show. Open leaves out Live;
+ * Completed keeps only Live, with just the tickets the board marked
+ * `finished`; Any changes nothing.
+ */
+export function filterByShow(columns = [], show = '') {
+  if (show === 'open') return columns.filter((c) => c.status !== 'Live');
+  if (show === 'completed') return columns.filter((c) => c.status === 'Live').map((c) => ({ ...c, tickets: c.tickets.filter((t) => t.finished === true) }));
+  return columns;
+}
+
 /** The class filters' value for "a ticket with none yet". */
 export const NO_CLASS = 'none';
 

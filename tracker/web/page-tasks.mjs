@@ -7,7 +7,7 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { noProjectsLine, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, hangupOf, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
+import { noProjectsLine, boardTasks, canDelete, deleteQuestion, deleteRefusal, escapeHtml, MOVED_MESSAGE, renderProjectPicker, renderFilterBar, renderTopicPicker, stageLooks, renderSearchFilters, renderSearchResults, lookupTicket, renderSortHeadings, renderListPriority, renderListHangup, renderListAssignee, renderListTags, renderListTopics, projectTags, renderClassFilters, filterByClass, readShow, renderShowFilter, filterByShow, validPicks, sortTickets, nextSort, renderLanes, renderHangupStale, hangupOf, setLanesCheck, laneFit, LANE_TILE_SIZES } from './render.mjs';
 import { showMessage, messageIs, keptFilters, keepFilters, api, setTitle, main, putTrail, savedProject, ALL_PROJECTS, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, showProject, statusIcon, action, ICONS, actionButton, when, viewSwitch, savedViewSwitch, tasksHeader, SignedOut, drawSignIn, showError, wirePipeline, refreshPipeline, route, drawAgain, Refused } from './app.mjs';
 import { field } from './page-projects.mjs';
 import { drawConsole, wireTilePopups } from './page-console.mjs';
@@ -158,6 +158,13 @@ export function applyKeptFilters(classes, topics) {
   if (dropped) keepFilters(FILTERS_KEY, { ...picks, topic });
 }
 
+/** SP-804: set every Tasks filter (Topic, Type, Started By, How It Ended) back to Any, held and kept, for a count link that must show exactly its number. */
+export function clearKeptFilters() {
+  for (const key of Object.keys(pickedClass)) delete pickedClass[key];
+  pickedTopic = '';
+  keepFilters(FILTERS_KEY, {});
+}
+
 /** SP-737: the Topic pick held now, for the Topic picker to be drawn with it selected. */
 export function heldTopic() {
   return pickedTopic;
@@ -210,6 +217,9 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   }
   const at = (v, s) => (s ? `/${v}/${encodeURIComponent(s)}` : `/${v}`);
   const all = board.project == null;
+  // SP-804: the Show pick lives in the address (?show=open or ?show=completed), so a link, a reload, Back and the minute's redraw keep it; Completed is on a project's List only.
+  const completedOffered = !all && view === 'list';
+  const show = into ? '' : readShow(new URLSearchParams(location.search).get('show'), { completedOffered });
   // All Projects: each ticket's own project, by slug, for its name and its List row's choices.
   const projectOf = new Map((board.projects ?? []).map((p) => [p.slug, p]));
   // All Projects: a List row has a Project column (SP-429).
@@ -222,8 +232,8 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
    * state (down when open, right when folded).
    */
   const head = (c) => `<h2><span class="stage-name">${escapeHtml(c.status)}</span><span class="count quiet">${liveOnlyCounted(c) ? c.count : c.tickets.length}</span></h2><span class="fold" aria-hidden="true"></span>`;
-  /** Whether a stage starts open: every one but Live, which only grows. */
-  const startsOpen = (c) => c.status !== 'Live';
+  /** Whether a stage starts open: every one but Live, which only grows (Show: Completed opens it, it is all that is drawn). */
+  const startsOpen = (c) => c.status !== 'Live' || show === 'completed';
   /**
    * SP-405: a stage that starts folded is drawn with its heading only; its
    * rows wait here, by stage, and are built the first time it opens
@@ -279,7 +289,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   // SP-737: the choices kept in the browser fill the filters first (not on a list drawn into another page).
   if (!into) applyKeptFilters(board.classes, board.topics ?? []);
   // SP-345: only the tickets the Type, Started By and How It Ended filters let through.
-  const columns = filterByClass(board.columns, into ? {} : pickedClass);
+  const columns = filterByShow(filterByClass(board.columns, into ? {} : pickedClass), show);
   const filtering = !into && Object.values(pickedClass).some(Boolean);
   const working = columns.filter((c) => c.status !== 'Live');
 
@@ -300,7 +310,7 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     projectName: board.projectName,
     filters: renderFilterBar({
       project: renderProjectPicker(projects, board.project, { all: true }),
-      pickers: [renderTopicPicker(board.topics ?? [], heldTopic()), renderClassFilters(board.classes, pickedClass)],
+      pickers: [renderTopicPicker(board.topics ?? [], heldTopic()), renderShowFilter(show, { completedOffered }), renderClassFilters(board.classes, pickedClass)],
       search: searchForm(''),
     }),
     filed,
@@ -323,6 +333,11 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
   if (!into) {
     wireKeptTopic();
   }
+  // SP-804: Show changed: it goes in the address as a new history step, so Back returns to the old pick.
+  main.querySelector('.show-picker select')?.addEventListener('change', (e) => {
+    history.pushState(null, '', `${at(view, board.project)}${e.target.value ? `?show=${encodeURIComponent(e.target.value)}` : ''}`);
+    route();
+  });
   // A class filter changed: keep it, and draw the project again through it.
   for (const select of main.querySelectorAll('.class-filters select')) {
     select.addEventListener('change', () => {
@@ -339,6 +354,27 @@ export async function drawProject(slug, view, { adding = false, filed = null, un
     wireFiledPod();
     wirePipeline();
     refreshPipeline();
+    // SP-804: Show made the bar wider than 1024 pixels, so when it cannot fit one row the pickers fold into the Filters panel (Alphire UX 8.10).
+    wireFilterFit({
+      key: 'tasks',
+      fold: ['.project-picker', '.topic-picker', '.show-picker', '.class-filters'],
+      clear: () => {
+        for (const name of Object.keys(pickedClass)) delete pickedClass[name];
+        const topic = main.querySelector('.topic-picker select');
+        if (topic) topic.value = '';
+        keepPickedFilters();
+        const search = main.querySelector('form.search input');
+        if (search) search.value = '';
+        const project = main.querySelector('.project-picker select');
+        if (project && project.value !== '') {
+          project.value = '';
+          project.dispatchEvent(new Event('change'));
+        } else {
+          history.pushState(null, '', at(view, board.project));
+          route();
+        }
+      },
+    });
     // Picking a project opens it in this same view, as a link would: Back returns here.
     main.querySelector('.project-picker select').addEventListener('change', (e) => {
       history.pushState(null, '', at(view, e.target.value));
