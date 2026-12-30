@@ -582,8 +582,8 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   const app = pageScript();
   const fn = app.slice(app.indexOf('async function drawReporting('), app.indexOf('function productivityChart('));
   // Its place: one row, the figures first, the chart after it; the title and pickers above, the report tables below.
-  assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><\/div>\s*<form class="report-scope">/);
-  assert.match(fn, /<\/form><\/div>\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
+  assert.match(fn, /<div class="report-head"><div class="report-title"><h1>Reporting<\/h1><\/div>\s*<div class="report-bar"><form class="report-scope">/);
+  assert.match(fn, /<\/form>\$\{canFilm \? filmButtonHtml\(\) : ''\}<\/div><\/div>\s*\$\{canFilm \? filmPlayerHtml\(\) : ''\}\s*\$\{scopeNote\}\s*<p class="quiet custom-range-note"[^\n]*\s*<h2>Task Productivity<\/h2>\s*<div class="productivity-row">/);
   assert.match(fn, /<\/figure>\s*<\/div>\s*<dialog class="kpi-details day-details"[^\n]*<\/dialog>\s*<div class="reporting-columns">\s*<div class="reporting-main">\s*<div class="report-cards">\s*<section class="report-card tile-type">\s*\$\{sectionHead\(2, 'By Type'\)\}/);
   assert.match(fn, /<div class="productivity-row">\s*\$\{kpiPod\}\s*<figure class="productivity-chart"\$\{f \? '' : ' hidden'\}>\$\{f \? productivityChart\(f\.days, chartFrom, chartOff, marksOf\(annotationRead\?\.list\)\) : ''\}<\/figure>\s*<\/div>/);
   assert.match(fn, /const f = r\.custom \?\? null;/, 'the figures are the timeframe\'s: empty on a range the server could not be asked for');

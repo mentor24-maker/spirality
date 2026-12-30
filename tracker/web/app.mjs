@@ -1482,7 +1482,7 @@ document.addEventListener('mouseover', (e) => {
 // Links inside the page change the address without reloading it.
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a');
-  if (!a || a.target === '_blank' || a.origin !== location.origin || e.metaKey || e.ctrlKey) return;
+  if (!a || a.target === '_blank' || a.hasAttribute('download') || a.origin !== location.origin || e.metaKey || e.ctrlKey) return;
   e.preventDefault();
   history.pushState(null, '', a.pathname + a.search + a.hash);
   route();

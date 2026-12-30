@@ -767,6 +767,35 @@ the totals. Map runs are not counted, and the Type picker does not apply. Only
 kept runs are counted: the newest 50 per project, none from before they were
 kept. The figures come with `GET /reports` as `custom.suggestions`.
 
+### Reporting's Video Button
+
+An admin sees a video icon just right of Reporting's filter bar, on the bar's
+own row (SP-878). One click makes the sped-up pipeline film
+(`docs/PIPELINE_VIDEO.md`) for the Project, Type and dates showing, All Time
+sent as All Time. The icon is **Make** when no kept film matches the filters,
+the percent done while one is being made (whatever the filters say, because
+only one film is made at a time), and **Play** when a kept film matches.
+Play opens a dialog with the film, Download, Make Again and the other kept
+films; closing it stops the video. The button is not drawn for anyone but an
+admin signed in as a person, and the four calls refuse everyone else (403):
+
+- `GET /films` the film being made (percent and its filters), a failure with
+  its reason in plain words, and the kept films;
+- `POST /films` starts one (`{ project, type, from, to }` or `{ all: true }`),
+  checked with the command's own checks; 409 while one is being made;
+- `GET /films/<id>/play` and `GET /films/<id>/download` stream the file from
+  disk and answer `Range` requests (206, or 416 for a part outside the file),
+  so skipping ahead works and no whole film is held in memory. A film is
+  asked for by the id the kept list gave, never a file name or path.
+
+The film runs as its own detached process, so a server restart does not stop
+it; progress is read from the films folder's status and lock files, and a run
+that died is reported failed. The page checks every few seconds only while a
+film is being made, redraws only the button, and stops when it is left.
+`media-src 'self'` is the one addition to the page's security rule. Each
+start, finish and failure is one line in the tracker's log. The demo
+(`tracker/demo.mjs`) makes a tiny made-up test pattern in a few seconds.
+
 ### Tasks by Day: Bars That Open and Annotations
 
 Every bar on the Tasks by Day chart opens a large dialog (click, or Tab then
