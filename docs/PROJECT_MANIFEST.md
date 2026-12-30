@@ -78,6 +78,8 @@ What each version added:
     `slimmableFolders`. A version 2 manifest needs no change.
   - Added to version 2 later, optional (SP-664, 2026-12-21):
     `tempLeftoverPrefixes`. A version 2 manifest needs no change.
+  - Added to version 2 later, both optional (SP-870, 2026-12-30):
+    `sharedRulebook` and `rulebookCommit`. A version 2 manifest needs no change.
 
 ## What each entry below says
 
@@ -865,6 +867,40 @@ time. With it `false`, the runner does none of this.
 - **Example**: `true` (a project that moved from its own runner, which had
   this guard; Spirality's own lanes have it on since SP-484, after 391 of
   their passes retried into one weekly limit on 2026-11-15)
+
+### `sharedRulebook`
+
+The shared UX rulebook every Alphire app follows (SP-870, `docs/LOOP_CONTRACT.md`,
+"A rulebook catch-up ticket"). Set only in Spirality's own file: each project's
+relay reads it from the Spirality copy it runs from. An object:
+
+| Field | What it is |
+|---|---|
+| `name` | the rulebook's display name, used in ticket names |
+| `repo` | its GitHub repository, `owner/name` |
+| `files` | the files that matter to an app (1 to 20 paths, such as `css/tokens.css`); a change to any other file in that repository files nothing |
+
+A wrong entry is refused naming the field. With no `sharedRulebook` the check
+says so in one line and does nothing.
+
+- **Kind**: an object
+- **Required**: no
+- **Default**: none
+- **Example**: `{ "name": "Alphire UX", "repo": "Alphire-AI-Agency/alphire-ux", "files": ["css/tokens.css", "docs/RULEBOOK.md"] }`
+
+### `rulebookCommit`
+
+The full commit of the shared rulebook this project's copy matches, or `"none"`
+for a project that does not follow it. The relay's rulebook check (SP-870)
+compares it with the newest commit and files one catch-up ticket when the
+named files differ. A project with none recorded is asked, by one ticket, to
+record it. The project's own test reads it from here instead of keeping a
+second copy.
+
+- **Kind**: 40 lower-case hex characters, or `"none"`
+- **Required**: no
+- **Default**: none (the project is asked to record one)
+- **Example**: `"645b647abfc026788b9220ad39cb2d42da56ae8b"`
 
 ### `laneHeartbeatCommand`
 
