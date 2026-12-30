@@ -5347,6 +5347,8 @@ test('releases: GET answers each project\'s release, Spirality\'s own as main; a
     assert.equal(all.body.ownProject, 'home');
     assert.equal(all.body.ownRelease, 'main (always the newest)');
     assert.deepEqual(all.body.projects.map((p) => [p.slug, p.own, p.release]), [['alpha', false, null], ['home', true, null]]);
+    // The monthly audit card's day comes from each project's place in the list, oldest first (SP-851).
+    assert.deepEqual(all.body.projects.map((p) => [p.slug, p.place]), [['alpha', 1], ['home', 2]]);
 
     const named = await f.call('PUT', '/releases/alpha', { at, body: { release: 'release-1' } });
     assert.equal(named.status, 200);

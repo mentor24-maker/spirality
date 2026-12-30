@@ -366,3 +366,33 @@ test('a log folder written with ~ (as the shipped manifest writes it) is made a 
     if (keep === undefined) delete process.env.HOME; else process.env.HOME = keep;
   }
 });
+
+test('--changes-only is handed to the launch for light and standard, and refused with deep (SP-851)', () => {
+  const dir = scratchProject();
+  for (const level of ['light', 'standard']) {
+    const r = run(['--project', dir, '--level', level, '--changes-only'], { door: fakeDoor().door });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.launched[0].changesOnly, true);
+  }
+  const plain = run(['--project', dir, '--level', 'light'], { door: fakeDoor().door });
+  assert.equal(plain.launched[0].changesOnly, false);
+  const { door, calls } = fakeDoor();
+  const deep = run(['--project', dir, '--level', 'deep', '--changes-only'], { door });
+  assert.equal(deep.code, 2);
+  assert.match(deep.err, /deep audit, which reads the whole project/);
+  assert.equal(calls.length, 0);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('run_audit.sh is given --changes-only only when asked', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'audit-launch-'));
+  const script = join(dir, 'stand-in.sh');
+  const seen = join(dir, 'args.txt');
+  writeFileSync(script, `#!/bin/bash\necho "$@" > "${seen}"\n`);
+  const base = { foreground: true, folder: '/p', level: 'light', ticket: 'DM-1', codeDir: '/c', log: '/l', logDir: dir, script };
+  assert.equal(realLaunch({ ...base, changesOnly: true }).ok, true);
+  assert.match(readFileSync(seen, 'utf8'), /--level light .* --changes-only/);
+  assert.equal(realLaunch({ ...base }).ok, true);
+  assert.doesNotMatch(readFileSync(seen, 'utf8'), /changes-only/);
+  rmSync(dir, { recursive: true, force: true });
+});

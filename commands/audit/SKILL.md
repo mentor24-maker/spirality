@@ -258,6 +258,8 @@ run. The description is, in this order:
 
 1. The scope line, alone on the first line, exactly
    `Scope: level <level>; project <name>; read <from>..<commit>; <date>; took <time>.`
+   with `<date>` written YYYY-MM-DD (such as 2026-12-28), never "December 28, 2026":
+   the monthly cards read it, and a report with another form is refused
    (a first audit: `read whole project up to <commit>`). The commit read up
    to is the one the next audit starts from. When the ticket was filed by
    `npm run audit` (its description starts `AUDIT RUNNING:`), the whole
@@ -321,7 +323,10 @@ run. The description is, in this order:
 ## When to audit
 
 Audit by how much changed, not only by the calendar. These figures are a
-starting estimate, to be corrected by each report's yield line:
+starting estimate, to be corrected by each report's yield line. The monthly
+card (`scripts/audit_cards.mjs`, SP-851) recommends from the same figures,
+written once in `lib/auditCards.js` (`LEVEL_FIGURES`); change them there and
+here together:
 
 - **Standard, monthly**, for a project with about 15 or more pull requests
   merged since its last audit. Fewer than that: run light, or skip the month.
@@ -330,5 +335,9 @@ starting estimate, to be corrected by each report's yield line:
 - **Stretch the interval** when two standard audits in a row keep fewer than
   three findings with a Total of 6 or more: that project goes to every
   second month. **Shorten it** when an audit keeps more than its cap.
+- A project whose manifest sets `audit.changesOnly` (Spirality, by engineering
+  rule 9) is never recommended deep, and its light and standard audits read
+  only what changed since the last audit (the last 30 days of changes when
+  there is none). Dane can still choose deep on the card.
 - Projects are audited on different days, never all at once, so one day's
   quota is not spent on auditing.
