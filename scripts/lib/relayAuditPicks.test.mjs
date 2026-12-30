@@ -18,22 +18,32 @@ function scratch() {
   copyFileSync(join(HERE, '..', 'run_with_time_limit.sh'), join(repo, 'scripts', 'run_with_time_limit.sh'));
   writeFileSync(join(repo, 'calls'), '');
   writeFileSync(join(repo, 'scripts', 'audit_picks.mjs'), `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(join(repo, 'calls'))}, 'check ' + process.argv.slice(2).join(' ') + '\\n');\nconsole.log('stand-in said hello');\nprocess.exit(Number(process.env.CHECK_EXIT || 0));\n`);
-  writeFileSync(join(repo, 'scripts', 'report_job_failure.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';\nconst a = process.argv.slice(2);\nappendFileSync(${JSON.stringify(join(repo, 'calls'))}, 'report ' + a.join(' ').replace(/--log \\S+/, '--log LOG') + '\\n');\nconst log = a[a.indexOf('--log') + 1];\nappendFileSync(${JSON.stringify(join(repo, 'calls'))}, 'logholds ' + readFileSync(log, 'utf8').includes('stand-in said hello') + '\\n');\n`);
+  writeFileSync(join(repo, 'scripts', 'report_job_failure.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';\nconst a = process.argv.slice(2);\nappendFileSync(${JSON.stringify(join(repo, 'calls'))}, 'report ' + a.join(' ').replace(/--log \\S+/, '--log LOG') + '\\n');\nif (a.includes('--log')) { const log = a[a.indexOf('--log') + 1];\nappendFileSync(${JSON.stringify(join(repo, 'calls'))}, 'logholds ' + readFileSync(log, 'utf8').includes('stand-in said hello') + '\\n'); }\n`);
   chmodSync(join(repo, 'scripts', 'run_with_time_limit.sh'), 0o755);
   return { repo, calls: () => readFileSync(join(repo, 'calls'), 'utf8').split('\n').filter(Boolean) };
 }
 
 function step(s, args = [], env = {}) {
-  return spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_audit_picks "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
+  return spawnSync('bash', ['-c', 'source "$1"; shift; run_relay_audit_picks "$@"; echo "returned $?"', 'x', LIB, s.repo, '30', ...args], { encoding: 'utf8', env: { ...process.env, RUN_WITH_TIME_LIMIT_POLL: '1', ...env } });
 }
 
 test('the step runs the check from the checkout and returns 0', () => {
   const s = scratch();
   const r = step(s);
-  assert.deepEqual(s.calls(), ['check ']);
+  assert.deepEqual(s.calls().slice(0, 2), ['check ', 'report --job audit-picks --clear']);
   assert.match(r.stdout, /stand-in said hello/);
   assert.match(r.stdout, /returned 0/);
   assert.doesNotMatch(r.stdout, /FAILED/);
+});
+
+test('a good pass clears the failed-job reminder; a failed pass and a dry run do not', () => {
+  assert.ok(step(scratch()).stdout.includes('returned 0'));
+  const failed = scratch();
+  step(failed, [], { CHECK_EXIT: '1' });
+  assert.ok(!failed.calls().some((c) => c.includes('--clear')));
+  const dry = scratch();
+  step(dry, ['--dry-run']);
+  assert.ok(!dry.calls().some((c) => c.includes('--clear')));
 });
 
 test('a dry run passes --dry-run', () => {

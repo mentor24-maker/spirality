@@ -53,6 +53,9 @@ const P = require('../lib/auditPicks.js');
 const REPORT_NAME_RE = /^Read the .+ audit report for .+$/;
 const { CLOSE_MARK, REREAD_MARK } = P;
 
+/** After two cards of one kind sat unmoved, a third is tried once this long after the newest. */
+const CARD_RETRY_MS = 60 * 60 * 1000;
+
 const reason = (r) => `exit ${r && r.status != null ? r.status : '?'}`;
 
 /** The description part of `get`'s output: everything after the header's `---` line. */
@@ -65,7 +68,7 @@ function descriptionOf(text) {
 const header = (text, key) => (new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(String(text || '')) || [])[1]?.trim() || '';
 
 /** Run one pass. Everything outside the process comes in through `deps`. */
-export function run({ dryRun = false, door = realDoor, trackerUrl, say = console.log, complain = console.error }) {
+export function run({ dryRun = false, door = realDoor, trackerUrl, say = console.log, complain = console.error, now = () => Date.now() }) {
   const failures = [];
   const link = (id) => `${trackerUrl}/t/${id}`;
   const parseJson = (r) => { try { return r.status === 0 ? JSON.parse(String(r.stdout || '').trim() || 'null') : null; } catch { return null; } };
@@ -98,7 +101,7 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
     if (!card) { say(`audit-picks: ${id} has no findings card yet; left alone.`); continue; }
 
     // The failure note is written once per reply: an identical one anywhere after his answer (or the card, before one) is enough.
-    const since = Date.parse((answer || card).at) || 0;
+    const since = P.lastPersonAt(comments) || Date.parse(card.at) || 0;
     const fail = (what) => {
       failures.push(`${id}: ${what}`);
       complain(`audit-picks FAILED: ${id}: ${what}`);
@@ -119,15 +122,28 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
       say(`audit-picks: ${id}: a newer reply (comment ${newest ? newest.id : '?'}) arrived while this pass ran; left for the next pass.`);
       return true;
     };
-    // Cards of one kind posted after a time. Finishing a half-done hand-back posts the card once more, never a third time.
-    const cardsSince = (mark, at) => comments.filter((c) => c.author?.kind === 'machine' && String(c.text).includes(mark) && (Date.parse(c.at) || 0) > at).length;
-    const handBack = (cardText, what, mark, at) => {
+    // Cards of one kind posted after a time (his newest comment of any kind). Two unmoved cards stop more for an hour,
+    // then one more is tried, so a tracker that works again finishes the move instead of waiting for ever.
+    const cardsOf = (mark, at) => comments.filter((c) => c.author?.kind === 'machine' && String(c.text).includes(mark) && (Date.parse(c.at) || 0) > at);
+    const tooMany = (mark, at) => {
+      const posted = cardsOf(mark, at);
+      return posted.length >= 2 && now() - Math.max(...posted.map((c) => Date.parse(c.at) || 0)) < CARD_RETRY_MS;
+    };
+    // After a card lands, a reply written in the gap before it is older than the card, so nothing would read it: say so.
+    const lateReply = () => {
+      const again = parseJson(door(['comments', '--task', id, '--json']));
+      const newest = Array.isArray(again) ? P.readReply(again).answer : null;
+      if (!newest || (answer && newest.id === answer.id)) return;
+      say(`audit-picks: ${id}: a reply (comment ${newest.id}) was written while this pass ran and was not acted on; said on the report.`);
+      door(['comment', '--task', id, '--body-file', '-'], { input: `A reply written while the picks were being filed (comment ${newest.id}) came after they were read, so it was not acted on. Reply to the card above again, and the step reads the newest reply.` });
+    };
+    const handBack = (cardText, what, mark) => {
       if (dryRun) { say(`audit-picks: ${id}: would finish handing it back (${what}).`); return; }
-      if (cardsSince(mark, at) >= 2) { fail(`the ${what} is already posted twice and the ticket still did not move, so no more are posted`); return; }
+      if (tooMany(mark, P.lastPersonAt(comments))) { fail(`the ${what} is already posted twice and the ticket still did not move, so no more are posted for an hour`); return; }
       if (stale()) return;
       const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: cardText });
       if (asked.status !== 0) fail(`the ${what} was refused or failed (${reason(asked)})`);
-      else say(`audit-picks: ${id}: finished handing it back (${what}).`);
+      else { say(`audit-picks: ${id}: finished handing it back (${what}).`); lateReply(); }
     };
     const earlierPicks = P.picksCounts(text);
     const closeCardNow = (counts) => P.closeCard({ level, project, link: link(id), filed: counts.filed, turnedDown: counts.turnedDown });
@@ -137,16 +153,17 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
       // The ticket is in Queued with no reply after the newest card. An ask-again card that
       // landed while its status move failed is finished here; the audit's own card is waited on.
       if (card.text.includes(REREAD_MARK)) {
-        const before = [...comments].reverse().find((c) => c.author?.kind !== 'machine' && (Date.parse(c.at) || 0) < (Date.parse(card.at) || 0));
-        const why = before ? P.parseAnswer(before.text, { count: blocks.length, recommended: P.recommendedSet(text) }) : null;
-        if (why && !why.ok) { handBack(P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: why.why, earlier: !!earlierPicks }), 'ask-again card', REREAD_MARK, Date.parse(before.at) || 0); continue; }
+        const rec = P.recommendedSet(text);
+        const before = P.replyBetween(comments, 0, Date.parse(card.at) || 0);
+        const why = before ? P.parseAnswer(before.text, { count: blocks.length, recommended: rec }) : null;
+        if (why && !why.ok) { handBack(P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: why.why, earlier: !!earlierPicks, hasRecommended: rec !== null }), 'ask-again card', REREAD_MARK); continue; }
       }
       say(`audit-picks: ${id} is in Queued but no reply to its card has been written; left alone.`);
       continue;
     }
     if (earlierPicks && closeAfter(Date.parse(answer.at))) {
       // The picks are filed and the Close card is posted, yet the ticket is still in Queued: the move failed.
-      handBack(closeCardNow(earlierPicks), 'Close card', CLOSE_MARK, Date.parse(answer.at) || 0);
+      handBack(closeCardNow(earlierPicks), 'Close card', CLOSE_MARK);
       continue;
     }
     if (!checked.ok) {
@@ -160,11 +177,11 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
     if (!parsed.ok) {
       say(`audit-picks: ${id}: his reply (comment ${answer.id}) could not be read: ${parsed.why}. ${dryRun ? 'Would ask once more.' : 'Asking once more.'}`);
       if (dryRun) continue;
-      if (cardsSince(REREAD_MARK, Date.parse(answer.at) || 0) >= 2) { fail('the ask-again card is already posted twice and the ticket still did not move, so no more are posted'); continue; }
+      if (tooMany(REREAD_MARK, P.lastPersonAt(comments))) { fail('the ask-again card is already posted twice and the ticket still did not move, so no more are posted for an hour'); continue; }
       if (stale()) continue;
-      const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: parsed.why, earlier: !!earlierPicks }) });
+      const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.rereadCard({ level, project, findings: blocks.length, link: link(id), why: parsed.why, earlier: !!earlierPicks, hasRecommended: recommended !== null }) });
       if (asked.status !== 0) fail(`the card asking again was refused or failed (${reason(asked)})`);
-      else say(`audit-picks: ${id}: asked once more.`);
+      else { say(`audit-picks: ${id}: asked once more.`); lateReply(); }
       continue;
     }
     const plan = P.planPicks({ blocks, picked: parsed.numbers });
@@ -244,6 +261,7 @@ export function run({ dryRun = false, door = realDoor, trackerUrl, say = console
     const asked = door(['ask', '--task', id, '--status', 'Needs your input', '--after-his-answer', '--body-file', '-'], { input: P.closeCard({ level, project, link: link(id), filed: recorded.length, turnedDown: turnedDown.length }) });
     if (asked.status !== 0) { fail(`the Close card was refused or failed (${reason(asked)})`); continue; }
     say(`audit-picks: ${id}: handed back to him with a Close card.`);
+    lateReply();
   }
   if (failures.length) { complain(`audit-picks FAILED: ${failures.length} step(s) did not complete; the next relay pass tries again.`); return { code: 1, failures }; }
   return { code: 0, failures };

@@ -18,8 +18,9 @@
 # It NEVER fails the relay: whatever the step does, this returns 0. A failed
 # step prints FAILED lines (the script also says so on the report ticket, and
 # the next pass tries again) and raises the existing failed-job alarm
-# (scripts/report_job_failure.mjs, at most once every 6 hours); a dry run
-# raises no alarm.
+# (scripts/report_job_failure.mjs, at most once every 6 hours); a good pass
+# clears that reminder so the next failure is said at once; a dry run raises
+# no alarm and clears nothing.
 run_relay_audit_picks() {
   local repo="$1" limit="$2" dry="${3:-}" status log
   local args=()
@@ -43,6 +44,10 @@ run_relay_audit_picks() {
       node "$repo/scripts/report_job_failure.mjs" --job audit-picks --status "$status" ${log:+--log "$log"} || \
         echo "[relay] the audit-picks failure report did NOT reach the bus (its line above says why)."
     fi
+  elif [ -z "$dry" ] && [ -f "$repo/scripts/report_job_failure.mjs" ]; then
+    # A good pass clears the 6-hour reminder, so a new failure soon after a fixed one is said at once.
+    node "$repo/scripts/report_job_failure.mjs" --job audit-picks --clear || \
+      echo "[relay] the audit-picks failure reminder could not be cleared (its line above says why)."
   fi
   [ -n "$log" ] && rm -f "$log"
   return 0

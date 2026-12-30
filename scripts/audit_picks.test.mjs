@@ -22,8 +22,9 @@ const REPORT = [
 const getText = (o) => `id:       ${o.id}\nname:     ${o.name}\nstatus:   ${o.status}\ntags:     ${o.tags}\nurl:      x\n---\n${o.body}\n`;
 
 /** A fake tracker door. `st` holds the world; `fail` names commands to fail. */
-function world({ comments, fail = [], body = REPORT, extra = [], askHalf = false, onTask = null } = {}) {
+function world({ comments, fail = [], body = REPORT, extra = [], askHalf = false, onTask = null, onAsk = null } = {}) {
   const st = {
+    askHalf,
     calls: [], tickets: new Map(), next: 100,
     report: { id: 'SP-50', name: 'Read the December 2026 standard audit report for Demo', status: 'queued', tags: 'audit-report', body },
     comments: comments || [
@@ -55,7 +56,8 @@ function world({ comments, fail = [], body = REPORT, extra = [], askHalf = false
     }
     if (cmd === 'describe') { st.report.body = input; return out(); }
     if (cmd === 'ask') {
-      if (askHalf) { st.comments.push({ id: String(st.comments.length + 10), author: { kind: 'machine' }, at: new Date(Date.parse('2026-12-29T13:00:00Z') + st.comments.length * 1000).toISOString(), text: input }); return out('', 1); }
+      if (onAsk) onAsk(st);
+      if (st.askHalf) { st.comments.push({ id: String(st.comments.length + 10), author: { kind: 'machine' }, at: new Date(Date.parse('2026-12-29T13:00:00Z') + st.comments.length * 1000).toISOString(), text: input }); return out('', 1); }
       st.report.status = 'needs your input'; return out();
     }
     if (cmd === 'comment') { st.comments.push({ id: String(st.comments.length + 10), author: { kind: 'machine' }, at: '2026-12-29T13:00:00Z', text: input }); return out(); }
@@ -298,8 +300,9 @@ test('A when no Total can be read and no Recommended line files nothing, turns n
 
 test('a hand-back whose move keeps failing posts at most two cards and one note per failure', () => {
   const w = world({ askHalf: true });
-  for (let i = 0; i < 5; i++) w.go();
-  assert.equal(w.st.comments.filter((c) => c.text.includes(P.CLOSE_MARK)).length, 2, 'the card is posted once more, never a third time');
+  const soon = () => Date.parse('2026-12-29T13:10:00Z');
+  for (let i = 0; i < 5; i++) w.go({ now: soon });
+  assert.equal(w.st.comments.filter((c) => c.text.includes(P.CLOSE_MARK)).length, 2, 'the card is posted once more, never a third time within the hour');
   const notes = w.st.comments.filter((c) => /Audit picks FAILED/.test(c.text)).map((c) => c.text);
   assert.equal(new Set(notes).size, notes.length, 'no failure note twice, even when it is not the newest comment');
   assert.equal(w.st.tickets.size, 2);
@@ -347,4 +350,63 @@ test('"A" then "thanks" is still the answer A', () => {
   const w = world({ comments: [CARD, reply('A'), reply('Thanks!', '3', '2026-12-29T12:00:00Z')] });
   assert.equal(w.go().code, 0, w.errs.join('\n'));
   assert.equal(w.st.tickets.size, 2);
+});
+
+test('two failed moves do not strand the report: an hour later one more card is tried and the move finishes', () => {
+  const w = world({ askHalf: true });
+  const soon = () => Date.parse('2026-12-29T13:10:00Z');
+  for (let i = 0; i < 4; i++) w.go({ now: soon });
+  assert.equal(w.st.report.status, 'queued');
+  w.st.askHalf = false;
+  assert.equal(w.go({ now: soon }).code, 1, 'still held within the hour');
+  assert.equal(w.st.report.status, 'queued');
+  assert.equal(w.go({ now: () => Date.parse('2026-12-29T15:00:00Z') }).code, 0, w.errs.join('\n'));
+  assert.equal(w.st.report.status, 'needs your input');
+  assert.equal(w.st.tickets.size, 2, 'nothing filed twice');
+});
+
+test('"thanks" after the Close card finishes the hand-back again, however many times, and files nothing', () => {
+  const w = world();
+  w.go();
+  assert.equal(w.st.report.status, 'needs your input');
+  for (let i = 0; i < 3; i++) {
+    w.st.report.status = 'queued';
+    w.st.comments.push(reply('thanks', String(50 + i), `2026-12-29T1${5 + i}:00:00Z`));
+    assert.equal(w.go({ now: () => Date.parse('2026-12-30T00:00:00Z') }).code, 0, w.errs.join('\n'));
+    assert.equal(w.st.report.status, 'needs your input', `round ${i}`);
+  }
+  assert.equal(w.st.tickets.size, 2);
+});
+
+test('"ok" as the only reply to the findings card is asked about again, not stranded', () => {
+  const w = world({ comments: [CARD, reply('ok')] });
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.equal(w.st.tickets.size, 0);
+  assert.equal(w.st.report.status, 'needs your input');
+  assert.match(w.st.calls.find((c) => c.args[0] === 'ask').input, /could not read your last reply/);
+});
+
+test('a Recommended line that cannot be read makes A ask for numbers, filing nothing', () => {
+  const w = world({ body: REPORT.replace('Recommended: 1, 2', 'Recommended: 1 (2 can wait)'), comments: [CARD, reply('A')] });
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.equal(w.st.tickets.size, 0);
+  assert.equal(w.count('describe'), 0);
+  const asked = w.st.calls.find((c) => c.args[0] === 'ask').input;
+  assert.doesNotMatch(asked, /^A\) /m, 'option A is not offered when it cannot work');
+  assert.equal(validateCard(parseCard(asked)).length, 0);
+});
+
+test('a reply that lands between the last check and the Close card is said on the report, not lost', () => {
+  const w = world({ onAsk: (st) => st.comments.push(reply('3', '77', '2026-12-29T12:45:00Z')) });
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  const notes = w.st.comments.filter((c) => c.author.kind === 'machine' && /comment 77/.test(c.text));
+  assert.equal(notes.length, 1);
+  assert.match(w.lines.join('\n'), /comment 77\) was written while this pass ran/);
+});
+
+test('a comment from an unknown author kind is not a reply', () => {
+  const w = world({ comments: [CARD, { id: '2', author: { kind: undefined }, at: '2026-12-29T11:00:00Z', text: 'A' }] });
+  assert.equal(w.go().code, 0, w.errs.join('\n'));
+  assert.equal(w.st.tickets.size, 0);
+  assert.match(w.lines.join('\n'), /no reply to its card/);
 });
