@@ -214,6 +214,8 @@ test('a film is made by a separate run: the server can restart part-way and the 
     assert.equal(played.status, 206);
     assert.equal((await played.arrayBuffer()).byteLength, 8);
     assert.ok(t.lines.some((l) => /film started alpha, any type, 2026-12-01 to 2026-12-07/.test(l)), 'the start is a line in the log');
+    // The run ends a moment after its last status note, so the finish line may follow the state by a beat.
+    for (let i = 0; i < 30 && !t.lines.some((l) => /film finished alpha/.test(l)); i++) await new Promise((r) => setTimeout(r, 100));
     assert.ok(t.lines.some((l) => /film finished alpha/.test(l)), 'the finish is a line in the log');
   } finally { await t.done(); }
 });
