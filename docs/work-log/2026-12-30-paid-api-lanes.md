@@ -38,3 +38,13 @@ and otherwise not at all, whatever could not be read. A paid pass does not
 start when its pending note cannot be written, and a note left from before a
 restart is no longer mistaken for a running pass. A stand-down that replaces
 another keeps the "every plan account is out" mark.
+
+**Fourth round.** A lane waiting out a limit that names one model, with no
+account to mark, no longer leaves its sleep early because an old
+"every plan account is out" file is still on disk: it leaves only while that
+pause is still in force and the key would lift it. A lift from one turn is
+cleared at the start of the next, so switching the key off cannot leave a lane
+refusing every pass. The key's spend check and the recording of a paid pass now
+ask Spirality's own checkout, never the release left over from the lane's last
+pass. The paid-failure reader also runs when its folder is reached through a
+symlink, as macOS's temporary folders are.

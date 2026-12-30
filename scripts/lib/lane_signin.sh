@@ -184,7 +184,7 @@ mark_model_out() {
 # command printed (never a key; not logged).
 paid_record_session() {
   local rc
-  PAID_RECORD_OUT="$(cd "${RUN_DIR:-$REPO}" && npm run --silent clickup -- usage-record --session "$1" --action "/$2" --account "$CLAUDE_PAID_API_ACCOUNT" 2>&1 < /dev/null)"
+  PAID_RECORD_OUT="$(cd "$REPO" && npm run --silent clickup -- usage-record --session "$1" --action "/$2" --account "$CLAUDE_PAID_API_ACCOUNT" 2>&1 < /dev/null)"
   rc=$?
   [ "$rc" -eq 0 ] && return 0
   if [ "$rc" -eq 2 ]; then case "$PAID_RECORD_OUT" in *"spent no tokens"*) return 0 ;; esac; fi
@@ -239,7 +239,7 @@ paid_api_gate() {
     PAID_LINE="the paid API key is not used: a paid pass's spend (session $sess) could not be recorded on the API Usage report, and the paid passes wait until a recording works"
     return 1
   done
-  answer="$(cd "${RUN_DIR:-$REPO}" && npm run --silent clickup -- paid-api-spend 2>/dev/null < /dev/null | tail -1)"
+  answer="$(cd "$REPO" && npm run --silent clickup -- paid-api-spend 2>/dev/null < /dev/null | tail -1)"
   read -r word _ <<< "$answer"
   if [ "$word" != "open" ]; then
     PAID_LINE="the paid API key is switched on but not used: ${answer:-the spend check gave no answer (the command may be missing)}; the lanes stay paused until a plan account resets or the daily limit has room"

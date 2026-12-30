@@ -48,7 +48,9 @@ export const paidKeyUsable = (value) => typeof value === 'string' && value.lengt
 /** The first word of `paid-api-spend`'s answer; only the exact word `open` lets the key be used. */
 export const paidSpendOpen = (answer) => String(answer || '').trim().split(/\s+/)[0] === 'open';
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Real paths on both sides: a folder reached through a symlink (macOS's /tmp and /var) still runs.
+const realOf = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+if (process.argv[1] && realOf(process.argv[1]) === realOf(fileURLToPath(import.meta.url))) {
   const [cmd, file] = process.argv.slice(2);
   if (cmd === 'classify') {
     let text = '';

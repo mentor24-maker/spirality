@@ -238,7 +238,7 @@ test('the runner removes ANTHROPIC_API_KEY for everything but a paid pass, and a
   assert.match(RUNNER, /\[ -n "\$USAGE_LIMIT_SLEEP" \] && \[ -z "\$PAID_MODE" \]/, 'no plan usage check for a paid pass');
   assert.match(RUNNER, /\[ -n "\$PAID_MODE" \] && \[ "\$CODE" -ne 0 \]/, 'a failure is read from a pass that exited non-zero only');
   assert.match(RUNNER, /\[ "\$CODE" -ne 0 \] && \[ -z "\$PAID_MODE" \]/, 'the usage-limit guard that marks accounts out skips a paid pass');
-  assert.match(RUNNER, /grep -q '"allOut": true' .* && paid_api_gate; then/, 'the usage-limit sleep asks again whether the key may be used');
+  assert.match(RUNNER, /grep -q '"allOut": true' .* && paid_standdown_in_force_and_liftable && paid_api_gate; then/, 'the usage-limit sleep asks again whether the key may be used');
   assert.ok(!/ANTHROPIC_API_KEY=.*CLAUDE_PAID_API_KEY/.test(SIGNIN), 'the key is never stored under that name');
 });
 
@@ -415,4 +415,34 @@ test('a paid pass whose pending note cannot be written does not start', { timeou
     assert.match(s.log(), /SKIP \/loop-build \(the paid pass's pending note could not be written/, s.log().slice(-2000));
     assert.ok(!existsSync(join(s.dir, 'seen')), 'claude never ran');
   } finally { rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+test('a model limit with no account name and an ended every-account-out file on disk sleeps the limit out and starts no second pass', { timeout: 90_000 }, async () => {
+  // Plain sign-in (no account name), the switch on, spend open. The file is written the way the runner writes it (indented); its time is yesterday's.
+  const s = fullRunner({ secrets: { CLAUDE_PAID_API: 'on', CLAUDE_PAID_API_KEY: KEY }, says: "You've hit your Fable limit · resets 11pm (America/Denver)", exits: 1 });
+  try {
+    const past = new Date(Date.now() - 24 * 3600_000).toISOString();
+    writeFileSync(join(s.logs, 'proj-standdown'), JSON.stringify({ until: past, setBy: 'proj/loop-review', reason: 'a usage limit closed a pass', writtenAt: past, account: 'alpha', allOut: true }, null, 2));
+    let settled = 0;
+    await runFull(s, () => {
+      if (/usage limit, [0-9]+s left until it resets/.test(s.log()) && !settled) settled = Date.now();
+      return settled && Date.now() - settled > 6_000;
+    });
+    assert.ok(existsSync(join(s.dir, 'seen')), `the first pass never ran: ${s.log().slice(-2000)}`);
+    assert.equal((s.log().match(/START \/loop-build/g) ?? []).length, 1, `one pass only: ${s.log().slice(-2000)}`);
+    assert.ok(!s.log().includes(KEY));
+  } finally { rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+test('the runner clears PAID_STANDDOWN_LIFTED at the top of every turn, so a lift never carries into a turn that did not earn it', () => {
+  const top = RUNNER.indexOf('# 2b. A usage limit another lane');
+  const clear = RUNNER.indexOf('PAID_STANDDOWN_LIFTED=""', top);
+  const read = RUNNER.indexOf('read_usage_limit_sleep\n', top);
+  assert.ok(clear > top && clear < read, 'cleared before the usage-limit block');
+});
+
+test('the paid gate and the recording ask Spirality\'s own checkout, never a release left from the last pass', () => {
+  assert.match(SIGNIN, /cd "\$REPO" && npm run --silent clickup -- paid-api-spend/);
+  assert.match(SIGNIN, /cd "\$REPO" && npm run --silent clickup -- usage-record/);
+  assert.ok(!/RUN_DIR:-\$REPO[^\n]*(paid-api-spend|usage-record)/.test(SIGNIN));
 });

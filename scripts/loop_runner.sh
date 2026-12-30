@@ -468,6 +468,19 @@ sleep_until_woken() {
   done
 }
 
+# Is the project's stand-down still in force, and would the paid key lift it?
+# Both answers come from loop_policy.mjs, as at the top of the turn: `check`
+# says stand-down only while the file's `until` has not passed, and `check
+# --paid` says run only for a stand-down marked every-account-out.
+paid_standdown_in_force_and_liftable() {
+  local said action rest
+  said="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG" < /dev/null)"
+  read -r action rest <<< "$said"
+  [ "$action" = "stand-down" ] || return 1
+  said="$(node "$REPO/scripts/loop_policy.mjs" check --paid --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG" < /dev/null)"
+  read -r action rest <<< "$said"
+  [ "$action" = "run" ]
+}
 # The usage-limit sleep (SP-396), $1 seconds, in steps of at most LIMIT_BEAT
 # (SP-484). Before each step: a dated SKIP line, which the heartbeat reads as
 # the lane alive (never as a pass), and, after the first, the project's
@@ -483,7 +496,9 @@ sleep_usage_limit() {
     first=""
     # Every plan account is out and the key may now be used (SP-891): stop
     # waiting; the stand-down check at the top of the turn lets the pass on.
-    if [ "${LANE_MAY_USE_PAID_API:-}" = yes ] && grep -q '"allOut": true' "$LOG_DIR/$LANE-standdown" 2>/dev/null && paid_api_gate; then
+    # Only a stand-down still in force counts (an ended file stays on disk), and
+    # never a limit that names one model with no account to mark.
+    if [ -z "${MODEL_LIMIT_ALONE:-}" ] && [ "${LANE_MAY_USE_PAID_API:-}" = yes ] && grep -q '"allOut": true' "$LOG_DIR/$LANE-standdown" 2>/dev/null && paid_standdown_in_force_and_liftable && paid_api_gate; then
       PAID_KEY=""
       echo "[loop-runner] $(date "+%H:%M:%S") the paid API key may be used while every plan account is out; this lane stops waiting for a plan account" >> "$LOG"
       return 0
@@ -811,6 +826,8 @@ while true; do
   #     Status pod read it as the lane alive, never as a pass), clears the
   #     wake file (answered by this check, as a pause does) and sleeps; any
   #     other answer runs the pass, because the rule fails open.
+  # A lift from an earlier turn never carries over (SP-891): each turn decides afresh.
+  PAID_STANDDOWN_LIFTED=""
   read_usage_limit_sleep
   if [ -n "$USAGE_LIMIT_SLEEP" ]; then
     # The account the switch names now, so a usage-limit pause set on another
