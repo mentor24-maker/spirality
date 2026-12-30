@@ -791,6 +791,13 @@ readers treat it specially: the next audit skips a report whose first line says
 level's time limit (plus 20 minutes) instead of 2 hours; and the empty-queue
 work check (`scripts/lib/workCheck.mjs`) does not count it as work.
 
+Once a month the relay also asks whether to audit each project
+(`scripts/lib/relay_audit_cards.sh` runs `scripts/audit_cards.mjs`, SP-851): one
+card per project on its own day of the month, and his answer starts
+`npm run audit` or closes the card. The rules are in `docs/LOOP_CONTRACT.md`,
+"A monthly audit card". A project on a release without the script skips the
+step with one line.
+
 After he answers the report's card, the relay files what he picked
 (`scripts/lib/relay_audit_picks.sh` runs `scripts/audit_picks.mjs`, SP-855):
 one `Requested` ticket per picked finding, tagged `audit`, a `Turned down:` line
