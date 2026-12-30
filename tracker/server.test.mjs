@@ -5783,6 +5783,40 @@ test('the API usage rows (SP-398): a loop records one, a session recorded twice 
   } finally { await f.cleanup(); }
 });
 
+test('GET /all-projects/topics: every visible project\'s topics and tags, each naming its project; the same tag in two projects stays two rows and a change reaches only its own (SP-789)', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    f.store.addTopic({ project: 'alpha', name: 'Login', description: '', actor: f.human.id });
+    f.store.addTopic({ project: 'beta', name: 'Billing', description: '', actor: f.human.id });
+    f.store.addTag({ project: 'alpha', name: 'ui', description: 'alpha ui', actor: f.human.id });
+    f.store.addTag({ project: 'beta', name: 'ui', description: 'beta ui', actor: f.human.id });
+    const all = await f.call('GET', '/all-projects/topics', { token: f.humanToken });
+    assert.equal(all.status, 200, all.text);
+    assert.deepEqual(all.body.topics.map((t) => [t.name, t.project, t.projectName]).sort(), [['Billing', 'beta', 'Beta'], ['Login', 'alpha', 'Alpha']]);
+    assert.deepEqual(all.body.tags.map((t) => [t.name, t.project, t.projectName]), [['ui', 'alpha', 'Alpha'], ['ui', 'beta', 'Beta']], 'one row per project, not merged');
+    // Editing and deleting beta's tag leaves alpha's as it was.
+    assert.equal((await f.call('PATCH', '/projects/beta/tags/ui', { token: f.humanToken, body: { name: 'ux', description: 'renamed' } })).status, 200);
+    let after = await f.call('GET', '/all-projects/topics', { token: f.humanToken });
+    assert.deepEqual(after.body.tags.map((t) => [t.name, t.project, t.description]), [['ui', 'alpha', 'alpha ui'], ['ux', 'beta', 'renamed']]);
+    assert.equal((await f.call('DELETE', '/projects/beta/tags/ux', { token: f.humanToken })).status, 200);
+    after = await f.call('GET', '/all-projects/topics', { token: f.humanToken });
+    assert.deepEqual(after.body.tags.map((t) => [t.name, t.project]), [['ui', 'alpha']]);
+    // Someone on alpha only sees alpha's rows, and beta is named nowhere.
+    const other = f.store.createActor({ kind: 'human', name: 'Other' });
+    f.store.addMember({ project: 'alpha', actor: other.id, by: f.human.id });
+    const theirs = await f.call('GET', '/all-projects/topics', { token: f.store.issueToken(other.id) });
+    assert.equal(theirs.status, 200, theirs.text);
+    assert.deepEqual(theirs.body.topics.map((t) => t.project), ['alpha']);
+    assert.doesNotMatch(theirs.text, /beta|Beta|Billing/);
+    // Someone on no project: empty lists. Signed out: refused.
+    const none = f.store.createActor({ kind: 'human', name: 'Nobody Yet' });
+    const empty = await f.call('GET', '/all-projects/topics', { token: f.store.issueToken(none.id) });
+    assert.deepEqual(empty.body, { topics: [], tags: [] });
+    assert.equal((await f.call('GET', '/all-projects/topics', { token: null })).status, 401);
+  } finally { await f.cleanup(); }
+});
+
 test('GET /all-projects/board: every project an admin or a loop may see, only their own projects for anyone else, each ticket naming its project (SP-402)', async () => {
   const f = await fixture();
   try {

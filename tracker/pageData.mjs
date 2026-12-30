@@ -652,6 +652,23 @@ export function everyProjectBoardOf(store, { only = null, viewerId = null, prSta
 }
 
 /**
+ * The Topics page's All Projects read: the topics and the tags of every
+ * project `only` lets through (visibleProjects; null is every one), each row
+ * naming its `project` slug and `projectName`. Topics stay newest first
+ * across projects; tags stay alphabetical, a tag used in two projects being
+ * two rows (tags belong to a project), the project's name breaking a tie.
+ */
+export function everyProjectTopicsOf(store, { only = null } = {}) {
+  const projects = visibleProjects(store, only);
+  const own = (p) => (x) => ({ ...x, project: p.slug, projectName: p.name });
+  const topics = projects.flatMap((p) => store.listTopics(p.slug).map(own(p)))
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.id - a.id));
+  const tags = projects.flatMap((p) => store.listTags(p.slug).map(own(p)))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || a.projectName.localeCompare(b.projectName));
+  return { topics, tags };
+}
+
+/**
  * Which loop lane acts next on a ticket in each in-flight status, by its
  * name in tracker/pipeline.mjs's STAGES. A status not named
  * here is either Building (a build pass has it now) or one of the
