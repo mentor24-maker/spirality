@@ -791,6 +791,13 @@ readers treat it specially: the next audit skips a report whose first line says
 level's time limit (plus 20 minutes) instead of 2 hours; and the empty-queue
 work check (`scripts/lib/workCheck.mjs`) does not count it as work.
 
+After he answers the report's card, the relay files what he picked
+(`scripts/lib/relay_audit_picks.sh` runs `scripts/audit_picks.mjs`, SP-855):
+one `Requested` ticket per picked finding, tagged `audit`, a `Turned down:` line
+on the report for each other finding, and a Close card. The rules are in
+`docs/LOOP_CONTRACT.md`, "An audit's picks". A project on a release without the
+script skips the step with one line.
+
 ### The temporary-folder sweep
 
 Tests and a few scripts leave folders in the machine's per-user temporary

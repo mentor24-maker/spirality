@@ -121,6 +121,8 @@ source "$REPO/scripts/lib/relay_watchdogs.sh"
 # request. A copy of this runner without the file runs on without it.
 # shellcheck source=lib/relay_dependabot_tickets.sh
 [ -f "$REPO/scripts/lib/relay_dependabot_tickets.sh" ] && source "$REPO/scripts/lib/relay_dependabot_tickets.sh"
+# shellcheck source=lib/relay_audit_picks.sh
+[ -f "$REPO/scripts/lib/relay_audit_picks.sh" ] && source "$REPO/scripts/lib/relay_audit_picks.sh"
 # And the throughput and checkout-currency watchdogs (SP-268). A copy of this
 # runner without the file runs on without them.
 # shellcheck source=lib/relay_queue_watchdogs.sh
@@ -476,6 +478,16 @@ fi
 # A dry run prints what it would file and writes nothing.
 if declare -F run_relay_dependabot_tickets >/dev/null; then
   run_relay_dependabot_tickets "$RUN_DIR" "${RELAY_DEPENDABOT_LIMIT_SECONDS:-300}" ${DRY_RUN:+--dry-run}
+fi
+
+# Then the audit picks (SP-855): a report ticket `npm run audit` filed that
+# Dane answered (the hand-back put it back in Queued) gets one Requested ticket
+# per finding he picked, the rest noted as turned down, and a Close card
+# (`node scripts/audit_picks.mjs`). It runs on every wake, under its own time
+# limit, and never changes this pass's verdict or stops it: a failure is FAILED
+# lines, a note on the report, one failed-job alarm and a retry next pass.
+if declare -F run_relay_audit_picks >/dev/null; then
+  run_relay_audit_picks "$RUN_DIR" "${RELAY_AUDIT_PICKS_LIMIT_SECONDS:-300}" ${DRY_RUN:+--dry-run}
 fi
 
 # Then the throughput and checkout-currency watchdogs (SP-268): is the queue
