@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { seedDemo, tickingClock } from './demoData.mjs';
-import { reportsOf, projectOverviewOf, completedCountOf, projectsList, REPORT_RANGES, GROWTH_PERIODS, timeSplitOf, isFailureNote, TIME_BUCKETS, REPORT_TYPES, REPORT_STARTERS } from './pageData.mjs';
+import { boardOf, reportsOf, projectOverviewOf, completedCountOf, projectsList, REPORT_RANGES, GROWTH_PERIODS, timeSplitOf, isFailureNote, TIME_BUCKETS, REPORT_TYPES, REPORT_STARTERS } from './pageData.mjs';
 import loopStatuses from '../lib/loopStatuses.js';
 import loopNoticeboards from '../lib/loopNoticeboards.js';
 import { prOpenedComment } from '../scripts/lib/loopTrail.mjs';
@@ -169,6 +169,27 @@ test('Reporting: what a noticeboard is comes only from lib/loopNoticeboards.js',
 });
 
 // ── By type (SP-347) ─────────────────────────────────────────────────────────
+
+test('SP-804: the board marks each Live ticket finished by the Completed Tasks rule: a Live task with no ending counts, Won\'t Do and a noticeboard do not', () => {
+  const r = reportingStore();
+  try {
+    r.clock.moveTo(r.now - 10 * DAY);
+    r.store.fileTicket({ project: 'alpha', actor: r.loop.id, name: 'Team chat', status: 'live' });
+    const done = classedTicket(r, { type: 'feature', liveDaysAgo: 2, outcome: 'done' });
+    const none = classedTicket(r, { type: 'feature', liveDaysAgo: 2 });
+    const wont = classedTicket(r, { type: 'fix', liveDaysAgo: 3, outcome: 'wont-do' });
+    const open = classedTicket(r, { type: 'fix' });
+    const live = boardOf(r.store, 'alpha').columns.find((c) => c.status === 'Live').tickets;
+    const finished = (id) => live.find((t) => t.id === id)?.finished;
+    assert.equal(finished(done), true);
+    assert.equal(finished(none), true, 'a Live task with no ending recorded counts');
+    assert.equal(finished(wont), false);
+    assert.equal(live.find((t) => t.name === 'Team chat').finished, false, 'a noticeboard is never completed');
+    assert.equal(live.filter((t) => t.finished).length, completedCountOf(r.store, 'alpha'), 'the board and the Projects table count the same');
+    const queued = boardOf(r.store, 'alpha').columns.flatMap((c) => c.tickets).find((t) => t.id === open);
+    assert.ok(queued && !('finished' in queued), 'only Live tickets carry the mark');
+  } finally { r.done(); }
+});
 
 /**
  * File a classed ticket in alpha `filedDaysAgo` before `now`, queue it, and
