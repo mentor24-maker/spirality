@@ -64,6 +64,17 @@ last?" reads the comment's author ([`docs/LOOP_CONTRACT.md`](LOOP_CONTRACT.md),
 line, because there the token acted as Dane's own seat; the readers still
 strip that marker from those old comments, and nothing writes it any more.
 
+**A restarting tracker (SP-885).** When the tracker refuses a connection
+(it is restarting, so nothing is listening yet), the door waits about a second
+and sends the same request again, for up to 20 seconds in total across the
+whole command (`TRACKER_REFUSED_WAIT_MS` sets it; 0 never retries). Only a
+*refused* connection is retried: it never reached the server, so a write
+cannot post twice. A reset or a timeout may have been acted on and is never
+retried. Any answer from the tracker refills the 20 seconds, a tracker that
+stays down is still reported as a failure (HTTP 0, `ECONNREFUSED`, how long it
+kept trying), and one line on the error stream says when the waiting began and
+when the tracker answered again.
+
 The everyday commands (`npm run clickup` bare prints the full list):
 
 ```bash
