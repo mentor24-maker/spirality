@@ -178,6 +178,18 @@ mark_model_out() {
 # used only when: CLAUDE_PAID_API is `on`; no paid failure pause or unrecorded
 # paid pass is on file; `paid-api-spend` answers `open` (anything else, a
 # failure or a missing command means no); and the key is one stored word.
+# Record one paid pass's spend (SP-891). 0 = recorded, or the pass spent nothing
+# (usage-record says "spent no tokens", exit 2). Every other outcome, exit 2
+# for "no transcript" included, is NOT recorded. PAID_RECORD_OUT holds what the
+# command printed (never a key; not logged).
+paid_record_session() {
+  local rc
+  PAID_RECORD_OUT="$(cd "${RUN_DIR:-$REPO}" && npm run --silent clickup -- usage-record --session "$1" --action "/$2" --account "$CLAUDE_PAID_API_ACCOUNT" 2>&1 < /dev/null)"
+  rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  if [ "$rc" -eq 2 ]; then case "$PAID_RECORD_OUT" in *"spent no tokens"*) return 0 ;; esac; fi
+  return 1
+}
 paid_api_gate() {
   PAID_KEY=""
   PAID_LINE=""
@@ -199,18 +211,25 @@ paid_api_gate() {
     fi
     rm -f "$LOG_DIR/$LANE-paid-pause"
   fi
-  if [ -f "$LOG_DIR/$LANE-paid-norecord" ]; then
-    sess="$(sed -n 1p "$LOG_DIR/$LANE-paid-norecord" 2>/dev/null)"
-    # Starts no paid pass until a recording works: try the one that failed.
-    # Exit 2 is "nothing there to record", which is no reason to wait.
-    (cd "${RUN_DIR:-$REPO}" && npm run --silent clickup -- usage-record --session "$sess" --action "/$SKILL" --account "$CLAUDE_PAID_API_ACCOUNT") >/dev/null 2>&1 < /dev/null
-    rc=$?
-    if [ "$rc" -eq 1 ]; then
-      PAID_LINE="the paid API key is not used: the last paid pass's spend could not be recorded on the API Usage report, and the paid passes wait until a recording works"
-      return 1
-    fi
-    rm -f "$LOG_DIR/$LANE-paid-norecord"
-  fi
+  # Every paid pass leaves a pending note BEFORE it starts (paid-norecord.<session>:
+  # its skill, then the runner's pid, 0 once the pass is over and unrecorded).
+  # A note whose runner is still alive is a pass in flight: neither retried
+  # (its transcript is half written) nor a reason to wait. Any other note is
+  # spend not on the API Usage report, and the paid passes wait until it is.
+  local f skill npid
+  for f in "$LOG_DIR/$LANE"-paid-norecord.*; do
+    [ -e "$f" ] || continue
+    sess="${f##*/$LANE-paid-norecord.}"
+    skill="$(sed -n 1p "$f" 2>/dev/null)"; npid="$(sed -n 2p "$f" 2>/dev/null)"
+    case "$npid" in ""|*[!0-9]*) npid=0 ;; esac
+    if [ "$npid" -gt 0 ] && kill -0 "$npid" 2>/dev/null; then continue; fi
+    case "$skill" in ""|*[!A-Za-z0-9_-]*) skill=unknown ;; esac
+    if paid_record_session "$sess" "$skill"; then rm -f "$f"; continue; fi
+    # A session with no transcript at all never will have one; after a day it is dropped.
+    case "$PAID_RECORD_OUT" in *"no transcript"*) if [ -n "$(find "$f" -mmin +1440 2>/dev/null)" ]; then rm -f "$f"; continue; fi ;; esac
+    PAID_LINE="the paid API key is not used: a paid pass's spend (session $sess) could not be recorded on the API Usage report, and the paid passes wait until a recording works"
+    return 1
+  done
   answer="$(cd "${RUN_DIR:-$REPO}" && npm run --silent clickup -- paid-api-spend 2>/dev/null < /dev/null | tail -1)"
   read -r word _ <<< "$answer"
   if [ "$word" != "open" ]; then
@@ -235,6 +254,7 @@ paid_api_gate() {
 read_claude_token() {
   CLAUDE_TOKEN=""
   PAID_MODE=""
+  PAID_REFUSED=""
   PAID_KEY=""
   PAID_LINE=""
   PICK_NO_MODEL_SECONDS=""
@@ -267,12 +287,20 @@ read_claude_token() {
       pick_claude_account "$account"
       if [ "$PICK_ACCOUNT" != "$account" ]; then account="$PICK_ACCOUNT"; acct_key="$(claude_account_key "$account")"; fi
       # Every plan account is out (SP-891): the paid key, only if the gate says so.
-      if [ "$PICK_KIND" = "all-out" ] && paid_api_gate; then
-        CLAUDE_TOKEN_KEY="$CLAUDE_PAID_API_KEY_NAME"
-        CLAUDE_TOKEN_ACCOUNT="$CLAUDE_PAID_API_ACCOUNT"
-        PAID_MODE=yes
-        TOKEN_LINE="this pass signs in to Claude with the paid API key $CLAUDE_PAID_API_KEY_NAME (account $CLAUDE_PAID_API_ACCOUNT) from Doppler $where: ${PICK_SENTENCE:-every plan account is out}, and the daily spend limit has room"
-        return 0
+      if [ "$PICK_KIND" = "all-out" ]; then
+        if paid_api_gate; then
+          CLAUDE_TOKEN_KEY="$CLAUDE_PAID_API_KEY_NAME"
+          CLAUDE_TOKEN_ACCOUNT="$CLAUDE_PAID_API_ACCOUNT"
+          PAID_MODE=yes
+          TOKEN_LINE="this pass signs in to Claude with the paid API key $CLAUDE_PAID_API_KEY_NAME (account $CLAUDE_PAID_API_ACCOUNT) from Doppler $where: ${PICK_SENTENCE:-every plan account is out}, and the daily spend limit has room"
+          return 0
+        elif [ -n "${PAID_STANDDOWN_LIFTED:-}" ]; then
+          # The stand-down was passed only because the key could be used, and
+          # the key now cannot: never fall to the plan account that is out.
+          PAID_REFUSED=yes
+          TOKEN_LINE="every plan account is out and the paid API key can no longer be used${PAID_LINE:+ ($PAID_LINE)}; no pass starts"
+          return 0
+        fi
       fi
       doppler_read "$acct_key"; rc=$?
       got="$DOPPLER_GOT"

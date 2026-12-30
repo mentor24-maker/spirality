@@ -24,7 +24,7 @@ const GOOD = A.reportDescription({
 });
 
 /** Builds a scratch world and runs the script in it. `claudeBody` is the stand-in claude's shell body. */
-function world(t, claudeBody, { limit = '30' } = {}) {
+function world(t, claudeBody, { limit = '30', extraEnv = {}, realProbe = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'run-audit-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const logs = join(root, 'logs');
@@ -69,7 +69,9 @@ process.exit(1);
     LOOP_PASS_TMP_PARENT: join(root, 'passes'), RUN_WITH_TIME_LIMIT_POLL: '1', RUN_WITH_TIME_LIMIT_GRACE: '2', AUDIT_ROOT: root,
     // The usage check runs the stand-in claude unless it is told what to read: nothing over the cutoff.
     USAGE_PROBE_SETTINGS: 'usage.stop-at=95', USAGE_PROBE_OUTPUT: join(root, 'no-usage.txt'),
+    ...extraEnv,
   };
+  if (realProbe) delete env.USAGE_PROBE_OUTPUT; // the usage check runs the stand-in claude itself
   const go = () => spawnSync('/bin/bash', [SCRIPT, '--project', project, '--level', 'light', '--ticket', 'DM-7', '--code-dir', codeDir, '--log', log], { encoding: 'utf8', env, timeout: 120_000 });
   const ticket = () => JSON.parse(readFileSync(state, 'utf8'));
   return { root, logs, log, go, ticket, alarms: () => (existsSync(alarms) ? readFileSync(alarms, 'utf8') : ''), passes: join(root, 'passes') };
@@ -97,6 +99,19 @@ test('a finished run: the report passes the check, the ticket goes to Dane, noth
   assert.doesNotMatch(allowed, /\bEdit\b/, 'Edit is not among the allowed tools');
   assert.match(seen, /--allowedTools Bash Write Read Glob Grep Task TodoWrite WebFetch/);
   assert.match(readFileSync(w.log, 'utf8'), /time limit 30s/);
+});
+
+test('an audit started with ANTHROPIC_API_KEY in its environment hands it to neither its usage check nor the audit (SP-891)', (t) => {
+  const KEY = 'sk-ant-paid-VALUE-1234';
+  const w = world(t, `echo "ANTHROPIC_API_KEY=[\${ANTHROPIC_API_KEY-unset}] args: $*" >> "$AUDIT_ROOT/seen"; ${WRITE_REPORT()}`, { extraEnv: { ANTHROPIC_API_KEY: KEY }, realProbe: true });
+  const r = w.go();
+  assert.equal(r.status, 0, r.stdout + r.stderr + (existsSync(w.log) ? readFileSync(w.log, 'utf8') : ''));
+  const text = readFileSync(join(w.root, 'seen'), 'utf8');
+  const seen = text.split('\n').filter((l) => l.startsWith('ANTHROPIC_API_KEY='));
+  assert.ok(!text.includes(KEY));
+  assert.ok(seen.length >= 2, `the usage check and the audit both ran the stand-in claude: ${seen.join(' | ')}`);
+  for (const line of seen) assert.match(line, /^ANTHROPIC_API_KEY=\[unset\] /);
+  assert.ok(!readFileSync(w.log, 'utf8').includes(KEY), 'the key is never in the log');
 });
 
 test('a pass that exits non-zero fails the run: first line, card, alarm, lock freed, folder removed', (t) => {

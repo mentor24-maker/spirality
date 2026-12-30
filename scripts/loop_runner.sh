@@ -481,6 +481,13 @@ sleep_usage_limit() {
     # The pass's own stood-down beat was just sent; later steps send their own.
     [ -z "$first" ] && lane_heartbeat --stood-down "a usage limit closed /$SKILL; the runner is sleeping ${left}s more until it resets"
     first=""
+    # Every plan account is out and the key may now be used (SP-891): stop
+    # waiting; the stand-down check at the top of the turn lets the pass on.
+    if [ "${LANE_MAY_USE_PAID_API:-}" = yes ] && grep -q '"allOut": true' "$LOG_DIR/$LANE-standdown" 2>/dev/null && paid_api_gate; then
+      PAID_KEY=""
+      echo "[loop-runner] $(date "+%H:%M:%S") the paid API key may be used while every plan account is out; this lane stops waiting for a plan account" >> "$LOG"
+      return 0
+    fi
     step=$LIMIT_BEAT
     [ "$left" -lt "$step" ] && step=$left
     sleep_until_woken "$step"
@@ -821,15 +828,18 @@ while true; do
     # paid key counted in, only when the key is switched on and the daily limit
     # has room. The stand-down file stays, so switching the key off brings the
     # pause back; the answer is `run` only for a marker written for that reason.
+    PAID_STANDDOWN_LIFTED=""
+    # Its sentence ends "— not starting a pass…"; the SKIP line says that already.
+    POLICY_LINE="${POLICY_LINE%% — not starting a pass*}"
     if [ "$POLICY_ACTION" = "stand-down" ] && [ -e "$LOG_DIR/$LANE-standdown" ] && paid_api_gate; then
       PAID_KEY=""
       POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --paid --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" ${SWITCH_ACCOUNT:+--account "$SWITCH_ACCOUNT"} 2>>"$LOG" < /dev/null)"
       read -r POLICY_ACTION POLICY_SECONDS POLICY_LINE <<< "$POLICY_SAID"
+      POLICY_LINE="${POLICY_LINE%% — not starting a pass*}"
+      [ "$POLICY_ACTION" = "run" ] && PAID_STANDDOWN_LIFTED=yes
     elif [ "$POLICY_ACTION" = "stand-down" ] && [ -n "${PAID_LINE:-}" ]; then
       POLICY_LINE="$POLICY_LINE; $PAID_LINE"
     fi
-    # Its sentence ends "— not starting a pass…"; the SKIP line says that already.
-    POLICY_LINE="${POLICY_LINE%% — not starting a pass*}"
     case "$POLICY_SECONDS" in ""|*[!0-9]*) POLICY_SECONDS=0 ;; esac
     if { [ "$POLICY_ACTION" = "stand-down" ] || [ "$POLICY_ACTION" = "quiet" ]; } && [ "$POLICY_SECONDS" -gt 0 ]; then
       echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL (${POLICY_LINE:-$POLICY_ACTION}; Claude not started) =====" >> "$LOG"
@@ -942,6 +952,19 @@ while true; do
     fi
   fi
   read_claude_token
+  # Every plan account is out and the key can no longer be used (SP-891): the
+  # stand-down was lifted only for the key, so start nothing.
+  if [ -n "${PAID_REFUSED:-}" ]; then
+    CLAUDE_TOKEN=""
+    PAID_KEY=""
+    LANE_DOPPLER_TOKEN=""
+    LAST_REAL_PASS="$PREV_REAL_PASS"
+    echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL ($TOKEN_LINE; Claude not started) =====" >> "$LOG"
+    lane_heartbeat --stood-down "$TOKEN_LINE"
+    rm -f "$WAKE"
+    sleep_until_woken "$LIMIT_BEAT"
+    continue
+  fi
   # No account has this pass's model (SP-762): hold the lane, start nothing.
   if [ -n "${PICK_NO_MODEL_SECONDS:-}" ]; then
     CLAUDE_TOKEN=""
@@ -1005,6 +1028,23 @@ while true; do
     [0-9a-f]*-*-*-*-*) PASS_SESSION_ARGS=(--session-id "$PASS_SESSION") ;;
     *) PASS_SESSION=""; PASS_SESSION_ARGS=() ;;
   esac
+  # A paid pass starts only with a session id to record its spend by, and a
+  # pending note is written first, so a pass killed by a restart is still
+  # counted (SP-891): the note holds its skill and this runner's pid, and goes
+  # when the spend is recorded.
+  PAID_NOTE=""
+  if [ -n "$PAID_MODE" ]; then
+    if [ -z "$PASS_SESSION" ]; then
+      PAID_KEY=""; CLAUDE_TOKEN=""; LANE_DOPPLER_TOKEN=""
+      LAST_REAL_PASS="$PREV_REAL_PASS"
+      echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL (no session id could be made for a paid pass, so its spend could not be recorded; Claude not started) =====" >> "$LOG"
+      lane_heartbeat --stood-down "no session id could be made for a paid pass"
+      sleep_until_woken "$LIMIT_BEAT"
+      continue
+    fi
+    PAID_NOTE="$LOG_DIR/$LANE-paid-norecord.$PASS_SESSION"
+    printf '%s\n%s\n' "$SKILL" "$$" > "$PAID_NOTE"
+  fi
   # This pass's own temporary folder (SP-810): first this lane's leftovers
   # from a pass that died, then a new one, handed to the pass as TMPDIR and
   # LOOP_PASS_TMP. A failure to make one is logged and the pass runs as before.
@@ -1099,24 +1139,24 @@ while true; do
   # answers "Unknown command", which is logged, and the runner carries on.
   if [ -n "$PASS_SESSION" ]; then
     # --account only when this pass signed in with an account's own token.
-    (cd "$RUN_DIR" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/$SKILL" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"}) \
-      >> "$LOG" 2>&1 < /dev/null
-    RECORD_CODE=$?
-    # A paid pass whose spend could not be recorded (SP-891): the daily limit
-    # counts only what is recorded, so no more paid passes start until a
-    # recording works (paid_api_gate retries this session first).
-    if [ -n "$PAID_MODE" ] && [ "$RECORD_CODE" -eq 1 ]; then
-      printf '%s\n' "$PASS_SESSION" > "$LOG_DIR/$LANE-paid-norecord"
-      echo "[loop-runner] $(date "+%H:%M:%S") the paid pass's spend could not be recorded on the API Usage report; this lane starts no more paid passes until a recording works" >> "$LOG"
+    if [ -n "$PAID_MODE" ]; then
+      # Recorded, or "spent no tokens", removes the note; anything else keeps it
+      # with pid 0 (pass over), so the paid passes wait until a recording works.
+      if paid_record_session "$PASS_SESSION" "$SKILL"; then
+        rm -f "$PAID_NOTE"
+      else
+        printf '%s\n%s\n' "$SKILL" 0 > "$PAID_NOTE"
+        echo "[loop-runner] $(date "+%H:%M:%S") the paid pass's spend could not be recorded on the API Usage report; this lane starts no more paid passes until a recording works" >> "$LOG"
+      fi
+    else
+      (cd "$RUN_DIR" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/$SKILL" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"}) \
+        >> "$LOG" 2>&1 < /dev/null || true
     fi
-  elif [ -n "$PAID_MODE" ]; then
-    printf '%s\n' "none" > "$LOG_DIR/$LANE-paid-norecord"
-    echo "[loop-runner] $(date "+%H:%M:%S") the paid pass has no session id, so its spend was not recorded; this lane starts no more paid passes until a recording works" >> "$LOG"
   fi
   # Out of credit, a spend limit, a refused key (SP-891): each pauses paid
   # passes with its own line. None marks a plan account out and none falls back
   # to another sign-in. The pass's output is read, never printed.
-  if [ -n "$PAID_MODE" ]; then
+  if [ -n "$PAID_MODE" ] && [ "$CODE" -ne 0 ]; then
     PAID_SAID="$(node "$REPO/scripts/lib/paidApi.mjs" classify "$PASS_OUT" 2>>"$LOG" < /dev/null)"
     read -r PAID_KIND PAID_SECONDS PAID_WHY <<< "$PAID_SAID"
     case "$PAID_KIND" in
@@ -1235,7 +1275,7 @@ while true; do
   # is the same wait.
   if [ "$PASS_KIND" != "model-limit" ] && [ -z "$MODEL_LIMIT_ALONE" ] && [ -z "$MODEL_LIMIT_FAMILY" ]; then clear_model_wait "$MODEL_WAIT_STAMP"; fi
   BEAT_KIND="$PASS_KIND"
-  if [ "$CODE" -ne 0 ] && [ "$BEAT_KIND" = "ran" ] && [ -z "$USAGE_LIMIT_SLEEP" ]; then
+  if [ "$CODE" -ne 0 ] && [ "$BEAT_KIND" = "ran" ] && { [ -z "$USAGE_LIMIT_SLEEP" ] || [ -n "$PAID_MODE" ]; }; then
     if [ "$CODE" -eq 124 ]; then BEAT_KIND=timed-out; else BEAT_KIND=blocked; fi
   fi
   case "$BEAT_KIND" in
