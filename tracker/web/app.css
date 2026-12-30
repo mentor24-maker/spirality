@@ -1292,6 +1292,10 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-compact .tile-number, .tile-tiny .tile-number { top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: var(--text-sm); }
 .tile-compact:has(.tile-facts[data-fill]) .tile-number { bottom: var(--tile-ribbon-height); }
 .tile-tiny:has(.tile-facts[data-fill]) .tile-number { bottom: var(--tile-band-height); }
+/* A held medium tile: the Waiting badge, the number and the ribbon stay clear of each other. */
+.tile-compact { --tile-ribbon-height: 1rem; }
+.tile-compact .tile-held { top: 0.1rem; line-height: 1; }
+.tile-compact:has(.tile-held) .tile-number { top: 1rem; line-height: 1; }
 .tile-compact .tile-prefix { display: none; }
 .tile-tiny .tile-picture { position: absolute; inset: 0; }
 .tile-tiny .tile-logo, .tile-compact .tile-logo { max-width: 90%; max-height: 90%; }

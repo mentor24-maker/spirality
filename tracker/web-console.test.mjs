@@ -1681,3 +1681,12 @@ test('SP-792: a Live tile (no data-fill) shows no ribbon on a compact or tiny ti
     assert.doesNotMatch(html, /data-fill=/);
   }
 });
+
+test('SP-792: a held medium tile keeps the Waiting badge, the number and the ribbon clear of each other', () => {
+  const css = drawnCss();
+  assert.match(css, /\.tile-compact \{ --tile-ribbon-height: 1rem; \}/);
+  assert.match(css, /\.tile-compact \.tile-held \{ top: 0\.1rem; line-height: 1; \}/);
+  assert.match(css, /\.tile-compact:has\(\.tile-held\) \.tile-number \{ top: 1rem; line-height: 1; \}/);
+  const html = renderConsoleTile(consoleTicket({ status: 'Queued', hold: { reasons: ['waits on al-3 (still open)'] } }), ALPHA, CONSOLE_NOW, { size: 'tile-compact' });
+  assert.match(html, /<span class="tile-held">Waiting<\/span>/);
+});
