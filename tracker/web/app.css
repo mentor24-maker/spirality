@@ -375,7 +375,7 @@ img.logo { width: 1.75rem; height: 1.75rem; object-fit: contain; vertical-align:
 td.project a.project-link { display: inline-flex; align-items: center; gap: var(--space-3); }
 img.logo.big { width: 2.5rem; height: 2.5rem; margin-right: 0.75rem; }
 table.projects td.logo { width: 1%; padding-right: 0; }
-table.projects td.url, table.projects td.repo { overflow-wrap: anywhere; }
+table.projects td.repo { overflow-wrap: anywhere; }
 /* The Topics page (SP-243): Topics and Tags in two equal halves (SP-307), stacked on a narrow screen. */
 .topics-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; margin-top: 1rem; }
 .topics-columns > section { min-width: 0; }
@@ -711,7 +711,7 @@ table.report th, table.report td { white-space: nowrap; }
 td.name.task { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; }
 table.counts tr.coloured td { background: var(--stage-tint); color: var(--stage-text); }
 table.counts tr.coloured td.status { box-shadow: inset 4px 0 0 var(--stage-border); }
-th.count, td.count, th.open, td.open { text-align: right; font-variant-numeric: tabular-nums; }
+th.count, td.count, th.open, td.open, th.completed, td.completed { text-align: right; font-variant-numeric: tabular-nums; }
 dl.details { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-6); margin: 0 0 1.5rem; }
 dl.details dt { color: var(--ink-secondary); }
 dl.details dd { margin: 0; }
