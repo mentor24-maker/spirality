@@ -131,6 +131,7 @@ checks on it. Every write is read back before the command reports success.
 | `In review` | `Ready to launch` | loop-review | `verdict --pass --commit <sha> --if-status "In review"`, then `ask --status "Ready to launch"`. `ask` refuses unless the newest review verdict on the ticket is a PASS. |
 | *(no ticket)* | `In review` | the relay's weekly Dependabot step | `npm run dependabot:tickets` (SP-844), once a week on a Monday afternoon (Mountain time) or the next pass after a missed one: one ticket per open Dependabot pull request, tagged `dependabot`, type `operational`, started by `agent`, filed straight into `In review` because the code already exists. It adds `Ticket: <link>` to the end of the pull request's body, then runs `pr-opened`. A ticket filed but never recorded is finished, never filed twice. *(Skill rule plus the script's own checks; see "A Dependabot ticket".)* |
 | `Rework`, `Queued` or `In review` | `Live` | the relay's weekly Dependabot step | The same step, for a `dependabot` ticket whose pull request is no longer open: merged, `fixup-live`; closed without merging, `status --status Live` then `classify --outcome wont-do` and a note (naming the newer pull request when Dependabot's own comment does). `loop-review` ends such a ticket at once when it finds its pull request already ended (the same commands), so the lane never re-takes it until Monday. A ticket in `Building` is left for the next check; one in `Needs your input` or `Ready to launch` is Dane's and is left alone. |
+| `Queued` | `Needs your input` | the relay's audit picks step | `npm run audit:picks` (SP-855), on every relay pass: an audit's report ticket (tag `audit-report`, the `Filed by: npm run audit` line, a finished report with findings) that Dane answered, back in `Queued` by the hand-back, gets one `Requested` ticket per finding he picked (see "An audit's picks"), then `ask --status "Needs your input" --after-his-answer` with a Close card. A reply it cannot read gets one more card instead, and files nothing. A card whose move fails is posted at most twice, then once more an hour later, so a tracker that recovers finishes the hand-back. *(Skill rule plus the script's own checks.)* |
 | `Rework`, `Queued`, `Building` or `In review` | `Live` | loop-build or loop-review | `fixup-live --if-status <status>`, for a ticket whose work GitHub reads as already merged: a catch-up ticket's PR ("Find out why PR #N ... will not merge": no `PR opened:` line of its own, a `- PR:` line under `## The branch`, SP-288), or the ticket's own recorded PR, merged under another ticket's merge or by hand (SP-406). An own PR whose merge is already recorded anywhere on the ticket (it is in a later round: a next slice, or a question asked between slices), or a description with a `Next slice:` line, is left alone. It moves the ticket, reads it back, clears assignees and posts one note naming the merge; Dane is never asked. `ask` refuses such a ticket, and refuses a second card on a ticket already in that status of his whose card he has not answered. |
 | `In review` | `Rework` | loop-review | `verdict --fail --if-status "In review"`, then `status --status Rework --if-status "In review"`. |
 | `In review` | `Needs your input` | loop-review | `ask`. Required instead of a fourth send-back (see "Four rounds, then ask"). |
@@ -572,6 +573,53 @@ check this. In StarCaster the rule lives in `npm run ship`
 loudly, when it cannot; it never stops a ship over it. Elsewhere it is a
 *(skill rule)*: `npm run clickup -- task-name --task <id>` prints the name
 to copy, and nothing checks the copy.
+
+### An audit's picks (SP-855)
+
+Dane answers an audit report's card once (file the recommended findings, file
+all, file none, or type the numbers, such as `1, 3 and 5`). The relay's
+hand-back moves the report back to `Queued`; then `scripts/audit_picks.mjs`
+(`lib/auditPicks.js` for the decisions, `scripts/lib/relay_audit_picks.sh` for
+the relay step) acts on it, on every pass, with no AI:
+
+- **Which report.** Tagged `audit-report`, in `Queued`, carrying the
+  `Filed by: npm run audit` line, a finished report that passes `checkReport`
+  with at least one finding, and a person's comment newer than the report's
+  newest card. A report filed by hand has no such line and is left alone. His
+  reply is the newest person's comment after the newest card; a loop's comment
+  never counts (`user.kind`, from `comments --json`).
+- **The recommended set** is the report's `Recommended: <numbers>` line; with
+  none, every finding whose Total is 5 or more.
+- **Each picked finding** becomes a ticket in `Requested`, tagged `audit`,
+  started by `agent`, named with the finding's title. Its description opens
+  with `Audit finding: <report id> #<number>` and `Audit report: <link>`, then
+  the finding's whole section; a line in that text that reads like one of the
+  loop's own (`Waits on:`, `Likely files:`, `PR opened:`, `Hand-run session
+  only`) is quoted so it cannot act. Two picked findings whose `Where` lines
+  name one file are chained: the later one gets `Waits on:` every earlier
+  ticket that shares a file with it (picked now or filed by an earlier reply). None goes to `Queued`: intake specs it and his "go" starts it.
+- **The report** gains a `## Picks` section: `Filed: <title> - <link>` per
+  ticket and `Turned down: <title>` per finding not filed, read back. A later
+  reply rebuilds the section, so it always lists everything filed so far.
+  Then it goes to him with a Close card (`--after-his-answer`, because his
+  reply is still the newest comment).
+- **Safe to repeat.** Before filing, the step reads every `audit` ticket made
+  since the report and looks for the marker line; a finding already filed is
+  never filed again, and a pass that stopped halfway finishes the rest.
+- **A reply it cannot read** (free text, or a number not on the report) files
+  nothing and posts one more card naming what it could not read; the card is
+  newer than his reply, so nothing happens until he answers it. A card that
+  was posted while its move to him failed is finished on the next pass, by
+  posting that card once more and never a third time; each failure is noted
+  once per reply. When the report names no recommended set and a finding's
+  Total cannot be read, "A" files nothing and asks for numbers. A reply he
+  writes while the step runs is read before every write and left for the next
+  pass. The `Filed:` lines already on the report count as filed even when the
+  ticket was moved or lost its tag.
+- **A failure** is said on the report ticket (once, never repeated each pass),
+  raises the failed-job alarm and returns exit 1; it never changes the relay's
+  own result, and the next pass tries again. Security details stay in the
+  tracker: the step's log lines name ticket ids and finding numbers only.
 
 ### A Dependabot ticket (SP-844)
 

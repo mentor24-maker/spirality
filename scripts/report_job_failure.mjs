@@ -10,7 +10,7 @@
  * bus instead of only in a log nobody reads. One `ALARM:` post (texted)
  * naming the job, this machine, its exit and the end of its log, at most once
  * every 6 hours per job. The runner clears the reminder when the job next
- * succeeds (`failed-<job>.stamp`, in lib/watchdogPosts.js `failureStampFile`),
+ * succeeds (`failed-<job>.stamp`; a relay step clears it with `--job <name> --clear`, in lib/watchdogPosts.js `failureStampFile`),
  * so a fault that is fixed and comes back is said again at once.
  *
  * KNOWN RESIDUAL, BY DESIGN (carried from StarCaster). This alert shares the
@@ -59,6 +59,12 @@ try {
 const node = nodeName();
 const at = new Date().toISOString();
 const stampFile = posts.failureStampFile({ logDir: settings.logDir, slug: settings.slug, job });
+
+// A good pass clears the reminder, so a fault that comes back is said again at once (--clear, from a relay step).
+if (argv.includes('--clear')) {
+  try { fs.rmSync(stampFile, { force: true }); } catch (err) { console.error(`report_job_failure: the reminder for ${job} could not be cleared (${String(err && err.message)}).`); process.exit(1); }
+  process.exit(0);
+}
 
 function readStamp() {
   try { return fs.readFileSync(stampFile, 'utf8').trim(); } catch { return ''; }
