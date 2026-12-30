@@ -79,6 +79,8 @@ const chartOff = {};
 /** Where Reporting keeps its Type and Timeframe in the browser (SP-738), and the choices held now (so a redraw keeps them when storage is off). */
 const REPORT_FILTERS_KEY = 'tracker-reporting-filters';
 let reportChosen = null;
+/** How often the video button asks the server while a film is being made. */
+const FILM_POLL_MS = 3000;
 
 /**
  * The Type and the timeframe kept in the browser, as `{ range, type }` for a
@@ -253,6 +255,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   ] : [];
   const kpiTile = ([label, figure], i, extra = '') => `<div class="kpi${extra}"><dt><button type="button" class="kpi-open" data-kpi="${kpiKeys[i]}" aria-haspopup="dialog">${label}</button>${kpiKeys[i] === 'hours' ? HOURS_METHOD_INFO : ''}</dt><dd>${figure}</dd></div>`;
   const kpiPod = `<section class="kpi-pod">${sectionHead(3, 'Key Performance Indicators')}<dl class="kpi-grid">${kpiFigures.map((x, i) => kpiTile(x, i)).join('')}${kpiDerived.map((x, i) => kpiTile(x, i + 4, ' kpi-derived')).join('')}${kpiCost.map((x, i) => kpiTile(x, i + 7, ' kpi-cost')).join('')}</dl><dialog class="kpi-details kpi-figure-details" aria-labelledby="kpi-details-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="kpi-details-title"></h2><div class="kpi-details-body"></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></section>`;
+  // The video button is an admin's: the server refuses everyone else, and the page does not draw it for them.
+  const canFilm = me?.kind === 'human' && canEditMembers === true;
   const typePicked = r.types.find((k) => k.key === r.type);
   const scopeNote = typePicked ? `<p class="type-scope">Showing ${escapeHtml(typePicked.label)} tasks only, except By Type, Efficiency, Suggestions and Merge Conflicts, which count every type.</p>` : '';
   const open = r.open.map((s) => `<tr data-stage="${escapeHtml(s.status)}"><td class="status">${escapeHtml(s.status)}</td><td class="count">${Number(s.count)}</td></tr>`).join('');
@@ -261,7 +265,7 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   const frames = TIMEFRAMES.map((t) => `<option value="${t.key}"${t.key === range.preset ? ' selected' : ''}>${t.label}</option>`).join('');
   main.innerHTML = `
     <div class="report-head"><div class="report-title"><h1>Reporting</h1></div>
-    <form class="report-scope">${renderFilterBar({
+    <div class="report-bar"><form class="report-scope">${renderFilterBar({
     project: renderProjectPicker(projects, r.project, { all: true }),
     pickers: [
       `<label class="type-picker">Type: <select id="report-type"><option value="">Any</option>${r.types.map((k) => `<option value="${escapeHtml(k.key)}"${k.key === r.type ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}</select></label>`,
@@ -269,7 +273,8 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
       `<label class="date-picker">Start Date: <input type="date" id="report-from" value="${escapeHtml(range.from)}"></label>`,
       `<label class="date-picker">End Date: <input type="date" id="report-to" value="${escapeHtml(range.to)}"></label>`,
     ],
-  })}</form></div>
+  })}</form>${canFilm ? filmButtonHtml() : ''}</div></div>
+    ${canFilm ? filmPlayerHtml() : ''}
     ${scopeNote}
     <p class="quiet custom-range-note"${problem ? '' : ' hidden'}>${escapeHtml(problem ?? '')}</p>
     <h2>Task Productivity</h2>
@@ -348,6 +353,14 @@ export async function drawReporting(chosen, range = timeframeOf('month'), type =
   wireKpiPopups(main.querySelector('.kpi-pod'), f, range, r.type, costs, me?.kind === 'human' && canEditMembers === true);
   wireSectionInfo(main);
   wireWeekly(main.querySelector('.weekly-reports'));
+  if (canFilm) {
+    wireFilm(main, {
+      current: filmFiltersOf({ project: r.project, type: r.type, range }),
+      problem,
+      name: (f) => filmName(f, new Map(projects.map((x) => [x.slug, x.name])), r.types),
+      isCurrent: stillMine,
+    });
+  }
   const chart = main.querySelector('.productivity-chart');
   if (f && chart) {
     const off = chartOff;
@@ -711,6 +724,158 @@ function sectionHead(level, name) {
   const id = infoId(name);
   return `<div class="section-head"><h${level}>${escapeHtml(name)}</h${level}><button type="button" class="section-info" aria-haspopup="dialog" aria-label="About ${escapeHtml(name)}" title="About ${escapeHtml(name)}">${INFO_ICON}</button>`
     + `<dialog class="kpi-details section-info-dialog" aria-labelledby="${id}"><button type="button" class="close" aria-label="Close">×</button><h2 id="${id}">${escapeHtml(name)}</h2><div class="kpi-details-body"><p>${escapeHtml(SECTION_INFO[name])}</p></div><div class="row"><button type="button" class="btn">Close</button></div></dialog></div>`;
+}
+
+/** The filters the page shows, as the server's start call takes them. */
+export function filmFiltersOf({ project, type, range }) {
+  const all = range.preset === 'all';
+  return { project: project || null, type: type || null, all, from: all ? null : range.from, to: all ? null : range.to };
+}
+
+/** Does a kept film (or the film being made) carry exactly these filters? */
+export function filmMatches(film, f) {
+  return (film.project ?? null) === f.project && (film.type ?? null) === f.type && Boolean(film.all) === f.all && (f.all || (film.from === f.from && film.to === f.to));
+}
+
+/** A film's filters in plain words: project, type and dates. */
+export function filmName(f, names, types) {
+  const project = f.project ? (names.get(f.project) ?? f.project) : 'All Projects';
+  const type = f.type ? (types.find((t) => t.key === f.type)?.label ?? f.type) : 'every type';
+  return `${project}, ${type}, ${f.all ? 'All Time' : `${f.from} to ${f.to}`}`;
+}
+
+/**
+ * What the video button shows. `state` is the server's answer (null until
+ * it comes), `current` the filters showing, `problem` the page's own reason
+ * the dates cannot be used (or null). A film being made shows whatever the
+ * filters say, because only one is made at a time.
+ */
+export function filmView({ state, current, problem, name }) {
+  if (!state) return { mode: 'checking', text: '', title: 'Checking for a Pipeline Video' };
+  if (state.making) {
+    const percent = Math.round(state.making.percent);
+    const which = state.making.filters ? ` for ${name(state.making.filters)}` : '';
+    return { mode: 'making', text: `${percent}%`, title: `Making the Pipeline Video${which}: ${percent}% done` };
+  }
+  const kept = state.films.find((x) => filmMatches(x, current));
+  if (kept) return { mode: 'play', text: '', title: `Play the Pipeline Video for ${name(current)}`, film: kept };
+  if (problem) return { mode: 'disabled', text: '', title: problem };
+  return { mode: 'make', text: '', title: `Make a Pipeline Video for ${name(current)}` };
+}
+
+const FILM_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 6h10a2 2 0 0 1 2 2v1.6l5-3v10.8l-5-3V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>';
+const PLAY_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7 4.5v15l13-7.5z"/></svg>';
+
+/** The button just right of the filter bar; wireFilm fills in its state. */
+export function filmButtonHtml() {
+  return '<button type="button" class="film-button" data-mode="checking" aria-label="Checking for a Pipeline Video" title="Checking for a Pipeline Video" aria-live="polite"></button>';
+}
+
+/** The player: the film, its caption, Download and Make Again, and the other kept films. */
+export function filmPlayerHtml() {
+  return '<dialog class="kpi-details film-player" aria-labelledby="film-player-title"><button type="button" class="close" aria-label="Close">×</button><h2 id="film-player-title">Pipeline Video</h2><div class="film-player-body"></div></dialog>';
+}
+
+/** The player's inside for one film; every typed or stored word is escaped. */
+export function filmPlayerBody(film, others, name) {
+  const link = (x, kind) => `/films/${encodeURIComponent(x.id)}/${kind}`;
+  const list = others.length
+    ? `<h3>Other Kept Films</h3><ul class="film-others">${others.map((x) => `<li><button type="button" class="link film-pick" data-film="${escapeHtml(x.id)}">${escapeHtml(name(x))}</button> <span class="quiet">made ${escapeHtml(when(x.madeAt))}</span></li>`).join('')}</ul>`
+    : '';
+  return `<p class="film-caption">${escapeHtml(film.caption || name(film))}</p>`
+    + `<video class="film-video" controls preload="metadata" src="${link(film, 'play')}"></video>`
+    + `<p class="quiet film-made">Made ${escapeHtml(when(film.madeAt))}. Closing count: ${Number(film.closingCount)}.</p>`
+    + `<p class="film-result" role="status"></p>`
+    + `<div class="row"><a class="btn film-download" href="${link(film, 'download')}" download>Download</a><button type="button" class="btn film-again">Make Again</button></div>${list}`;
+}
+
+let filmTimer = null;
+/** The failure already shown, by its time, so a poll never says it twice. */
+let filmFailureShown = null;
+
+/**
+ * The video button and player. State comes from the server (never kept in
+ * the page), is checked every few seconds while a film is being made, and
+ * only the button's own inside is redrawn, so an open dialog or half-typed
+ * note survives. The checking stops when the page is left.
+ */
+function wireFilm(root, { current, problem, name, isCurrent }) {
+  clearTimeout(filmTimer);
+  const button = root.querySelector('.film-button');
+  const dialog = root.querySelector('dialog.film-player');
+  const body = dialog.querySelector('.film-player-body');
+  let state = null;
+  let wasMaking = false;
+  let busy = false;
+  const readState = () => api('GET', '/films', undefined, { unrecorded: true, limited: true });
+  const draw = () => {
+    const view = filmView({ state, current, problem, name });
+    button.dataset.mode = view.mode;
+    button.title = view.title;
+    button.setAttribute('aria-label', view.title);
+    button.setAttribute('aria-disabled', String(view.mode === 'disabled' || view.mode === 'checking'));
+    button.innerHTML = view.mode === 'making' ? `<span class="film-percent">${escapeHtml(view.text)}</span>` : view.mode === 'play' ? PLAY_ICON : FILM_ICON;
+    if (view.mode === 'making') button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy');
+  };
+  const note = (text, kind = 'error') => showMessage({ kind, text });
+  const apply = (next) => {
+    const finished = wasMaking && !next.making;
+    state = next;
+    wasMaking = Boolean(next.making);
+    if (next.failed && next.failed.at !== filmFailureShown && (finished || filmFailureShown === null)) {
+      filmFailureShown = next.failed.at;
+      note(next.failed.reason);
+    } else if (next.failed) filmFailureShown = next.failed.at;
+    else if (finished && next.films[0]) {
+      const made = next.films[0];
+      if (!filmMatches(made, current)) note(`The pipeline video for ${name(made)} is ready. Change the filters to match it, and the button plays it.`, 'success');
+    }
+    draw();
+  };
+  const tick = async () => {
+    if (!isCurrent()) return;
+    try { apply(await readState()); } catch (err) { if (err instanceof SignedOut || !isCurrent()) return; }
+    if (isCurrent() && state?.making) filmTimer = setTimeout(tick, FILM_POLL_MS);
+  };
+  const start = async (filters) => {
+    if (busy) return;
+    busy = true;
+    try {
+      apply(await api('POST', '/films', filters));
+    } catch (err) {
+      if (err instanceof SignedOut) return;
+      note(err instanceof Refused ? err.message : `The film could not be started: ${err.message}`);
+      try { apply(await readState()); } catch { /* the button keeps what it showed */ }
+    } finally {
+      busy = false;
+    }
+    if (isCurrent() && state?.making) { clearTimeout(filmTimer); filmTimer = setTimeout(tick, FILM_POLL_MS); }
+  };
+  const show = (film) => {
+    const others = (state?.films ?? []).filter((x) => x.id !== film.id);
+    body.innerHTML = filmPlayerBody(film, others, name);
+    body.querySelector('.film-again').addEventListener('click', async () => {
+      dialog.close();
+      await start({ project: film.project ?? null, type: film.type ?? null, from: film.from ?? null, to: film.to ?? null, all: Boolean(film.all) });
+    });
+    for (const pick of body.querySelectorAll('.film-pick')) pick.addEventListener('click', () => show(state.films.find((x) => x.id === pick.dataset.film) ?? film));
+    if (!dialog.open) dialog.showModal();
+  };
+  // Closing the player stops the film: the video lets go of its file.
+  dialog.addEventListener('close', () => {
+    const video = body.querySelector('video');
+    if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+    body.innerHTML = '';
+  });
+  dialog.querySelector('button.close').addEventListener('click', () => dialog.close());
+  button.addEventListener('click', () => {
+    const view = filmView({ state, current, problem, name });
+    if (view.mode === 'play') show(view.film);
+    else if (view.mode === 'make') start(current);
+    else if (view.mode === 'making') note(view.title, 'success');
+  });
+  draw();
+  tick();
 }
 
 /** Open each section's popup from its "i" button; × and Close shut it. */

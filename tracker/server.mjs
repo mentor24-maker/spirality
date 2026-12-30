@@ -106,6 +106,7 @@ import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromD
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
+import { filmDirOf, filmState, startFilm, findFilm, filmReply, pipeFilm, describeFilters } from './films.mjs';
 import { boardOf, everyProjectBoardOf, everyProjectTopicsOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { createHangups } from './hangups.mjs';
@@ -392,7 +393,7 @@ const WEB_FILES = Object.freeze({
  * injected script would not run even if escaping ever missed one.
  */
 const PAGE_HEADERS = Object.freeze({
-  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' http: https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' http: https: data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'cache-control': 'no-cache',
@@ -858,7 +859,7 @@ export const CLOSE_PHRASE = busRelayPlan.CLOSE_PHRASES[0];
 /** The word the Go button posts: the one an intake card asks for (GO_PHRASE in lib/busRelayPlan.js). */
 export const GO_PHRASE = busRelayPlan.GO_PHRASE;
 
-export function createHandler(store, { log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, readSqlFile = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, projectCheck = false, projectCheckTimeoutMs = CHECK_TIME_LIMIT_MS, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, aiAccounts = null, running = { commit: null, startedAt: null } } = {}) {
+export function createHandler(store, { films = null, log = () => {}, notifier = null, defaultProject = null, mergePhrase = null, closePhrase = null, goPhrase = null, accountMail = null, setup = null, now = Date.now, publicUrl = null, pipeline = null, docsDir = DOCS_DIR, commandsRoot = REPO_ROOT, readPrState = null, readMainRuns = null, readCodeSize = null, readSqlFile = null, ownProject = null, newestRelease = null, waker = null, healthSources = null, suggest = {}, claudeCommand = 'claude', suggestTimeoutMs = SUGGEST_TIME_LIMIT_MS, claudeToken = null, projectCheck = false, projectCheckTimeoutMs = CHECK_TIME_LIMIT_MS, titleRunCap = TITLE_RUN_CAP, topFive = null, localModel = null, accountSwitch = null, aiAccounts = null, running = { commit: null, startedAt: null } } = {}) {
   /**
    * This machine's lanes as the page data reads them, `{ slug, stages }`
    * (pipelineOf), or null when this tracker reads no logs or they cannot be
@@ -1754,6 +1755,40 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       } catch (err) {
         if (err instanceof StoreError && err.code === 'write-failed') throw new HttpError(500, err.code, err.message);
         throw err;
+      }
+    }
+
+    // Dane's page: the Reporting page's video button (tracker/films.mjs). An
+    // admin's only, signed in as a person: every one of the four calls
+    // refuses a member, a machine and anyone signed out with a 403.
+    //   GET  /films               the film being made, a failure, and the kept films
+    //   POST /films               start one: { project, type, from, to } or { all: true }
+    //   GET  /films/<id>/play     the film, in parts when asked (Range)
+    //   GET  /films/<id>/download the same, saved as a file
+    if (parts[0] === 'films' && (parts.length === 1 || (parts.length === 3 && (parts[2] === 'play' || parts[2] === 'download')))) {
+      if (me.kind !== 'human') throw new HttpError(403, 'admin-only', 'only an admin, signed in as a person, can make or watch pipeline videos.');
+      requireAdmin(me, 'make or watch pipeline videos');
+      if (!films) throw new HttpError(503, 'films-off', 'this tracker is not set up to make videos.');
+      if (parts.length === 1 && method === 'GET') return [200, filmState(films.dir, { now })];
+      if (parts.length === 1 && method === 'POST') {
+        const body = await readJson(req);
+        try {
+          const started = startFilm(films.dir, {
+            filters: { project: body.project || null, type: body.type || null, from: body.from || null, to: body.to || null, all: body.all === true },
+            db: films.db, projects: store.listProjects(), now, log, script: films.script,
+          });
+          return [202, { started: true, ...started, ...filmState(films.dir, { now }) }];
+        } catch (err) {
+          if (err?.status === 409) throw new HttpError(409, 'film-running', err.message, { making: err.making });
+          if (err?.status === 400) throw new HttpError(400, 'bad-field', err.message);
+          if (err?.status === 500) throw new HttpError(500, 'film-not-started', err.message);
+          throw err;
+        }
+      }
+      if (parts.length === 3 && method === 'GET') {
+        const film = findFilm(films.dir, parts[1]);
+        if (!film) throw new HttpError(404, 'unknown-film', 'there is no kept film with that id.');
+        return filmReply(film, { range: req.headers.range, download: parts[2] === 'download' });
       }
     }
 
@@ -2851,7 +2886,9 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       }
       const [code, body, write, file] = await route(req, me, url);
       status = code;
-      if (file) {
+      if (file?.stream) {
+        pipeFilm(res, code, file);
+      } else if (file) {
         const { body: bytes, ...headers } = file;
         res.writeHead(code, headers);
         res.end(bytes);
@@ -2979,10 +3016,10 @@ export function readRunningCommit({ cwd, log = () => {}, now = Date.now, run = e
 }
 
 /** Start a server on `port` (0 = any free port) against an open store. Resolves to the http.Server. */
-export function startServer({ store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, readSqlFile, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts, running, hangupsOn = false, runningFrom = REPO_ROOT }) {
+export function startServer({ films, store, port, host = '127.0.0.1', log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, readSqlFile, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts, running, hangupsOn = false, runningFrom = REPO_ROOT }) {
   // The server's own start passes `running`, read before Doppler is asked; this read is the fallback for tests and tools.
   const loaded = running ?? readRunningCommit({ cwd: runningFrom, log, now });
-  const handle = createHandler(store, { running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, readSqlFile, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts });
+  const handle = createHandler(store, { films, running: loaded, log, notifier, defaultProject, mergePhrase, closePhrase, goPhrase, accountMail, setup, now, publicUrl, pipeline, docsDir, commandsRoot, readPrState, readMainRuns, readCodeSize, readSqlFile, ownProject, newestRelease, waker, healthSources, suggest, claudeCommand, suggestTimeoutMs, claudeToken, projectCheck, projectCheckTimeoutMs, titleRunCap, topFive, localModel, accountSwitch, aiAccounts });
   if (hangupsOn) handle.hangups.start();
   const server = createServer(keepServing(handle, log));
   return new Promise((resolve, reject) => {
@@ -3227,7 +3264,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const cfg = loadProjectConfig();
       accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg), recordFiles: () => allRecordFilesOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
-    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), hangupsOn: true, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), readSqlFile: ghFileText(), ownProject, running,
+    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, films: { dir: filmDirOf({ db: resolve(db) }), db: resolve(db) }, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), hangupsOn: true, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), readSqlFile: ghFileText(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),

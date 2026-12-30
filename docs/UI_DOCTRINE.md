@@ -278,7 +278,7 @@ chips' `remove-tag` ×), a dialog's corner × (`close`), the message strip's ×
 (`message-close`, section 7), a table heading's
 `sort`, "Forgot Password?" written as a link (`link`), a Console tile's
 feature chip (`feature-pick`), a Reporting KPI figure's label (`kpi-open`), an entry in the Tasks by
-Day chart's key (`key`), the Pipeline Status pod (`pipeline-pod`), the round link icon between Queued tiles on the Console (`link-icon`), and the star after a ticket's title that offers three better titles (`title-star`).
+Day chart's key (`key`), the Pipeline Status pod (`pipeline-pod`), the round link icon between Queued tiles on the Console (`link-icon`), the star after a ticket's title that offers three better titles (`title-star`), and the video icon just right of Reporting's filter bar (`film-button`, SP-878).
 A new exception is added to that list, with its reason, in the same pull
 request; anything else takes a kind.
 
