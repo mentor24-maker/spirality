@@ -38,12 +38,13 @@ test('every page with a project picker draws it through the one shared renderPro
     assert.match(source(file), /renderProjectPicker\(/, `${page} (${file}) draws the shared picker`);
   }
   // A <select> whose options are a list of projects, built by hand. The one
-  // allowed is the Add Task box's "which project does this go into" field
-  // (id add-project), which is a form field, not a filter.
+  // allowed are two "which project does this go into" form fields, not
+  // filters: the Add Task box's (id add-project) and, in All Projects, the
+  // Topics page's Add Topic and Add Tag forms (SP-789).
   const handBuilt = /<select\b([^>]*)>(?:<option[^>]*>[^<]*<\/option>)*\$\{[\w.]*projects\.map\(/g;
   for (const [file, text] of Object.entries(webSources())) {
     for (const m of text.matchAll(handBuilt)) {
-      assert.match(m[1], /id="add-project"/, `${file} builds its own project picker: ${m[0].slice(0, 80)}`);
+      assert.match(m[1], file === 'render-topics.mjs' ? /id="\$\{id\}"/ : /id="add-project"/, `${file} builds its own project picker: ${m[0].slice(0, 80)}`);
     }
   }
   assert.doesNotMatch(source('page-reporting.mjs'), /report-project/, 'Reporting\'s own picker is gone');

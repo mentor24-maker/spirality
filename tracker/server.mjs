@@ -106,7 +106,7 @@ import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromD
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
 import { SOURCE as IMPORT_SOURCE } from './import.mjs';
-import { boardOf, everyProjectBoardOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
+import { boardOf, everyProjectBoardOf, everyProjectTopicsOf, consoleOf, lookupTickets, PRIORITIES, prToCheck, prsToCheck, projectDetailsOf, projectOverviewOf, projectsList, readSearchFilters, recentTasksOf, RECENT_LIMITS, RECENT_RANGES, reportsOf, REPORT_TYPES, searchTickets, stageColoursOf, threadOf, commentAuthorOf, waitingFor, busUnseen, pipelineControlsOf } from './pageData.mjs';
 import { ghPrState, prStateCache } from './prState.mjs';
 import { createHangups } from './hangups.mjs';
 import { ghMainRuns, mainRunsCache } from './ciState.mjs';
@@ -1936,6 +1936,13 @@ export function createHandler(store, { log = () => {}, notifier = null, defaultP
       const only = scopeOf(me);
       const prStates = await prStatesOf(prsToCheck(store, { only }));
       return [200, everyProjectBoardOf(store, { only, viewerId: me.id, prStates, hangups })];
+    }
+
+    // The Topics page's All Projects: every visible project's topics and
+    // tags in one read, narrowed by the same scopeOf(me) check; each row
+    // names its project. Changes still go to each row's own project route.
+    if (parts.length === 2 && parts[0] === 'all-projects' && parts[1] === 'topics' && method === 'GET') {
+      return [200, everyProjectTopicsOf(store, { only: scopeOf(me) })];
     }
 
     // The Docs page's Task Files table: every file on the project's

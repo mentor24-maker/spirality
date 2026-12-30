@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable } from './web/render.mjs';
+import { renderTopics, renderTopicEditRow, topicDeleteQuestion, renderTagEditRow, tagDeleteQuestion, tagAddressable, tagKey, topicWords } from './web/render.mjs';
 import { pageScript } from './pageScripts.mjs';
 import { WEB } from './webTestKit.mjs';
 
@@ -68,7 +68,7 @@ test('each Topics row has Edit and Delete; Edit draws the row as Name and Descri
 test('the Topics page refuses a blank name before sending, asks before a delete, and says it worked only when the read-back shows it (SP-308)', () => {
   const app = pageScript();
   const wire = app.slice(app.indexOf('function wireTopicRows'), app.length);
-  assert.match(app, /wireTopicRows\(project, topics, topicsPath, say, again\);/);
+  assert.match(app, /wireTopicRows\(project, topics, say, again\);/);
   assert.ok(wire.indexOf("if (!name) return say('Not saved: a topic needs a name.', true);") < wire.indexOf("api('PATCH'"), 'a blank name is refused before anything is sent');
   const askedAt = wire.indexOf('askFirst({ question: topicDeleteQuestion(topic)');
   assert.ok(askedAt > -1, 'the delete question is in the source');
@@ -129,8 +129,8 @@ test('the Tags half lists the tags it is given in their order, each with its des
 test('the Topics page reads the project\'s tags from its tags route, and unread tags leave the topics working (SP-307, SP-309)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawTopics'), app.length);
-  assert.match(draw, /const tagsPath = `\/projects\/\$\{encodeURIComponent\(project\.slug\)\}\/tags`;/);
-  assert.match(draw, /api\('GET', tagsPath\)\.then\(\(r\) => \(Array\.isArray\(r\?\.tags\) \? r\.tags : null\), \(err\) => \{ if \(err instanceof SignedOut\) throw err; return null; \}\)/);
+  assert.match(app, /const tagsPathOf = \(slug\) => `\/projects\/\$\{encodeURIComponent\(slug\)\}\/tags`;/);
+  assert.match(draw, /api\('GET', tagsPathOf\(project\.slug\)\)\.then\(\(r\) => \(Array\.isArray\(r\?\.tags\) \? r\.tags : null\), \(err\) => \{ if \(err instanceof SignedOut\) throw err; return null; \}\)/);
   assert.match(draw, /renderTopics\(\{ projects, project, topics, tags \}/);
 });
 
@@ -157,7 +157,7 @@ test('Add Tag refuses a blank name before sending, and says a create worked only
   assert.ok(draw.indexOf("a tag needs a name") < draw.indexOf("api('POST', tagsPath"), 'refused before anything is sent');
   assert.match(draw, /api\('GET', tagsPath, undefined, \{ unrecorded: true \}\)/, 'the list is read back');
   assert.match(draw, /const listed = back\?\.tags\?\.some\(\(t\) => t\.name === made\.name && t\.count === 0\);/);
-  assert.match(draw, /again\(listed \? `Created the tag \$\{made\.name\} in \$\{project\.name\}\.` : `The tracker said the tag \$\{made\.name\} was created, but /);
+  assert.match(draw, /again\(listed \? `Created the tag \$\{made\.name\} in \$\{into\.name\}\.` : `The tracker said the tag \$\{made\.name\} was created, but /);
   assert.match(draw, /, !listed, 'tag'\);/, 'a failed read-back opens Add Tag again');
 });
 
@@ -186,13 +186,13 @@ test('each Tags row has Edit and Delete; Edit draws the row as Name and Descript
 test('the Tags rows refuse a blank name before sending, ask before a delete, and say it worked only when the read-back shows it (SP-310)', () => {
   const app = pageScript();
   const wire = app.slice(app.indexOf('function wireTagRows'), app.indexOf('/**\n * SP-308: each Topics row'));
-  assert.match(app, /if \(Array\.isArray\(tags\)\) wireTagRows\(project, tags, tagsPath, say, again\);/, 'wired only when the tags were read');
+  assert.match(app, /if \(Array\.isArray\(tags\)\) wireTagRows\(project, tags, say, again\);/, 'wired only when the tags were read');
   assert.ok(wire.indexOf("if (!name) return say('Not saved: a tag needs a name.', true);") < wire.indexOf("api('PATCH'"), 'a blank name is refused before anything is sent');
   const askedAt = wire.indexOf('askFirst({ question: tagDeleteQuestion(tag)');
   assert.ok(askedAt > -1, 'the delete question is in the source');
   assert.ok(askedAt < wire.indexOf("api('DELETE'"), 'asks before deleting');
   assert.ok(wire.indexOf('if (unsendable(tag))') < wire.indexOf("api('PATCH'") && wire.lastIndexOf('if (unsendable(tag))') < wire.indexOf("api('DELETE'"), 'a dot-only name is never sent');
-  assert.match(wire, /const pathOf = \(name\) => `\$\{tagsPath\}\/\$\{encodeURIComponent\(name\)\}`;/, 'the name is encoded into the address');
+  assert.match(wire, /const pathOf = \(tag\) => `\$\{tagsPathFor\(tag\)\}\/\$\{encodeURIComponent\(tag\.name\)\}`;/, 'the name is encoded into the address');
   assert.match(wire, /listed && oldGone && listed\.description === description && listed\.count === tag\.count/, 'an edit is checked against the list read back');
   assert.match(wire, /const stillThere = !back \|\| back\.tags\?\.some\(\(x\) => x\.name === tag\.name\);/, 'a delete is checked against the list read back');
   assert.match(wire, /again\(stillThere[\s\S]*, stillThere, 'tag'\);/);
@@ -209,9 +209,12 @@ test('the Topics page refuses a blank name before sending, and says a create wor
   assert.match(draw, /localStorage\.setItem\(PROJECT_KEY, chosen\.slug\)/, 'picking a project here selects it');
 });
 
-test('Topics, Docs and API Usage draw one project; with All Projects remembered they draw the first, the header names it, and All Projects stays remembered (SP-429)', () => {
+test('Docs and API Usage draw one project; with All Projects remembered they draw the first, the header names it, and All Projects stays remembered (SP-429)', () => {
   const app = pageScript();
-  for (const [page, fn] of [['Topics', 'drawTopics'], ['Docs', 'drawDocs'], ['API Usage', 'drawUsage']]) {
+  // SP-789: Topics draws every project when All Projects is remembered, and projectToDraw otherwise.
+  const topicsDraw = /async function drawTopics\(([^)]*)\) \{([\s\S]*?)\n\}/.exec(app)[2];
+  assert.match(topicsDraw, /const all = savedProject\(\) === ALL_PROJECTS;\s*const project = all \? null : projectToDraw\(projects\);/);
+  for (const [page, fn] of [['Docs', 'drawDocs'], ['API Usage', 'drawUsage']]) {
     const draw = new RegExp(`async function ${fn}\\(([^)]*)\\) \\{([\\s\\S]*?)\\n\\}`).exec(app)[2];
     assert.match(draw, /const project = projectToDraw\(projects\);/, page);
     assert.doesNotMatch(draw, /\?\? projects\[0\]/, `${page} picks through projectToDraw only`);
@@ -262,4 +265,44 @@ test('the Topics page loads the kept search before a new row can be hidden by it
   assert.match(page, /const clearSearchHiding = \(state, key, words\) => \{\s*heldText\(state, key\);/);
   assert.match(page, /afterDraw: \(body\) => restoreEdits\(body, editing, 'form\.edit-tag', 'tag'\)/);
   assert.match(page, /afterDraw: \(body\) => restoreEdits\(body, editing, 'form\.edit-topic', 'topic'\)/);
+});
+
+test('All Projects on the Topics page: the picker offers it first, each row and edit row names its project, the add forms ask which project, and a same-named tag in two projects is two rows (SP-789)', () => {
+  const projects = [{ slug: 'alpha', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }];
+  const topics = [{ id: 2, project: 'beta', projectName: 'Beta', name: 'Billing', description: '', createdByName: 'Dane', createdAt: 't', tickets: 0 }];
+  const tags = [
+    { name: 'ui', project: 'alpha', projectName: 'Alpha', description: '', count: 1 },
+    { name: 'ui', project: 'beta', projectName: 'Beta', description: '', count: 2 },
+  ];
+  const html = renderTopics({ projects, project: null, topics, tags }, { timeOf: String });
+  assert.match(html, /<option value="" selected>All Projects<\/option>/, 'All Projects first and chosen');
+  assert.match(html, /<th class="project"><button type="button" class="sort" data-sort="project">Project<\/button><\/th>/, 'a sortable Project heading');
+  assert.match(html, /<td class="project">Beta<\/td>/);
+  assert.match(html, /id="topic-project" name="project"><option value="">Pick a Project<\/option>/);
+  assert.match(html, /id="tag-project" name="project"><option value="">Pick a Project<\/option>/);
+  assert.equal(tagKey(tags[0]) === tagKey(tags[1]), false, 'two rows, told apart by project');
+  assert.equal([...html.matchAll(/data-edit-tag="/g)].length, 2);
+  assert.match(renderTagEditRow(tags[0]), /colspan="5"/);
+  assert.match(renderTopicEditRow(topics[0]), /colspan="6"/);
+  assert.match(topicDeleteQuestion(topics[0]), /^Delete the topic Billing from Beta\? /);
+  assert.deepEqual(topicWords(topics[0]).includes('Beta'), true, 'Search finds a project by name');
+  // One project picked: no Project column or picker, and All Projects is offered, unchosen.
+  const one = renderTopics({ projects, project: projects[0], topics: [], tags: [] }, { timeOf: String });
+  assert.doesNotMatch(one, /data-sort="project"|Pick a Project/);
+  assert.match(one, /<option value="">All Projects<\/option>/);
+  // The page refuses a create until a project is picked, before anything is sent.
+  const draw = pageScript();
+  assert.ok(draw.indexOf("pick a project for the topic first") < draw.indexOf("api('POST', topicsPath"));
+  assert.ok(draw.indexOf("pick a project for the tag first") < draw.indexOf("api('POST', tagsPath"));
+});
+
+test("with one project picked, a topic that carries its project slug (as the store returns it) draws no Project cell and a 5-column edit row (SP-789)", () => {
+  const projects = [{ slug: "alpha", name: "Alpha" }];
+  const topic = { id: 3, project: "alpha", name: "Notifications", description: "d", createdByName: "Dane", createdAt: "x", tickets: 0 };
+  const html = renderTopics({ projects, project: projects[0], topics: [topic], tags: [] }, { timeOf: String });
+  const headings = [...html.match(/<table class="projects topic-list"><thead>(.*?)<\/thead>/s)[1].matchAll(/<th[ >]/g)].length;
+  const row = html.match(/<tr[^>]*>(?:(?!<\/tr>).)*Notifications.*?<\/tr>/s)[0];
+  assert.equal([...row.matchAll(/<td[ >]/g)].length, headings, "a row has as many cells as there are headings");
+  assert.doesNotMatch(row, /class="project"/);
+  assert.match(renderTopicEditRow(topic), /colspan="5"/);
 });

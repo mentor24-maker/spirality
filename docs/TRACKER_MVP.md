@@ -198,7 +198,10 @@ account_links  token hash, purpose (setup|invite|reset), email, actor,
   (required), a description, who made it and when, in the `topics` table.
   The **Topics** page (`/topics`, in the top menu after Tasks) lists the
   picked project's topics, newest first (Name, Description, Created By,
-  Created), and has a **Create Topic** form; each row has **Edit** (its Name
+  Created), and has a **Create Topic** form (with **All Projects** picked, which
+  the dropdown offers first, it lists every visible project's topics and tags
+  together with a sortable **Project** column, and each add form asks which
+  project; SP-789); each row has **Edit** (its Name
   and Description) and **Delete**, which asks first, naming how many tasks
   carry it (`tracker/web/page-topics.mjs`, SP-308). Behind it, `GET` and
   `POST /projects/<slug>/topics` list and make them, and `PATCH` and
@@ -365,6 +368,7 @@ answers are JSON (structured text programs read).
 | `POST /signout` | **no token**: ends the cookie's session and clears the cookie |
 | `POST /account/forgot` | **no token**: `{ email }` → the same answer whether or not the email has an account; an account's email is sent a 1-hour `reset` link through Resend after the answer has gone back. Sent with an outside site's own token (`authorization: Bearer <site token>`), the link opens `<site's page>?link=<token>`; with any other token or none, the tracker's set-password page; the answer is the same either way. The log says whether it went, never the link or the email |
 | `GET /documentation` | for the Docs page: every `.md` file in this repository's `docs/` folder and its subfolders, `{ files: [{ path, title }] }`, the folder's own files first. `GET /documentation/<path>` answers one, `{ path, title, text }`; a path outside `docs/` (`..`, absolute, a link out) or not a `.md` file is 404 and reads nothing |
+| `GET /all-projects/topics` | for the Topics page's All Projects: `{ topics, tags }`, every project the caller may see (an admin or a loop sees all, anyone else only their own projects, the same `scopeOf` check as `GET /all-projects/board`), each row also naming its `project` slug and `projectName`. Topics are newest first across projects; tags are alphabetical, and a tag used in two projects is two rows, one per project, each with its own `count`. Changes still go to each row's own `/projects/<slug>/topics` or `tags` route (SP-789) |
 | `GET /projects/:slug/attachments` | for the Docs page: every file on the project's tickets, newest first, `{ project, attachments: [{ id, ticket, ticketName, name, type, size, addedBy, addedByName, createdAt }] }`, never the bytes. A project the caller is not on is 404, the same as one that does not exist |
 | `GET /commands` | for the Docs page's Commands section: `{ commands: [{ name, source, description, steps }] }`, Your commands (`commands/`) then Loop skills (`.claude/skills/`), each by name; `steps` is the `SKILL.md` text below its front matter. No other file is read |
 | `GET /projects/:slug/docs` | the project's context documents, newest first, `{ project, docs: [{ id, project, name, type, size, addedBy, addedByName, createdAt }] }`, never the bytes |
