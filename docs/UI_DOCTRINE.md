@@ -326,6 +326,17 @@ all-green buttons (SP-76) and the Settings page's rounded dark-blue ones
   `wireFilterFit` in `tracker/web/page-filter-fit.mjs`, does it for both pages,
   so another bar can use it.
 
+  **The List's bar turns into an edit bar (SP-854).** It starts with a **Check
+  All** checkbox, and every List row starts with one of its own. While any
+  ticket is ticked, the bar says how many ("3 checked"), the filters give
+  their room to the fields that can be set together (Topic, Type, Priority,
+  Assigned To, each on "—", leave unchanged), Project and Search are greyed
+  out, and **Edit All** (green, it saves) and **Cancel** sit at the right end.
+  The filters keep their choices and come back when nothing is ticked. This
+  bar never folds into the Filters panel: from 1024 to 1279 pixels the greyed
+  Project and Search show their boxes without their words, and stay named for a
+  screen reader.
+
   `tasksHeader` in `tracker/web/app.mjs` draws the first four, and a page never
   writes one of them itself. List, Lanes, the Console, Task Details,
   Waiting on You and Search all use it (SP-733). A row with nothing to show is

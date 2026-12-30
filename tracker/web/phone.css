@@ -131,6 +131,12 @@
   main .tasks-bar :is(.project-picker, .topic-picker, .type-picker, .class-filters label, form.search label) { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); }
   main .tasks-bar form.search, main .tasks-bar .feature-key { grid-column: 1 / -1; }
   body main .tasks-bar :is(select, input) { width: 100% !important; max-width: 100%; }
+  /* The List's checkboxes and edit bar (SP-854): a checkbox keeps its own size, the fields stack like the filters, and the buttons take a row. */
+  body main .tasks-bar input.tick { width: 1.5rem !important; }
+  main .tasks-bar .check-all { min-height: var(--tap-target); }
+  main .tasks-bar .bulk-field { flex-direction: column; align-items: stretch; gap: var(--space-1); }
+  main .tasks-bar .bulk-buttons { grid-column: 1 / -1; margin-left: 0; }
+  main .group :is(th, td).tick { width: 2.5rem; }
   /* Add Task: the Project dropdown is the form's full width, so "Pick a Project" reads whole. */
   body main section.add-task :is(select, textarea, input[type="text"]) { width: 100%; max-width: 100%; }
   /* The Project label sits above its dropdown so the dropdown is the whole width of the form. */

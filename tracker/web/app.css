@@ -783,6 +783,11 @@ details.group { border: 1px solid var(--border-black); border-radius: var(--radi
 /* SP-739: below its narrowest the table scrolls sideways in its wrap, so no column is squeezed away. */
 .group table { table-layout: fixed; min-width: 63rem; }
 .group th.id { width: 5%; }
+/* SP-854: the List's checkboxes, a narrow first column. */
+.group th.tick { width: 2.25rem; }
+.group :is(th, td).tick { box-sizing: border-box; padding-left: 0; padding-right: 0; text-align: center; }
+input.tick { width: 1rem; height: 1rem; margin: 0; vertical-align: middle; cursor: pointer; accent-color: var(--brand-blue); }
+input.tick:disabled { cursor: default; }
 .group td.id { white-space: nowrap; }
 .group td.id a { color: var(--ink-secondary); text-decoration: none; }
 .group td.id a:hover { text-decoration: underline; }
@@ -1511,6 +1516,30 @@ dialog.ask-dialog .row { display: flex; justify-content: flex-end; gap: var(--sp
 .filters-panel .feature-key { margin: 0; }
 /* The Project picker on Search keeps the width of its choices: the Project rule above no longer names an id inside its :is() (an id made it stronger than this one, so a long project name was cut), and this rule is the more specific. */
 .tasks-bar .search-filters select[name] { width: auto; }
+
+/* The List's edit bar (SP-854): while a ticket is ticked the bar is `editing`, the filters give their room to the fields to set, and Edit All and Cancel sit at the right end. It never folds: the held Project and Search narrow instead. */
+.tasks-bar .check-all { display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.tasks-bar .tick-count { font-weight: 700; white-space: nowrap; }
+.tasks-bar .tick-count:empty { display: none; }
+.tasks-bar .bulk-field { display: flex; align-items: center; font-weight: 600; }
+.tasks-bar .bulk-buttons { display: flex; gap: var(--space-2); margin-left: auto; }
+.tasks-bar:not(.editing) :is(.bulk-field, .bulk-buttons) { display: none; }
+.tasks-bar.editing > :is(.topic-picker, .show-picker, .class-filters) { display: none; }
+.tasks-bar.editing > .project-picker select[name="project"] { width: var(--field-w-pick); }
+.tasks-bar.editing > form.search input { width: var(--field-w-pick); }
+/* From 1024 pixels: the held Project and Search show their boxes alone (their labels are still read aloud), and the fields are a little narrower; a cut choice shows whole on hover. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .tasks-bar.editing { gap: var(--space-1); }
+  .tasks-bar.editing > .project-picker { gap: 0; font-size: 0; }
+  .tasks-bar.editing > form.search { gap: 0; }
+  .tasks-bar.editing > form.search label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .tasks-bar.editing > form.search input { width: 4rem; }
+  .tasks-bar.editing .bulk-field select { width: 4rem; }
+}
+/* Check All takes the room the wider Type and Started had from 1280: they keep the standard width until the bar holds both. (The rule that widens them names an id, so only !important outranks it.) */
+@media (min-width: 1280px) and (max-width: 1399px) {
+  .tasks-bar:has(> .check-all) .class-filters :is(select[name="type"], select[name="startedBy"]) { width: var(--field-w-pick) !important; }
+}
 
 /* The star after a ticket's title (SP-775) and the three alternatives under it. */
 .title-star { display: inline-block; vertical-align: middle; margin: 0 0 0 var(--space-2); padding: 0; border: 0; background: none; cursor: pointer; line-height: 0; border-radius: var(--radius-sm); }
