@@ -1,0 +1,154 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/web/app.css">
+<style>
+html,body{width:1920px;height:1080px;overflow:hidden;background:#fff}
+#top{position:absolute;inset:0 0 auto 0;height:56px;background:#000;display:flex;align-items:center;padding:0 24px;color:#fff;font-size:20px;font-weight:600}
+#top img{height:40px;margin-right:auto}
+#side{position:absolute;left:24px;top:76px;width:324px}
+#date{font-size:44px;font-weight:800;line-height:1.05;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+#clock{font-size:22px;color:#475569;margin-top:6px;font-variant-numeric:tabular-nums}
+#ship{font-size:84px;font-weight:800;line-height:1;margin-top:20px;font-variant-numeric:tabular-nums;color:#6e48f9}
+#shipl{font-size:22px;font-weight:600;margin-top:4px}
+#proj{margin-top:16px;position:relative}
+.pr{position:absolute;left:0;right:0;top:0;background:#fff}
+.pr{display:flex;align-items:center;gap:12px;height:var(--row,37px);font-size:20px;font-weight:600;transition:none}
+.pr img{width:28px;height:28px;object-fit:contain;border-radius:6px}.pr b{margin-left:auto;font-variant-numeric:tabular-nums}
+#src{position:absolute;left:368px;top:0;line-height:56px;color:#fff;font-size:20px;font-weight:600;z-index:2}
+#chart{position:absolute;left:16px;top:706px;width:340px;height:322px;box-sizing:border-box;padding:12px 14px 8px}
+#chart .t{font-size:20px;font-weight:700;margin-bottom:4px}
+#chart .chart-key{font-size:15px;gap:16px}
+#cv{display:block;margin-top:8px}
+#mapbox{position:absolute;left:368px;top:68px;width:1536px;height:960px}
+.console-map{width:1536px!important;height:960px;min-width:0}
+.tile .next,.tile .age{display:none!important}
+.tile-facts .stage{float:none!important;display:block;text-align:center}
+.console-map .tile{will-change:left,top}
+.map-area h2{font-size:22px}
+#tl{position:absolute;left:0;top:1036px}
+</style>
+<div id="top"><img src="/web/wordmark.png"><span id="pace"></span></div>
+<div id="side"><div id="date"></div><div id="clock"></div><div id="ship"></div><div id="shipl">Tasks Completed</div><div id="proj"></div></div>
+<div id="src"></div>
+<figure id="chart" class="productivity-chart"><div class="t">Tasks by Day</div><span class="chart-key"><span class="key started">Tasks Created</span><span class="key finished">Tasks Finished</span></span><canvas id="cv" width="310" height="238"></canvas></figure>
+<div id="mapbox"><div class="console-map" id="map"></div></div>
+<canvas id="tl" width="1920" height="44"></canvas>
+<script type="module">
+import {MAP_AREAS,MAP_UNITS,placeArea,renderConsoleTile,renderDetours,tileSizeClass,liveFade} from '/web/render-console.mjs';
+import {stageLook} from '/web/render-common.mjs';
+const D=await (await fetch('/film/timeline.json')).json();
+const FPS=60, FILM=D.seconds, HOLD0=1.5, HOLD1=5, DWELL=.2, TAU=.085, AP=1.5;
+const mid=(s,add=0)=>{const d=new Date(Date.parse(s+'T12:00:00Z')+add*864e5).toISOString().slice(0,10);for(const h of ['06','07']){const t=Date.parse(`${d}T${h}:00:00Z`);if(new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',hour:'numeric',hourCycle:'h23'}).format(t)==='00')return t}};
+const COL={'Requested':'#cc0000','Rework':'#808080','Queued':'#ffd500','Building':'#00cc00','In review':'#03dffc','Needs your input':'#db6300','Ready to launch':'#0033cc','Live':'#6e48f9'};
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+for(const [k,v] of Object.entries(D.colours||{}))if(COL[cap(k)])COL[cap(k)]=v;
+const looks=Object.fromEntries(Object.entries(COL).map(([k,v])=>[k,stageLook(v)]));
+const T=D.tickets.map(t=>({id:t.id,project:t.p,c:t.c,d:t.d,done:t.done,tags:t.tags,s:t.s.map(([a,b])=>[cap(a),b]),k:-1,since:0,x:null})).filter(t=>t.s.length);
+const proj=new Map(D.projects.map(p=>[p.slug,{...p,logo:location.origin+'/film/logos/'+p.slug}]));
+// film-time to history-time: part steady, part by how much was moving (smoothed)
+const all=T.flatMap(t=>t.s.map(x=>x[1])).sort((a,b)=>a-b), t0=D.fromMs, t1=D.toMs, H=36e5, n=Math.ceil((t1-t0)/H);
+const h=new Float64Array(n); for(const a of all)if(a>=t0&&a<=t1)h[Math.min(n-1,Math.floor((a-t0)/H))]++;
+const sm=new Float64Array(n), W=30, SG=10; let ws=0; for(let j=-W;j<=W;j++)ws+=Math.exp(-j*j/2/SG/SG);
+for(let i=0;i<n;i++)for(let j=-W;j<=W;j++)sm[i]+=(h[Math.min(n-1,Math.max(0,i+j))]||0)*Math.exp(-j*j/2/SG/SG)/ws;
+const tot=sm.reduce((a,b)=>a+b,0)||1, steady=.26, cum=[0]; for(let i=0;i<n;i++)cum.push(cum[i]+FILM*(steady/n+(1-steady)*sm[i]/tot));
+function hist(f){if(f<=0)return t0;if(f>=cum[n])return t1;let a=0,b=n;while(b-a>1){const m=(a+b)>>1;cum[m]<=f?a=m:b=m}return t0+(a+(f-cum[a])/(cum[a+1]-cum[a]))*H}
+const filmOf=ms=>{const u=(ms-t0)/H,i=Math.min(n-1,Math.floor(u));return cum[i]+(u-i)*(cum[i+1]-cum[i])};
+const TOTAL=Math.round((HOLD0+FILM+HOLD1)*FPS);
+// static map
+const map=document.getElementById('map');
+map.innerHTML=MAP_AREAS.map(a=>`<section class="map-area coloured" data-area="${a.status}" style="--at-x:${a.x/160};--at-y:${a.y/100};--at-w:${a.w/160};--at-h:${a.h/100};--stage-border:${looks[a.status].border};--stage-tint:${looks[a.status].tint};--stage-text:${looks[a.status].text}"><h2><span class="stage-name">${a.status}</span><span class="count quiet">0</span></h2></section>`).join('')+renderDetours();
+const cnt=Object.fromEntries([...map.querySelectorAll('.map-area')].map(e=>[e.dataset.area,e.querySelector('.count')]));
+const active=new Set(); let ptr=0; const order=T.slice().sort((a,b)=>a.s[0][1]-b.s[0][1]);
+const shipped={}; let shippedAll=0; const more={}; let now=t0, frame=-1;
+const behind=t=>{let n=0;for(let i=t.k+1;i<t.s.length&&t.s[i][1]<=now;i++)n++;return n};
+const dkey=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Denver'});
+const dcache=new Map();const dayNo=ms=>{const q=Math.floor(ms/9e5);let v=dcache.get(q);if(v===undefined){v=Math.round(Date.parse(dkey.format(q*9e5)+'T00:00:00Z')/864e5);dcache.set(q,v)}return v};
+const DAYS=30, bars=new Map(); let scroll=null, topv=5, topn=0;
+const row=d=>{let r=bars.get(d);if(!r)bars.set(d,r={c:0,f:0,hc:0,hf:0});return r};
+const bump=(k,ms,n)=>{row(dayNo(ms))[k]+=n};
+function simChart(){const e=1-Math.exp(-1/FPS/.12),today=dayNo(now);if(scroll==null)scroll=today;scroll+=(today-scroll)*e;topn=0;
+  for(const [d,r] of bars){if(d>today-DAYS&&d<=today)topn=Math.max(topn,r.c,r.f);r.hc+=(r.c-r.hc)*e;r.hf+=(r.f-r.hf)*e}
+  topv+=(Math.max(5,topn)-topv)*(1-Math.exp(-1/FPS/.3))}
+function drawChart(){const g=$('cv').getContext('2d'),Wd=310,H=196,Y=18,sl=Wd/DAYS,b=sl*.4;g.clearRect(0,0,310,238);
+  g.font='700 17px -apple-system, Helvetica';g.fillStyle='#000';g.textAlign='left';g.fillText(String(topn),0,13);
+  g.strokeStyle='#94a3b8';g.setLineDash([3,3]);g.beginPath();g.moveTo(0,Y+.5);g.lineTo(Wd,Y+.5);g.stroke();g.setLineDash([]);
+  g.save();g.beginPath();g.rect(0,Y-2,Wd,H+4);g.clip();
+  for(const [d,r] of bars){const x=Wd-(scroll-d+1)*sl+(sl-2*b)/2;if(x<-sl||x>Wd)continue;
+    const a=Math.min(H,r.hc/topv*H),z=Math.min(H,r.hf/topv*H);g.fillStyle='#000077';g.fillRect(x,Y+H-a,b,a);g.fillStyle='#16a34a';g.fillRect(x+b,Y+H-z,b,z)}
+  g.restore();g.strokeStyle='#475569';g.beginPath();g.moveTo(0,Y+H+.5);g.lineTo(Wd,Y+H+.5);g.stroke();
+  g.font='14px -apple-system, Helvetica';g.fillStyle='#000';g.textAlign='center';
+  for(let d=Math.floor(scroll)-DAYS;d<=scroll+1;d++)if(((d%7)+7)%7===4){const x=Wd-(scroll-d+.5)*sl;if(x>24&&x<Wd-22)g.fillText(new Date(d*864e5).toLocaleString('en-US',{timeZone:'UTC',month:'short',day:'numeric'}),x,Y+H+19)}}
+// Filed in the range: a bar for the day it was filed. Finished in the range: the count, the project's count and a bar for the day it finished (the moment Reporting counts it).
+function filed(t){if(t.c!=null)bump('c',t.c,1)}
+function finished(t){shippedAll++;shipped[t.project]=(shipped[t.project]||0)+1;bump('f',t.done,1)}
+function tally(t){if(t.k===0)filed(t);if(t.d!=null&&t.k===t.d)finished(t)}
+let warming=false;
+function sim(){
+  if(!warming)frame++; const f=warming?-9:frame/FPS; now=warming?t0:hist(f-HOLD0);
+  while(ptr<order.length&&order[ptr].s[0][1]<=now)active.add(order[ptr++]);
+  for(const t of active){
+    while(t.k+1<t.s.length&&t.s[t.k+1][1]<=now&&(warming||t.k<0||f-t.at>=DWELL/Math.max(1,behind(t)/2))){
+      // several moves behind: still visits each stop, one dwell apiece
+      const was=t.status; t.k++; t.status=t.s[t.k][0]; t.stageSince=t.s[t.k][1]; t.at=f;
+      t.sentBack=(t.sentBack||0)+(t.status==='Rework'?1:0);
+      if(!warming)tally(t);
+      if(!warming)break;
+    }
+    if(t.status==='Live'&&t.k===t.s.length-1&&now-t.stageSince>864e5&&f-t.at>1.2){active.delete(t);t.gone=1}
+  }
+  const by={}; for(const t of active)if(t.status)(by[t.status]??=[]).push(t);
+  for(const a of MAP_AREAS){
+    const l=(by[a.status]||[]).sort((p,q)=>p.stageSince-q.stageSince||(p.id<q.id?-1:1)); const pl=placeArea(a,l,now), g=pl.grid; a.status in more||(more[a.status]=null);
+    const at=s=>({tx:a.x+AP+s.col*(g.size+g.gap),ty:a.y+a.head+s.row*(g.size+g.gap),ts:g.size});
+    const e=1-Math.exp(-1/FPS/TAU);
+    const mv=(t,p,hid)=>{t.size=g.size;t.hid=hid;t.fade=a.status==='Live'?liveFade(t,now):1;
+      if(t.x==null){t.x=p.tx;t.y=p.ty;t.sz=p.ts*.4;t.op=0}
+      t.moving=Math.abs(p.tx-t.x)+Math.abs(p.ty-t.y)>.6;
+      t.x+=(p.tx-t.x)*e;t.y+=(p.ty-t.y)*e;t.sz+=(p.ts-t.sz)*e;t.op+=((hid?0:t.fade)-t.op)*e};
+    for(const p of pl.tiles)mv(p.ticket,at(p),false);
+    if(pl.more){const p=at(pl.more);for(const t of pl.more.hidden)mv(t,p,true);more[a.status]={...p,n:pl.more.hidden.length}}else more[a.status]=null;
+    a_count[a.status]=l.length;
+  }
+  simChart();simRows();
+}
+const a_count={}; const els=new Map(), mels={};
+const fmtD=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',month:'long',day:'numeric'}),fmtW=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',weekday:'long'}),fmtH=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',hour:'numeric'});
+const $=i=>document.getElementById(i);
+const pEls=new Map(); const firsts=new Map(); for(const t of order)if(!firsts.has(t.project))firsts.set(t.project,t.s[0][1]);
+for(const [slug] of [...firsts].sort((a,b)=>a[1]-b[1])){const d=document.createElement('div');d.className='pr';d.innerHTML='<img><span></span><b></b>';d.querySelector('img').src=proj.get(slug).logo;d.querySelector('span').textContent=proj.get(slug).name;$('proj').append(d);pEls.set(slug,d)}
+const rowY=new Map();
+// projects ranked by count, highest first; ties keep the order they first appeared
+function simRows(){const v=[...pEls.keys()].filter(s=>now>=firsts.get(s));const ix=new Map(v.map((s,i)=>[s,i]));v.sort((a,b)=>(shipped[b]||0)-(shipped[a]||0)||ix.get(a)-ix.get(b));
+  const e=1-Math.exp(-1/FPS/.14);v.forEach((s,i)=>{rowY.set(s,rowY.has(s)?rowY.get(s)+(i-rowY.get(s))*e:i)})}
+function draw(){
+  for(const [t,e] of els)if(!active.has(t)){e.remove();els.delete(t)}
+  for(const t of active){ if(t.x==null)continue;
+    const key=`${t.status}|${t.sentBack||0}|${tileSizeClass(t.size)}`; let e=els.get(t);
+    if(!e||t.key!==key){const d=document.createElement('div');d.innerHTML=renderConsoleTile(t,proj.get(t.project),now,{size:tileSizeClass(t.size)});const ne=d.firstChild;ne.querySelector('.tile-popup-text')?.remove();ne.removeAttribute('href');
+      const L=looks[t.status],st=ne.querySelector('.stage'),fc=ne.querySelector('.tile-facts');st.classList.add('coloured');st.style.setProperty('--stage-text',L.text);if(t.status!=='Live'){fc.classList.add('filled');fc.style.setProperty('--ribbon-colour',L.border);fc.style.setProperty('--ribbon-fill','.6')}
+      if(e)e.replaceWith(ne);else map.append(ne);e=ne;els.set(t,e);t.key=key}
+    const s=e.style;s.setProperty('--at-x',t.x/160);s.setProperty('--at-y',t.y/100);s.setProperty('--at-size',t.sz/160);s.opacity=t.op;s.zIndex=t.moving?4:2;s.visibility=t.op<.02?'hidden':''}
+  for(const a of MAP_AREAS){cnt[a.status].textContent=a_count[a.status]??0;const m=more[a.status];let e=mels[a.status];
+    if(!m){if(e)e.style.display='none';continue}
+    if(!e){e=mels[a.status]=document.createElement('div');e.className='tile';e.innerHTML='<b style="margin:auto;font-size:15px"></b>';map.append(e)}
+    e.style.display='';e.style.zIndex=3;e.style.setProperty('--at-x',m.tx/160);e.style.setProperty('--at-y',m.ty/100);e.style.setProperty('--at-size',m.ts/160);e.firstChild.textContent='+'+m.n}
+  const f=frame/FPS-HOLD0; $('date').textContent=fmtD.format(now);$('clock').textContent=fmtW.format(now)+', '+fmtH.format(now)+' MT';
+  $('ship').textContent=shippedAll.toLocaleString('en-US');
+  for(const [s,d] of pEls){d.style.opacity=now>=firsts.get(s)?1:0;d.style.transform=`translateY(${(rowY.get(s)||0)*ROW}px)`;d.lastChild.textContent=(shipped[s]||0).toLocaleString('en-US')}
+  $('src').textContent=D.caption;
+  const sp=(hist(f+.5)-hist(f-.5))/36e5;$('pace').textContent=f>.5&&f<FILM-.5?`1 second = ${sp<10?Math.round(sp):Math.round(sp/5)*5} hours`:'';
+  drawChart();tl(f);
+}
+const ROW=Math.min(37,370/pEls.size);document.documentElement.style.setProperty('--row',ROW+'px');
+const c=$('tl').getContext('2d'), days=[]; {let N=480;for(let i=0;i<N;i++){const a=t0+(t1-t0)*i/N,b=t0+(t1-t0)*(i+1)/N;let k=0;for(let j=Math.floor((a-t0)/H);j<(b-t0)/H&&j<n;j++)k+=h[j];days.push(k)}}
+const mx=Math.max(...days);
+const X=ms=>24+(ms-t0)/(t1-t0)*1872;
+// The strip's marks, from the range: a mark on each month's first day for a long range, each day or each Monday for a short one.
+const marks=[],seen=new Set();{const span=(t1-t0)/864e5;for(let ms=t0;ms<=t1+864e5;ms+=864e5){const k=dkey.format(ms),m=mid(k);if(m==null||m<t0||m>t1||seen.has(k))continue;seen.add(k);
+  if(span>=60?k.endsWith('-01'):span>14?new Date(k+'T12:00:00Z').getUTCDay()===1:true)marks.push([m,span>=60?new Date(k+'T12:00:00Z').toLocaleString('en-US',{month:'long',timeZone:'UTC'}):new Date(k+'T12:00:00Z').toLocaleString('en-US',{month:'short',day:'numeric',timeZone:'UTC'})])}}
+function tl(){c.clearRect(0,0,1920,44);const px=X(now);days.forEach((k,i)=>{const x=24+i*3.9;c.fillStyle=x<=px?'#6e48f9':'#cbd5e1';const hh=1+Math.sqrt(k/mx)*23;c.fillRect(x,26-hh,3,hh)});
+  c.fillStyle='#475569';c.font='600 14px -apple-system, Helvetica';for(const [m,label] of marks){c.fillText(label,X(m)+4,41);c.fillRect(X(m),28,1,14)}
+  c.fillStyle='#000';c.fillRect(px-1,0,2,28)}
+await Promise.all([...document.images].map(i=>i.decode().catch(()=>{}))); await Promise.all([...proj.values()].map(p=>{const i=new Image();i.src=p.logo;(window.keep??=[]).push(i);return i.decode().catch(()=>{})}));
+// Warm up: every ticket open when the range begins takes its place in the stage it was in. The count starts at zero.
+warming=true;for(let i=0;i<150;i++)sim();warming=false;rowY.clear();for(const t of active)t.at=-9;for(const t of T)if(t.k>=0){filed(t);if(t.d!=null&&t.k>=t.d)finished(t)}
+window.film={TOTAL,filmOf,HOLD0,FPS,to(fr){while(frame<fr)sim();draw();return fr},stat(){return {days:[...bars].sort((a,b)=>a[0]-b[0]).map(([d,r])=>[new Date(d*864e5).toISOString().slice(0,10),r.c,r.f]),frame,now:new Date(now).toISOString(),shippedAll,a_count,shipped,worst:Math.max(...[...active].map(behind)),lag:[...active].filter(t=>t.k+1<t.s.length&&t.s[t.k+1][1]<=now).length}}};
+</script>
