@@ -540,7 +540,7 @@ test('Reporting: a bar chart sits right of the Key Performance Indicators pod, d
   assert.doesNotMatch(none, /<rect class="bar /);
   assert.match(none, /chart-axis/, 'both off keeps the frame, axis and dates');
   assert.match(none, /aria-pressed="false"[^]*aria-pressed="false"/);
-  assert.match(css, /\.productivity-chart \.key\.off::before \{ background: var\(--border-strong\)/, 'an off bullet is grey');
+  assert.match(css, /\.productivity-chart \.key\.off::before \{ background: var\(--key-off-fill\)/, 'an off bullet keeps its own pale fill, not a border colour');
   assert.match(svg, /<span class="chart-title">Tasks by Day<\/span>/);
   assert.match(svg, /<svg class="chart chart-plot" viewBox="0 0 600 100" preserveAspectRatio="none"/);
   assert.match(svg, /<div class="chart-scale"><span class="chart-label">3<\/span><span class="chart-label">0<\/span><\/div>/, 'the scale tops out at the tallest bar, as text outside the stretched plot');

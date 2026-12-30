@@ -246,45 +246,8 @@ hold_for_model() {
 # line every pass (docs/ONBOARDING_A_PROJECT.md).
 LANE_DOPPLER_FILE="$(node "$REPO/scripts/project_config.mjs" dopplerLaneTokenFile)" || { echo "[loop-runner] could not read dopplerLaneTokenFile from the project config" >&2; exit 1; }
 HOME_OPERATOR_CONFIG="$(cd "$REPO" && SPIRALITY_PROJECT='' node "$REPO/scripts/project_config.mjs" dopplerOperatorConfig 2>/dev/null)"
-# Sets LANE_DOPPLER_TOKEN (empty when there is none) and LANE_DOPPLER_LINE
-# (empty when the project names no file). Run in this shell, never in $( ).
-read_lane_doppler_token() {
-  LANE_DOPPLER_TOKEN=""
-  LANE_DOPPLER_LINE=""
-  local fresh=""
-  if fresh="$(node "$REPO/scripts/project_config.mjs" dopplerLaneTokenFile 2>/dev/null)"; then
-    LANE_DOPPLER_FILE="$fresh"
-  else
-    echo "[loop-runner] $(date "+%H:%M:%S") could not read dopplerLaneTokenFile from the project config this pass; keeping the last path read: ${LANE_DOPPLER_FILE:-(none)}" >> "$LOG"
-  fi
-  if [ -z "$LANE_DOPPLER_FILE" ]; then
-    if [ -n "$HOME_OPERATOR_CONFIG" ]; then
-      LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: this project's config names no dopplerLaneTokenFile, so this pass runs on this machine's own Doppler login, which can read the operator's sign-in in $TOKEN_PROJECT/$HOME_OPERATOR_CONFIG"
-    fi
-    return 0
-  fi
-  local got=""
-  local unscoped="this pass runs on this machine's own Doppler login, which also reads the operator's config; run scripts/move_operator_token.sh to make it"
-  if [ ! -f "$LANE_DOPPLER_FILE" ]; then
-    LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: no file at $LANE_DOPPLER_FILE (dopplerLaneTokenFile); $unscoped"
-    return 0
-  fi
-  if ! got="$(cat "$LANE_DOPPLER_FILE" 2>/dev/null)"; then
-    LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: $LANE_DOPPLER_FILE (dopplerLaneTokenFile) could not be read; $unscoped"
-    return 0
-  fi
-  got="${got%$'\n'}"
-  if [ -z "$got" ]; then
-    LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: $LANE_DOPPLER_FILE (dopplerLaneTokenFile) is empty; $unscoped"
-  elif [[ "$got" =~ [[:space:]] ]]; then
-    # A token is one word. Anything else is a file gone wrong; never logged.
-    LANE_DOPPLER_LINE="LANE DOPPLER NOT SCOPED: $LANE_DOPPLER_FILE (dopplerLaneTokenFile) does not hold a single word, so it is not used; $unscoped"
-  else
-    LANE_DOPPLER_TOKEN="$got"
-    LANE_DOPPLER_LINE="this pass reaches Doppler with the lanes' own service token from $LANE_DOPPLER_FILE, which reads the lanes' config only"
-  fi
-  got=""
-}
+# read_lane_doppler_token lives in scripts/lib/lane_signin.sh with the other sign-in
+# helpers, so the audit job reads the lanes' Doppler token the same way (SP-862).
 
 # This loop's own tracker sign-in (docs/TRACKER_MVP.md, "Running it"): the
 # NAME of its Doppler secret, e.g. loop-build -> TRACKER_TOKEN_LOOP_BUILD.
