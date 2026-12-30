@@ -20,6 +20,7 @@ import humanHours from '../lib/humanHours.js';
 import busFallback from '../lib/busFallback.js';
 import pipelinePause from '../lib/pipelinePause.js';
 import prFiles from '../lib/prFiles.js';
+import hangupRules from '../lib/hangup.js';
 import waitsOnLine from '../lib/waitsOn.js';
 import { compareWithinStatus } from '../scripts/lib/loopStatuses.mjs';
 import { GROUPS, MODELS, DEFAULT_MODEL, BY_TICKET, RELEASE_GROUP } from './pipelineControls.mjs';
@@ -51,6 +52,7 @@ const { STAGE_ORDER, LIVE, QUEUED, BUILDING, REWORK, OPERATOR_HELD_STATUSES, TER
 const { findPullRequest, isMergeCommand, isReviewVerdict, isReviewPassed } = mergeOnComment;
 const { findHumanHours } = humanHours;
 const { isTeamChatTask } = busFallback;
+const { MOVES } = hangupRules;
 
 /**
  * Each actor's kind ('human' or 'machine'), read once per store: an actor is
@@ -573,10 +575,12 @@ export function boardOf(store, slug, { viewerId = null, prStates = null, liveCou
     columns: STAGE_ORDER.map((name) => ({
       status: name,
       ...(liveCountOnly && statusOf(name) === LIVE ? { count: liveCount } : {}),
-      tickets: byStatus.get(statusOf(name)).slice().sort(inQueueOrder).map((t) => { const comments = commentsOf(store, t.id); return { t, comments, move: whoseMove(t, comments, { operatorId: project.operator, viewerId, prStates }) }; }).map(({ t, comments, move }) => ({
+      tickets: byStatus.get(statusOf(name)).slice().sort(inQueueOrder).map((t) => { const comments = commentsOf(store, t.id); return { t, hangup: hangups ? hangups.hangupFor(t, comments) : null, move: whoseMove(t, comments, { operatorId: project.operator, viewerId, prStates }) }; }).map(({ t, hangup, move }) => ({
         id: t.id,
         // The hang-up check's answer for the ticket, or null (tracker/hangups.mjs).
-        hangup: hangups ? hangups.hangupFor(t, comments) : null,
+        hangup,
+        // SP-884: what a green dot's dialog says the task is; only a ticket a hand-run session moves has one.
+        ...(hangup?.move === MOVES.HAND_RUN ? { summary: summaryOf(t.description) } : {}),
         name: t.name,
         priority: t.priority,
         tags: t.tags,

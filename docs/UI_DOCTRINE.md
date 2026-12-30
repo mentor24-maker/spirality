@@ -278,7 +278,7 @@ chips' `remove-tag` ×), a dialog's corner × (`close`), the message strip's ×
 (`message-close`, section 7), a table heading's
 `sort`, "Forgot Password?" written as a link (`link`), a Console tile's
 feature chip (`feature-pick`), a Reporting KPI figure's label (`kpi-open`), an entry in the Tasks by
-Day chart's key (`key`), the Pipeline Status pod (`pipeline-pod`), the round link icon between Queued tiles on the Console (`link-icon`), the star after a ticket's title that offers three better titles (`title-star`), and the video icon just right of Reporting's filter bar (`film-button`, SP-878).
+Day chart's key (`key`), the Pipeline Status pod (`pipeline-pod`), the round link icon between Queued tiles on the Console (`link-icon`), a hung-up ticket's green dot on the List and in "+N More" (`hangup-open`), the star after a ticket's title that offers three better titles (`title-star`), and the video icon just right of Reporting's filter bar (`film-button`, SP-878).
 A new exception is added to that list, with its reason, in the same pull
 request; anything else takes a kind.
 
@@ -546,6 +546,16 @@ room, so the box is as wide as the panel's text; Back and Close sit on one row.
   contrast on it (`cssTokens.test.mjs`). The dot is a focusable mark: rest the
   mouse on it or tab to it and the shared popup gives the same reason lines as
   the tile popup.
+- **A hung-up ticket a hand-run session can move carries a green dot, not a
+  red one** (SP-884): green means the operator can do something about it, by
+  starting a live session. Same size, place and border; only the fill changes
+  (`--hangup-dot-hand-run`). It is never said by colour alone: the popup's
+  first line is "Needs a Hand-Run Session:" and the spoken label says "needs a
+  hand-run session:". A "+N" is green only when every hung-up ticket it hides
+  is; one red ticket keeps it red. The List row stays pink. Clicking a green
+  dot opens a dialog, never the ticket: what the task is, why it waits, and a
+  prompt for Claude with a copy icon. "Prompt copied" or "Prompt not copied"
+  shows inside the dialog, because the message strip is behind it.
 - **A style written for a container must not reach the user's text inside
   it** (StarCaster DOCTRINE §5.36): ticket descriptions and comments keep their
   own formatting.

@@ -208,23 +208,79 @@ export function placePopup(tile, popup, screen, gap = 8) {
 /** How old the hang-up check's last good answer may be before the pages say so. */
 export const HANGUP_STALE_MS = 15 * 60 * 1000;
 
+/** Whose move it is when only a live session can: `MOVES.HAND_RUN` in lib/hangup.js, which the page cannot load (a test holds the two together). */
+export const HAND_RUN_MOVE = 'A hand-run session';
+
+/** The rule in lib/hangup.js for a ticket free but for hand-run sessions only (a test holds the two together). */
+export const HAND_RUN_FREE_RULE = 'hand-run-free';
+
 /**
- * A ticket's hang-up answer as `{ reason, move, holdsUp }`, or null when the
- * ticket has none (pageData.mjs gives each ticket `hangup`, SP-815).
+ * A ticket's hang-up answer as `{ reason, move, holdsUp, handRun }`, or null
+ * when the ticket has none (pageData.mjs gives each ticket `hangup`, SP-815).
+ * `handRun` is true when a hand-run session is what moves it: its dot is
+ * green, not red (SP-884).
  */
 export function hangupOf(t) {
   const h = t?.hangup;
   if (!h || typeof h !== 'object' || !String(h.reason ?? '').trim()) return null;
-  return { reason: String(h.reason).trim(), move: String(h.move ?? '').trim(), holdsUp: Number(h.holdsUp) || 0 };
+  return { rule: String(h.rule ?? '').trim(), reason: String(h.reason).trim(), move: String(h.move ?? '').trim(), holdsUp: Number(h.holdsUp) || 0, handRun: String(h.move ?? '').trim() === HAND_RUN_MOVE };
+}
+
+/** What a hung-up ticket's spoken label says, no full stop at its end: '' for a ticket that is not hung up. */
+export function hangupSpoken(t) {
+  const h = hangupOf(t);
+  return h ? `${h.handRun ? 'needs a hand-run session' : 'hung up'}: ${h.reason.replace(/\.$/, '')}` : '';
+}
+
+/** The prompt a green dot's dialog offers to copy into a Claude Code session (SP-884). Plain text: the caller escapes it. */
+export function handRunPrompt(t, projectName = '') {
+  const flat = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  // Only a ticket free "for a hand-run session only" is one no loop claims. Any other rule that names a hand-run session
+  // (a quiet Rework, a Building ticket whose first session may still be working) may have someone on it already.
+  const alone = hangupOf(t)?.rule === HAND_RUN_FREE_RULE
+    ? 'No loop will pick it up. '
+    : 'First check that nobody else, session or loop, is working on it. ';
+  return `Take ticket ${flat(t?.id)}${flat(projectName) ? ` (${flat(projectName)})` : ''}, "${flat(t?.name)}", as a hand-run session. ${alone}`
+    + 'Read the ticket, its comments and its pull request if it has one, then carry on from where it stands, following the project\'s CLAUDE.md. '
+    + 'Work in your own worktree. Stop when it is in review or needs an answer from me, and tell me in plain words which.';
 }
 
 /**
- * The red dot a hung-up ticket's tile carries, as HTML ('' for any other
- * ticket). One function for the Console and Lanes tiles (and the List, in its
- * own ticket). It is decoration: the tile's spoken label and popup say why.
+ * How several hidden hung-up tickets are counted on one "+N": `count`,
+ * `handRun` (true only when every one is a hand-run session's, so one red
+ * ticket keeps the dot red) and the `spoken` words.
  */
-export function renderHangupDot(t) {
-  return hangupOf(t) ? '<span class="hangup-dot" aria-hidden="true"></span>' : '';
+export function hangupsHidden(kinds) {
+  const count = kinds.length;
+  const handRun = count > 0 && kinds.every((k) => k === true);
+  return { count, handRun, spoken: count ? `${count} ${handRun ? `need${count === 1 ? 's' : ''} a hand-run session` : 'hung up'}` : '' };
+}
+
+/**
+ * The dot a hung-up ticket carries, as HTML ('' for any other ticket): red,
+ * or green when a hand-run session is what moves it. One function for the
+ * Console and Lanes tiles and the List. It is decoration: the tile's spoken
+ * label and popup say why. A green dot holds, hidden, what its dialog shows
+ * (page-console.mjs opens it on a click): title, short description, reason
+ * and prompt.
+ */
+export function renderHangupDot(t, projectName = '') {
+  const hung = hangupOf(t);
+  if (!hung) return '';
+  if (!hung.handRun) return '<span class="hangup-dot" aria-hidden="true"></span>';
+  const summary = String(t?.summary ?? '').trim();
+  return '<span class="hangup-dot hand-run" aria-hidden="true"><span class="hand-run-text" hidden>'
+    + `<span class="hand-run-title">${escapeHtml(t?.id ?? '')}: ${escapeHtml(t?.name ?? '')}</span>`
+    + (summary ? `<span class="hand-run-summary">${escapeHtml(summary)}</span>` : '')
+    + `<span class="hand-run-reason">${escapeHtml(hung.reason)}</span>`
+    + `<code class="hand-run-prompt">${escapeHtml(handRunPrompt(t, projectName))}</code></span></span>`;
+}
+
+/** The dot as a control of its own, where it does not sit inside a link: a green one is a button that opens its dialog, a red one only the dot. */
+export function renderHangupButton(t, projectName = '') {
+  const dot = renderHangupDot(t, projectName);
+  if (!hangupOf(t)?.handRun) return dot;
+  return `<button type="button" class="hangup-open" aria-haspopup="dialog" aria-label="${escapeHtml(`${t?.id ?? ''} ${hangupSpoken(t)}. Show the prompt`)}">${dot}</button>`;
 }
 
 /**
@@ -277,7 +333,7 @@ export function renderTilePopup(t, now = Date.now()) {
   const pr = /\/pull\/(\d+)/.exec(String(t?.pullRequest ?? ''))?.[1];
   const lines = [];
   const hung = hangupOf(t);
-  if (hung) { lines.push(['Hung Up', hung.reason]); if (hung.move) lines.push(['Whose Move', hung.move]); if (hung.holdsUp > 0) lines.push(['Holds Up', `${hung.holdsUp} ticket${hung.holdsUp === 1 ? '' : 's'}`]); }
+  if (hung) { lines.push([hung.handRun ? 'Needs a Hand-Run Session' : 'Hung Up', hung.reason]); if (hung.move) lines.push(['Whose Move', hung.move]); if (hung.holdsUp > 0) lines.push(['Holds Up', `${hung.holdsUp} ticket${hung.holdsUp === 1 ? '' : 's'}`]); if (hung.handRun) lines.push([null, 'Click the green dot, or press P on the tile, for a prompt to copy']); }
   // A value the Console cannot read is left out, never drawn as its dash (SP-686).
   const age = consoleAge(t?.stageSince, now);
   if (status) lines.push(['Stage', age === CONSOLE_UNKNOWN ? status : `${status} for ${age}`]);
@@ -329,14 +385,14 @@ export function renderConsoleTile(t, project = null, now = Date.now(), { attrs =
   const round = consoleRound(t);
   const stageWord = ready ? (merging ? 'Merging' : 'Ready') : asking ? (answered ? 'Feedback Received' : 'Needs Input') : round ? `Round ${round}` : status;
   const stageTitle = ready ? `${status}${merging ? ', merging' : ''}` : asking ? `${status}${answered ? ', answer is in' : ''}` : round ? `${status}, round ${round}` : '';
-  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}${hangupOf(t) ? `; hung up: ${hangupOf(t).reason.replace(/\.$/, '')}` : ''}.`;
+  const spoken = `${label}. ${status}${round ? `, round ${round}` : ''}${merging ? ' (merging)' : ''}${answered ? ' (your answer is in)' : ''}${done ? '' : `; next change ${next.text}`}; in this stage ${age}${feature ? `; feature ${feature}` : ''}${held ? `; held: ${held}` : ''}${waiting ? '; waiting on you' : ''}${sentBackText(t) ? `; ${sentBackText(t).toLowerCase()}` : ''}${hangupOf(t) ? `; ${hangupSpoken(t)}${hangupOf(t).handRun ? '; press P for a prompt to copy' : ''}` : ''}.`;
   const sent = done ? 0 : consoleSentBack(t);
   const classes = `tile${size ? ` ${size}` : ''}${sent ? ` sent sent-${Math.min(sent, SENT_BACK_SHADES.length - 1)}` : ''}${feature ? ` feature feature-${featureColourIndex(feature)}` : ''}${waiting ? ' waiting' : ''}${held ? ' held' : ''}`;
   const marked = feature ? ` data-feature="${escapeHtml(feature)}"` : '';
   return `<a class="${classes}"${marked}${attrs} href="/t/${encodeURIComponent(id)}" aria-label="${escapeHtml(spoken)}">`
     + `<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span>`
     + `<span class="tile-picture">${picture}</span>`
-    + renderHangupDot(t)
+    + renderHangupDot(t, project?.name)
     + `<span class="tile-number">${escapeHtml(id)}</span>`
     + (held ? `<span class="tile-held">Waiting</span>` : '')
     + `<span class="tile-facts"${done ? '' : ` data-fill="${ribbonFill(t, now)}"`}>`
@@ -985,10 +1041,10 @@ export function renderConsole(answer, now = Date.now(), { running = [] } = {}) {
     });
     if (placed.more) {
       const n = placed.more.hidden.length;
-      const hungHidden = placed.more.hidden.filter((t) => hangupOf(t)).length;
+      const hung = hangupsHidden(placed.more.hidden.map(hangupOf).filter(Boolean).map((h) => h.handRun));
       tiles.push(`<details class="tile more ${moreOpens(area, placed.grid, placed.more)}${sizeClass ? ` ${sizeClass}` : ''}" data-stage="${escapeHtml(area.status)}" data-features="${escapeHtml(moreFeatures(placed.more.hidden))}"${placeAttrs(area, placed.grid, placed.more)}>`
-        + `<summary aria-label="${escapeHtml(`${n} more in ${area.status}${hungHidden ? `; ${hungHidden} hung up` : ''}`)}">+${n} More${hungHidden ? '<span class="hangup-dot" aria-hidden="true"></span>' : ''}</summary>`
-        + `<ul class="more-list">${placed.more.hidden.map((t) => `<li${hangupOf(t) ? ' class="hung"' : ''}><a href="/t/${encodeURIComponent(String(t.id ?? ''))}">${escapeHtml(String(t.id ?? ''))}</a>${renderHangupDot(t)} ${escapeHtml(t.name ?? '')}<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span></li>`).join('')}</ul></details>`);
+        + `<summary aria-label="${escapeHtml(`${n} more in ${area.status}${hung.count ? `; ${hung.spoken}` : ''}`)}">+${n} More${hung.count ? `<span class="hangup-dot${hung.handRun ? ' hand-run' : ''}" aria-hidden="true"></span>` : ''}</summary>`
+        + `<ul class="more-list">${placed.more.hidden.map((t) => `<li${hangupOf(t) ? ' class="hung"' : ''}><a href="/t/${encodeURIComponent(String(t.id ?? ''))}">${escapeHtml(String(t.id ?? ''))}</a>${renderHangupButton(t, projects.get(t.project)?.name)} ${escapeHtml(t.name ?? '')}<span class="tile-popup-text" hidden>${renderTilePopup(t, now)}</span></li>`).join('')}</ul></details>`);
     }
     // SP-780: Queued's link icons stand beside the tiles, never inside one (each tile is a link itself).
     if (area.status === 'Queued') tiles.push(...linkIconsOf(placed.tiles).map(renderLinkIcon));

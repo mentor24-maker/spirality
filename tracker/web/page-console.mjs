@@ -7,11 +7,11 @@
  * (Spirality SP-352), so a ticket that changes one page no longer edits the
  * same file as a ticket that changes another.
  */
-import { stageLooks, renderConsole, consoleForProject, helpOf, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, renderHangupStale, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick, placeLinkIcon, linkIconSize } from './render.mjs';
+import { stageLooks, renderConsole, consoleForProject, helpOf, renderFeatureKey, renderProjectPicker, renderFilterBar, renderTopicPicker, renderClassFilters, filterByClass, runningAreas, renderHangupStale, tileMoves, GLIDE_AREAS, GLIDE_AREA, PIPELINE_READ, placePopup, clearBoxPick, placeLinkIcon, linkIconSize, COPY_ICON } from './render.mjs';
 import { keepHeld } from './page-dialog.mjs';
 import { wireFilterFit } from './page-filter-fit.mjs';
 import { main, refreshing, api, SignedOut, VIEW_KEY, PROJECT_KEY, PROJECT_NAME_KEY, savedProject, showProject, ALL_PROJECTS, setTitle, viewSwitch, tasksHeader, lastPipeline, drawSignIn, showError, wirePipeline, refreshPipeline, route } from './app.mjs';
-import { pickedClass, searchForm, wireSearch, applyKeptFilters, heldTopic, wireKeptTopic, keepPickedFilters } from './page-tasks.mjs';
+import { pickedClass, searchForm, wireSearch, applyKeptFilters, heldTopic, wireKeptTopic, keepPickedFilters, copyText } from './page-tasks.mjs';
 import { wireFiledPod, wireAddTask, wireSuggestSide } from './page-add-task.mjs';
 
 /**
@@ -339,6 +339,70 @@ export function wireTilePopups() {
   }
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePopup(); });
+
+/**
+ * A green dot's dialog (SP-884): the task, why it waits and the prompt to
+ * paste into Claude, from what renderHangupDot hid in the dot. Built when it
+ * is first needed, inside `main`, so every page that draws the dot has it and
+ * an open one holds the minute's redraw.
+ */
+function openHandRun(from) {
+  hidePopup();
+  let dialog = main.querySelector('dialog.hand-run-dialog');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.className = 'hand-run-dialog';
+    dialog.setAttribute('aria-labelledby', 'hand-run-title');
+    dialog.innerHTML = `<form method="dialog">
+        <button type="submit" class="close" aria-label="Close">×</button>
+        <h2 id="hand-run-title" tabindex="-1"></h2>
+        <p class="hand-run-summary"></p>
+        <h3>Why It Waits</h3>
+        <p class="hand-run-reason"></p>
+        <h3>Prompt for Claude</h3>
+        <div class="hand-run-copy"><code></code><button type="button" class="action" aria-label="Copy Prompt" title="Copy Prompt">${COPY_ICON}</button></div>
+        <p class="hand-run-said" role="status"></p>
+        <div class="row"><button type="submit" class="btn">Close</button></div>
+      </form>`;
+    main.append(dialog);
+    const copy = dialog.querySelector('.hand-run-copy button');
+    copy.addEventListener('click', async () => {
+      const said = dialog.querySelector('.hand-run-said');
+      said.textContent = '';
+      // The text box copyText falls back to must sit inside the dialog: a modal one makes the rest of the page unfocusable.
+      const copied = await copyText(dialog.querySelector('.hand-run-copy code').textContent, copy, dialog);
+      said.classList.toggle('failed', !copied);
+      said.textContent = copied ? 'Prompt copied' : 'Prompt not copied';
+    });
+    // The browser puts the focus back on the tile, which would open its popup again.
+    dialog.addEventListener('close', hidePopup);
+  }
+  const text = (name) => from.querySelector(`.hand-run-${name}`)?.textContent ?? '';
+  dialog.querySelector('h2').textContent = text('title');
+  dialog.querySelector('.hand-run-summary').textContent = text('summary');
+  dialog.querySelector('.hand-run-summary').hidden = !text('summary');
+  dialog.querySelector('.hand-run-reason').textContent = text('reason');
+  dialog.querySelector('.hand-run-copy code').textContent = text('prompt');
+  dialog.querySelector('.hand-run-said').textContent = '';
+  if (!dialog.open) dialog.showModal();
+}
+// One listener for every page and every redraw. It runs before the page's own link handler, so the tile under the dot does not open the ticket.
+document.addEventListener('click', (e) => {
+  const from = e.target instanceof Element ? e.target.closest('.hangup-dot.hand-run, .hangup-open')?.querySelector('.hand-run-text') : null;
+  if (!from) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openHandRun(from);
+}, true);
+
+// The keyboard's way to the same dialog, on a tile whose dot cannot be a button (a button cannot sit inside a link): P on the focused tile. The tile's popup and spoken label name it.
+document.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'p' || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
+  const from = e.target.matches('a.tile') ? e.target.querySelector('.hangup-dot.hand-run > .hand-run-text') : null;
+  if (!from) return;
+  e.preventDefault();
+  openHandRun(from);
+});
 
 /** The filing warnings the Console last showed: the beat redraws it every minute, so they stay until he leaves (SP-223, SP-669). */
 let lastWarning = { unchecked: false, notUploaded: [] };
