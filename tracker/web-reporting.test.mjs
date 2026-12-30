@@ -298,6 +298,23 @@ test('Reporting efficiency: the Sent Back table has five rows, 4 and 5 send-back
   } finally { r.done(); }
 });
 
+test('Reporting by type: who started what finished, the operator, a client or an agent session, Not Recorded where none', () => {
+  const r = reportingStore();
+  try {
+    classedTicket(r, { type: 'feature', startedBy: 'operator', liveDaysAgo: 2 });
+    classedTicket(r, { type: 'feature', startedBy: 'operator', liveDaysAgo: 2 });
+    classedTicket(r, { type: 'fix', startedBy: 'client', liveDaysAgo: 2 });
+    classedTicket(r, { type: 'operational', startedBy: 'agent', liveDaysAgo: 2 });
+    classedTicket(r, { type: 'feature', startedBy: 'agent', filedDaysAgo: 2 });
+    const rep = reportsOf(r.store, { now: r.now });
+    assert.deepEqual(rep.starters, REPORT_STARTERS.map(({ key, label }) => ({ key, label })));
+    assert.deepEqual(rep.starters.map((k) => k.label), ['Operator', 'Client', 'Agent Session', 'Not Recorded']);
+    assert.deepEqual(Object.fromEntries(Object.entries(rep.startedBy).map(([k, v]) => [k, v.week])), { operator: 2, client: 1, agent: 1, none: 0 });
+    const features = reportsOf(r.store, { now: r.now, type: 'feature' });
+    assert.deepEqual(Object.fromEntries(Object.entries(features.startedBy).map(([k, v]) => [k, v.week])), { operator: 2, client: 0, agent: 0, none: 0 });
+  } finally { r.done(); }
+});
+
 test('Reporting efficiency: Live Within a Day just inside and just past 24 hours, and a task never Queued (SP-828)', () => {
   const r = reportingStore();
   try {
