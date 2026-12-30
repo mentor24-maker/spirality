@@ -131,6 +131,8 @@ checks on it. Every write is read back before the command reports success.
 | `In review` | `Ready to launch` | loop-review | `verdict --pass --commit <sha> --if-status "In review"`, then `ask --status "Ready to launch"`. `ask` refuses unless the newest review verdict on the ticket is a PASS. |
 | *(no ticket)* | `In review` | the relay's weekly Dependabot step | `npm run dependabot:tickets` (SP-844), once a week on a Monday afternoon (Mountain time) or the next pass after a missed one: one ticket per open Dependabot pull request, tagged `dependabot`, type `operational`, started by `agent`, filed straight into `In review` because the code already exists. It adds `Ticket: <link>` to the end of the pull request's body, then runs `pr-opened`. A ticket filed but never recorded is finished, never filed twice. *(Skill rule plus the script's own checks; see "A Dependabot ticket".)* |
 | `Rework`, `Queued` or `In review` | `Live` | the relay's weekly Dependabot step | The same step, for a `dependabot` ticket whose pull request is no longer open: merged, `fixup-live`; closed without merging, `status --status Live` then `classify --outcome wont-do` and a note (naming the newer pull request when Dependabot's own comment does). `loop-review` ends such a ticket at once when it finds its pull request already ended (the same commands), so the lane never re-takes it until Monday. A ticket in `Building` is left for the next check; one in `Needs your input` or `Ready to launch` is Dane's and is left alone. |
+| *(no ticket)* | `Queued`, then `Needs your input` | the relay's monthly audit card step | `npm run audit:cards` (SP-851), on every relay pass: on the project's day of the month, after noon Mountain time, one ticket in the project's own queue ("Decide on the <Month Year> audit of <Project>", type `operational`, tag `audit-card`, started by `agent`, a `Hand-run session only` line), filed in `Queued` and handed over at once with `ask`. A ticket filed but not handed over is finished on the next pass, never filed twice (see "A monthly audit card"). *(Skill rule plus the script's own checks.)* |
+| `Queued` | `Live` | the relay's monthly audit card step | The same step, for a card the hand-back returned to `Queued` with his answer: a level (or A, B, `go`) starts `npm run audit` and closes the card `Live`, outcome `done`; skip (or C, or a close phrase) closes it `Live`, outcome `wont-do`, with a note naming the next card's earliest date. An audit whose report was filed but could not run closes it `Live`, outcome `wont-do`, with a note naming the report. An answer it cannot read gets one more card (`Queued` to `Needs your input`, `--after-his-answer`). |
 | `Queued` | `Needs your input` | the relay's audit picks step | `npm run audit:picks` (SP-855), on every relay pass: an audit's report ticket (tag `audit-report`, the `Filed by: npm run audit` line, a finished report with findings) that Dane answered, back in `Queued` by the hand-back, gets one `Requested` ticket per finding he picked (see "An audit's picks"), then `ask --status "Needs your input" --after-his-answer` with a Close card. A reply it cannot read gets one more card instead, and files nothing. A card whose move fails is posted at most twice, then once more an hour later, so a tracker that recovers finishes the hand-back. *(Skill rule plus the script's own checks.)* |
 | `Rework`, `Queued`, `Building` or `In review` | `Live` | loop-build or loop-review | `fixup-live --if-status <status>`, for a ticket whose work GitHub reads as already merged: a catch-up ticket's PR ("Find out why PR #N ... will not merge": no `PR opened:` line of its own, a `- PR:` line under `## The branch`, SP-288), or the ticket's own recorded PR, merged under another ticket's merge or by hand (SP-406). An own PR whose merge is already recorded anywhere on the ticket (it is in a later round: a next slice, or a question asked between slices), or a description with a `Next slice:` line, is left alone. It moves the ticket, reads it back, clears assignees and posts one note naming the merge; Dane is never asked. `ask` refuses such a ticket, and refuses a second card on a ticket already in that status of his whose card he has not answered. |
 | `In review` | `Rework` | loop-review | `verdict --fail --if-status "In review"`, then `status --status Rework --if-status "In review"`. |
@@ -573,6 +575,58 @@ check this. In StarCaster the rule lives in `npm run ship`
 loudly, when it cannot; it never stops a ship over it. Elsewhere it is a
 *(skill rule)*: `npm run clickup -- task-name --task <id>` prints the name
 to copy, and nothing checks the copy.
+
+### A monthly audit card (SP-851)
+
+Once a month each project's own relay files one ticket asking Dane whether to
+audit that project, with the facts he needs and a recommended level. His
+answer starts the audit (SP-850's `npm run audit`) or closes the card until
+next month. `scripts/audit_cards.mjs` acts (`lib/auditCards.js` decides,
+`scripts/lib/relay_audit_cards.sh` is the relay step), with no AI:
+
+- **When.** Each project has a day of the month from its place in the
+  tracker's project list, oldest first: places 1, 2, 3 land on days 1, 3, 5,
+  two apart, wrapping round after day 28 (`GET /releases` carries `place`;
+  `npm run clickup -- release list --json` prints it). The card is filed on the first
+  pass after noon Mountain time on that day; a Mini that was off files it at
+  the next pass of the same month, once, and a month missed whole is not made
+  up. The one exception is a project's first card: if its own day is missed or
+  paused, it waits for its own day next month, so the projects stay spread out. No card sooner than 28 days after the last **finished** audit (a report
+  whose first line is not a scope line, `AUDIT RUNNING:` or `AUDIT FAILED:`,
+  is not one) or 21 days after the last card, and none while an earlier card
+  is open, whatever its status. A paused project or pipeline gets none (a
+  usage limit does not stop the question, only the audit); it is asked at the
+  first pass after the pause ends, if that month's card is still due (a
+  project's first card is the exception above). The step asks the pipeline's
+  switch and the relay's own, not the build lane's. An answer counts for the
+  month it was given in, even when the relay closes the card after midnight.
+  A report's scope line writes its date as YYYY-MM-DD, which `checkReport`
+  enforces.
+- **The card.** A `Queued` ticket tagged `audit-card` with the `Hand-run
+  session only` line, then `ask` with three options: A) run light or standard,
+  whichever fits the count, B) run deep, C) skip this month. The recommendation
+  follows `commands/audit/SKILL.md` "When to audit", with the figures held once
+  in `lib/auditCards.js` (`LEVEL_FIGURES`): 100 or more merged pull requests,
+  deep; 15 to 99, standard; 1 to 14, light; none, skip. A project never
+  audited is recommended standard, and the card says the first audit reads the
+  whole project. A project whose manifest sets `audit.changesOnly` (Spirality,
+  by engineering rule 9) is never recommended deep and its light or standard
+  run is started with `--changes-only`; he may still choose deep.
+- **His answer**, read without AI, any case: `A`, `B`, `C`, `go` (the
+  recommended option), `light`, `standard`, `deep`, `skip`, or a close phrase
+  (which counts as skip). Run: `npm run audit` for the project at that level,
+  the report ticket's link goes on the card, which closes `Live`, outcome
+  `done`. Skip: `Live`, outcome `wont-do`, with the next card's date. An answer
+  it cannot read starts nothing and is asked once more, naming what it could not
+  read.
+- **Safe to repeat.** Before starting an audit it looks for a report ticket
+  (tag `audit-report`) filed since his answer, and links that instead of
+  starting a second. If the audit command refuses (an audit already running,
+  something paused, a usage limit), the card stays open, says why once, and each
+  later pass tries again.
+- **A failure** says `FAILED` and why, raises the failed-job alarm and returns
+  exit 1; it never changes the relay's result. A project on an older release
+  without the script skips the step with one line.
 
 ### An audit's picks (SP-855)
 

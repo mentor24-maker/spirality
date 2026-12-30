@@ -4719,7 +4719,12 @@ if (cmd === 'whoami') {
   }
   const ownProject = all.json.ownProject ?? null;
 
-  if (sub === 'list') {
+  if (sub === 'list' && process.argv.includes('--json')) {
+    // The monthly audit card (SP-851) reads each project's place in the list from here.
+    console.log(JSON.stringify(all.json.projects.map((p) => ({ slug: p.slug, name: p.name ?? null, place: p.place ?? null, own: Boolean(p.own) }))));
+    reportLimits();
+
+  } else if (sub === 'list') {
     for (const p of all.json.projects) {
       console.log(`${p.slug}\t${p.own ? OWN_PROJECT_RELEASE : p.release ?? 'none named'}`);
     }

@@ -98,8 +98,12 @@ test('the Projects screen is a table whose View icon opens the details page; a n
   // SP-42's behaviour: the name goes to the project's tasks in the last view, and opening it selects it.
   // SP-803: the name opens the website; the two counts open the project's tasks and select it.
   assert.match(app, /<td class="name">\$\{siteLink\(p, escapeHtml\(p\.name\)\)\}/);
-  assert.match(app, /const tasksOf = \(p\) => `\/\$\{savedView\(\)\}\/\$\{encodeURIComponent\(p\.slug\)\}`/);
-  assert.match(app, /<td class="completed"><a href="\$\{tasksOf\(p\)\}">/);
+  assert.match(app, /href="\/list\/\$\{encodeURIComponent\(p\.slug\)\}\?show=\$\{show\}"/, 'a count links to the List with its Show pick (SP-804)');
+  assert.match(app, /<td class="completed">\$\{countOf\(p, p\.completed \?\? 0, 'completed', 'completed tasks'\)\}<\/td>/);
+  assert.match(app, /<td class="open">\$\{countOf\(p, p\.open \?\? 0, 'open', 'open tickets'\)\}<\/td>/);
+  assert.match(app, /\(n > 0\s*\? `<a class="count-link"[\s\S]*?: String\(n\)\)/, 'a count of 0 stays plain text');
+  assert.match(app, /aria-label="\$\{escapeHtml\(`\$\{n\} \$\{noun\} in \$\{p\.name\}`\)\}"/, 'each link names the project and the count');
+  assert.match(app, /closest\('a\.count-link'\)\) clearKeptFilters\(\)/, 'arriving by a count link sets the other filters to Any');
   assert.doesNotMatch(app, /label: 'Web Address', type/);
   assert.match(app, /ICONS\.website, true\)/);
   assert.match(app, /localStorage\.setItem\(PROJECT_KEY, board\.project \?\? ALL_PROJECTS\)/);
@@ -791,7 +795,7 @@ test('the Overview page draws the project\'s Tasks under its two columns with th
   // The list is the Tasks page's own drawing, its List view of this project, never a copy.
   assert.match(page, /await drawProject\(p\.slug, 'list', \{ into: list, said, redraw: \(opts\) => drawProjectOverview\(slug, \{ \.\.\.opts, keepScroll: true \}\) \}\);/);
   assert.doesNotMatch(page, /renderSortHeadings|renderListPriority|<tr data-id/, 'no second copy of the list');
-  assert.match(app, /import \{ wireCopyButtons, drawProject \} from '\.\/page-tasks\.mjs';/);
+  assert.match(app, /import \{ wireCopyButtons, drawProject, clearKeptFilters \} from '\.\/page-tasks\.mjs';/);
   // A list that cannot be read says so where it would be; signed out still goes to sign in.
   assert.match(page, /if \(err instanceof SignedOut\) throw err;\s*list\.innerHTML = `<p class="error">The tasks could not be read: \$\{escapeHtml\(err\.message\)\}<\/p>`;/);
   // Drawn into the Overview, the Tasks page leaves its own state alone and wires only the list.

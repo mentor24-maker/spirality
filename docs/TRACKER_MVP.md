@@ -470,7 +470,15 @@ the same stages, sorting, dropdowns and links, only this project's tickets.
 A save from it reads back as on the Tasks page, then draws the Overview page
 again where he was; it leaves the project and view the Tasks page remembers
 alone, and the Tasks page's Type, Started By and How It Ended filters do not
-apply. A person signed in sees a **New project** button above the table: it opens
+apply.
+The Tasks page's filter bar has a **Show** picker (SP-804): Any, Open (every
+stage but Live) and, on one project's List only, Completed (the finished tasks
+in Live, by the same rule as the Projects table's Completed Tasks column; the
+board marks each Live ticket `finished`). The pick is in the address
+(`/list/<slug>?show=open`, `?show=completed`), so a link, a reload and Back keep
+it; an unknown value reads as Any. The Projects table's Open Tickets and
+Completed Tasks numbers link there (a count of 0 stays plain text), and
+arriving by one sets the other filters to Any. A person signed in sees a **New project** button above the table: it opens
 `/projects/new`, the Create Project form, which files the project and opens
 its details page; a refused save shows the server's reason and keeps what
 was typed. Each row also gives a person an **Edit** icon, opening

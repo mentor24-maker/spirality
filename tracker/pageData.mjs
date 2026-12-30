@@ -27,7 +27,7 @@ import { OWN_RELEASE_LINE, rollBackTarget } from '../lib/releases.mjs';
 import { STAGES } from './pipeline.mjs';
 import { CLASS_FIELDS } from '../lib/ticketClass.js';
 import { trailComments, visibleProjects } from './pageData-common.mjs';
-import { reportsOf, completedCountOf } from './pageData-reporting.mjs';
+import { reportsOf, completedCountOf, isFinishedTicket } from './pageData-reporting.mjs';
 import { waitsForOf } from './consoleLinks.mjs';
 import { productionSqlWaiting } from '../lib/healthReport.mjs';
 
@@ -596,6 +596,8 @@ export function boardOf(store, slug, { viewerId = null, prStates = null, liveCou
         type: t.type ?? null,
         startedBy: t.startedBy ?? null,
         outcome: t.outcome ?? null,
+        // SP-804: a Live ticket says whether it counts as a completed task (the Projects table's rule), for the Tasks page's Show filter.
+        ...(t.status === LIVE ? { finished: isFinishedTicket(store, t) } : {}),
       })),
     })),
     // SP-244: the one person a ticket may be assigned to, for the List view's dropdown.
