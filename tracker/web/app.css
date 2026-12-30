@@ -470,11 +470,23 @@ dialog.pipeline-status .row { display: flex; justify-content: flex-end; }
 /* A stage's panel (SP-688) lies over the table in the same grid cell, solid so nothing shows through, and the cell is as tall as the taller of the two. */
 dialog.pipeline-status .pipeline-details { display: grid; }
 dialog.pipeline-status .pipeline-details > * { grid-area: 1 / 1; }
-dialog.pipeline-status .pipeline-details.stage-open > .table-wrap { visibility: hidden; }
+dialog.pipeline-status .pipeline-details.stage-open { display: block; }
+dialog.pipeline-status .pipeline-details.stage-open > .table-wrap { display: none; }
+/* SP-785: with a stage open the table takes no room, so the box is as wide as the panel's text; Back floats left and Close sits beside it on one row. */
+dialog.pipeline-status.stage-open .stage-overlay .row { float: left; margin-inline-end: var(--space-3); }
+dialog.pipeline-status.stage-open > form > .row { justify-content: flex-start; }
+dialog.pipeline-status .stage-head { display: flex; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-3); padding: var(--space-3) var(--space-3); border-radius: var(--radius-input); background: var(--pod-bg); color: var(--ink-primary); }
+dialog.pipeline-status .stage-head .stage-icon { flex: none; }
+dialog.pipeline-status .stage-head h3 { margin: 0; }
+dialog.pipeline-status .stage-live { margin: 0; font-size: var(--text-sm); }
+dialog.pipeline-status .stage-relations { list-style: none; }
+dialog.pipeline-status .stage-relations li { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--border-strong); }
+dialog.pipeline-status .stage-relations .stage-icon { flex: none; color: var(--ink-secondary); }
 dialog.pipeline-status .stage-overlay { background: var(--bg-surface); opacity: 1; z-index: 1; }
-dialog.pipeline-status .stage-overlay h3 { margin: 0 0 0.5rem; font-size: var(--text-lg); }
+dialog.pipeline-status .stage-overlay h3 { margin: 0; font-size: var(--text-lg); }
 dialog.pipeline-status .stage-overlay h4 { margin: 1rem 0 0.25rem; font-size: var(--text-base); }
 dialog.pipeline-status .stage-overlay ul { margin: 0 0 1rem; padding-left: 1.25rem; }
+dialog.pipeline-status .stage-overlay ul.stage-relations { padding-left: 0; }
 dialog.pipeline-status button.link { background: none; border: none; padding: 0; color: var(--link-ink); text-decoration: underline; cursor: pointer; font: inherit; }
 dialog.route-help { border: 1px solid var(--border-black); border-radius: var(--radius-input); padding: 1rem 1.25rem; min-width: min(420px, 100%); color: var(--ink-primary); }
 dialog.route-help::backdrop { background: var(--backdrop); }
