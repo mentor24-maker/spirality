@@ -45,6 +45,12 @@
  *                  a lane stops starting passes on an account: it moves to
  *                  another account or stands down until the reset; default
  *                  95, and 100 turns it off (lib/usageCutoff.js, SP-647)
+ *   paid-api.daily-limit
+ *                  the most the paid Claude API key may spend in a day, over
+ *                  every project, in whole dollars (0 to 1,000); default 50,
+ *                  and 0 means no paid use (lib/paidApiSpend.js, SP-890).
+ *                  The projects share one key, so only the home project has
+ *                  it to set.
  *   quiet.hours    whole hours (1 to 48) a ticket in Building, In review or
  *                  Rework may go without a comment or a status change before
  *                  the quiet-ticket alarm speaks; default 2, Building's line
@@ -70,6 +76,7 @@ import diskHold from '../lib/diskHold.js';
 import memoryPressure from '../lib/memoryPressure.js';
 import quietTicket from '../lib/quietTicket.js';
 import usageCutoff from '../lib/usageCutoff.js';
+import paidApiSpend from '../lib/paidApiSpend.js';
 
 /** The lanes that wake on a timer and can be paused. */
 export const LANES = Object.freeze(['loop-intake', 'loop-build', 'loop-review', 'relay']);
@@ -100,6 +107,7 @@ export const GROUPS = Object.freeze([
   Object.freeze({ key: 'memory', title: 'Memory', wiredBy: null, onlyOnOwnProject: true }),
   Object.freeze({ key: 'quiet', title: 'Quiet Ticket Alarm', wiredBy: null }),
   Object.freeze({ key: 'usage', title: 'Claude Usage', wiredBy: null }),
+  Object.freeze({ key: 'paid-api', title: 'Paid API Key', wiredBy: null, onlyOnOwnProject: true, ownOnlyWhy: 'every project shares one key and one limit' }),
   Object.freeze({ key: 'release-move', title: 'Quiet Days Before Moving', wiredBy: null, notOnOwnProject: true }),
 ]);
 
@@ -171,6 +179,10 @@ export const CONTROLS = Object.freeze([
     default: String(usageCutoff.DEFAULT_STOP_PCT), ...USAGE_PCT_RANGE,
   }),
   control({
+    key: paidApiSpend.LIMIT_KEY, group: 'paid-api', kind: 'dollars', label: 'daily API limit', title: 'Daily API Limit ($)',
+    default: String(paidApiSpend.DEFAULT_LIMIT), ...paidApiSpend.LIMIT_RANGE,
+  }),
+  control({
     key: 'release.quiet-days', group: 'release-move', kind: 'days',
     label: 'quiet days before moving to the newest release', title: 'Quiet Days Before Moving to the Newest Release', default: '0', ...QUIET_DAYS_RANGE,
   }),
@@ -229,9 +241,9 @@ function wholeNumber(value) {
 export function checkControl(key, value, projectLanes = []) {
   const c = controlOf(key, projectLanes);
   if (!c) throw new ControlError('unknown-setting', `there is no pipeline setting "${key}"; the settings are ${controlsFor(projectLanes).map((x) => x.key).join(', ')}.`);
-  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes' || c.kind === 'percent' || c.kind === 'hours') {
+  if (c.kind === 'seconds' || c.kind === 'count' || c.kind === 'days' || c.kind === 'gigabytes' || c.kind === 'percent' || c.kind === 'hours' || c.kind === 'dollars') {
     const n = wholeNumber(value);
-    const unit = { seconds: ' seconds', days: ' days', gigabytes: ' GB', percent: '%', hours: ' hours' }[c.kind] ?? '';
+    const unit = { seconds: ' seconds', days: ' days', gigabytes: ' GB', percent: '%', hours: ' hours', dollars: ' dollars' }[c.kind] ?? '';
     if (n == null || n < c.min || n > c.max) {
       throw new ControlError('bad-setting', `the ${c.label} must be a whole number from ${c.min.toLocaleString('en-US')} to ${c.max.toLocaleString('en-US')}${unit}; "${value}" is not.`);
     }

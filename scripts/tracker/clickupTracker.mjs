@@ -195,6 +195,7 @@ export function createClickupTracker({ token, apiBase, timeoutMs, log = console.
     // The API usage report (SP-398) is the tracker's; ClickUp keeps none.
     listUsage: async () => unsupported(NO_USAGE_ON_CLICKUP),
     recordUsage: async () => unsupported(NO_USAGE_ON_CLICKUP),
+    paidApiSpend: async () => unsupported(NO_USAGE_ON_CLICKUP),
     prFiles: async () => unsupported(NO_PR_FILES_ON_CLICKUP),
     recordPrFiles: async () => unsupported(NO_PR_FILES_ON_CLICKUP),
     forgetPrFiles: async () => unsupported(NO_PR_FILES_ON_CLICKUP),

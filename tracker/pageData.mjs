@@ -22,6 +22,7 @@ import pipelinePause from '../lib/pipelinePause.js';
 import prFiles from '../lib/prFiles.js';
 import hangupRules from '../lib/hangup.js';
 import waitsOnLine from '../lib/waitsOn.js';
+import paidApi from '../lib/paidApiSpend.js';
 import { compareWithinStatus } from '../scripts/lib/loopStatuses.mjs';
 import { GROUPS, MODELS, DEFAULT_MODEL, BY_TICKET, RELEASE_GROUP } from './pipelineControls.mjs';
 import { OWN_RELEASE_LINE, rollBackTarget } from '../lib/releases.mjs';
@@ -975,6 +976,19 @@ export function pipelineControlsOf(store, slug, { reader = null, lanes = null, o
       .map(({ id, name, status, kind }) => ({ id, name, status, kind })),
     capInFlight: capInFlightOf(store.listTickets(project.slug)),
   };
+}
+
+/**
+ * What the paid API key has spent today and this month over every project,
+ * and whether more is allowed (SP-890, lib/paidApiSpend.js spendVerdict),
+ * with the day the prices were read. The limit is the home project's
+ * (`ownProject`). Totals only: no project's rows, and none named.
+ */
+export function paidApiSpendOf(store, { ownProject, at }) {
+  const { dayStart, monthStart } = paidApi.windowsAt(at);
+  const rowsSince = (from) => store.usageTokensByModel({ account: paidApi.PAID_API_ACCOUNT, from: new Date(from).toISOString() });
+  const limit = Number(store.pipelineSettings(ownProject).find((c) => c.key === paidApi.LIMIT_KEY)?.value);
+  return { ...paidApi.spendVerdict({ todayRows: rowsSince(dayStart), monthRows: rowsSince(monthStart), limit, at }), pricesReadOn: paidApi.PRICES_READ_ON };
 }
 
 /** The tickets the work-in-progress cap counts (SP-238): in Building or In review, `{ count, ids }`. */
