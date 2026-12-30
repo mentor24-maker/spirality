@@ -299,6 +299,15 @@ test('a failed pass is one bus line naming the lane and its exit; a failed post 
 
     assert.equal(b.run('report_job_failure.mjs', ['--status', '1']).status, 2, 'no --job: refused, nothing posted');
     assert.equal(b.postCount(), 2);
+
+    // --clear (a relay step's good pass) drops the reminder, so a new failure is said at once; it posts nothing.
+    const cleared = b.run('report_job_failure.mjs', ['--job', 'loop-build', '--clear']);
+    assert.equal(cleared.status, 0, cleared.out);
+    assert.equal(fs.existsSync(path.join(b.stamps, 'failed-loop-build.stamp')), false);
+    assert.equal(b.postCount(), 2, 'clearing posts nothing');
+    assert.equal(b.run('report_job_failure.mjs', ['--job', 'loop-build', '--clear']).status, 0, 'nothing to clear is fine');
+    b.run('report_job_failure.mjs', ['--job', 'loop-build', '--status', '1', '--log', log]);
+    assert.equal(b.postCount(), 3, 'said again at once after a clear');
   } finally { b.cleanup(); }
 });
 

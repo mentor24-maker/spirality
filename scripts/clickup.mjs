@@ -281,7 +281,8 @@ npm run clickup -- <command> [flags]      (Loop Queue: list ${LOOP_QUEUE_LIST}, 
   move --task <id> --to <project slug>            move a ticket, with every comment, file, tag and event, into another
                                                   tracker project under its next id; the old id keeps opening it. Read
                                                   back: exit 1 if the comment count differs, 2 if refused (nothing moved)
-  comments --task <id>                            the comments, oldest first
+  comments --task <id> [--json]                   the comments, oldest first; --json prints them as the tickets --json comment
+                                                  shape (author kind included), for a step that must tell his reply from a loop's
   waiting [--task <id>]                           read-only: is this ACTUALLY waiting on Dane? exit 0 no / 3 yes / 1 could not tell
   task --name "..." --body-file <f|-> [--list <id>] [--status S] [--priority p] [--tags a,b] [--id-out <file>]
        [--type t] [--started-by s] [--outcome o]  the ticket's class (SP-345), tracker only; see classify
@@ -2335,14 +2336,20 @@ if (cmd === 'whoami') {
   const task = arg('task');
   if (!task) usage();
   const comments = newestFirst(await readComments(task)).reverse();
-  for (const c of comments) {
-    const who = isMachineAuthored(c) ? `${c.user?.username ?? '?'} [machine]` : (c.user?.username ?? '?');
-    console.log(`[${clock(c.date)} MT] ${who} (${c.user?.id ?? '?'}, comment ${c.id}):`);
-    console.log(stripMachineMarker(c.comment_text) || '(empty)');
-    console.log('---');
+  if (flag('json')) {
+    console.log(JSON.stringify(comments.map((c) => ticketsJson.commentJson(c, { operatorId: OPERATOR_ID })), null, 2));
+    console.error(`${comments.length} comment(s) on task ${task}`);
+    reportLimits();
+  } else {
+    for (const c of comments) {
+      const who = isMachineAuthored(c) ? `${c.user?.username ?? '?'} [machine]` : (c.user?.username ?? '?');
+      console.log(`[${clock(c.date)} MT] ${who} (${c.user?.id ?? '?'}, comment ${c.id}):`);
+      console.log(stripMachineMarker(c.comment_text) || '(empty)');
+      console.log('---');
+    }
+    console.error(`${comments.length} comment(s) on task ${task}`);
+    reportLimits();
   }
-  console.error(`${comments.length} comment(s) on task ${task}`);
-  reportLimits();
 
 } else if (cmd === 'waiting') {
   // The verdict is waitingOnOperator's, the same module the tracker page

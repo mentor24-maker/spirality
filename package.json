@@ -45,6 +45,7 @@
     "throughput": "node scripts/loop_throughput.mjs",
     "checkout:current": "node scripts/checkout_currency.mjs",
     "dependabot:tickets": "node scripts/dependabot_tickets.mjs",
+    "audit:picks": "node scripts/audit_picks.mjs",
     "report:failure": "node scripts/report_job_failure.mjs",
     "temp-leftovers": "node scripts/temp_leftovers.mjs",
     "check:syntax": "node scripts/check_syntax.mjs",
