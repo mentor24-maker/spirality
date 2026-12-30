@@ -196,6 +196,8 @@ const TRACKERS = {
       project: project.projectSlug,
       listId: LOOP_QUEUE_LIST,
       timeoutMs: process.env.TRACKER_HTTP_TIMEOUT_MS,
+      // SP-885: 20 seconds, once per command, of retrying a refused connection; 0 never retries.
+      refusedWaitMs: process.env.TRACKER_REFUSED_WAIT_MS === undefined || process.env.TRACKER_REFUSED_WAIT_MS === '' ? 20000 : Number(process.env.TRACKER_REFUSED_WAIT_MS),
     }),
   },
 };

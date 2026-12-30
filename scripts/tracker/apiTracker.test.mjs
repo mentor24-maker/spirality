@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../../tracker/store.mjs';
 import { startServer } from '../../tracker/server.mjs';
@@ -1423,11 +1425,116 @@ test('pass-reconcile: a claim refused at its guard clears the marker it wrote, s
 });
 
 test('an unreachable tracker answers HTTP 0, not a throw', async () => {
-  const t = createApiTracker({ token: 'tok', baseUrl: 'http://127.0.0.1:1', project: 'alpha', listId: LIST, log: () => {} });
+  const t = createApiTracker({ token: 'tok', baseUrl: 'http://127.0.0.1:1', project: 'alpha', listId: LIST, refusedWaitMs: 0, log: () => {} });
   const out = await t.getTask('AL-1');
   assert.equal(out.res.ok, false);
   assert.equal(out.res.status, 0);
   assert.match(out.text, /never reached the tracker \(fetch failed — \S/, 'the reason is kept, not only "fetch failed"');
+});
+
+// SP-885: a refused connection (the tracker is restarting) is retried; nothing else is.
+async function freePort() {
+  return new Promise((resolve) => {
+    const s = createNetServer();
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  });
+}
+
+/** A stub tracker on `port`: counts the requests it gets; `mode` is 'ok', 'reset' or 'hang'. */
+function stubTracker(port, mode = 'ok') {
+  const seen = [];
+  const server = createHttpServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    if (mode === 'reset') { req.socket.destroy(); return; }
+    if (mode === 'hang') return;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ id: 1, body: 'x', ok: true }));
+  });
+  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({
+    seen, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }),
+  })));
+}
+
+test('a refused connection is retried until the tracker is back: a read, a comment (once) and a download all succeed', async () => {
+  const port = await freePort();
+  const logs = [];
+  const t = createApiTracker({ token: 'tok', baseUrl: `http://127.0.0.1:${port}`, project: 'alpha', listId: LIST, refusedWaitMs: 10000, refusedPauseMs: 100, log: (m) => logs.push(m) });
+  let stub;
+  const starter = new Promise((r) => setTimeout(async () => { stub = await stubTracker(port); r(); }, 600));
+  const read = await t.getTask('AL-1');
+  await starter;
+  assert.equal(read.res.status, 200);
+  assert.ok(logs.some((l) => /connection refused, retrying/.test(l)), logs.join('|'));
+  assert.ok(logs.some((l) => /answering again/.test(l)), logs.join('|'));
+  assert.ok(!logs.join('').includes('tok'), 'the token is never printed');
+  await stub.close();
+
+  for (const op of ['comment', 'download']) {
+    const p2 = await freePort();
+    const t2 = createApiTracker({ token: 'tok', baseUrl: `http://127.0.0.1:${p2}`, project: 'alpha', listId: LIST, refusedWaitMs: 10000, refusedPauseMs: 100, log: () => {} });
+    let s2;
+    const up = new Promise((r) => setTimeout(async () => { s2 = await stubTracker(p2); r(); }, 600));
+    const out = op === 'comment' ? await t2.postComment('AL-1', 'hello') : await t2.downloadAttachment('AL-1', 5);
+    await up;
+    assert.equal(out.res.ok, true, `${op}: ${out.text}`);
+    const posts = s2.seen.filter((x) => x.startsWith(op === 'comment' ? 'POST' : 'GET'));
+    assert.equal(posts.length, 1, `${op} reached the tracker exactly once: ${s2.seen.join(', ')}`);
+    await s2.close();
+  }
+});
+
+test('a write that is reset or times out is sent once and reported failed, however long the allowance', async () => {
+  for (const mode of ['reset', 'hang']) {
+    const port = await freePort();
+    const stub = await stubTracker(port, mode);
+    const t = createApiTracker({ token: 'tok', baseUrl: `http://127.0.0.1:${port}`, project: 'alpha', listId: LIST, timeoutMs: 300, refusedWaitMs: 10000, refusedPauseMs: 50, log: () => {} });
+    const out = await t.postComment('AL-1', 'hello');
+    assert.equal(out.res.ok, false, mode);
+    assert.equal(out.res.status, 0, mode);
+    assert.equal(stub.seen.filter((x) => x.startsWith('POST')).length, 1, `${mode}: the write was sent once`);
+    await stub.close();
+  }
+});
+
+test('a tracker that stays down fails with the ECONNREFUSED reason once the allowance is used, and later calls fail at once', async () => {
+  const port = await freePort();
+  const logs = [];
+  const t = createApiTracker({ token: 'tok', baseUrl: `http://127.0.0.1:${port}`, project: 'alpha', listId: LIST, refusedWaitMs: 400, refusedPauseMs: 100, log: (m) => logs.push(m) });
+  const started = Date.now();
+  const first = await t.postComment('AL-1', 'hello');
+  assert.equal(first.res.status, 0);
+  assert.match(first.text, /ECONNREFUSED/);
+  assert.match(first.text, /kept trying for/);
+  const afterFirst = Date.now() - started;
+  assert.ok(afterFirst >= 350, `waited about the allowance (${afterFirst}ms)`);
+  const second = await t.postComment('AL-1', 'again');
+  const third = await t.downloadAttachment('AL-1', 5);
+  assert.equal(second.res.status, 0);
+  assert.equal(third.res.status, 0);
+  assert.ok(Date.now() - started < afterFirst + 250, 'the later calls did not wait again');
+  assert.equal(logs.filter((l) => /connection refused, retrying/.test(l)).length, 1);
+});
+
+test('with no allowance nothing waits and nothing extra prints', async () => {
+  const port = await freePort();
+  const logs = [];
+  const t = createApiTracker({ token: 'tok', baseUrl: `http://127.0.0.1:${port}`, project: 'alpha', listId: LIST, log: (m) => logs.push(m) });
+  const out = await t.postComment('AL-1', 'hello');
+  assert.equal(out.res.status, 0);
+  assert.doesNotMatch(out.text, /kept trying/);
+  assert.deepEqual(logs, []);
+});
+
+test('the door exits non-zero against a dead tracker, after its refused wait', async () => {
+  const f = await fixture();
+  try {
+    const t0 = f.file({ name: 'a ticket', status: 'queued' });
+    await f.server.close();
+    const r = await f.door(['comment', '--task', t0.id, '--body-file', '-'], { stdin: 'hi', env: { TRACKER_REFUSED_WAIT_MS: '300' } });
+    assert.notEqual(r.code, 0, r.out + r.err);
+    assert.match(r.err, /ECONNREFUSED/);
+    assert.match(r.err, /connection refused, retrying/);
+  } finally { await f.cleanup(); }
 });
 
 test('trackerTokenEnv: a lane the project config names signs in with its own secret; one it does not name is refused, saying where to name it', () => {
