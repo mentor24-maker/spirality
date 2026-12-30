@@ -265,6 +265,8 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
       <a href="/projects/${encodeURIComponent(p.slug)}/overview">Overview</a>
       <a href="${at('list')}">List</a>
     </div></div>
+    <div class="overview-columns details-columns">
+    <section class="details-basics">
     <dl class="details">
       <dt>Slug</dt><dd>${escapeHtml(p.slug)}</dd>
       <dt>Ticket prefix</dt><dd>${escapeHtml(p.prefix)}</dd>
@@ -274,8 +276,12 @@ export async function drawProjectDetails(slug, done = '', problem = '') {
       <dt>Operator</dt><dd>${p.operator ? escapeHtml(p.operator.name) : '<span class="quiet">nobody</span>'}</dd>
       <dt>Open tickets</dt><dd>${p.open}</dd>
     </dl>
+    </section>
+    <section class="details-statuses">
     <h2>Tickets by Status</h2>
     <div class="table-wrap"><table class="counts"><thead><tr><th>Status</th><th class="count">Tickets</th></tr></thead><tbody>${counts}</tbody></table></div>
+    </section>
+    </div>
     <h2>Members</h2>
     ${members.length
     ? `<div class="table-wrap"><table class="projects people members"><thead><tr><th class="name">Name</th><th class="by">Added By</th><th class="added">Added</th>${editing ? '<th class="actions"><span class="hidden">Actions</span></th>' : ''}</tr></thead><tbody>${members.map(memberRow).join('')}</tbody></table></div>`
