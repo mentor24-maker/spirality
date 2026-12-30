@@ -541,7 +541,7 @@ const AREA_PAD = 1.5;
 /** The largest and smallest tile, in map units: tiles shrink as an area fills. */
 export const TILE_MAX = 16;
 export const TILE_MIN = 5;
-/** Below this size a tile drops its facts strip; below TILE_TINY, its number shrinks and the logo fills the tile. */
+/** Below this size a tile's ribbon shows only its time in the stage; below TILE_TINY it is a thin colour band with no words, the number shrinks and the logo fills the tile (SP-792: the ribbon is an overlay, never dropped). */
 export const TILE_COMPACT = 14;
 export const TILE_TINY = 9;
 /**
@@ -807,7 +807,7 @@ export function moreOpens(area, grid, { col, row }) {
   return `${across} ${down}`;
 }
 
-/** A tile's size class: `tile-compact` (no facts strip) or `tile-tiny` (the number alone), or ''. */
+/** A tile's size class: `tile-compact` (a time-only ribbon) or `tile-tiny` (a thin colour band, no words), or ''. */
 export function tileSizeClass(size) {
   if (size < TILE_TINY) return 'tile-tiny';
   return size < TILE_COMPACT ? 'tile-compact' : '';
