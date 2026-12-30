@@ -12,22 +12,26 @@ import { keptFilters, keepFilters, api, setTitle, me, when, main, putTrail, Sign
 import { changeMember, report } from './page-projects.mjs';
 import { askFirst } from './page-dialog.mjs';
 
-/** The Users table's headings (SP-770); Projects is plain. A delegate has no email or role, so those sort last going up. */
+/** The Users table's headings (SP-770, SP-790); Project Roles and Projects are plain. A delegate has no email, role, task count or dates, so those sort last going up. */
 const USER_COLUMNS = Object.freeze([
   { key: 'name', label: 'Name', type: 'text', value: (r) => r.who.name },
   { key: 'email', label: 'Email', type: 'text', value: (r) => r.who.email },
   { key: 'role', label: 'Role', type: 'text', value: (r) => (r.delegate ? '' : r.who.role) },
+  { key: 'project-roles', cls: 'project-roles', label: 'Project Roles' },
   { key: 'projects', cls: 'projects', label: 'Projects' },
+  { key: 'open-tasks', cls: 'open-tasks', label: 'Open Tasks', type: 'number', value: (r) => (r.delegate ? null : r.who.openTasks) },
+  { key: 'last-active', cls: 'last-active', label: 'Last Active', type: 'time', value: (r) => (r.delegate ? null : r.who.lastActive), title: 'The newest comment or ticket change this person made. Reading pages does not count.' },
+  { key: 'joined', cls: 'joined', label: 'Joined', type: 'time', value: (r) => (r.delegate ? null : r.who.joined) },
 ]);
 
 /** Where the Users search is kept in the browser, and the search and sort held now (a redraw keeps both). */
 const USERS_SEARCH_KEY = 'tracker-users-search';
 const usersList = { text: null, sort: null };
 
-/** The words the Users search looks in: name, email, role, project names, and who a delegate acts for. */
+/** The words the Users search looks in: name, email, role, project names, the roles they hold on projects ("owner", "operator") and who a delegate acts for. */
 const userWords = (r) => (r.delegate
   ? [r.who.name, r.who.actsFor?.name]
-  : [r.who.name, r.who.email, r.who.role, ...(r.who.projects ?? []).map((x) => x.name)]);
+  : [r.who.name, r.who.email, r.who.role, ...(r.who.projects ?? []).map((x) => x.name), ...(r.who.projectRoles ?? []).flatMap((x) => [x.role, ...x.projects])]);
 
 /**
  * The Users page: everyone who has an account (name and email), the open
@@ -42,10 +46,12 @@ const userWords = (r) => (r.delegate
  * the Role column; an admin gets a picker there instead, whose change is
  * read back the same way, and a refusal (the last admin) shows the server's
  * reason. The Projects column lists the projects each user is a member
- * of, each linking to its details page, under "All projects (admin)" for
+ * of, each linking to its details page, under "All projects" for
  * an admin, who sees every project whatever they are a member of; an admin also gets Remove on each
- * (never where they are its owner or operator) and an Add to Project picker
+ * (never where they are its owner or operator, which the Project Roles column
+ * names: one line per role, SP-790) and an Add to Project picker
  * of the projects they are not on, each change read back (changeMember).
+ * Open Tasks, Last Active and Joined come from GET /people.
  * Under it, which role has which permission.
  */
 export async function drawUsers(done = '', problem = '') {
@@ -61,16 +67,24 @@ export async function drawUsers(done = '', problem = '') {
   const fixedAs = (p, x) => { const pr = bySlug.get(x.slug); return [pr?.owner?.id === p.id ? 'Owner' : null, pr?.operator?.id === p.id ? 'Operator' : null].filter(Boolean); };
   // An admin sees every project, so their cell says so first; their
   // own memberships follow, and "none" is left out under that line.
+  // The roles a person holds on projects, as `{ role, projects }` lines: Owner first, then Operator.
+  const projectRolesOf = (p) => [['Owner', 'owner'], ['Operator', 'operator']]
+    .map(([role, key]) => ({ role, projects: all.filter((x) => x[key]?.id === p.id).map((x) => x.name) }))
+    .filter((x) => x.projects.length);
+  const projectRolesCell = (p) => {
+    const lines = p.projectRoles;
+    return lines.length ? lines.map((x) => `<span class="role-line">${escapeHtml(x.role)}: ${escapeHtml(x.projects.join(', '))}</span>`).join('') : '<span class="quiet">none</span>';
+  };
   const projectsCell = (p) => {
     const every = p.seesEveryProject === true;
-    const label = every ? '<span class="every" title="An admin sees every project, so they are never shut out of one.">All projects (admin)</span>' : '';
+    const label = every ? '<span class="every" title="An admin sees every project, so they are never shut out of one.">All projects</span>' : '';
     return `${label}${memberCell(p, every ? '' : '<span class="quiet">none</span>')}`;
   };
   const memberCell = (p, none) => {
     const mine = p.projects ?? [];
     if (!editing) return mine.length ? mine.map((x) => `<a href="/projects/${encodeURIComponent(x.slug)}">${escapeHtml(x.name)}</a>`).join(', ') : none;
     const addable = all.filter((x) => !mine.some((m) => m.slug === x.slug));
-    return `${mine.length ? mine.map((x) => `<span class="member"><a href="/projects/${encodeURIComponent(x.slug)}">${escapeHtml(x.name)}</a>${fixedAs(p, x).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}${fixedAs(p, x).length
+    return `${mine.length ? mine.map((x) => `<span class="member"><a href="/projects/${encodeURIComponent(x.slug)}">${escapeHtml(x.name)}</a>${fixedAs(p, x).length
       ? ''
       : `<button type="button" class="btn btn-danger btn-sm remove-member" data-remove-from="${escapeHtml(x.slug)}" data-project="${escapeHtml(x.name)}" data-person="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" aria-label="Remove ${escapeHtml(p.name)} from ${escapeHtml(x.name)}">Remove</button>`}</span>`).join('') : none}${addable.length
       ? `<select class="add-member" data-person="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" aria-label="Add ${escapeHtml(p.name)} to a project"><option value="">Add to Project…</option>${addable.map((x) => `<option value="${escapeHtml(x.slug)}">${escapeHtml(x.name)}</option>`).join('')}</select>`
@@ -81,11 +95,12 @@ export async function drawUsers(done = '', problem = '') {
     : escapeHtml(p.role ?? ''));
   const personRow = (p) => `
     <tr><td class="name">${escapeHtml(p.name)}</td><td class="email">${p.email ? escapeHtml(p.email) : '<span class="quiet">no email yet</span>'}</td><td class="role">${roleCell(p)}</td>
-      <td class="projects">${projectsCell(p)}</td></tr>`;
+      <td class="project-roles">${projectRolesCell(p)}</td><td class="projects">${projectsCell(p)}</td><td class="open-tasks">${escapeHtml(String(p.openTasks ?? 0))}</td>
+      <td class="last-active">${p.lastActive ? escapeHtml(when(p.lastActive)) : '<span class="quiet">never</span>'}</td><td class="joined">${p.joined ? escapeHtml(when(p.joined)) : '<span class="quiet">not recorded</span>'}</td></tr>`;
   const delegateRow = (d) => `
-    <tr><td class="name">${escapeHtml(d.name)} <span class="quiet">acts for ${escapeHtml(d.actsFor.name)}</span></td><td class="email"><span class="quiet">no email</span></td><td class="role"><span class="quiet">none</span></td><td class="projects"><span class="quiet">none</span></td></tr>`;
+    <tr><td class="name">${escapeHtml(d.name)} <span class="quiet">acts for ${escapeHtml(d.actsFor.name)}</span></td><td class="email"><span class="quiet">no email</span></td><td class="role"><span class="quiet">none</span></td><td class="project-roles"><span class="quiet">none</span></td><td class="projects"><span class="quiet">none</span></td><td class="open-tasks"><span class="quiet">none</span></td><td class="last-active"></td><td class="joined"></td></tr>`;
   // People first, then delegates, as before any sort; a search and a sort treat them as one list.
-  const accounts = [...people.map((who) => ({ who })), ...delegates.map((who) => ({ who, delegate: true }))];
+  const accounts = [...people.map((who) => ({ who: { ...who, projectRoles: projectRolesOf(who) } })), ...delegates.map((who) => ({ who, delegate: true }))];
   const accountRow = (r) => (r.delegate ? delegateRow(r.who) : personRow(r.who));
   const roleRow = (r) => `
     <tr><td class="name"><b>${escapeHtml(r.name)}</b><span class="hint quiet">${escapeHtml(r.description)}</span></td>${permissions.map((x) => `<td class="has">${r.permissions.includes(x.name) ? '✓' : '<span class="hidden">no</span>'}</td>`).join('')}</tr>`;

@@ -2163,7 +2163,7 @@ test('GET /people lists the tracker\'s people: humans only, with emails and open
     const link = f.store.makeLink({ purpose: 'invite', email: 'new@example.com', madeBy: f.human.id });
     const r = await f.call('GET', '/people', { token: f.humanToken });
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body.people, [{ id: f.human.id, name: 'Operator', email: 'op@example.com', role: 'admin', seesEveryProject: true, projects: [{ slug: 'alpha', name: 'Alpha' }] }]);
+    assert.deepEqual(r.body.people, [{ id: f.human.id, name: 'Operator', email: 'op@example.com', role: 'admin', seesEveryProject: true, projects: [{ slug: 'alpha', name: 'Alpha' }], openTasks: 0, lastActive: null, joined: null }]);
     assert.equal(r.body.canEditRoles, true);
     assert.deepEqual(r.body.roles.map((x) => x.name), ['admin', 'editor', 'contributor', 'reviewer', 'viewer']);
     assert.deepEqual(r.body.permissions.map((x) => x.name), ['user.read', 'user.edit', 'ticket.read', 'ticket.create', 'ticket.edit', 'ticket.delete']);
@@ -2173,6 +2173,26 @@ test('GET /people lists the tracker\'s people: humans only, with emails and open
     assert.deepEqual(loop.body, { people: [{ id: f.human.id, name: 'Operator' }] });
     for (const token of f.tokens) assert.ok(!r.text.includes(token));
     assert.equal((await f.call('GET', '/people', { token: null })).status, 401);
+  } finally { await f.cleanup(); }
+});
+
+test('GET /people gives each person their open ticket count, narrowed to the projects the caller may see, with last activity and joining date (SP-790)', async () => {
+  const f = await fixture();
+  try {
+    f.store.createProject({ slug: 'beta', name: 'Beta', prefix: 'BE', operator: f.human.id });
+    const other = f.store.createActor({ kind: 'human', name: 'Other' });
+    const otherToken = f.store.issueToken(other.id);
+    f.store.addMember({ project: 'alpha', actor: other.id, by: f.human.id });
+    f.store.fileTicket({ project: 'alpha', actor: f.machine.id, name: 'one', status: 'queued', assignee: f.human.id });
+    f.store.fileTicket({ project: 'beta', actor: f.machine.id, name: 'two', status: 'queued', assignee: f.human.id });
+    const mine = (await f.call('GET', '/people', { token: f.humanToken })).body.people.find((p) => p.id === f.human.id);
+    assert.equal(mine.openTasks, 2);
+    assert.equal(mine.joined, null);
+    const seen = (await f.call('GET', '/people', { token: otherToken })).body.people.find((p) => p.id === f.human.id);
+    assert.equal(seen.openTasks, 1, 'a member of Alpha alone does not count the Beta ticket');
+    assert.equal((await f.call('GET', '/people', { token: otherToken })).body.people.find((p) => p.id === other.id).lastActive, null);
+    // A loop's answer stays ids and names.
+    assert.deepEqual((await f.call('GET', '/people')).body.people.map((p) => Object.keys(p)), [['id', 'name'], ['id', 'name']]);
   } finally { await f.cleanup(); }
 });
 

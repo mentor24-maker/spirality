@@ -2125,6 +2125,31 @@ export function openStore(path, { now = () => new Date().toISOString() } = {}) {
     },
 
     /**
+     * What the Users page shows about each person, worked out from what is
+     * stored, in one query each (never one per person): `{ lastActive, joined,
+     * open }` by actor id. `lastActive` is the time of the newest comment or
+     * ticket change they made (null for neither; reading pages leaves no
+     * record), `joined` when they used their setup or invite link (null when
+     * there is no such record), `open` their assigned tickets that are not
+     * Live, as a count per project slug, for the caller to narrow.
+     */
+    peopleFacts() {
+      const facts = new Map();
+      const of = (id) => {
+        const key = num(id);
+        if (!facts.has(key)) facts.set(key, { lastActive: null, joined: null, open: {} });
+        return facts.get(key);
+      };
+      const newer = (f, at) => { if (at != null && (f.lastActive == null || at > f.lastActive)) f.lastActive = at; };
+      for (const r of db.prepare('SELECT author AS id, MAX(created_at) AS at FROM comments GROUP BY author').all()) newer(of(r.id), r.at);
+      for (const r of db.prepare('SELECT actor AS id, MAX(at) AS at FROM events GROUP BY actor').all()) newer(of(r.id), r.at);
+      for (const r of db.prepare("SELECT actor AS id, MIN(used_at) AS at FROM account_links WHERE purpose IN ('setup', 'invite') AND used_at IS NOT NULL AND actor IS NOT NULL GROUP BY actor").all()) of(r.id).joined = r.at;
+      const marks = TERMINAL_STATUSES.map(() => '?').join(', ');
+      for (const r of db.prepare(`SELECT assignee AS id, project, COUNT(*) AS n FROM tickets WHERE assignee IS NOT NULL AND status NOT IN (${marks}) GROUP BY assignee, project`).all(...TERMINAL_STATUSES)) of(r.id).open[r.project] = num(r.n);
+      return facts;
+    },
+
+    /**
      * The five roles, in order: `{ name, description, permissions }`, the
      * permissions as their names in the permissions' own order.
      */

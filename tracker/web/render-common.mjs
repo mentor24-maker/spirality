@@ -446,7 +446,7 @@ export function renderListHeadings(columns, sort) {
     if (!c.type) return `<th${cls ? ` class="${escapeHtml(cls)}"` : ''}>${c.html ?? escapeHtml(c.label)}</th>`;
     const on = sort?.column === c.key && (sort.direction === 'ascending' || sort.direction === 'descending');
     const arrow = on ? ` <span class="arrow" aria-hidden="true">${sort.direction === 'ascending' ? '▲' : '▼'}</span>` : '';
-    return `<th class="${escapeHtml(cls)}"${on ? ` aria-sort="${sort.direction}"` : ''}><button type="button" class="sort" data-sort="${escapeHtml(c.key)}">${escapeHtml(c.label)}${arrow}</button></th>`;
+    return `<th class="${escapeHtml(cls)}"${on ? ` aria-sort="${sort.direction}"` : ''}><button type="button" class="sort" data-sort="${escapeHtml(c.key)}"${c.title ? ` title="${escapeHtml(c.title)}"` : ''}>${escapeHtml(c.label)}${arrow}</button></th>`;
   };
   return `<tr>${columns.map(heading).join('')}</tr>`;
 }

@@ -350,15 +350,15 @@ test('the Users page lists each user\'s projects, each a link to its details pag
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawUsers'), app.length);
   assert.match(app, /\{ key: 'projects', cls: 'projects', label: 'Projects' \}/);
-  // Anyone but an admin sees the cell as before: links, or "none" (left out under an admin's "All projects (admin)").
+  // Anyone but an admin sees the cell as before: links, or "none" (left out under an admin's "All projects").
   assert.match(draw, /if \(!editing\) return mine\.length \? mine\.map\(\(x\) => `<a href="\/projects\/\$\{encodeURIComponent\(x\.slug\)\}">\$\{escapeHtml\(x\.name\)\}<\/a>`\)\.join\(', '\) : none;/);
 });
 
-test('the Users page says "All projects (admin)" first in an admin\'s Projects cell, from the server\'s seesEveryProject, and leaves out "none" under it (SP-197)', () => {
+test('the Users page says "All projects" first in an admin\'s Projects cell, from the server\'s seesEveryProject, and leaves out "none" under it (SP-197)', () => {
   const app = pageScript();
   const draw = app.slice(app.indexOf('async function drawUsers'), app.length);
   assert.match(draw, /const every = p\.seesEveryProject === true;/);
-  assert.match(draw, /<span class="every"[^>]*>All projects \(admin\)<\/span>/);
+  assert.match(draw, /<span class="every"[^>]*>All projects<\/span>/);
   assert.match(draw, /return `\$\{label\}\$\{memberCell\(p, every \? '' : '<span class="quiet">none<\/span>'\)\}`;/);
   // Both forms of the cell (a viewer's links, an admin's editing list) use the same "none".
   assert.match(draw, /\.join\(', '\) : none;/);
@@ -372,13 +372,13 @@ test('the Users page gives an admin Remove on each of a user\'s projects (never 
   // Only an admin signed in as a person: the flag comes from GET /projects, which a loop's sign-in never asks for here.
   assert.match(draw, /const \{ projects: all = \[\], canEditMembers = false \} = person \? await api\('GET', '\/projects'\) : \{\};/);
   assert.match(draw, /const editing = person && canEditMembers === true;/);
-  // The owner and operator get a tag and no Remove.
+  // The owner and operator get no Remove; the Project Roles column names them (SP-790).
   assert.match(draw, /pr\?\.owner\?\.id === p\.id \? 'Owner' : null, pr\?\.operator\?\.id === p\.id \? 'Operator' : null/);
   assert.match(draw, /\$\{fixedAs\(p, x\)\.length\s*\? ''\s*: `<button type="button" class="btn btn-danger btn-sm remove-member"/);
   // The picker offers only the projects they are not on yet.
   assert.match(draw, /const addable = all\.filter\(\(x\) => !mine\.some\(\(m\) => m\.slug === x\.slug\)\);/);
   assert.match(draw, /<option value="">Add to Project…<\/option>/);
-  for (const field of ['x.slug', 'x.name', 'p.id', 'p.name', 't']) assert.match(draw, new RegExp(`escapeHtml\\(${field.replace('.', '\\.')}\\)`), field);
+  for (const field of ['x.slug', 'x.name', 'p.id', 'p.name']) assert.match(draw, new RegExp(`escapeHtml\\(${field.replace('.', '\\.')}\\)`), field);
   // Each change goes through changeMember and is read back from GET /people.
   assert.equal(draw.match(/changeMember\(\{ control: /g).length, 2);
   assert.match(draw, /const back = \(await api\('GET', '\/people'\)\)\.people\?\.find\(\(x\) => String\(x\.id\) === String\(id\)\);/);
