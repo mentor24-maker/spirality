@@ -504,6 +504,12 @@ right). It sets only a floor (`min-width: min(1100px, 100%)`) like any dialog, t
 own box while the form stays put, and on a narrow window (800px and under)
 the columns stack with the form's side first.
 
+**The Pipeline Status stage panel** (SP-785) has a header band in the Pipeline
+Stages box's own light blue (`--pod-bg`): the stage's Lucide line icon at stroke
+width 1, its name, and under it one live line in the table's own words (next
+pass, how often it wakes). While a panel is open the table behind it takes no
+room, so the box is as wide as the panel's text; Back and Close sit on one row.
+
 ---
 
 ## 10. Small rules that hold the rest together

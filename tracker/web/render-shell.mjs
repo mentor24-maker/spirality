@@ -238,6 +238,32 @@ export function wakesEvery(seconds) {
 }
 
 /**
+ * One stage's Next Pass words, as the Pipeline Status table gives them: "Running
+ * now, since …", "Paused (…)", the next time, or "Not known yet". The stage's
+ * panel (SP-785) says the same line, so the two never differ.
+ */
+export function stageNextPass(s, timeOf) {
+  if (s.running) return `${s.lastStart ? `Running now, since ${timeOf(s.lastStart)}` : 'Running now'}${s.paused ? ` (paused: this pass finishes, no new one starts)` : ''}`;
+  if (s.paused) return `Paused (${pausedWords(s)})`;
+  return s.nextDue ? timeOf(s.nextDue) : 'Not known yet';
+}
+
+/**
+ * The live line under a stage panel's name (SP-785), from the Pipeline Status
+ * answer, in the table's words: its Next Pass and how often it wakes. A stage
+ * with no pass logged says "No passes logged yet" as the table does; an answer
+ * that is missing, or has no such stage, says PIPELINE_UNAVAILABLE.
+ */
+export function stageLiveLine(answer, id, timeOf) {
+  const s = Array.isArray(answer?.stages) ? answer.stages.find((o) => String(o.name).toLowerCase() === id) : null;
+  if (!s) return PIPELINE_UNAVAILABLE;
+  const wakes = wakesEvery(s.interval);
+  const wakesPart = wakes === '–' ? '' : `; ${wakes.replace(/^Every/, 'wakes every')}`;
+  if (!s.logged) return `${s.paused ? `Paused (${pausedWords(s)}); ` : ''}No passes logged yet${wakesPart}`;
+  return `${stageNextPass(s, timeOf)}${wakesPart}`;
+}
+
+/**
  * The Pipeline Status dialog's rows (SP-173), from GET /pipeline: per stage,
  * its next pass (or "Running now, since …"), when its last pass started and
  * ended and how it ended, and how often it wakes, as an HTML table. `timeOf`
@@ -254,10 +280,7 @@ export function renderPipelineDetails(answer, timeOf) {
     const name = `<th scope="row"><button type="button" class="link" aria-haspopup="true" data-stage-open="${escapeHtml(String(s.name).toLowerCase())}">${escapeHtml(s.name)}</button></th>`;
     const wakes = `<td>${escapeHtml(wakesEvery(s.interval))}</td>`;
     if (!s.logged) return `<tr>${name}<td colspan="3" class="quiet">${s.paused ? `Paused (${escapeHtml(pausedWords(s))}); ` : ''}No passes logged yet</td>${wakes}</tr>`;
-    let next;
-    if (s.running) next = `${s.lastStart ? `Running now, since ${timeOf(s.lastStart)}` : 'Running now'}${s.paused ? ` (paused: this pass finishes, no new one starts)` : ''}`;
-    else if (s.paused) next = `Paused (${pausedWords(s)})`;
-    else next = s.nextDue ? timeOf(s.nextDue) : 'Not known yet';
+    const next = stageNextPass(s, timeOf);
     const started = s.lastStart ? timeOf(s.lastStart) : '–';
     // While a pass runs, the last END belongs to the pass before it: say so, so
     // a red outcome there does not read as the running pass failing.
