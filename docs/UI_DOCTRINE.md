@@ -146,7 +146,7 @@ Line height: `--leading-tight` 1.25 for headings and one-line controls,
 | Group | Tokens |
 |---|---|
 | Ink | `--ink-primary #000`, `--ink-secondary #475569`, `--ink-muted #5f6e85`, `--ink-warning #b45309` (advisory, not failure) |
-| Borders | `--border-light #e2e8f0`, `--border-strong #cbd5e1`, `--border-black #000` |
+| Borders | `--border-strong #475569` (every ordinary border and dividing line; `--border-light` was removed, SP-868), `--border-black #000` |
 | Backgrounds | `--bg-page #fff`, `--bg-surface #fff`, `--bg-input #f7f9fc`, `--bg-hover #f1f5f9` |
 | Status | `--status-ok #16a34a` (bg `#dcfce7`, ink `#15803d`); `--status-warn #d97706` (bg `#fef3c7`, ink `#b45309`) |
 | Buttons | section 3 |
@@ -205,7 +205,7 @@ never sets its own height, padding or colour; it takes a kind.
 
 | Kind | Class | Fill | Hover | Disabled | Use |
 |---|---|---|---|---|---|
-| Secondary | `btn` | white, `#000` text, `--border-strong` border (the `--btn-secondary-*` tokens) | `--bg-hover`, `--ink-secondary` border | `#94a3b8` text, `--border-light` border | everything that is not one of the three below: Back, Cancel, Refresh, Import |
+| Secondary | `btn` | white, `#000` text, `--border-strong` border (the `--btn-secondary-*` tokens) | `--bg-hover`, `--ink-primary` border | `#94a3b8` text, `--border-strong` border | everything that is not one of the three below: Back, Cancel, Refresh, Import |
 | Main action | `btn btn-primary` | blue `#0000cc` | `#0000a3` | `#aaaacc` | the one main action on the screen: "Add…", "Create…", Sign In |
 | Save and go-ahead | `btn btn-save` | green `#00cc00` | `#00a300` | `#aaccaa` | every Save, and every button that gives the answer a ticket is waiting on Dane for: Merge, Go, Approve, Close |
 | Delete | `btn btn-danger` | red `#cc0000` | `#a30000` | `#ccaaaa` | anything that removes |
@@ -382,7 +382,7 @@ C9, tabs): the Console / List / Lanes switch and the Settings tabs.
   `--field-w-short` 24ch, `--field-w-long` 48ch, each plus 2rem for padding and
   never wider than its container. Several short boxes can share a row. A box
   is not `width: 100%` because the form is wide.
-- **Box style**: 1px `--border-light` border, `--radius-input`, vertical
+- **Box style**: 1px `--border-strong` border, `--radius-input`, vertical
   padding `--field-pad-y` (`calc(0.55rem - 2px)`), `--bg-input`; on focus the
   border turns `--ink-primary`.
 - **Radios and checkboxes**: the control on the left, its label on the right,
@@ -585,6 +585,7 @@ own words.
 | 2.5 The font | Met: the system font, with antialiasing; `body` sets its background. | The walk |
 | 2.6 An app's own tokens come after the shared ones | Met: the own group follows the shared group and repeats none of its names. | `cssTokens.test.mjs` |
 | 2.7 A card or pod has the container corner | Met (SP-783): the cards and pods named in section 2's "Corners" use `--radius-container`, and the three "i" buttons are 24px squares with `--radius-sm`. | `cssTokens.test.mjs`, the walk |
+| 2.7 A border is dark enough to see | Met (SP-868): `--border-strong` is `#475569`, over 4.5:1 on every background, and every ordinary border and dividing line uses it; `--border-light` is removed. The chart grid uses it too; the switched-off chart key keeps its own pale fill, `--key-off-fill`, because it is a fill, not a border. | `cssTokens.test.mjs`, the walk |
 | 3.1 and 3.2 Every button is `btn` plus a kind | Met, apart from the listed exceptions: the sort button, the dialog's corner ×, the message strip's ×, the black link and the icon buttons. | `buttonKinds.test.mjs` |
 | 3.2 The orange answer button | Exception: a card with steps to run draws an orange answer button and border (RS-101). Every other card is Save green (SP-415). | `buttonKinds.test.mjs` |
 | 3.3 and 3.4 Two heights, one shape | Met: 32px and 24px, never wrapping. | `buttonKinds.test.mjs` |

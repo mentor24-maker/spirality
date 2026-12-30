@@ -28,8 +28,7 @@
   --ink-warning: #b45309;
   --ink-error: var(--btn-danger-flat);
   --link-ink: #0066cc;
-  --border-light: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --border-strong: #475569;
   --border-black: #000000;
   --bg-page: #ffffff;
   --bg-surface: #ffffff;
@@ -60,9 +59,9 @@
   --btn-secondary-ink: var(--ink-primary);
   --btn-secondary-border: var(--border-strong);
   --btn-secondary-hover-bg: var(--bg-hover);
-  --btn-secondary-hover-border: var(--ink-secondary);
+  --btn-secondary-hover-border: var(--ink-primary);
   --btn-secondary-disabled-ink: #94a3b8;
-  --btn-secondary-disabled-border: var(--border-light);
+  --btn-secondary-disabled-border: var(--border-strong);
   /* Messages and tables. */
   --message-success: #2f855a;
   --message-error: #c53030;
@@ -126,6 +125,8 @@
   --tile-ribbon-height: 1.5rem;
   --tile-fact-size: clamp(0.66rem, 11cqw, var(--text-xs)); /* cqw: a share of the ribbon's own width */
   --tile-prefix-size: 3.4rem;
+  --tile-prefix-ink: #e2e8f0;
+  --key-off-fill: #cbd5e1;
   --header-bg: #000000;
   --header-ink: #ffffff;
   --header-ink-quiet: #b8b8be;
@@ -280,7 +281,7 @@ p.live-pick { padding: 0 1rem; }
    A short setting (a list, a switch, a number, a colour) keeps its label beside it; a text box takes its label above. */
 input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]), select, textarea {
   box-sizing: border-box; max-width: 100%; margin: 0; padding: var(--field-pad-y) var(--field-pad-x);
-  border: 1px solid var(--border-light); border-radius: var(--radius-input); background: var(--bg-input); color: var(--ink-primary);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--bg-input); color: var(--ink-primary);
   font-family: inherit; font-size: var(--text-md); line-height: var(--leading-tight);
 }
 input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]), textarea { width: var(--field-w-short); }
@@ -321,7 +322,7 @@ td :is(select, input:not([type="checkbox"], [type="radio"], [type="color"])) { f
    so its heading row stays in sight while the rows scroll under it. The 10rem left free is StarCaster's:
    the heading sticks to the top of the wrap, so the wrap must fit on screen with whatever sits below it. */
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: var(--table-row-pad-y) var(--table-cell-pad-x); border-bottom: 1px solid var(--border-light); vertical-align: top; }
+th, td { text-align: left; padding: var(--table-row-pad-y) var(--table-cell-pad-x); border-bottom: 1px solid var(--border-strong); vertical-align: top; }
 th { font-size: var(--text-sm); }
 thead th { padding-top: var(--table-head-pad-y); padding-bottom: var(--table-head-pad-y); }
 thead tr:not(.table-filter-row) th { background: var(--table-head-bg); color: var(--table-head-ink); font-weight: 700; border-bottom: 0; }
@@ -342,7 +343,7 @@ td.when, td.status, td.project { white-space: nowrap; }
 .description th, .docs-main th { font-weight: 700; }
 .top-five { margin-bottom: 1.5rem; }
 .top-five-list { list-style: none; padding: 0; margin: 0; }
-.top-five-item { padding: 0.75rem 0; border-bottom: 1px solid var(--pod-divider); }
+.top-five-item { padding: 0.75rem 0; border-bottom: 1px solid var(--border-strong); }
 .top-five-item:last-child { border-bottom: 0; }
 .top-five-item h3 { margin: 0 0 0.25rem; }
 /* SP-622: a weekly report's tables are one line a row; the Title column takes the spare width and ends in an ellipsis. */
@@ -596,11 +597,11 @@ table.outcomes tr.total td, table.time-split-tickets tr.total td { font-weight: 
 .productivity-chart .chart-key { display: flex; gap: var(--space-4); color: var(--ink-primary); }
 .productivity-chart .key { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .productivity-chart .key.off { color: var(--ink-primary); }
-.productivity-chart .key.off::before { background: var(--border-strong); }
+.productivity-chart .key.off::before { background: var(--key-off-fill); }
 .productivity-chart .key::before { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-right: var(--space-1); border-radius: var(--radius-sm); vertical-align: baseline; }
 .productivity-chart .key.started::before { background: var(--navy); }
 .productivity-chart .key.finished::before { background: var(--status-ok); }
-.productivity-chart .key.off::before { background: var(--border-strong); }
+.productivity-chart .key.off::before { background: var(--key-off-fill); }
 .productivity-chart .chart-body { flex: 1 1 auto; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; column-gap: var(--space-2); min-height: 9rem; padding-top: calc(var(--chart-top-size) + var(--text-sm) + var(--space-3)); position: relative; }
 .productivity-chart svg.chart { display: block; width: 100%; }
 .productivity-chart svg.chart-plot { grid-area: 1 / 2; height: 100%; min-height: 7rem; }
@@ -882,7 +883,7 @@ details.pipeline-controls .drain.draining { color: var(--pod-soon); }
 table.control-changes { font-size: var(--text-base); }
 button.action { display: inline-flex; padding: 0.2rem; margin-right: 0.15rem; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); cursor: pointer; }
 button.action:hover { color: var(--ink-error); background: var(--danger-tint); }
-.quick form.delete-action { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-light); }
+.quick form.delete-action { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-strong); }
 .quick form.delete-action .note { margin-left: 1rem; }
 .quick form.delete-action p { margin: 0.4rem 0 0; font-size: var(--text-base); }
 /* The ticket page's first box on the right: the id, project, status and assignee as its bold heading, then the Change panel (or, for a viewer without one, the description). */
@@ -1061,7 +1062,7 @@ ol.setup-steps .your-step.waiting .step-name { text-decoration: underline; }
 ol.setup-steps .handoff { margin-left: 0.4rem; font-size: var(--text-sm); }
 .your-step .command { display: flex; gap: var(--space-3); align-items: flex-start; margin-bottom: 0.5rem; }
 .your-step .command pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; }
-.setup-next { margin-top: 1.5rem; padding: 1rem 1.25rem; border: 1px solid var(--border-light); border-radius: var(--radius-container); }
+.setup-next { margin-top: 1.5rem; padding: 1rem 1.25rem; border: 1px solid var(--border-strong); border-radius: var(--radius-container); }
 .setup-next h2 { margin-top: 0; }
 .setup-next .command { display: flex; gap: var(--space-3); align-items: flex-start; margin-bottom: 0.5rem; }
 .setup-next .command pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; }
@@ -1115,17 +1116,17 @@ table.anatomy a.anatomy-box:focus-visible { outline: 2px solid var(--focus-ring-
 section.reports-pod { background: var(--pod-bg); border: 1px solid var(--navy-soft); border-radius: var(--radius-container); padding: 1rem 1.25rem; box-sizing: border-box; }
 section.reports-pod h2 { margin-top: 0; }
 ul.report-list { list-style: none; padding: 0; margin: 0; }
-ul.report-list li { border-bottom: 1px solid var(--pod-divider); }
+ul.report-list li { border-bottom: 1px solid var(--border-strong); }
 ul.report-list li:last-child { border-bottom: 0; }
 ul.report-list a { display: block; padding: 0.5rem 0; overflow-wrap: anywhere; }
-#more-reports { border-top: 1px solid var(--pod-divider); }
+#more-reports { border-top: 1px solid var(--border-strong); }
 section.reports-pod button.link { background: none; border: none; padding: 0; margin-top: var(--space-2); color: var(--link-ink); text-decoration: underline; cursor: pointer; font: inherit; }
 section.commands-pod { background: var(--pod-bg); border: 1px solid var(--navy-soft); border-radius: var(--radius-container); padding: 1rem 1.25rem; box-sizing: border-box; }
 section.commands-pod h2 { margin-top: 0; }
 section.commands-pod label[for="command-search"] { display: block; margin-bottom: var(--space-2); }
 #command-search { margin: 0 0 0.5rem; background: var(--bg-surface); }
 ul.command-list { list-style: none; padding: 0; margin: 0; }
-ul.command-list li { border-bottom: 1px solid var(--pod-divider); }
+ul.command-list li { border-bottom: 1px solid var(--border-strong); }
 ul.command-list li:last-child { border-bottom: 0; }
 ul.command-list a.command-open { display: block; padding: 0.5rem 0; color: inherit; text-decoration: none; }
 ul.command-list a.command-open:hover .command-summary, ul.command-list a.command-open:focus .command-summary { text-decoration: underline; }
@@ -1277,7 +1278,7 @@ table.spirality-docs td.date { white-space: nowrap; }
 .tile-tiny .tile-held { display: none; }
 .tile-picture { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
 .tile-logo { max-width: 70%; max-height: 4.5rem; object-fit: contain; opacity: 0.45; }
-.tile-prefix { font-size: var(--tile-prefix-size); font-weight: 800; letter-spacing: 0.05em; color: var(--border-light); }
+.tile-prefix { font-size: var(--tile-prefix-size); font-weight: 800; letter-spacing: 0.05em; color: var(--tile-prefix-ink); }
 .tile-number { position: absolute; top: 2.1rem; left: 0; right: 0; text-align: center; font-size: var(--text-lg); font-weight: 700; text-shadow: 0 0 6px var(--tile-glow, var(--bg-surface)), 0 0 3px var(--tile-glow, var(--bg-surface)), 0 0 1px var(--tile-glow, var(--bg-surface)); }
 /* A ribbon is always exactly one line. The stage floats left and the age right, with the next change between them; whatever does not fit drops to a second line, which the fixed height hides: the next change first, then the age, never the stage. That is why the HTML order is stage, age, next, and why the padding is on the sides only (a hidden line would show in padding below). The tile's popup still says all three. */
 .tile-facts { flex: none; container-type: inline-size; height: var(--tile-ribbon-height); overflow: hidden; padding: 0 0.35rem; border-top: 1px solid var(--border-black); line-height: var(--tile-ribbon-height); text-align: right; }
@@ -1335,8 +1336,8 @@ body.mlist-page main { padding: var(--space-4) var(--space-5) var(--space-7); }
 /* The two lists as tabs (nav.tabs): each shares the row equally and stands a finger tall. */
 nav.tabs.mlist-tabs { margin-bottom: var(--space-4); }
 nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target); box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
-.mlist-rows { list-style: none; margin: 0 0 var(--space-5); padding: 0; border-top: 1px solid var(--border-light); }
-.mlist-row { display: flex; align-items: center; gap: var(--space-4); min-height: var(--tap-target); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-light); color: var(--ink-primary); text-decoration: none; }
+.mlist-rows { list-style: none; margin: 0 0 var(--space-5); padding: 0; border-top: 1px solid var(--border-strong); }
+.mlist-row { display: flex; align-items: center; gap: var(--space-4); min-height: var(--tap-target); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-strong); color: var(--ink-primary); text-decoration: none; }
 .mlist-row:hover, .mlist-row:focus-visible { background: var(--bg-hover); }
 .mlist-id { flex: 0 0 auto; margin: 0; color: var(--ink-secondary); font-size: var(--text-sm); }
 .mlist-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -1414,10 +1415,10 @@ form.usage-filter select { width: auto; max-width: calc(var(--field-w-pick) * 2)
 .lane-stage.coloured { border-color: var(--stage-border); background: var(--stage-tint); }
 .lane-stage.coloured h2, .lane-stage.coloured h2 .quiet { color: var(--stage-text); }
 .lane { height: 6.5rem; }
-.lane-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 0 var(--space-2); border: 1px solid var(--border-light); border-radius: var(--radius-input); font-weight: 600; overflow: hidden; }
+.lane-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-input); font-weight: 600; overflow: hidden; }
 .lane-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lane-logo { flex: none; width: 1.5rem; height: 1.5rem; object-fit: contain; }
-.lane-cell { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-1); min-width: 0; padding: var(--space-1); overflow: hidden; box-sizing: border-box; border: 1px solid var(--border-light); border-radius: var(--radius-input); }
+.lane-cell { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-1); min-width: 0; padding: var(--space-1); overflow: hidden; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: var(--radius-input); }
 .lanes .tile { box-sizing: border-box; width: var(--lane-size, 2rem); height: var(--lane-size, 2rem); flex: none; border-radius: var(--radius-sm); }
 .lanes .tile.waiting { box-shadow: 0 0 0 3px var(--status-warn); }
 .lanes .tile[hidden] { display: none; }
