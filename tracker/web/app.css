@@ -125,6 +125,8 @@
   /* One row of the Reporting filter bar (padding plus a select), the video button's height and icon size. */
   --filter-bar-height: 39px;
   --film-icon-size: 28px;
+  /* Wide enough for 100% at the larger text size, the same in every state. */
+  --film-button-width: 3.5rem;
   --tile-ribbon-height: 1.5rem;
   --tile-band-height: 0.25rem;
   --tile-held-size: 0.65rem;
@@ -562,7 +564,7 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 /* The video button (SP-878): just right of the filter bar, outside its coloured background, on the bar's own row. */
 .report-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); min-width: 0; }
 .report-bar form.report-scope { min-width: 0; }
-button.film-button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--filter-bar-height); height: var(--filter-bar-height); padding: 0; border: 1px solid var(--border-black); border-radius: var(--radius-input); background: var(--bg-surface); color: var(--ink-primary); cursor: pointer; font-size: var(--text-sm); font-weight: 600; }
+button.film-button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--film-button-width); height: var(--filter-bar-height); padding: 0; border: 1px solid var(--border-black); border-radius: var(--radius-input); background: var(--bg-surface); color: var(--ink-primary); cursor: pointer; font-size: var(--text-xl); font-weight: 600; }
 button.film-button svg { width: var(--film-icon-size); height: var(--film-icon-size); }
 button.film-button:hover, button.film-button:focus-visible { background: var(--bg-hover); }
 button.film-button:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
@@ -1447,7 +1449,7 @@ nav.tabs.mlist-tabs a { flex: 1 1 0; min-width: 0; min-height: var(--tap-target)
 /* One row (SP-769, UI_DOCTRINE 4, Alphire UX 8.10): the bars that can fit by sizing alone (List, Lanes, Waiting on You, Reporting, API Usage) take the smallest text, the smallest gaps and a set width for each picker, so a long project or topic name is cut with an ellipsis (its full words in the picker's title) and never widens the bar onto a second row. Search keeps room for 16 characters. */
 .tasks-bar, form.report-scope, .report-head form.report-scope, form.usage-filter, .waiting-filters { font-size: var(--text-xs); gap: var(--space-2); }
 /* The video button beside the bar is wider than the bar's spare room at 1024 pixels, so there the pickers sit a little closer and the bar stays one row. */
-@media (max-width: 1120px) { .report-bar { gap: 0; } .report-head form.report-scope { gap: var(--space-1); } }
+@media (max-width: 1120px) { .report-bar { gap: 0; } .report-head form.report-scope { gap: 0; padding-inline: var(--space-1); } }
 .tasks-bar :is(select, input), form.report-scope :is(select, input), form.usage-filter :is(select, input), .waiting-filters :is(select, input) { font-size: var(--text-xs); }
 .tasks-bar :is(select, input), form.report-scope :is(select, input), .waiting-filters :is(select, input) { padding: var(--space-1); }
 /* The labels keep the bar's small text: the page's own label size would otherwise win. */

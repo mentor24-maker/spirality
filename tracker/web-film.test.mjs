@@ -106,9 +106,10 @@ test('the video button is as tall as one row of the filter bar, with icons and p
   const page = readFileSync(fileURLToPath(new URL('./web/page-reporting.mjs', import.meta.url)), 'utf8');
   const rule = /\nbutton\.film-button \{([^}]*)\}/.exec(css)[1];
   assert.match(rule, /height: var\(--filter-bar-height\)/);
-  assert.match(rule, /width: var\(--filter-bar-height\)/, 'the same size in every state');
-  assert.match(rule, /font-size: var\(--text-sm\)/, 'the percent is larger than the old text-xs');
+  assert.match(rule, /width: var\(--film-button-width\)/, 'the same size in every state');
+  assert.match(rule, /font-size: var\(--text-xl\)/, 'the percent grows with the button');
   assert.match(css, /button\.film-button svg \{ width: var\(--film-icon-size\); height: var\(--film-icon-size\); \}/);
   assert.doesNotMatch(page.slice(page.indexOf('const FILM_ICON'), page.indexOf('const PLAY_ICON') + 300), /width="18"/, 'the icon size is no longer typed into the markup');
-  assert.match(phone, /button\.film-button \{ width: var\(--tap-target\); height: var\(--tap-target\); \}/);
+  assert.match(phone, /button\.film-button \{ width: var\(--film-button-width\); height: var\(--tap-target\); \}/);
+  assert.match(phone, /main button\.film-button \{ font-size: var\(--text-xl\) !important;/, 'beats the sheet-wide 16px on phone buttons');
 });
