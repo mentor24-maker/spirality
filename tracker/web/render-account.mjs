@@ -92,7 +92,8 @@ function paidRow(view, r, picked) {
 function paidMissing(view) {
   const p = view.paid;
   if (!view.isOperator || !p || p.stored) return '';
-  return `<p class="quiet paid-key-missing">To add a paid API key, make one in the <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a>, buy credit and set a spend limit there, then save it in the Doppler dashboard under project ${escapeHtml(p.project)}, config ${escapeHtml(p.config)}, as CLAUDE_PAID_API_KEY. Never paste it here.</p>`;
+  const left = p.on ? '<strong>The paid switch is still on</strong> with no key stored, so a key saved later would be used with no new press. Choose a plan account to take it away. ' : '';
+  return `<p class="quiet paid-key-missing">${left}To add a paid API key, make one in the <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a>, buy credit and set a spend limit there, then save it in the Doppler dashboard under project ${escapeHtml(p.project)}, config ${escapeHtml(p.config)}, as CLAUDE_PAID_API_KEY. Never paste it here.</p>`;
 }
 
 /** The Switch button's words for the account picked. */

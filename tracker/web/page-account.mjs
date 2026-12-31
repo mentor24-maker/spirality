@@ -64,6 +64,22 @@ export async function drawAiAccount(box, slug) {
       return null;
     } finally { if (button?.isConnected) button.disabled = false; }
   };
+  /**
+   * One switch press, for the paid key and a plan account alike. A press that
+   * failed after the write may have changed the switch, so the table is read
+   * again on any failure and the message stays showing. "Not switched" goes in
+   * front only when the refusal said nothing changed.
+   */
+  const pressSwitch = async (url, body, button) => {
+    let failure = null;
+    const done = await attempt('Not switched', () => api('POST', url, body).catch((err) => { failure = err; throw err; }), button);
+    if (!done && failure && !(failure instanceof SignedOut)) {
+      const changedNothing = /Nothing changed\.?$/.test(failure.message);
+      await load();
+      say('error', changedNothing ? `Not switched: ${failure.message}` : failure.message);
+    }
+    return done;
+  };
   const rowOf = (name) => view?.rows?.find((r) => r.name === name) ?? null;
   const icons = (r) => actionButton('Edit Account', ICONS.edit, { 'edit-account': r.name })
     + (view.canSwitch ? actionButton('Clone Account', CLONE_ICON, { 'clone-account': r.name }) + actionButton('Delete Account', ICONS.delete, { 'delete-account': r.name }) : '');
@@ -137,18 +153,8 @@ export async function drawAiAccount(box, slug) {
       const r = rowOf(picked);
       if (!(await askFirst({ question: paidSwitchQuestion(r), button: 'Switch' }))) return;
       say('info', 'Switching…');
-      // A press that failed after the write may have changed the switch: the table is read again either way, and the message stays showing.
-      let failure = null;
-      const done = await attempt('Not switched', () => api('POST', `${base}/paid-api`, {}).catch((err) => { failure = err; throw err; }), button);
-      if (!done) {
-        if (failure && !(failure instanceof SignedOut)) {
-          // Only a refusal that changed nothing says "Not switched"; a write that landed or cannot be known says what it says.
-          const changedNothing = /Nothing changed\.?$/.test(failure.message);
-          await load();
-          say('error', changedNothing ? `Not switched: ${failure.message}` : failure.message);
-        }
-        return;
-      }
+      const done = await pressSwitch(`${base}/paid-api`, {}, button);
+      if (!done) return;
       const { afterSave = false, ...said } = paidSwitchSaid(done);
       picked = null;
       await load();
@@ -156,7 +162,7 @@ export async function drawAiAccount(box, slug) {
     } else if (button.matches('.switch-account')) {
       const wanted = picked;
       say('info', 'Switching…');
-      const done = await attempt('Not switched', () => api('POST', `${base}/claude-account`, { account: wanted }), button);
+      const done = await pressSwitch(`${base}/claude-account`, { account: wanted }, button);
       if (!done) return;
       const { afterSave = false, ...said } = switchSaid(done, wanted);
       picked = null;

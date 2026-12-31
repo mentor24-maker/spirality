@@ -128,7 +128,7 @@ import { dopplerAccess, dopplerWriteAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
 import { createClaudeSignIn, SIGN_IN_CACHE_MS } from './claudeSignIn.mjs';
 import { createAccountSwitch, SwitchError } from './claudeAccountSwitch.mjs';
-import { createAiAccounts, PAID_RETURN_EVERY_MS } from './aiAccounts.mjs';
+import { createAiAccounts, PAID_RETURN_EVERY_MS, PAID_RETURN_FIRST_MS } from './aiAccounts.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, startSetup, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
@@ -3315,7 +3315,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     } catch { /* no usable project config: the page shows no account */ }
     const aiAccounts = accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log, paidSpend: () => paidApiSpendOf(store, { ownProject, at: Date.now() }), stopPct: () => Number(store.pipelineSettings(ownProject).find((c) => c.key === 'usage.stop-at')?.value) || null });
     // While the paid key is on, a plan account that has come back switches it off again.
-    if (aiAccounts) setInterval(() => { aiAccounts.returnFromPaid().catch((err) => log(`paid API key: the return check failed (${err.message})`)); }, PAID_RETURN_EVERY_MS).unref();
+    if (aiAccounts) {
+      const returnCheck = () => aiAccounts.returnFromPaid().catch((err) => log(`paid API key: the return check failed (${err.message})`));
+      setInterval(returnCheck, PAID_RETURN_EVERY_MS).unref();
+      // A restart (every pull of main) must not start the 15 minutes again: one check soon after startup.
+      setTimeout(returnCheck, PAID_RETURN_FIRST_MS).unref();
+    }
     const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, films: { dir: filmDirOf({ db: resolve(db) }), db: resolve(db) }, accountSwitch, aiAccounts, claudeToken: () => claudeSignIn.token(), hangupsOn: true, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), readSqlFile: ghFileText(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,

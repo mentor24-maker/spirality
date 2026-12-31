@@ -343,10 +343,74 @@ test('review round 2: a pause the lanes wrote shows the key as paused with its r
   } finally { f.done(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('review round 2: after a failed press the table is read again and the message shows without "Not switched" unless nothing changed', async () => {
+test('review round 2 and 3: after a failed press, paid or plan, the table is read again and the message shows without "Not switched" unless nothing changed', async () => {
   const { readFileSync: read } = await import('node:fs');
   const src = read(new URL('./web/page-account.mjs', import.meta.url), 'utf8');
-  const branch = src.slice(src.indexOf("rowOf(picked)?.paid"), src.indexOf("else if (button.matches('.switch-account'))"));
-  assert.match(branch, /if \(failure[\s\S]*await load\(\);[\s\S]*say\('error'/);
-  assert.match(branch, /Nothing changed/);
+  const helper = src.slice(src.indexOf('const pressSwitch'), src.indexOf('const rowOf'));
+  assert.match(helper, /if \(!done && failure[\s\S]*await load\(\);[\s\S]*say\('error'/);
+  assert.match(helper, /Nothing changed/);
+  const click = src.slice(src.indexOf("top.addEventListener('click'"), src.indexOf("else if (button.matches('.refresh-usage'))"));
+  assert.equal(click.match(/pressSwitch\(/g).length, 2, 'the paid press and the plan press share the helper');
+  assert.doesNotMatch(click, /attempt\('Not switched'/);
+});
+
+test('review round 3: a plan switch whose paid switch could not be taken away wakes the lanes, for every error the removal can pass on', async () => {
+  const cases = {
+    'paid-not-cleared': (inner) => async (c, a, o) => { if (a.includes('delete')) throw Object.assign(new Error('no'), { code: 1 }); return inner(c, a, o); },
+    'paid-unknown': (inner, state) => async (c, a, o) => { if (a.includes('delete')) { state.deleted = true; throw Object.assign(new Error('no'), { code: 1 }); } return inner(c, a, o); },
+    'doppler-unreadable': null,
+  };
+  for (const [code, make] of Object.entries(cases)) {
+    const f = setup({ out: bothOut(), keys: { CLAUDE_PAID_API: 'on' } });
+    try {
+      const inner = f.doppler.run;
+      const woken = [];
+      const state = { deleted: false };
+      let write = inner;
+      let readFn = inner;
+      if (code === 'paid-unknown') {
+        write = async (c, a, o) => { if (a.includes('delete')) { state.deleted = true; throw Object.assign(new Error('no'), { code: 1 }); } return inner(c, a, o); };
+        readFn = async (c, a, o) => { if (a.includes('--only-names') && state.deleted) throw Object.assign(new Error('x'), { code: 1 }); return inner(c, a, o); };
+      } else if (code === 'paid-not-cleared') {
+        write = make(inner, state);
+      } else {
+        // The delete works, but the names read after it fail.
+        write = async (c, a, o) => { const r = await inner(c, a, o); if (a.includes('delete')) state.deleted = true; return r; };
+        readFn = async (c, a, o) => { if (a.includes('--only-names') && state.deleted) throw Object.assign(new Error('x'), { code: 1 }); return inner(c, a, o); };
+      }
+      const sw = createAccountSwitch({ project: 'p', config: 'dev', read: readFn, write: { run: write }, wake: async (l) => { woken.push(l); return { code: 0, line: '' }; }, log: () => {} });
+      await assert.rejects(sw.switchTo('beta'), (e) => e instanceof SwitchError && e.status === 502 && (code === 'doppler-unreadable' ? true : e.code === code) && /^The switch now names beta, but/.test(e.message));
+      assert.equal(f.doppler.state.keys.CLAUDE_ACCOUNT, 'beta', 'the account write read back');
+      assert.deepEqual(woken.sort(), ['loop-build', 'loop-intake', 'loop-review'], `${code}: the lanes are woken`);
+    } finally { f.done(); }
+  }
+});
+
+test('review round 3: switching the key on while the lanes have paused it is refused, changing nothing, with the reason and the time', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paid-api-'));
+  const file = join(dir, 'p-paid-pause');
+  const f = setup({ out: bothOut() });
+  try {
+    writeFileSync(file, `${Math.floor(Date.now() / 1000) + 1800}\nthe key has no credit\n`);
+    const sw = createAccountSwitch({ project: 'p', config: 'dev', read: f.doppler.run, write: { run: f.doppler.run }, log: () => {}, recordFile: 'r', paidPauseFile: file, readRecord: (x) => (x === 'r' ? JSON.stringify(f.record) : readFileSync(x, 'utf8')) });
+    const ai = createAiAccounts({ accountSwitch: sw, store: f.store, readUsage: async () => ({ windows: [] }), paidSpend: spendOf() });
+    await assert.rejects(ai.switchToPaid(), (e) => refused(409, 'lanes-paused-key')(e) && /the key has no credit/.test(e.message) && /until /.test(e.message) && /Nothing changed\.$/.test(e.message));
+    assert.ok(!('CLAUDE_PAID_API' in f.doppler.state.keys));
+    rmSync(file);
+    await ai.switchToPaid();
+    assert.equal(f.doppler.state.keys.CLAUDE_PAID_API, 'on', 'with no pause it switches on');
+  } finally { f.done(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review round 3: a switch left on with no key stored is shown, and the return check also runs once soon after startup', async () => {
+  const none = setup({ keys: { CLAUDE_PAID_API: 'on' } });
+  delete none.doppler.state.keys.CLAUDE_PAID_API_KEY;
+  try {
+    const v = await none.view();
+    assert.equal(v.paid.on, true);
+    assert.match(renderAiAccount({ ...v, isOperator: true, canSwitch: true }, { timeOf: String, picked: 'alpha', icons: () => '' }), /paid-key-missing[^>]*>.*The paid switch is still on.*To add/);
+  } finally { none.done(); }
+  const { readFileSync: read } = await import('node:fs');
+  const src = read(new URL('./server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /setInterval\(returnCheck, PAID_RETURN_EVERY_MS\)\.unref\(\);\s*[^\n]*\n\s*setTimeout\(returnCheck, PAID_RETURN_FIRST_MS\)\.unref\(\)/);
 });

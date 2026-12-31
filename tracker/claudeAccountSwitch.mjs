@@ -206,6 +206,9 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     const paidWasOn = keys.has(CLAUDE_PAID_API_SWITCH_KEY);
     if (paidWasOn) {
       try { await removePaidSwitch(w); } catch (err) {
+        // The account write read back, so the lanes are woken before the error goes on: they pick the new account up.
+        const woke = await wakeLanes();
+        log(`account switch to ${account}: read back, but the paid switch was not cleared (${err?.code ?? 'failed'}); woke ${woke.filter((x) => x.ok).map((x) => x.lane).join(', ') || 'no lane'}`);
         if (err instanceof SwitchError) throw new SwitchError(err.status, err.code, `The switch now names ${account}, but ${err.message} Try again.`);
         throw err;
       }

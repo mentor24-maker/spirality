@@ -13,7 +13,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { claudeAccountValid, CLAUDE_PAID_API_ACCOUNT } from '../scripts/lib/claudeAccount.mjs';
+import { claudeAccountValid, claudeInstantText, CLAUDE_PAID_API_ACCOUNT } from '../scripts/lib/claudeAccount.mjs';
 import { SwitchError } from './claudeAccountSwitch.mjs';
 import { startSetupToken, SetupTokenError, codeValid } from './claudeSetupToken.mjs';
 import { readAccountUsage } from './accountUsage.mjs';
@@ -43,6 +43,7 @@ export const PAID_ROW = CLAUDE_PAID_API_ACCOUNT;
 
 /** How often a paid key that is on looks for a plan account that has come back. */
 export const PAID_RETURN_EVERY_MS = 15 * 60_000;
+export const PAID_RETURN_FIRST_MS = 60_000;
 
 /**
  * `paidSpend` answers `paidApiSpendOf`'s figures (tracker/pageData.mjs) and
@@ -150,6 +151,8 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
     if (!state.switchAccount || !state.accounts.some((a) => same(a, state.switchAccount))) throw new SwitchError(409, 'no-account-chosen', 'The account switch names no stored plan account, so the lanes would not reach the paid key. Choose a plan account first. Nothing changed.');
     const quota = state.accounts.find((a) => !state.out?.some((o) => same(o.account, a)));
     if (quota) throw new SwitchError(409, 'plan-has-quota', `${quota} still has quota, so the lanes would not use the paid key. Nothing changed.`);
+    const pause = state.paid?.pause;
+    if (pause) throw new SwitchError(409, 'lanes-paused-key', `The lanes have paused the paid key until ${claudeInstantText(pause.untilMs)} (${pause.why}), so switching it on would start no lane. Nothing changed.`);
     let spend;
     try { spend = paidSpend(); } catch (err) { throw new SwitchError(502, 'spend-unknown', `Today's paid spend could not be worked out (${String(err?.message ?? err)}), so the key was not switched on. Nothing changed.`); }
     if (spend.verdict !== 'open') throw new SwitchError(409, 'limit-reached', `Today's estimated paid spend of $${spend.today} has reached the $${spend.limit} daily limit, so the lanes would not use the key. Nothing changed.`);
