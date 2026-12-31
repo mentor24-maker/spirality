@@ -662,7 +662,7 @@ export function liveFade(t, now = Date.now()) {
  */
 export function placeArea(area, tickets, now = Date.now()) {
   const list = Array.isArray(tickets) ? tickets.slice() : [];
-  if (area.place === 'newest') list.sort((a, b) => (Date.parse(b.stageSince) || 0) - (Date.parse(a.stageSince) || 0));
+  if (area.place === 'newest') list.sort((a, b) => (stageMs(b) || 0) - (stageMs(a) || 0));
   if (area.place === 'drift') return placeDrift(area, list, now);
   const grid = areaGrid(area, list.length);
   const ranked = slotsByExit(grid, area.exit);
