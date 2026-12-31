@@ -1,7 +1,7 @@
 // The paid API key's row on the AI Account table: its figures, the operator's switch and the refusals around it, the way a plan account takes it away, and the automatic return.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
@@ -263,4 +263,90 @@ test('review round: the automatic return keeps the key on for an account still f
     assert.equal((await f.ai.returnFromPaid()).kind, 'kept');
     assert.equal(f.doppler.state.keys.CLAUDE_PAID_API, 'on');
   } finally { f.done(); }
+});
+
+test('review round 2: a switch-off whose delete errors is read back: gone is success, still there is still on, unreadable is not known', async () => {
+  const f = setup({ out: bothOut() });
+  try {
+    await f.ai.switchToPaid();
+    const inner = f.doppler.run;
+    const woken = [];
+    // The delete lands, then the command reports an error (a timeout).
+    const flaky = async (cmd, args, o) => { const r = await inner(cmd, args, o); if (args.includes('delete')) throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }); return r; };
+    const sw = createAccountSwitch({ project: 'p', config: 'dev', read: inner, write: { run: flaky }, wake: async (l) => { woken.push(l); return { code: 0, line: '' }; }, log: () => {} });
+    const done = await sw.setPaid(false);
+    assert.equal(done.on, false);
+    assert.ok(!('CLAUDE_PAID_API' in f.doppler.state.keys));
+    assert.equal(woken.length, 3, 'the lanes are woken: the account did change');
+    f.doppler.state.keys.CLAUDE_PAID_API = 'on';
+    const stuck = createAccountSwitch({ project: 'p', config: 'dev', read: inner, write: { run: async () => { throw Object.assign(new Error('no'), { code: 1 }); } }, log: () => {} });
+    await assert.rejects(stuck.setPaid(false), (e) => refused(502, 'paid-not-cleared')(e) && /still switched on/.test(e.message));
+    let deleted = false;
+    const unread = createAccountSwitch({ project: 'p', config: 'dev', read: async (c, a, o) => { if (a.includes('--only-names') && deleted) throw Object.assign(new Error('x'), { code: 1 }); return inner(c, a, o); }, write: { run: async () => { deleted = true; throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }); } }, log: () => {} });
+    await assert.rejects(unread.setPaid(false), (e) => refused(502, 'paid-unknown')(e) && /not known/.test(e.message));
+  } finally { f.done(); }
+});
+
+test('review round 2: a write that errors but landed wakes the lanes, like a normal press', async () => {
+  const f = setup({ out: bothOut() });
+  try {
+    const inner = f.doppler.run;
+    const woken = [];
+    const flaky = async (cmd, args, o) => { const r = await inner(cmd, args, o); if (args.some((a) => a.startsWith('CLAUDE_PAID_API='))) throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }); return r; };
+    const sw = createAccountSwitch({ project: 'p', config: 'dev', read: inner, write: { run: flaky }, wake: async (l) => { woken.push(l); return { code: 0, line: '' }; }, log: () => {} });
+    await assert.rejects(sw.setPaid(true), refused(502, 'write-landed'));
+    assert.deepEqual(woken.sort(), ['loop-build', 'loop-intake', 'loop-review']);
+  } finally { f.done(); }
+});
+
+test('review round 2: with the key on and the lanes unable to reach it, the page does not say the limit is reached', async () => {
+  const draw = (v) => renderAiAccount({ ...v, isOperator: true, canSwitch: true, stopAt: 95 }, { timeOf: String, picked: 'alpha', icons: () => '' });
+  const unset = setup({ out: bothOut(), keys: { CLAUDE_PAID_API: 'on' }, spend: spendOf('closed') });
+  delete unset.doppler.state.keys.CLAUDE_ACCOUNT;
+  try {
+    const v = await unset.view();
+    assert.match(v.inUse.text, /no stored plan account is chosen/);
+    assert.doesNotMatch(v.inUse.text, /daily limit/);
+    const html = draw(v);
+    assert.match(html, /No stored plan account is chosen, so the lanes cannot reach it/);
+    assert.doesNotMatch(html, /The daily limit is reached/);
+  } finally { unset.done(); }
+  const broken = setup({ out: bothOut(), keys: { CLAUDE_PAID_API: 'on' }, spend: () => { throw new Error('no prices'); } });
+  try {
+    const v = await broken.view();
+    assert.doesNotMatch(v.inUse.text, /has reached the/);
+    assert.match(v.inUse.text, /could not be worked out/);
+    const html = draw(v);
+    assert.doesNotMatch(html, /The daily limit is reached/);
+    assert.match(html, /Spend could not be worked out/);
+  } finally { broken.done(); }
+});
+
+test('review round 2: a pause the lanes wrote shows the key as paused with its reason until its time passes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paid-api-'));
+  const file = join(dir, 'p-paid-pause');
+  const f = setup({ out: bothOut(), keys: { CLAUDE_PAID_API: 'on' } });
+  try {
+    const pauseSwitch = (nowMs) => createAccountSwitch({ project: 'p', config: 'dev', read: f.doppler.run, write: { run: f.doppler.run }, log: () => {}, recordFile: 'r', readRecord: (x) => (x === 'r' ? JSON.stringify(f.record) : readFileSync(x, 'utf8')), paidPauseFile: file, now: () => nowMs });
+    const viewAt = (nowMs) => createAiAccounts({ accountSwitch: pauseSwitch(nowMs), store: f.store, readUsage: async () => ({ windows: [] }), paidSpend: spendOf(), now: () => nowMs }).view({ weekStart: '2026-01-01T00:00:00.000Z' });
+    const nowMs = Date.now();
+    writeFileSync(file, `${Math.floor(nowMs / 1000) + 1800}\nthe Console spend limit is reached\n`);
+    const paused = await viewAt(nowMs);
+    const row = paused.rows.find((r) => r.paid);
+    assert.deepEqual([row.inUse, row.paid.pause.why], [false, 'the Console spend limit is reached']);
+    assert.match(paused.inUse.text, /paused it until .*Mountain time: the Console spend limit is reached/);
+    assert.match(renderAiAccount({ ...paused, isOperator: true, canSwitch: true }, { timeOf: String, picked: 'alpha', icons: () => '' }), /Paused<\/span><span class="hint">the Console spend limit is reached/);
+    const over = await viewAt(nowMs + 2400_000);
+    assert.equal(over.rows.find((r) => r.paid).inUse, true, 'the pause has passed');
+    const missing = await createAiAccounts({ accountSwitch: createAccountSwitch({ project: 'p', config: 'dev', read: f.doppler.run, write: { run: f.doppler.run }, recordFile: 'r', readRecord: (x) => { if (x === 'r') return JSON.stringify(f.record); const e = new Error('none'); e.code = 'ENOENT'; throw e; }, paidPauseFile: file }), store: f.store, readUsage: async () => ({ windows: [] }), paidSpend: spendOf() }).view({ weekStart: '2026-01-01T00:00:00.000Z' });
+    assert.equal(missing.rows.find((r) => r.paid).inUse, true, 'no file, no pause');
+  } finally { f.done(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review round 2: after a failed press the table is read again and the message shows without "Not switched" unless nothing changed', async () => {
+  const { readFileSync: read } = await import('node:fs');
+  const src = read(new URL('./web/page-account.mjs', import.meta.url), 'utf8');
+  const branch = src.slice(src.indexOf("rowOf(picked)?.paid"), src.indexOf("else if (button.matches('.switch-account'))"));
+  assert.match(branch, /if \(failure[\s\S]*await load\(\);[\s\S]*say\('error'/);
+  assert.match(branch, /Nothing changed/);
 });

@@ -98,7 +98,10 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
       });
       // The paid key's own line says what the lanes use now.
       if (paid.inUse) state.inUse = { account: PAID_ROW, text: `The paid API key: every plan account is out, and today's estimated spend of $${paid.today} is under the $${paid.limit} daily limit` };
-      else if (paid.on && paid.allOut) state.inUse = { account: state.inUse?.account ?? null, text: `The paid API key is switched on, but the lanes are paused: ${paid.spendError ?? `today's estimated spend of $${paid.today} has reached the $${paid.limit} daily limit`}. They start again after midnight Mountain time, or when a plan account resets.` };
+      else if (paid.on && paid.allOut && !paid.reachable) state.inUse = { account: state.inUse?.account ?? null, text: 'The paid API key is switched on, but no stored plan account is chosen on the account switch, so the lanes cannot reach it. Choose a plan account first.' };
+      else if (paid.on && paid.allOut && paid.pause) state.inUse = { account: state.inUse?.account ?? null, text: `The paid API key is switched on, but the lanes have paused it until ${new Date(paid.pause.untilMs).toLocaleString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} Mountain time: ${paid.pause.why}.` };
+      else if (paid.on && paid.allOut && paid.spendError) state.inUse = { account: state.inUse?.account ?? null, text: `The paid API key is switched on, but the lanes cannot use it: ${paid.spendError}.` };
+      else if (paid.on && paid.allOut) state.inUse = { account: state.inUse?.account ?? null, text: `The paid API key is switched on, but the lanes are paused: today's estimated spend of $${paid.today} has reached the $${paid.limit} daily limit. They start again after midnight Mountain time, or when a plan account resets.` };
     }
     return { ...state, rows, providers: PROVIDERS };
   }
@@ -111,8 +114,9 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
     let spend;
     try { spend = paidSpend(); } catch (err) { spend = { error: String(err?.message ?? err) }; }
     const open = spend.verdict === 'open';
+    const pause = state.paid.pause ?? null;
     return {
-      on: state.paid.on, allOut, reachable, open, inUse: state.paid.on && allOut && reachable && open,
+      on: state.paid.on, allOut, reachable, open, pause, inUse: state.paid.on && allOut && reachable && open && !pause,
       today: spend.today ?? null, month: spend.month ?? null, limit: spend.limit ?? null,
       secondsToMidnight: spend.secondsToMidnight ?? null, unknownModels: spend.unknownModels ?? [], pricesReadOn: spend.pricesReadOn ?? null,
       spendError: spend.error ? `the spend could not be worked out (${spend.error})` : null,

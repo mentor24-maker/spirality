@@ -137,8 +137,18 @@ export async function drawAiAccount(box, slug) {
       const r = rowOf(picked);
       if (!(await askFirst({ question: paidSwitchQuestion(r), button: 'Switch' }))) return;
       say('info', 'Switching…');
-      const done = await attempt('Not switched', () => api('POST', `${base}/paid-api`, {}), button);
-      if (!done) return;
+      // A press that failed after the write may have changed the switch: the table is read again either way, and the message stays showing.
+      let failure = null;
+      const done = await attempt('Not switched', () => api('POST', `${base}/paid-api`, {}).catch((err) => { failure = err; throw err; }), button);
+      if (!done) {
+        if (failure && !(failure instanceof SignedOut)) {
+          // Only a refusal that changed nothing says "Not switched"; a write that landed or cannot be known says what it says.
+          const changedNothing = /Nothing changed\.?$/.test(failure.message);
+          await load();
+          say('error', changedNothing ? `Not switched: ${failure.message}` : failure.message);
+        }
+        return;
+      }
       const { afterSave = false, ...said } = paidSwitchSaid(done);
       picked = null;
       await load();

@@ -104,6 +104,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAX_ATTACHMENT, openStore, StoreError } from './store.mjs';
 import { claudeAccountRecordFile, CLAUDE_ACCOUNT_RECORD } from '../scripts/lib/claudeAccount.mjs';
+import { laneFile } from '../scripts/lib/laneFiles.mjs';
 import { claudeCommandOf, CLAUDE_COMMAND_VAR, CLAUDE_TOKEN_VAR, claudeTokenFromDoppler, suggestTitles, ALTERNATIVE_COUNT, EXAMPLE_COUNT, TIME_LIMIT_MS as SUGGEST_TIME_LIMIT_MS, TitleSuggestError } from './titleSuggest.mjs';
 import { newestReleaseReader, OWN_PROJECT_RELEASE, releaseRemote } from '../lib/releases.mjs';
 import { controlOf, GROUPS } from './pipelineControls.mjs';
@@ -3161,6 +3162,11 @@ function recordFileOf(config) {
   try { return claudeAccountRecordFile(config); } catch { return null; }
 }
 
+/** Where the lanes write `<lane>-paid-pause` when the paid key has no credit, hit its spend limit or was refused, or null when the config cannot say. */
+function paidPauseFileOf(config) {
+  try { return laneFile(config, 'paid-pause'); } catch { return null; }
+}
+
 /** Every project's account record in the shared log folder (`<slug>-claude-accounts`), so Delete can see whose loops use an account. */
 function allRecordFilesOf(config) {
   const dir = dirname(claudeAccountRecordFile(config));
@@ -3305,7 +3311,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     let accountSwitch = null;
     try {
       const cfg = loadProjectConfig();
-      accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg), recordFiles: () => allRecordFilesOf(cfg) });
+      accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg), paidPauseFile: paidPauseFileOf(cfg), recordFiles: () => allRecordFilesOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
     const aiAccounts = accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log, paidSpend: () => paidApiSpendOf(store, { ownProject, at: Date.now() }), stopPct: () => Number(store.pipelineSettings(ownProject).find((c) => c.key === 'usage.stop-at')?.value) || null });
     // While the paid key is on, a plan account that has come back switches it off again.

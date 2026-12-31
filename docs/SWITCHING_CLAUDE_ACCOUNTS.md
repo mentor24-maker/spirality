@@ -159,7 +159,9 @@ changes nothing, while a plan account still has quota (the message names it)
 or while today's limit is reached: the loops would not use the key in either
 case. Even switched on, a loop uses the key only while every plan account is
 out and the limit has room, and **Currently Running On** says when the limit
-has paused them.
+has paused them. When the key has no credit left, hits the Console's own
+spend limit or is refused, a loop pauses paid passes for a while and the row
+reads **Paused** with the reason until that time passes.
 
 **Coming off it:** choosing any plan account on the Settings page takes `CLAUDE_PAID_API` away
 again, read back. The tracker also does it by itself: while the key is on, it

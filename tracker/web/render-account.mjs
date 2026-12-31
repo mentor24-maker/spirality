@@ -35,6 +35,9 @@ const dayOf = (iso) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'Am
 function paidStatus(p) {
   if (p.inUse) return '<strong class="reading">In Use</strong>';
   if (!p.on) return '<span class="reading">Off</span>';
+  if (p.allOut && !p.reachable) return '<span class="reading">Switched On</span><span class="hint">No stored plan account is chosen, so the lanes cannot reach it</span>';
+  if (p.allOut && p.pause) return `<span class="reading">Paused</span><span class="hint">${escapeHtml(p.pause.why)}</span>`;
+  if (p.allOut && p.spendError) return '<span class="reading">Switched On</span><span class="hint">Spend could not be worked out</span>';
   if (p.allOut && !p.open) return '<span class="reading">Paused</span><span class="hint">The daily limit is reached</span>';
   return '<span class="reading">Switched On</span><span class="hint">Used only when every plan account is out</span>';
 }

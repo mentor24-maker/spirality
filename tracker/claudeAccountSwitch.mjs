@@ -52,11 +52,12 @@ export class SwitchError extends Error {
  * @param {Function} [o.wake]  `(lane) => Promise<{code, line}>`
  * @param {Function} [o.log]
  * @param {string|null} [o.recordFile]  the lanes' account record (SP-641), where an account found out of quota is marked
+ * @param {string|null} [o.paidPauseFile]  the lanes' `<lane>-paid-pause` file (line 1 until when in epoch seconds, line 2 why), written when the paid key has no credit, hit its spend limit or was refused
  * @param {(() => {project: string, file: string}[])|null} [o.recordFiles]  every project's account record, for Delete: all projects' lanes sign in with these same tokens
  * @param {Function} [o.readRecord]  `(file) => text|null`; null when the file is missing, throws when it cannot be read
  * @param {Function} [o.now]
  */
-export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {}, recordFile = null, recordFiles = null, readRecord: readRecordRaw = readRecordFile, now = Date.now }) {
+export function createAccountSwitch({ project, config, read = promisify(execFile), write = { run: null, why: 'no write token' }, wake = null, log = () => {}, recordFile = null, paidPauseFile = null, recordFiles = null, readRecord: readRecordRaw = readRecordFile, now = Date.now }) {
   /** For the page's own reads: a record that cannot be read marks nothing out. */
   const readRecord = (file) => { try { return readRecordRaw(file); } catch { return null; } };
   const where = `Doppler ${project}/${config}`;
@@ -90,7 +91,18 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
    */
   async function paidOf(keys) {
     const on = keys.has(CLAUDE_PAID_API_SWITCH_KEY) && (await switchValue(read, CLAUDE_PAID_API_SWITCH_KEY)).trim() === 'on';
-    return { stored: keys.has(CLAUDE_PAID_API_KEY_NAME), on, project, config };
+    return { stored: keys.has(CLAUDE_PAID_API_KEY_NAME), on, project, config, pause: paidPause() };
+  }
+
+  /** `{ untilMs, why }` while the lanes have paused paid passes (the file's time not yet passed), else null. A file that cannot be read pauses nothing. */
+  function paidPause() {
+    if (!paidPauseFile) return null;
+    const text = readRecord(paidPauseFile);
+    if (!text) return null;
+    const [first, ...rest] = text.split('\n');
+    const seconds = /^\d+$/.test(first.trim()) ? Number(first.trim()) : 0;
+    if (seconds * 1000 <= now()) return null;
+    return { untilMs: seconds * 1000, why: rest[0]?.trim().slice(0, 300) || 'the lanes paused it' };
   }
 
   /** Wake the lanes that pick a switch up, answering what each said. */
@@ -104,13 +116,17 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     return woke;
   }
 
-  /** Take the paid switch away and check it is gone. Throws when it is still there. */
+  /** Take the paid switch away and check it is gone. Throws when it is still there or cannot be known. A delete that errors may still have landed, so the names are read again. */
   async function removePaidSwitch(w) {
     try {
       await w.run('doppler', args('secrets', 'delete', CLAUDE_PAID_API_SWITCH_KEY, '--yes', '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
     } catch (err) {
-      log(`paid API switch: Doppler refused to delete ${CLAUDE_PAID_API_SWITCH_KEY} (${err?.code ?? 'failed'})`);
-      throw new SwitchError(502, 'paid-not-cleared', `${where} refused to remove ${CLAUDE_PAID_API_SWITCH_KEY} (${err?.code ?? 'failed'}), so the paid API key is still switched on.`);
+      log(`paid API switch: Doppler gave an error on deleting ${CLAUDE_PAID_API_SWITCH_KEY} (${err?.code ?? 'failed'})`);
+      let seen;
+      try { seen = await names(); } catch { seen = null; }
+      if (seen === null) throw new SwitchError(502, 'paid-unknown', `${where} gave an error on removing ${CLAUDE_PAID_API_SWITCH_KEY} (${err?.code ?? 'failed'}), and it could not be read back, so it is not known whether the paid API key is still switched on.`);
+      if (seen.has(CLAUDE_PAID_API_SWITCH_KEY)) throw new SwitchError(502, 'paid-not-cleared', `${where} refused to remove ${CLAUDE_PAID_API_SWITCH_KEY} (${err?.code ?? 'failed'}), so the paid API key is still switched on.`);
+      return;
     }
     if ((await names()).has(CLAUDE_PAID_API_SWITCH_KEY)) throw new SwitchError(502, 'paid-not-cleared', `${CLAUDE_PAID_API_SWITCH_KEY} is still in ${where} after the delete, so the paid API key may still be switched on. Try again.`);
   }
@@ -223,8 +239,13 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
         // A write that errors (a timeout, say) may still have landed: read the switch before saying nothing changed.
         let seen;
         try { seen = (await switchValue(read, CLAUDE_PAID_API_SWITCH_KEY)).trim(); } catch { seen = null; }
-        if (seen === null) throw new SwitchError(502, 'write-unknown', `${where} gave an error on the write (${err?.code ?? 'failed'}), and ${CLAUDE_PAID_API_SWITCH_KEY} could not be read back, so it is not known whether the paid API key is on. Reload the table to see.`);
-        if (seen === 'on') throw new SwitchError(502, 'write-landed', `${where} gave an error on the write (${err?.code ?? 'failed'}), but ${CLAUDE_PAID_API_SWITCH_KEY} reads back "on", so the paid API key IS switched on. Reload the table to see.`);
+        if (seen === null) throw new SwitchError(502, 'write-unknown', `${where} gave an error on the write (${err?.code ?? 'failed'}), and ${CLAUDE_PAID_API_SWITCH_KEY} could not be read back, so it is not known whether the paid API key is on.`);
+        if (seen === 'on') {
+          // The write landed: the lanes are woken as after a normal press.
+          const woke = await wakeLanes();
+          log(`paid API key: switched on (the write errored, but it read back "on" from ${where}); woke ${woke.filter((x) => x.ok).map((x) => x.lane).join(', ') || 'no lane'}`);
+          throw new SwitchError(502, 'write-landed', `${where} gave an error on the write (${err?.code ?? 'failed'}), but ${CLAUDE_PAID_API_SWITCH_KEY} reads back "on", so the paid API key IS switched on.`);
+        }
         throw new SwitchError(502, 'write-refused', `${where} refused the write (${err?.code ?? 'failed'}); its token may be read-only. Nothing changed.`);
       }
       let back;
