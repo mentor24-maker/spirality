@@ -12,10 +12,14 @@
  * display name can.
  */
 import { randomBytes } from 'node:crypto';
-import { claudeAccountValid } from '../scripts/lib/claudeAccount.mjs';
+import { createRequire } from 'node:module';
+import { claudeAccountValid, CLAUDE_PAID_API_ACCOUNT } from '../scripts/lib/claudeAccount.mjs';
 import { SwitchError } from './claudeAccountSwitch.mjs';
 import { startSetupToken, SetupTokenError, codeValid } from './claudeSetupToken.mjs';
 import { readAccountUsage } from './accountUsage.mjs';
+
+const require = createRequire(import.meta.url);
+const { usageVerdict } = require('../lib/usageCutoff.js');
 
 /** The companies whose models can be signed in to from here. One today; a second needs its own sign-in and its own lanes' support. */
 export const PROVIDERS = Object.freeze([{ id: 'anthropic', label: 'Anthropic' }]);
@@ -34,7 +38,18 @@ export function sameReading(a, b, nowMs) {
   return x.every((t, i) => t && t === y[i] && Date.parse(t) > nowMs);
 }
 
-export function createAiAccounts({ accountSwitch, store, command = 'claude', startSetup = startSetupToken, readUsage = readAccountUsage, now = Date.now, log = () => {} }) {
+/** The paid key's row name on the table, and the Doppler key it is stored under. */
+export const PAID_ROW = CLAUDE_PAID_API_ACCOUNT;
+
+/** How often a paid key that is on looks for a plan account that has come back. */
+export const PAID_RETURN_EVERY_MS = 15 * 60_000;
+
+/**
+ * `paidSpend` answers `paidApiSpendOf`'s figures (tracker/pageData.mjs) and
+ * `stopPct` the Settings page's usage cutoff; without `paidSpend` the paid key
+ * has no row and no switch.
+ */
+export function createAiAccounts({ accountSwitch, store, command = 'claude', startSetup = startSetupToken, readUsage = readAccountUsage, paidSpend = null, stopPct = () => null, now = Date.now, log = () => {} }) {
   let pending = null;
   const reading = new Map();
   // Counts each account's sign-in changes, so a usage reading begun on an older sign-in is never joined or kept as the new one's.
@@ -54,6 +69,7 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
     const state = await accountSwitch.state();
     const kept = new Map(store.listAiAccounts().map((r) => [r.name, r]));
     const week = new Map(store.usageTotalsByAccount(weekStart).map((r) => [r.account, r]));
+    const paid = paidSpend && state.paid?.stored ? paidView(state) : null;
     const rows = state.accounts.map((shown) => {
       const name = shown.toLowerCase();
       const k = kept.get(name);
@@ -64,8 +80,8 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
         name,
         label: k?.label || shown,
         note: k?.note ?? '',
-        inUse: same(state.inUse?.account, name),
-        chosen: same(state.switchAccount, name),
+        inUse: !paid?.inUse && same(state.inUse?.account, name),
+        chosen: !state.paid?.on && same(state.switchAccount, name),
         outUntil: state.out?.find((o) => same(o.account, name))?.until ?? null,
         usage: k?.usage ?? null,
         week: { actions: week.get(name)?.actions ?? 0, tokens: week.get(name)?.total ?? 0 },
@@ -74,10 +90,35 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
       };
     });
     for (const r of rows) r.sameAs = rows.find((o) => o !== r && sameReading(o.usage, r.usage, now()))?.label ?? null;
+    if (paid) {
+      rows.push({
+        provider: PROVIDERS[0].id, providerLabel: PROVIDERS[0].label, name: PAID_ROW, label: 'Paid API Key', note: '', paid,
+        inUse: paid.inUse, chosen: paid.on, outUntil: null, usage: null, signedInAt: null, expiresAt: null, sameAs: null,
+        week: { actions: week.get(PAID_ROW)?.actions ?? 0, tokens: week.get(PAID_ROW)?.total ?? 0 },
+      });
+      // The paid key's own line says what the lanes use now.
+      if (paid.inUse) state.inUse = { account: PAID_ROW, text: `The paid API key: every plan account is out, and today's estimated spend of $${paid.today} is under the $${paid.limit} daily limit` };
+      else if (paid.on && paid.allOut) state.inUse = { account: state.inUse?.account ?? null, text: `The paid API key is switched on, but the lanes are paused: ${paid.spendError ?? `today's estimated spend of $${paid.today} has reached the $${paid.limit} daily limit`}. They start again after midnight Mountain time, or when a plan account resets.` };
+    }
     return { ...state, rows, providers: PROVIDERS };
   }
 
+  /** The paid key's figures and what the lanes do with it now. Never the key. */
+  function paidView(state) {
+    const allOut = state.accounts.length > 0 && state.accounts.every((a) => state.out?.some((o) => same(o.account, a)));
+    let spend;
+    try { spend = paidSpend(); } catch (err) { spend = { error: String(err?.message ?? err) }; }
+    const open = spend.verdict === 'open';
+    return {
+      on: state.paid.on, allOut, open, inUse: state.paid.on && allOut && open,
+      today: spend.today ?? null, month: spend.month ?? null, limit: spend.limit ?? null,
+      secondsToMidnight: spend.secondsToMidnight ?? null, unknownModels: spend.unknownModels ?? [], pricesReadOn: spend.pricesReadOn ?? null,
+      spendError: spend.error ? `the spend could not be worked out (${spend.error})` : null,
+    };
+  }
+
   const stored = async (account) => {
+    if (String(account ?? '').toLowerCase() === PAID_ROW) throw new SwitchError(400, 'reserved-account', `${PAID_ROW} is the name of the paid API key, so no plan account can use it. Nothing changed.`);
     if (!claudeAccountValid(account)) throw new SwitchError(400, 'bad-account', 'An account name is letters, digits and _ only, starting with a letter or digit. Nothing changed.');
     const name = account.toLowerCase();
     return { name, exists: (await accountSwitch.names()).includes(name) };
@@ -88,8 +129,57 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
     return name;
   };
 
+  /**
+   * The operator's press on the paid key's row. Refused, changing nothing,
+   * while a plan account still has quota or the daily limit is reached: the
+   * lanes would not use the key in either case. The one place that turns the
+   * paid switch on.
+   */
+  async function switchToPaid() {
+    if (!paidSpend) throw new SwitchError(409, 'no-paid-key', 'This tracker has no paid API key set up, so nothing changed.');
+    accountSwitch.requireWrite();
+    const state = await accountSwitch.state();
+    if (!state.paid?.stored) throw new SwitchError(409, 'no-paid-key', 'No paid API key is stored in Doppler, so there is nothing to switch to. Nothing changed.');
+    const quota = state.accounts.find((a) => !state.out?.some((o) => same(o.account, a)));
+    if (quota) throw new SwitchError(409, 'plan-has-quota', `${quota} still has quota, so the lanes would not use the paid key. Nothing changed.`);
+    let spend;
+    try { spend = paidSpend(); } catch (err) { throw new SwitchError(502, 'spend-unknown', `Today's paid spend could not be worked out (${String(err?.message ?? err)}), so the key was not switched on. Nothing changed.`); }
+    if (spend.verdict !== 'open') throw new SwitchError(409, 'limit-reached', `Today's estimated paid spend of $${spend.today} has reached the $${spend.limit} daily limit, so the lanes would not use the key. Nothing changed.`);
+    const done = await accountSwitch.setPaid(true);
+    log('paid API key: switched on by the operator');
+    return { on: true, woke: done.woke };
+  }
+
+  /**
+   * While the paid key is on: look at each plan account whose out time has
+   * ended, and when one reads under the usage cutoff switch the key off. A
+   * reading that fails or says nothing leaves the key on, and says so in the
+   * log. Answers what happened, for the log and the tests.
+   */
+  async function returnFromPaid() {
+    let state;
+    try { state = await accountSwitch.state(); } catch (err) { log(`paid API key: not checked, the accounts could not be read (${err.message})`); return { kind: 'unread' }; }
+    if (!state.paid?.on) return { kind: 'off' };
+    const back = state.accounts.filter((a) => !state.out?.some((o) => same(o.account, a)));
+    if (!back.length) return { kind: 'all-out' };
+    const stop = stopPct();
+    for (const name of back) {
+      let got;
+      try { got = await readUsage({ command, token: await accountSwitch.tokenOf(name) }); } catch (err) { got = { problem: String(err?.message ?? err) }; }
+      if (!got.windows) { log(`paid API key: kept on, ${name}'s usage was not read (${got.problem ?? 'no answer'})`); continue; }
+      const verdict = usageVerdict({ usage: got.windows.map((w) => ({ window: w.window, utilization: w.utilization, resetsAtMs: w.resetsAt ? Date.parse(w.resetsAt) : null })), stopPct: stop ?? undefined, nowMs: now() });
+      if (verdict.kind !== 'under') { log(`paid API key: kept on, ${name} is not back (${verdict.sentence})`); continue; }
+      try { await accountSwitch.setPaid(false); } catch (err) { log(`paid API key: ${name} is back but the key could not be switched off (${err.message})`); return { kind: 'failed', account: name }; }
+      log(`paid API key: switched off, ${name} is back (${verdict.sentence})`);
+      return { kind: 'off-now', account: name };
+    }
+    return { kind: 'kept' };
+  }
+
   return {
     view,
+    switchToPaid,
+    returnFromPaid,
 
     /** Read one account's usage now and keep it. A failed read keeps the last reading and says why. */
     async readUsage(account) {

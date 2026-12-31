@@ -738,6 +738,8 @@ table.ai-accounts td .reading, table.ai-accounts td.status { white-space: nowrap
 table.ai-accounts td.status :is(.hint, .error) { display: block; max-width: 14rem; white-space: normal; }
 table.ai-accounts td.note-cell { min-width: 6rem; overflow-wrap: anywhere; }
 table.ai-accounts meter { display: block; width: 7rem; }
+table.ai-accounts td.paid-spend .hint { display: block; max-width: 18rem; }
+p.paid-key-missing { max-width: 48rem; }
 section.ai-account .ai-code ol { margin: 0; padding-left: var(--space-6); }
 section.ai-account .ai-code li { margin-bottom: var(--space-3); }
 section.ai-account .switch-row { margin: var(--space-4) 0; }

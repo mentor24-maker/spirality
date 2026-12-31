@@ -2032,6 +2032,27 @@ API Key: whole dollars from 0 to 1,000, 50 by default, 0 for no paid use. Only
 the tracker's home project has it, and only its operator can change it. The
 route behind the command is `GET /paid-api-spend`, which answers totals only.
 
+## The paid API key's row and switch
+
+The AI Account table (`GET /projects/:slug/ai-accounts`) carries one more row,
+`paid_api` ("Paid API Key"), once `CLAUDE_PAID_API_KEY` is stored in Doppler,
+and a top-level `paid` object: `{ stored, on }`, with Doppler's project and
+config added for the operator only (the page says where to save the key).
+The row's `paid` holds the dollars spent today and this month, the daily limit,
+and whether the loops use the key now. No key value is ever in an answer.
+
+`POST /projects/:slug/paid-api` is the operator's press on that row: the home
+project only, 403 for anyone but its operator signed in as a person. It is
+refused with 409, changing nothing, when no key is stored (`no-paid-key`),
+while a plan account has quota (`plan-has-quota`) or while the daily limit is
+reached (`limit-reached`). Otherwise it sets `CLAUDE_PAID_API` to `on` in
+Doppler, reads it back, wakes the lanes and answers `{ on: true, woke }`. It is
+the only way the key is switched on. Switching to a plan account
+(`POST /projects/:slug/claude-account`) takes `CLAUDE_PAID_API` away again,
+read back, and `paid_api` is refused as a plan account's name. While the key
+is on, the tracker checks every 15 minutes each plan account whose out time
+has ended and switches the key off when one reads under the usage cutoff.
+
 ## Stage counts (StarCaster's weekly report)
 
 StarCaster's Monday report (`scripts/weekly_report.mjs`) draws the pipeline

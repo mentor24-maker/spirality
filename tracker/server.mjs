@@ -127,7 +127,7 @@ import { dopplerAccess, dopplerWriteAccess } from './dopplerAccess.mjs';
 import { retryInBackground } from './keysRetry.mjs';
 import { createClaudeSignIn, SIGN_IN_CACHE_MS } from './claudeSignIn.mjs';
 import { createAccountSwitch, SwitchError } from './claudeAccountSwitch.mjs';
-import { createAiAccounts } from './aiAccounts.mjs';
+import { createAiAccounts, PAID_RETURN_EVERY_MS } from './aiAccounts.mjs';
 import { saveAnswers, setupFields, setupList, setupOf, startSetup, SetupError } from './setup.mjs';
 import busRelayPlan from '../lib/busRelayPlan.js';
 import { pipelineOf, wakeTimesOf } from './pipeline.mjs';
@@ -2091,6 +2091,27 @@ export function createHandler(store, { films = null, log = () => {}, notifier = 
       }
     }
 
+    // The paid API key's switch, on the tracker's home project only: the
+    // operator's press on its row of the AI Account table. Refused, with
+    // nothing changed, while a plan account has quota or the daily limit is
+    // reached; the answer is read back from Doppler. This is the only route
+    // that switches the paid key on.
+    if (parts.length === 3 && parts[0] === 'projects' && parts[2] === 'paid-api' && method === 'POST') {
+      const project = requireProject(parts[1], me);
+      if (!aiAccounts || project.slug !== ownProject) throw new HttpError(409, 'no-account-switch', `${project.name} has no AI accounts set up on this tracker, so nothing changed.`);
+      if (!(me.kind === 'human' && project.operator === me.id)) throw new HttpError(403, 'not-operator', `only ${project.name}'s operator, signed in as a person, may switch on the paid API key; ${me.kind === 'human' ? 'you are not its operator' : 'a loop sign-in may not'}. Nothing changed.`);
+      checkBody(await readJson(req), me, []);
+      requireCanChange(me, project.slug);
+      try {
+        const done = await aiAccounts.switchToPaid();
+        log(`paid API key switched on on ${project.slug} actor=${me.id}`);
+        return [200, done];
+      } catch (err) {
+        if (err instanceof SwitchError) throw new HttpError(err.status, err.code, err.message);
+        throw err;
+      }
+    }
+
     // The AI Account table on Settings, on the tracker's home project
     // only. Anyone who may see the project reads the table; everything else is
     // the operator's, signed in as a person, because it changes what the loops
@@ -2115,7 +2136,9 @@ export function createHandler(store, { films = null, log = () => {}, notifier = 
             const stopAt = Number(store.pipelineSettings(project.slug).find((c) => c.key === 'usage.stop-at')?.value) || null;
             // `why` can hold a file path under the home folder, and a note is the operator's own: only the operator sees them.
             const rows = isOperator ? open.rows : open.rows.map(({ note, ...r }) => r);
-            return [200, { ...open, rows, stopAt, ...(isOperator ? { why } : {}), isOperator, canSwitch: isOperator && open.canSwitch }];
+            // Doppler's project and config are named only to the operator, who is told where to save the paid key.
+            const paid = open.paid ? (isOperator ? open.paid : { stored: open.paid.stored, on: open.paid.on }) : open.paid;
+            return [200, { ...open, paid, rows, stopAt, ...(isOperator ? { why } : {}), isOperator, canSwitch: isOperator && open.canSwitch }];
           } catch (err) {
             if (err instanceof SwitchError) return [200, { available: true, unreadable: err.message, isOperator, canSwitch: false, rows: [] }];
             throw err;
@@ -3279,7 +3302,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const cfg = loadProjectConfig();
       accountSwitch = createAccountSwitch({ project: cfg.dopplerProject, config: cfg.dopplerConfig, read: doppler.run, write: () => dopplerWriteAccess(), wake: (lane) => runWakeCommand(lane), log, recordFile: recordFileOf(cfg), recordFiles: () => allRecordFilesOf(cfg) });
     } catch { /* no usable project config: the page shows no account */ }
-    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, films: { dir: filmDirOf({ db: resolve(db) }), db: resolve(db) }, accountSwitch, aiAccounts: accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log }), claudeToken: () => claudeSignIn.token(), hangupsOn: true, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), readSqlFile: ghFileText(), ownProject, running,
+    const aiAccounts = accountSwitch && createAiAccounts({ accountSwitch, store, command: claudeCommand, log, paidSpend: () => paidApiSpendOf(store, { ownProject, at: Date.now() }), stopPct: () => Number(store.pipelineSettings(ownProject).find((c) => c.key === 'usage.stop-at')?.value) || null });
+    // While the paid key is on, a plan account that has come back switches it off again.
+    if (aiAccounts) setInterval(() => { aiAccounts.returnFromPaid().catch((err) => log(`paid API key: the return check failed (${err.message})`)); }, PAID_RETURN_EVERY_MS).unref();
+    const server = await startServer({ store, port, host, log, topFive, localModel, claudeCommand, projectCheck: true, films: { dir: filmDirOf({ db: resolve(db) }), db: resolve(db) }, accountSwitch, aiAccounts, claudeToken: () => claudeSignIn.token(), hangupsOn: true, notifier, defaultProject, mergePhrase, closePhrase: CLOSE_PHRASE, goPhrase: GO_PHRASE, accountMail, setup, publicUrl, pipeline, readPrState: ghPrState(), readCodeSize: ghLanguages(), readSqlFile: ghFileText(), ownProject, running,
       // The Settings page's Move to Newest reads the release tags from this checkout's remote.
       healthSources,
       readMainRuns: ghMainRuns(),

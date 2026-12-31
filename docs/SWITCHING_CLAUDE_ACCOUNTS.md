@@ -133,3 +133,44 @@ sign-in until it expires or is revoked in that account's claude.ai settings.
 **From Terminal**, when the page is not available, at the Mini: sign the
 browser in as that account, run `claude setup-token`, then
 `bash scripts/claude_token_to_doppler.sh`.
+
+## 5. The paid API key
+
+When every plan account is out, the loops can run on a pay-per-use Anthropic
+API key instead. It is one more row on the **AI Account** table, **Paid API
+Key**, and it spends real money, so only your press moves the loops onto it.
+
+**Set it up once:**
+
+1. Make a key in the [Claude Console](https://platform.claude.com/settings/keys),
+   buy credit there and set a spend limit there too. That limit is the real
+   backstop.
+2. Save the key in the Doppler dashboard, in the project and config the loops
+   use, under the name `CLAUDE_PAID_API_KEY`. Never paste it into the tracker
+   or a ticket. Until it is stored, the page shows one line saying this and no
+   row.
+
+**Use it:** the row shows the dollars spent today and this month against the
+**Daily API Limit ($)** (Settings > Pipeline Controls > Paid API Key), marked
+as estimates at Anthropic's list prices. Pick the row and press **Switch to:**;
+it asks first, naming today's spend and the limit, and then sets
+`CLAUDE_PAID_API` to `on` in Doppler and reads it back. It is refused, and
+changes nothing, while a plan account still has quota (the message names it)
+or while today's limit is reached: the loops would not use the key in either
+case. Even switched on, a loop uses the key only while every plan account is
+out and the limit has room, and **Currently Running On** says when the limit
+has paused them.
+
+**Coming off it:** choosing any plan account takes `CLAUDE_PAID_API` away
+again, read back. The tracker also does it by itself: while the key is on, it
+checks every 15 minutes any plan account whose out time has ended, and when
+one reads under the Stop at Usage cutoff it switches the key off and logs it.
+A check that fails leaves the key on (the loops prefer a plan account anyway).
+The tracker never switches the key **on**.
+
+There is no Edit, Clone or Delete on this row. Change or remove the key in
+Doppler. `paid_api` cannot be used as a plan account's name.
+
+**Other projects:** a project's loops run a pinned release, so a project on a
+release from before the paid key keeps using plan accounts until its next
+release, whatever this row says.

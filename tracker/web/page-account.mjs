@@ -8,7 +8,7 @@
  * page shows, and the server makes and stores the token itself.
  */
 import { api, SignedOut, drawSignIn, showMessage, when, ICONS, actionButton } from './app.mjs';
-import { renderAiAccount, renderAddAccount, renderSignInStep, renderEditAccount, renderHandRun, accountDeleteQuestion, accountTitle, switchLabel } from './render.mjs';
+import { renderAiAccount, renderAddAccount, renderSignInStep, renderEditAccount, renderHandRun, accountDeleteQuestion, accountTitle, switchLabel, paidSwitchQuestion } from './render.mjs';
 import { wireCopyButtons } from './page-tasks.mjs';
 import { askFirst } from './page-dialog.mjs';
 
@@ -29,6 +29,13 @@ export function switchSaid(done, wanted) {
   const woke = missed.length ? `${missed.join(', ')} could not be woken and pick the switch up on their next timed pass.` : 'A lane paused on the old account\'s limit starts again.';
   const skipped = done.inUse?.account && done.inUse.account.toLowerCase() !== wanted.toLowerCase() ? ` The lanes will still use ${done.inUse.account} for now, because ${wanted} is out of quota.` : '';
   return { kind: missed.length ? 'info' : 'success', text: `Switched: the switch now names ${named}, read back from Doppler. ${woke}${skipped}${done.note ? ` ${done.note}` : ''}`, afterSave: true };
+}
+
+/** What the strip says after the paid key is switched on: the server read it back before it answered. */
+export function paidSwitchSaid(done) {
+  if (done?.on !== true) return { kind: 'error', text: 'The tracker answered, but not that the paid API key is on, so do not trust it. Reload and check.' };
+  const missed = (Array.isArray(done.woke) ? done.woke : []).filter((w) => !w.ok).map((w) => w.lane);
+  return { kind: missed.length ? 'info' : 'success', text: `Switched: the paid API key is on, read back from Doppler. The lanes use it only while every plan account is out and today's spend is under the limit. ${missed.length ? `${missed.join(', ')} could not be woken and pick it up on their next timed pass.` : 'A lane paused on the plan accounts starts again.'}`, afterSave: true };
 }
 
 /**
@@ -126,7 +133,17 @@ export async function drawAiAccount(box, slug) {
     const button = e.target.closest('button');
     if (!button) return;
     const { editAccount, cloneAccount, deleteAccount } = button.dataset;
-    if (button.matches('.switch-account')) {
+    if (button.matches('.switch-account') && rowOf(picked)?.paid) {
+      const r = rowOf(picked);
+      if (!(await askFirst({ question: paidSwitchQuestion(r), button: 'Switch' }))) return;
+      say('info', 'Switching…');
+      const done = await attempt('Not switched', () => api('POST', `${base}/paid-api`, {}), button);
+      if (!done) return;
+      const { afterSave = false, ...said } = paidSwitchSaid(done);
+      picked = null;
+      await load();
+      showMessage(said, { afterSave, inPlace: true });
+    } else if (button.matches('.switch-account')) {
       const wanted = picked;
       say('info', 'Switching…');
       const done = await attempt('Not switched', () => api('POST', `${base}/claude-account`, { account: wanted }), button);
@@ -139,7 +156,7 @@ export async function drawAiAccount(box, slug) {
       say('info', 'Reading usage…');
       button.disabled = true;
       let problems;
-      try { problems = await readUsage(view.rows); } finally { if (button.isConnected) button.disabled = false; }
+      try { problems = await readUsage(view.rows.filter((r) => !r.paid)); } finally { if (button.isConnected) button.disabled = false; }
       if (problems.length) say('error', `Usage not read. ${problems.join('. ')}`);
       else say('success', 'Usage is up to date.');
     } else if (button.matches('.add-account')) {
@@ -221,7 +238,7 @@ export async function drawAiAccount(box, slug) {
     } catch { /* the line then names the file without a link */ }
   }
   if (view.isOperator && view.rows?.length) {
-    const stale = view.rows.filter((r) => !r.usage || Date.now() - Date.parse(r.usage.at) > USAGE_STALE_MS);
+    const stale = view.rows.filter((r) => !r.paid && (!r.usage || Date.now() - Date.parse(r.usage.at) > USAGE_STALE_MS));
     if (stale.length) await readUsage(stale);
   }
 }

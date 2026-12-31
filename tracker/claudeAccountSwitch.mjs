@@ -20,7 +20,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_TOKEN_KEY_PREFIX, CLAUDE_PLAIN_TOKEN_KEY, claudeAccountValid, claudeAccountKey, claudeSignIn, claudeAccountChoice, claudeAccountsOutUntil, claudeInstantText } from '../scripts/lib/claudeAccount.mjs';
+import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_PAID_API_KEY_NAME, CLAUDE_PAID_API_SWITCH_KEY, CLAUDE_PAID_API_ACCOUNT, CLAUDE_TOKEN_KEY_PREFIX, CLAUDE_PLAIN_TOKEN_KEY, claudeAccountValid, claudeAccountKey, claudeSignIn, claudeAccountChoice, claudeAccountsOutUntil, claudeInstantText } from '../scripts/lib/claudeAccount.mjs';
 
 const require = createRequire(import.meta.url);
 const policy = require('../lib/loopPolicy.js');
@@ -73,14 +73,46 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     }
   }
 
-  async function switchValue(run = read) {
+  async function switchValue(run = read, key = CLAUDE_ACCOUNT_SWITCH_KEY) {
     try {
-      const { stdout } = await run('doppler', args('secrets', 'get', CLAUDE_ACCOUNT_SWITCH_KEY, '--plain'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
+      const { stdout } = await run('doppler', args('secrets', 'get', key, '--plain'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
       return String(stdout ?? '').replace(/\r?\n$/, '');
     } catch (err) {
       if (/could not find requested secret/i.test(String(err?.stderr ?? ''))) return '';
-      throw new SwitchError(502, 'doppler-unreadable', `${CLAUDE_ACCOUNT_SWITCH_KEY} could not be read from ${where} (${err?.code ?? 'failed'}).`);
+      throw new SwitchError(502, 'doppler-unreadable', `${key} could not be read from ${where} (${err?.code ?? 'failed'}).`);
     }
+  }
+
+  /**
+   * The paid API key: whether its key is stored, and whether the operator has
+   * switched it on. Only the two names and the word `on` are read, never the
+   * key's value. The switch's value is read only when the switch exists.
+   */
+  async function paidOf(keys) {
+    const on = keys.has(CLAUDE_PAID_API_SWITCH_KEY) && (await switchValue(read, CLAUDE_PAID_API_SWITCH_KEY)).trim() === 'on';
+    return { stored: keys.has(CLAUDE_PAID_API_KEY_NAME), on, project, config };
+  }
+
+  /** Wake the lanes that pick a switch up, answering what each said. */
+  async function wakeLanes() {
+    const woke = [];
+    if (wake) {
+      for (const lane of SWITCH_WAKES) {
+        try { const r = await wake(lane); woke.push({ lane, ok: r?.code === 0, line: r?.line ?? '' }); } catch (err) { woke.push({ lane, ok: false, line: String(err?.message ?? err) }); }
+      }
+    }
+    return woke;
+  }
+
+  /** Take the paid switch away and check it is gone. Throws when it is still there. */
+  async function removePaidSwitch(w) {
+    try {
+      await w.run('doppler', args('secrets', 'delete', CLAUDE_PAID_API_SWITCH_KEY, '--yes', '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
+    } catch (err) {
+      log(`paid API switch: Doppler refused to delete ${CLAUDE_PAID_API_SWITCH_KEY} (${err?.code ?? 'failed'})`);
+      throw new SwitchError(502, 'paid-not-cleared', `${where} refused to remove ${CLAUDE_PAID_API_SWITCH_KEY} (${err?.code ?? 'failed'}), so the paid API key is still switched on.`);
+    }
+    if ((await names()).has(CLAUDE_PAID_API_SWITCH_KEY)) throw new SwitchError(502, 'paid-not-cleared', `${CLAUDE_PAID_API_SWITCH_KEY} is still in ${where} after the delete, so the paid API key may still be switched on. Try again.`);
   }
 
   /** Stored account names as typed in the switch, else as the token keys spell them (lower case). */
@@ -95,6 +127,7 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
    */
   async function state() {
     const [keys, current] = await Promise.all([names(), switchValue()]);
+    const paid = await paidOf(keys);
     const sign = claudeSignIn(keys, current.trim());
     const w = writeNow();
     const accounts = accountsOf(keys, current.trim());
@@ -121,7 +154,7 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
       : sign.via === 'plain'
         ? { account: null, text: `The plain ${CLAUDE_PLAIN_TOKEN_KEY} (no account named)${sign.account ? `: the switch names ${sign.account}, which has no stored token` : ''}` }
         : { account: null, text: sign.account ? `No stored token for ${sign.account}; the lanes use this machine's own sign-in` : "No account switch is set; the lanes use this machine's own sign-in" };
-    return { available: true, switchAccount: current.trim() || null, inUse, accounts, out: (recordFile ? claudeAccountsOutUntil(readRecord(recordFile), now()) : []).filter((o) => !handSwitched(o.account)).map((o) => ({ account: o.account, until: new Date(o.untilMs).toISOString() })), canSwitch: Boolean(w.run), why: w.run ? null : (w.why ?? 'this server has no write access to Doppler') };
+    return { available: true, switchAccount: current.trim() || null, inUse, accounts, paid, out: (recordFile ? claudeAccountsOutUntil(readRecord(recordFile), now()) : []).filter((o) => !handSwitched(o.account)).map((o) => ({ account: o.account, until: new Date(o.untilMs).toISOString() })), canSwitch: Boolean(w.run), why: w.run ? null : (w.why ?? 'this server has no write access to Doppler') };
   }
 
   /**
@@ -131,6 +164,7 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
    */
   async function switchTo(account) {
     if (!claudeAccountValid(account)) throw new SwitchError(400, 'bad-account', `"${String(account ?? '').slice(0, 40)}" is not an account name: use letters, digits and _ only. Nothing changed.`);
+    if (account.toLowerCase() === CLAUDE_PAID_API_ACCOUNT) throw new SwitchError(400, 'reserved-account', `${CLAUDE_PAID_API_ACCOUNT} is the paid API key, not a plan account. Use the paid key's own row. Nothing changed.`);
     const w = writeNow();
     if (!w.run) throw new SwitchError(409, 'no-write-access', `This server cannot write to Doppler (${w.why ?? 'no write token'}), so nothing changed. Terminal: bash scripts/claude_account_switch.sh ${account}`);
     const keys = await names();
@@ -152,19 +186,52 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
       log(`account switch to ${account}: read back a different name`);
       throw new SwitchError(502, 'read-back-mismatch', `${CLAUDE_ACCOUNT_SWITCH_KEY} in ${where} reads back "${back}", not "${account}". Try again.`);
     }
-    const woke = [];
-    if (wake) {
-      for (const lane of SWITCH_WAKES) {
-        try { const r = await wake(lane); woke.push({ lane, ok: r?.code === 0, line: r?.line ?? '' }); } catch (err) { woke.push({ lane, ok: false, line: String(err?.message ?? err) }); }
+    // Choosing a plan account takes the paid key's switch away, read back.
+    const paidWasOn = keys.has(CLAUDE_PAID_API_SWITCH_KEY);
+    if (paidWasOn) {
+      try { await removePaidSwitch(w); } catch (err) {
+        if (err instanceof SwitchError) throw new SwitchError(err.status, err.code, `The switch now names ${account}, but ${err.message} Try again.`);
+        throw err;
       }
+      log(`paid API key: switched off by choosing ${account} (read back gone from ${where})`);
     }
+    const woke = await wakeLanes();
     log(`account switch: the lanes now use ${account} (read back from ${where}); woke ${woke.filter((w) => w.ok).map((w) => w.lane).join(', ') || 'no lane'}`);
     let after;
     try { after = await state(); } catch {
       // The write read back: it worked. Only the refreshed view is missing.
-      after = { available: true, switchAccount: account, inUse: { account, text: `Account ${account}` }, accounts: have, canSwitch: true, why: null, note: 'The switch was made and read back, but the rest of the view could not be refreshed; reload the page to see it.' };
+      after = { available: true, switchAccount: account, inUse: { account, text: `Account ${account}` }, accounts: have, paid: null, canSwitch: true, why: null, note: 'The switch was made and read back, but the rest of the view could not be refreshed; reload the page to see it.' };
     }
-    return { account, state: after, woke };
+    return { account, state: after, woke, paidCleared: paidWasOn };
+  }
+
+  /**
+   * Switch the paid API key on or off, and read it back. Only the paid key's
+   * own switch is touched; the account switch is left as it is. Nothing here
+   * decides whether it may be on: that is the caller's, and the only caller
+   * that turns it on is the operator's press.
+   */
+  async function setPaid(on) {
+    const w = requireWrite();
+    const keys = await names();
+    if (on) {
+      if (!keys.has(CLAUDE_PAID_API_KEY_NAME)) throw new SwitchError(409, 'no-paid-key', `${CLAUDE_PAID_API_KEY_NAME} is not stored in ${where}, so there is no paid API key to switch on. Nothing changed.`);
+      try {
+        await w.run('doppler', args('secrets', 'set', `${CLAUDE_PAID_API_SWITCH_KEY}=on`, '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
+      } catch (err) {
+        log(`paid API switch on: Doppler refused the write (${err?.code ?? 'failed'})`);
+        throw new SwitchError(502, 'write-refused', `${where} refused the write (${err?.code ?? 'failed'}); its token may be read-only. Nothing changed.`);
+      }
+      let back;
+      try { back = (await switchValue(read, CLAUDE_PAID_API_SWITCH_KEY)).trim(); } catch {
+        throw new SwitchError(502, 'read-back-failed', `The write was sent, but ${CLAUDE_PAID_API_SWITCH_KEY} could not be read back from ${where}; do not trust it. Try again.`);
+      }
+      if (back !== 'on') throw new SwitchError(502, 'read-back-mismatch', `${CLAUDE_PAID_API_SWITCH_KEY} in ${where} reads back "${back}", not "on". Try again.`);
+    } else if (keys.has(CLAUDE_PAID_API_SWITCH_KEY)) {
+      await removePaidSwitch(w);
+    }
+    log(`paid API key: switched ${on ? 'on' : 'off'} (read back from ${where})`);
+    return { on, woke: await wakeLanes() };
   }
 
   /** The stored accounts' names, lower case. */
@@ -231,5 +298,5 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
     log(`account ${account}: its token was deleted from ${where} (read back gone)`);
   }
 
-  return { state, switchTo, names: storedNames, requireWrite, tokenOf, storeToken, removeAccount };
+  return { state, switchTo, setPaid, names: storedNames, requireWrite, tokenOf, storeToken, removeAccount };
 }
