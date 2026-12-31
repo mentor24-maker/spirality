@@ -1,0 +1,3 @@
+## 2026-12-30 — Scroll Live tasks right to left in the pipeline video
+
+The pipeline video showed newly launched tasks entering the Live area at the left, while the Console page has them enter at the right and move left. The Live area sorted tickets by date text, but the video sends times as numbers, so every ticket tied and the video's own oldest-first order won. The sort now reads both forms, so the video matches the Console, and when there are too many launches the hidden "+N" ones are the oldest, as on the Console. A new test checks that number times and date-text times give the same places.

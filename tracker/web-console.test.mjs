@@ -1828,3 +1828,23 @@ test('SP-792: a held medium tile keeps a long ticket number on one line so the r
   assert.match(css, /\.tile-compact:has\(\.tile-held\) \.tile-number \{ white-space: nowrap; font-size: min\(0\.82rem, max\(0\.65rem, 1\.1vw\)\); \}/);
   assert.match(css, /\.tile-compact \.tile-held \{ font-size: 0\.65rem; padding: 0 0\.15rem; \}/);
 });
+
+test('the Live area places number times (the pipeline video) the same as ISO times (the Console)', () => {
+  const live = MAP_AREAS.find((a) => a.status === 'Live');
+  const base = Date.parse('2026-11-12T00:00:00.000Z');
+  const make = (n, asNumber) => Array.from({ length: n }, (_, i) => {
+    const at = base + i * 3600000;
+    return consoleTicket({ id: `AL-${i + 1}`, status: 'Live', stageSince: asNumber ? at : new Date(at).toISOString() });
+  });
+  for (const n of [4, 70]) {
+    const iso = placeArea(live, make(n, false), CONSOLE_NOW);
+    const num = placeArea(live, make(n, true), CONSOLE_NOW);
+    const ids = (p) => p.tiles.map((x) => `${x.ticket.id}@${x.col},${x.row}`);
+    assert.deepEqual(ids(num), ids(iso));
+    assert.deepEqual((num.more?.hidden || []).map((t) => t.id), (iso.more?.hidden || []).map((t) => t.id));
+  }
+  const four = placeArea(live, make(4, true), CONSOLE_NOW).tiles.slice().sort((a, b) => a.col - b.col).map((x) => x.ticket.id);
+  assert.deepEqual(four, ['AL-1', 'AL-2', 'AL-3', 'AL-4']);
+  const crowd = placeArea(live, make(70, true), CONSOLE_NOW);
+  assert.ok(crowd.more.hidden.every((t) => Number(t.id.slice(3)) <= crowd.more.hidden.length));
+});
