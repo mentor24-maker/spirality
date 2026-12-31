@@ -333,6 +333,29 @@ both waited on SP-307 but not on each other, were built side by side and
 clashed; SP-320 to SP-325 all waited only on SP-318 and clashed with one
 another all day. Dane: "make a second ticket sharing a file always wait."
 
+**Moving a ticket to the front.** When Dane asks for a ticket to be
+fast-tracked, three changes do it, each read back:
+
+1. Take off its `Waits on:` line every ticket that is there only because it
+   shares a file. A ticket whose work it truly needs stays on the line.
+2. Set its priority to High (`npm run clickup -- priority --task <id>
+   --priority high --operator-asked`). Without this the older tickets are
+   claimed first.
+3. Fix each ticket that waited on it, by why it waited:
+   - **Only for a shared file:** point it at the ticket the fast-tracked one
+     used to wait on, so it keeps its place in the chain instead of moving up
+     too.
+   - **Because it truly needs the fast-tracked ticket's work:** leave the
+     fast-tracked ticket on its `Waits on:` line, and add the old blocker
+     beside it when the two share a file. Otherwise it could be claimed, and
+     built, before the work it needs exists.
+
+Nothing clashes: the file hold below still keeps two tickets that share a file
+from being built side by side, and the tickets behind build on top of it. A new
+ticket he asks to fast-track is filed at High with no same-file `Waits on:`
+line. Dane approved these steps for SP-878, "Add pipeline video button beside
+the filter bar on Reporting" (2026-12-30).
+
 **The build lane holds a ticket that shares a file with work in flight
 (SP-351).** Before it claims a `Queued` ticket, the build lane compares the
 ticket's likely files with the files every open pull request changes (as the

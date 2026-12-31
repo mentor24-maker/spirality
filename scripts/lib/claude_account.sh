@@ -12,6 +12,14 @@
 CLAUDE_ACCOUNT_SWITCH_KEY=CLAUDE_ACCOUNT
 CLAUDE_TOKEN_KEY_PREFIX=CLAUDE_CODE_OAUTH_TOKEN_
 
+# The paid API key (SP-891). Two more names, both optional: the key itself and
+# the switch that lets the lanes use it (`on`, or absent). The key is never
+# stored as ANTHROPIC_API_KEY, which Claude Code always prefers when present.
+# A pass on the key is recorded under the account name `paid_api`.
+CLAUDE_PAID_API_KEY_NAME=CLAUDE_PAID_API_KEY
+CLAUDE_PAID_API_SWITCH_KEY=CLAUDE_PAID_API
+CLAUDE_PAID_API_ACCOUNT=paid_api
+
 # Is $1 an account name? Letters, digits and _, starting with a letter or digit.
 claude_account_valid() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_]*$ ]]
