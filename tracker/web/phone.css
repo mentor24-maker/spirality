@@ -40,7 +40,8 @@
 
   /* The video button (SP-878) wraps under the filter bar when the row is full, and the player fits the screen. */
   .report-bar { flex-wrap: wrap; max-width: 100%; }
-  button.film-button { width: var(--tap-target); }
+  button.film-button { width: var(--film-button-width); height: var(--tap-target); }
+  main button.film-button { font-size: var(--text-xl) !important; padding: 0; }
   dialog.film-player { min-width: 0; max-width: 100%; box-sizing: border-box; }
   dialog.film-player .row { flex-wrap: wrap; }
 
