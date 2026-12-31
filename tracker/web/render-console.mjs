@@ -770,7 +770,9 @@ export function runningAreas(pipeline) {
  * each lane (a row for an exit right, a column for an exit down; placeArea
  * keeps them apart) tiles are kept a whole slot apart, and the nth from the
  * exit stops n slots short of it, so none runs into one that has stopped. A
- * "+N More" tile in the lane stays put at the entrance. A tile past the full
+ * "+N More" tile in the lane stays put at the entrance. One order holds
+ * across all the lanes too (SP-793): at the start, along the way and at the
+ * end, a newer tile is never nearer the exit than an older one. A tile past the full
  * time sits at the exit with `ms` 0. An area leaving any other way has none.
  */
 export function glidesOf(area, placed, now = Date.now()) {
@@ -788,26 +790,36 @@ export function glidesOf(area, placed, now = Date.now()) {
   const last = Math.max(way.lead + (way.count - 1) * pitch, way.span - trail - grid.size);
   const full = DRIFT_FULL_MS[area.status];
   const speed = full ? (last - first) / full : 0;
-  const lanes = new Map();
-  for (const tile of placed.tiles) {
-    const lane = tile[way.lane];
-    if (!lanes.has(lane)) lanes.set(lane, []);
-    lanes.get(lane).push({ tile, at: first + driftOf(tile.ticket, now) * (last - first) });
+  // placed.tiles runs newest to oldest (placeDrift), so one order holds across every lane (SP-793): at the
+  // start, along the way and at the end, a newer tile is never nearer the exit than an older one.
+  const items = placed.tiles.map((tile) => ({ tile, lane: tile[way.lane], at: first + driftOf(tile.ticket, now) * (last - first) }));
+  // From the oldest back: each no nearer the exit than the older, and a slot behind the one ahead in its lane.
+  const ahead = new Map();
+  let older = last + pitch;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    older = item.at = Math.min(item.at, older, (ahead.has(item.lane) ? ahead.get(item.lane) : last + pitch) - pitch);
+    ahead.set(item.lane, item.at);
   }
+  // From the newest on: each no nearer the entrance than the newer, and a slot past the one behind (or the +N More tile).
+  const behind = new Map();
+  let newer = first - pitch;
+  for (const item of items) {
+    const base = behind.has(item.lane) ? behind.get(item.lane) : (placed.more && placed.more[way.lane] === item.lane ? first : first - pitch);
+    newer = item.at = Math.max(item.at, newer, base + pitch);
+    behind.set(item.lane, item.at);
+  }
+  // Where each stops: the nth from the exit in its lane n slots short of it, and no nearer than any older tile's stop.
   const glides = new Map();
-  for (const [lane, list] of lanes) {
-    list.sort((a, b) => a.at - b.at || a.tile[way.along] - b.tile[way.along]);
-    // From the exit back: each a slot behind the one ahead, never past the exit.
-    let ahead = last + pitch;
-    for (let i = list.length - 1; i >= 0; i--) ahead = list[i].at = Math.min(list[i].at, ahead - pitch);
-    // From the entrance on: each a slot past the one behind (or the +N More tile), never before the entrance.
-    let behind = placed.more && placed.more[way.lane] === lane ? first : first - pitch;
-    for (const item of list) behind = item.at = Math.max(item.at, behind + pitch);
-    list.forEach((item, i) => {
-      const to = last - (list.length - 1 - i) * pitch;
-      const from = Math.min(item.at, to);
-      glides.set(item.tile, { from, to, ms: speed > 0 ? Math.round((to - from) / speed) : 0 });
-    });
+  const taken = new Map();
+  let stop = last;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    const n = taken.get(item.lane) || 0;
+    taken.set(item.lane, n + 1);
+    stop = Math.min(stop, last - n * pitch);
+    const from = Math.min(item.at, stop);
+    glides.set(item.tile, { from, to: stop, ms: speed > 0 ? Math.round((stop - from) / speed) : 0 });
   }
   return placed.tiles.map((tile) => {
     const g = glides.get(tile);

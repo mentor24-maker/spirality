@@ -397,6 +397,48 @@ test('In review and Building read from the newest task to the oldest, ending nea
   }
 });
 
+test('In review and Building tiles keep the newest-to-oldest order while they glide: at the start, part way and at the end (SP-793)', () => {
+  const review = MAP_AREAS.find((a) => a.status === 'In review');
+  const building = MAP_AREAS.find((a) => a.status === 'Building');
+  const lists = {
+    new: (n) => Array.from({ length: n }, (_, i) => 1 + i * 7),
+    mixed: (n) => Array.from({ length: n }, (_, i) => [3, 50, 200, 400, 20, 700, 90, 5, 130, 380, 1000, 10][i]),
+    old: (n) => Array.from({ length: n }, (_, i) => 100 + i * 10),
+    hours: (n) => Array.from({ length: n }, (_, i) => 60 + i * 10),
+    same: (n) => Array.from({ length: n }, () => 15),
+  };
+  // A seeded shuffle, so a failure can be run again.
+  let seed = 793;
+  const random = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  const sets = [];
+  for (const [name, mix] of Object.entries(lists)) for (let n = 1; n <= 12; n++) sets.push([`${name} ${n}`, mix(n)]);
+  for (let k = 0; k < 400; k++) sets.push([`random ${k}`, Array.from({ length: 2 + Math.floor(random() * 5) }, () => 1 + Math.floor(random() * 500))]);
+  for (const area of [review, building]) {
+    for (const [name, minutes] of sets) {
+      const tickets = minutes.map((m, i) => consoleTicket({ id: `AL-${100 + i}`, status: area.status, stageSince: new Date(CONSOLE_NOW - m * 60_000).toISOString() }));
+      const placed = placeArea(area, tickets, CONSOLE_NOW);
+      const glides = glidesOf(area, placed, CONSOLE_NOW);
+      const along = area.exit === 'right' ? 'col' : 'row';
+      const lane = area.exit === 'right' ? 'row' : 'col';
+      const sizeShare = area.exit === 'right' ? placed.grid.size / area.w : placed.grid.size / area.h;
+      const age = (g) => CONSOLE_NOW - Date.parse(g.ticket.stageSince);
+      const longest = Math.max(0, ...glides.map((g) => g.ms));
+      for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
+        const at = (g) => (g.ms ? g.from + (g.to - g.from) * Math.min(1, (frac * longest) / g.ms) : g.to);
+        for (const a of glides) {
+          for (const b of glides) {
+            if (a === b) continue;
+            if (age(a) > age(b)) assert.ok(at(a) >= at(b) - 0.003, `${area.status} ${name} at ${frac}: ${a.ticket.id} is older than ${b.ticket.id} and must not be further from the exit`);
+            const spot = (g) => placed.tiles.find((t) => t.ticket === g.ticket);
+            if (spot(a)[lane] === spot(b)[lane] && age(a) > age(b)) assert.ok(at(a) - at(b) >= sizeShare - 0.003, `${area.status} ${name} at ${frac}: ${a.ticket.id} and ${b.ticket.id} do not overlap`);
+          }
+        }
+      }
+      assert.ok(along);
+    }
+  }
+});
+
 test('when In review or Building overflows, "+N More" is at the top left and holds the newest (SP-793)', () => {
   for (const status of ['In review', 'Building']) {
     const area = MAP_AREAS.find((a) => a.status === status);
