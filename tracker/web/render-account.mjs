@@ -31,8 +31,30 @@ export function usageCell(row, window, { timeOf, stopAt, now = Date.now() }) {
 /** A day with its year: a sign-in lasts about twelve months, so the year matters. */
 const dayOf = (iso) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' });
 
+/** The paid key's status: in use, paused by the limit, waiting for every plan account to be out, or off. */
+function paidStatus(p) {
+  if (p.inUse) return '<strong class="reading">In Use</strong>';
+  if (!p.on) return '<span class="reading">Off</span>';
+  if (p.allOut && !p.reachable) return '<span class="reading">Switched On</span><span class="hint">No stored plan account is chosen, so the lanes cannot reach it</span>';
+  if (p.allOut && p.pause) return `<span class="reading">Paused</span><span class="hint">${escapeHtml(p.pause.why)}</span>`;
+  if (p.allOut && p.spendError) return '<span class="reading">Switched On</span><span class="hint">Spend could not be worked out</span>';
+  if (p.allOut && !p.open) return '<span class="reading">Paused</span><span class="hint">The daily limit is reached</span>';
+  return '<span class="reading">Switched On</span><span class="hint">Used only when every plan account is out</span>';
+}
+
+/** Dollars spent today and this month against the daily limit, always marked as estimates. */
+function paidSpendCell(p) {
+  if (p.spendError) return `<span class="error">${escapeHtml(p.spendError)}</span>`;
+  const unknown = p.unknownModels?.length ? `<span class="hint">Priced at the dearest rate: ${escapeHtml(p.unknownModels.join(', '))}</span>` : '';
+  return `<strong class="reading">$${escapeHtml(p.today)} today</strong><span class="hint">$${escapeHtml(p.month)} this month. Daily limit $${escapeHtml(String(p.limit))}.</span><span class="hint">Estimated at list prices, not Anthropic's bill.</span>${unknown}`;
+}
+
+/** The question asked before the paid key is switched on. */
+export const paidSwitchQuestion = (r) => `Switch to ${accountTitle(r)}? It bills your Anthropic account for each pass. Today's estimated spend is $${r.paid.today} of the $${r.paid.limit} daily limit.`;
+
 /** What an account is doing now, in a word or two. */
 function statusCell(r, { timeOf }) {
+  if (r.paid) return paidStatus(r.paid);
   const out = r.outUntil ? `<span class="hint">Out of quota until ${escapeHtml(timeOf(r.outUntil))}</span>` : '';
   const twin = r.sameAs ? `<span class="error">Same usage as ${escapeHtml(r.sameAs)}: these may be one Claude account stored twice.</span>` : '';
   const word = r.inUse ? '<strong class="reading">In Use</strong>' : r.outUntil ? '<span class="reading">Waiting</span>' : '<span class="reading">Ready</span>';
@@ -41,7 +63,7 @@ function statusCell(r, { timeOf }) {
 
 /** The table's rows. `picked` is the radio that is on; `icons` draws one row's action icons. */
 export function renderAccountRows(view, { timeOf, picked, icons, now }) {
-  return view.rows.map((r) => `<tr data-account="${escapeHtml(r.name)}">
+  return view.rows.map((r) => (r.paid ? paidRow(view, r, picked) : `<tr data-account="${escapeHtml(r.name)}">
       ${view.isOperator ? `<td class="pick"><input type="radio" name="ai-account" value="${escapeHtml(r.name)}" aria-label="${escapeHtml(accountTitle(r))}"${r.name === picked ? ' checked' : ''}></td>` : ''}
       <td class="model">${escapeHtml(r.providerLabel)}</td>
       <td class="name note-cell">${escapeHtml(r.label)}${r.label.toLowerCase() !== r.name ? `<span class="hint">Stored as ${escapeHtml(r.name)}</span>` : ''}${r.note ? `<span class="hint">${escapeHtml(r.note)}</span>` : ''}</td>
@@ -50,7 +72,28 @@ export function renderAccountRows(view, { timeOf, picked, icons, now }) {
       <td class="weekly">${usageCell(r, 'seven_day', { timeOf, stopAt: view.stopAt, now })}</td>
       <td class="week">${tokens(r.week.tokens)}<span class="hint">${tokens(r.week.actions)} ${r.week.actions === 1 ? 'action' : 'actions'}</span></td>
       <td class="expires">${r.expiresAt ? escapeHtml(dayOf(r.expiresAt)) : '<span class="quiet">Not recorded</span>'}</td>
-      ${view.isOperator ? `<td class="actions">${icons(r)}</td>` : ''}</tr>`).join('');
+      ${view.isOperator ? `<td class="actions">${icons(r)}</td>` : ''}</tr>`)).join('');
+}
+
+/** The paid key's row: spend where the usage bars are, and no Edit, Clone or Delete (the key is changed in Doppler). */
+function paidRow(view, r, picked) {
+  return `<tr data-account="${escapeHtml(r.name)}" class="paid-row">
+      ${view.isOperator ? `<td class="pick"><input type="radio" name="ai-account" value="${escapeHtml(r.name)}" aria-label="${escapeHtml(accountTitle(r))}"${r.name === picked ? ' checked' : ''}></td>` : ''}
+      <td class="model">${escapeHtml(r.providerLabel)}</td>
+      <td class="name note-cell">${escapeHtml(r.label)}<span class="hint">Pay per use, not a plan</span></td>
+      <td class="status">${paidStatus(r.paid)}</td>
+      <td class="paid-spend" colspan="2">${paidSpendCell(r.paid)}</td>
+      <td class="week">${tokens(r.week.tokens)}<span class="hint">${tokens(r.week.actions)} ${r.week.actions === 1 ? 'action' : 'actions'}</span></td>
+      <td class="expires"><span class="quiet">Set in Doppler</span></td>
+      ${view.isOperator ? '<td class="actions"></td>' : ''}</tr>`;
+}
+
+/** With no paid key stored, the one line that says how to add one (the operator's; it names Doppler's project). */
+function paidMissing(view) {
+  const p = view.paid;
+  if (!view.isOperator || !p || p.stored) return '';
+  const left = p.on ? '<strong>The paid switch is still on</strong> with no key stored, so a key saved later would be used with no new press. Choose a plan account to take it away. ' : '';
+  return `<p class="quiet paid-key-missing">${left}To add a paid API key, make one in the <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a>, buy credit and set a spend limit there, then save it in the Doppler dashboard under project ${escapeHtml(p.project)}, config ${escapeHtml(p.config)}, as CLAUDE_PAID_API_KEY. Never paste it here.</p>`;
 }
 
 /** The Switch button's words for the account picked. */
@@ -80,14 +123,15 @@ export function renderAiAccount(view, { timeOf, picked, icons, setupHref = null,
   const control = view.isOperator && view.canSwitch && view.rows.length
     ? `<div class="row switch-row"><button type="button" class="btn btn-primary switch-account"${off ? ' disabled' : ''}><span>Switch to: <span class="switch-target">${escapeHtml(switchLabel(view, picked))}</span></span></button></div>`
     : view.isOperator && !view.canSwitch ? `<p class="quiet switch-off">Switching and adding accounts is off: ${escapeHtml(view.why ?? 'this server cannot write to Doppler')}.${setup}</p>` : '';
-  const why = !running || (chosen && !running.chosen) || view.rows.every((r) => r.outUntil) ? `<p class="quiet account-now">${escapeHtml(view.inUse?.text ?? '')}</p>` : '';
-  const moves = view.stopAt && view.stopAt < 100 && view.rows.length > 1 ? ` At ${view.stopAt}% of either limit the loops move to the next account by themselves.` : '';
+  const paidOn = view.rows.some((r) => r.paid?.on);
+  const why = paidOn || !running || (chosen && !running.chosen) || view.rows.filter((r) => !r.paid).every((r) => r.outUntil) ? `<p class="quiet account-now">${escapeHtml(view.inUse?.text ?? '')}</p>` : '';
+  const moves = view.stopAt && view.stopAt < 100 && view.rows.filter((r) => !r.paid).length > 1 ? ` At ${view.stopAt}% of either limit the loops move to the next account by themselves.` : '';
   // The oldest reading, so the line never claims a figure is newer than it is.
   const readAt = view.rows.map((r) => r.usage?.at).filter(Boolean).sort()[0];
   return `<h2>AI Account</h2>
     <h3 class="running-on">Currently Running On: ${escapeHtml(runningOn(view))}</h3>${why}
     <div class="section-head"><h3>Accounts</h3>${buttons}</div>
-    ${table}${control}
+    ${table}${control}${paidMissing(view)}
     <p class="quiet">${readAt ? `Usage read ${escapeHtml(timeOf(readAt))}. ` : ''}Usage covers everything done on the account, yours included. Loop tokens are the loops' own, since Monday.${moves}</p>`;
 }
 

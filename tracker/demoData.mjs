@@ -497,12 +497,14 @@ export function fakeDoppler(keys) {
 
 /** The demo's AI accounts: two made-up ones, a sign-in that takes any code of eight characters or more, and made-up usage. */
 export function demoAiAccounts(store) {
-  const doppler = fakeDoppler({ CLAUDE_ACCOUNT: 'studio', CLAUDE_CODE_OAUTH_TOKEN_STUDIO: 'demo-studio', CLAUDE_CODE_OAUTH_TOKEN_PERSONAL: 'demo-personal' });
+  const doppler = fakeDoppler({ CLAUDE_ACCOUNT: 'studio', CLAUDE_CODE_OAUTH_TOKEN_STUDIO: 'demo-studio', CLAUDE_CODE_OAUTH_TOKEN_PERSONAL: 'demo-personal', CLAUDE_PAID_API_KEY: 'demo-paid-key' });
   const accountSwitch = createAccountSwitch({ project: 'demo', config: 'dev', read: doppler.run, write: { run: doppler.run } });
   let n = 0;
   const aiAccounts = createAiAccounts({
     accountSwitch,
     store,
+    // Made-up spend, so the demo's paid row has figures to show.
+    paidSpend: () => ({ verdict: 'open', today: '4.20', month: '61.35', limit: 50, secondsToMidnight: 3600, unknownModels: [], pricesReadOn: '2026-12-30' }),
     startSetup: () => ({ link: Promise.resolve('https://claude.ai/'), submit: async () => `demo-token-${n += 1}`, cancel() {} }),
     readUsage: async ({ token }) => {
       const seed = [...token].reduce((sum, c) => sum + c.charCodeAt(0), 0);
