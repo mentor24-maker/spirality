@@ -99,3 +99,16 @@ test('the page-wide link handler leaves a link with a download attribute to the 
   const app = readFileSync(fileURLToPath(new URL('./web/app.mjs', import.meta.url)), 'utf8');
   assert.match(app, /a\.target === '_blank' \|\| a\.hasAttribute\('download'\) \|\| a\.origin !== location\.origin/);
 });
+
+test('the video button is as tall as one row of the filter bar, with icons and percent sized by the style sheet', () => {
+  const css = readFileSync(fileURLToPath(new URL('./web/app.css', import.meta.url)), 'utf8');
+  const phone = readFileSync(fileURLToPath(new URL('./web/phone.css', import.meta.url)), 'utf8');
+  const page = readFileSync(fileURLToPath(new URL('./web/page-reporting.mjs', import.meta.url)), 'utf8');
+  const rule = /\nbutton\.film-button \{([^}]*)\}/.exec(css)[1];
+  assert.match(rule, /height: var\(--filter-bar-height\)/);
+  assert.match(rule, /width: var\(--filter-bar-height\)/, 'the same size in every state');
+  assert.match(rule, /font-size: var\(--text-sm\)/, 'the percent is larger than the old text-xs');
+  assert.match(css, /button\.film-button svg \{ width: var\(--film-icon-size\); height: var\(--film-icon-size\); \}/);
+  assert.doesNotMatch(page.slice(page.indexOf('const FILM_ICON'), page.indexOf('const PLAY_ICON') + 300), /width="18"/, 'the icon size is no longer typed into the markup');
+  assert.match(phone, /button\.film-button \{ width: var\(--tap-target\); height: var\(--tap-target\); \}/);
+});

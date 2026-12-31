@@ -1,0 +1,3 @@
+## 2026-12-30 — Make Reporting's video button as tall as the filter bar
+
+The video button beside Reporting's filter bar was a small 24 pixel square, shorter than the bar. It is now exactly as tall as one row of the bar, and square. The video and play icons grew from 18 to 28 pixels, and the percent counter's text grew from 12 to about 13 pixels, so "100%" still fits. The button is the same size in every state, so nothing beside it moves. On a phone it is the 44 pixel tap size. At 1024 pixels the pickers sit slightly closer so the bar stays on one row, as it was before. Dane asked for this after using the button from SP-878.
