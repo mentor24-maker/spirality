@@ -122,11 +122,14 @@
   --btn-orange-disabled: #e8c4a0;
   /* The phone page (/mlist): the smallest a finger can hit (Apple's 44 points). */
   --tap-target: 44px;
-  /* One row of the Reporting filter bar (padding plus a select), the video button's height and icon size. */
+  /* The least height of the video button (one row of the Reporting filter bar; the button stretches to the bar's real height), and its icon's height. */
   --filter-bar-height: 39px;
   --film-icon-size: 28px;
   /* Wide enough for 100% at the larger text size, the same in every state. */
   --film-button-width: 3.5rem;
+  /* The video button while a film is made: yellow under the dark percent. */
+  --film-making: #ffd500;
+  --film-making-hover: #e6c000;
   --tile-ribbon-height: 1.5rem;
   --tile-band-height: 0.25rem;
   --tile-held-size: 0.65rem;
@@ -562,13 +565,21 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 .report-head form.report-scope { gap: var(--space-4); }
 .report-head :is(select, input) { font-size: var(--text-sm); }
 /* The video button (SP-878): just right of the filter bar, outside its coloured background, on the bar's own row. */
-.report-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); min-width: 0; }
+.report-bar { display: flex; flex-wrap: nowrap; align-items: stretch; gap: var(--space-1); min-width: 0; }
 .report-bar form.report-scope { min-width: 0; }
-button.film-button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--film-button-width); height: var(--filter-bar-height); padding: 0; border: 1px solid var(--border-black); border-radius: var(--radius-input); background: var(--bg-surface); color: var(--ink-primary); cursor: pointer; font-size: var(--text-xl); font-weight: 600; }
-button.film-button svg { width: var(--film-icon-size); height: var(--film-icon-size); }
+button.film-button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--film-button-width); min-height: var(--filter-bar-height); padding: 0; border: 1px solid var(--border-black); border-radius: var(--radius-input); background: var(--bg-surface); color: var(--ink-primary); cursor: pointer; font-size: var(--text-xl); font-weight: 600; }
+button.film-button svg { width: auto; height: var(--film-icon-size); }
 button.film-button:hover, button.film-button:focus-visible { background: var(--bg-hover); }
+/* Green with the camera (Make), yellow under the percent (Making), red with the play icon (Play), Dane's choice of 2026-12-30; the empty button stays white. */
+button.film-button[data-mode="make"] { background: var(--btn-green); color: var(--btn-text); }
+button.film-button[data-mode="make"]:is(:hover, :focus-visible) { background: var(--btn-green-hover); }
+button.film-button[data-mode="making"] { background: var(--film-making); }
+button.film-button[data-mode="making"]:is(:hover, :focus-visible) { background: var(--film-making-hover); }
+button.film-button[data-mode="play"] { background: var(--btn-danger-flat); color: var(--btn-text); }
+button.film-button[data-mode="play"]:is(:hover, :focus-visible) { background: var(--btn-danger-flat-hover); }
 button.film-button:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 button.film-button[aria-disabled="true"] { color: var(--btn-secondary-disabled-ink); border-color: var(--btn-secondary-disabled-border); cursor: not-allowed; }
+button.film-button[data-mode="disabled"] { background: var(--btn-green-disabled); color: var(--btn-text); }
 dialog.film-player { min-width: min(560px, 100%); }
 dialog.film-player video.film-video { display: block; max-width: 100%; max-height: 60vh; background: var(--ink-primary); border-radius: var(--radius-input); }
 dialog.film-player .film-caption { margin: 0 0 var(--space-2); font-weight: 600; }

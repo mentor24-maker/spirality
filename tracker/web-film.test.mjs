@@ -100,16 +100,32 @@ test('the page-wide link handler leaves a link with a download attribute to the 
   assert.match(app, /a\.target === '_blank' \|\| a\.hasAttribute\('download'\) \|\| a\.origin !== location\.origin/);
 });
 
-test('the video button is as tall as one row of the filter bar, with icons and percent sized by the style sheet', () => {
+test('the video button stretches to the height of the filter bar, with icons and percent sized by the style sheet', () => {
   const css = readFileSync(fileURLToPath(new URL('./web/app.css', import.meta.url)), 'utf8');
   const phone = readFileSync(fileURLToPath(new URL('./web/phone.css', import.meta.url)), 'utf8');
   const page = readFileSync(fileURLToPath(new URL('./web/page-reporting.mjs', import.meta.url)), 'utf8');
   const rule = /\nbutton\.film-button \{([^}]*)\}/.exec(css)[1];
-  assert.match(rule, /height: var\(--filter-bar-height\)/);
+  assert.match(rule, /min-height: var\(--filter-bar-height\)/);
+  assert.doesNotMatch(rule, /(^|[ ;])height:/, 'no height of its own: it would stop following the bar');
+  assert.match(/\n\.report-bar \{([^}]*)\}/.exec(css)[1], /align-items: stretch/);
   assert.match(rule, /width: var\(--film-button-width\)/, 'the same size in every state');
   assert.match(rule, /font-size: var\(--text-xl\)/, 'the percent grows with the button');
-  assert.match(css, /button\.film-button svg \{ width: var\(--film-icon-size\); height: var\(--film-icon-size\); \}/);
+  assert.match(css, /button\.film-button svg \{ width: auto; height: var\(--film-icon-size\); \}/);
   assert.doesNotMatch(page.slice(page.indexOf('const FILM_ICON'), page.indexOf('const PLAY_ICON') + 300), /width="18"/, 'the icon size is no longer typed into the markup');
+  assert.match(page, /const FILM_ICON = '<svg viewBox="2 6 19 12"/, 'cropped to the camera, so it is as tall as the style sheet says');
+  assert.match(page, /const PLAY_ICON = '<svg viewBox="7 4.5 13 15"/);
   assert.match(phone, /button\.film-button \{ width: var\(--film-button-width\); height: var\(--tap-target\); \}/);
   assert.match(phone, /main button\.film-button \{ font-size: var\(--text-xl\) !important;/, 'beats the sheet-wide 16px on phone buttons');
+});
+
+test('the video button is green with the camera, yellow with the percent and red with the play icon', () => {
+  const css = readFileSync(fileURLToPath(new URL('./web/app.css', import.meta.url)), 'utf8');
+  const background = (mode, state = '') => css.split('\n').find((l) => l.startsWith(`button.film-button[data-mode="${mode}"]${state} {`)) ?? '';
+  assert.match(background('make'), /background: var\(--btn-green\)/);
+  assert.match(background('make', ':is(:hover, :focus-visible)'), /background: var\(--btn-green-hover\)/);
+  assert.match(background('disabled'), /background: var\(--btn-green-disabled\)/);
+  assert.match(background('play'), /background: var\(--btn-danger-flat\)/);
+  assert.match(background('play', ':is(:hover, :focus-visible)'), /background: var\(--btn-danger-flat-hover\)/);
+  assert.match(background('making'), /background: var\(--film-making\); \}/, 'yellow, and the percent keeps its dark ink');
+  assert.match(background('making', ':is(:hover, :focus-visible)'), /background: var\(--film-making-hover\)/);
 });
