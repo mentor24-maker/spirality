@@ -637,21 +637,26 @@ export function liveFade(t, now = Date.now()) {
  *    the answer's order (in Queued, the order they will be built), the first
  *    nearest the exit.
  *  - `newest` (Live): the newest launch nearest the exit, back toward Requested.
- *  - `drift` (Building, In review): each ticket's line across the area is
- *    its drift (driftOf), from the entrance to the exit, so one that has sat
- *    longest is pressed against the exit; the oldest are placed first, and a
- *    ticket whose line is full takes the nearest line with room.
+ *  - `drift` (Building, In review): read across the area (Building column by
+ *    column from the left, top to bottom in each; In review row by row from
+ *    the top, left to right in each), the tickets run from the newest in the
+ *    stage to the oldest (SP-793), so the oldest is always nearest the exit: at
+ *    the bottom of the last column, at the right of the bottom row. A ticket
+ *    aims for the line (column or row) its drift (driftOf) puts it on; the
+ *    newest are placed first, and when a line is full the oldest in it go on
+ *    to the next, never the newest. Each line fills from its far end (the
+ *    bottom of a column, the right of a row), so a ticket alone in its line
+ *    sits there. Ties in age, and tickets with no readable time (counted the
+ *    newest), are settled by id, so the answer does not depend on the order
+ *    the tickets arrive in.
  * More tickets than the grid holds at TILE_MIN: the slot furthest from the
  * exit is a "+N more" tile holding the rest (the last in order; in a drift
- * area, the newest in).
+ * area, the newest in, at the top left).
  */
 export function placeArea(area, tickets, now = Date.now()) {
   const list = Array.isArray(tickets) ? tickets.slice() : [];
   if (area.place === 'newest') list.sort((a, b) => (Date.parse(b.stageSince) || 0) - (Date.parse(a.stageSince) || 0));
-  if (area.place === 'drift') {
-    const index = new Map(list.map((t, i) => [t, i]));
-    list.sort((a, b) => driftOf(b, now) - driftOf(a, now) || index.get(a) - index.get(b));
-  }
+  if (area.place === 'drift') return placeDrift(area, list, now);
   const grid = areaGrid(area, list.length);
   const ranked = slotsByExit(grid, area.exit);
   const room = ranked.length;
@@ -662,29 +667,54 @@ export function placeArea(area, tickets, now = Date.now()) {
     shown = list.slice(0, room - 1);
     more = { col: slot.col, row: slot.row, hidden: list.slice(room - 1) };
   }
-  if (area.place !== 'drift') return { status: area.status, grid, tiles: shown.map((ticket, i) => ({ ticket, ...ranked[i] })), more };
+  return { status: area.status, grid, tiles: shown.map((ticket, i) => ({ ticket, ...ranked[i] })), more };
+}
 
-  // Lines run across the exit: columns for an exit right or left, rows for one up or down.
-  const across = area.exit === 'right' || area.exit === 'left';
+/** Newest in the stage first (SP-793): a missing or unreadable time counts as the newest, equal times go by id. */
+function newestFirst(a, b) {
+  const at = (t) => { const n = Date.parse(t?.stageSince); return Number.isNaN(n) ? Infinity : n; };
+  const [x, y] = [at(a), at(b)];
+  if (x !== y) return x > y ? -1 : 1;
+  const [i, j] = [String(a?.id ?? ''), String(b?.id ?? '')];
+  return i === j ? 0 : i < j ? -1 : 1;
+}
+
+/** placeArea for a drift area (Building, In review), which leaves right or down; see placeArea. */
+function placeDrift(area, tickets, now) {
+  const list = tickets.sort(newestFirst);
+  const grid = areaGrid(area, list.length);
+  const room = grid.cols * grid.rows;
+  // Lines run across the exit: columns for an exit right, rows for one down.
+  const across = area.exit === 'right';
   const lines = across ? grid.cols : grid.rows;
   const depth = across ? grid.rows : grid.cols;
-  const toward = (d) => (area.exit === 'right' || area.exit === 'down' ? d : lines - 1 - d);
-  const taken = new Set(more ? [`${more.col},${more.row}`] : []);
-  const tiles = [];
-  for (const ticket of shown) {
-    const want = Math.round(driftOf(ticket, now) * (lines - 1));
-    let put = null;
-    for (let step = 0; step < 2 * lines && !put; step++) {
-      const d = want + (step % 2 ? -Math.ceil(step / 2) : Math.ceil(step / 2));
-      if (d < 0 || d >= lines) continue;
-      for (let k = 0; k < depth && !put; k++) {
-        const slot = across ? { col: toward(d), row: k } : { col: k, row: toward(d) };
-        if (!taken.has(`${slot.col},${slot.row}`)) put = slot;
-      }
-    }
-    taken.add(`${put.col},${put.row}`);
-    tiles.push({ ticket, ...put });
+  let more = null;
+  let shown = list;
+  if (list.length > room) {
+    const hidden = list.length - (room - 1);
+    more = { col: 0, row: 0, hidden: list.slice(0, hidden) };
+    shown = list.slice(hidden);
   }
+  // The "+N More" tile takes the first place of the first line, so that line holds one fewer.
+  const capacity = (line) => depth - (more && line === 0 ? 1 : 0);
+  const count = new Array(lines).fill(0);
+  const freeFrom = (line) => { let n = 0; for (let i = line; i < lines; i++) n += capacity(i) - count[i]; return n; };
+  const byLine = Array.from({ length: lines }, () => []);
+  let prev = 0;
+  shown.forEach((ticket, i) => {
+    let line = Math.max(prev, Math.round(driftOf(ticket, now) * (lines - 1)));
+    // Never so far on that the tickets still to place (this one and the older) have no room left.
+    while (line > prev && freeFrom(line) < shown.length - i) line--;
+    while (count[line] >= capacity(line)) line++;
+    count[line]++;
+    byLine[line].push(ticket);
+    prev = line;
+  });
+  const tiles = [];
+  byLine.forEach((here, line) => here.forEach((ticket, j) => {
+    const place = depth - here.length + j;
+    tiles.push({ ticket, ...(across ? { col: line, row: place } : { col: place, row: line }) });
+  }));
   return { status: area.status, grid, tiles, more };
 }
 
