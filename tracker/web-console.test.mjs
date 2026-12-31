@@ -339,6 +339,138 @@ test('in Building and In review a tile drifts toward the exit the longer it sits
   assert.equal(new Set(crowd.tiles.map((t) => `${t.col},${t.row}`)).size, crowd.tiles.length);
 });
 
+// ── The oldest task sits nearest the exit, however new they all are (SP-793) ──
+
+test('Number times (the pipeline video) and date-text times give the same places, overflow included (SP-793)', () => {
+  const key = (placed) => JSON.stringify([placed.tiles.map((t) => [t.ticket.id, t.col, t.row]), placed.more && [placed.more.col, placed.more.row, placed.more.hidden.map((t) => t.id)]]);
+  for (const status of ['In review', 'Building']) {
+    const area = MAP_AREAS.find((a) => a.status === status);
+    for (const count of [3, 12, 60]) {
+      const ages = Array.from({ length: count }, (_, i) => ((i * 37) % 400) + 1);
+      const make = (asNumber) => ages.map((m, i) => consoleTicket({ id: `AL-${100 + i}`, status, stageSince: asNumber ? CONSOLE_NOW - m * 60_000 : new Date(CONSOLE_NOW - m * 60_000).toISOString() }));
+      const text = placeArea(area, make(false), CONSOLE_NOW);
+      const num = placeArea(area, make(true), CONSOLE_NOW);
+      assert.equal(key(num), key(text), `${status}, ${count} tasks: number times place like date text`);
+      if (count === 60) assert.ok(num.more, 'the overflow case really overflows');
+    }
+  }
+  assert.equal(driftOf(consoleTicket({ status: 'Building', stageSince: CONSOLE_NOW - 1.5 * 3_600_000 }), CONSOLE_NOW), 0.5, 'drift reads a number time');
+});
+
+test('In review and Building read from the newest task to the oldest, ending nearest the exit, for any mix of ages (SP-793)', () => {
+  const ago = (min) => new Date(CONSOLE_NOW - min * 60_000).toISOString();
+  const review = MAP_AREAS.find((a) => a.status === 'In review');
+  const building = MAP_AREAS.find((a) => a.status === 'Building');
+  const spot = (placed, id) => placed.tiles.find((t) => t.ticket.id === id);
+  const make = (status, minutes) => minutes.map((m, i) => consoleTicket({ id: `AL-${100 + i}`, status, stageSince: m === null ? null : ago(m) }));
+  // The report: 8, 11, 35 and 40 minutes in review.
+  const four = placeArea(review, make('In review', [40, 8, 35, 11]), CONSOLE_NOW);
+  assert.deepEqual(four.tiles.map((t) => [t.ticket.id, t.row, t.col]).sort(), [['AL-100', 1, 1], ['AL-101', 0, 0], ['AL-102', 1, 0], ['AL-103', 0, 1]], '8 then 11 on top, 35 then 40 below');
+  // One alone, and three new ones.
+  assert.equal(placeArea(review, make('In review', [5]), CONSOLE_NOW).tiles[0].row, 0, 'one new task alone: the top row');
+  const late = placeArea(review, make('In review', [7 * 60]), CONSOLE_NOW);
+  assert.equal(late.tiles[0].row, late.grid.rows - 1, 'one past six hours: the bottom row');
+  assert.equal(late.tiles[0].col, late.grid.cols - 1, 'and at the right of it');
+  const three = placeArea(review, make('In review', [30, 10, 20]), CONSOLE_NOW);
+  assert.deepEqual([spot(three, 'AL-101'), spot(three, 'AL-102')].map((t) => [t.row, t.col]), [[0, 0], [0, 1]], 'the two newest on top');
+  assert.deepEqual([spot(three, 'AL-100').row, spot(three, 'AL-100').col], [1, 1], 'the oldest at the bottom right');
+  // Building: one new task alone is in the left column, one past three hours in the right.
+  const bNew = placeArea(building, make('Building', [5]), CONSOLE_NOW);
+  assert.equal(bNew.tiles[0].col, 0);
+  const bOld = placeArea(building, make('Building', [4 * 60]), CONSOLE_NOW);
+  assert.equal(bOld.tiles[0].col, bOld.grid.cols - 1);
+  assert.equal(bOld.tiles[0].row, bOld.grid.rows - 1, 'a column fills from the bottom');
+  // Every count from 1 to 12, in several mixes of ages, in any arrival order.
+  const mixes = {
+    new: (n) => Array.from({ length: n }, (_, i) => 1 + i * 7),
+    old: (n) => Array.from({ length: n }, (_, i) => 7 * 60 + i * 30),
+    mixed: (n) => Array.from({ length: n }, (_, i) => [3, 50, 200, 400, 20, 700, 90, 5, 130, 380, 1000, 10][i]),
+    same: (n) => Array.from({ length: n }, () => 15),
+    unknown: (n) => Array.from({ length: n }, (_, i) => (i % 3 === 0 ? null : 10 + i)),
+  };
+  for (const [area, key] of [[review, (t) => [t.row, t.col]], [building, (t) => [t.col, t.row]]]) {
+    for (const [name, mix] of Object.entries(mixes)) {
+      for (let n = 1; n <= 12; n++) {
+        const tickets = make(area.status, mix(n));
+        const reversed = tickets.slice().reverse();
+        const placed = placeArea(area, tickets, CONSOLE_NOW);
+        const shape = (p) => JSON.stringify(p.tiles.map((t) => [t.ticket.id, t.col, t.row]).sort());
+        assert.equal(shape(placeArea(area, reversed, CONSOLE_NOW)), shape(placed), `${area.status} ${name} ${n}: arrival order changes nothing`);
+        assert.equal(new Set(placed.tiles.map((t) => `${t.col},${t.row}`)).size, placed.tiles.length, `${area.status} ${name} ${n}: no shared place`);
+        assert.equal(placed.tiles.length + (placed.more?.hidden.length ?? 0), n);
+        const age = (t) => (t.ticket.stageSince ? CONSOLE_NOW - Date.parse(t.ticket.stageSince) : -Infinity);
+        for (const x of placed.tiles) {
+          assert.ok(x.col >= 0 && x.col < placed.grid.cols && x.row >= 0 && x.row < placed.grid.rows, 'inside the grid');
+          for (const y of placed.tiles) {
+            if (age(x) <= age(y)) continue;
+            const [xa, xb] = key(x);
+            const [ya, yb] = key(y);
+            assert.ok(xa > ya || (xa === ya && xb > yb), `${area.status} ${name} ${n}: ${x.ticket.id} is older than ${y.ticket.id} and must come after it`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('In review and Building tiles keep the newest-to-oldest order while they glide: at the start, part way and at the end (SP-793)', () => {
+  const review = MAP_AREAS.find((a) => a.status === 'In review');
+  const building = MAP_AREAS.find((a) => a.status === 'Building');
+  const lists = {
+    new: (n) => Array.from({ length: n }, (_, i) => 1 + i * 7),
+    mixed: (n) => Array.from({ length: n }, (_, i) => [3, 50, 200, 400, 20, 700, 90, 5, 130, 380, 1000, 10][i]),
+    old: (n) => Array.from({ length: n }, (_, i) => 100 + i * 10),
+    hours: (n) => Array.from({ length: n }, (_, i) => 60 + i * 10),
+    same: (n) => Array.from({ length: n }, () => 15),
+  };
+  // A seeded shuffle, so a failure can be run again.
+  let seed = 793;
+  const random = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  const sets = [];
+  for (const [name, mix] of Object.entries(lists)) for (let n = 1; n <= 12; n++) sets.push([`${name} ${n}`, mix(n)]);
+  for (let k = 0; k < 400; k++) sets.push([`random ${k}`, Array.from({ length: 2 + Math.floor(random() * 5) }, () => 1 + Math.floor(random() * 500))]);
+  for (const area of [review, building]) {
+    for (const [name, minutes] of sets) {
+      const tickets = minutes.map((m, i) => consoleTicket({ id: `AL-${100 + i}`, status: area.status, stageSince: new Date(CONSOLE_NOW - m * 60_000).toISOString() }));
+      const placed = placeArea(area, tickets, CONSOLE_NOW);
+      const glides = glidesOf(area, placed, CONSOLE_NOW);
+      const along = area.exit === 'right' ? 'col' : 'row';
+      const lane = area.exit === 'right' ? 'row' : 'col';
+      const sizeShare = area.exit === 'right' ? placed.grid.size / area.w : placed.grid.size / area.h;
+      const age = (g) => CONSOLE_NOW - Date.parse(g.ticket.stageSince);
+      const longest = Math.max(0, ...glides.map((g) => g.ms));
+      for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
+        const at = (g) => (g.ms ? g.from + (g.to - g.from) * Math.min(1, (frac * longest) / g.ms) : g.to);
+        for (const a of glides) {
+          for (const b of glides) {
+            if (a === b) continue;
+            if (age(a) > age(b)) assert.ok(at(a) >= at(b) - 0.003, `${area.status} ${name} at ${frac}: ${a.ticket.id} is older than ${b.ticket.id} and must not be further from the exit`);
+            const spot = (g) => placed.tiles.find((t) => t.ticket === g.ticket);
+            if (spot(a)[lane] === spot(b)[lane] && age(a) > age(b)) assert.ok(at(a) - at(b) >= sizeShare - 0.003, `${area.status} ${name} at ${frac}: ${a.ticket.id} and ${b.ticket.id} do not overlap`);
+          }
+        }
+      }
+      assert.ok(along);
+    }
+  }
+});
+
+test('when In review or Building overflows, "+N More" is at the top left and holds the newest (SP-793)', () => {
+  for (const status of ['In review', 'Building']) {
+    const area = MAP_AREAS.find((a) => a.status === status);
+    const tickets = Array.from({ length: 60 }, (_, i) => consoleTicket({ id: `AL-${i + 1}`, status, stageSince: new Date(CONSOLE_NOW - (i + 1) * 60_000).toISOString() }));
+    const placed = placeArea(area, tickets, CONSOLE_NOW);
+    assert.deepEqual([placed.more.col, placed.more.row], [0, 0], `${status}: top left`);
+    const oldestHidden = Math.max(...placed.more.hidden.map((t) => CONSOLE_NOW - Date.parse(t.stageSince)));
+    const newestShown = Math.min(...placed.tiles.map((t) => CONSOLE_NOW - Date.parse(t.ticket.stageSince)));
+    assert.ok(oldestHidden < newestShown, `${status}: everything in the list is newer than every tile shown`);
+    const places = new Set(placed.tiles.map((t) => `${t.col},${t.row}`));
+    assert.equal(places.size, placed.tiles.length);
+    assert.ok(!places.has('0,0'), 'nothing under the More tile');
+    assert.equal(placed.tiles.length + placed.more.hidden.length, 60);
+  }
+});
+
 test('a filling area shrinks its tiles, and past what it holds shows "+N More" with the rest; a crowd of tickets never spill out of the area (SP-333)', () => {
   const queued = MAP_AREAS.find((a) => a.status === 'Queued');
   const one = placeArea(queued, [consoleTicket()], CONSOLE_NOW);
