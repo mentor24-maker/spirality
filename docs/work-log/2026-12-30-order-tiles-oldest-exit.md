@@ -7,3 +7,5 @@ Now both stages read from newest to oldest and end at the exit. In review reads 
 New tests cover 1 to 12 tasks in several mixes of ages, in any arrival order, for both stages.
 
 **Review send-back fix.** Review found that while the Build or Review lane runs, and the tiles slide toward the exit, a newer tile could slide past an older one sitting in a different row or column. Each row and column was being spaced out on its own. The slide now keeps one newest-to-oldest order across the whole stage, at the start, part way and at the end, and a new test checks all three moments for 1 to 12 tasks in both stages.
+
+**Second review send-back fix.** The pipeline video draws the same stages, but gives each task's time as a number of milliseconds rather than as date text. The new ordering could not read a number, so it treated every task as having no time and sorted them by ticket id, putting the oldest in the middle. Both the ordering and the slide now read either form through one small shared helper, and a new test checks that numbers and date text place tasks identically, including when a stage overflows into "+N More".

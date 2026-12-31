@@ -612,10 +612,17 @@ export function slotsByExit(grid, exit) {
   return slots.sort(by);
 }
 
+/** A `stageSince` as milliseconds: date text (the Console) or a number of milliseconds (the pipeline video); NaN when missing or unreadable. */
+export function stageMs(t) {
+  const v = t?.stageSince;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  return Date.parse(v);
+}
+
 /** How far a ticket has drifted toward its area's exit, 0 (just in) to 1 (stuck). */
 export function driftOf(t, now = Date.now()) {
   const full = DRIFT_FULL_MS[t?.status];
-  const at = Date.parse(t?.stageSince);
+  const at = stageMs(t);
   if (!full || Number.isNaN(at)) return 0;
   return Math.min(1, Math.max(0, (now - at) / full));
 }
@@ -672,7 +679,7 @@ export function placeArea(area, tickets, now = Date.now()) {
 
 /** Newest in the stage first (SP-793): a missing or unreadable time counts as the newest, equal times go by id. */
 function newestFirst(a, b) {
-  const at = (t) => { const n = Date.parse(t?.stageSince); return Number.isNaN(n) ? Infinity : n; };
+  const at = (t) => { const n = stageMs(t); return Number.isNaN(n) ? Infinity : n; };
   const [x, y] = [at(a), at(b)];
   if (x !== y) return x > y ? -1 : 1;
   const [i, j] = [String(a?.id ?? ''), String(b?.id ?? '')];

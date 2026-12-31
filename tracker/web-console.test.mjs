@@ -341,6 +341,22 @@ test('in Building and In review a tile drifts toward the exit the longer it sits
 
 // ── The oldest task sits nearest the exit, however new they all are (SP-793) ──
 
+test('Number times (the pipeline video) and date-text times give the same places, overflow included (SP-793)', () => {
+  const key = (placed) => JSON.stringify([placed.tiles.map((t) => [t.ticket.id, t.col, t.row]), placed.more && [placed.more.col, placed.more.row, placed.more.hidden.map((t) => t.id)]]);
+  for (const status of ['In review', 'Building']) {
+    const area = MAP_AREAS.find((a) => a.status === status);
+    for (const count of [3, 12, 60]) {
+      const ages = Array.from({ length: count }, (_, i) => ((i * 37) % 400) + 1);
+      const make = (asNumber) => ages.map((m, i) => consoleTicket({ id: `AL-${100 + i}`, status, stageSince: asNumber ? CONSOLE_NOW - m * 60_000 : new Date(CONSOLE_NOW - m * 60_000).toISOString() }));
+      const text = placeArea(area, make(false), CONSOLE_NOW);
+      const num = placeArea(area, make(true), CONSOLE_NOW);
+      assert.equal(key(num), key(text), `${status}, ${count} tasks: number times place like date text`);
+      if (count === 60) assert.ok(num.more, 'the overflow case really overflows');
+    }
+  }
+  assert.equal(driftOf(consoleTicket({ status: 'Building', stageSince: CONSOLE_NOW - 1.5 * 3_600_000 }), CONSOLE_NOW), 0.5, 'drift reads a number time');
+});
+
 test('In review and Building read from the newest task to the oldest, ending nearest the exit, for any mix of ages (SP-793)', () => {
   const ago = (min) => new Date(CONSOLE_NOW - min * 60_000).toISOString();
   const review = MAP_AREAS.find((a) => a.status === 'In review');
