@@ -1,0 +1,3 @@
+## 2026-12-30 — Fill Reporting's video button: green camera, red play, bar height
+
+SP-894 made the video button as tall as Reporting's filter bar, but Dane still saw it as too small. The camera drawing filled only half of its own box, so about 14 pixels of a 39 pixel button showed, on white. Both icons are now cropped to the drawing, so the camera and the play icon are really 28 pixels tall. The button is green with the camera and red with the play icon; the percent stays dark on white. Its height is no longer a typed-in number: it stretches to the bar, so the two still match when a browser's text is larger. On a phone it keeps the 44 pixel tap size.
