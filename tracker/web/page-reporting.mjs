@@ -763,8 +763,8 @@ export function filmView({ state, current, problem, name }) {
   return { mode: 'make', text: '', title: `Make a Pipeline Video for ${name(current)}` };
 }
 
-const FILM_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 6h10a2 2 0 0 1 2 2v1.6l5-3v10.8l-5-3V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>';
-const PLAY_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7 4.5v15l13-7.5z"/></svg>';
+const FILM_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 6h10a2 2 0 0 1 2 2v1.6l5-3v10.8l-5-3V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>';
+const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7 4.5v15l13-7.5z"/></svg>';
 
 /** The button just right of the filter bar; wireFilm fills in its state. */
 export function filmButtonHtml() {
