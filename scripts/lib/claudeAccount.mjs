@@ -9,6 +9,10 @@
 export const CLAUDE_ACCOUNT_SWITCH_KEY = 'CLAUDE_ACCOUNT';
 export const CLAUDE_TOKEN_KEY_PREFIX = 'CLAUDE_CODE_OAUTH_TOKEN_';
 export const CLAUDE_PLAIN_TOKEN_KEY = 'CLAUDE_CODE_OAUTH_TOKEN';
+// The paid API key (SP-891), kept in step with claude_account.sh.
+export const CLAUDE_PAID_API_KEY_NAME = 'CLAUDE_PAID_API_KEY';
+export const CLAUDE_PAID_API_SWITCH_KEY = 'CLAUDE_PAID_API';
+export const CLAUDE_PAID_API_ACCOUNT = 'paid_api';
 
 /** Is `name` an account name? Letters, digits and _, starting with a letter or digit. */
 export const claudeAccountValid = (name) => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(name);

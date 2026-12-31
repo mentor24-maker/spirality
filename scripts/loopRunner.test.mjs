@@ -1099,7 +1099,7 @@ fi
 case "$3" in ${gets} *) echo "Doppler Error: Could not find requested secret: $3" >&2; exit 1 ;; esac
 `, { mode: 0o755 });
     const readCut = SIGNIN.slice(SIGNIN.indexOf('doppler_reason() {')) + HOLD;
-    const limitStart = RUNNER.indexOf('  if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ]; then');
+    const limitStart = RUNNER.indexOf('  if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ] && [ -z "$PAID_MODE" ]; then');
     const limitCut = RUNNER.slice(limitStart, RUNNER.indexOf('  # A pass that exited non-zero: one ALARM'));
     const lib = join(REPO, 'scripts/lib/claude_account.sh');
     // SP-647: with `usage`, the pre-pass usage check runs instead of a pass

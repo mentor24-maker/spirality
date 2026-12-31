@@ -186,6 +186,14 @@ CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")
 # claude process, and what it starts, gets it. A token that cannot be read
 # leaves the pass on this machine's own sign-in, as before, said in one line.
 CLAUDE_TOKEN_KEY=CLAUDE_CODE_OAUTH_TOKEN
+# The paid API key (SP-891). Claude Code always uses ANTHROPIC_API_KEY when it
+# is in the environment of an unattended run, so this runner never lets one
+# through: it is removed here, and again from every plan pass, usage check and
+# audit. Only a pass that signed in with the paid key (PAID_MODE) is given the
+# key, in its own environment, as ANTHROPIC_API_KEY, and then no plan token.
+# This runner is the only job that may use it.
+unset ANTHROPIC_API_KEY
+LANE_MAY_USE_PAID_API=yes
 # One token per account and a switch naming the account (SP-581): the names are
 # in scripts/lib/claude_account.sh, shared with the store and switch scripts.
 [ -f "$REPO/scripts/lib/claude_account.sh" ] && source "$REPO/scripts/lib/claude_account.sh"
@@ -460,6 +468,19 @@ sleep_until_woken() {
   done
 }
 
+# Is the project's stand-down still in force, and would the paid key lift it?
+# Both answers come from loop_policy.mjs, as at the top of the turn: `check`
+# says stand-down only while the file's `until` has not passed, and `check
+# --paid` says run only for a stand-down marked every-account-out.
+paid_standdown_in_force_and_liftable() {
+  local said action rest
+  said="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG" < /dev/null)"
+  read -r action rest <<< "$said"
+  [ "$action" = "stand-down" ] || return 1
+  said="$(node "$REPO/scripts/loop_policy.mjs" check --paid --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" 2>>"$LOG" < /dev/null)"
+  read -r action rest <<< "$said"
+  [ "$action" = "run" ]
+}
 # The usage-limit sleep (SP-396), $1 seconds, in steps of at most LIMIT_BEAT
 # (SP-484). Before each step: a dated SKIP line, which the heartbeat reads as
 # the lane alive (never as a pass), and, after the first, the project's
@@ -473,6 +494,15 @@ sleep_usage_limit() {
     # The pass's own stood-down beat was just sent; later steps send their own.
     [ -z "$first" ] && lane_heartbeat --stood-down "a usage limit closed /$SKILL; the runner is sleeping ${left}s more until it resets"
     first=""
+    # Every plan account is out and the key may now be used (SP-891): stop
+    # waiting; the stand-down check at the top of the turn lets the pass on.
+    # Only a stand-down still in force counts (an ended file stays on disk), and
+    # never a limit that names one model with no account to mark.
+    if [ -z "${MODEL_LIMIT_ALONE:-}" ] && [ "${LANE_MAY_USE_PAID_API:-}" = yes ] && grep -q '"allOut": true' "$LOG_DIR/$LANE-standdown" 2>/dev/null && paid_standdown_in_force_and_liftable && paid_api_gate; then
+      PAID_KEY=""
+      echo "[loop-runner] $(date "+%H:%M:%S") the paid API key may be used while every plan account is out; this lane stops waiting for a plan account" >> "$LOG"
+      return 0
+    fi
     step=$LIMIT_BEAT
     [ "$left" -lt "$step" ] && step=$left
     sleep_until_woken "$step"
@@ -796,6 +826,8 @@ while true; do
   #     Status pod read it as the lane alive, never as a pass), clears the
   #     wake file (answered by this check, as a pause does) and sleeps; any
   #     other answer runs the pass, because the rule fails open.
+  # A lift from an earlier turn never carries over (SP-891): each turn decides afresh.
+  PAID_STANDDOWN_LIFTED=""
   read_usage_limit_sleep
   if [ -n "$USAGE_LIMIT_SLEEP" ]; then
     # The account the switch names now, so a usage-limit pause set on another
@@ -809,8 +841,22 @@ while true; do
     fi
     POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" ${SWITCH_ACCOUNT:+--account "$SWITCH_ACCOUNT"} 2>>"$LOG" < /dev/null)"
     read -r POLICY_ACTION POLICY_SECONDS POLICY_LINE <<< "$POLICY_SAID"
+    # Held because every plan account is out (SP-891): ask once more with the
+    # paid key counted in, only when the key is switched on and the daily limit
+    # has room. The stand-down file stays, so switching the key off brings the
+    # pause back; the answer is `run` only for a marker written for that reason.
+    PAID_STANDDOWN_LIFTED=""
     # Its sentence ends "— not starting a pass…"; the SKIP line says that already.
     POLICY_LINE="${POLICY_LINE%% — not starting a pass*}"
+    if [ "$POLICY_ACTION" = "stand-down" ] && [ -e "$LOG_DIR/$LANE-standdown" ] && paid_api_gate; then
+      PAID_KEY=""
+      POLICY_SAID="$(node "$REPO/scripts/loop_policy.mjs" check --paid --lane "$LANE/$SKILL" --dir "$LOG_DIR" --slug "$LANE" ${SWITCH_ACCOUNT:+--account "$SWITCH_ACCOUNT"} 2>>"$LOG" < /dev/null)"
+      read -r POLICY_ACTION POLICY_SECONDS POLICY_LINE <<< "$POLICY_SAID"
+      POLICY_LINE="${POLICY_LINE%% — not starting a pass*}"
+      [ "$POLICY_ACTION" = "run" ] && PAID_STANDDOWN_LIFTED=yes
+    elif [ "$POLICY_ACTION" = "stand-down" ] && [ -n "${PAID_LINE:-}" ]; then
+      POLICY_LINE="$POLICY_LINE; $PAID_LINE"
+    fi
     case "$POLICY_SECONDS" in ""|*[!0-9]*) POLICY_SECONDS=0 ;; esac
     if { [ "$POLICY_ACTION" = "stand-down" ] || [ "$POLICY_ACTION" = "quiet" ]; } && [ "$POLICY_SECONDS" -gt 0 ]; then
       echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL (${POLICY_LINE:-$POLICY_ACTION}; Claude not started) =====" >> "$LOG"
@@ -923,6 +969,19 @@ while true; do
     fi
   fi
   read_claude_token
+  # Every plan account is out and the key can no longer be used (SP-891): the
+  # stand-down was lifted only for the key, so start nothing.
+  if [ -n "${PAID_REFUSED:-}" ]; then
+    CLAUDE_TOKEN=""
+    PAID_KEY=""
+    LANE_DOPPLER_TOKEN=""
+    LAST_REAL_PASS="$PREV_REAL_PASS"
+    echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL ($TOKEN_LINE; Claude not started) =====" >> "$LOG"
+    lane_heartbeat --stood-down "$TOKEN_LINE"
+    rm -f "$WAKE"
+    sleep_until_woken "$LIMIT_BEAT"
+    continue
+  fi
   # No account has this pass's model (SP-762): hold the lane, start nothing.
   if [ -n "${PICK_NO_MODEL_SECONDS:-}" ]; then
     CLAUDE_TOKEN=""
@@ -943,8 +1002,10 @@ while true; do
   #    "over" answers that never settles (a stand-down the policy check
   #    cannot read) sleeps the wake time, so it never becomes a run of checks.
   PROBE_LINE=""
-  if [ -n "$USAGE_LIMIT_SLEEP" ]; then
+  # A paid pass has no five-hour or weekly window to read (SP-891).
+  if [ -n "$USAGE_LIMIT_SLEEP" ] && [ -z "$PAID_MODE" ]; then
     PROBE_SAID="$(
+      unset ANTHROPIC_API_KEY
       if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
       CLAUDE_TOKEN=""
       LANE_DOPPLER_TOKEN=""
@@ -984,6 +1045,34 @@ while true; do
     [0-9a-f]*-*-*-*-*) PASS_SESSION_ARGS=(--session-id "$PASS_SESSION") ;;
     *) PASS_SESSION=""; PASS_SESSION_ARGS=() ;;
   esac
+  # A paid pass starts only with a session id to record its spend by, and a
+  # pending note is written first, so a pass killed by a restart is still
+  # counted (SP-891): the note holds its skill, this runner's pid and when this
+  # runner started (a pid alone can be reused), and goes when the spend is
+  # recorded. A note that cannot be written means spend nobody would count, so
+  # the pass does not start.
+  PAID_NOTE=""
+  if [ -n "$PAID_MODE" ]; then
+    if [ -z "$PASS_SESSION" ]; then
+      PAID_KEY=""; CLAUDE_TOKEN=""; LANE_DOPPLER_TOKEN=""
+      LAST_REAL_PASS="$PREV_REAL_PASS"
+      echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL (no session id could be made for a paid pass, so its spend could not be recorded; Claude not started) =====" >> "$LOG"
+      lane_heartbeat --stood-down "no session id could be made for a paid pass"
+      sleep_until_woken "$LIMIT_BEAT"
+      continue
+    fi
+    PAID_NOTE="$LOG_DIR/$LANE-paid-norecord.$PASS_SESSION"
+    PAID_STARTED="$(process_started "$$")"
+    if [ -z "$PAID_STARTED" ] || ! { printf '%s\n%s\n%s\n' "$SKILL" "$$" "$PAID_STARTED" > "$PAID_NOTE"; } 2>/dev/null; then
+      rm -f "$PAID_NOTE"
+      PAID_KEY=""; CLAUDE_TOKEN=""; LANE_DOPPLER_TOKEN=""
+      LAST_REAL_PASS="$PREV_REAL_PASS"
+      echo "===== $(date "+%Y-%m-%d %H:%M:%S") SKIP /$SKILL (the paid pass's pending note could not be written, so its spend might never be counted; Claude not started) =====" >> "$LOG"
+      lane_heartbeat --stood-down "a paid pass's pending note could not be written"
+      sleep_until_woken "$LIMIT_BEAT"
+      continue
+    fi
+  fi
   # This pass's own temporary folder (SP-810): first this lane's leftovers
   # from a pass that died, then a new one, handed to the pass as TMPDIR and
   # LOOP_PASS_TMP. A failure to make one is logged and the pass runs as before.
@@ -1014,8 +1103,14 @@ while true; do
   # The token is exported inside this subshell only, so the pass gets it in
   # its environment and nothing else the runner starts ever does.
   (
-    if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
+    # A plan pass gets no API key; a paid pass gets only the key (SP-891).
+    unset ANTHROPIC_API_KEY
+    if [ -n "$PAID_MODE" ]; then
+      unset CLAUDE_CODE_OAUTH_TOKEN
+      export ANTHROPIC_API_KEY="$PAID_KEY"
+    elif [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
     CLAUDE_TOKEN=""
+    PAID_KEY=""
     if [ -n "$LANE_DOPPLER_TOKEN" ]; then export DOPPLER_TOKEN="$LANE_DOPPLER_TOKEN"; fi
     LANE_DOPPLER_TOKEN=""
     if [ -n "$PASS_TMP" ]; then
@@ -1037,7 +1132,9 @@ while true; do
   # Which sign-in the pass ran on, for the line below; the value is dropped.
   USED_TOKEN=""
   [ -n "$CLAUDE_TOKEN" ] && USED_TOKEN=yes
+  [ -n "$PAID_MODE" ] && USED_TOKEN=yes
   CLAUDE_TOKEN=""
+  PAID_KEY=""
   LANE_DOPPLER_TOKEN=""
   # `claude -p` exits 0 whenever it produced output, so the code is a fact
   # about the process, not a verdict on the pass. The pass's own report is.
@@ -1070,8 +1167,32 @@ while true; do
   # answers "Unknown command", which is logged, and the runner carries on.
   if [ -n "$PASS_SESSION" ]; then
     # --account only when this pass signed in with an account's own token.
-    (cd "$RUN_DIR" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/$SKILL" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"}) \
-      >> "$LOG" 2>&1 < /dev/null || true
+    if [ -n "$PAID_MODE" ]; then
+      # Recorded, or "spent no tokens", removes the note; anything else keeps it
+      # with pid 0 (pass over), so the paid passes wait until a recording works.
+      if paid_record_session "$PASS_SESSION" "$SKILL"; then
+        rm -f "$PAID_NOTE"
+      else
+        printf '%s\n%s\n' "$SKILL" 0 > "$PAID_NOTE"
+        echo "[loop-runner] $(date "+%H:%M:%S") the paid pass's spend could not be recorded on the API Usage report; this lane starts no more paid passes until a recording works" >> "$LOG"
+      fi
+    else
+      (cd "$RUN_DIR" && npm run --silent clickup -- usage-record --session "$PASS_SESSION" --action "/$SKILL" ${CLAUDE_TOKEN_ACCOUNT:+--account "$CLAUDE_TOKEN_ACCOUNT"}) \
+        >> "$LOG" 2>&1 < /dev/null || true
+    fi
+  fi
+  # Out of credit, a spend limit, a refused key (SP-891): each pauses paid
+  # passes with its own line. None marks a plan account out and none falls back
+  # to another sign-in. The pass's output is read, never printed.
+  if [ -n "$PAID_MODE" ] && [ "$CODE" -ne 0 ]; then
+    PAID_SAID="$(node "$REPO/scripts/lib/paidApi.mjs" classify "$PASS_OUT" 2>>"$LOG" < /dev/null)"
+    read -r PAID_KIND PAID_SECONDS PAID_WHY <<< "$PAID_SAID"
+    case "$PAID_KIND" in
+      credit|spend-limit|refused)
+        case "$PAID_SECONDS" in ""|*[!0-9]*) PAID_SECONDS=3600 ;; esac
+        printf '%s\n%s\n' "$(( $(date +%s) + PAID_SECONDS ))" "$PAID_WHY" > "$LOG_DIR/$LANE-paid-pause"
+        echo "[loop-runner] $(date "+%H:%M:%S") PAID API: $PAID_WHY" >> "$LOG" ;;
+    esac
   fi
   # What the pass was, by the usage-limit guard (SP-396, with usageLimitSleep
   # on): only a pass that exited non-zero is read, so a pass that merely
@@ -1085,7 +1206,7 @@ while true; do
   LIMIT_CLOSED=0
   MODEL_LIMIT_ALONE=""
   MODEL_LIMIT_FAMILY=""
-  if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ]; then
+  if [ -n "$USAGE_LIMIT_SLEEP" ] && [ "$CODE" -ne 0 ] && [ -z "$PAID_MODE" ]; then
     GUARD_SAID="$(node "$REPO/scripts/loop_runner_delay.mjs" "$PASS_OUT" --exit "$CODE" --skill "$SKILL" --limit "${LOOP_PASS_LIMIT_SECONDS:-7200}" --model-aware 2>>"$LOG" < /dev/null)"
     read -r PASS_KIND GUARD_SECONDS GUARD_WHY <<< "$GUARD_SAID"
     case "$PASS_KIND" in
@@ -1152,7 +1273,7 @@ while true; do
   fi
   # Only Claude's own sign-in errors, and only in this pass's last lines: a
   # pass that merely mentions "not logged in" (gh, supabase) is not one.
-  if tail -20 "$PASS_OUT" | grep -qiE "OAuth session expired|Failed to authenticate|Invalid API key|Please run /login"; then
+  if [ -z "$PAID_MODE" ] && tail -20 "$PASS_OUT" | grep -qiE "OAuth session expired|Failed to authenticate|Invalid API key|Please run /login"; then
     # The fix depends on which sign-in failed (SP-385): a lost or ended
     # long-lived token is replaced, and the next pass reads the new one with no
     # restart; this machine's own sign-in is renewed in a browser.
@@ -1182,7 +1303,7 @@ while true; do
   # is the same wait.
   if [ "$PASS_KIND" != "model-limit" ] && [ -z "$MODEL_LIMIT_ALONE" ] && [ -z "$MODEL_LIMIT_FAMILY" ]; then clear_model_wait "$MODEL_WAIT_STAMP"; fi
   BEAT_KIND="$PASS_KIND"
-  if [ "$CODE" -ne 0 ] && [ "$BEAT_KIND" = "ran" ] && [ -z "$USAGE_LIMIT_SLEEP" ]; then
+  if [ "$CODE" -ne 0 ] && [ "$BEAT_KIND" = "ran" ] && { [ -z "$USAGE_LIMIT_SLEEP" ] || [ -n "$PAID_MODE" ]; }; then
     if [ "$CODE" -eq 124 ]; then BEAT_KIND=timed-out; else BEAT_KIND=blocked; fi
   fi
   case "$BEAT_KIND" in

@@ -303,6 +303,39 @@ the plain key in use leaves the pass exactly as before; delete the record file
 to make the lanes forget what they marked out. Each project's lanes find an
 out account for themselves on their first pass.
 
+**The paid API key, a last resort (SP-891).** Two optional Doppler names in the
+lanes' config: `CLAUDE_PAID_API_KEY` (a pay-per-use Anthropic key) and
+`CLAUDE_PAID_API` (`on`, or absent). Absent means every lane behaves exactly as
+above, even with a key stored. Only Spirality's own lane runner may use it
+(`LANE_MAY_USE_PAID_API`); an audit, the tracker's suggestions and every other
+job never do. Order for each pass: a plan account with quota always comes
+first. Only when every plan account is out, the switch is `on`, and
+`npm run clickup -- paid-api-spend` answers `open` (anything else, a failure or
+a missing command means no) does the pass sign in with the key. The key is
+never stored or exported as `ANTHROPIC_API_KEY`, which Claude Code always
+prefers when present: the runner removes that variable from itself, from every
+plan pass, usage check and audit, and gives a paid pass the key under that name
+in its own environment alone, with no `CLAUDE_CODE_OAUTH_TOKEN`. A paid pass
+has no plan usage check (a key has no five-hour or weekly window), is recorded
+with `--account paid_api`, and never marks a plan account out. The stand-down
+written because every plan account is out carries `allOut`, which a pass on the
+key looks past (`loop_policy.mjs check --paid`); the file stays, so switching
+the key off brings the pause back, and when a plan account's out time ends the
+next pass uses it with nobody doing anything. A lane let past that pause for the
+key starts on the key or on a plan account with quota, and otherwise not at
+all. Out of credit or a billing problem, a spend limit and a refused key are
+each read from the last lines of a pass that failed
+(`scripts/lib/paidApi.mjs`), logged as `PAID API: ...`, and pause paid passes
+for an hour (`<lane>-paid-pause`) without falling back to another sign-in.
+Before a paid pass starts, its runner writes a note named for the session,
+`<lane>-paid-norecord.<session>` (the skill, the runner's process number and
+when that runner started), and does not start the pass if it cannot. The note
+goes once the spend is recorded, so a pass cut off by a restart is still
+counted. A note whose pass is over holds back every paid pass until recording
+that session works, or for a day when the session left no transcript. Passes
+already running at the daily limit are not stopped, so a day can end somewhat
+over it.
+
 **A limit on one model holds back only the lanes on that model (SP-762).**
 Claude names which limit it was: "You've hit your Fable limit" closes one model,
 "your weekly limit" or "session limit" closes the whole account. On 2026-12-25 a

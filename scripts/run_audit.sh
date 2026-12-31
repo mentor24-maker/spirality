@@ -124,6 +124,10 @@ finish_run() {
   }
 }
 
+# An audit never uses the paid API key (SP-891): LANE_MAY_USE_PAID_API is left
+# unset here, so the sign-in never reads it, and ANTHROPIC_API_KEY is removed
+# from this run, its usage check and the audit itself.
+unset ANTHROPIC_API_KEY LANE_MAY_USE_PAID_API
 read_claude_token
 say "$TOKEN_LINE"
 read_lane_doppler_token
@@ -139,6 +143,7 @@ if [ -n "${PICK_NO_MODEL_SECONDS:-}" ]; then
 fi
 if [ -z "$SKIP_RUN" ] && [ -n "$USAGE_LIMIT_SLEEP" ] && [ -f "$REPO/scripts/lib/usageProbe.mjs" ]; then
   PROBE_SAID="$(
+    unset ANTHROPIC_API_KEY
     if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
     CLAUDE_TOKEN=""
     LANE_DOPPLER_TOKEN=""
@@ -178,6 +183,7 @@ if [ -n "$SKIP_RUN" ]; then
   : > "$OUT"
 else
 (
+  unset ANTHROPIC_API_KEY
   if [ -n "$CLAUDE_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"; fi
   CLAUDE_TOKEN=""
   if [ -n "$LANE_DOPPLER_TOKEN" ]; then export DOPPLER_TOKEN="$LANE_DOPPLER_TOKEN"; fi

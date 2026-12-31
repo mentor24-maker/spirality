@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_TOKEN_KEY_PREFIX, claudeAccountKey, claudeAccountChoice, claudeAccountRecordFile } from './lib/claudeAccount.mjs';
+import { CLAUDE_ACCOUNT_SWITCH_KEY, CLAUDE_TOKEN_KEY_PREFIX, CLAUDE_PAID_API_KEY_NAME, CLAUDE_PAID_API_SWITCH_KEY, CLAUDE_PAID_API_ACCOUNT, claudeAccountKey, claudeAccountChoice, claudeAccountRecordFile } from './lib/claudeAccount.mjs';
 
 const SH = fileURLToPath(new URL('./lib/claude_account.sh', import.meta.url));
 
@@ -10,6 +10,9 @@ test('the Node names for the per-account Claude sign-in agree with the shell fil
   const sh = (code) => spawnSync('bash', ['-c', `source "${SH}"; ${code}`], { encoding: 'utf8' });
   assert.equal(sh('printf %s "$CLAUDE_ACCOUNT_SWITCH_KEY"').stdout, CLAUDE_ACCOUNT_SWITCH_KEY);
   assert.equal(sh('printf %s "$CLAUDE_TOKEN_KEY_PREFIX"').stdout, CLAUDE_TOKEN_KEY_PREFIX);
+  assert.equal(sh('printf %s "$CLAUDE_PAID_API_KEY_NAME"').stdout, CLAUDE_PAID_API_KEY_NAME);
+  assert.equal(sh('printf %s "$CLAUDE_PAID_API_SWITCH_KEY"').stdout, CLAUDE_PAID_API_SWITCH_KEY);
+  assert.equal(sh('printf %s "$CLAUDE_PAID_API_ACCOUNT"').stdout, CLAUDE_PAID_API_ACCOUNT);
   for (const name of ['acme', 'Acme_2', '9x', '', 'a b', '_x', 'a-b']) {
     const r = sh(`claude_account_key "${name}"`);
     assert.equal(r.status === 0 ? r.stdout.trim() : null, claudeAccountKey(name), `name "${name}"`);
