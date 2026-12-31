@@ -118,7 +118,7 @@ test('the video button stretches to the height of the filter bar, with icons and
   assert.match(phone, /main button\.film-button \{ font-size: var\(--text-xl\) !important;/, 'beats the sheet-wide 16px on phone buttons');
 });
 
-test('the video button is green with the camera and red with the play icon', () => {
+test('the video button is green with the camera, yellow with the percent and red with the play icon', () => {
   const css = readFileSync(fileURLToPath(new URL('./web/app.css', import.meta.url)), 'utf8');
   const background = (mode, state = '') => css.split('\n').find((l) => l.startsWith(`button.film-button[data-mode="${mode}"]${state} {`)) ?? '';
   assert.match(background('make'), /background: var\(--btn-green\)/);
@@ -126,5 +126,6 @@ test('the video button is green with the camera and red with the play icon', () 
   assert.match(background('disabled'), /background: var\(--btn-green-disabled\)/);
   assert.match(background('play'), /background: var\(--btn-danger-flat\)/);
   assert.match(background('play', ':is(:hover, :focus-visible)'), /background: var\(--btn-danger-flat-hover\)/);
-  assert.equal(background('making'), '', 'the percent stays dark on white');
+  assert.match(background('making'), /background: var\(--film-making\); \}/, 'yellow, and the percent keeps its dark ink');
+  assert.match(background('making', ':is(:hover, :focus-visible)'), /background: var\(--film-making-hover\)/);
 });

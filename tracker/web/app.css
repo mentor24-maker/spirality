@@ -127,6 +127,9 @@
   --film-icon-size: 28px;
   /* Wide enough for 100% at the larger text size, the same in every state. */
   --film-button-width: 3.5rem;
+  /* The video button while a film is made: yellow under the dark percent. */
+  --film-making: #ffd500;
+  --film-making-hover: #e6c000;
   --tile-ribbon-height: 1.5rem;
   --tile-band-height: 0.25rem;
   --tile-held-size: 0.65rem;
@@ -567,9 +570,11 @@ table.projects td.actions { white-space: nowrap; width: 1%; }
 button.film-button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--film-button-width); min-height: var(--filter-bar-height); padding: 0; border: 1px solid var(--border-black); border-radius: var(--radius-input); background: var(--bg-surface); color: var(--ink-primary); cursor: pointer; font-size: var(--text-xl); font-weight: 600; }
 button.film-button svg { width: auto; height: var(--film-icon-size); }
 button.film-button:hover, button.film-button:focus-visible { background: var(--bg-hover); }
-/* Green with the camera (Make), red with the play icon (Play), Dane's choice of 2026-12-30; the percent and the empty button stay white. */
+/* Green with the camera (Make), yellow under the percent (Making), red with the play icon (Play), Dane's choice of 2026-12-30; the empty button stays white. */
 button.film-button[data-mode="make"] { background: var(--btn-green); color: var(--btn-text); }
 button.film-button[data-mode="make"]:is(:hover, :focus-visible) { background: var(--btn-green-hover); }
+button.film-button[data-mode="making"] { background: var(--film-making); }
+button.film-button[data-mode="making"]:is(:hover, :focus-visible) { background: var(--film-making-hover); }
 button.film-button[data-mode="play"] { background: var(--btn-danger-flat); color: var(--btn-text); }
 button.film-button[data-mode="play"]:is(:hover, :focus-visible) { background: var(--btn-danger-flat-hover); }
 button.film-button:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
