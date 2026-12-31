@@ -17,3 +17,7 @@ the operator's press ever switches it on.
 Why it mattered: running out of plan accounts used to stop the loops for hours.
 Now Dane can keep them going on the API, with the limit and the refusals as
 guard rails and the Console's own spend limit as the backstop.
+
+### Review round 1 fixes
+
+The review found six ways the paid key's row could tell Dane the wrong thing, and they are fixed. A switch-on that errored after Doppler had already taken the write now reads the switch back and says the key is on (or that it cannot tell), instead of "nothing changed". The "every account is out" line no longer vanishes once a key is stored. Doppler's project and config no longer go to people who are not the operator. The switch is refused when the lanes could not reach the key (no plan account stored, or none chosen). The automatic return no longer switches the key off for an account that is still full. And API Usage now agrees with Settings about which account is in use.

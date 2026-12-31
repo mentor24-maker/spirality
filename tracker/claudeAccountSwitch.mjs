@@ -220,6 +220,11 @@ export function createAccountSwitch({ project, config, read = promisify(execFile
         await w.run('doppler', args('secrets', 'set', `${CLAUDE_PAID_API_SWITCH_KEY}=on`, '--silent'), { timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 });
       } catch (err) {
         log(`paid API switch on: Doppler refused the write (${err?.code ?? 'failed'})`);
+        // A write that errors (a timeout, say) may still have landed: read the switch before saying nothing changed.
+        let seen;
+        try { seen = (await switchValue(read, CLAUDE_PAID_API_SWITCH_KEY)).trim(); } catch { seen = null; }
+        if (seen === null) throw new SwitchError(502, 'write-unknown', `${where} gave an error on the write (${err?.code ?? 'failed'}), and ${CLAUDE_PAID_API_SWITCH_KEY} could not be read back, so it is not known whether the paid API key is on. Reload the table to see.`);
+        if (seen === 'on') throw new SwitchError(502, 'write-landed', `${where} gave an error on the write (${err?.code ?? 'failed'}), but ${CLAUDE_PAID_API_SWITCH_KEY} reads back "on", so the paid API key IS switched on. Reload the table to see.`);
         throw new SwitchError(502, 'write-refused', `${where} refused the write (${err?.code ?? 'failed'}); its token may be read-only. Nothing changed.`);
       }
       let back;

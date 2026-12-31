@@ -2068,8 +2068,13 @@ export function createHandler(store, { films = null, log = () => {}, notifier = 
         try {
           const view = await accountSwitch.state();
           // `why` can hold a file path under the home folder: only the operator sees it.
-          const { why, ...open } = view;
-          return [200, { ...open, ...(isOperator ? { why } : {}), isOperator, canSwitch: isOperator && view.canSwitch }];
+          const { why, paid, ...open } = view;
+          // The paid key's figures and what the lanes use now: the same answer Settings gives.
+          let inUse = open.inUse;
+          if (aiAccounts) { try { inUse = (await aiAccounts.view({ weekStart: new Date(usageWeekStart(now())).toISOString() })).inUse ?? inUse; } catch { /* keep the switch's own line */ } }
+          // Doppler's project and config are the operator's.
+          const paidOpen = paid ? (isOperator ? paid : { stored: paid.stored, on: paid.on }) : paid;
+          return [200, { ...open, inUse, paid: paidOpen, ...(isOperator ? { why } : {}), isOperator, canSwitch: isOperator && view.canSwitch }];
         } catch (err) {
           if (err instanceof SwitchError) return [200, { available: true, unreadable: err.message, isOperator, canSwitch: false, accounts: [], inUse: null }];
           throw err;

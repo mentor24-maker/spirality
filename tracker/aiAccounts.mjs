@@ -106,11 +106,13 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
   /** The paid key's figures and what the lanes do with it now. Never the key. */
   function paidView(state) {
     const allOut = state.accounts.length > 0 && state.accounts.every((a) => state.out?.some((o) => same(o.account, a)));
+    // The lanes reach the paid key only when the switch names a stored account (scripts/lib/lane_signin.sh).
+    const reachable = Boolean(state.switchAccount) && state.accounts.some((a) => same(a, state.switchAccount));
     let spend;
     try { spend = paidSpend(); } catch (err) { spend = { error: String(err?.message ?? err) }; }
     const open = spend.verdict === 'open';
     return {
-      on: state.paid.on, allOut, open, inUse: state.paid.on && allOut && open,
+      on: state.paid.on, allOut, reachable, open, inUse: state.paid.on && allOut && reachable && open,
       today: spend.today ?? null, month: spend.month ?? null, limit: spend.limit ?? null,
       secondsToMidnight: spend.secondsToMidnight ?? null, unknownModels: spend.unknownModels ?? [], pricesReadOn: spend.pricesReadOn ?? null,
       spendError: spend.error ? `the spend could not be worked out (${spend.error})` : null,
@@ -140,6 +142,8 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
     accountSwitch.requireWrite();
     const state = await accountSwitch.state();
     if (!state.paid?.stored) throw new SwitchError(409, 'no-paid-key', 'No paid API key is stored in Doppler, so there is nothing to switch to. Nothing changed.');
+    if (!state.accounts.length) throw new SwitchError(409, 'no-plan-account', 'No plan account is stored, so the lanes would not reach the paid key. Nothing changed.');
+    if (!state.switchAccount || !state.accounts.some((a) => same(a, state.switchAccount))) throw new SwitchError(409, 'no-account-chosen', 'The account switch names no stored plan account, so the lanes would not reach the paid key. Choose a plan account first. Nothing changed.');
     const quota = state.accounts.find((a) => !state.out?.some((o) => same(o.account, a)));
     if (quota) throw new SwitchError(409, 'plan-has-quota', `${quota} still has quota, so the lanes would not use the paid key. Nothing changed.`);
     let spend;
@@ -168,6 +172,8 @@ export function createAiAccounts({ accountSwitch, store, command = 'claude', sta
       try { got = await readUsage({ command, token: await accountSwitch.tokenOf(name) }); } catch (err) { got = { problem: String(err?.message ?? err) }; }
       if (!got.windows) { log(`paid API key: kept on, ${name}'s usage was not read (${got.problem ?? 'no answer'})`); continue; }
       const verdict = usageVerdict({ usage: got.windows.map((w) => ({ window: w.window, utilization: w.utilization, resetsAtMs: w.resetsAt ? Date.parse(w.resetsAt) : null })), stopPct: stop ?? undefined, nowMs: now() });
+      const full = got.windows.find((w) => Number(w.utilization) >= 1);
+      if (full) { log(`paid API key: kept on, ${name}'s ${full.window} window is full`); continue; }
       if (verdict.kind !== 'under') { log(`paid API key: kept on, ${name} is not back (${verdict.sentence})`); continue; }
       try { await accountSwitch.setPaid(false); } catch (err) { log(`paid API key: ${name} is back but the key could not be switched off (${err.message})`); return { kind: 'failed', account: name }; }
       log(`paid API key: switched off, ${name} is back (${verdict.sentence})`);

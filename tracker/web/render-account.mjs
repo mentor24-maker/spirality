@@ -120,8 +120,8 @@ export function renderAiAccount(view, { timeOf, picked, icons, setupHref = null,
     ? `<div class="row switch-row"><button type="button" class="btn btn-primary switch-account"${off ? ' disabled' : ''}><span>Switch to: <span class="switch-target">${escapeHtml(switchLabel(view, picked))}</span></span></button></div>`
     : view.isOperator && !view.canSwitch ? `<p class="quiet switch-off">Switching and adding accounts is off: ${escapeHtml(view.why ?? 'this server cannot write to Doppler')}.${setup}</p>` : '';
   const paidOn = view.rows.some((r) => r.paid?.on);
-  const why = paidOn || !running || (chosen && !running.chosen) || view.rows.every((r) => r.outUntil) ? `<p class="quiet account-now">${escapeHtml(view.inUse?.text ?? '')}</p>` : '';
-  const moves = view.stopAt && view.stopAt < 100 && view.rows.length > 1 ? ` At ${view.stopAt}% of either limit the loops move to the next account by themselves.` : '';
+  const why = paidOn || !running || (chosen && !running.chosen) || view.rows.filter((r) => !r.paid).every((r) => r.outUntil) ? `<p class="quiet account-now">${escapeHtml(view.inUse?.text ?? '')}</p>` : '';
+  const moves = view.stopAt && view.stopAt < 100 && view.rows.filter((r) => !r.paid).length > 1 ? ` At ${view.stopAt}% of either limit the loops move to the next account by themselves.` : '';
   // The oldest reading, so the line never claims a figure is newer than it is.
   const readAt = view.rows.map((r) => r.usage?.at).filter(Boolean).sort()[0];
   return `<h2>AI Account</h2>

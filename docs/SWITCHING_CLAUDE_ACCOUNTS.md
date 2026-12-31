@@ -161,7 +161,7 @@ case. Even switched on, a loop uses the key only while every plan account is
 out and the limit has room, and **Currently Running On** says when the limit
 has paused them.
 
-**Coming off it:** choosing any plan account takes `CLAUDE_PAID_API` away
+**Coming off it:** choosing any plan account on the Settings page takes `CLAUDE_PAID_API` away
 again, read back. The tracker also does it by itself: while the key is on, it
 checks every 15 minutes any plan account whose out time has ended, and when
 one reads under the Stop at Usage cutoff it switches the key off and logs it.

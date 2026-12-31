@@ -185,6 +185,11 @@ test('the routes: only the project\'s operator, signed in as a person, presses t
     const done = await call('POST', 'alpha/paid-api', {});
     assert.deepEqual([done.status, done.body.on], [200, true]);
     assert.equal(f.doppler.state.keys.CLAUDE_PAID_API, 'on');
+    // The account route keeps Doppler's project from a loop sign-in, and says the same as Settings about who is in use.
+    const acct = await call('GET', 'alpha/claude-account', undefined, loop);
+    assert.deepEqual(acct.body.paid, { stored: true, on: true });
+    assert.equal(acct.body.inUse.account, 'paid_api');
+    assert.equal((await call('GET', 'alpha/claude-account')).body.paid.project, 'p');
   } finally {
     await new Promise((r) => server.close(r));
     store.close();
@@ -204,5 +209,58 @@ test('what is drawn: spend in place of the bars, no row actions, an ask that nam
     assert.equal((html.match(/ICONS/g) ?? []).length, 2, 'the two plan accounts have actions; the paid key has none');
     assert.match(paidSwitchQuestion(v.rows.find((r) => r.paid)), /\$4\.20 of the \$50 daily limit/);
     assert.ok(!html.includes(KEY));
+  } finally { f.done(); }
+});
+
+test('review round: a write that errors but landed is reported as on, and an unreadable one as not known', async () => {
+  const f = setup({ out: bothOut() });
+  try {
+    const inner = f.doppler.run;
+    // The write lands in Doppler, then the command reports an error (a timeout).
+    const flaky = async (cmd, args, o) => { const r = await inner(cmd, args, o); if (args.includes('set') && args.some((a) => a.startsWith('CLAUDE_PAID_API='))) throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }); return r; };
+    const sw = createAccountSwitch({ project: 'p', config: 'dev', read: inner, write: { run: flaky }, log: () => {} });
+    await assert.rejects(sw.setPaid(true), (e) => refused(502, 'write-landed')(e) && /IS switched on/.test(e.message) && !/Nothing changed/.test(e.message));
+    assert.equal(f.doppler.state.keys.CLAUDE_PAID_API, 'on');
+    const unread = createAccountSwitch({ project: 'p', config: 'dev', read: async (c, a, o) => { if (a.includes('get')) throw Object.assign(new Error('x'), { code: 1 }); return inner(c, a, o); }, write: { run: flaky }, log: () => {} });
+    await assert.rejects(unread.setPaid(true), refused(502, 'write-unknown'));
+  } finally { f.done(); }
+});
+
+test('review round: with the key stored and every plan account out the page still says the lanes wait, and the moves line needs two plan accounts', async () => {
+  const f = setup({ out: bothOut() });
+  const draw = (v) => renderAiAccount({ ...v, isOperator: true, canSwitch: true, stopAt: 95 }, { timeOf: String, picked: 'alpha', icons: () => '' });
+  try {
+    const html = draw(await f.view());
+    assert.match(html, /account-now/);
+    assert.match(html, /move to the next account by themselves/);
+  } finally { f.done(); }
+  const one = setup({ out: {} });
+  delete one.doppler.state.keys.CLAUDE_CODE_OAUTH_TOKEN_BETA;
+  try { assert.doesNotMatch(draw(await one.view()), /move to the next account by themselves/); } finally { one.done(); }
+});
+
+test('review round: the switch is refused when the lanes could not reach the key, and the row is not in use then', async () => {
+  const none = setup({ out: bothOut() });
+  delete none.doppler.state.keys.CLAUDE_CODE_OAUTH_TOKEN_ALPHA;
+  delete none.doppler.state.keys.CLAUDE_CODE_OAUTH_TOKEN_BETA;
+  try { await assert.rejects(none.ai.switchToPaid(), refused(409, 'no-plan-account')); } finally { none.done(); }
+  const unset = setup({ out: bothOut() });
+  delete unset.doppler.state.keys.CLAUDE_ACCOUNT;
+  try {
+    await assert.rejects(unset.ai.switchToPaid(), refused(409, 'no-account-chosen'));
+    assert.ok(!('CLAUDE_PAID_API' in unset.doppler.state.keys));
+    unset.doppler.state.keys.CLAUDE_PAID_API = 'on';
+    assert.equal((await unset.view()).rows.find((r) => r.paid).inUse, false);
+  } finally { unset.done(); }
+});
+
+test('review round: the automatic return keeps the key on for an account still full, even with the cutoff at 100', async () => {
+  const full = async () => ({ windows: [{ window: 'five_hour', utilization: 0.2, resetsAt: later() }, { window: 'seven_day', utilization: 1, resetsAt: later() }] });
+  const f = setup({ out: bothOut(), usage: full, stopPct: () => 100 });
+  try {
+    await f.ai.switchToPaid();
+    f.record.out = { alpha: later() };
+    assert.equal((await f.ai.returnFromPaid()).kind, 'kept');
+    assert.equal(f.doppler.state.keys.CLAUDE_PAID_API, 'on');
   } finally { f.done(); }
 });
